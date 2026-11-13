@@ -65,26 +65,71 @@ model agent_messages {
   @@schema("app")
 }
 
+model agent_proposed_actions {
+  id                                                                           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id                                                              String            @db.Uuid
+  turn_id                                                                      String            @db.Uuid
+  tool_call_id                                                                 String            @unique(map: "agent_proposed_actions_tool_call_key") @db.Uuid
+  owner_member_id                                                              String            @db.Uuid
+  company_id                                                                   String?           @db.Uuid
+  role_id                                                                      String?           @db.Uuid
+  tool_name                                                                    String
+  tool_version                                                                 Int
+  tier                                                                         String
+  payload_json                                                                 Json
+  payload_sha256                                                               String
+  display_json                                                                 Json
+  bindings_json                                                                Json              @default("[]")
+  status                                                                       String            @default("pending")
+  expires_at                                                                   DateTime          @db.Timestamptz(6)
+  excluded_item_keys                                                           String[]          @default([])
+  confirm_idempotency_key                                                      String?           @unique(map: "agent_proposed_actions_confirm_key_key") @db.Uuid
+  confirming_lease_expires_at                                                  DateTime?         @db.Timestamptz(6)
+  confirmed_by_member_id                                                       String?           @db.Uuid
+  confirmed_at                                                                 DateTime?         @db.Timestamptz(6)
+  outcome_code                                                                 String?
+  result_json                                                                  Json?
+  settled_at                                                                   DateTime?         @db.Timestamptz(6)
+  dismissed_at                                                                 DateTime?         @db.Timestamptz(6)
+  lock_version                                                                 BigInt            @default(0)
+  created_at                                                                   DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                   DateTime          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  companies                                                                    companies?        @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "agent_proposed_actions_company_fkey")
+  members_agent_proposed_actions_confirmed_by_member_idTomembers               members?          @relation("agent_proposed_actions_confirmed_by_member_idTomembers", fields: [confirmed_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "agent_proposed_actions_confirmed_by_fkey")
+  members_agent_proposed_actions_owner_member_idTomembers                      members           @relation("agent_proposed_actions_owner_member_idTomembers", fields: [owner_member_id], references: [id], onUpdate: NoAction, map: "agent_proposed_actions_owner_fkey")
+  roles                                                                        roles?            @relation(fields: [company_id, role_id], references: [company_id, id], onDelete: Restrict, onUpdate: NoAction, map: "agent_proposed_actions_role_fkey")
+  agent_tool_calls_agent_proposed_actions_tool_call_idToagent_tool_calls       agent_tool_calls  @relation("agent_proposed_actions_tool_call_idToagent_tool_calls", fields: [tool_call_id], references: [id], onUpdate: NoAction, map: "agent_proposed_actions_tool_call_fkey")
+  agent_turns                                                                  agent_turns       @relation(fields: [turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_proposed_actions_turn_fkey")
+  agent_tool_calls_agent_tool_calls_proposed_action_idToagent_proposed_actions agent_tool_calls? @relation("agent_tool_calls_proposed_action_idToagent_proposed_actions")
+
+  @@index([conversation_id, created_at], map: "agent_proposed_actions_conversation_idx")
+  @@index([owner_member_id], map: "agent_proposed_actions_owner_pending_idx", where: raw("(status = 'pending'::text)"))
+  @@schema("app")
+}
+
 model agent_tool_calls {
-  id                 String      @id @db.Uuid
-  conversation_id    String      @db.Uuid
-  turn_id            String      @db.Uuid
-  ordinal            Int
-  provider_call_id   String
-  tool_name          String
-  tool_version       Int
-  tier               String
-  input_json         Json
-  result_kind        String?
-  result_json        Json?
-  model_result_json  Json?
-  status             String      @default("running")
-  outcome_reason     String?
-  personal_data      String      @default("none")
-  subject_person_ids String[]    @default([]) @db.Uuid
-  started_at         DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  completed_at       DateTime?   @db.Timestamptz(6)
-  agent_turns        agent_turns @relation(fields: [turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_tool_calls_turn_fkey")
+  id                                                                                 String                  @id @db.Uuid
+  conversation_id                                                                    String                  @db.Uuid
+  turn_id                                                                            String                  @db.Uuid
+  ordinal                                                                            Int
+  provider_call_id                                                                   String
+  tool_name                                                                          String
+  tool_version                                                                       Int
+  tier                                                                               String
+  input_json                                                                         Json
+  result_kind                                                                        String?
+  result_json                                                                        Json?
+  model_result_json                                                                  Json?
+  status                                                                             String                  @default("running")
+  outcome_reason                                                                     String?
+  personal_data                                                                      String                  @default("none")
+  subject_person_ids                                                                 String[]                @default([]) @db.Uuid
+  started_at                                                                         DateTime                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                                                                       DateTime?               @db.Timestamptz(6)
+  proposed_action_id                                                                 String?                 @unique(map: "agent_tool_calls_proposed_action_key") @db.Uuid
+  agent_proposed_actions_agent_proposed_actions_tool_call_idToagent_tool_calls       agent_proposed_actions? @relation("agent_proposed_actions_tool_call_idToagent_tool_calls")
+  agent_proposed_actions_agent_tool_calls_proposed_action_idToagent_proposed_actions agent_proposed_actions? @relation("agent_tool_calls_proposed_action_idToagent_proposed_actions", fields: [proposed_action_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "agent_tool_calls_proposed_action_fkey")
+  agent_turns                                                                        agent_turns             @relation(fields: [turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_tool_calls_turn_fkey")
 
   @@unique([conversation_id, ordinal], map: "agent_tool_calls_conversation_ordinal_key")
   @@unique([turn_id, provider_call_id], map: "agent_tool_calls_turn_provider_call_key")
@@ -93,39 +138,40 @@ model agent_tool_calls {
 }
 
 model agent_turns {
-  id                     String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  conversation_id        String              @db.Uuid
+  id                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id        String                   @db.Uuid
   sequence               Int
-  requested_by_member_id String              @db.Uuid
-  idempotency_key        String              @db.Uuid
+  requested_by_member_id String                   @db.Uuid
+  idempotency_key        String                   @db.Uuid
   request_hash           String
-  retry_of_turn_id       String?             @db.Uuid
-  status                 String              @default("running")
-  active_conversation_id String?             @unique(map: "agent_turns_one_running_key") @default(dbgenerated("\nCASE\n    WHEN (status = 'running'::text) THEN conversation_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
-  runner_token           String?             @db.Uuid
-  lease_expires_at       DateTime?           @db.Timestamptz(6)
-  stop_requested_at      DateTime?           @db.Timestamptz(6)
-  prompt_version_id      String              @db.Uuid
+  retry_of_turn_id       String?                  @db.Uuid
+  status                 String                   @default("running")
+  active_conversation_id String?                  @unique(map: "agent_turns_one_running_key") @default(dbgenerated("\nCASE\n    WHEN (status = 'running'::text) THEN conversation_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  runner_token           String?                  @db.Uuid
+  lease_expires_at       DateTime?                @db.Timestamptz(6)
+  stop_requested_at      DateTime?                @db.Timestamptz(6)
+  prompt_version_id      String                   @db.Uuid
   provider               String
   model                  String
-  ai_run_id              String              @unique(map: "agent_turns_ai_run_key") @db.Uuid
-  step_count             Int                 @default(0) @db.SmallInt
-  tool_call_count        Int                 @default(0) @db.SmallInt
-  input_tokens           Int                 @default(0)
-  output_tokens          Int                 @default(0)
-  cost_micro_usd         BigInt?             @default(0)
+  ai_run_id              String                   @unique(map: "agent_turns_ai_run_key") @db.Uuid
+  step_count             Int                      @default(0) @db.SmallInt
+  tool_call_count        Int                      @default(0) @db.SmallInt
+  input_tokens           Int                      @default(0)
+  output_tokens          Int                      @default(0)
+  cost_micro_usd         BigInt?                  @default(0)
   error_code             String?
-  correlation_id         String              @db.Uuid
-  started_at             DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  completed_at           DateTime?           @db.Timestamptz(6)
+  correlation_id         String                   @db.Uuid
+  started_at             DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at           DateTime?                @db.Timestamptz(6)
   agent_messages         agent_messages[]
+  agent_proposed_actions agent_proposed_actions[]
   agent_tool_calls       agent_tool_calls[]
-  ai_runs                ai_runs             @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "agent_turns_ai_run_fkey")
-  agent_conversations    agent_conversations @relation(fields: [conversation_id], references: [id], onUpdate: NoAction, map: "agent_turns_conversation_fkey")
-  ai_prompt_versions     ai_prompt_versions  @relation(fields: [prompt_version_id, provider], references: [id, provider], onUpdate: NoAction, map: "agent_turns_prompt_version_fkey")
-  members                members             @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction, map: "agent_turns_requested_by_fkey")
-  agent_turns            agent_turns?        @relation("agent_turnsToagent_turns", fields: [retry_of_turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_turns_retry_fkey")
-  other_agent_turns      agent_turns[]       @relation("agent_turnsToagent_turns")
+  ai_runs                ai_runs                  @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "agent_turns_ai_run_fkey")
+  agent_conversations    agent_conversations      @relation(fields: [conversation_id], references: [id], onUpdate: NoAction, map: "agent_turns_conversation_fkey")
+  ai_prompt_versions     ai_prompt_versions       @relation(fields: [prompt_version_id, provider], references: [id, provider], onUpdate: NoAction, map: "agent_turns_prompt_version_fkey")
+  members                members                  @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction, map: "agent_turns_requested_by_fkey")
+  agent_turns            agent_turns?             @relation("agent_turnsToagent_turns", fields: [retry_of_turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_turns_retry_fkey")
+  other_agent_turns      agent_turns[]            @relation("agent_turnsToagent_turns")
 
   @@unique([conversation_id, sequence], map: "agent_turns_conversation_sequence_key")
   @@unique([id, conversation_id], map: "agent_turns_id_conversation_key")
@@ -626,6 +672,7 @@ model companies {
   archived_at                                                                               DateTime?                        @db.Timestamptz(6)
   current_data_use_policy_id                                                                String?                          @db.Uuid
   agent_conversations                                                                       agent_conversations[]
+  agent_proposed_actions                                                                    agent_proposed_actions[]
   members                                                                                   members                          @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?       @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
   company_brains                                                                            company_brains?
@@ -1769,123 +1816,125 @@ model mailbox_send_ledger {
 }
 
 model members {
-  id                                                                      String                                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  auth_user_id                                                            String?                                     @unique @db.Uuid
-  email                                                                   String                                      @unique @db.Citext
-  display_name                                                            String?
-  avatar_url                                                              String?
-  status                                                                  member_status                               @default(active)
-  added_by_member_id                                                      String?                                     @db.Uuid
-  revoked_by_member_id                                                    String?                                     @db.Uuid
-  added_at                                                                DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  revoked_at                                                              DateTime?                                   @db.Timestamptz(6)
-  last_authenticated_at                                                   DateTime?                                   @db.Timestamptz(6)
-  lock_version                                                            BigInt                                      @default(0)
-  created_at                                                              DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                              DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  agent_conversations_agent_conversations_archived_by_member_idTomembers  agent_conversations[]                       @relation("agent_conversations_archived_by_member_idTomembers")
-  agent_conversations_agent_conversations_owner_member_idTomembers        agent_conversations[]                       @relation("agent_conversations_owner_member_idTomembers")
-  agent_turns                                                             agent_turns[]
-  audit_events                                                            audit_events[]
-  campaign_batch_dismissals                                               campaign_batch_dismissals[]
-  campaign_bounce_acknowledgements                                        campaign_bounce_acknowledgements[]
-  campaign_copy_drafts                                                    campaign_copy_drafts[]
-  campaign_publication_batches                                            campaign_publication_batches[]
-  campaign_versions                                                       campaign_versions[]
-  campaigns_campaigns_client_reviewed_by_member_idTomembers               campaigns[]                                 @relation("campaigns_client_reviewed_by_member_idTomembers")
-  campaigns                                                               campaigns[]
-  candidate_state_events                                                  candidate_state_events[]
-  chat_pilot_members                                                      chat_pilot_members?
-  companies                                                               companies[]
-  company_brain_items                                                     company_brain_items[]
-  company_brain_versions                                                  company_brain_versions[]
-  company_data_use_policies                                               company_data_use_policies[]
-  company_logos                                                           company_logos[]
-  company_profile_facts                                                   company_profile_facts[]
-  company_suppressions_company_suppressions_created_by_member_idTomembers company_suppressions[]                      @relation("company_suppressions_created_by_member_idTomembers")
-  company_suppressions_company_suppressions_revoked_by_member_idTomembers company_suppressions[]                      @relation("company_suppressions_revoked_by_member_idTomembers")
-  contact_safety_checks                                                   contact_safety_checks[]
-  conversations_conversations_first_opened_by_member_idTomembers          conversations[]                             @relation("conversations_first_opened_by_member_idTomembers")
-  conversations_conversations_handled_by_member_idTomembers               conversations[]                             @relation("conversations_handled_by_member_idTomembers")
-  conversations_conversations_triage_last_actor_member_idTomembers        conversations[]                             @relation("conversations_triage_last_actor_member_idTomembers")
-  criterion_verdict_corrections                                           criterion_verdict_corrections[]
-  enrichment_policy                                                       enrichment_policy[]
-  enrollment_control_transitions                                          enrollment_control_transitions[]
-  enrollment_holds_enrollment_holds_applied_by_member_idTomembers         enrollment_holds[]                          @relation("enrollment_holds_applied_by_member_idTomembers")
-  enrollment_holds_enrollment_holds_cleared_by_member_idTomembers         enrollment_holds[]                          @relation("enrollment_holds_cleared_by_member_idTomembers")
-  exports                                                                 exports[]
-  feedback_events                                                         feedback_events[]
-  file_artifacts                                                          file_artifacts[]
-  imports                                                                 imports[]
-  intake_transcripts                                                      intake_transcripts[]
-  job_description_versions                                                job_description_versions[]
-  local_outreach_acceptance_runs                                          local_outreach_acceptance_runs[]
-  members_members_added_by_member_idTomembers                             members?                                    @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_members_members_added_by_member_idTomembers                       members[]                                   @relation("members_added_by_member_idTomembers")
-  members_members_revoked_by_member_idTomembers                           members?                                    @relation("members_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_members_members_revoked_by_member_idTomembers                     members[]                                   @relation("members_revoked_by_member_idTomembers")
-  message_draft_jobs                                                      message_draft_jobs[]
-  message_drafts_message_drafts_created_by_member_idTomembers             message_drafts[]                            @relation("message_drafts_created_by_member_idTomembers")
-  message_drafts_message_drafts_edited_by_member_idTomembers              message_drafts[]                            @relation("message_drafts_edited_by_member_idTomembers")
-  message_participants                                                    message_participants[]
-  messages                                                                messages[]
-  oauth_states                                                            oauth_states[]
-  operator_activity_intervals                                             operator_activity_intervals[]
-  operator_tasks                                                          operator_tasks[]
-  operator_tasks_operator_tasks_dismissed_by_member_idTomembers           operator_tasks[]                            @relation("operator_tasks_dismissed_by_member_idTomembers")
-  provider_campaign_transitions                                           provider_campaign_transitions[]
-  provider_connections                                                    provider_connections[]
-  replies                                                                 replies[]
-  replies_replies_triage_accepted_by_member_idTomembers                   replies[]                                   @relation("replies_triage_accepted_by_member_idTomembers")
-  reply_classification_jobs                                               reply_classification_jobs[]
-  reply_label_event_notes                                                 reply_label_event_notes[]
-  reply_label_events                                                      reply_label_events[]
-  review_actions                                                          review_actions[]
-  review_bulk_operations                                                  review_bulk_operations[]
-  role_brain_approvals                                                    role_brain_approvals[]
-  role_brain_change_proposals                                             role_brain_change_proposals[]
-  role_brain_change_sets                                                  role_brain_change_sets[]
-  role_brain_items                                                        role_brain_items[]
-  role_brain_versions                                                     role_brain_versions[]
-  role_requests                                                           role_requests[]
-  role_target_events                                                      role_target_events[]
-  roles_roles_assigned_member_idTomembers                                 roles[]                                     @relation("roles_assigned_member_idTomembers")
-  roles_roles_created_by_member_idTomembers                               roles[]                                     @relation("roles_created_by_member_idTomembers")
-  scoped_sending_adoption_checks                                          scoped_sending_adoption_checks[]
-  scoped_sending_calendar_checks                                          scoped_sending_calendar_checks[]
-  scoped_sending_daily_allowance_amendments                               scoped_sending_daily_allowance_amendments[]
-  scoped_sending_generation_successors                                    scoped_sending_generation_successors[]
-  scoped_sending_grant_revocations                                        scoped_sending_grant_revocations[]
-  scoped_sending_grants                                                   scoped_sending_grants[]
-  scoped_sending_recipient_amendments                                     scoped_sending_recipient_amendments[]
-  sending_domains                                                         sending_domains[]
-  sending_history_corrections                                             sending_history_corrections[]
-  sending_inboxes                                                         sending_inboxes[]
-  sending_mailbox_identity_alignments                                     sending_mailbox_identity_alignments[]
-  sending_policy                                                          sending_policy[]
-  sending_release_authorization_revocations                               sending_release_authorization_revocations[]
-  sending_release_authorizations                                          sending_release_authorizations[]
-  sending_release_capability_evidence                                     sending_release_capability_evidence[]
-  slack_channel_requests                                                  slack_channel_requests[]
-  slack_channels                                                          slack_channels[]
-  sourcing_chat_turns                                                     sourcing_chat_turns[]
-  sourcing_runs                                                           sourcing_runs[]
-  sourcing_sample_labels                                                  sourcing_sample_labels[]
-  strategies_strategies_archived_by_member_idTomembers                    strategies[]                                @relation("strategies_archived_by_member_idTomembers")
-  strategies_strategies_created_by_member_idTomembers                     strategies[]                                @relation("strategies_created_by_member_idTomembers")
-  strategy_approvals                                                      strategy_approvals[]
-  strategy_expansion_proposals                                            strategy_expansion_proposals[]
-  strategy_feedback_reviews                                               strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_acted_by")
-  strategy_versions                                                       strategy_versions[]
-  submission_decision_corrections                                         submission_decision_corrections[]
-  submission_decisions                                                    submission_decisions[]
-  submissions                                                             submissions[]
-  submissions_submissions_withdrawn_by_member_idTomembers                 submissions[]                               @relation("submissions_withdrawn_by_member_idTomembers")
-  suppression_events                                                      suppression_events[]
-  training_dataset_releases                                               training_dataset_releases[]
-  triage_edge_cases                                                       triage_edge_cases[]
-  triage_reply_send_history_corrections                                   triage_reply_send_history_corrections[]
-  triage_reply_sends                                                      triage_reply_sends[]
+  id                                                                            String                                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auth_user_id                                                                  String?                                     @unique @db.Uuid
+  email                                                                         String                                      @unique @db.Citext
+  display_name                                                                  String?
+  avatar_url                                                                    String?
+  status                                                                        member_status                               @default(active)
+  added_by_member_id                                                            String?                                     @db.Uuid
+  revoked_by_member_id                                                          String?                                     @db.Uuid
+  added_at                                                                      DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  revoked_at                                                                    DateTime?                                   @db.Timestamptz(6)
+  last_authenticated_at                                                         DateTime?                                   @db.Timestamptz(6)
+  lock_version                                                                  BigInt                                      @default(0)
+  created_at                                                                    DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                    DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  agent_conversations_agent_conversations_archived_by_member_idTomembers        agent_conversations[]                       @relation("agent_conversations_archived_by_member_idTomembers")
+  agent_conversations_agent_conversations_owner_member_idTomembers              agent_conversations[]                       @relation("agent_conversations_owner_member_idTomembers")
+  agent_proposed_actions_agent_proposed_actions_confirmed_by_member_idTomembers agent_proposed_actions[]                    @relation("agent_proposed_actions_confirmed_by_member_idTomembers")
+  agent_proposed_actions_agent_proposed_actions_owner_member_idTomembers        agent_proposed_actions[]                    @relation("agent_proposed_actions_owner_member_idTomembers")
+  agent_turns                                                                   agent_turns[]
+  audit_events                                                                  audit_events[]
+  campaign_batch_dismissals                                                     campaign_batch_dismissals[]
+  campaign_bounce_acknowledgements                                              campaign_bounce_acknowledgements[]
+  campaign_copy_drafts                                                          campaign_copy_drafts[]
+  campaign_publication_batches                                                  campaign_publication_batches[]
+  campaign_versions                                                             campaign_versions[]
+  campaigns_campaigns_client_reviewed_by_member_idTomembers                     campaigns[]                                 @relation("campaigns_client_reviewed_by_member_idTomembers")
+  campaigns                                                                     campaigns[]
+  candidate_state_events                                                        candidate_state_events[]
+  chat_pilot_members                                                            chat_pilot_members?
+  companies                                                                     companies[]
+  company_brain_items                                                           company_brain_items[]
+  company_brain_versions                                                        company_brain_versions[]
+  company_data_use_policies                                                     company_data_use_policies[]
+  company_logos                                                                 company_logos[]
+  company_profile_facts                                                         company_profile_facts[]
+  company_suppressions_company_suppressions_created_by_member_idTomembers       company_suppressions[]                      @relation("company_suppressions_created_by_member_idTomembers")
+  company_suppressions_company_suppressions_revoked_by_member_idTomembers       company_suppressions[]                      @relation("company_suppressions_revoked_by_member_idTomembers")
+  contact_safety_checks                                                         contact_safety_checks[]
+  conversations_conversations_first_opened_by_member_idTomembers                conversations[]                             @relation("conversations_first_opened_by_member_idTomembers")
+  conversations_conversations_handled_by_member_idTomembers                     conversations[]                             @relation("conversations_handled_by_member_idTomembers")
+  conversations_conversations_triage_last_actor_member_idTomembers              conversations[]                             @relation("conversations_triage_last_actor_member_idTomembers")
+  criterion_verdict_corrections                                                 criterion_verdict_corrections[]
+  enrichment_policy                                                             enrichment_policy[]
+  enrollment_control_transitions                                                enrollment_control_transitions[]
+  enrollment_holds_enrollment_holds_applied_by_member_idTomembers               enrollment_holds[]                          @relation("enrollment_holds_applied_by_member_idTomembers")
+  enrollment_holds_enrollment_holds_cleared_by_member_idTomembers               enrollment_holds[]                          @relation("enrollment_holds_cleared_by_member_idTomembers")
+  exports                                                                       exports[]
+  feedback_events                                                               feedback_events[]
+  file_artifacts                                                                file_artifacts[]
+  imports                                                                       imports[]
+  intake_transcripts                                                            intake_transcripts[]
+  job_description_versions                                                      job_description_versions[]
+  local_outreach_acceptance_runs                                                local_outreach_acceptance_runs[]
+  members_members_added_by_member_idTomembers                                   members?                                    @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_members_members_added_by_member_idTomembers                             members[]                                   @relation("members_added_by_member_idTomembers")
+  members_members_revoked_by_member_idTomembers                                 members?                                    @relation("members_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_members_members_revoked_by_member_idTomembers                           members[]                                   @relation("members_revoked_by_member_idTomembers")
+  message_draft_jobs                                                            message_draft_jobs[]
+  message_drafts_message_drafts_created_by_member_idTomembers                   message_drafts[]                            @relation("message_drafts_created_by_member_idTomembers")
+  message_drafts_message_drafts_edited_by_member_idTomembers                    message_drafts[]                            @relation("message_drafts_edited_by_member_idTomembers")
+  message_participants                                                          message_participants[]
+  messages                                                                      messages[]
+  oauth_states                                                                  oauth_states[]
+  operator_activity_intervals                                                   operator_activity_intervals[]
+  operator_tasks                                                                operator_tasks[]
+  operator_tasks_operator_tasks_dismissed_by_member_idTomembers                 operator_tasks[]                            @relation("operator_tasks_dismissed_by_member_idTomembers")
+  provider_campaign_transitions                                                 provider_campaign_transitions[]
+  provider_connections                                                          provider_connections[]
+  replies                                                                       replies[]
+  replies_replies_triage_accepted_by_member_idTomembers                         replies[]                                   @relation("replies_triage_accepted_by_member_idTomembers")
+  reply_classification_jobs                                                     reply_classification_jobs[]
+  reply_label_event_notes                                                       reply_label_event_notes[]
+  reply_label_events                                                            reply_label_events[]
+  review_actions                                                                review_actions[]
+  review_bulk_operations                                                        review_bulk_operations[]
+  role_brain_approvals                                                          role_brain_approvals[]
+  role_brain_change_proposals                                                   role_brain_change_proposals[]
+  role_brain_change_sets                                                        role_brain_change_sets[]
+  role_brain_items                                                              role_brain_items[]
+  role_brain_versions                                                           role_brain_versions[]
+  role_requests                                                                 role_requests[]
+  role_target_events                                                            role_target_events[]
+  roles_roles_assigned_member_idTomembers                                       roles[]                                     @relation("roles_assigned_member_idTomembers")
+  roles_roles_created_by_member_idTomembers                                     roles[]                                     @relation("roles_created_by_member_idTomembers")
+  scoped_sending_adoption_checks                                                scoped_sending_adoption_checks[]
+  scoped_sending_calendar_checks                                                scoped_sending_calendar_checks[]
+  scoped_sending_daily_allowance_amendments                                     scoped_sending_daily_allowance_amendments[]
+  scoped_sending_generation_successors                                          scoped_sending_generation_successors[]
+  scoped_sending_grant_revocations                                              scoped_sending_grant_revocations[]
+  scoped_sending_grants                                                         scoped_sending_grants[]
+  scoped_sending_recipient_amendments                                           scoped_sending_recipient_amendments[]
+  sending_domains                                                               sending_domains[]
+  sending_history_corrections                                                   sending_history_corrections[]
+  sending_inboxes                                                               sending_inboxes[]
+  sending_mailbox_identity_alignments                                           sending_mailbox_identity_alignments[]
+  sending_policy                                                                sending_policy[]
+  sending_release_authorization_revocations                                     sending_release_authorization_revocations[]
+  sending_release_authorizations                                                sending_release_authorizations[]
+  sending_release_capability_evidence                                           sending_release_capability_evidence[]
+  slack_channel_requests                                                        slack_channel_requests[]
+  slack_channels                                                                slack_channels[]
+  sourcing_chat_turns                                                           sourcing_chat_turns[]
+  sourcing_runs                                                                 sourcing_runs[]
+  sourcing_sample_labels                                                        sourcing_sample_labels[]
+  strategies_strategies_archived_by_member_idTomembers                          strategies[]                                @relation("strategies_archived_by_member_idTomembers")
+  strategies_strategies_created_by_member_idTomembers                           strategies[]                                @relation("strategies_created_by_member_idTomembers")
+  strategy_approvals                                                            strategy_approvals[]
+  strategy_expansion_proposals                                                  strategy_expansion_proposals[]
+  strategy_feedback_reviews                                                     strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_acted_by")
+  strategy_versions                                                             strategy_versions[]
+  submission_decision_corrections                                               submission_decision_corrections[]
+  submission_decisions                                                          submission_decisions[]
+  submissions                                                                   submissions[]
+  submissions_submissions_withdrawn_by_member_idTomembers                       submissions[]                               @relation("submissions_withdrawn_by_member_idTomembers")
+  suppression_events                                                            suppression_events[]
+  training_dataset_releases                                                     training_dataset_releases[]
+  triage_edge_cases                                                             triage_edge_cases[]
+  triage_reply_send_history_corrections                                         triage_reply_send_history_corrections[]
+  triage_reply_sends                                                            triage_reply_sends[]
 
   @@index([status, email])
   @@schema("app")
@@ -2791,6 +2840,7 @@ model roles {
   paused_at                                                                              DateTime?                                @db.Timestamptz(6)
   archived_at                                                                            DateTime?                                @db.Timestamptz(6)
   agent_conversations                                                                    agent_conversations[]
+  agent_proposed_actions                                                                 agent_proposed_actions[]
   campaigns                                                                              campaigns[]
   candidacies                                                                            candidacies[]
   candidate_state_events                                                                 candidate_state_events[]
