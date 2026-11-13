@@ -208,6 +208,19 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
   from the ingress route, and the sending-orders call
   (`apps/web/src/lib/workflows/sending-orders-client.ts`) with a short timeout and
   a strict response schema. It never throws and a fault returns `unverified`.
+- The chat's proposal card has three Server Actions in
+  `apps/web/src/features/chat/proposal-actions.ts`: load its live state, confirm
+  and dismiss. Each re-checks the active Member and the chat pilot and takes
+  exact form keys. Confirm is the only caller of the confirmation subpath of
+  `@provena/agent-tools`: it reads the runtime gates from configuration, runs
+  `executeProposedAction` and wakes the outbox for a run it requested. The
+  model has no path to it. ESLint bans the subpath outside that file, bans
+  `@provena/application/agent-proposal-confirmation` throughout the web app, and
+  bans the file everywhere except the chat components under
+  `apps/web/src/features/chat/components/`. While another click holds the
+  proposal, or after a read that failed, the card looks again with a backoff from
+  2 to 30 seconds and gives up after 90 seconds; a card the Member has seen
+  survives one failed read.
 - The outbox wake is `apps/web/src/server/a2-outbox-wake.ts`. See
   [background-jobs.md](background-jobs.md).
 - The Role Brain transcript upload uses Storage through

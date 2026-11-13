@@ -17,6 +17,26 @@ default dollar cap, a batch size of 100, 50 requested matches, no credit cap, no
 provider query and no variant cap, so the door clamps the variants to the plan.
 The pool date is the UTC day by the command's clock, or the lineage's pinned date
 for Find more. The browser posts identifiers only.
+A fourth caller is a confirmed agent proposal. The `sourcing_run_search`
+executor (`packages/agent-tools/src/confirmation/sourcing-run-search-executor.ts`)
+calls `approveAndRunSourcingProposal` with `requireApprovedVersion`, so the
+command never approves a strategy or activates a Role and refuses a version that
+is not the approved current one. That flag also leaves the run-in-progress checks
+to the door. The executor's clock is the first confirmation time, so a takeover
+after a crash hashes the same pool date, and it settles the proposal stale when
+the cap, batch size or match count the card showed differs from
+`sourcingProposalRunSettings`.
+A takeover can follow a click that crashed after the door had started the
+search, and by then the command's prechecks or the door's own checks (a newer
+version, an archived thread, a Role Brain no longer approved, a pool date outside
+its window, a key older than its 24 hours) would refuse the repeat before the
+door's idempotency answer. So the executor first calls
+`private.find_requested_sourcing_run`, which reads the `exa_search` run the same
+Member requested for the Role and thread under the proposal id from the job run
+and run the door wrote. A run found is the outcome, settled `executed` with its
+ids, `wasReplayed: true` and no wake, whatever the checks would say now. Only
+when none exists does the normal path continue, and a lookup that cannot answer
+settles nothing and leaves the proposal held.
 A Crust checklist run records the requested match count, page size, credit cap in
 milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a

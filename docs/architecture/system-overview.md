@@ -31,9 +31,28 @@ and returns one result shape whose model projection is at most 4 KiB. The result
 shape and the data schema of each result kind are in
 `packages/contracts/src/agent-tool-results.ts`: the tools use those schemas as their
 output, and `apps/web/src/features/chat/` validates and draws each kind from them.
+A tool can propose an action but not confirm one. `ToolContext.proposals` writes a
+proposal for the tool's own call, bound by the turn route to the turn's fence so
+the runner token never reaches tool code. Confirming lives in the
+`@provena/agent-tools/confirmation` subpath
+(`packages/agent-tools/src/confirmation/`), which the package root does not
+re-export. It holds `executeProposedAction` and one executor per confirm-tier
+tool. Only `apps/web/src/features/chat/proposal-actions.ts` may import it; every
+other module in the web app and in the workflows deployable is banned by ESLint.
+The begin and settle commands and their port are not in the
+`@provena/application` root either: they are the
+`@provena/application/agent-proposal-confirmation` subpath, which only
+`packages/agent-tools/src/confirmation/` and the database adapter import, and
+which the web app and workflows may not import at all. Tool code outside
+`src/confirmation/` also may not import the commands that start a sourcing run
+from an approved proposal (`approveAndRunSourcingProposal`,
+`requestExaSourcingRun`, `requestSourcingRun`). The confirm action module is
+imported only by the chat components under `apps/web/src/features/chat/components/`
+that render the card; no route, server module or runtime may.
 `apps/web` imports `packages/agent-tools` only on the server, in
 `apps/web/src/app/api/chat/turns/handler.ts`,
-`apps/web/src/features/chat/stored-tool-call.ts` and
+`apps/web/src/features/chat/stored-tool-call.ts`,
+`apps/web/src/features/chat/proposal-actions.ts` and
 `apps/web/src/server/agent-runtime-gates.ts`. ESLint bans
 the member-administration, sending-authority and client Slack decision exports by
 name (`agentToolNeverCapabilities`, cross-checked by `verify-boundaries.ts`), and
@@ -135,6 +154,11 @@ Gate names, all parsed as the exact string `1` in
   `TRIAGE_REPLY_SEND_ENABLED`.
 - `SLACK_CLIENT_APPROVAL_ENABLED`.
 - `SENDING_AUTHORITY_POLICY` with `SENDING_SCOPED_GRANT_ID`.
+- `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
+  flag opens the `exa_search` runtime gate in
+  `apps/web/src/server/agent-runtime-gates.ts`: the agent is offered
+  `sourcing_run_search` and the confirm action runs only while it is open. The
+  workers still need the key, so the flag alone spends nothing.
 
 ## Readiness probes
 
