@@ -2281,6 +2281,7 @@ export {
   type SourcingSampleLabelReceipt,
 } from "./sourcing-label-calibration.ts";
 export {
+  findRequestedSourcingRun,
   loadSourcingRunResultsPage,
   requestSourcingRun,
   requestSourcingRunRescore,
@@ -2290,9 +2291,12 @@ export {
   stopSourcingRun,
   type ClaimSourcingRunPortResult,
   type CompleteSourcingRunPortResult,
+  type FindRequestedSourcingRunCommand,
+  type FindRequestedSourcingRunResult,
   type LoadSourcingRunResultsPagePortResult,
   type PersistSourcingRunChunkPortResult,
   type RequestedSourcingRun,
+  type RequestedSourcingRunLookupPort,
   type RequestSourcingRunCommand,
   type RequestSourcingRunPortResult,
   type RequestSourcingRunResult,

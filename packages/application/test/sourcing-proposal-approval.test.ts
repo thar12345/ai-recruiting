@@ -814,6 +814,141 @@ describe("approveAndRunSourcingProposal", () => {
   });
 });
 
+describe("approveAndRunSourcingProposal with requireApprovedVersion", () => {
+  const approvedOnly = Object.freeze({ requireApprovedVersion: true });
+  const approvedWorkspace = (
+    overrides: Readonly<Record<string, unknown>> = {},
+  ) => workspace({ latestApprovedVersionId: versionId, ...overrides });
+
+  it("requests the run of an approved version without approving or activating anything", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
+    expect(await run(port, approvedOnly)).toMatchObject({
+      landed: { activation: "not_needed", approval: "already_approved" },
+      outcome: "run_requested",
+    });
+    expect(port.setSourcingStrategyApproval).not.toHaveBeenCalled();
+    expect(port.activateRoleForSourcing).not.toHaveBeenCalled();
+    expect(port.requestSourcingRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a current version that is not the approved one, instead of approving it", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(
+      approvedWorkspace({ latestApprovedVersionId: null }),
+    );
+    expect(await run(port, approvedOnly)).toEqual({
+      code: "not_current_version",
+      outcome: "precheck_refused",
+    });
+    nothingWritten(port);
+  });
+
+  it("refuses a version approved earlier that a newer one has replaced", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(
+      approvedWorkspace({
+        currentVersionId: otherStrategyId,
+        latestApprovedVersionId: versionId,
+      }),
+    );
+    expect(await run(port, approvedOnly)).toEqual({
+      code: "not_current_version",
+      outcome: "precheck_refused",
+    });
+    nothingWritten(port);
+  });
+
+  it("refuses a draft Role, instead of activating it", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
+    port.loadRoleSourcingActivation.mockResolvedValue(
+      activation({ roleStatus: "draft" }),
+    );
+    expect(
+      await approveAndRunSourcingProposal(
+        asPort(port),
+        { ...draftCommand, ...approvedOnly },
+        clock,
+      ),
+    ).toEqual({ code: "role_locked", outcome: "precheck_refused" });
+    nothingWritten(port);
+  });
+
+  it.each([
+    ["this chat", strategyId],
+    ["another chat", otherStrategyId],
+  ])(
+    "leaves a search running on %s to the run door, so a repeated request replays",
+    async (_name, owner) => {
+      const port = makePort();
+      port.loadSourcingWorkspace.mockResolvedValue(
+        approvedWorkspace({
+          activeRun: {
+            costMicroUsd: 0,
+            id: runId,
+            runNumber: 1,
+            startedAt: new Date("2026-11-13T00:00:00.000Z"),
+            status: "running",
+            strategyId: owner,
+          },
+          runActive: true,
+        }),
+      );
+      port.requestSourcingRun.mockResolvedValue(
+        created({
+          outboxEventId: null,
+          outcome: "replayed",
+          wasReplayed: true,
+        }),
+      );
+      expect(await run(port, approvedOnly)).toMatchObject({
+        outcome: "run_requested",
+        run: { outboxEventId: null, runId, wasReplayed: true },
+      });
+      expect(port.requestSourcingRun).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("still refuses while a chat turn is in flight", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(
+      approvedWorkspace({ turns: [turn] }),
+    );
+    expect(await run(port, approvedOnly)).toEqual({
+      code: "turn_in_flight",
+      outcome: "precheck_refused",
+    });
+    nothingWritten(port);
+  });
+
+  it("surfaces the door's own run_active for a search another request started", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
+    port.requestSourcingRun.mockResolvedValue({
+      blockingStrategyId: otherStrategyId,
+      outcome: "run_active",
+    });
+    expect(await run(port, approvedOnly)).toMatchObject({
+      error: { code: "run_active" },
+      outcome: "run_refused",
+    });
+  });
+
+  it("keeps the Sourcing tab's behaviour when the flag is left out", async () => {
+    const port = makePort();
+    port.loadSourcingWorkspace.mockResolvedValue(approvedWorkspace());
+    expect(await run(port)).toMatchObject({ outcome: "run_requested" });
+    const draft = makePort();
+    draft.loadRoleSourcingActivation.mockResolvedValue(
+      activation({ roleStatus: "draft" }),
+    );
+    expect(
+      await approveAndRunSourcingProposal(asPort(draft), draftCommand, clock),
+    ).toMatchObject({ outcome: "run_requested" });
+  });
+});
+
 describe("requestExaSourcingRun", () => {
   const request = Object.freeze({
     actorAuthUserId,

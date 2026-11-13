@@ -1077,6 +1077,57 @@ export async function requestSourcingRunRescore(
   return port.requestSourcingRunRescore(command);
 }
 
+// -----------------------------------------------------------------------
+// Finding the run a request already made
+// -----------------------------------------------------------------------
+
+export type FindRequestedSourcingRunCommand = SourcingRunActor &
+  Readonly<{
+    /** The key the run was requested under; a confirmed proposal's is its id. */
+    idempotencyKey: string;
+    roleId: string;
+    strategyId: string;
+  }>;
+
+export type FindRequestedSourcingRunResult =
+  /** The run, as a replayed request reports it: nothing new to wake. */
+  | Readonly<{ outcome: "found"; run: RequestedSourcingRun }>
+  | Readonly<{
+      outcome: "actor_forbidden" | "invalid_request" | "not_found";
+    }>;
+
+/**
+ * Reads the Exa search the actor requested for a Role and thread under a key.
+ * It answers from what the request wrote, not from the checks the request door
+ * applies to the present world, so a caller finishing an interrupted request
+ * can learn that its first attempt already started the search even if the
+ * request would be refused now.
+ */
+export interface RequestedSourcingRunLookupPort {
+  readonly findRequestedSourcingRun: (
+    command: FindRequestedSourcingRunCommand,
+  ) => Promise<FindRequestedSourcingRunResult>;
+}
+
+export async function findRequestedSourcingRun(
+  port: RequestedSourcingRunLookupPort,
+  command: FindRequestedSourcingRunCommand,
+): Promise<FindRequestedSourcingRunResult> {
+  if (
+    ![
+      command.actorAuthUserId,
+      command.actorMemberId,
+      command.roleId,
+      command.strategyId,
+    ].every((value) => uuidPattern.test(value)) ||
+    command.idempotencyKey.trim() === "" ||
+    command.idempotencyKey.length > 200
+  ) {
+    return Object.freeze({ outcome: "invalid_request" });
+  }
+  return port.findRequestedSourcingRun(command);
+}
+
 export {
   sourcingRunFailFunctionCodes,
   sourcingScanStopReasons,
