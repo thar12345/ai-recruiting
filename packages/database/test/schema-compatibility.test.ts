@@ -599,9 +599,14 @@ describe("schema compatibility", () => {
     // web minimum moves to it. The worker minimum and the ledger floor stay put:
     // no worker reads the table, and an older web build never produces a
     // proposed call.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113150000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113150000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113120000");
+    // The agent transcript retention revision adds the redaction door the
+    // worker's daily sweep calls and three keys on every tool call the web reads
+    // (redactedAt, checkedPersonIds and suppressedPersonIds), which its decoder
+    // now requires, so both minimums move to it. The ledger floor stays put: no
+    // deployed build calls the door or reads the keys.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113160000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113160000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113160000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
