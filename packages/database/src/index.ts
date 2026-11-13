@@ -302,6 +302,10 @@ export {
   createCampaignPublicationRepository,
   type CampaignPublicationQueryExecutor,
 } from "./campaign-publication-repository.ts";
+export {
+  createAgentConversationRepository,
+  type AgentConversationQueryExecutor,
+} from "./agent-conversation-repository.ts";
 export { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 export {
   createCampaignMembersRepository,

@@ -1,0 +1,710 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createAgentConversationRepository } from "../src/agent-conversation-repository.ts";
+import type { AgentConversationQueryExecutor } from "../src/agent-conversation-repository.ts";
+
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const actor = { actorMemberId: id(1), actorAuthUserId: id(2) };
+const runner = { ...actor, turnId: id(3), runnerToken: id(4) };
+const change = {
+  ...actor,
+  conversationId: id(5),
+  correlationId: id(6),
+  expectedLockVersion: "7",
+};
+const at = new Date("2026-11-13T10:00:00.000Z");
+
+function setup(result: unknown) {
+  const statements: string[] = [];
+  const values: unknown[][] = [];
+  const execute: AgentConversationQueryExecutor = vi.fn(
+    async (sql, ...parameters) => {
+      statements.push(sql.join("?"));
+      values.push(parameters);
+      return result;
+    },
+  );
+  return {
+    port: createAgentConversationRepository(
+      execute,
+      () => new Error("runtime database error"),
+    ),
+    statements,
+    values,
+  };
+}
+
+const startedRow = {
+  outcome: "started",
+  conversationId: id(10),
+  turnId: id(11),
+  turnSequence: 2,
+  turnStatus: "running",
+  runnerToken: id(12),
+  leaseExpiresAt: at,
+  promptVersionId: id(13),
+  provider: "provider",
+  model: "model",
+  reasoningEffort: null,
+  promptTemplate: "template",
+};
+const emptyRequestRow = {
+  outcome: "turn_in_progress",
+  conversationId: null,
+  turnId: null,
+  turnSequence: null,
+  turnStatus: null,
+  runnerToken: null,
+  leaseExpiresAt: null,
+  promptVersionId: null,
+  provider: null,
+  model: null,
+  reasoningEffort: null,
+  promptTemplate: null,
+};
+const request = {
+  ...actor,
+  conversationId: null,
+  correlationId: id(7),
+  focusCompanyId: id(8),
+  focusRoleId: null,
+  idempotencyKey: id(9),
+  messageText: "Hello",
+  retryOfTurnId: null,
+};
+
+describe("agent turn runner repository", () => {
+  it("calls the request door with every argument and reads a started turn", async () => {
+    const fixture = setup([startedRow]);
+    await expect(fixture.port.requestAgentTurn(request)).resolves.toEqual({
+      outcome: "started",
+      conversationId: id(10),
+      turnId: id(11),
+      turnSequence: 2,
+      runnerToken: id(12),
+      leaseExpiresAt: at,
+      prompt: {
+        versionId: id(13),
+        provider: "provider",
+        model: "model",
+        reasoningEffort: null,
+        template: "template",
+      },
+    });
+    expect(fixture.statements[0]).toContain("private.request_agent_turn(");
+    expect(fixture.values[0]).toEqual([
+      id(1),
+      id(2),
+      null,
+      "Hello",
+      id(8),
+      null,
+      id(9),
+      null,
+      id(7),
+    ]);
+  });
+
+  it("reads a replay without a token or prompt", async () => {
+    const fixture = setup([
+      {
+        ...emptyRequestRow,
+        outcome: "replayed",
+        conversationId: id(10),
+        turnId: id(11),
+        turnSequence: 1,
+        turnStatus: "failed",
+      },
+    ]);
+    await expect(fixture.port.requestAgentTurn(request)).resolves.toEqual({
+      outcome: "replayed",
+      conversationId: id(10),
+      turnId: id(11),
+      turnSequence: 1,
+      turnStatus: "failed",
+    });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "conversation_archived",
+    "focus_not_found",
+    "idempotency_conflict",
+    "invalid_request",
+    "member_rate_limited",
+    "member_turn_limit",
+    "not_found",
+    "prompt_unavailable",
+    "retry_not_allowed",
+    "turn_in_progress",
+  ])("reads the closed refusal %s", async (outcome) => {
+    const fixture = setup([{ ...emptyRequestRow, outcome }]);
+    await expect(fixture.port.requestAgentTurn(request)).resolves.toEqual({
+      outcome,
+    });
+  });
+
+  it.each([
+    ["an unknown outcome", [{ ...emptyRequestRow, outcome: "maybe" }]],
+    ["an extra key", [{ ...emptyRequestRow, extra: 1 }]],
+    [
+      "a missing key",
+      [{ outcome: "not_found", conversationId: null, turnId: null }],
+    ],
+    ["no row", []],
+    ["two rows", [emptyRequestRow, emptyRequestRow]],
+    ["a non-array result", { outcome: "not_found" }],
+    ["a started row without a token", [{ ...startedRow, runnerToken: null }]],
+    [
+      "a refusal that carries a token",
+      [{ ...emptyRequestRow, runnerToken: id(1) }],
+    ],
+    [
+      "a replay that carries a token",
+      [
+        {
+          ...startedRow,
+          outcome: "replayed",
+          leaseExpiresAt: null,
+          promptVersionId: null,
+          provider: null,
+          model: null,
+          promptTemplate: null,
+        },
+      ],
+    ],
+    ["a malformed turn id", [{ ...startedRow, turnId: "nope" }]],
+    [
+      "an unknown turn status on a replay",
+      [
+        {
+          ...emptyRequestRow,
+          outcome: "replayed",
+          conversationId: id(10),
+          turnId: id(11),
+          turnSequence: 1,
+          turnStatus: "paused",
+        },
+      ],
+    ],
+    ["a bad timestamp", [{ ...startedRow, leaseExpiresAt: "yesterday" }]],
+  ])("throws the runtime error on %s", async (_name, result) => {
+    const fixture = setup(result);
+    await expect(fixture.port.requestAgentTurn(request)).rejects.toThrow(
+      "runtime database error",
+    );
+  });
+
+  it("throws the runtime error when the query fails", async () => {
+    const port = createAgentConversationRepository(
+      () => Promise.reject(new Error("connection refused: secret text")),
+      () => new Error("runtime database error"),
+    );
+    await expect(port.requestAgentTurn(request)).rejects.toThrow(
+      "runtime database error",
+    );
+  });
+
+  it("sends a step with JSON as text and the cost as a number", async () => {
+    const fixture = setup([
+      { outcome: "recorded", messageId: id(20), messageOrdinal: 4 },
+    ]);
+    await expect(
+      fixture.port.recordAgentTurnStep({
+        ...runner,
+        assistantText: "Answer",
+        costMicroUsd: null,
+        displayJson: { card: 1 },
+        final: false,
+        inputTokens: 10,
+        outputTokens: 5,
+        providerStateJson: null,
+        stepIndex: 2,
+      }),
+    ).resolves.toEqual({
+      outcome: "recorded",
+      messageId: id(20),
+      messageOrdinal: 4,
+    });
+    expect(fixture.statements[0]).toContain("private.record_agent_turn_step(");
+    expect(fixture.values[0]).toEqual([
+      id(1),
+      id(2),
+      id(3),
+      id(4),
+      2,
+      "Answer",
+      '{"card":1}',
+      null,
+      10,
+      5,
+      null,
+      false,
+    ]);
+  });
+
+  it.each([
+    "stale",
+    "limit_reached",
+    "not_found",
+    "actor_forbidden",
+    "invalid_request",
+  ])("reads the step refusal %s", async (outcome) => {
+    const fixture = setup([{ outcome, messageId: null, messageOrdinal: null }]);
+    await expect(
+      fixture.port.recordAgentTurnStep({
+        ...runner,
+        assistantText: "a",
+        costMicroUsd: 0,
+        displayJson: null,
+        final: true,
+        inputTokens: 0,
+        outputTokens: 0,
+        providerStateJson: null,
+        stepIndex: 0,
+      }),
+    ).resolves.toEqual({ outcome });
+  });
+
+  it("reads tool call begin and settle", async () => {
+    const begin = setup([
+      {
+        outcome: "replayed",
+        toolCallId: id(30),
+        toolCallOrdinal: 5,
+        toolCallStatus: "ok",
+      },
+    ]);
+    await expect(
+      begin.port.beginAgentToolCall({
+        ...runner,
+        inputJson: { a: 1 },
+        personalData: "none",
+        providerCallId: "call",
+        tier: "read",
+        toolCallId: id(30),
+        toolName: "find_people",
+        toolVersion: 1,
+      }),
+    ).resolves.toEqual({
+      outcome: "replayed",
+      toolCallId: id(30),
+      toolCallOrdinal: 5,
+      toolCallStatus: "ok",
+    });
+    expect(begin.values[0]).toEqual([
+      id(1),
+      id(2),
+      id(3),
+      id(4),
+      id(30),
+      "call",
+      "find_people",
+      1,
+      "read",
+      "none",
+      '{"a":1}',
+    ]);
+
+    const settle = setup([
+      { outcome: "settled", toolCallId: id(30), toolCallStatus: "refused" },
+    ]);
+    await expect(
+      settle.port.settleAgentToolCall({
+        ...runner,
+        modelResultJson: null,
+        outcomeReason: "no_access",
+        resultJson: null,
+        resultKind: null,
+        status: "refused",
+        subjectPersonIds: [id(40)],
+        toolCallId: id(30),
+      }),
+    ).resolves.toEqual({
+      outcome: "settled",
+      toolCallId: id(30),
+      toolCallStatus: "refused",
+    });
+    expect(settle.values[0]).toEqual([
+      id(1),
+      id(2),
+      id(3),
+      id(4),
+      id(30),
+      "refused",
+      "no_access",
+      null,
+      null,
+      null,
+      [id(40)],
+    ]);
+  });
+
+  it.each(["idempotency_conflict", "limit_reached", "stale"])(
+    "reads the begin refusal %s",
+    async (outcome) => {
+      const fixture = setup([
+        {
+          outcome,
+          toolCallId: null,
+          toolCallOrdinal: null,
+          toolCallStatus: null,
+        },
+      ]);
+      await expect(
+        fixture.port.beginAgentToolCall({
+          ...runner,
+          inputJson: {},
+          personalData: "none",
+          providerCallId: "call",
+          tier: "read",
+          toolCallId: id(30),
+          toolName: "find_people",
+          toolVersion: 1,
+        }),
+      ).resolves.toEqual({ outcome });
+    },
+  );
+
+  it("reads complete, fail and control results", async () => {
+    await expect(
+      setup([
+        { outcome: "completed", turnStatus: "succeeded" },
+      ]).port.completeAgentTurn(runner),
+    ).resolves.toEqual({ outcome: "completed" });
+    await expect(
+      setup([
+        { outcome: "tool_call_open", turnStatus: null },
+      ]).port.completeAgentTurn(runner),
+    ).resolves.toEqual({ outcome: "tool_call_open" });
+    await expect(
+      setup([{ outcome: "failed", turnStatus: "failed" }]).port.failAgentTurn({
+        ...runner,
+        errorCode: "provider_timeout",
+      }),
+    ).resolves.toEqual({ outcome: "failed" });
+    await expect(
+      setup([
+        { outcome: "running", leaseExpiresAt: at },
+      ]).port.loadAgentTurnControl(runner),
+    ).resolves.toEqual({ outcome: "running", leaseExpiresAt: at });
+    await expect(
+      setup([
+        { outcome: "stopped", leaseExpiresAt: null },
+      ]).port.loadAgentTurnControl(runner),
+    ).resolves.toEqual({ outcome: "stopped" });
+    await expect(
+      setup([
+        { outcome: "completed", turnStatus: "failed" },
+      ]).port.completeAgentTurn(runner),
+    ).rejects.toThrow("runtime database error");
+    await expect(
+      setup([
+        { outcome: "running", leaseExpiresAt: null },
+      ]).port.loadAgentTurnControl(runner),
+    ).rejects.toThrow("runtime database error");
+  });
+});
+
+const conversationJson = {
+  archivedAt: null,
+  companyId: id(50),
+  createdAt: "2026-11-13T09:00:00.123456+00:00",
+  focusSource: "member",
+  id: id(5),
+  isOwner: true,
+  lastActivityAt: "2026-11-13T09:30:00+00:00",
+  lockVersion: "3",
+  roleId: null,
+  title: "Hiring chat",
+  titleSource: "agent",
+  visibility: "private",
+};
+const turnJson = {
+  completedAt: null,
+  errorCode: null,
+  id: id(3),
+  retryOfTurnId: null,
+  sequence: 1,
+  startedAt: "2026-11-13T09:00:00+00:00",
+  status: "running",
+  stepCount: 0,
+  toolCallCount: 1,
+};
+const messageJson = {
+  author: "assistant",
+  createdAt: "2026-11-13T09:00:01+00:00",
+  display: { card: "people" },
+  id: id(60),
+  kind: "message",
+  ordinal: 1,
+  status: "streaming",
+  stepIndex: 0,
+  text: "Working",
+  turnId: id(3),
+};
+const toolJson = {
+  completedAt: null,
+  id: id(61),
+  kind: "tool_call",
+  ordinal: 2,
+  outcomeReason: null,
+  personalData: "candidate",
+  result: null,
+  resultKind: null,
+  startedAt: "2026-11-13T09:00:02+00:00",
+  status: "running",
+  tier: "read",
+  toolName: "find_people",
+  toolVersion: 1,
+  turnId: id(3),
+};
+const pageJson = {
+  conversation: conversationJson,
+  hasMore: true,
+  items: [messageJson, toolJson],
+  turns: [turnJson],
+};
+const loadCommand = {
+  ...actor,
+  beforeOrdinal: null,
+  conversationId: id(5),
+  limit: 50,
+};
+
+describe("agent conversation repository", () => {
+  it("reads a loaded page with exact keys", async () => {
+    const fixture = setup([{ outcome: "loaded", conversationJson: pageJson }]);
+    const result = await fixture.port.loadAgentConversation(loadCommand);
+    expect(result.outcome).toBe("loaded");
+    if (result.outcome !== "loaded") return;
+    expect(result.page.hasMore).toBe(true);
+    expect(result.page.conversation.lockVersion).toBe("3");
+    expect(result.page.conversation.createdAt).toBeInstanceOf(Date);
+    expect(result.page.items.map((item) => item.kind)).toEqual([
+      "message",
+      "tool_call",
+    ]);
+    expect(result.page.turns[0]?.toolCallCount).toBe(1);
+    expect(fixture.statements[0]).toContain("private.load_agent_conversation(");
+    expect(fixture.values[0]).toEqual([id(1), id(2), id(5), null, 50]);
+  });
+
+  it.each([
+    [
+      "a provider state key on a message",
+      { ...pageJson, items: [{ ...messageJson, providerStateJson: {} }] },
+    ],
+    [
+      "a tool input key",
+      { ...pageJson, items: [{ ...toolJson, inputJson: { a: 1 } }] },
+    ],
+    ["an extra page key", { ...pageJson, extra: true }],
+    [
+      "an unknown author",
+      { ...pageJson, items: [{ ...messageJson, author: "tool" }] },
+    ],
+    [
+      "items out of ordinal order",
+      { ...pageJson, items: [toolJson, messageJson] },
+    ],
+    [
+      "a number lock version",
+      { ...pageJson, conversation: { ...conversationJson, lockVersion: 3 } },
+    ],
+    [
+      "an unknown item kind",
+      { ...pageJson, items: [{ ...messageJson, kind: "note" }] },
+    ],
+  ])("refuses a page with %s", async (_name, page) => {
+    const fixture = setup([{ outcome: "loaded", conversationJson: page }]);
+    await expect(
+      fixture.port.loadAgentConversation(loadCommand),
+    ).rejects.toThrow("runtime database error");
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"])(
+    "reads the load refusal %s",
+    async (outcome) => {
+      const fixture = setup([{ outcome, conversationJson: null }]);
+      await expect(
+        fixture.port.loadAgentConversation(loadCommand),
+      ).resolves.toEqual({ outcome });
+    },
+  );
+
+  it("reads a list page and sends the cursor as text", async () => {
+    const item = {
+      archivedAt: null,
+      companyId: null,
+      createdAt: "2026-11-13T09:00:00+00:00",
+      hasRunningTurn: false,
+      id: id(5),
+      lastActivityAt: "2026-11-13T09:30:00.654321+00:00",
+      lockVersion: "0",
+      roleId: null,
+      title: null,
+      titleSource: null,
+      unread: true,
+      visibility: "private",
+    };
+    const fixture = setup([
+      {
+        outcome: "loaded",
+        conversationsJson: {
+          hasMore: true,
+          items: [item],
+          nextCursor: { id: id(5), lastActivityAt: item.lastActivityAt },
+        },
+      },
+    ]);
+    const result = await fixture.port.listAgentConversations({
+      ...actor,
+      before: { id: id(9), lastActivityAt: "2026-11-13T10:00:00.111111+00:00" },
+      limit: 20,
+      query: "zebra",
+      view: "recent",
+    });
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      hasMore: true,
+      nextCursor: { id: id(5), lastActivityAt: item.lastActivityAt },
+    });
+    expect(fixture.statements[0]).toContain(
+      "private.list_agent_conversations(",
+    );
+    expect(fixture.values[0]).toEqual([
+      id(1),
+      id(2),
+      "recent",
+      "zebra",
+      "2026-11-13T10:00:00.111111+00:00",
+      id(9),
+      20,
+    ]);
+  });
+
+  it("refuses a list whose cursor disagrees with hasMore", async () => {
+    const fixture = setup([
+      {
+        outcome: "loaded",
+        conversationsJson: { hasMore: true, items: [], nextCursor: null },
+      },
+    ]);
+    await expect(
+      fixture.port.listAgentConversations({
+        ...actor,
+        before: null,
+        limit: 20,
+        query: null,
+        view: "recent",
+      }),
+    ).rejects.toThrow("runtime database error");
+  });
+
+  it("reads stop, viewed and the change doors", async () => {
+    await expect(
+      setup([
+        { outcome: "already_settled", turnStatus: "failed" },
+      ]).port.stopAgentTurn({
+        ...actor,
+        correlationId: id(6),
+        turnId: id(3),
+      }),
+    ).resolves.toEqual({ outcome: "already_settled", turnStatus: "failed" });
+    await expect(
+      setup([
+        { outcome: "viewed", lastViewedAt: at },
+      ]).port.markAgentConversationViewed({
+        ...actor,
+        conversationId: id(5),
+      }),
+    ).resolves.toEqual({ outcome: "viewed", lastViewedAt: at });
+
+    const rename = setup([
+      {
+        outcome: "title_locked",
+        lockVersion: "8",
+        title: "Mine",
+        titleSource: "member",
+      },
+    ]);
+    await expect(
+      rename.port.renameAgentConversation({
+        ...change,
+        source: "agent",
+        title: "Theirs",
+      }),
+    ).resolves.toEqual({
+      outcome: "title_locked",
+      lockVersion: "8",
+      title: "Mine",
+      titleSource: "member",
+    });
+    expect(rename.values[0]).toEqual([
+      id(1),
+      id(2),
+      id(5),
+      "7",
+      "Theirs",
+      "agent",
+      id(6),
+    ]);
+
+    await expect(
+      setup([
+        { outcome: "archived", lockVersion: "8" },
+      ]).port.archiveAgentConversation(change),
+    ).resolves.toEqual({ outcome: "archived", lockVersion: "8" });
+    await expect(
+      setup([
+        { outcome: "restored", lockVersion: "9" },
+      ]).port.restoreAgentConversation(change),
+    ).resolves.toEqual({ outcome: "restored", lockVersion: "9" });
+    const focus = setup([{ outcome: "focus_not_found", lockVersion: "7" }]);
+    await expect(
+      focus.port.setAgentConversationFocus({
+        ...change,
+        companyId: id(50),
+        roleId: id(51),
+        source: "member",
+      }),
+    ).resolves.toEqual({ outcome: "focus_not_found", lockVersion: "7" });
+    expect(focus.values[0]).toEqual([
+      id(1),
+      id(2),
+      id(5),
+      "7",
+      id(50),
+      id(51),
+      "member",
+      id(6),
+    ]);
+    await expect(
+      setup([
+        { outcome: "updated", lockVersion: "8" },
+      ]).port.setAgentConversationVisibility({
+        ...change,
+        visibility: "link",
+      }),
+    ).resolves.toEqual({ outcome: "updated", lockVersion: "8" });
+  });
+
+  it.each([
+    ["an outcome another door owns", { outcome: "restored", lockVersion: "8" }],
+    [
+      "a refusal that carries a version",
+      { outcome: "not_found", lockVersion: "8" },
+    ],
+    [
+      "a written outcome without a version",
+      { outcome: "archived", lockVersion: null },
+    ],
+    ["a non-string version", { outcome: "archived", lockVersion: 8 }],
+  ])("refuses an archive result with %s", async (_name, row) => {
+    await expect(
+      setup([row]).port.archiveAgentConversation(change),
+    ).rejects.toThrow("runtime database error");
+  });
+});

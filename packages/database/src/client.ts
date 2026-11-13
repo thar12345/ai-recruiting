@@ -38,6 +38,8 @@ import type {
   EnrollmentControlStore,
   InboundObservationStorePort,
   RetryEnrichmentBatchPort,
+  AgentConversationPort,
+  AgentTurnRunnerPort,
   CampaignCopyDraftPort,
   CandidateReviewPort,
   LinkedInImportReadPort,
@@ -323,6 +325,7 @@ import { verifiedPostgresConnection } from "./transport-security.ts";
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
 
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
+import { createAgentConversationRepository } from "./agent-conversation-repository.ts";
 import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 import {
   createCampaignMembersRepository,
@@ -353,6 +356,8 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     SendingDayControlRecoveryStore,
+    AgentTurnRunnerPort,
+    AgentConversationPort,
     Pick<
       HeyReachExportPorts,
       "loadExportReplay" | "loadExportCandidates" | "commitExport"
@@ -744,6 +749,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const bounceAcknowledgement = createCampaignBounceAcknowledgementRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentConversations = createAgentConversationRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3382,6 +3391,114 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return bounceAcknowledgement.acknowledgeCampaignBounces(...arguments_);
+    },
+    requestAgentTurn: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["requestAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.requestAgentTurn(...arguments_);
+    },
+    recordAgentTurnStep: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["recordAgentTurnStep"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.recordAgentTurnStep(...arguments_);
+    },
+    beginAgentToolCall: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["beginAgentToolCall"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.beginAgentToolCall(...arguments_);
+    },
+    settleAgentToolCall: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["settleAgentToolCall"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.settleAgentToolCall(...arguments_);
+    },
+    completeAgentTurn: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["completeAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.completeAgentTurn(...arguments_);
+    },
+    failAgentTurn: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["failAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.failAgentTurn(...arguments_);
+    },
+    loadAgentTurnControl: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["loadAgentTurnControl"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentTurnControl(...arguments_);
+    },
+    stopAgentTurn: async (
+      ...arguments_: Parameters<AgentConversationPort["stopAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.stopAgentTurn(...arguments_);
+    },
+    loadAgentConversation: async (
+      ...arguments_: Parameters<AgentConversationPort["loadAgentConversation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentConversation(...arguments_);
+    },
+    listAgentConversations: async (
+      ...arguments_: Parameters<AgentConversationPort["listAgentConversations"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.listAgentConversations(...arguments_);
+    },
+    renameAgentConversation: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["renameAgentConversation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.renameAgentConversation(...arguments_);
+    },
+    archiveAgentConversation: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["archiveAgentConversation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.archiveAgentConversation(...arguments_);
+    },
+    restoreAgentConversation: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["restoreAgentConversation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.restoreAgentConversation(...arguments_);
+    },
+    setAgentConversationFocus: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["setAgentConversationFocus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.setAgentConversationFocus(...arguments_);
+    },
+    markAgentConversationViewed: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["markAgentConversationViewed"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.markAgentConversationViewed(...arguments_);
+    },
+    setAgentConversationVisibility: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["setAgentConversationVisibility"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.setAgentConversationVisibility(...arguments_);
     },
     loadExportReplay: async (
       ...arguments_: Parameters<HeyReachExportPorts["loadExportReplay"]>

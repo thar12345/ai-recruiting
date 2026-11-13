@@ -1210,3 +1210,143 @@ it("restricts retained attribution repair to an open worker handle", async () =>
   );
   await web.close();
 });
+
+it("serves the agent conversation doors only to an open web handle", async () => {
+  prismaClient.queryRaw.mockReset();
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const actor = {
+    actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  };
+  const runner = {
+    ...actor,
+    runnerToken: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    turnId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  };
+  const change = {
+    ...actor,
+    conversationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    correlationId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    expectedLockVersion: "0",
+  };
+  const calls = (database: typeof web) => [
+    () =>
+      database.requestAgentTurn({
+        ...actor,
+        conversationId: null,
+        correlationId: change.correlationId,
+        focusCompanyId: null,
+        focusRoleId: null,
+        idempotencyKey: change.conversationId,
+        messageText: "Hello",
+        retryOfTurnId: null,
+      }),
+    () =>
+      database.recordAgentTurnStep({
+        ...runner,
+        assistantText: "a",
+        costMicroUsd: null,
+        displayJson: null,
+        final: false,
+        inputTokens: 0,
+        outputTokens: 0,
+        providerStateJson: null,
+        stepIndex: 0,
+      }),
+    () =>
+      database.beginAgentToolCall({
+        ...runner,
+        inputJson: {},
+        personalData: "none",
+        providerCallId: "call",
+        tier: "read",
+        toolCallId: change.conversationId,
+        toolName: "find_people",
+        toolVersion: 1,
+      }),
+    () =>
+      database.settleAgentToolCall({
+        ...runner,
+        modelResultJson: null,
+        outcomeReason: null,
+        resultJson: null,
+        resultKind: null,
+        status: "refused",
+        subjectPersonIds: [],
+        toolCallId: change.conversationId,
+      }),
+    () => database.completeAgentTurn(runner),
+    () => database.failAgentTurn({ ...runner, errorCode: "provider_timeout" }),
+    () => database.loadAgentTurnControl(runner),
+    () =>
+      database.stopAgentTurn({
+        ...actor,
+        correlationId: change.correlationId,
+        turnId: runner.turnId,
+      }),
+    () =>
+      database.loadAgentConversation({
+        ...actor,
+        beforeOrdinal: null,
+        conversationId: change.conversationId,
+        limit: 10,
+      }),
+    () =>
+      database.listAgentConversations({
+        ...actor,
+        before: null,
+        limit: 10,
+        query: null,
+        view: "recent",
+      }),
+    () =>
+      database.renameAgentConversation({
+        ...change,
+        source: "member",
+        title: "Title",
+      }),
+    () => database.archiveAgentConversation(change),
+    () => database.restoreAgentConversation(change),
+    () =>
+      database.setAgentConversationFocus({
+        ...change,
+        companyId: null,
+        roleId: null,
+        source: null,
+      }),
+    () =>
+      database.markAgentConversationViewed({
+        ...actor,
+        conversationId: change.conversationId,
+      }),
+    () =>
+      database.setAgentConversationVisibility({
+        ...change,
+        visibility: "link",
+      }),
+  ];
+
+  for (const call of calls(worker))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { outcome: "not_found", turnStatus: null },
+  ]);
+  await expect(
+    web.stopAgentTurn({
+      ...actor,
+      correlationId: change.correlationId,
+      turnId: runner.turnId,
+    }),
+  ).resolves.toEqual({ outcome: "not_found" });
+  expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+
+  await web.close();
+  prismaClient.queryRaw.mockClear();
+  for (const call of calls(web))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  await worker.close();
+});

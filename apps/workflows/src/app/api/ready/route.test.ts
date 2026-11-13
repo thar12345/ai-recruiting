@@ -413,6 +413,48 @@ function databaseHandle(
     acknowledgeCampaignBounces: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    requestAgentTurn: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
+    recordAgentTurnStep: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    beginAgentToolCall: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    settleAgentToolCall: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    completeAgentTurn: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    failAgentTurn: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentTurnControl: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    stopAgentTurn: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    listAgentConversations: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    renameAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    archiveAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    restoreAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    setAgentConversationFocus: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    markAgentConversationViewed: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    setAgentConversationVisibility: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadCampaignMembersSnapshot: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
