@@ -1790,6 +1790,34 @@ describe("claimSourcingScanPage", () => {
     expect(result).toEqual({ outcome: "already_settled" });
   });
 
+  it("maps a requester the claim found inactive to its own outcome", async () => {
+    const { port } = repository([
+      {
+        claimToken: null,
+        companyId: null,
+        cursorIn: null,
+        jobId: ids.job,
+        leaseExpiresAt: null,
+        nextEligibleAt: null,
+        outcome: "requester_inactive",
+        pageId: null,
+        pageOrdinal: null,
+        pageSize: null,
+        roleId: null,
+        runId: ids.run,
+        specJson: null,
+        poolAsOfDate: null,
+        queryVariant: null,
+        remainingCostMicroUsd: null,
+        remainingCreditMilli: null,
+        stopReason: null,
+        variantIndex: null,
+      },
+    ]);
+    const result = await port.claimSourcingScanPage(ids.job, 1);
+    expect(result).toEqual({ outcome: "requester_inactive" });
+  });
+
   it("refuses an invalid ordinal without querying", async () => {
     const { port, execute } = repository([]);
     const result = await port.claimSourcingScanPage(ids.job, 0);

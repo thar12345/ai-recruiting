@@ -575,9 +575,18 @@ describe("schema compatibility", () => {
     // The agent tool read doors are new web-only functions that nothing calls
     // yet, so this revision moves the head without raising a runtime floor. The
     // web minimum moves when a web build first calls them.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113110000");
+    // The requester check revision changes what the worker's page claim does:
+    // it settles a revoked requester's run failed, and a worker that predates
+    // it keeps claiming pages for a Member who has lost access, so the worker
+    // minimum moves to it. A worker that predates the new outcome still fails
+    // closed, because the claim has already settled the run and its decoder
+    // throws on the unknown answer. Web only reads the failure code, so its
+    // minimum and the ledger floor stay put; a deployed web that has not
+    // learned the code throws on a run that failed with it, which needs a
+    // revocation and a claim inside the deploy window.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113120000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261105171311");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113120000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

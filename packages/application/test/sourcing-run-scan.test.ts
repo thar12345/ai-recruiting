@@ -180,7 +180,12 @@ describe("runSourcingScanPage", () => {
     },
   );
 
-  it.each(["not_found", "already_settled", "role_inactive"] as const)(
+  it.each([
+    "not_found",
+    "already_settled",
+    "role_inactive",
+    "requester_inactive",
+  ] as const)(
     "passes a claim-settled outcome %s straight through",
     async (outcome) => {
       const port = fakePort({

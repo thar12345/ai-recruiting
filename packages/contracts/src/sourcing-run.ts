@@ -19,8 +19,9 @@ import {
  * argument is built from.
  */
 
-/** Failure codes on a persisted run. Dedicated recovery and inactive-Role
- * settlement paths write their own codes outside `private.fail_sourcing_run`. */
+/** Failure codes on a persisted run. Dedicated recovery and inactive-Role or
+ * inactive-requester settlement paths write their own codes outside
+ * `private.fail_sourcing_run`. */
 export const sourcingRunFailureCodes = [
   "configuration_unavailable",
   "provider_authentication_failed",
@@ -35,6 +36,7 @@ export const sourcingRunFailureCodes = [
   "sourcing_run_spec_invalid",
   "sourcing_scoring_incomplete",
   "role_inactive",
+  "requester_inactive",
   "workflow_retries_exhausted",
 ] as const;
 
@@ -45,6 +47,7 @@ export const sourcingRunFailFunctionCodes = sourcingRunFailureCodes.filter(
   (code) =>
     code !== "workflow_retries_exhausted" &&
     code !== "role_inactive" &&
+    code !== "requester_inactive" &&
     code !== "sourcing_scoring_incomplete",
 );
 

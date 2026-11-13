@@ -109,6 +109,7 @@ const failureKeys = {
     "components.runStatus.failures.providerResponseInvalid",
   provider_timeout: "components.runStatus.failures.providerTimeout",
   provider_unavailable: "components.runStatus.failures.providerUnavailable",
+  requester_inactive: "components.runStatus.failures.requesterInactive",
   role_inactive: "components.runStatus.failures.roleInactive",
   sourcing_run_spec_invalid:
     "components.runStatus.failures.sourcingRunSpecInvalid",

@@ -360,6 +360,52 @@ describe("execute-sourcing-scan-v1", () => {
     expect(search.requests).toHaveLength(0);
   });
 
+  it("ends the function without a page when the requester is no longer active", async () => {
+    vi.mocked(db.claimSourcingScanPage).mockResolvedValue({
+      outcome: "requester_inactive",
+    });
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "requester_inactive" });
+    expect(search.requests).toHaveLength(0);
+    expect(db.claimSourcingScanPage).toHaveBeenCalledTimes(1);
+    expect(db.completeSourcingRun).not.toHaveBeenCalled();
+  });
+
+  it("stops scanning at the next page when the requester is revoked mid-run", async () => {
+    vi.mocked(db.claimSourcingScanPage)
+      .mockResolvedValueOnce({
+        claimToken: ids.claim,
+        companyId: ids.company,
+        cursorIn: null,
+        jobId: ids.job,
+        outcome: "page",
+        pageId: ids.page1,
+        pageOrdinal: 1,
+        pageSize: 100,
+        roleId: ids.role,
+        runId: ids.run,
+        poolAsOfDate: null,
+        remainingCostMicroUsd: null,
+        remainingCreditMilli: 30_000,
+        specJson: spec,
+        variant: null,
+      })
+      .mockResolvedValueOnce({ outcome: "requester_inactive" });
+    const search = new FakeSourcingRunSearch("accepted");
+    const engine = workflow(db, search);
+    const result = await engine.execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({ outcome: "requester_inactive" });
+    expect(search.requests).toHaveLength(1);
+    expect(db.claimSourcingScanPage).toHaveBeenCalledTimes(2);
+    expect(db.completeSourcingRun).not.toHaveBeenCalled();
+  });
+
   it("stops scanning after the page in flight when the run is stopped between pages", async () => {
     vi.mocked(db.claimSourcingScanPage)
       .mockResolvedValueOnce({

@@ -117,7 +117,16 @@ export { requirementPassCountsForPage, sourcingChecklistSpecNeedsCompanyFacts };
 // -----------------------------------------------------------------------
 
 export type ClaimSourcingScanPagePortResult =
-  | Readonly<{ outcome: "not_found" | "already_settled" | "role_inactive" }>
+  | Readonly<{
+      outcome:
+        | "not_found"
+        | "already_settled"
+        | "role_inactive"
+        /** PRO-572. The Member who requested the run is no longer active: the
+         * claim has settled the run and its job failed, so nothing more is
+         * claimed. */
+        | "requester_inactive";
+    }>
   /** The page at this ordinal already settled `persisted` -- move on to the
    * next ordinal without touching the provider or the database again. */
   | Readonly<{ outcome: "already_persisted" }>
@@ -285,7 +294,12 @@ export type RunSourcingScanPageOutcome =
     }>
   | Readonly<{
       outcome:
-        "already_settled" | "busy" | "failed" | "not_found" | "role_inactive";
+        | "already_settled"
+        | "busy"
+        | "failed"
+        | "not_found"
+        | "requester_inactive"
+        | "role_inactive";
     }>
   | Readonly<{ nextEligibleAt: string; outcome: "waiting" }>;
 

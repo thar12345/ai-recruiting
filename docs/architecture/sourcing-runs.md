@@ -55,6 +55,16 @@ one provider page:
 `claimed`, `dispatched`, then `persisted`, `failed` or `ambiguous`. The row holds
 cursors, credits, counts and per-requirement pass counts.
 
+- The claim refuses a page for authority before it issues one. An inactive Role
+  or Company answers `role_inactive`, then a run whose `requested_by_member_id`
+  is no longer an `active` Member answers `requester_inactive`, for either
+  provider. Each settles the run and its job `failed` with that code in the same
+  call, so the next claim answers `already_settled` and no page exists to pay for.
+  The Member is read without a lock, so a revocation that commits while a page
+  is in flight stops the run at the next claim. Neither refusal charges or marks
+  a page a crash left `dispatched`, unlike the re-claim path below.
+  `requester_inactive` is not a code `fail_sourcing_run` accepts, and
+  `execute-sourcing-scan-v1` ends on it like any other settled claim.
 - Each paid page is fenced with `claim_provider_effect` and
   `complete_provider_effect`, key `v1|sourcing_scan_page|<page id>`. A page found
   still `dispatched` after a crash becomes `ambiguous`. The run then fails with

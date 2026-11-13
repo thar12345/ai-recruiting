@@ -1152,6 +1152,7 @@ const scanClaimBareOutcomes: ReadonlySet<string> = new Set([
   "not_found",
   "already_settled",
   "role_inactive",
+  "requester_inactive",
   "already_persisted",
   "ambiguous",
 ]);
@@ -1173,6 +1174,7 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
           | "already_settled"
           | "ambiguous"
           | "not_found"
+          | "requester_inactive"
           | "role_inactive"
         ),
     });

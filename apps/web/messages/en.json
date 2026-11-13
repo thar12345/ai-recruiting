@@ -1206,6 +1206,7 @@
               "sourcingRunSpecInvalid": "This search can't be run as written.",
               "sourcingScoringIncomplete": "Some profiles weren't judged. Try again to judge only those.",
               "roleInactive": "The Role isn't active, so the search stopped.",
+              "requesterInactive": "The person who started this search no longer has access, so the search stopped.",
               "workflowRetriesExhausted": "The search kept failing and was given up.",
               "unknown": "Something went wrong."
             },
