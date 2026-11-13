@@ -46,7 +46,7 @@ function parseCallbackQuery(url: URL): CallbackQuery | null {
 }
 
 function fixedRedirect(
-  path: "/not-authorized" | "/roles",
+  path: "/" | "/not-authorized",
   appOrigin: string,
   responseHeaders?: Headers,
 ): NextResponse {
@@ -145,11 +145,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     }
 
     authContext.commitCookies();
-    return fixedRedirect(
-      "/roles",
-      config.appOrigin,
-      authContext.responseHeaders,
-    );
+    return fixedRedirect("/", config.appOrigin, authContext.responseHeaders);
   } catch {
     return localSignOutDenial(config.appOrigin, authContext ?? null);
   }

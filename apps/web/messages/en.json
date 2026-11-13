@@ -36,6 +36,11 @@
       "remove": "Remove"
     },
     "Chat": {
+      "shell": {
+        "home": {
+          "heading": "Who are we hiring for today?"
+        }
+      },
       "display": {
         "factList": {
           "label": "Details"
@@ -163,6 +168,7 @@
     "Shell": {
       "appName": "Provena OS",
       "navigationLabel": "Primary navigation",
+      "chat": "Chat",
       "roles": "Roles",
       "triage": "Triage",
       "triageUnread": "Triage, {count, number} unread",

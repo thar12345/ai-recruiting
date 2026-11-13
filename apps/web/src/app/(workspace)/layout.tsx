@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/product/app-shell";
+import { readChatPilot } from "@/features/chat/chat-pilot.server";
 import { SequenceDraftProvider } from "@/features/outreach/sequence-drafts";
 import { loadTriageBadgeData } from "@/features/triage/badge-data";
 import { triageInboxEnabled } from "@/features/triage/triage-runtime-availability.server";
@@ -20,14 +21,16 @@ export default async function WorkspaceLayout({
   // Closed, the gate makes no badge read at all.
   const triageOn = triageInboxEnabled();
   const tasksOn = slackClientApprovalEnabled();
-  const [triageUnread, tasksBadge] = await Promise.all([
+  const [triageUnread, tasksBadge, chatPilot] = await Promise.all([
     triageOn ? loadTriageBadgeData().then(toTriageBadgeCount) : null,
     tasksOn ? loadTasksBadgeSnapshot() : null,
+    readChatPilot(activeMember),
   ]);
   return (
     <SequenceDraftProvider memberId={activeMember.id}>
       <AppShell
         member={member}
+        chatEnabled={chatPilot === "enrolled"}
         triageEnabled={triageOn}
         triageUnread={triageUnread}
         tasksEnabled={tasksOn}

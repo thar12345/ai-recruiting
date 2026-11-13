@@ -104,7 +104,7 @@ describe("root Auth proxy", () => {
     },
   );
 
-  it("redirects an optimistic authenticated login request to the fixed workspace", async () => {
+  it("redirects an optimistic authenticated login request to the landing, which picks the home", async () => {
     refreshProxySession.mockResolvedValue(session("authenticated"));
 
     const response = await proxy(
@@ -112,13 +112,11 @@ describe("root Auth proxy", () => {
     );
 
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe(
-      "https://app.provena.test/roles",
-    );
+    expect(response.headers.get("location")).toBe("https://app.provena.test/");
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it("does not replay an authenticated login mutation against the workspace", async () => {
+  it("does not replay an authenticated login mutation against the landing", async () => {
     refreshProxySession.mockResolvedValue(session("authenticated"));
 
     const response = await proxy(
@@ -129,9 +127,7 @@ describe("root Auth proxy", () => {
     );
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(
-      "https://app.provena.test/roles",
-    );
+    expect(response.headers.get("location")).toBe("https://app.provena.test/");
   });
 
   it("redirects an anonymous human request to one fixed login path", async () => {

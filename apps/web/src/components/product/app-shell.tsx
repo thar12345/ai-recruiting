@@ -17,6 +17,7 @@ import {
   ChevronUpIcon,
   InboxIcon,
   LogOutIcon,
+  MessageSquareIcon,
   SettingsIcon,
 } from "lucide-react";
 
@@ -54,15 +55,17 @@ import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
 import { useSequenceDraftStore } from "@/features/outreach/sequence-drafts";
 import { signOut } from "@/lib/auth/actions";
 
-type ShellRoute = "/roles" | "/triage" | "/companies" | "/settings" | "/tasks";
+type ShellRoute =
+  "/chat" | "/roles" | "/triage" | "/companies" | "/settings" | "/tasks";
 
 type NavigationItem = {
   href: ShellRoute;
   icon: ComponentType;
-  labelKey: "roles" | "triage" | "companies" | "settings" | "tasks";
+  labelKey: "chat" | "roles" | "triage" | "companies" | "settings" | "tasks";
 };
 
 const navigationItems: readonly NavigationItem[] = [
+  { href: "/chat", icon: MessageSquareIcon, labelKey: "chat" },
   {
     href: "/roles",
     icon: BriefcaseBusinessIcon,
@@ -104,6 +107,7 @@ export function AppShell({
   tasksEnabled = false,
   tasksOpen = null,
   tasksReadAt = 0,
+  chatEnabled = false,
 }: {
   children: React.ReactNode;
   member: AppShellMember;
@@ -123,6 +127,8 @@ export function AppShell({
   tasksOpen?: number | null;
   /** Identifies a new server read even when its count matches an older read. */
   tasksReadAt?: number;
+  /** Whether the Member is enrolled in the chat pilot. */
+  chatEnabled?: boolean;
 }) {
   const t = useTranslations("Product.Shell");
   const draftStore = useSequenceDraftStore();
@@ -155,6 +161,7 @@ export function AppShell({
             <SidebarGroupContent>
               <nav aria-label={t("navigationLabel")}>
                 <PrimaryNavigation
+                  chatEnabled={chatEnabled}
                   triageEnabled={triageEnabled}
                   triageUnread={triageUnread}
                   tasksEnabled={tasksEnabled}
@@ -331,12 +338,14 @@ function useNavigationBadges(
 }
 
 function PrimaryNavigation({
+  chatEnabled,
   triageEnabled,
   triageUnread: triageUnreadFromLayout,
   tasksEnabled,
   tasksOpen: tasksOpenFromLayout,
   tasksReadAt,
 }: {
+  chatEnabled: boolean;
   triageEnabled: boolean;
   triageUnread: number | null;
   tasksEnabled: boolean;
@@ -367,6 +376,7 @@ function PrimaryNavigation({
     <SidebarMenu>
       {navigationItems.map((item) => {
         if (item.href === "/tasks" && !tasksEnabled) return null;
+        if (item.href === "/chat" && !chatEnabled) return null;
         const Icon = item.icon;
         const isActive =
           pathname === item.href || pathname.startsWith(`${item.href}/`);

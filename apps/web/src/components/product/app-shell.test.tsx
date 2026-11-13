@@ -372,3 +372,57 @@ describe("AppShell Tasks badge", () => {
     ).toBeVisible();
   });
 });
+
+describe("AppShell Chat entry", () => {
+  beforeEach(() => {
+    navigationState.pathname = "/roles";
+  });
+
+  it("adds the Chat entry first, and only for an enrolled Member", () => {
+    const view = renderWithIntl(
+      <AppShell member={member} triageEnabled={false} triageUnread={null}>
+        <p>content</p>
+      </AppShell>,
+    );
+    expect(
+      navigation().queryByRole("link", { name: "Chat" }),
+    ).not.toBeInTheDocument();
+    expect(navigation().getAllByRole("link")).toHaveLength(4);
+
+    view.rerender(
+      <AppShell
+        member={member}
+        chatEnabled
+        triageEnabled={false}
+        triageUnread={null}
+      >
+        <p>content</p>
+      </AppShell>,
+    );
+    expect(navigation().getByRole("link", { name: "Chat" })).toHaveAttribute(
+      "href",
+      "/chat",
+    );
+    expect(navigation().getAllByRole("link")[0]).toHaveAccessibleName("Chat");
+  });
+
+  it("marks Chat current on a conversation", () => {
+    navigationState.pathname = "/chat/0b1c2d3e";
+    renderWithIntl(
+      <AppShell
+        member={member}
+        chatEnabled
+        triageEnabled={false}
+        triageUnread={null}
+      >
+        <p>content</p>
+      </AppShell>,
+    );
+    expect(navigation().getByRole("link", { name: "Chat" })).toHaveAttribute(
+      "data-active",
+    );
+    expect(
+      navigation().getByRole("link", { name: "Roles" }),
+    ).not.toHaveAttribute("data-active");
+  });
+});
