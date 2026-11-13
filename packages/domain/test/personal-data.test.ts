@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   findPersonalDataMatches,
   findUnsafeEventValues,
+  personalDataRedactionToken,
+  redactPersonalData,
 } from "../src/index.js";
 
 /**
@@ -102,5 +104,57 @@ describe("findPersonalDataMatches", () => {
         "provider rejected request headers authorization=Bearer abcd1234efgh5678",
       ).map(({ kind }) => kind),
     ).toEqual(["credential"]);
+  });
+});
+
+describe("redactPersonalData", () => {
+  it("masks every detector kind and leaves nothing a detector finds", () => {
+    const text = [
+      `Write to ${seededPersonalData.email}`,
+      `or call ${seededPersonalData.phone}.`,
+      `Profile: ${seededPersonalData.profileUrl}`,
+      `Key ${seededPersonalData.credential}`,
+    ].join(" ");
+
+    const redacted = redactPersonalData(text);
+
+    expect(findPersonalDataMatches(redacted)).toEqual([]);
+    for (const value of Object.values(seededPersonalData)) {
+      expect(redacted).not.toContain(value);
+    }
+    expect(redacted.split(personalDataRedactionToken)).toHaveLength(5);
+    expect(redacted).toContain("Write to ");
+  });
+
+  it("keeps ordinary prose, numbers and safe identifiers", () => {
+    const text =
+      "Own the payments platform, 5 to 8 years, run 12 at 2026-08-31T12:00:00.000Z for 3f1a5c7e-9b2d-4a6f-8c11-0d2e4f6a8b3c.";
+
+    expect(redactPersonalData(text)).toBe(text);
+  });
+
+  it("masks every occurrence and is stable when applied twice", () => {
+    const text = `a ${seededPersonalData.email} b ${seededPersonalData.email}`;
+
+    const once = redactPersonalData(text);
+
+    expect(once).toBe(
+      `a ${personalDataRedactionToken} b ${personalDataRedactionToken}`,
+    );
+    expect(redactPersonalData(once)).toBe(once);
+  });
+
+  it("masks a phone number next to a safe identifier without eating the identifier", () => {
+    const id = "3f1a5c7e-9b2d-4a6f-8c11-0d2e4f6a8b3c";
+
+    const redacted = redactPersonalData(
+      `${id} ${seededPersonalData.phone} ${id}`,
+    );
+
+    expect(redacted).toBe(`${id} ${personalDataRedactionToken} ${id}`);
+  });
+
+  it("returns an empty string unchanged", () => {
+    expect(redactPersonalData("")).toBe("");
   });
 });

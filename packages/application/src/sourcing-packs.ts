@@ -1,0 +1,638 @@
+/**
+ * PRO-583. The agent's read of a Role's candidate packs. A pack is one of the
+ * Role's checklist search runs: there is no pack table and no copy of a run's
+ * results, so a pack is always drawn from what the Sourcing tab reads. The
+ * candidates and bands come from the results page with the same query the tab
+ * sends (`sourcingCardsBandQuery`), the people behind them from a narrow web
+ * door, and each requirement is reduced to Met, Not confirmed or Short.
+ *
+ * Nothing here returns evidence values. A candidate keeps its id, person id,
+ * initials, band and one verdict per requirement; the saved profile is read for
+ * one candidate at a time and kept apart.
+ */
+
+import type {
+  SourcingResultsBandFilter,
+  SourcingResultsPageSize,
+} from "@provena/contracts";
+import {
+  partialDateMonthSpan,
+  type PartialCalendarDate,
+} from "@provena/domain";
+
+import type { SourcingCardProfilesPort } from "./sourcing-card-profiles.ts";
+import type { SourcingReviewFacetsProfile } from "./sourcing-review-facets.ts";
+import {
+  loadSourcingRunResultsPage,
+  type SourcingChecklistEvidence,
+  type SourcingRunPort,
+  type SourcingRunResultRow,
+} from "./sourcing-run.ts";
+
+export const sourcingRequirementVerdicts = Object.freeze([
+  "met",
+  "not_confirmed",
+  "short",
+] as const);
+export type SourcingRequirementVerdict =
+  (typeof sourcingRequirementVerdicts)[number];
+
+type EvidenceRequirement = SourcingChecklistEvidence["requirements"][number];
+
+/**
+ * One requirement's verdict from its stored status and, for a judged
+ * requirement, the judge's own verdict. A met requirement is Met. One nobody
+ * could settle (unverified, still being judged, or not enough evidence) is Not
+ * confirmed. One the person came close to or missed (near, fail, partly, not)
+ * is Short. A judged requirement's status is derived from its verdict, so the
+ * two agree; the verdict wins when both are present.
+ */
+export function sourcingRequirementVerdict(
+  status: EvidenceRequirement["status"],
+  judgement: NonNullable<EvidenceRequirement["judgement"]>["verdict"] | null,
+): SourcingRequirementVerdict {
+  if (judgement !== null) {
+    switch (judgement) {
+      case "met":
+        return "met";
+      case "not_enough_evidence":
+        return "not_confirmed";
+      case "partly":
+      case "not":
+        return "short";
+    }
+  }
+  switch (status) {
+    case "pass":
+      return "met";
+    case "unverified":
+    case "pending_judgement":
+      return "not_confirmed";
+    case "near":
+    case "fail":
+      return "short";
+  }
+}
+
+/**
+ * The query the Sourcing tab's cards send for one band of a run, so the tab and
+ * the agent read the same rows: every other filter is off and the page is the
+ * first of the given size.
+ */
+export function sourcingCardsBandQuery(
+  band: SourcingResultsBandFilter,
+  page: number,
+  pageSize: SourcingResultsPageSize,
+) {
+  return Object.freeze({
+    band,
+    company: null,
+    page,
+    pageSize,
+    review: "all" as const,
+    score: "all" as const,
+    tier: "all" as const,
+  });
+}
+
+/** Up to two capital letters: the first letters of the first and last name. */
+export function candidateInitials(fullName: string): string {
+  const letters = fullName
+    .split(/\s+/u)
+    .filter((word) => word !== "")
+    .map((word) => [...word][0]?.toLocaleUpperCase() ?? "");
+  if (letters.length === 0) return "?";
+  const first = letters[0] ?? "";
+  const last = letters.length > 1 ? (letters[letters.length - 1] ?? "") : "";
+  return `${first}${last}`;
+}
+
+export type AgentSourcingActor = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+}>;
+
+export const agentSourcingPacksMaximumLimit = 20;
+export const agentSourcingResultsMaximumResultIds = 100;
+/** Candidates of one band a pack carries: the widest page that fits both
+ * bands inside the results door's 100 ids. */
+export const sourcingPackBandPageSize = 50;
+
+export type AgentSourcingPackRequirement = Readonly<{
+  id: string;
+  label: string;
+  protected: boolean;
+}>;
+
+export type AgentSourcingPackRow = Readonly<{
+  createdAt: Date;
+  matchCount: number;
+  nearMissCount: number;
+  readable: boolean;
+  /** Only when one run was asked for. */
+  requirements: readonly AgentSourcingPackRequirement[] | null;
+  runId: string;
+  runNumber: number;
+  source: "crust_search" | "exa_search";
+  status: string;
+  strategyId: string;
+  strategyVersionId: string;
+  threadNumber: number;
+}>;
+
+export type AgentSourcingPacksCommand = AgentSourcingActor &
+  Readonly<{
+    limit: number;
+    roleId: string;
+    runId: string | null;
+  }>;
+
+export type AgentSourcingPacksOutcome =
+  | Readonly<{
+      outcome: "loaded";
+      packs: readonly AgentSourcingPackRow[];
+      totalCount: number;
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "invalid_request"
+        | "role_not_found"
+        | "run_not_found";
+    }>;
+
+export type AgentSourcingResultRow = Readonly<{
+  band: "match" | "near_miss";
+  checklistEvidence: SourcingChecklistEvidence | null;
+  personId: string;
+  resultId: string;
+}>;
+
+export type AgentSourcingResultsCommand = AgentSourcingActor &
+  Readonly<{
+    resultIds: readonly string[];
+    roleId: string;
+    runId: string;
+  }>;
+
+export type AgentSourcingResultsOutcome =
+  | Readonly<{ outcome: "loaded"; rows: readonly AgentSourcingResultRow[] }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "invalid_request"
+        | "role_not_found"
+        | "run_not_found";
+    }>;
+
+export interface SourcingPacksPort {
+  loadAgentSourcingPacks(
+    command: AgentSourcingPacksCommand,
+  ): Promise<AgentSourcingPacksOutcome>;
+  loadAgentSourcingResults(
+    command: AgentSourcingResultsCommand,
+  ): Promise<AgentSourcingResultsOutcome>;
+}
+
+export type SourcingPackSummary = Readonly<{
+  createdAt: Date;
+  matches: number;
+  nearMisses: number;
+  packId: string;
+  readable: boolean;
+  runNumber: number;
+  source: "crust_search" | "exa_search";
+  status: string;
+  threadId: string;
+  threadNumber: number;
+}>;
+
+type PackError =
+  | Readonly<{
+      code: "sourcing_pack_forbidden";
+      kind: "forbidden";
+    }>
+  | Readonly<{
+      code: "sourcing_pack_not_found";
+      kind: "not_found";
+    }>
+  | Readonly<{
+      code: "sourcing_pack_not_ready";
+      kind: "conflict";
+    }>
+  | Readonly<{
+      code: "sourcing_pack_unavailable";
+      kind: "unavailable";
+    }>;
+
+export type ListSourcingPacksResult =
+  | Readonly<{
+      ok: true;
+      packs: readonly SourcingPackSummary[];
+      total: number;
+    }>
+  | Readonly<{ error: PackError; ok: false }>;
+
+const forbidden = Object.freeze({
+  code: "sourcing_pack_forbidden",
+  kind: "forbidden",
+} as const);
+const notFound = Object.freeze({
+  code: "sourcing_pack_not_found",
+  kind: "not_found",
+} as const);
+const notReady = Object.freeze({
+  code: "sourcing_pack_not_ready",
+  kind: "conflict",
+} as const);
+const unavailable = Object.freeze({
+  code: "sourcing_pack_unavailable",
+  kind: "unavailable",
+} as const);
+
+function failure(error: PackError): Readonly<{ error: PackError; ok: false }> {
+  return Object.freeze({ error, ok: false as const });
+}
+
+/** A door outcome that is not `loaded`, as the error a caller maps. */
+function refusalOf(
+  outcome:
+    "actor_forbidden" | "invalid_request" | "role_not_found" | "run_not_found",
+): PackError {
+  switch (outcome) {
+    case "actor_forbidden":
+      return forbidden;
+    case "role_not_found":
+    case "run_not_found":
+      return notFound;
+    case "invalid_request":
+      return unavailable;
+  }
+}
+
+function summaryOf(pack: AgentSourcingPackRow): SourcingPackSummary {
+  return Object.freeze({
+    createdAt: pack.createdAt,
+    matches: pack.matchCount,
+    nearMisses: pack.nearMissCount,
+    packId: pack.runId,
+    readable: pack.readable,
+    runNumber: pack.runNumber,
+    source: pack.source,
+    status: pack.status,
+    threadId: pack.strategyId,
+    threadNumber: pack.threadNumber,
+  });
+}
+
+/** The Role's packs, newest run first, at most `limit`. */
+export async function listSourcingPacks(
+  port: Pick<SourcingPacksPort, "loadAgentSourcingPacks">,
+  query: AgentSourcingActor & Readonly<{ limit: number; roleId: string }>,
+): Promise<ListSourcingPacksResult> {
+  const result = await port.loadAgentSourcingPacks({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    limit: query.limit,
+    roleId: query.roleId,
+    runId: null,
+  });
+  if (result.outcome !== "loaded") return failure(refusalOf(result.outcome));
+  return Object.freeze({
+    ok: true as const,
+    packs: Object.freeze(result.packs.map(summaryOf)),
+    total: result.totalCount,
+  });
+}
+
+export type SourcingPackCandidate = Readonly<{
+  band: "match" | "near_miss";
+  /** The result row's id: what the Sourcing tab calls a card. */
+  candidateId: string;
+  initials: string;
+  personId: string;
+  /** One verdict per pack requirement, in the pack's requirement order. */
+  verdicts: readonly SourcingRequirementVerdict[];
+}>;
+
+export type SourcingPack = SourcingPackSummary &
+  Readonly<{
+    matchCandidates: readonly SourcingPackCandidate[];
+    nearMissCandidates: readonly SourcingPackCandidate[];
+    requirements: readonly AgentSourcingPackRequirement[];
+  }>;
+
+export type LoadSourcingPackResult =
+  | Readonly<{ ok: true; pack: SourcingPack }>
+  | Readonly<{ error: PackError; ok: false }>;
+
+function verdictsOf(
+  requirements: readonly AgentSourcingPackRequirement[],
+  evidence: SourcingChecklistEvidence | null,
+): readonly SourcingRequirementVerdict[] {
+  return Object.freeze(
+    requirements.map((requirement) => {
+      const entry = evidence?.requirements.find(
+        (candidate) => candidate.id === requirement.id,
+      );
+      return entry === undefined
+        ? ("not_confirmed" as const)
+        : sourcingRequirementVerdict(
+            entry.status,
+            entry.judgement?.verdict ?? null,
+          );
+    }),
+  );
+}
+
+type PackPorts = Pick<SourcingRunPort, "loadSourcingRunResultsPage"> &
+  SourcingPacksPort;
+
+type BandRead = Readonly<{
+  rows: readonly SourcingRunResultRow[];
+  totalCount: number;
+}>;
+
+/**
+ * One pack: its first fifty Matches and first fifty Near misses, in the order
+ * the Sourcing tab lists them, each with a verdict per requirement. A pack
+ * whose run the results page cannot read yet is `not_ready`. A row that leaves
+ * the page between its read and the person read is dropped rather than named
+ * without a person, so every candidate returned has one.
+ */
+export async function loadSourcingPack(
+  ports: PackPorts,
+  query: AgentSourcingActor & Readonly<{ packId: string; roleId: string }>,
+): Promise<LoadSourcingPackResult> {
+  const packs = await ports.loadAgentSourcingPacks({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    limit: 1,
+    roleId: query.roleId,
+    runId: query.packId,
+  });
+  if (packs.outcome !== "loaded") return failure(refusalOf(packs.outcome));
+  const row = packs.packs[0];
+  if (row?.requirements == null) return failure(unavailable);
+  if (!row.readable) return failure(notReady);
+  const { requirements } = row;
+
+  const readBand = async (
+    band: "match" | "near_miss",
+  ): Promise<BandRead | PackError> => {
+    const page = await loadSourcingRunResultsPage(ports, {
+      actorAuthUserId: query.actorAuthUserId,
+      actorMemberId: query.actorMemberId,
+      ...sourcingCardsBandQuery(band, 1, sourcingPackBandPageSize),
+      roleId: query.roleId,
+      runId: row.runId,
+      strategyId: row.strategyId,
+    });
+    if (!page.ok) {
+      return page.error.kind === "forbidden" ? forbidden : notFound;
+    }
+    return Object.freeze({
+      rows: page.rows,
+      totalCount: page.pagination.totalCount,
+    });
+  };
+  const [matches, nearMisses] = await Promise.all([
+    readBand("match"),
+    readBand("near_miss"),
+  ]);
+  if ("code" in matches) return failure(matches);
+  if ("code" in nearMisses) return failure(nearMisses);
+
+  const rows = [...matches.rows, ...nearMisses.rows];
+  const people = new Map<string, string>();
+  if (rows.length > 0) {
+    const results = await ports.loadAgentSourcingResults({
+      actorAuthUserId: query.actorAuthUserId,
+      actorMemberId: query.actorMemberId,
+      resultIds: rows.map((candidate) => candidate.resultId),
+      roleId: query.roleId,
+      runId: row.runId,
+    });
+    if (results.outcome !== "loaded") {
+      return failure(refusalOf(results.outcome));
+    }
+    for (const result of results.rows) {
+      people.set(result.resultId.toLowerCase(), result.personId);
+    }
+  }
+
+  const candidatesOf = (
+    band: "match" | "near_miss",
+    bandRows: readonly SourcingRunResultRow[],
+  ): readonly SourcingPackCandidate[] =>
+    Object.freeze(
+      bandRows.flatMap((candidate) => {
+        const personId = people.get(candidate.resultId.toLowerCase());
+        return personId === undefined
+          ? []
+          : [
+              Object.freeze({
+                band,
+                candidateId: candidate.resultId,
+                initials: candidateInitials(candidate.fullName),
+                personId,
+                verdicts: verdictsOf(requirements, candidate.checklistEvidence),
+              }),
+            ];
+      }),
+    );
+
+  return Object.freeze({
+    ok: true as const,
+    pack: Object.freeze({
+      ...summaryOf(row),
+      matchCandidates: candidatesOf("match", matches.rows),
+      matches: matches.totalCount,
+      nearMissCandidates: candidatesOf("near_miss", nearMisses.rows),
+      nearMisses: nearMisses.totalCount,
+      requirements,
+    }),
+  });
+}
+
+export type SourcingCandidateRequirement = Readonly<{
+  /** The judge's one-sentence reason, for a judged requirement only. */
+  explanation: string | null;
+  id: string;
+  label: string;
+  protected: boolean;
+  verdict: SourcingRequirementVerdict;
+}>;
+
+export type SourcingCandidate = Readonly<{
+  band: "match" | "near_miss";
+  candidateId: string;
+  currentCompanyName: string | null;
+  currentTitle: string | null;
+  fullName: string;
+  headline: string | null;
+  location: string | null;
+  /** Whole months in the current role at least, from its start date. */
+  monthsInCurrentRole: number | null;
+  packId: string;
+  personId: string;
+  requirements: readonly SourcingCandidateRequirement[];
+  roleId: string;
+  threadId: string;
+  /** Whole years since the earliest known start, at least. */
+  yearsOfExperience: number | null;
+}>;
+
+export type LoadSourcingCandidateResult =
+  | Readonly<{ candidate: SourcingCandidate; ok: true }>
+  | Readonly<{ error: PackError; ok: false }>;
+
+function today(now: Date): PartialCalendarDate {
+  return { precision: "day", value: now.toISOString().slice(0, 10) };
+}
+
+/**
+ * The longest career, in months, a figure may state: a hundred years. A start
+ * date further back than that is a provider's bad date, not a career, and
+ * would fail the tool's output schema, so it counts as no date.
+ */
+const maximumCareerMonths = 1_200;
+
+function monthsSince(
+  start: PartialCalendarDate | null,
+  now: Date,
+): number | null {
+  if (start === null) return null;
+  const months = partialDateMonthSpan(start, today(now))?.minimumMonths;
+  return months === undefined ||
+    !Number.isSafeInteger(months) ||
+    months < 0 ||
+    months > maximumCareerMonths
+    ? null
+    : months;
+}
+
+/**
+ * The two figures about a career a model may read: how long ago the earliest
+ * known job started and how long the current one has run. Both are floors from
+ * the dates the profile holds, null when it holds none that is plausible.
+ */
+function careerNumbers(
+  profile: Extract<SourcingReviewFacetsProfile, { status: "loaded" }>,
+  now: Date,
+): Readonly<{
+  monthsInCurrentRole: number | null;
+  yearsOfExperience: number | null;
+}> {
+  const { currentEmployment, pastEmployment } = profile.profile;
+  const starts = [...currentEmployment, ...pastEmployment].map((position) =>
+    monthsSince(position.startDate, now),
+  );
+  const known = starts.filter((months): months is number => months !== null);
+  const current = currentEmployment
+    .map((position) => monthsSince(position.startDate, now))
+    .filter((months): months is number => months !== null);
+  return Object.freeze({
+    monthsInCurrentRole: current.length === 0 ? null : Math.max(...current),
+    yearsOfExperience:
+      known.length === 0 ? null : Math.floor(Math.max(...known) / 12),
+  });
+}
+
+/**
+ * One candidate of a pack: the band and verdicts the pack shows, and the saved
+ * profile's face and career figures. The candidate must be one the results page
+ * lists for the pack's run.
+ */
+export async function loadSourcingCandidate(
+  ports: PackPorts & SourcingCardProfilesPort,
+  query: AgentSourcingActor &
+    Readonly<{
+      candidateId: string;
+      now: Date;
+      packId: string;
+      roleId: string;
+    }>,
+): Promise<LoadSourcingCandidateResult> {
+  const packs = await ports.loadAgentSourcingPacks({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    limit: 1,
+    roleId: query.roleId,
+    runId: query.packId,
+  });
+  if (packs.outcome !== "loaded") return failure(refusalOf(packs.outcome));
+  const pack = packs.packs[0];
+  if (pack?.requirements == null) return failure(unavailable);
+  if (!pack.readable) return failure(notReady);
+
+  const results = await ports.loadAgentSourcingResults({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    resultIds: [query.candidateId],
+    roleId: query.roleId,
+    runId: pack.runId,
+  });
+  if (results.outcome !== "loaded") return failure(refusalOf(results.outcome));
+  const result = results.rows.find(
+    (candidate) =>
+      candidate.resultId.toLowerCase() === query.candidateId.toLowerCase(),
+  );
+  if (result === undefined) return failure(notFound);
+
+  const profiles = await ports.loadSourcingCardProfiles({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    includeProfile: true,
+    resultIds: [result.resultId],
+    roleId: query.roleId,
+    runId: pack.runId,
+  });
+  if (profiles.outcome === "actor_forbidden") return failure(forbidden);
+  if (profiles.outcome !== "loaded") return failure(notFound);
+  const saved = profiles.rows.find(
+    (candidate) =>
+      candidate.resultId.toLowerCase() === result.resultId.toLowerCase(),
+  )?.profile;
+  if (saved?.status !== "loaded") return failure(unavailable);
+
+  const { profile } = saved;
+  const requirements = pack.requirements.map(
+    (requirement): SourcingCandidateRequirement => {
+      const entry = result.checklistEvidence?.requirements.find(
+        (candidate) => candidate.id === requirement.id,
+      );
+      return Object.freeze({
+        explanation: entry?.judgement?.explanation ?? null,
+        id: requirement.id,
+        label: requirement.label,
+        protected: requirement.protected,
+        verdict:
+          entry === undefined
+            ? ("not_confirmed" as const)
+            : sourcingRequirementVerdict(
+                entry.status,
+                entry.judgement?.verdict ?? null,
+              ),
+      });
+    },
+  );
+  return Object.freeze({
+    candidate: Object.freeze({
+      band: result.band,
+      candidateId: result.resultId,
+      currentCompanyName: profile.currentCompanyName,
+      currentTitle: profile.currentTitle,
+      fullName: profile.fullName,
+      headline: profile.headline,
+      location: profile.location,
+      packId: pack.runId,
+      personId: result.personId,
+      requirements: Object.freeze(requirements),
+      roleId: query.roleId,
+      threadId: pack.strategyId,
+      ...careerNumbers(saved, query.now),
+    }),
+    ok: true as const,
+  });
+}

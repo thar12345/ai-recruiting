@@ -419,6 +419,8 @@ export {
   findPersonalDataMatches,
   findUnsafeEventValues,
   personalDataPhonePattern,
+  personalDataRedactionToken,
+  redactPersonalData,
   type PersonalDataKind,
   type PersonalDataMatch,
   type UnsafeValueFinding,

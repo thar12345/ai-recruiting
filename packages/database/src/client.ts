@@ -52,6 +52,8 @@ import type {
   SourcingCardProfilesPort,
   SourcingDuplicateDecisionRowsPort,
   SourcingVersionRequirementLabelsPort,
+  SourcingPacksPort,
+  AgentRoleBriefPort,
   SourcingStatusPort,
   CandidateStagePort,
   RoleCandidatesPort,
@@ -210,6 +212,11 @@ import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-r
 import { createSourcingCardProfilesRepository } from "./sourcing-card-profiles-repository.ts";
 import { createSourcingDuplicateDecisionRowsRepository } from "./sourcing-duplicate-decision-rows-repository.ts";
 import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-version-requirement-labels-repository.ts";
+import {
+  createAgentRoleBriefRepository,
+  createAgentSourcingPacksRepository,
+  createAgentSourcingResultsRepository,
+} from "./agent-sourcing-read-repository.ts";
 import { type SourcingExaRunStore } from "./sourcing-exa-run-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
@@ -426,6 +433,8 @@ export interface Database
     SourcingCardProfilesPort,
     SourcingDuplicateDecisionRowsPort,
     SourcingVersionRequirementLabelsPort,
+    SourcingPacksPort,
+    AgentRoleBriefPort,
     SourcingStatusPort,
     CandidateStagePort,
     RoleCandidatesPort,
@@ -918,6 +927,18 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const agentSourcingPacks = createAgentSourcingPacksRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentSourcingResults = createAgentSourcingResultsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentRoleBrief = createAgentRoleBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const sourcingStatus = createSourcingStatusRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -4005,6 +4026,24 @@ export function createDatabase(
       return sourcingVersionRequirementLabels.loadSourcingVersionRequirementLabels(
         ...arguments_,
       );
+    },
+    loadAgentSourcingPacks: async (
+      ...arguments_: Parameters<SourcingPacksPort["loadAgentSourcingPacks"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingPacks.loadAgentSourcingPacks(...arguments_);
+    },
+    loadAgentSourcingResults: async (
+      ...arguments_: Parameters<SourcingPacksPort["loadAgentSourcingResults"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingResults.loadAgentSourcingResults(...arguments_);
+    },
+    loadAgentRoleBrief: async (
+      ...arguments_: Parameters<AgentRoleBriefPort["loadAgentRoleBrief"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentRoleBrief.loadAgentRoleBrief(...arguments_);
     },
     loadSourcingStatus: async (
       ...arguments_: Parameters<SourcingStatusPort["loadSourcingStatus"]>

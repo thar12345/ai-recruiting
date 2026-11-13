@@ -642,6 +642,31 @@ describe("runtime database client", () => {
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
+      database.loadAgentSourcingPacks({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        limit: 5,
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        runId: null,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadAgentSourcingResults({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        resultIds: ["dddddddd-dddd-4ddd-8ddd-dddddddddddd"],
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        runId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadAgentRoleBrief({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
       database.addRoleSendingMailbox({
         actorAuthUserId: memberIdentity.authUserId,
         actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",

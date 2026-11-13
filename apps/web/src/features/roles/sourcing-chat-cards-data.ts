@@ -6,12 +6,12 @@ import {
   loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets,
   loadSourcingVersionRequirementLabels,
+  sourcingCardsBandQuery,
 } from "@provena/application";
 import type {
   SourcingCardFace,
   SourcingReviewFacetsRow,
 } from "@provena/application";
-import type { SourcingResultsBandFilter } from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
@@ -118,16 +118,10 @@ export async function readSourcingCardsPage(
   const result = await loadSourcingRunResultsPage(database, {
     actorAuthUserId: actor.authUserId,
     actorMemberId: actor.id,
-    band: input.band satisfies SourcingResultsBandFilter,
-    company: null,
-    page: input.page,
-    pageSize: sourcingCardsPageSize,
-    review: "all",
+    ...sourcingCardsBandQuery(input.band, input.page, sourcingCardsPageSize),
     roleId: input.roleId,
     runId: input.runId,
-    score: "all",
     strategyId: input.strategyId,
-    tier: "all",
   });
   if (!result.ok) {
     return Object.freeze({

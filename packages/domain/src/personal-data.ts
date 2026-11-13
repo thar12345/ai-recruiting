@@ -214,3 +214,34 @@ export function findPersonalDataMatches(
 
   return Object.freeze(matches.sort((left, right) => left.index - right.index));
 }
+
+/** What stands in for a masked value, so a reader sees that text was removed. */
+export const personalDataRedactionToken = "[redacted]" as const;
+
+function redactSegment(segment: string): string {
+  let redacted = segment;
+  for (const detector of detectors) {
+    detector.pattern.lastIndex = 0;
+    redacted = redacted.replace(detector.pattern, personalDataRedactionToken);
+  }
+  return redacted;
+}
+
+/**
+ * Mask every shape `findPersonalDataMatches` reports in free text: credentials,
+ * email addresses, URLs and phone numbers. The identifier shapes a log line may
+ * carry (UUIDs and timestamps) stay, for the same reason that scan leaves them
+ * alone. Text that was authored for a person, such as a job description or a
+ * Brain item, passes through this before a model reads it; names are not
+ * detectable by shape and are not covered.
+ */
+export function redactPersonalData(text: string): string {
+  maskedIdentifierPattern.lastIndex = 0;
+  let redacted = "";
+  let cursor = 0;
+  for (const match of text.matchAll(maskedIdentifierPattern)) {
+    redacted += redactSegment(text.slice(cursor, match.index)) + match[0];
+    cursor = match.index + match[0].length;
+  }
+  return redacted + redactSegment(text.slice(cursor));
+}

@@ -789,7 +789,7 @@ export type SourcingRunResultsPageResult =
     }>;
 
 export async function loadSourcingRunResultsPage(
-  port: SourcingRunPort,
+  port: Pick<SourcingRunPort, "loadSourcingRunResultsPage">,
   command: SourcingRunResultsPageCommand,
 ): Promise<SourcingRunResultsPageResult> {
   const result = await port.loadSourcingRunResultsPage(command);

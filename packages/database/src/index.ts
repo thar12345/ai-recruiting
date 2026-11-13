@@ -32,6 +32,12 @@ export {
   type SourcingVersionRequirementLabelsQueryExecutor,
 } from "./sourcing-version-requirement-labels-repository.ts";
 export {
+  createAgentRoleBriefRepository,
+  createAgentSourcingPacksRepository,
+  createAgentSourcingResultsRepository,
+  type AgentSourcingReadQueryExecutor,
+} from "./agent-sourcing-read-repository.ts";
+export {
   createLinkedInImportRepository,
   type LinkedInImportQueryExecutor,
 } from "./linkedin-import-repository.ts";

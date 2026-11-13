@@ -673,7 +673,9 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  * "none" -- because `SourcingChecklistEvidence` denotes v6 everywhere else in
  * this codebase, so every other reader sees v6 only.
  */
-function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
+export function readChecklistEvidence(
+  value: unknown,
+): SourcingChecklistEvidence {
   if (
     !isRecord(value) ||
     (value.schemaVersion !== 1 &&
