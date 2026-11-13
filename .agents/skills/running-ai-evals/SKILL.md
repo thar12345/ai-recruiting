@@ -12,7 +12,7 @@ Local only. Never aim these scripts at a hosted database or account.
 ## Never
 
 - Never start a live recording, comparison, canary or rehearsal without approval that names the command, the exact commit and the caps.
-- Never raise a cap, edit a price, or skip a guard so a run can finish. Caps live in `scripts/local/sourcing-chat-eval-core.ts`, `scripts/local/sourcing-canary-core.ts`, `scripts/local/exa-spend-ledger.ts` (the $5 Exa session cap), `scripts/local/ai-account-canary-core.ts` and `scripts/local/openai-model-prices.ts`. The Exa cap moves only with an explicit `--exa-cap-usd <dollars>` flag the user typed or approved by value.
+- Never raise a cap, edit a price, or skip a guard so a run can finish. Caps live in `scripts/local/sourcing-chat-eval-core.ts`, `scripts/local/sourcing-canary-core.ts`, `scripts/local/exa-spend-ledger.ts` (the $5 Exa session cap), `scripts/local/ai-account-canary-core.ts`. Dated prices live in `packages/domain/src/ai-model-prices.ts`. The Exa cap moves only with an explicit `--exa-cap-usd <dollars>` flag the user typed or approved by value.
 - Never retry past the built-in retry. A provider, credit or rate failure is a blocker: report it.
 - Never print, paste, log or pass a credential on a command line. Never read `apps/workflows/.env.local`, and never look for `EXA_API_KEY`: the user exports it. Never run `pnpm local:ai:configure` yourself: it needs the user at a terminal.
 - Never paste raw provider responses or candidate data into the conversation or a PR.

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { modelPriceAt } from "@provena/domain";
 import {
   companyBrainResearchJsonSchema,
   companyBrainResearchSectionNames,
@@ -25,6 +26,15 @@ const row = {
   schemaJsonHash: expected.schemaHash,
   template: "Reviewed template stays inside the repository boundary",
 };
+
+test("every reviewed pin runs on a model the shared price table prices", () => {
+  for (const pin of reviewedLocalPrompts)
+    assert.notEqual(
+      modelPriceAt(pin.provider, pin.model, new Date()),
+      null,
+      `${pin.capability} runs on ${pin.model}, which has no dated price`,
+    );
+});
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
   assert.equal(reviewedLocalPrompts.length, 4);

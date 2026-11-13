@@ -1,13 +1,13 @@
 import type { SourcingChatTurnEnvelopeCompletion } from "@provena/application";
 
 import { defaultExaSessionCapMicroUsd } from "./exa-spend-ledger.js";
-import type { SourcingCanaryFailureIssue } from "./sourcing-canary-core.js";
+import { estimateModelUsageUsd } from "@provena/domain";
+
+import type {
+  SourcingCanaryFailureIssue,
+  SourcingEvalModel,
+} from "./sourcing-canary-core.js";
 import { percentile } from "./statistics.js";
-import {
-  openAiModelPrice,
-  openAiUsageUsd,
-  type PricedOpenAiModel,
-} from "./openai-model-prices.js";
 
 /**
  * S7 (PRO-306), retargeted to the search-provider chat by PRO-490. The pure
@@ -167,7 +167,7 @@ export function scoreEvalCase(observation: EvalCaseObservation): EvalCaseScore {
  * that could pass it. */
 export const evalRunExaUsdCap = defaultExaSessionCapMicroUsd / 1_000_000;
 
-export const evalRunUsdCaps: Readonly<Record<PricedOpenAiModel, number>> =
+export const evalRunUsdCaps: Readonly<Record<SourcingEvalModel, number>> =
   Object.freeze({
     "gpt-6-astra": 90,
     "gpt-6-luna": 2,
@@ -186,18 +186,17 @@ const turnMaximumWebSearches = 2;
  * model has none -- a run on an unpriced model has no bound to abort at, so it
  * is refused up front. */
 export function evalTurnWorstCaseUsd(model: string): number | null {
-  return openAiUsageUsd(
-    model,
-    turnMaximumRequests * turnInputTokenBound,
-    turnMaximumRequests * turnOutputTokenBound,
-    turnMaximumWebSearches,
-  );
+  return estimateModelUsageUsd("openai", model, {
+    inputTokens: turnMaximumRequests * turnInputTokenBound,
+    outputTokens: turnMaximumRequests * turnOutputTokenBound,
+    webSearchCalls: turnMaximumWebSearches,
+  });
 }
 
 export function evalUsdCapFor(model: string): number | null {
-  return openAiModelPrice(model) === null
-    ? null
-    : (evalRunUsdCaps[model as PricedOpenAiModel] ?? null);
+  return Object.hasOwn(evalRunUsdCaps, model)
+    ? evalRunUsdCaps[model as SourcingEvalModel]
+    : null;
 }
 
 export interface EvalRunBudget {
@@ -237,12 +236,11 @@ export function evalTurnUsd(
   webSearches: number,
 ): number | null {
   if (!usage.reported) return null;
-  return openAiUsageUsd(
-    model,
-    usage.inputTokens,
-    usage.outputTokens,
-    webSearches,
-  );
+  return estimateModelUsageUsd("openai", model, {
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    webSearchCalls: webSearches,
+  });
 }
 
 // ---------------------------------------------------------------------------

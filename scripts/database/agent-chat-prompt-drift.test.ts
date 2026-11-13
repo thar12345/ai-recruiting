@@ -4,10 +4,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { agentChatTurnOutputJsonSchema } from "@provena/contracts";
-import { findPersonalDataMatches } from "@provena/domain";
+import { findPersonalDataMatches, modelPriceAt } from "@provena/domain";
 
 import { reviewedLocalPrompts } from "../local/ai-prompts.ts";
-import { openAiModelPrice } from "../local/openai-model-prices.ts";
 
 /**
  * The agent chat prompt is seeded inactive by one migration. These tests keep
@@ -146,6 +145,9 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   );
 });
 
-test("the local price table has a price for the model", () => {
-  assert.notEqual(openAiModelPrice(pinned!.model), null);
+test("the shared price table has a price for the model", () => {
+  assert.notEqual(
+    modelPriceAt(pinned!.provider, pinned!.model, new Date()),
+    null,
+  );
 });

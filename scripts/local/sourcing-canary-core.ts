@@ -26,13 +26,18 @@
  * run stops.
  */
 
-import {
-  openAiModelPrice,
-  openAiUsageUsd,
-  openAiWebSearchCallUsd,
-  type PricedOpenAiModel,
-} from "./openai-model-prices.js";
+import { estimateModelUsageUsd } from "@provena/domain";
 import { defaultExaSessionCapMicroUsd } from "./exa-spend-ledger.js";
+
+/** The models the sourcing search compares. `@provena/domain` holds their
+ * dated prices; the canary and the eval recorder accept no other, so a price
+ * added there for another capability never widens what a paid run may use. */
+export const sourcingEvalModels = [
+  "gpt-6-astra",
+  "gpt-6-luna",
+  "gpt-6-sol",
+] as const;
+export type SourcingEvalModel = (typeof sourcingEvalModels)[number];
 
 export type SourcingCanaryCaseId =
   | "plain_answer_turn"
@@ -110,7 +115,7 @@ export interface SourcingCanaryCasePlan {
   readonly expectedTool: SourcingCanaryExpectedTool;
   readonly id: SourcingCanaryCaseId;
   readonly inputTokenLimit: number;
-  readonly model: PricedOpenAiModel;
+  readonly model: SourcingEvalModel;
   readonly outputTokenLimit: number;
   readonly toolCallLimit: number;
   /** The most hosted `web_search` calls the case's turns could make, priced
@@ -155,7 +160,7 @@ const turnMaximumWebSearches = 2; // sourcingChatToolMaximumWebSearchesPerTurn
 const judgementMaximumRequests = 4 * 3;
 const turnExaCostLimit = turnMaximumLookups * sourcingCanaryExaCallMicroUsd;
 
-const solModel: PricedOpenAiModel = "gpt-6-sol";
+const solModel: SourcingEvalModel = "gpt-6-sol";
 
 function turnAcceptance(
   extra: Partial<SourcingCanaryAcceptance> = {},
@@ -359,17 +364,15 @@ export function resolveSourcingCanaryRehearsalCases(
 
 function openAiUsdWorstCase(cases: readonly SourcingCanaryCasePlan[]): number {
   return cases.reduce((sum, item) => {
-    const price = openAiModelPrice(item.model);
-    if (price === null) {
+    const usd = estimateModelUsageUsd("openai", item.model, {
+      inputTokens: item.inputTokenLimit,
+      outputTokens: item.outputTokenLimit,
+      webSearchCalls: item.webSearchLimit,
+    });
+    if (usd === null) {
       throw new Error(`No dated price for the case model ${item.model}.`);
     }
-    return (
-      sum +
-      (item.inputTokenLimit * price.input +
-        item.outputTokenLimit * price.output) /
-        1_000_000 +
-      item.webSearchLimit * openAiWebSearchCallUsd
-    );
+    return sum + usd;
   }, 0);
 }
 
@@ -410,7 +413,7 @@ export const sourcingCanaryReservation: SourcingCanaryReservation =
 
 /** The models the cohort's reservation was computed for: a pinned prompt row
  * on any other model would be priced wrongly, so preflight blocks it. */
-export const sourcingCanaryPricedModels: readonly PricedOpenAiModel[] =
+export const sourcingCanaryPricedModels: readonly SourcingEvalModel[] =
   Object.freeze(
     [...new Set(sourcingCanaryCases.map((item) => item.model))].sort(),
   );
@@ -1017,12 +1020,11 @@ export async function runSourcingCanary(
       elapsedMs,
       estimatedCostUsd:
         invocation.usage.status === "reported" && invocation.model !== null
-          ? openAiUsageUsd(
-              invocation.model,
-              invocation.usage.inputTokens,
-              invocation.usage.outputTokens,
-              invocation.toolCounts["web_search"] ?? 0,
-            )
+          ? estimateModelUsageUsd("openai", invocation.model, {
+              inputTokens: invocation.usage.inputTokens,
+              outputTokens: invocation.usage.outputTokens,
+              webSearchCalls: invocation.toolCounts["web_search"] ?? 0,
+            })
           : null,
       // The model's tool choice is recorded beside this, never inside it: a
       // case is accepted for what it produced within its bounds, not for

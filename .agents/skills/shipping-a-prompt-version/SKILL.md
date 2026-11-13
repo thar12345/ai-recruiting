@@ -103,8 +103,10 @@ one row per capability with `activated_at` set and `retired_at` null.
    (for sourcing chat and judgement) effort from the stored row, never a
    constant (`packages/integrations/src/**/openai-*.ts`). Update the adapter
    tests and fixtures listed in `references/capabilities.md`. A new model
-   for a sourcing capability also needs a price in
-   `scripts/local/openai-model-prices.ts`.
+   for any capability also needs a dated price in
+   `packages/domain/src/ai-model-prices.ts`, or its runs record `unpriced`.
+   A new model for the sourcing comparison also joins `sourcingEvalModels`
+   in `scripts/local/sourcing-canary-core.ts` and `evalRunUsdCaps`.
 10. **Update pgTAP.** The six suites `supabase/tests/140_sourcing_chat_agent.test.sql`
     and `150` to `154` assert the active `version:provider:model` string for
     sourcing chat. Change it, add a "retired rather than deleted" assertion in

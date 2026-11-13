@@ -40,9 +40,11 @@ adapters and the tests named in it. Contents:
   `openai-sourcing-profile-judge.ts` read `reasoning_effort` from the row. They
   fall back to `"low"`. Every other adapter hardcodes `"low"`, so a stored
   effort on those capabilities changes nothing until the adapter changes.
-- Model. A new `model_default` for the sourcing capabilities needs a price in
-  `scripts/local/openai-model-prices.ts`, or the recorder and comparison
-  scorer treat it as unpriced.
+- Model. A new `model_default` for any capability needs a dated price in
+  `packages/domain/src/ai-model-prices.ts`, or its runs record `unpriced`
+  and the recorder and comparison scorer treat it as unpriced. The recorder
+  and comparison accept only the models in `sourcingEvalModels`
+  (`scripts/local/sourcing-canary-core.ts`).
 - The JSON schemas in `packages/contracts/src/` are hand written beside their
   zod schemas. They are not generated from zod. Contract tests in
   `packages/contracts/test/` hold each pair together.

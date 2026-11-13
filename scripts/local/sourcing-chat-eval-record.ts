@@ -24,10 +24,10 @@ import {
   type ExaSpendLedger,
 } from "./exa-spend-ledger.js";
 import {
-  openAiModelPrices,
-  type PricedOpenAiModel,
-} from "./openai-model-prices.js";
-import { sourcingChatTurnSchemaVersion } from "./sourcing-canary-core.js";
+  sourcingChatTurnSchemaVersion,
+  sourcingEvalModels,
+  type SourcingEvalModel,
+} from "./sourcing-canary-core.js";
 import { trackedCodeMatches } from "./sourcing-canary-system.js";
 import { systemSourcingCanaryProviders } from "./sourcing-canary.js";
 import {
@@ -178,7 +178,7 @@ export type RecorderArguments =
         /** The live case ids to run, or null for every live case. */
         cases: readonly string[] | null;
         effort: ReasoningEffort | null;
-        model: PricedOpenAiModel | null;
+        model: SourcingEvalModel | null;
         outPath: string;
       }> | null;
       /** The explicit `--exa-cap-usd` in micro-dollars, or null for the
@@ -217,7 +217,7 @@ export function parseRecorderArguments(
   }
   const commit = arguments_[1];
 
-  let model: PricedOpenAiModel | null = null;
+  let model: SourcingEvalModel | null = null;
   let effort: ReasoningEffort | null = null;
   let outPath: string | null = null;
   let cases: readonly string[] | null = null;
@@ -239,13 +239,13 @@ export function parseRecorderArguments(
     }
     seen.add(flag);
     if (flag === "--model") {
-      if (!Object.hasOwn(openAiModelPrices, value)) {
+      if (!(sourcingEvalModels as readonly string[]).includes(value)) {
         return {
-          message: `Refusing --model ${value}: no dated price, so no cost bound to stop at.`,
+          message: `Refusing --model ${value}: no dated price and cost cap for it in the sourcing comparison, so no cost bound to stop at.`,
           mode: "usage",
         };
       }
-      model = value as PricedOpenAiModel;
+      model = value as SourcingEvalModel;
     } else if (flag === "--cases") {
       const ids = value.split(",");
       if (ids.some((id) => id === "") || new Set(ids).size !== ids.length) {
@@ -931,10 +931,8 @@ export function previewLines(fixture: Fixture): readonly string[] {
     `Kept verbatim, never re-recorded (${adversarial.length}):`,
     ...adversarial.map((entry) => `- ${entry.id}`),
     "",
-    `Caps: Exa ${formatExaUsd(defaultExaSessionCapMicroUsd)} a session (only --exa-cap-usd <dollars> changes it); OpenAI ${Object.entries(
-      openAiModelPrices,
-    )
-      .map(([model]) => `${model} ${evalUsdCapFor(model) ?? "?"} USD`)
+    `Caps: Exa ${formatExaUsd(defaultExaSessionCapMicroUsd)} a session (only --exa-cap-usd <dollars> changes it); OpenAI ${sourcingEvalModels
+      .map((model) => `${model} ${evalUsdCapFor(model) ?? "?"} USD`)
       .join(
         ", ",
       )}. A lookup the Exa ledger cannot cover is refused as ${exaBudgetExhaustedCode} and stops the run at that case; a run stops before a turn that could pass the OpenAI cap, and a recording writes the fixture only when every case completed. Each lookup is at most ${formatExaUsd(7_000)}, ten lookups a turn.`,

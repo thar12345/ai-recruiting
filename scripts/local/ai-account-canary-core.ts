@@ -1,3 +1,5 @@
+import { estimateModelUsageUsd } from "@provena/domain";
+
 export type CanaryModel = "gpt-5.6-luna" | "gpt-5.6-terra";
 export type CanaryCaseId =
   | "role-brain-initial-synthetic-v1"
@@ -142,25 +144,10 @@ export interface CanaryRunPlan {
   readonly reservation: CanaryReportReservation;
 }
 
-const prices = Object.freeze({
-  "gpt-5.6-luna": {
-    longInput: 0.4,
-    longOutput: 1.8,
-    shortInput: 0.2,
-    shortOutput: 1.2,
-  },
-  "gpt-5.6-terra": {
-    longInput: 4,
-    longOutput: 18,
-    shortInput: 2,
-    shortOutput: 12,
-  },
-} as const);
 export const canaryCapUsd = 40;
 export const continuationCanaryCapUsd = 45;
 export const resolutionCanaryCapUsd = 45;
 export const workflowAcceptanceCapUsd = 45;
-const longContextThreshold = 272_000;
 const workflowAttempts = 6;
 
 function cost(
@@ -169,14 +156,15 @@ function cost(
   outputTokens: number,
   toolCalls: number,
 ): number {
-  const price = prices[model];
-  const longContext = inputTokens > longContextThreshold;
-  return (
-    (inputTokens * (longContext ? price.longInput : price.shortInput) +
-      outputTokens * (longContext ? price.longOutput : price.shortOutput)) /
-      1_000_000 +
-    toolCalls * 0.01
-  );
+  const usd = estimateModelUsageUsd("openai", model, {
+    inputTokens,
+    outputTokens,
+    webSearchCalls: toolCalls,
+  });
+  if (usd === null) {
+    throw new Error(`No dated price for the canary model ${model}.`);
+  }
+  return usd;
 }
 
 function roundedUsd(value: number): number {

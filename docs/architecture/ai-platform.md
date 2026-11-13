@@ -174,8 +174,8 @@ the sum), `cost_minor`, `currency`, `job_run_id`, `provider_response_id`,
 `app.ai_run_sources` records each input source id and content checksum.
 
 Tokens come from `response.usage`. Adapters write `costMinor: 0`.
-`scripts/local/openai-model-prices.ts` holds list prices used only by local
-canaries and the eval recorder. Local caps are in
+`packages/domain/src/ai-model-prices.ts` holds the one dated price table, read
+by the local canaries and the eval recorder. Local caps are in
 `scripts/local/sourcing-chat-eval-core.ts`, `sourcing-canary-core.ts` and
 `ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
 `scripts/local/exa-spend-ledger.ts`, see Evaluation below. Crust spend has its

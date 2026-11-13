@@ -1,4 +1,18 @@
 export {
+  aiModelPrices,
+  aiRunCostMinor,
+  estimateModelUsageUsd,
+  isModelUsage,
+  latestModelPrice,
+  modelPriceAt,
+  modelUsageNanoUsd,
+  priceModelUsage,
+  type AiCostCalculationStatus,
+  type AiModelPrice,
+  type AiRunCost,
+  type ModelUsage,
+} from "./ai-model-prices.ts";
+export {
   compareCompanyBrainEdit,
   normalizeCompanyBrainEditSnapshot,
   type CompanyBrainEditComparison,

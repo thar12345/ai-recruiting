@@ -43,14 +43,14 @@ A live case runs the real OpenAI adapter, the real Exa company lookup, the activ
 
 ## Flags
 
-| Flag                                   | Rule                                                                                                                                       |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--confirm-record-sourcing-chat <sha>` | Required for any live run. Must equal `git rev-parse HEAD`                                                                                 |
-| `--model <id>`                         | Must be a key of `openAiModelPrices` in `scripts/local/openai-model-prices.ts`. An unpriced model is refused: there would be no cost bound |
-| `--effort <level>`                     | `high`, `low`, `medium` or `minimal`                                                                                                       |
-| `--cases <id,id,...>`                  | Non-empty, no duplicates, every id a `live` case, or nothing is called                                                                     |
-| `--out <path>`                         | Must resolve under `.provena-local-sourcing-eval/` (gitignored). Required with `--model`, `--effort` or `--cases`                          |
-| `--exa-cap-usd <dollars>`              | Optional. Replaces the $5 Exa session cap. The only way to change it                                                                       |
+| Flag                                   | Rule                                                                                                                                     |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `--confirm-record-sourcing-chat <sha>` | Required for any live run. Must equal `git rev-parse HEAD`                                                                               |
+| `--model <id>`                         | Must be one of `sourcingEvalModels` in `scripts/local/sourcing-canary-core.ts`. Any other model is refused: there would be no cost bound |
+| `--effort <level>`                     | `high`, `low`, `medium` or `minimal`                                                                                                     |
+| `--cases <id,id,...>`                  | Non-empty, no duplicates, every id a `live` case, or nothing is called                                                                   |
+| `--out <path>`                         | Must resolve under `.provena-local-sourcing-eval/` (gitignored). Required with `--model`, `--effort` or `--cases`                        |
+| `--exa-cap-usd <dollars>`              | Optional. Replaces the $5 Exa session cap. The only way to change it                                                                     |
 
 Each flag may appear once. Any other shape prints the usage line and exits 2.
 
