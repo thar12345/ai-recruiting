@@ -602,6 +602,15 @@ model candidate_state_events {
   @@schema("app")
 }
 
+model chat_pilot_members {
+  member_id   String   @id @db.Uuid
+  enrolled_at DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  created_at  DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members     members  @relation(fields: [member_id], references: [id], onUpdate: NoAction, map: "chat_pilot_members_member_fkey")
+
+  @@schema("app")
+}
+
 model companies {
   id                                                                                        String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                                                                                      String
@@ -1786,6 +1795,7 @@ model members {
   campaigns_campaigns_client_reviewed_by_member_idTomembers               campaigns[]                                 @relation("campaigns_client_reviewed_by_member_idTomembers")
   campaigns                                                               campaigns[]
   candidate_state_events                                                  candidate_state_events[]
+  chat_pilot_members                                                      chat_pilot_members?
   companies                                                               companies[]
   company_brain_items                                                     company_brain_items[]
   company_brain_versions                                                  company_brain_versions[]
