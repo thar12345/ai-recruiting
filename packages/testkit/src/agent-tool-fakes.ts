@@ -1,9 +1,17 @@
-import type { AgentToolPorts, ToolContext } from "@provena/agent-tools";
 import type {
+  AgentToolPorts,
+  ToolContext,
+  ToolProposal,
+  ToolProposalPort,
+} from "@provena/agent-tools";
+import type {
+  CreateAgentProposedActionResult,
+  LoadSourcingWorkspacePortResult,
   RoleIdentity,
   StoredRoleDashboardRow,
   CompanyRoleSnapshot,
 } from "@provena/application";
+import { sourcingSearchSpecSchema } from "@provena/contracts";
 import {
   roleStatusMatchesDashboardFilter,
   type RoleLifecycleStatus,
@@ -53,6 +61,20 @@ export type AgentToolFakeMember = Readonly<{
   memberId: string;
 }>;
 
+/** The sourcing workspace the fake serves for an active Role's default thread. */
+export type AgentToolFakeWorkspace = Readonly<{
+  activeRun: boolean;
+  approved: boolean;
+  archived: boolean;
+  lockVersion: number;
+  /** False serves a version without the Exa query plan. */
+  planned: boolean;
+  roleBrainApproved: boolean;
+  threadNumber: number;
+  threadTitle: string | null;
+  versionNumber: number;
+}>;
+
 export type AgentToolFakeOptions = Readonly<{
   companies?: readonly AgentToolFakeCompany[];
   conversation?: Partial<AgentToolFakeConversation>;
@@ -63,6 +85,7 @@ export type AgentToolFakeOptions = Readonly<{
   >;
   /** The message a `throws` scenario raises, so a test can seed it. */
   thrownMessage?: string;
+  workspace?: Partial<AgentToolFakeWorkspace>;
 }>;
 
 export const agentToolFakeIds = Object.freeze({
@@ -72,6 +95,8 @@ export const agentToolFakeIds = Object.freeze({
   conversationId: testUuid(9301),
   memberId: testUuid(9002),
   roleA1: testUuid(9201),
+  strategyId: testUuid(9501),
+  strategyVersionId: testUuid(9502),
   roleA2: testUuid(9202),
   roleB1: testUuid(9203),
   toolCallId: testUuid(9303),
@@ -158,6 +183,47 @@ const defaultConversation: AgentToolFakeConversation = Object.freeze({
   titleSource: null,
 });
 
+const defaultWorkspace: AgentToolFakeWorkspace = Object.freeze({
+  activeRun: false,
+  approved: true,
+  archived: false,
+  lockVersion: 3,
+  planned: true,
+  roleBrainApproved: true,
+  threadNumber: 2,
+  threadTitle: "Synthetic search",
+  versionNumber: 4,
+});
+
+const checklistSpec = sourcingSearchSpecSchema.parse({
+  kind: "checklist",
+  schemaVersion: 2,
+  queryPlan: {
+    schemaVersion: 1,
+    variants: [{ query: "Synthetic engineers", numResults: 10 }],
+  },
+  ranking: [],
+  requirements: [],
+  definitions: [],
+  notes: { assumptions: [], answers: [] },
+});
+
+const unplannedSpec = sourcingSearchSpecSchema.parse({
+  filters: [
+    {
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: ["Synthetic Engineer"],
+    },
+  ],
+  ranking: [],
+  sort: "stable",
+});
+
 const defaultMembers: readonly AgentToolFakeMember[] = Object.freeze([
   Object.freeze({
     displayName: "Synthetic Owner",
@@ -186,6 +252,7 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   readonly #roles: readonly AgentToolFakeRole[];
   readonly #scenarios: NonNullable<AgentToolFakeOptions["scenarios"]>;
   readonly #thrownMessage: string;
+  readonly #workspace: AgentToolFakeWorkspace;
 
   constructor(options: AgentToolFakeOptions = {}) {
     this.#companies = options.companies ?? defaultCompanies;
@@ -197,6 +264,10 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     this.#roles = options.roles ?? defaultRoles;
     this.#scenarios = options.scenarios ?? {};
     this.#thrownMessage = options.thrownMessage ?? "synthetic port failure";
+    this.#workspace = Object.freeze({
+      ...defaultWorkspace,
+      ...options.workspace,
+    });
   }
 
   #enter(method: AgentToolPortMethod): AgentToolFakeScenario {
@@ -472,6 +543,85 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     });
   };
 
+  readonly loadSourcingWorkspace: AgentToolPorts["loadSourcingWorkspace"] = (
+    _actor,
+    roleId,
+    strategyId,
+  ) => {
+    const scenario = this.#enter("loadSourcingWorkspace");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const known = this.#roles.some(
+      (role) => role.roleId === roleId.toLowerCase(),
+    );
+    if (scenario === "not_found" || !known) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    if (
+      scenario === "invalid_request" ||
+      (strategyId !== null && strategyId !== agentToolFakeIds.strategyId)
+    ) {
+      return Promise.resolve({ outcome: "thread_not_found" as const });
+    }
+    const workspace = this.#workspace;
+    const at = createdAt;
+    const result: LoadSourcingWorkspacePortResult = {
+      activeRun: workspace.activeRun
+        ? {
+            runId: testUuid(9503),
+            runNumber: 1,
+            status: "running",
+            strategyId: agentToolFakeIds.strategyId,
+            threadNumber: workspace.threadNumber,
+            threadTitle: workspace.threadTitle,
+          }
+        : null,
+      approval: null,
+      currentVersion: {
+        changeReason: null,
+        createdAt: at,
+        createdByName: "Synthetic Owner",
+        criteriaDisplayText: "No ranking criteria yet.",
+        filtersDisplayText: "Synthetic engineers",
+        id: agentToolFakeIds.strategyVersionId,
+        promptText: null,
+        queryPlan: null,
+        source: "human_edit",
+        spec: workspace.planned ? checklistSpec : unplannedSpec,
+        versionNumber: workspace.versionNumber,
+      },
+      currentVersionId: agentToolFakeIds.strategyVersionId,
+      latestApprovedVersionId: workspace.approved
+        ? agentToolFakeIds.strategyVersionId
+        : null,
+      latestEstimate: null,
+      latestRun: null,
+      lockVersion: BigInt(workspace.lockVersion),
+      outcome: "loaded",
+      roleBrainApproved: workspace.roleBrainApproved,
+      runActive: workspace.activeRun,
+      strategyId: agentToolFakeIds.strategyId,
+      threads: [
+        {
+          approved: workspace.approved,
+          archivedAt: workspace.archived ? at : null,
+          archivedByName: workspace.archived ? "Synthetic Owner" : null,
+          createdAt: at,
+          hasActiveTurn: false,
+          id: agentToolFakeIds.strategyId,
+          lastActivityAt: at,
+          lockVersion: BigInt(workspace.lockVersion),
+          newestRunSource: null,
+          threadNumber: workspace.threadNumber,
+          title: workspace.threadTitle,
+        },
+      ],
+      turns: [],
+    };
+    return Promise.resolve(result);
+  };
+
   readonly loadRoleIdentity: AgentToolPorts["loadRoleIdentity"] = (query) => {
     const scenario = this.#enter("loadRoleIdentity");
     if (scenario === "actor_forbidden") {
@@ -507,6 +657,39 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   };
 }
 
+export type AgentToolFakeProposalScenario =
+  CreateAgentProposedActionResult["outcome"] | "throws";
+
+/**
+ * The proposal port a tool gets. It records what was proposed and answers with a
+ * synthetic proposal, or with the closed outcome a scenario asks for.
+ */
+export class FakeToolProposals implements ToolProposalPort {
+  readonly created: ToolProposal[] = [];
+  readonly #proposalId = testUuid(9601);
+  readonly #scenario: AgentToolFakeProposalScenario;
+
+  constructor(scenario: AgentToolFakeProposalScenario = "created") {
+    this.#scenario = scenario;
+  }
+
+  readonly create: ToolProposalPort["create"] = (proposal) => {
+    this.created.push(proposal);
+    if (this.#scenario === "throws") {
+      return Promise.reject(new Error("synthetic proposal failure"));
+    }
+    if (this.#scenario !== "created" && this.#scenario !== "replayed") {
+      return Promise.resolve({ outcome: this.#scenario });
+    }
+    return Promise.resolve({
+      expiresAt: new Date("2026-11-13T12:30:00.000Z"),
+      outcome: this.#scenario,
+      payloadSha256: "c".repeat(64),
+      proposalId: this.#proposalId,
+    });
+  };
+}
+
 /** A tool context for the synthetic Member, with a fixed clock and ids. */
 export function agentToolContext(
   overrides: Partial<ToolContext> = {},
@@ -525,6 +708,7 @@ export function agentToolContext(
     idempotencyKey: agentToolFakeIds.toolCallId,
     now: () => new Date("2026-11-13T12:00:00.000Z"),
     ports: new FakeAgentToolPorts(),
+    proposals: new FakeToolProposals(),
     scope: Object.freeze({ companyId: null, roleId: null }),
     ...overrides,
   });

@@ -14,6 +14,8 @@ export {
   type ToolDefinition,
   type ToolExecuteOptions,
   type ToolFocus,
+  type ToolProposal,
+  type ToolProposalPort,
   type ToolRefusalCode,
   type ToolResult,
   type ToolRun,

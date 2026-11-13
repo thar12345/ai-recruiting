@@ -6,6 +6,7 @@ import {
   chatFixtureIds as ids,
   conversationFocusFixture,
   memberIdentityFixture,
+  sourcingRunProposalFixture,
 } from "./chat-fixtures";
 import { toChatToolCall } from "./stored-tool-call";
 
@@ -49,6 +50,51 @@ describe("toChatToolCall", () => {
     ).toEqual({
       kind: "member_identity",
       state: { data: memberIdentityFixture, replayed: false, status: "ok" },
+      toolCallId: callId,
+    });
+  });
+
+  it("reads a stored proposal with the id its card reads its state by", () => {
+    const proposalId = "00000000-0000-4000-8000-000000000e01";
+    expect(
+      toChatToolCall(
+        stored({
+          result: {
+            data: sourcingRunProposalFixture,
+            proposalId,
+            status: "proposed",
+          },
+          resultKind: "sourcing_run_proposal",
+          status: "proposed",
+          tier: "spend",
+          toolName: "sourcing_run_search",
+        }),
+      ),
+    ).toEqual({
+      kind: "sourcing_run_proposal",
+      state: {
+        data: sourcingRunProposalFixture,
+        proposalId,
+        status: "proposed",
+      },
+      toolCallId: callId,
+    });
+  });
+
+  it("reads a proposal call that was cancelled before it settled by its tool", () => {
+    expect(
+      toChatToolCall(
+        stored({
+          result: null,
+          resultKind: null,
+          status: "cancelled",
+          tier: "spend",
+          toolName: "sourcing_run_search",
+        }),
+      ),
+    ).toEqual({
+      kind: "sourcing_run_proposal",
+      state: { status: "cancelled" },
       toolCallId: callId,
     });
   });

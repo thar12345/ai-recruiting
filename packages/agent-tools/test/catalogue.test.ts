@@ -3,11 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 
 import { toolResultKinds } from "@provena/contracts";
 
+import { proposalExecutors } from "../src/confirmation/index.js";
 import {
   agentToolCatalogue,
   agentToolNeverCapabilities,
@@ -16,6 +17,7 @@ import {
   selectOfferedTools,
   strictModelSchemaProblems,
   toModelJsonSchema,
+  type AgentToolPorts,
   type RuntimeGate,
   type ToolFocus,
 } from "../src/index.js";
@@ -78,10 +80,23 @@ const schemaPins = [
     sha256: "4ee581473cde0619d27977a45b11597f013889373bf78420695201b5cda26de7",
     version: 1,
   },
+  {
+    name: "sourcing_run_search",
+    sha256: "82ff9c26a8ebe6e37b618f92729fa350a8951a324c335397f29780a0a6faac33",
+    version: 1,
+  },
 ] as const;
 
-/** The only tools that change anything; each changes the conversation itself. */
+/** The tools that change the conversation itself and nothing else. */
 const conversationEdits = ["focus_set", "conversation_rename"];
+/** The tools that propose a paid or irreversible action for a Member to confirm. */
+const confirmTierTools = ["sourcing_run_search"];
+const confirmTiers = [
+  "spend",
+  "reach_people",
+  "hard_to_undo",
+  "candidate_decision",
+];
 
 describe("the agent tool catalogue", () => {
   it("has unique, well-formed names and known result kinds", () => {
@@ -97,8 +112,9 @@ describe("the agent tool catalogue", () => {
     expect(Object.isFrozen(agentToolCatalogue)).toBe(true);
   });
 
-  it("declares every tool as a gate-free, none-scoped tool with no personal data", () => {
+  it("declares every other tool as a gate-free, none-scoped tool with no personal data", () => {
     for (const tool of agentToolCatalogue) {
+      if (confirmTierTools.includes(tool.name)) continue;
       expect(tool.tier).toBe(
         conversationEdits.includes(tool.name) ? "internal_edit" : "read",
       );
@@ -106,6 +122,98 @@ describe("the agent tool catalogue", () => {
       expect(tool.gates).toEqual([]);
       expect(tool.personalData).toBe("none");
     }
+  });
+
+  it("declares sourcing_run_search as a Role-scoped spend tool behind the exa_search gate", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "sourcing_run_search",
+    );
+
+    expect(tool).toMatchObject({
+      gates: ["exa_search"],
+      personalData: "none",
+      resultKind: "sourcing_run_proposal",
+      scope: "role",
+      tier: "spend",
+    });
+  });
+
+  it("gives every confirm-tier tool an executor of its name, version and gates, and every executor a tool", () => {
+    const confirmTools = agentToolCatalogue.filter((tool) =>
+      confirmTiers.includes(tool.tier),
+    );
+
+    expect(confirmTools.map((tool) => tool.name).toSorted()).toEqual(
+      confirmTierTools.toSorted(),
+    );
+    expect(Object.keys(proposalExecutors).toSorted()).toEqual(
+      confirmTierTools.toSorted(),
+    );
+    for (const tool of confirmTools) {
+      const executor = Object.entries(proposalExecutors).find(
+        ([name]) => name === tool.name,
+      )?.[1];
+
+      expect(executor?.name, tool.name).toBe(tool.name);
+      expect(executor?.version, tool.name).toBe(tool.version);
+      expect(executor?.gates, tool.name).toEqual(tool.gates);
+    }
+  });
+
+  it("keeps the confirmation out of everything but its own subpath", () => {
+    const confirmationRoot = join(sourceRoot, "confirmation");
+    const names = [
+      "beginAgentProposedAction",
+      "settleAgentProposedAction",
+      "AgentProposalConfirmationPort",
+      "agent-proposal-confirmation",
+      "approveAndRunSourcingProposal",
+      "requestExaSourcingRun",
+      "requestSourcingRun",
+      "executeProposedAction",
+      "proposalExecutors",
+      "confirmation/",
+    ];
+
+    for (const file of sourceFiles(sourceRoot)) {
+      if (file.startsWith(confirmationRoot)) continue;
+      const text = readFileSync(file, "utf8");
+
+      for (const name of names) {
+        expect(text, `${file} mentions ${name}`).not.toContain(name);
+      }
+    }
+    const packageJson = JSON.parse(
+      readFileSync(
+        fileURLToPath(new URL("../package.json", import.meta.url)),
+        "utf8",
+      ),
+    ) as { exports: Record<string, string> };
+
+    expect(packageJson.exports).toEqual({
+      ".": "./src/index.ts",
+      "./confirmation": "./src/confirmation/index.ts",
+    });
+  });
+
+  it("gives a tool no way to reach the confirmation through its ports", () => {
+    expectTypeOf<
+      Extract<
+        keyof AgentToolPorts,
+        | "beginAgentProposedAction"
+        | "settleAgentProposedAction"
+        | "dismissAgentProposedAction"
+      >
+    >().toBeNever();
+    expectTypeOf<AgentToolPorts>().not.toHaveProperty(
+      "beginAgentProposedAction",
+    );
+    expectTypeOf<AgentToolPorts>().not.toHaveProperty(
+      "settleAgentProposedAction",
+    );
+    expectTypeOf<AgentToolPorts>().not.toHaveProperty(
+      "createAgentProposedAction",
+    );
   });
 
   it("gives every tool a strict-compatible model schema", () => {

@@ -1,8 +1,12 @@
 import type {
   ActingMemberPort,
   AgentConversationPort,
+  AgentJsonObject,
   CompanyBrainReadPort,
+  CreateAgentProposedActionResult,
+  ProposalConfirmTier,
   RoleDashboardPort,
+  SourcingWorkspacePort,
 } from "@provena/application";
 import type { ToolResult, ToolResultKind } from "@provena/contracts";
 import type { z } from "zod";
@@ -61,7 +65,28 @@ export type AgentToolPorts = Pick<
     | "renameAgentConversation"
     | "setAgentConversationFocus"
   > &
+  Pick<SourcingWorkspacePort, "loadSourcingWorkspace"> &
   ActingMemberPort;
+
+/** What a tool proposes; the host adds the turn and the runner's fence. */
+export type ToolProposal = Readonly<{
+  /** The resources the payload was drawn from, for whoever reads it later. */
+  bindings: readonly AgentJsonObject[];
+  /** What the card draws; never executed. */
+  display: AgentJsonObject;
+  /** What a confirmation executes. A batch carries `items` with unique keys. */
+  payload: AgentJsonObject;
+  tier: ProposalConfirmTier;
+}>;
+
+/**
+ * The only thing a tool can do toward a confirmation: write a proposal for its
+ * own call. The host binds it to the turn's fence, so the runner token never
+ * reaches tool code, and confirming is a different port that no tool is given.
+ */
+export type ToolProposalPort = Readonly<{
+  create: (proposal: ToolProposal) => Promise<CreateAgentProposedActionResult>;
+}>;
 
 export type ToolContext = Readonly<{
   /** The conversation owner, rechecked by every door. */
@@ -76,6 +101,7 @@ export type ToolContext = Readonly<{
   idempotencyKey: string;
   now: () => Date;
   ports: AgentToolPorts;
+  proposals: ToolProposalPort;
   scope: ToolFocus;
 }>;
 

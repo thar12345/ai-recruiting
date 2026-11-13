@@ -8,6 +8,7 @@ import {
   createAgentTurnToolbox,
 } from "../../packages/agent-tools/src/index.ts";
 import {
+  createAgentProposedAction,
   requestAgentTurn,
   runAgentTurn,
   type AgentTurnReport,
@@ -155,6 +156,20 @@ export async function verifyAgentTurnRuntime(
         idempotencyKey: fence.toolCallId,
         now: () => new Date(),
         ports: db,
+        proposals: {
+          create: (proposal) =>
+            createAgentProposedAction(db, {
+              actorAuthUserId: authUserId,
+              actorMemberId: memberId,
+              bindingsJson: proposal.bindings,
+              displayJson: proposal.display,
+              payloadJson: proposal.payload,
+              runnerToken: fence.runnerToken,
+              tier: proposal.tier,
+              toolCallId: fence.toolCallId,
+              turnId: fence.turnId,
+            }),
+        },
         scope: focus,
       }),
       openGates: [],

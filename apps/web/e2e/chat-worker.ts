@@ -5,6 +5,7 @@ import {
   createAgentTurnToolbox,
 } from "@provena/agent-tools";
 import {
+  createAgentProposedAction,
   requestAgentTurn,
   runAgentTurn,
   setAgentConversationVisibility,
@@ -87,6 +88,19 @@ async function runStarted(
       idempotencyKey: fence.toolCallId,
       now: () => new Date(),
       ports: database,
+      proposals: {
+        create: (proposal) =>
+          createAgentProposedAction(database, {
+            ...actorFields(actor),
+            bindingsJson: proposal.bindings,
+            displayJson: proposal.display,
+            payloadJson: proposal.payload,
+            runnerToken: fence.runnerToken,
+            tier: proposal.tier,
+            toolCallId: fence.toolCallId,
+            turnId: fence.turnId,
+          }),
+      },
       scope: focus,
     }),
     openGates: [],

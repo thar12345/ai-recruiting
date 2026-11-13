@@ -19,6 +19,7 @@ const sentry = vi.hoisted(() => ({
 }));
 vi.mock("@sentry/nextjs", () => sentry);
 
+import type { AgentProposalCreationPort } from "@provena/application";
 import type { ActiveMember } from "@provena/domain";
 import {
   FakeAgentModel,
@@ -68,6 +69,10 @@ function setup(
   const logs: ChatTurnLogFields[] = [];
   const tasks: Promise<unknown>[] = [];
   const opened: string[] = [];
+  const proposals: Parameters<
+    AgentProposalCreationPort["createAgentProposedAction"]
+  >[0][] = [];
+  const runnerTokens: string[] = [];
   let closed = 0;
   let nextId = 0;
   const dependencies: ChatTurnsHandlerDependencies = {
@@ -86,8 +91,21 @@ function setup(
       return {
         ...store,
         ...tools,
+        beginAgentToolCall: async (command) => {
+          runnerTokens.push(command.runnerToken);
+          return store.beginAgentToolCall(command);
+        },
         close: async () => {
           closed += 1;
+        },
+        createAgentProposedAction: async (command) => {
+          proposals.push(command);
+          return {
+            expiresAt: new Date("2026-11-13T12:30:00.000Z"),
+            outcome: "created",
+            payloadSha256: "a".repeat(64),
+            proposalId: testUuid(7900),
+          };
         },
       };
     },
@@ -105,6 +123,8 @@ function setup(
     logs,
     model,
     opened,
+    proposals,
+    runnerTokens,
     settled: () => Promise.all(tasks),
     store,
   };
@@ -237,6 +257,80 @@ describe("a normal turn", () => {
         memberId: ids.memberId,
       },
       status: "ok",
+    });
+  });
+
+  it("binds a proposal to the turn's fence without handing the runner token to the tool", async () => {
+    const { handle, proposals, runnerTokens, settled, store } = setup(
+      [
+        {
+          toolCalls: [
+            {
+              input: { roleId: ids.roleA1, threadId: null },
+              toolName: "sourcing_run_search",
+            },
+          ],
+        },
+        { text: ["I proposed it."] },
+      ],
+      { overrides: { openGates: () => ["exa_search"] } },
+    );
+    const response = await handle(
+      post(body({ focus: { companyId: ids.companyA, roleId: ids.roleA1 } })),
+    );
+    await response.text();
+    await settled();
+
+    const turn = store.turns[0];
+    const call = store.toolCalls[0];
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]).toMatchObject({
+      actorAuthUserId: ids.authUserId,
+      actorMemberId: ids.memberId,
+      runnerToken: runnerTokens[0],
+      tier: "spend",
+      toolCallId: call?.toolCallId,
+      turnId: turn?.id,
+    });
+    expect(store.toolCalls[0]?.resultJson).toMatchObject({
+      proposalId: testUuid(7900),
+      status: "proposed",
+    });
+    expect(runnerTokens[0]).toEqual(expect.any(String));
+    // Neither the stored result nor what the model saw holds the token.
+    for (const stored of [call?.resultJson, call?.modelResultJson]) {
+      expect(JSON.stringify(stored)).not.toContain(String(runnerTokens[0]));
+    }
+  });
+
+  it("offers and runs the paid search tool only while the gate is open", async () => {
+    const { handle, proposals, settled, store } = setup(
+      [
+        {
+          toolCalls: [
+            {
+              input: { roleId: ids.roleA1, threadId: null },
+              toolName: "sourcing_run_search",
+            },
+          ],
+        },
+        { text: ["Done."] },
+      ],
+      {},
+    );
+    const response = await handle(
+      post(body({ focus: { companyId: ids.companyA, roleId: ids.roleA1 } })),
+    );
+    await response.text();
+    await settled();
+
+    // The tool was never offered, so a model that names it anyway fails the
+    // turn before any call is stored.
+    expect(proposals).toEqual([]);
+    expect(store.toolCalls).toEqual([]);
+    expect(store.turns[0]).toMatchObject({
+      errorCode: "model_output_invalid",
+      status: "failed",
     });
   });
 

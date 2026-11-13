@@ -28,6 +28,7 @@ import {
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingRunProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
 import type { ChatPart } from "@/features/chat/chat-part-contract";
@@ -38,14 +39,24 @@ import {
   ChatSidePanelLoading,
 } from "@/features/chat/components/chat-side-panel-states";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
+import {
+  ProposedActionCardView,
+  type ProposedActionCardLoad,
+  type ProposedActionNotice,
+} from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
+import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
 import {
   ChatPartView,
-  ToolResultView,
+  ToolResultView as ChatToolResultView,
 } from "@/features/chat/components/tool-result";
 import { TurnNotice } from "@/features/chat/components/turn-notice";
-import { toToolCallView } from "@/features/chat/tool-result-view-model";
+import type { ProposedActionView } from "@/features/chat/proposal-action-state";
+import {
+  toToolCallView,
+  toolResultViews,
+} from "@/features/chat/tool-result-view-model";
 
 type GroupId =
   | "cancelled"
@@ -58,12 +69,14 @@ type GroupId =
   | "factList"
   | "interrupted"
   | "memberIdentity"
+  | "proposalCard"
   | "proposalShell"
   | "providerCompanies"
   | "refusal"
   | "roleCard"
   | "roleList"
   | "sidePanel"
+  | "sourcingRunProposal"
   | "stopped"
   | "suggestedActions"
   | "suppressed"
@@ -73,31 +86,55 @@ type GroupId =
 
 type StateId =
   | "attachedActions"
+  | "cancelled"
   | "cleared"
   | "companyOnly"
   | "companyRows"
+  | "confirming"
+  | "confirmingTakeover"
   | "dashboardRows"
   | "default"
   | "disabled"
+  | "dismissed"
   | "empty"
   | "enabled"
+  | "ended"
   | "error"
+  | "executed"
+  | "expired"
+  | "failedKnown"
+  | "failedUnknown"
   | "idle"
+  | "loadFailed"
   | "loading"
   | "nameUnknown"
+  | "partiallyExecuted"
   | "pending"
+  | "pendingBatch"
+  | "pendingBatchRemoved"
+  | "pendingConfirming"
+  | "pendingNotice"
+  | "pendingViewer"
   | "ready"
   | "refusedNotFound"
   | "refusedSuppressed"
   | "retrying"
   | "setupComplete"
   | "setupIncomplete"
+  | "stale"
   | "unavailableFinal"
   | "unavailableRetryable"
   | "withLogoAndDomain"
   | "withoutDomain";
 
 const noop = () => undefined;
+
+/** A result drawn with no chat to send to: a proposal's Propose again goes nowhere. */
+function ToolResultView({
+  call,
+}: Readonly<{ call: Parameters<typeof ChatToolResultView>[0]["call"] }>) {
+  return <ChatToolResultView call={call} onSend={noop} sendDisabled={false} />;
+}
 
 function Group({
   children,
@@ -277,6 +314,17 @@ function ToolResults() {
         </Sample>
         <Sample state="refusedNotFound">
           {refused("role_list", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="sourcingRunProposal">
+        <Sample state="loading">{loading("sourcing_run_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_run_proposal", sourcingRunProposalFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_run_proposal", "not_found")}
         </Sample>
       </Group>
       <Group group="roleCard">
@@ -469,8 +517,165 @@ function Proposals() {
         <Sample state="error">
           <ProposalCardShell state="error" />
         </Sample>
+        <Sample state="ended">
+          <ProposalCardShell state="ended">
+            {detail.kind === "role_detail" && detail.view.state === "ready" ? (
+              <RoleCard model={detail.view.model} />
+            ) : null}
+          </ProposalCardShell>
+        </Sample>
+      </Group>
+      <Group group="proposalCard">
+        <CardSample state="loading" load={{ kind: "loading" }} />
+        <CardSample state="loadFailed" load={{ kind: "failed" }} />
+        <CardSample state="pending" view={{}} />
+        <CardSample
+          excluded={[]}
+          state="pendingBatch"
+          view={{ items: batchItems }}
+        />
+        <CardSample
+          excluded={["ada-synthetic"]}
+          state="pendingBatchRemoved"
+          view={{ items: batchItems }}
+        />
+        <CardSample state="pendingViewer" view={{ canConfirm: false }} />
+        <CardSample state="pendingConfirming" submitting="confirm" view={{}} />
+        <CardSample notice="gate_closed" state="pendingNotice" view={{}} />
+        <CardSample
+          state="confirming"
+          view={{ canConfirm: false, status: "confirming" }}
+        />
+        <CardSample
+          state="confirmingTakeover"
+          view={{ canConfirm: true, status: "confirming" }}
+        />
+        <CardSample
+          state="executed"
+          view={{
+            canConfirm: false,
+            outcomeCode: "run_requested",
+            result: { runNumber: 3 },
+            status: "executed",
+          }}
+        />
+        <CardSample
+          state="partiallyExecuted"
+          view={{
+            canConfirm: false,
+            excludedItemKeys: ["bo-synthetic"],
+            items: batchItems,
+            outcomeCode: "items_partly_done",
+            status: "partially_executed",
+          }}
+        />
+        <CardSample
+          state="failedKnown"
+          view={{
+            canConfirm: false,
+            outcomeCode: "run_active",
+            status: "failed",
+          }}
+        />
+        <CardSample
+          state="failedUnknown"
+          view={{
+            canConfirm: false,
+            outcomeCode: "something_new",
+            status: "failed",
+          }}
+        />
+        <CardSample
+          state="stale"
+          view={{
+            canConfirm: false,
+            outcomeCode: "not_current_version",
+            status: "stale",
+          }}
+        />
+        <CardSample
+          state="expired"
+          view={{ canConfirm: false, remainingMs: 0, status: "expired" }}
+        />
+        <CardSample
+          state="dismissed"
+          view={{ canConfirm: false, status: "dismissed" }}
+        />
+        <CardSample
+          state="cancelled"
+          view={{
+            canConfirm: false,
+            outcomeCode: "turn_interrupted",
+            status: "cancelled",
+          }}
+        />
       </Group>
     </Section>
+  );
+}
+
+const batchItems = [
+  { key: "ada-synthetic" },
+  { key: "bo-synthetic" },
+  { key: "cy-synthetic" },
+];
+const batchLabels = {
+  "ada-synthetic": "Ada Synthetic",
+  "bo-synthetic": "Bo Synthetic",
+  "cy-synthetic": "Cy Synthetic",
+} as const;
+
+const specimenView: ProposedActionView = {
+  canConfirm: true,
+  excludedItemKeys: [],
+  items: [],
+  lockVersion: "0",
+  outcomeCode: null,
+  payloadSha256: "0".repeat(64),
+  remainingMs: 24 * 60_000 + 31_000,
+  result: null,
+  status: "pending",
+};
+
+/** One card in one state, drawn by the same view the live card uses. */
+function CardSample({
+  excluded = [],
+  load,
+  notice = null,
+  state,
+  submitting = null,
+  view,
+}: Readonly<{
+  excluded?: readonly string[];
+  load?: ProposedActionCardLoad;
+  notice?: ProposedActionNotice | null;
+  state: StateId;
+  submitting?: "confirm" | "dismiss" | null;
+  view?: Partial<ProposedActionView>;
+}>) {
+  return (
+    <Sample state={state}>
+      <ProposedActionCardView
+        excludedItemKeys={excluded}
+        itemLabels={batchLabels}
+        load={load ?? { kind: "loaded", view: { ...specimenView, ...view } }}
+        notice={notice}
+        onConfirm={noop}
+        onDismiss={noop}
+        onProposeAgain={noop}
+        onRetry={noop}
+        onToggleItem={noop}
+        remainingMs={view?.remainingMs ?? specimenView.remainingMs}
+        sendDisabled={false}
+        submitting={submitting}
+      >
+        <SourcingRunProposalSummary
+          model={toolResultViews.sourcing_run_proposal.toModel(
+            sourcingRunProposalFixture,
+          )}
+        />
+      </ProposedActionCardView>
+    </Sample>
   );
 }
 

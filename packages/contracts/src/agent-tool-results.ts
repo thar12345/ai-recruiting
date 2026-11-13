@@ -14,6 +14,7 @@ export const toolResultKinds = Object.freeze([
   "role_detail",
   "conversation_focus",
   "conversation_title",
+  "sourcing_run_proposal",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -127,6 +128,24 @@ export const toolResultDataSchemas = Object.freeze({
       }),
     ),
   }),
+  /**
+   * A paid sourcing search the agent proposes for a Role's saved, approved
+   * search. Nothing runs until the Member confirms the card.
+   */
+  sourcing_run_proposal: z.strictObject({
+    companyName: z.string(),
+    costCapMicroUsd: z.int().min(0),
+    expiresAt: z.iso.datetime({ offset: true }),
+    proposalId: z.guid(),
+    requestedMatchCount: z.int().min(1),
+    roleId: z.guid(),
+    roleTitle: z.string(),
+    thread: z.strictObject({
+      number: z.int().min(1),
+      title: z.string().nullable(),
+    }),
+    versionNumber: z.int().min(1),
+  }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
     focus: z.strictObject({
@@ -234,6 +253,9 @@ export const toolResultSchemas = Object.freeze({
   ),
   role_detail: toolResultEnvelopeSchema(toolResultDataSchemas.role_detail),
   role_list: toolResultEnvelopeSchema(toolResultDataSchemas.role_list),
+  sourcing_run_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_run_proposal,
+  ),
 }) satisfies {
   readonly [K in ToolResultKind]: z.ZodType<ToolResult<ToolResultData<K>>>;
 };

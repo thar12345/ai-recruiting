@@ -44,6 +44,34 @@ describe("ProposalCardShell", () => {
     expect(screen.queryByText("Waiting for confirmation")).toBeNull();
   });
 
+  it("draws an ended proposal with its actions and no line saying it is waiting", () => {
+    renderWithIntl(
+      <ProposalCardShell
+        actions={<button type="button">Propose again</button>}
+        state="ended"
+      >
+        <p>Archive the Role</p>
+      </ProposalCardShell>,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(region).toHaveTextContent("Archive the Role");
+    expect(screen.queryByText("Waiting for confirmation")).toBeNull();
+    expect(screen.getByRole("button", { name: "Propose again" })).toBeVisible();
+  });
+
+  it("offers its actions beside the error, so the Member can try again", () => {
+    renderWithIntl(
+      <ProposalCardShell
+        actions={<button type="button">Try again</button>}
+        state="error"
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
   it("says the proposal could not be loaded", () => {
     renderWithIntl(<ProposalCardShell state="error" />);
 

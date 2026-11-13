@@ -15,13 +15,16 @@ export {
 } from "./agent-turn-store-fake.ts";
 export {
   FakeAgentToolPorts,
+  FakeToolProposals,
   agentToolContext,
   agentToolFakeIds,
   type AgentToolFakeCompany,
   type AgentToolFakeMember,
   type AgentToolFakeOptions,
+  type AgentToolFakeProposalScenario,
   type AgentToolFakeRole,
   type AgentToolFakeScenario,
+  type AgentToolFakeWorkspace,
   type AgentToolPortMethod,
 } from "./agent-tool-fakes.ts";
 export {

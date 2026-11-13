@@ -4,6 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import { toolResultKinds } from "@provena/contracts";
 
 vi.mock("next/link", () => import("@/test/next-link-stub"));
+vi.mock("@/features/chat/proposal-actions", () => ({
+  confirmProposedActionAction: vi.fn(),
+  dismissProposedActionAction: vi.fn(),
+  loadProposedActionAction: vi.fn(),
+}));
 
 import type { ChatPart } from "@/features/chat/chat-part-contract";
 import {
@@ -20,15 +25,17 @@ import {
   roleDetailIncompleteFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingRunProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
+import { loadProposedActionAction } from "@/features/chat/proposal-actions";
 import { toolResultViews } from "@/features/chat/tool-result-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import {
   ChatDisplayView,
   ChatPartView,
-  ToolResultView,
+  ToolResultView as ChatToolResultView,
   toolResultComponents,
 } from "./tool-result";
 
@@ -39,6 +46,7 @@ const readyCalls = [
   okCall("company_detail", companyDetailFixture),
   okCall("role_list", roleListDashboardFixture),
   okCall("role_detail", roleDetailIncompleteFixture),
+  okCall("sourcing_run_proposal", sourcingRunProposalFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -52,7 +60,16 @@ const readyText: Record<
   member_identity: "Signed in as Synthetic Owner",
   role_detail: "Weekly approval target: 3",
   role_list: "Data Scientist",
+  sourcing_run_proposal: "Costs up to $2.50",
 };
+
+const noop = () => undefined;
+
+function ToolResultView({
+  call,
+}: Readonly<{ call: Parameters<typeof ChatToolResultView>[0]["call"] }>) {
+  return <ChatToolResultView call={call} onSend={noop} sendDisabled={false} />;
+}
 
 describe("tool result components", () => {
   it("has one component for every result kind", () => {
@@ -118,16 +135,35 @@ describe("tool result components", () => {
     expect(screen.getByText("No roles to show")).toBeVisible();
   });
 
-  it("wraps a proposed result in the proposal shell", () => {
+  it("draws a proposed result as a proposal card that reads its own live state", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
     renderWithIntl(
       <ToolResultView
-        call={proposedCall("role_detail", roleDetailIncompleteFixture)}
+        call={proposedCall("sourcing_run_proposal", sourcingRunProposalFixture)}
       />,
     );
 
     const region = screen.getByRole("group", { name: "Proposed action" });
-    expect(within(region).getByText("Product Designer")).toBeVisible();
+    expect(within(region).getByRole("status")).toHaveTextContent("Loading");
+    expect(
+      await within(region).findByRole("button", { name: "Confirm" }),
+    ).toBeVisible();
+    expect(within(region).getByText("Staff Engineer")).toBeVisible();
     expect(within(region).getByText("Waiting for confirmation")).toBeVisible();
+    expect(loadProposedActionAction).toHaveBeenCalledOnce();
   });
 
   it("explains a refusal from its code and never draws the reason", () => {

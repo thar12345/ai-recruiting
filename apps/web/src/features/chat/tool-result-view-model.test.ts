@@ -21,6 +21,7 @@ import {
   memberIdentityUnnamedFixture,
   okCall,
   proposedCall,
+  sourcingRunProposalFixture,
   roleDetailCompleteFixture,
   roleDetailIncompleteFixture,
   roleListCompanyFixture,
@@ -402,6 +403,21 @@ describe("proposed results", () => {
     ).toMatchObject({
       kind: "role_detail",
       view: { model: { title: "Product Designer" }, state: "proposed" },
+    });
+  });
+
+  it("carry the proposal the card reads its live state by", () => {
+    expect(
+      toToolCallView(
+        proposedCall("sourcing_run_proposal", sourcingRunProposalFixture),
+      ),
+    ).toMatchObject({
+      kind: "sourcing_run_proposal",
+      view: {
+        model: { costCapUsd: 2.5, roleTitle: "Staff Engineer" },
+        proposalId: "00000000-0000-4000-8000-000000000e01",
+        state: "proposed",
+      },
     });
   });
 });

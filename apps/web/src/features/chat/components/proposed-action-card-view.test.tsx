@@ -1,0 +1,340 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/link", () => import("@/test/next-link-stub"));
+
+import type { ProposedActionView } from "@/features/chat/proposal-action-state";
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import {
+  ProposedActionCardView,
+  formatRemaining,
+  type ProposedActionCardLoad,
+  type ProposedActionCardViewProps,
+} from "./proposed-action-card-view";
+
+const pendingView: ProposedActionView = {
+  canConfirm: true,
+  excludedItemKeys: [],
+  items: [],
+  lockVersion: "0",
+  outcomeCode: null,
+  payloadSha256: "a".repeat(64),
+  remainingMs: 24 * 60_000 + 31_000,
+  result: null,
+  status: "pending",
+};
+
+function setup(
+  overrides: Partial<ProposedActionCardViewProps> & {
+    view?: Partial<ProposedActionView>;
+  } = {},
+) {
+  const { view, ...props } = overrides;
+  const handlers = {
+    onConfirm: vi.fn(),
+    onDismiss: vi.fn(),
+    onProposeAgain: vi.fn(),
+    onRetry: vi.fn(),
+    onToggleItem: vi.fn(),
+  };
+  const load: ProposedActionCardLoad = props.load ?? {
+    kind: "loaded",
+    view: { ...pendingView, ...view },
+  };
+  renderWithIntl(
+    <ProposedActionCardView
+      excludedItemKeys={[]}
+      itemLabels={undefined}
+      load={load}
+      notice={null}
+      remainingMs={pendingView.remainingMs}
+      sendDisabled={false}
+      submitting={null}
+      {...handlers}
+      {...props}
+    >
+      <p>Run the saved search for Staff Engineer</p>
+    </ProposedActionCardView>,
+  );
+  return handlers;
+}
+
+const card = () => screen.getByRole("group", { name: "Proposed action" });
+
+describe("formatRemaining", () => {
+  it("counts minutes and seconds, rounding a part second up and never below zero", () => {
+    expect(formatRemaining(30 * 60_000)).toBe("30:00");
+    expect(formatRemaining(24 * 60_000 + 31_000)).toBe("24:31");
+    expect(formatRemaining(61_001)).toBe("1:02");
+    expect(formatRemaining(999)).toBe("0:01");
+    expect(formatRemaining(0)).toBe("0:00");
+    expect(formatRemaining(-5_000)).toBe("0:00");
+  });
+});
+
+describe("ProposedActionCardView while the state is read", () => {
+  it("shows a busy skeleton and no action", () => {
+    setup({ load: { kind: "loading" } });
+    expect(card()).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("says it could not be read and offers Try again", () => {
+    const handlers = setup({ load: { kind: "failed" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This proposal couldn't be loaded",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(handlers.onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ProposedActionCardView for a pending proposal", () => {
+  it("shows what will run, the time left and Confirm and Dismiss", () => {
+    const handlers = setup();
+
+    expect(
+      within(card()).getByText("Run the saved search for Staff Engineer"),
+    ).toBeVisible();
+    expect(within(card()).getByText("Waiting for confirmation")).toBeVisible();
+    const time = within(card()).getByText("Expires in 24:31");
+    expect(time).toHaveAttribute("datetime", "PT24M31S");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(handlers.onConfirm).toHaveBeenCalledOnce();
+    expect(handlers.onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("disables both buttons and marks the one that is working while a click is in flight", () => {
+    setup({ submitting: "confirm" });
+    const confirm = screen.getByRole("button", { name: "Confirming" });
+    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeDisabled();
+  });
+
+  it("marks Dismiss as working while it is", () => {
+    setup({ submitting: "dismiss" });
+    expect(screen.getByRole("button", { name: "Dismissing" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+  });
+
+  it("offers no action to someone who cannot confirm, and says why", () => {
+    setup({ view: { canConfirm: false } });
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(
+      screen.getByText(
+        "Only the person who started this chat can confirm this.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("explains a click that did not go through, as an alert", () => {
+    setup({ notice: "gate_closed" });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Searching isn't switched on yet, so this can't run.",
+    );
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
+  });
+
+  it.each([
+    ["archived", "This chat is archived. Restore it to confirm."],
+    ["conflict", "This proposal changed. Reload the chat and try again."],
+    ["invalid", "That request wasn't valid. Reload the chat and try again."],
+    ["not_found", "I couldn't find this proposal."],
+    ["stale", "This proposal is out of date. Ask me to propose it again."],
+    ["unavailable", "That didn't go through. Try again."],
+  ] as const)("says what %s means", (notice, words) => {
+    setup({ notice });
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+  });
+});
+
+describe("ProposedActionCardView for a batch", () => {
+  const items = [{ key: "a" }, { key: "b" }, { key: "c" }];
+
+  it("lists each item with a Remove button named for the item, and counts what is included", () => {
+    const handlers = setup({
+      excludedItemKeys: ["b"],
+      itemLabels: { a: "Ada Synthetic", b: "Bo Synthetic" },
+      view: { items },
+    });
+
+    const list = screen.getByRole("list", { name: "Items" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByText("2 of 3 included")).toBeVisible();
+    expect(within(list).getByText("Removed")).toBeVisible();
+    // An item with no label is named by its key.
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Remove Ada Synthetic" }),
+    );
+    expect(handlers.onToggleItem).toHaveBeenCalledWith("a");
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Restore Bo Synthetic" }),
+    );
+    expect(handlers.onToggleItem).toHaveBeenCalledWith("b");
+    expect(
+      within(list).getByRole("button", { name: "Remove c" }),
+    ).toBeVisible();
+  });
+
+  it("will not confirm with every item removed, and says to keep one", () => {
+    setup({ excludedItemKeys: ["a", "b", "c"], view: { items } });
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    expect(
+      screen.getByText("Keep at least one item to confirm."),
+    ).toBeVisible();
+  });
+
+  it("locks the items while a click is in flight and for a teammate", () => {
+    setup({ submitting: "confirm", view: { items } });
+    for (const button of within(
+      screen.getByRole("list", { name: "Items" }),
+    ).getAllByRole("button")) {
+      expect(button).toBeDisabled();
+    }
+  });
+
+  it("draws the items without Remove buttons for someone who cannot confirm", () => {
+    setup({ view: { canConfirm: false, items } });
+    expect(
+      within(screen.getByRole("list", { name: "Items" })).queryByRole("button"),
+    ).toBeNull();
+  });
+
+  it("shows the first confirmation's left-out items once it is no longer pending", () => {
+    setup({
+      excludedItemKeys: [],
+      view: {
+        canConfirm: false,
+        excludedItemKeys: ["c"],
+        items,
+        outcomeCode: "items_partly_done",
+        status: "partially_executed",
+      },
+    });
+    expect(screen.getByText("2 of 3 included")).toBeVisible();
+    expect(
+      screen.getByText("Partly done. Some items were not applied."),
+    ).toBeVisible();
+  });
+});
+
+describe("ProposedActionCardView once it is no longer pending", () => {
+  it("says it is being confirmed, with no countdown and no Dismiss", () => {
+    setup({ view: { canConfirm: false, status: "confirming" } });
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Confirming now. This updates when it finishes.",
+    );
+    expect(screen.queryByText(/Expires in/u)).toBeNull();
+    expect(screen.queryByText("Waiting for confirmation")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("lets the owner confirm again once the click that held it has gone quiet", () => {
+    const handlers = setup({
+      view: { canConfirm: true, status: "confirming" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(handlers.onConfirm).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("says a search started, with its number", () => {
+    setup({
+      view: {
+        canConfirm: false,
+        outcomeCode: "run_requested",
+        result: { runNumber: 3 },
+        status: "executed",
+      },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. Search 3 started.",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText("Waiting for confirmation")).toBeNull();
+  });
+
+  it("says a search started even without a run number", () => {
+    setup({ view: { canConfirm: false, result: null, status: "executed" } });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. The search started.",
+    );
+  });
+
+  it.each([
+    ["actor_forbidden", "You don't have access to start this search."],
+    ["company_inactive", "The company isn't active."],
+    [
+      "other_thread_run_active",
+      "A search is already running for this Role in another chat.",
+    ],
+    ["plan_missing", "The saved search has no plan to run."],
+    ["role_brain_not_approved", "The Role Brain isn't approved yet."],
+    ["role_locked", "The Role isn't active."],
+    ["run_active", "A search is already running for this Role."],
+    ["turn_in_flight", "The search chat is busy. Try again in a moment."],
+  ])("explains a failure with the code %s", (outcomeCode, words) => {
+    setup({ view: { canConfirm: false, outcomeCode, status: "failed" } });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+
+  it("says plainly that nothing was started for a failure it has no words for", () => {
+    setup({
+      view: {
+        canConfirm: false,
+        outcomeCode: "something_new",
+        status: "failed",
+      },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was started.",
+    );
+    expect(screen.queryByText("something_new")).toBeNull();
+  });
+
+  it.each([
+    [
+      "stale",
+      "What this was based on changed after I proposed it, so nothing was started.",
+    ],
+    ["expired", "This expired after 30 minutes, and nothing was started."],
+    ["cancelled", "This was withdrawn before you could confirm it."],
+  ] as const)("offers Propose again after %s", (status, words) => {
+    const handlers = setup({
+      view: { canConfirm: false, outcomeCode: "x", status },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+    fireEvent.click(screen.getByRole("button", { name: "Propose again" }));
+    expect(handlers.onProposeAgain).toHaveBeenCalledOnce();
+  });
+
+  it("disables Propose again while the chat cannot send", () => {
+    setup({
+      sendDisabled: true,
+      view: { canConfirm: false, status: "expired" },
+    });
+    expect(
+      screen.getByRole("button", { name: "Propose again" }),
+    ).toBeDisabled();
+  });
+
+  it.each(["dismissed", "executed", "failed", "partially_executed"] as const)(
+    "offers no Propose again after %s",
+    (status) => {
+      setup({ view: { canConfirm: false, status } });
+      expect(screen.queryByRole("button")).toBeNull();
+    },
+  );
+
+  it("says it was dismissed", () => {
+    setup({ view: { canConfirm: false, status: "dismissed" } });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You dismissed this. Nothing was started.",
+    );
+  });
+});

@@ -287,7 +287,64 @@
         "heading": "Proposed action",
         "waiting": "Waiting for confirmation",
         "errorTitle": "This proposal couldn't be loaded",
-        "errorDescription": "Ask me to prepare it again."
+        "errorDescription": "Ask me to prepare it again.",
+        "retry": "Try again",
+        "confirm": "Confirm",
+        "confirming": "Confirming",
+        "dismiss": "Dismiss",
+        "dismissing": "Dismissing",
+        "proposeAgain": "Propose again",
+        "proposeAgainMessage": "Please propose that again.",
+        "expiresIn": "Expires in {time}",
+        "viewerOnly": "Only the person who started this chat can confirm this.",
+        "items": {
+          "label": "Items",
+          "included": "{included, number} of {total, number} included",
+          "remove": "Remove {item}",
+          "restore": "Restore {item}",
+          "removed": "Removed",
+          "keepOne": "Keep at least one item to confirm."
+        },
+        "state": {
+          "confirming": "Confirming now. This updates when it finishes.",
+          "executed": "Done. Search {number, number} started.",
+          "executedUnnumbered": "Done. The search started.",
+          "partiallyExecuted": "Partly done. Some items were not applied.",
+          "failed": "This didn't go through, and nothing was started.",
+          "stale": "What this was based on changed after I proposed it, so nothing was started.",
+          "expired": "This expired after 30 minutes, and nothing was started.",
+          "dismissed": "You dismissed this. Nothing was started.",
+          "cancelled": "This was withdrawn before you could confirm it."
+        },
+        "failure": {
+          "actor_forbidden": "You don't have access to start this search.",
+          "company_inactive": "The company isn't active.",
+          "other_thread_run_active": "A search is already running for this Role in another chat.",
+          "plan_missing": "The saved search has no plan to run.",
+          "role_brain_not_approved": "The Role Brain isn't approved yet.",
+          "role_locked": "The Role isn't active.",
+          "run_active": "A search is already running for this Role.",
+          "turn_in_flight": "The search chat is busy. Try again in a moment."
+        },
+        "error": {
+          "archived": "This chat is archived. Restore it to confirm.",
+          "conflict": "This proposal changed. Reload the chat and try again.",
+          "gate_closed": "Searching isn't switched on yet, so this can't run.",
+          "invalid": "That request wasn't valid. Reload the chat and try again.",
+          "not_found": "I couldn't find this proposal.",
+          "stale": "This proposal is out of date. Ask me to propose it again.",
+          "unavailable": "That didn't go through. Try again."
+        },
+        "sourcingRun": {
+          "title": "Run the saved search",
+          "company": "At {company}",
+          "search": "Search chat {number, number}: {title}",
+          "searchUntitled": "Search chat {number, number}",
+          "version": "Saved version {version, number}",
+          "spend": "Costs up to {cap, number, usd}",
+          "matches": "Looks for up to {count, number} matches",
+          "factsLabel": "What will run"
+        }
       },
       "labels": {
         "suppressed": "Suppressed"
@@ -4722,7 +4779,7 @@
         },
         "proposal": {
           "title": "Proposal card",
-          "description": "The frame a proposed change sits in until the Member confirms it."
+          "description": "The frame a proposed change sits in until the Member confirms it, and the card in every state it can be in."
         },
         "panel": {
           "title": "Side panel",
@@ -4737,6 +4794,7 @@
         "companyCard": "Company card",
         "roleList": "Role list",
         "roleCard": "Role card",
+        "sourcingRunProposal": "Search proposal summary",
         "text": "Text",
         "factList": "Fact list",
         "providerCompanies": "Companies from a data provider",
@@ -4751,6 +4809,7 @@
         "suppressed": "Suppressed label",
         "unsupported": "Unsupported part",
         "proposalShell": "Proposal card shell",
+        "proposalCard": "Proposed action card",
         "sidePanel": "Side panel"
       },
       "states": {
@@ -4777,7 +4836,24 @@
         "idle": "Idle",
         "retrying": "Retrying",
         "pending": "Waiting for confirmation",
-        "error": "Error"
+        "error": "Error",
+        "ended": "Ended",
+        "pendingBatch": "Pending, with items to remove",
+        "pendingBatchRemoved": "Pending, with an item removed",
+        "pendingViewer": "Pending, for someone who cannot confirm",
+        "pendingConfirming": "Pending, confirm in flight",
+        "pendingNotice": "Pending, after a click that did not go through",
+        "confirming": "Being confirmed",
+        "confirmingTakeover": "Confirm click gone quiet",
+        "executed": "Executed",
+        "partiallyExecuted": "Partly executed",
+        "failedKnown": "Failed, reason known",
+        "failedUnknown": "Failed, reason unknown",
+        "stale": "Stale",
+        "expired": "Expired",
+        "dismissed": "Dismissed",
+        "cancelled": "Cancelled",
+        "loadFailed": "Could not be read"
       },
       "panel": {
         "openReady": "Open panel with details",

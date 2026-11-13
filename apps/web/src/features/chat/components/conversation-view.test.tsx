@@ -31,6 +31,11 @@ vi.mock("@/features/chat/runtime/running-turn-poller", () => ({
     return null;
   },
 }));
+vi.mock("@/features/chat/proposal-actions", () => ({
+  confirmProposedActionAction: vi.fn(),
+  dismissProposedActionAction: vi.fn(),
+  loadProposedActionAction: vi.fn(),
+}));
 vi.mock("@/features/chat/conversation-actions", () => ({
   archiveConversationAction: vi.fn(),
   renameConversationAction: vi.fn(),

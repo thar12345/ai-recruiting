@@ -14,7 +14,11 @@ type ProposalCardShellProps = Readonly<{
   children?: ReactNode;
   /** Where Confirm and Dismiss go; empty until a proposal can be confirmed. */
   actions?: ReactNode;
-  state: "error" | "loading" | "pending";
+  /**
+   * `ended` draws the change and how it ended, with no line saying it is
+   * waiting; the caller says what happened in its children.
+   */
+  state: "ended" | "error" | "loading" | "pending";
 }>;
 
 /**
@@ -55,6 +59,17 @@ export function ProposalCardShell({
           <AlertTitle>{t("proposal.errorTitle")}</AlertTitle>
           <AlertDescription>{t("proposal.errorDescription")}</AlertDescription>
         </Alert>
+      ) : null}
+      {state === "error" && actions !== undefined ? (
+        <div className="flex flex-wrap gap-2">{actions}</div>
+      ) : null}
+      {state === "ended" ? (
+        <>
+          {children}
+          {actions === undefined ? null : (
+            <div className="flex flex-wrap gap-2">{actions}</div>
+          )}
+        </>
       ) : null}
       {state === "pending" ? (
         <>

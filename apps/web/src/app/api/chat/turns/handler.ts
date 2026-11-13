@@ -7,9 +7,11 @@ import {
   type RuntimeGate,
 } from "@provena/agent-tools";
 import {
+  createAgentProposedAction,
   requestAgentTurn,
   runAgentTurn,
   type AgentModelPort,
+  type AgentProposalCreationPort,
   type AgentTurnReport,
   type AgentTurnRunnerPort,
   type RequestAgentTurnResult,
@@ -50,6 +52,7 @@ const keepAliveMilliseconds = 15_000;
 
 export type ChatTurnDatabase = AgentTurnRunnerPort &
   AgentToolPorts &
+  AgentProposalCreationPort &
   Readonly<{ close: () => Promise<void> }>;
 
 export type ChatTurnsConfig = Readonly<{
@@ -270,6 +273,22 @@ export function createChatTurnsHandler(
           idempotencyKey: fence.toolCallId,
           now: () => new Date(dependencies.clock.nowMs()),
           ports: database,
+          // A tool can propose for its own call and nothing more: the runner
+          // token stays here, bound into the command, and never reaches it.
+          proposals: {
+            create: (proposal) =>
+              createAgentProposedAction(database, {
+                actorAuthUserId: member.authUserId,
+                actorMemberId: member.id,
+                bindingsJson: proposal.bindings,
+                displayJson: proposal.display,
+                payloadJson: proposal.payload,
+                runnerToken: fence.runnerToken,
+                tier: proposal.tier,
+                toolCallId: fence.toolCallId,
+                turnId: fence.turnId,
+              }),
+          },
           scope: focus,
         }),
         openGates: gates,

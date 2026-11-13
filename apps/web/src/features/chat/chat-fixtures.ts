@@ -205,6 +205,25 @@ function toolCallId(kind: ToolResultKind): string {
 }
 
 /** A finished call carrying `data`. */
+export const sourcingRunProposalFixture: ToolResultData<"sourcing_run_proposal"> =
+  {
+    companyName: "Northwind Synthetic",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e01",
+    requestedMatchCount: 50,
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    thread: { number: 2, title: "Platform engineers in Toronto" },
+    versionNumber: 4,
+  };
+
+export const sourcingRunProposalUntitledFixture: ToolResultData<"sourcing_run_proposal"> =
+  {
+    ...sourcingRunProposalFixture,
+    thread: { number: 1, title: null },
+  };
+
 export function okCall<K extends ToolResultKind>(
   kind: K,
   data: ToolResultData<K>,

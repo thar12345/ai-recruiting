@@ -90,6 +90,19 @@ export type ConversationFocusModel = Readonly<{
 /** The header shows the title, so a title result is drawn from nothing more. */
 export type ConversationTitleModel = Readonly<{ applied: boolean }>;
 
+/** The paid search a proposal card asks the Member to confirm. */
+export type SourcingRunProposalModel = Readonly<{
+  companyName: string;
+  /** Dollars, from the cap in millionths the proposal was bound to. */
+  costCapUsd: number;
+  requestedMatchCount: number;
+  roleHref: Route;
+  roleTitle: string;
+  threadNumber: number;
+  threadTitle: string | null;
+  versionNumber: number;
+}>;
+
 /** What each result kind is drawn from. A kind without a model fails to compile. */
 export type ToolResultModels = {
   conversation_focus: ConversationFocusModel;
@@ -99,6 +112,7 @@ export type ToolResultModels = {
   member_identity: MemberIdentityModel;
   role_detail: RoleDetailModel;
   role_list: RoleListModel;
+  sourcing_run_proposal: SourcingRunProposalModel;
 };
 
 /** The silhouette a loading result takes while it waits. */
@@ -222,6 +236,23 @@ function toRoleDetailModel(
   };
 }
 
+const microUsdPerDollar = 1_000_000;
+
+function toSourcingRunProposalModel(
+  data: ToolResultData<"sourcing_run_proposal">,
+): SourcingRunProposalModel {
+  return {
+    companyName: data.companyName,
+    costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
+    requestedMatchCount: data.requestedMatchCount,
+    roleHref: roleHref(data.roleId),
+    roleTitle: data.roleTitle,
+    threadNumber: data.thread.number,
+    threadTitle: data.thread.title,
+    versionNumber: data.versionNumber,
+  };
+}
+
 type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
   /** The copy for a result with nothing in it, or null when it is never empty. */
   empty: (data: ToolResultData<K>) => EmptyMessageKey | null;
@@ -265,6 +296,11 @@ export const toolResultViews = {
     shape: "list",
     toModel: toRoleListModel,
   },
+  sourcing_run_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toSourcingRunProposalModel,
+  },
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultViewEntry<K> };
 
 export const refusalMessageKey = {
@@ -304,7 +340,12 @@ export type ToolCallView<K extends ToolResultKind> =
   | Readonly<{ state: "redacted" }>
   | Readonly<{ messageKey: EmptyMessageKey; state: "empty" }>
   | Readonly<{ model: ToolResultModels[K]; state: "ready" }>
-  | Readonly<{ model: ToolResultModels[K]; state: "proposed" }>
+  | Readonly<{
+      model: ToolResultModels[K];
+      /** The proposal the card confirms; its live state is read by this id. */
+      proposalId: string;
+      state: "proposed";
+    }>
   | Readonly<{ messageKey: ConflictMessageKey; state: "conflict" }>
   | Readonly<{ messageKey: RefusalMessageKey; state: "refused" }>
   | Readonly<{ retryable: boolean; state: "unavailable" }>;
@@ -332,7 +373,11 @@ function viewOf<K extends ToolResultKind>(
         : { messageKey, state: "empty" };
     }
     case "proposed":
-      return { model: registry.toModel(state.data), state: "proposed" };
+      return {
+        model: registry.toModel(state.data),
+        proposalId: state.proposalId,
+        state: "proposed",
+      };
     case "conflict":
       return {
         messageKey: conflictMessageKey(state.resource.resourceType),
@@ -386,6 +431,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.role_list),
+      };
+    case "sourcing_run_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_run_proposal),
       };
   }
 }

@@ -1,6 +1,10 @@
 import { vi } from "vitest";
 
-import type { AgentToolPorts, ToolContext } from "../src/index.js";
+import type {
+  AgentToolPorts,
+  ToolContext,
+  ToolProposalPort,
+} from "../src/index.js";
 
 const ids = Object.freeze({
   authUserId: "00000000-0000-4000-8000-000000000001",
@@ -22,10 +26,16 @@ export function unusedPorts(): AgentToolPorts {
     loadCompanyRoles: vi.fn(),
     loadRoleDashboard: vi.fn(),
     loadRoleIdentity: vi.fn(),
+    loadSourcingWorkspace: vi.fn(),
     renameAgentConversation: vi.fn(),
     searchActiveRoleCompanies: vi.fn(),
     setAgentConversationFocus: vi.fn(),
   };
+}
+
+/** A proposal port that fails the test if a tool that must not propose does. */
+export function unusedProposals(): ToolProposalPort {
+  return { create: vi.fn() };
 }
 
 export function testContext(overrides: Partial<ToolContext> = {}): ToolContext {
@@ -40,6 +50,7 @@ export function testContext(overrides: Partial<ToolContext> = {}): ToolContext {
     idempotencyKey: "00000000-0000-4000-8000-000000000011",
     now: () => new Date("2026-11-13T12:00:00.000Z"),
     ports: unusedPorts(),
+    proposals: unusedProposals(),
     scope: { companyId: null, roleId: null },
     ...overrides,
   };

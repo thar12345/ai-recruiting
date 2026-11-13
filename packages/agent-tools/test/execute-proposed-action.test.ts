@@ -1,0 +1,392 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  AgentProposalCardPort,
+  AgentProposedActionState,
+  LoadAgentProposedActionResult,
+} from "@provena/application";
+import type {
+  AgentProposalConfirmationPort,
+  BeginAgentProposedActionResult,
+  SettleAgentProposedActionResult,
+} from "@provena/application/agent-proposal-confirmation";
+
+import {
+  executeProposedAction,
+  proposalExecutors,
+  type ExecuteProposedActionInput,
+  type ProposalExecution,
+  type ProposalExecutor,
+  type ProposalExecutorPorts,
+} from "../src/confirmation/index.ts";
+import { ids } from "./support.ts";
+
+const proposalId = "00000000-0000-4000-8000-0000000000e1";
+const confirmKey = "00000000-0000-4000-8000-0000000000e2";
+const confirmedAt = new Date("2026-11-13T10:00:00.000Z");
+const sha = "d".repeat(64);
+
+const state: AgentProposedActionState = {
+  canConfirm: true,
+  conversationId: "00000000-0000-4000-8000-0000000000e3",
+  excludedItemKeys: [],
+  expiresAt: new Date("2026-11-13T10:30:00.000Z"),
+  items: [],
+  lockVersion: "0",
+  outcomeCode: null,
+  payloadSha256: sha,
+  proposalId,
+  result: null,
+  serverNow: confirmedAt,
+  status: "pending",
+  tier: "spend",
+  toolName: "sourcing_run_search",
+  toolVersion: 1,
+};
+
+const input: ExecuteProposedActionInput = {
+  actor: { actorAuthUserId: ids.authUserId, actorMemberId: ids.memberId },
+  confirmKey,
+  correlationId: "00000000-0000-4000-8000-0000000000e4",
+  excludedItemKeys: [],
+  expectedPayloadSha256: sha,
+  openGates: ["exa_search"],
+  proposalId,
+};
+
+const payload = { note: "CANARY-PAYLOAD", roleId: ids.roleA };
+const begun: BeginAgentProposedActionResult = {
+  confirmedAt,
+  outcome: "begun",
+  payload,
+  toolName: "sourcing_run_search",
+  toolVersion: 1,
+};
+const executed: ProposalExecution = {
+  outboxEventId: "outbox-1",
+  outcomeCode: "run_requested",
+  result: { runId: "run-1" },
+  status: "executed",
+};
+
+function setup(
+  options: Readonly<{
+    begin?: BeginAgentProposedActionResult;
+    execution?: ProposalExecution | Error;
+    load?: LoadAgentProposedActionResult;
+    settle?: SettleAgentProposedActionResult | Error;
+    toolVersion?: number;
+  }> = {},
+) {
+  const order: string[] = [];
+  const load = vi.fn(async () => {
+    order.push("load");
+    return (
+      options.load ??
+      ({
+        outcome: "loaded",
+        proposal: {
+          ...state,
+          toolVersion: options.toolVersion ?? state.toolVersion,
+        },
+      } satisfies LoadAgentProposedActionResult)
+    );
+  });
+  const begin = vi.fn(async () => {
+    order.push("begin");
+    return options.begin ?? begun;
+  });
+  const settle = vi.fn(async () => {
+    order.push("settle");
+    if (options.settle instanceof Error) throw options.settle;
+    return (
+      options.settle ?? ({ outcome: "settled", status: "executed" } as const)
+    );
+  });
+  const execute = vi.fn(async () => {
+    order.push("execute");
+    if (options.execution instanceof Error) throw options.execution;
+    return options.execution ?? executed;
+  });
+  const executor: ProposalExecutor = {
+    execute,
+    gates: ["exa_search"],
+    name: "sourcing_run_search",
+    version: 1,
+  };
+  const ports = Object.freeze({}) as unknown as ProposalExecutorPorts;
+  const dependencies = {
+    card: { loadAgentProposedAction: load } as Pick<
+      AgentProposalCardPort,
+      "loadAgentProposedAction"
+    >,
+    confirmation: {
+      beginAgentProposedAction: begin,
+      settleAgentProposedAction: settle,
+    } satisfies AgentProposalConfirmationPort,
+    executors: { sourcing_run_search: executor },
+    ports,
+  };
+  return { begin, dependencies, execute, load, order, ports, settle };
+}
+
+describe("executeProposedAction", () => {
+  it("loads, begins, executes and settles in that order, and reports the run's wake", async () => {
+    const fixture = setup();
+
+    const result = await executeProposedAction(fixture.dependencies, input);
+
+    expect(fixture.order).toEqual(["load", "begin", "execute", "settle"]);
+    expect(result).toEqual({
+      outboxEventId: "outbox-1",
+      outcome: "executed",
+      outcomeCode: "run_requested",
+      result: { runId: "run-1" },
+    });
+    expect(fixture.begin).toHaveBeenCalledWith({
+      ...input.actor,
+      confirmKey,
+      excludedItemKeys: [],
+      expectedPayloadSha256: sha,
+      proposalId,
+    });
+    expect(fixture.settle).toHaveBeenCalledWith({
+      ...input.actor,
+      confirmKey,
+      correlationId: input.correlationId,
+      outcomeCode: "run_requested",
+      proposalId,
+      result: { runId: "run-1" },
+      status: "executed",
+    });
+  });
+
+  it("hands the executor the begun payload, the proposal id as its key and the first confirmation's clock", async () => {
+    const fixture = setup();
+    await executeProposedAction(fixture.dependencies, input);
+
+    const [context, executedPayload] = (fixture.execute.mock.calls[0] ??
+      []) as unknown as [
+      { clock: { now: () => Date }; idempotencyKey: string; ports: unknown },
+      unknown,
+    ];
+    expect(executedPayload).toBe(payload);
+    expect(context.idempotencyKey).toBe(proposalId);
+    expect(context.clock.now()).toEqual(confirmedAt);
+    expect(context.ports).toBe(fixture.ports);
+  });
+
+  it("returns a gate_closed answer before it takes the proposal", async () => {
+    const fixture = setup();
+
+    expect(
+      await executeProposedAction(fixture.dependencies, {
+        ...input,
+        openGates: [],
+      }),
+    ).toEqual({ gate: "exa_search", outcome: "gate_closed" });
+    expect(fixture.begin).not.toHaveBeenCalled();
+    expect(fixture.execute).not.toHaveBeenCalled();
+    expect(fixture.settle).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a tool with no executor", { toolName: "unknown_tool" }],
+    ["another version of the tool", { toolVersion: 2 }],
+    ["a name that is on the prototype", { toolName: "constructor" }],
+  ])("never runs %s", async (_name, changed) => {
+    const fixture = setup({
+      load: { outcome: "loaded", proposal: { ...state, ...changed } },
+    });
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outcome: "invalid_request",
+    });
+    expect(fixture.begin).not.toHaveBeenCalled();
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"] as const)(
+    "passes a %s from the read through, without beginning",
+    async (outcome) => {
+      const fixture = setup({ load: { outcome } });
+      expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+        outcome,
+      });
+      expect(fixture.begin).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["replayed", "executed"],
+    ["already_settled", "dismissed"],
+  ] as const)(
+    "answers %s from the stored result, without executing",
+    async (outcome, status) => {
+      const fixture = setup({
+        begin: {
+          confirmedAt,
+          outcome,
+          outcomeCode: "run_requested",
+          result: { runId: "run-1" },
+          status,
+        },
+      });
+      expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+        outcome,
+        outcomeCode: "run_requested",
+        result: { runId: "run-1" },
+        status,
+      });
+      expect(fixture.execute).not.toHaveBeenCalled();
+      expect(fixture.settle).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers a changed hash as stale, without executing", async () => {
+    const fixture = setup({ begin: { outcome: "stale", status: "pending" } });
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outboxEventId: null,
+      outcome: "stale",
+      outcomeCode: null,
+      result: null,
+    });
+    expect(fixture.execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["expired", "expired"],
+    ["in_progress", "confirming"],
+    ["conversation_archived", "pending"],
+  ] as const)(
+    "passes %s through, without executing",
+    async (outcome, status) => {
+      const fixture = setup({ begin: { outcome, status } });
+      expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+        outcome,
+      });
+      expect(fixture.execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"] as const)(
+    "passes a %s from begin through, without executing",
+    async (outcome) => {
+      const fixture = setup({ begin: { outcome } });
+      expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+        outcome,
+      });
+      expect(fixture.execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["failed", "actor_forbidden"],
+    ["stale", "not_current_version"],
+  ] as const)(
+    "settles a %s execution with its code and no result",
+    async (status, outcomeCode) => {
+      const fixture = setup({
+        execution: { outcomeCode, result: null, status },
+        settle: { outcome: "settled", status },
+      });
+      expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+        outboxEventId: null,
+        outcome: status,
+        outcomeCode,
+        result: null,
+      });
+      expect(fixture.settle).toHaveBeenCalledWith(
+        expect.objectContaining({ outcomeCode, result: null, status }),
+      );
+    },
+  );
+
+  it("settles nothing when the executor does not know whether it acted", async () => {
+    const fixture = setup({ execution: { status: "unavailable" } });
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outcome: "unavailable",
+    });
+    expect(fixture.settle).not.toHaveBeenCalled();
+  });
+
+  it("settles nothing when the executor throws", async () => {
+    const fixture = setup({ execution: new Error("CANARY-ERROR") });
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outcome: "unavailable",
+    });
+    expect(fixture.settle).not.toHaveBeenCalled();
+  });
+
+  it("says in progress when a takeover settled first", async () => {
+    const fixture = setup({
+      settle: { outcome: "stale", status: "confirming" },
+    });
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outcome: "in_progress",
+    });
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"] as const)(
+    "is unavailable when the settle is refused as %s",
+    async (outcome) => {
+      const fixture = setup({ settle: { outcome } });
+      expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+        outcome: "unavailable",
+      });
+    },
+  );
+
+  it("is unavailable when a port throws, at any step", async () => {
+    expect(
+      await executeProposedAction(
+        setup({ settle: new Error("down") }).dependencies,
+        input,
+      ),
+    ).toEqual({ outcome: "unavailable" });
+    const failingLoad = setup();
+    failingLoad.load.mockRejectedValue(new Error("down"));
+    expect(
+      await executeProposedAction(failingLoad.dependencies, input),
+    ).toEqual({ outcome: "unavailable" });
+    const failingBegin = setup();
+    failingBegin.begin.mockRejectedValue(new Error("down"));
+    expect(
+      await executeProposedAction(failingBegin.dependencies, input),
+    ).toEqual({ outcome: "unavailable" });
+    expect(failingBegin.execute).not.toHaveBeenCalled();
+  });
+
+  it("passes the excluded items to begin and keeps payload text out of what it settles and returns", async () => {
+    const fixture = setup();
+    const result = await executeProposedAction(fixture.dependencies, {
+      ...input,
+      excludedItemKeys: ["a"],
+    });
+
+    expect(fixture.begin).toHaveBeenCalledWith(
+      expect.objectContaining({ excludedItemKeys: ["a"] }),
+    );
+    expect(JSON.stringify(fixture.settle.mock.calls)).not.toContain("CANARY");
+    expect(JSON.stringify(result)).not.toContain("CANARY");
+  });
+
+  it("refuses a malformed hash before the begin door", async () => {
+    const fixture = setup();
+    expect(
+      await executeProposedAction(fixture.dependencies, {
+        ...input,
+        expectedPayloadSha256: "nope",
+      }),
+    ).toEqual({ outcome: "invalid_request" });
+    expect(fixture.execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("the executor table", () => {
+  it("is frozen and holds one executor under its own name", () => {
+    expect(Object.isFrozen(proposalExecutors)).toBe(true);
+    for (const [name, executor] of Object.entries(proposalExecutors)) {
+      expect(executor.name).toBe(name);
+      expect(executor.version).toBeGreaterThanOrEqual(1);
+    }
+  });
+});

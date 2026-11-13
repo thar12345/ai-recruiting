@@ -33,9 +33,10 @@ import {
 import { TextComponent } from "@/features/chat/components/display/text-component";
 import { DetailsExpiredNotice } from "@/features/chat/components/details-expired-notice";
 import { MemberIdentityLine } from "@/features/chat/components/member-identity-line";
-import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
+import { ProposedActionCard } from "@/features/chat/components/proposed-action-card";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { RoleListCard } from "@/features/chat/components/role-list-card";
+import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
 import {
@@ -61,6 +62,7 @@ export const toolResultComponents = {
   member_identity: MemberIdentityLine,
   role_detail: RoleCard,
   role_list: RoleListCard,
+  sourcing_run_proposal: SourcingRunProposalSummary,
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultComponent<K> };
 
 function EmptyResult({
@@ -94,8 +96,15 @@ function CancelledCaption() {
 
 function ToolCallBody<K extends ToolResultKind>({
   kind,
+  onSend,
+  sendDisabled,
   view,
-}: Readonly<{ kind: K; view: ToolCallView<K> }>) {
+}: Readonly<{
+  kind: K;
+  onSend: (message: string) => void;
+  sendDisabled: boolean;
+  view: ToolCallView<K>;
+}>) {
   // Indexing the map by a generic kind loses which component goes with which
   // model; the map is typed per kind, so the pair is the one `K` names.
   const Component = toolResultComponents[kind] as ToolResultComponent<K>;
@@ -107,9 +116,13 @@ function ToolCallBody<K extends ToolResultKind>({
       return <Component model={view.model} />;
     case "proposed":
       return (
-        <ProposalCardShell state="pending">
+        <ProposedActionCard
+          onSend={onSend}
+          proposalId={view.proposalId}
+          sendDisabled={sendDisabled}
+        >
           <Component model={view.model} />
-        </ProposalCardShell>
+        </ProposedActionCard>
       );
     case "empty":
       return <EmptyResult messageKey={view.messageKey} />;
@@ -126,10 +139,28 @@ function ToolCallBody<K extends ToolResultKind>({
   }
 }
 
-/** One tool call, drawn for the state it is in. */
-export function ToolResultView({ call }: Readonly<{ call: AnyChatToolCall }>) {
+/**
+ * One tool call, drawn for the state it is in. A proposed call draws a card that
+ * can ask the agent to propose again, so it needs the chat's send.
+ */
+export function ToolResultView({
+  call,
+  onSend,
+  sendDisabled,
+}: Readonly<{
+  call: AnyChatToolCall;
+  onSend: (message: string) => void;
+  sendDisabled: boolean;
+}>) {
   const { kind, view } = toToolCallView(call);
-  return <ToolCallBody kind={kind} view={view} />;
+  return (
+    <ToolCallBody
+      kind={kind}
+      onSend={onSend}
+      sendDisabled={sendDisabled}
+      view={view}
+    />
+  );
 }
 
 type DisplayProps = Readonly<{
@@ -200,7 +231,13 @@ export function ChatPartView({
         />
       );
     case "tool":
-      return <ToolResultView call={part.call} />;
+      return (
+        <ToolResultView
+          call={part.call}
+          onSend={onSend}
+          sendDisabled={sendDisabled}
+        />
+      );
     case "unsupported":
       return (
         <p className="type-caption text-muted-foreground">
