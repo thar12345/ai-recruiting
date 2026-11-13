@@ -37,6 +37,12 @@ and run the door wrote. A run found is the outcome, settled `executed` with its
 ids, `wasReplayed: true` and no wake, whatever the checks would say now. Only
 when none exists does the normal path continue, and a lookup that cannot answer
 settles nothing and leaves the proposal held.
+A confirmed proposal also opens a watch on its run for the chat that confirmed
+it. `private.settle_agent_proposed_action` inserts an `agent_job_watches` row in
+the settle transaction when the result names a search run of the proposal's Role,
+starting from the run's status at that moment. A result that names no such run
+opens none and the proposal still settles (see
+[data-model.md](data-model.md), "State machines and their doors").
 A Crust checklist run records the requested match count, page size, credit cap in
 milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a
@@ -56,6 +62,15 @@ lock across threads.
 | `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                                               |
 | `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.                             |
 | `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                        |
+
+Every door above that writes `sourcing_runs.status` fires the trigger
+`sourcing_runs_notify_agent_job_watch`, which tells the chats watching the run in
+the same transaction: queued, running as searching, evaluating as judging,
+completed as done, failed, cancelled as stopped. No door calls the notification
+itself, so the claim, scan, evaluation, rescore, stop and dead-letter paths, and
+the settlement of a run whose requester is no longer active, share one rule. A
+retry that writes the status again changes nothing, and the trigger adds one
+indexed lookup per status change.
 
 ### Scan page mechanics
 

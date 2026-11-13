@@ -33,6 +33,11 @@ next step of the same turn and never in a later one. The tools carry no `execute
 240-second soft deadline, the 30-second tool limit and the stop check every 1.5
 seconds, all under the turn's runner fence. `buildAgentTurnInput` replays the
 newest six turns in full and older ones as stubs inside a 48,000-token estimate.
+What settled while the Member was away reaches the model as one wrapped
+`untrustedContext.systemNotes` message before the Member's words: the newest ten
+database-written lines of ids and state words for a settled proposal or a settled
+background job, which `private.load_agent_turn_context` returns and no other
+system text.
 Tool results reach the model only as wrapped untrusted projections. Two tools change the conversation itself: `focus_set` moves the Company and Role focus and `conversation_rename` titles a chat, never replacing a title the Member chose. Both read the lock version through `load_agent_conversation_head` and write through the compare-and-set doors, and `focus_set` is the one tool exempt from the focus scope. A tool that returns a new focus has it applied by the runner after the call settles, so the next step is offered tools and scoped for it. The adapter
 is the one file `apps/web/src/server/agent-chat-model.ts` reaches.
 
