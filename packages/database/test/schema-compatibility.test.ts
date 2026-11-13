@@ -614,8 +614,14 @@ describe("schema compatibility", () => {
     // beside the existing ones. A worker or web build that prices calls the new
     // signatures, so each minimum moves to it. The ledger floor stays put: the
     // old signatures remain and an older build records every run unknown.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113230800");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113230800");
+    // The agent job watches revision adds the watches table, the trigger on
+    // sourcing_runs that notifies them and two web reads, and recreates the
+    // settle door and the turn context read. The web minimum moves to it
+    // because the chat routes call the reads. The worker minimum and the ledger
+    // floor stay put: an older worker still writes run statuses correctly, and
+    // the trigger tells the watches whichever build wrote the status.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113230900");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113230900");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

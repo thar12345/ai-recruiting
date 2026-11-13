@@ -6,6 +6,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.agent_job_watches",
+      "disposition": "exported"
+    },
+    {
       "name": "app.agent_messages",
       "disposition": "exported"
     },

@@ -9,6 +9,7 @@ create temporary table expected_v1_product_tables (
 insert into expected_v1_product_tables (name)
 values
   ('agent_conversations'),
+  ('agent_job_watches'),
   ('agent_messages'),
   ('agent_proposed_actions'),
   ('agent_tool_calls'),
