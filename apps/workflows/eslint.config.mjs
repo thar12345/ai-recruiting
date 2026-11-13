@@ -56,6 +56,14 @@ const config = defineConfig([
                 "The workflows production boundary cannot import web or test code.",
             },
             {
+              group: [
+                "@provena/agent-tools/confirmation",
+                "@provena/application/agent-proposal-confirmation",
+              ],
+              message:
+                "Confirming a proposed action belongs to the web confirm action; the workflows deployable has no path to the confirm door.",
+            },
+            {
               group: ["react/**", "react-dom/**"],
               message: "The workflows deployable has no React UI.",
             },

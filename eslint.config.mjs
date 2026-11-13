@@ -71,6 +71,41 @@ const agentToolNeverImports = {
     "An agent tool is a Member's delegate: it cannot administer Members, hold sending authority or record a client's Slack decision.",
 };
 
+/**
+ * What an agent tool must never name outside `src/confirmation/`: the commands
+ * that start a sourcing run from an approved proposal. A tool can only propose;
+ * starting what a Member confirmed is the confirmation subpath's job, and only
+ * the web confirm action imports that. Keep this list equal to
+ * `agentToolConfirmationNames` in `scripts/architecture/verify-boundaries.ts`.
+ */
+const agentToolConfirmationImports = {
+  name: "@provena/application",
+  importNames: [
+    "approveAndRunSourcingProposal",
+    "requestExaSourcingRun",
+    "requestSourcingRun",
+  ],
+  message:
+    "Only the confirmation subpath may start a sourcing run; a tool can only propose.",
+};
+
+/** The one import path to the confirm and settle doors, apart from the tool package's own subpath. */
+const applicationConfirmationSubpath = {
+  group: ["@provena/application/agent-proposal-confirmation"],
+  message:
+    "The application's confirmation subpath is the confirm door; only the tool package's src/confirmation and the database adapter import it.",
+};
+
+const agentToolConfirmationPatterns = {
+  group: [
+    "**/confirmation",
+    "**/confirmation/**",
+    "@provena/agent-tools/confirmation",
+  ],
+  message:
+    "Nothing in the tool layer outside src/confirmation may import the confirmation subpath.",
+};
+
 function internalPackages(...packageNames) {
   return {
     group: packageNames.map((packageName) => `@provena/${packageName}`),
@@ -168,6 +203,29 @@ export default defineConfig([
     },
   },
   {
+    files: ["packages/agent-tools/src/**/*.ts"],
+    ignores: ["packages/agent-tools/src/confirmation/**"],
+    rules: {
+      "no-restricted-imports": restrictedImportsWithPaths(
+        [agentToolNeverImports, agentToolConfirmationImports],
+        internalPackages(
+          "config",
+          "database",
+          "integrations",
+          "observability",
+          "testkit",
+        ),
+        frameworkImports,
+        {
+          group: ["ai", "ai/**", "@ai-sdk/**"],
+          message: "Model SDKs belong to the host app, not the tool layer.",
+        },
+        agentToolConfirmationPatterns,
+        applicationConfirmationSubpath,
+      ),
+    },
+  },
+  {
     files: ["packages/database/**/*.ts"],
     rules: {
       "no-restricted-imports": restrictedImports(
@@ -191,6 +249,7 @@ export default defineConfig([
     rules: {
       "no-restricted-imports": restrictedImports(
         internalPackages("config", "database", "observability", "testkit"),
+        applicationConfirmationSubpath,
         {
           group: ["next", "next/**", "react", "react/**"],
           message: "Provider adapters cannot depend on deployable or UI code.",

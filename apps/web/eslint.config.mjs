@@ -132,7 +132,56 @@ const designatedServerAdapters = Object.freeze({
   },
 });
 
-function webRestrictedDynamicImports(designated) {
+// Confirming a proposed action is reachable from exactly one module, the web
+// confirm Server Action, so no tool, route or other module can reach the confirm
+// door. Two import paths lead to it and both are named here: the tool package's
+// confirmation subpath (only the confirm action may import it) and the
+// application's confirmation subpath (nothing in the web app may import it; the
+// tool package's confirmation subpath imports it for the action). The action
+// module itself is imported only by the chat components that render the card.
+const confirmationModule = "@provena/agent-tools/confirmation";
+const applicationConfirmationModule =
+  "@provena/application/agent-proposal-confirmation";
+const confirmationMessage =
+  "Only the web confirm action may import the confirmation subpath, so nothing the model can call reaches the confirm door.";
+const applicationConfirmationMessage =
+  "The application's confirmation subpath is the confirm door itself; the web app reaches it only through the tool package's confirmation subpath.";
+const confirmationActionMessage =
+  "Only the chat components that render the proposed action card may import the confirm action, so no route, server module or turn runtime has a path to the confirm door.";
+const confirmationDynamicRestrictions = (modules) => [
+  ...modules.flatMap(([module, message]) => [
+    {
+      selector: `ImportExpression[source.value="${module}"]`,
+      message,
+    },
+    {
+      selector: `ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked="${module}"]`,
+      message,
+    },
+  ]),
+  {
+    selector: "ImportExpression[source.value=/proposal-actions(?:\\.ts)?$/]",
+    message: confirmationActionMessage,
+  },
+  {
+    selector:
+      "ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=/proposal-actions(?:\\.ts)?$/]",
+    message: confirmationActionMessage,
+  },
+];
+const confirmationActionPatterns = [
+  {
+    group: [
+      "@/features/chat/proposal-actions",
+      "@/features/chat/proposal-actions.ts",
+      "**/proposal-actions",
+      "**/proposal-actions.ts",
+    ],
+    message: confirmationActionMessage,
+  },
+];
+
+function webRestrictedDynamicImports(designated, options = {}) {
   const integrationModulePattern = designated
     ? `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector}|${designated.selector})$))/`
     : `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector})$))/`;
@@ -141,6 +190,12 @@ function webRestrictedDynamicImports(designated) {
 
   return [
     ...aiSdkRestrictions,
+    ...confirmationDynamicRestrictions([
+      [applicationConfirmationModule, applicationConfirmationMessage],
+      ...(options.allowConfirmation
+        ? []
+        : [[confirmationModule, confirmationMessage]]),
+    ]),
     {
       selector: 'ImportExpression[source.type!="Literal"]',
       message:
@@ -162,7 +217,7 @@ function webRestrictedDynamicImports(designated) {
   ];
 }
 
-function webRestrictedImports(designated) {
+function webRestrictedImports(designated, options = {}) {
   const integrationSubpaths = designated
     ? `^@provena/integrations/(?!(?:${webIntegrationSubpaths}|${designated.plain})$)`
     : `^@provena/integrations/(?!(?:${webIntegrationSubpaths})$)`;
@@ -185,6 +240,13 @@ function webRestrictedImports(designated) {
           name: "@provena/testkit",
           message: "The web production boundary cannot import test-only code.",
         },
+        {
+          name: applicationConfirmationModule,
+          message: applicationConfirmationMessage,
+        },
+        ...(options.allowConfirmation
+          ? []
+          : [{ name: confirmationModule, message: confirmationMessage }]),
       ],
       patterns: [
         {
@@ -221,6 +283,7 @@ function webRestrictedImports(designated) {
           message:
             "The web production boundary cannot import worker or test code.",
         },
+        ...(options.allowConfirmationAction ? [] : confirmationActionPatterns),
       ],
     },
   ];
@@ -305,11 +368,39 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: ["src/features/chat/components/**/*.{ts,tsx}"],
+    ignores: [
+      "src/**/*.test.{ts,tsx}",
+      "src/**/*.spec.{ts,tsx}",
+      "src/test/**",
+    ],
+    rules: {
+      "no-restricted-imports": webRestrictedImports(null, {
+        allowConfirmationAction: true,
+      }),
+    },
+  },
+  {
+    files: ["src/features/chat/proposal-actions.ts"],
+    rules: {
+      "no-restricted-imports": webRestrictedImports(null, {
+        allowConfirmation: true,
+      }),
+      "no-restricted-syntax": [
+        "error",
+        ...webRestrictedDynamicImports(null, { allowConfirmation: true }),
+        ...integrationReexportRestrictions,
+        ...catalogBackedCopyRestrictions,
+      ],
+    },
+  },
+  {
     files: ["src/**/*.{ts,tsx}"],
     ignores: [
       "src/**/*.test.{ts,tsx}",
       "src/**/*.spec.{ts,tsx}",
       "src/app/api/**",
+      "src/features/chat/proposal-actions.ts",
       "src/test/**",
     ],
     rules: {

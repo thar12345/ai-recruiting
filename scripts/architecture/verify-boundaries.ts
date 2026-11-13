@@ -13,6 +13,20 @@ const workflowsRoot = fileURLToPath(
   new URL("../../apps/workflows/", import.meta.url),
 );
 const fixtureRoot = fileURLToPath(new URL("./fixtures/", import.meta.url));
+/** Repeated literally in `eslint.config.mjs`; the checks below fail if it drifts. */
+const agentToolConfirmationNames = [
+  "approveAndRunSourcingProposal",
+  "requestExaSourcingRun",
+  "requestSourcingRun",
+] as const;
+/** The commands, port and types of the confirm and settle doors; not exported from the application root. */
+const applicationConfirmationSubpath =
+  "@provena/application/agent-proposal-confirmation";
+const confirmDoorNames = [
+  "AgentProposalConfirmationPort",
+  "beginAgentProposedAction",
+  "settleAgentProposedAction",
+] as const;
 
 type ImportCase = {
   allowed: boolean;
@@ -207,30 +221,139 @@ async function main() {
       name: `agent tools cannot import ${name}`,
       source: `import { ${name} } from "@provena/application";`,
     })),
+    {
+      allowed: true,
+      name: "agent tools name the creation result a proposal returns",
+      source:
+        'import type { CreateAgentProposedActionResult } from "@provena/application";',
+    },
+    ...agentToolConfirmationNames.map((name) => ({
+      allowed: false,
+      name: `agent tools outside the confirmation subpath cannot import ${name}`,
+      source: `import { ${name} } from "@provena/application";`,
+    })),
+    ...confirmDoorNames.map((name) => ({
+      allowed: false,
+      name: `agent tools outside the confirmation subpath cannot import ${name} from the application confirmation subpath`,
+      source: `import { ${name} } from "${applicationConfirmationSubpath}";`,
+    })),
+    {
+      allowed: false,
+      name: "agent tools outside the confirmation subpath cannot import the application confirmation subpath for its side effects",
+      source: `import "${applicationConfirmationSubpath}";`,
+    },
+    {
+      allowed: false,
+      name: "agent tools outside the confirmation subpath cannot re-export the application confirmation subpath",
+      source: `export * from "${applicationConfirmationSubpath}";`,
+    },
+    ...[
+      ["a sibling confirmation module", "./confirmation/index.ts"],
+      [
+        "a nested confirmation module",
+        "../confirmation/execute-proposed-action.ts",
+      ],
+      ["the confirmation directory", "./confirmation"],
+      [
+        "the confirmation subpath by its package name",
+        "@provena/agent-tools/confirmation",
+      ],
+    ].map(([name, specifier]) => ({
+      allowed: false,
+      name: `agent tools outside the confirmation subpath cannot import ${name}`,
+      source: `import "${specifier}";`,
+    })),
   ]);
 
-  const agentToolConfig: unknown =
-    await packageEslint.calculateConfigForFile(agentToolFixture);
-  const restrictedConfig = (
-    agentToolConfig as {
-      rules?: Record<string, unknown>;
-    }
-  ).rules?.["no-restricted-imports"];
-  const configuredNever = (
-    (restrictedConfig as [unknown, { paths?: unknown[] }] | undefined)?.[1]
-      ?.paths ?? []
-  ).flatMap((entry) =>
-    typeof entry === "object" &&
-    entry !== null &&
-    "importNames" in entry &&
-    Array.isArray(entry.importNames)
-      ? (entry.importNames as string[])
-      : [],
+  await verifyEslintCases(
+    packageEslint,
+    "packages/agent-tools/src/confirmation/fixture.ts",
+    [
+      ...agentToolConfirmationNames.map((name) => ({
+        allowed: true,
+        name: `the confirmation subpath may import ${name}`,
+        source: `import { ${name} } from "@provena/application";`,
+      })),
+      ...confirmDoorNames.map((name) => ({
+        allowed: true,
+        name: `the confirmation subpath may import ${name} from the application confirmation subpath`,
+        source: `import { ${name} } from "${applicationConfirmationSubpath}";`,
+      })),
+      {
+        allowed: true,
+        name: "the confirmation subpath imports its own modules",
+        source: 'import "./execute-proposed-action.ts";',
+      },
+      {
+        allowed: false,
+        name: "the confirmation subpath cannot import the runtime database",
+        source: 'import "@provena/database";',
+      },
+      ...agentToolNeverCapabilities.map((name) => ({
+        allowed: false,
+        name: `the confirmation subpath cannot import ${name}`,
+        source: `import { ${name} } from "@provena/application";`,
+      })),
+    ],
   );
+  await verifyEslintCases(
+    packageEslint,
+    "packages/agent-tools/test/fixture.ts",
+    [
+      {
+        allowed: true,
+        name: "the tool layer's own tests may import the confirmation subpath",
+        source: 'import "../src/confirmation/index.ts";',
+      },
+    ],
+  );
+
+  await verifyEslintCases(packageEslint, "packages/database/src/fixture.ts", [
+    {
+      allowed: true,
+      name: "the database adapter implements the application confirmation port",
+      source: `import type { AgentProposalConfirmationPort } from "${applicationConfirmationSubpath}";`,
+    },
+  ]);
+  await verifyEslintCases(
+    packageEslint,
+    "packages/integrations/src/fixture.ts",
+    [
+      {
+        allowed: false,
+        name: "a provider adapter cannot import the application confirmation subpath",
+        source: `import { beginAgentProposedAction } from "${applicationConfirmationSubpath}";`,
+      },
+    ],
+  );
+
+  const restrictedImportNames = async (file: string): Promise<string[]> => {
+    const config: unknown = await packageEslint.calculateConfigForFile(file);
+    const restricted = (config as { rules?: Record<string, unknown> }).rules?.[
+      "no-restricted-imports"
+    ] as [unknown, { paths?: unknown[] }] | undefined;
+    return (restricted?.[1]?.paths ?? [])
+      .flatMap((entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        "importNames" in entry &&
+        Array.isArray(entry.importNames)
+          ? (entry.importNames as string[])
+          : [],
+      )
+      .sort();
+  };
   assert.deepEqual(
-    [...configuredNever].sort(),
+    await restrictedImportNames(
+      "packages/agent-tools/src/confirmation/fixture.ts",
+    ),
     [...agentToolNeverCapabilities].sort(),
     "the ESLint never list and agentToolNeverCapabilities must match",
+  );
+  assert.deepEqual(
+    await restrictedImportNames(agentToolFixture),
+    [...agentToolNeverCapabilities, ...agentToolConfirmationNames].sort(),
+    "a tool outside the confirmation subpath is also kept from the confirm door",
   );
 
   const originalWorkingDirectory = process.cwd();
@@ -555,6 +678,204 @@ async function main() {
       },
     ]);
 
+    const confirmation = "@provena/agent-tools/confirmation";
+    const confirmAction = "@/features/chat/proposal-actions";
+    await verifyEslintCases(
+      webEslint,
+      "src/features/chat/proposal-actions.ts",
+      [
+        {
+          allowed: true,
+          name: "the confirm action imports the confirmation subpath",
+          source: `import { executeProposedAction } from "${confirmation}";`,
+        },
+        {
+          allowed: true,
+          name: "the confirm action loads the confirmation subpath dynamically",
+          ruleId: "no-restricted-syntax",
+          source: `void import("${confirmation}");`,
+        },
+        {
+          allowed: false,
+          name: "the confirm action cannot import the application confirmation subpath",
+          source: `import { beginAgentProposedAction } from "${applicationConfirmationSubpath}";`,
+        },
+        {
+          allowed: false,
+          name: "the confirm action cannot load the application confirmation subpath dynamically",
+          ruleId: "no-restricted-syntax",
+          source: `void import("${applicationConfirmationSubpath}");`,
+        },
+        {
+          allowed: false,
+          name: "the confirm action cannot import test-only code",
+          source: 'import "@provena/testkit";',
+        },
+        {
+          allowed: false,
+          name: "the confirm action cannot re-export an integration adapter",
+          ruleId: "no-restricted-syntax",
+          source: 'export * from "@provena/integrations/slack/ingress";',
+        },
+      ],
+    );
+    for (const file of [
+      "src/features/chat/components/fixture.tsx",
+      "src/features/chat/fixture.ts",
+      "src/app/api/chat/turns/fixture.ts",
+      "src/features/chat/runtime/fixture.ts",
+      "src/server/fixture.ts",
+      "src/server/agent-chat-model.ts",
+    ]) {
+      await verifyEslintCases(webEslint, file, [
+        {
+          allowed: false,
+          name: `${file} cannot import the confirmation subpath`,
+          source: `import { executeProposedAction } from "${confirmation}";`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot re-export the confirmation subpath`,
+          source: `export { executeProposedAction } from "${confirmation}";`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot load the confirmation subpath dynamically`,
+          ruleId: "no-restricted-syntax",
+          source: `void import("${confirmation}");`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot load the confirmation subpath by a template literal`,
+          ruleId: "no-restricted-syntax",
+          source: `void import(\`${confirmation}\`);`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot reach the confirmation subpath by a private path`,
+          source: 'import "@provena/agent-tools/src/confirmation/index.ts";',
+        },
+        {
+          allowed: false,
+          name: `${file} cannot import the application confirmation subpath`,
+          source: `import { beginAgentProposedAction } from "${applicationConfirmationSubpath}";`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot re-export the application confirmation subpath`,
+          source: `export * from "${applicationConfirmationSubpath}";`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot load the application confirmation subpath dynamically`,
+          ruleId: "no-restricted-syntax",
+          source: `void import("${applicationConfirmationSubpath}");`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot load the application confirmation subpath by a template literal`,
+          ruleId: "no-restricted-syntax",
+          source: `void import(\`${applicationConfirmationSubpath}\`);`,
+        },
+      ]);
+    }
+    for (const file of [
+      "src/app/api/chat/turns/fixture.ts",
+      "src/app/api/chat/fixture/route.ts",
+      "src/app/chat/fixture/page.tsx",
+      "src/app/chat/fixture/actions.ts",
+      "src/features/chat/runtime/fixture.ts",
+      "src/features/chat/runtime/nested/fixture.ts",
+      "src/features/chat/fixture.ts",
+      "src/features/roles/fixture.ts",
+      "src/lib/fixture.ts",
+      "src/server/fixture.ts",
+      "src/server/agent-chat-model.ts",
+      "src/server/job-description-resolver.ts",
+      "src/server/slack-card-image-check.ts",
+    ]) {
+      await verifyEslintCases(webEslint, file, [
+        ...[
+          confirmAction,
+          "@/features/chat/proposal-actions.ts",
+          "../proposal-actions",
+          "../../proposal-actions",
+          "../../../../features/chat/proposal-actions",
+        ].map((specifier) => ({
+          allowed: false,
+          name: `${file} cannot import the confirm action as ${specifier}`,
+          source: `import "${specifier}";`,
+        })),
+        {
+          allowed: false,
+          name: `${file} cannot re-export the confirm action`,
+          source: `export { confirmProposedActionAction } from "${confirmAction}";`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot load the confirm action dynamically`,
+          ruleId: "no-restricted-syntax",
+          source: `void import("${confirmAction}");`,
+        },
+        {
+          allowed: false,
+          name: `${file} cannot load the confirm action by a template literal`,
+          ruleId: "no-restricted-syntax",
+          source: `void import(\`${confirmAction}\`);`,
+        },
+      ]);
+    }
+    for (const file of [
+      "src/app/api/chat/turns/fixture.ts",
+      "src/app/api/chat/fixture/route.ts",
+      "src/features/chat/runtime/fixture.ts",
+      "src/features/chat/runtime/nested/fixture.ts",
+    ]) {
+      await verifyEslintCases(webEslint, file, [
+        {
+          allowed: true,
+          name: `${file} imports the chat pilot read`,
+          source: 'import "@/features/chat/chat-pilot.server";',
+        },
+      ]);
+    }
+    for (const file of [
+      "src/features/chat/components/fixture.tsx",
+      "src/features/chat/components/nested/fixture.tsx",
+    ]) {
+      await verifyEslintCases(webEslint, file, [
+        {
+          allowed: true,
+          name: `${file} imports the confirm action it calls`,
+          source: `import { confirmProposedActionAction } from "${confirmAction}";`,
+        },
+        {
+          allowed: true,
+          name: `${file} imports the confirm action by a relative path`,
+          source: 'import "../../proposal-actions";',
+        },
+        {
+          allowed: false,
+          name: `${file} cannot load the confirm action dynamically`,
+          ruleId: "no-restricted-syntax",
+          source: `void import("${confirmAction}");`,
+        },
+      ]);
+    }
+    for (const file of [
+      "src/server/fixture.test.ts",
+      "src/features/chat/runtime/fixture.test.ts",
+      "src/app/api/chat/turns/fixture.test.ts",
+    ]) {
+      await verifyEslintCases(webEslint, file, [
+        {
+          allowed: true,
+          name: `${file} may mock the confirm action`,
+          source: `import "${confirmAction}";`,
+        },
+      ]);
+    }
+
     await verifyEslintCases(webEslint, "src/server/agent-chat-model.ts", [
       {
         allowed: true,
@@ -753,6 +1074,14 @@ async function main() {
         name: "React UI",
         source: 'import "react";',
       },
+      ...[
+        "@provena/agent-tools/confirmation",
+        applicationConfirmationSubpath,
+      ].map((specifier) => ({
+        allowed: false,
+        name: `workflows cannot import the confirm door by ${specifier}`,
+        source: `import "${specifier}";`,
+      })),
     ]);
   } finally {
     process.chdir(originalWorkingDirectory);
