@@ -11,9 +11,11 @@
  * one candidate at a time and kept apart.
  */
 
-import type {
-  SourcingResultsBandFilter,
-  SourcingResultsPageSize,
+import {
+  sourcingRequirementVerdicts,
+  type SourcingRequirementVerdict,
+  type SourcingResultsBandFilter,
+  type SourcingResultsPageSize,
 } from "@provena/contracts";
 import {
   partialDateMonthSpan,
@@ -29,13 +31,7 @@ import {
   type SourcingRunResultRow,
 } from "./sourcing-run.ts";
 
-export const sourcingRequirementVerdicts = Object.freeze([
-  "met",
-  "not_confirmed",
-  "short",
-] as const);
-export type SourcingRequirementVerdict =
-  (typeof sourcingRequirementVerdicts)[number];
+export { sourcingRequirementVerdicts, type SourcingRequirementVerdict };
 
 type EvidenceRequirement = SourcingChecklistEvidence["requirements"][number];
 
@@ -107,6 +103,16 @@ export function candidateInitials(fullName: string): string {
   return `${first}${last}`;
 }
 
+export const agentSourcingRunStatuses = Object.freeze([
+  "queued",
+  "running",
+  "evaluating",
+  "partially_completed",
+  "completed",
+  "failed",
+] as const);
+export type AgentSourcingRunStatus = (typeof agentSourcingRunStatuses)[number];
+
 export type AgentSourcingActor = Readonly<{
   actorAuthUserId: string;
   actorMemberId: string;
@@ -134,7 +140,7 @@ export type AgentSourcingPackRow = Readonly<{
   runId: string;
   runNumber: number;
   source: "crust_search" | "exa_search";
-  status: string;
+  status: AgentSourcingRunStatus;
   strategyId: string;
   strategyVersionId: string;
   threadNumber: number;
@@ -202,7 +208,7 @@ export type SourcingPackSummary = Readonly<{
   readable: boolean;
   runNumber: number;
   source: "crust_search" | "exa_search";
-  status: string;
+  status: AgentSourcingRunStatus;
   threadId: string;
   threadNumber: number;
 }>;

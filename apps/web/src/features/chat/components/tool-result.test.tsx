@@ -22,9 +22,15 @@ import {
   memberIdentityFixture,
   okCall,
   proposedCall,
+  candidateProfileFixture,
+  roleBriefFixture,
   roleDetailIncompleteFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingPackEmptyFixture,
+  sourcingPackFixture,
+  sourcingPackListEmptyFixture,
+  sourcingPackListFixture,
   sourcingRunProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
@@ -46,6 +52,10 @@ const readyCalls = [
   okCall("company_detail", companyDetailFixture),
   okCall("role_list", roleListDashboardFixture),
   okCall("role_detail", roleDetailIncompleteFixture),
+  okCall("role_brief", roleBriefFixture),
+  okCall("sourcing_pack_list", sourcingPackListFixture),
+  okCall("sourcing_pack", sourcingPackFixture),
+  okCall("candidate_profile", candidateProfileFixture),
   okCall("sourcing_run_proposal", sourcingRunProposalFixture),
 ] as const;
 
@@ -54,12 +64,16 @@ const readyText: Record<
   Exclude<(typeof toolResultKinds)[number], "conversation_title">,
   string
 > = {
+  candidate_profile: "Ada Synthetic",
   conversation_focus: "Focus set to Northwind Synthetic, Staff Engineer",
   company_detail: "northwind.example.test",
   company_list: "Contoso Synthetic",
   member_identity: "Signed in as Synthetic Owner",
+  role_brief: "Role context",
   role_detail: "Weekly approval target: 3",
   role_list: "Data Scientist",
+  sourcing_pack: "12 matches · 2 near misses",
+  sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
 };
 
@@ -120,6 +134,23 @@ describe("tool result components", () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("draws an empty pack list and an empty pack", () => {
+    const list = renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_pack_list", sourcingPackListEmptyFixture)}
+      />,
+    );
+    expect(screen.getByText("No candidate packs yet")).toBeVisible();
+    list.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_pack", sourcingPackEmptyFixture)}
+      />,
+    );
+    expect(screen.getByText("No candidates in this pack")).toBeVisible();
   });
 
   it("draws an empty Company list and an empty Role list", () => {

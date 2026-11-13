@@ -222,12 +222,22 @@ function focusOf<I, O, M>(
   }
 }
 
-/** What the tool says its result is about; a tool that says nothing names nobody. */
+/**
+ * What the tool says its result is about; a tool that says nothing names
+ * nobody. A `none` tool that names people anyway (the types forbid it) is
+ * refused here, because the database refuses to settle such a call.
+ */
 function subjectsOf<I, O, M>(
   definition: ToolDefinition<I, O, M>,
   data: O,
 ): unknown {
-  if (definition.subjects === undefined) return [];
+  if (definition.personalData === "none") {
+    // The type says `undefined`; a caller that got around it is not trusted.
+    return (definition as Readonly<{ subjects?: unknown }>).subjects ===
+      undefined
+      ? []
+      : null;
+  }
   try {
     return definition.subjects(data);
   } catch {

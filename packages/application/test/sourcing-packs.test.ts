@@ -518,7 +518,7 @@ describe("loadSourcingPack", () => {
     expect(result.ok && result.pack.nearMissCandidates).toEqual([]);
   });
 
-  it.each(["queued", "running", "failed"])(
+  it.each(["queued", "running", "failed"] as const)(
     "refuses a %s pack as not ready before reading a candidate",
     async (status) => {
       const { loadSourcingRunResultsPage, port } = ports({

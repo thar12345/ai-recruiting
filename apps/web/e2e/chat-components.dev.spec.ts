@@ -82,6 +82,12 @@ test.describe("chat component kit", () => {
         ).toBeVisible();
         await expect(
           page
+            .getByRole("heading", {
+              exact: true,
+              level: 3,
+              name: kit.groups.detailsExpired,
+            })
+            .locator("xpath=following-sibling::div[1]")
             .getByRole("status")
             .filter({ hasText: chat.notices.expired.title }),
         ).toBeVisible();
@@ -225,6 +231,84 @@ test.describe("chat component kit", () => {
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-suppression-gate-${viewport.name}-axe-results`,
+        include: "main",
+        page,
+        testInfo,
+      });
+    });
+  }
+
+  for (const viewport of viewports) {
+    test(`pack card shows initials, counts and an Open link, and labels a suppressed candidate at ${String(viewport.width)} px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await openKit(page, "light");
+
+      const sample = (state: string) =>
+        page
+          .getByRole("figure")
+          .filter({ has: page.getByText(state, { exact: true }) });
+      const full = sample(kit.states.matchesAndNearMisses);
+      await full.scrollIntoViewIfNeeded();
+
+      await expect(full).toContainText("12 matches · 2 near misses");
+      await expect(
+        full.getByRole("list", { name: chat.toolResult.pack.matches }),
+      ).toContainText("AL");
+      await expect(
+        full.getByRole("list", { name: chat.toolResult.pack.nearMisses }),
+      ).toContainText("DR");
+      const open = full.getByRole("link", {
+        name: /^Open run 2 in Sourcing$/u,
+      });
+      await expect(open).toBeVisible();
+      await expect(open).toHaveAttribute("href", /\/sourcing\?thread=/u);
+      await expect(
+        full.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(0);
+      await expect(full.getByRole("button")).toHaveCount(0);
+
+      const suppressed = sample(kit.states.suppressedCandidate);
+      await expect(
+        suppressed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(1);
+      await expect(suppressed.getByRole("button")).toHaveCount(0);
+
+      const matchesOnly = sample(kit.states.matchesOnly);
+      await expect(
+        matchesOnly.getByRole("list", {
+          name: chat.toolResult.pack.nearMisses,
+        }),
+      ).toHaveCount(0);
+
+      const redacted = sample(kit.states.redacted);
+      await expect(
+        redacted
+          .getByRole("status")
+          .filter({ hasText: chat.notices.expired.title }),
+      ).toBeVisible();
+      await expect(redacted.getByRole("link")).toHaveCount(0);
+
+      const profileSuppressed = sample(kit.states.suppressedProfile);
+      await expect(
+        profileSuppressed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(1);
+
+      await expect(
+        page.getByText(chat.toolResult.empty.sourcingPack.title, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(chat.toolResult.empty.sourcingPackList.title, {
+          exact: true,
+        }),
+      ).toBeVisible();
+
+      await expectNoHorizontalOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-pack-card-${viewport.name}-axe-results`,
         include: "main",
         page,
         testInfo,

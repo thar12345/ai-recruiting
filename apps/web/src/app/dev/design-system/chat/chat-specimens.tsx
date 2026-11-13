@@ -8,6 +8,9 @@ import type { ToolResultKind } from "@provena/contracts";
 
 import { Button } from "@/components/ui/button";
 import {
+  candidateProfileBareFixture,
+  candidateProfileFixture,
+  chatFixtureIds,
   companyDetailBareFixture,
   companyDetailFixture,
   companyListEmptyFixture,
@@ -23,12 +26,19 @@ import {
   memberIdentityFixture,
   memberIdentityUnnamedFixture,
   okCall,
+  roleBriefBareFixture,
+  roleBriefFixture,
   roleDetailCompleteFixture,
   roleDetailIncompleteFixture,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
   sourcingRunProposalFixture,
+  sourcingPackEmptyFixture,
+  sourcingPackFixture,
+  sourcingPackListEmptyFixture,
+  sourcingPackListFixture,
+  sourcingPackMatchesOnlyFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
 import type { ChatPart } from "@/features/chat/chat-part-contract";
@@ -60,6 +70,7 @@ import {
 } from "@/features/chat/tool-result-view-model";
 
 type GroupId =
+  | "candidateProfile"
   | "cancelled"
   | "companyCard"
   | "companyList"
@@ -74,9 +85,12 @@ type GroupId =
   | "proposalShell"
   | "providerCompanies"
   | "refusal"
+  | "roleBrief"
   | "roleCard"
   | "roleList"
   | "sidePanel"
+  | "sourcingPack"
+  | "sourcingPackList"
   | "sourcingRunProposal"
   | "stopped"
   | "suggestedActions"
@@ -110,6 +124,8 @@ type StateId =
   | "idle"
   | "loadFailed"
   | "loading"
+  | "matchesAndNearMisses"
+  | "matchesOnly"
   | "nameUnknown"
   | "partiallyExecuted"
   | "pending"
@@ -119,17 +135,22 @@ type StateId =
   | "pendingNotice"
   | "pendingViewer"
   | "ready"
+  | "redacted"
   | "refusedNotFound"
   | "refusedSuppressed"
   | "retrying"
   | "setupComplete"
   | "setupIncomplete"
   | "stale"
+  | "suppressedCandidate"
   | "suppressedPerson"
+  | "suppressedProfile"
   | "unavailableFinal"
   | "unavailableRetryable"
   | "uncheckedPerson"
   | "withLogoAndDomain"
+  | "withoutBrains"
+  | "withoutDetails"
   | "withoutDomain";
 
 const noop = () => undefined;
@@ -140,6 +161,11 @@ function ToolResultView({
 }: Readonly<{ call: Parameters<typeof ChatToolResultView>[0]["call"] }>) {
   return <ChatToolResultView call={call} onSend={noop} sendDisabled={false} />;
 }
+
+const nobodySuppressed = {
+  checkedPersonIds: [],
+  suppressedPersonIds: [],
+} as const;
 
 const suppressedPersonId = "00000000-0000-4000-8000-0000000000a1";
 const allowedPersonId = "00000000-0000-4000-8000-0000000000a2";
@@ -413,6 +439,122 @@ function ToolResults() {
         </Sample>
         <Sample state="refusedNotFound">
           {refused("role_detail", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="roleBrief">
+        <Sample state="loading">{loading("role_brief")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("role_brief", roleBriefFixture)} />
+        </Sample>
+        <Sample state="withoutBrains">
+          <ToolResultView call={okCall("role_brief", roleBriefBareFixture)} />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("role_brief", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="sourcingPackList">
+        <Sample state="loading">{loading("sourcing_pack_list")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_pack_list", sourcingPackListFixture)}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_pack_list", sourcingPackListEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_pack_list", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="sourcingPack">
+        <Sample state="loading">{loading("sourcing_pack")}</Sample>
+        <Sample state="matchesAndNearMisses">
+          <ToolResultView
+            call={okCall(
+              "sourcing_pack",
+              sourcingPackFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="matchesOnly">
+          <ToolResultView
+            call={okCall(
+              "sourcing_pack",
+              sourcingPackMatchesOnlyFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="suppressedCandidate">
+          <ToolResultView
+            call={okCall("sourcing_pack", sourcingPackFixture, {
+              checkedPersonIds: [chatFixtureIds.person(3)],
+              suppressedPersonIds: [chatFixtureIds.person(3)],
+            })}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_pack", sourcingPackEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_pack", "not_found")}
+        </Sample>
+        <Sample state="unavailableRetryable">
+          <ToolResultView
+            call={stateCall("sourcing_pack", {
+              reason: "tool_failed",
+              retryable: true,
+              status: "unavailable",
+            })}
+          />
+        </Sample>
+        <Sample state="cancelled">
+          <ToolResultView
+            call={stateCall("sourcing_pack", { status: "cancelled" })}
+          />
+        </Sample>
+        <Sample state="redacted">
+          <ToolResultView
+            call={stateCall("sourcing_pack", { status: "redacted" })}
+          />
+        </Sample>
+      </Group>
+      <Group group="candidateProfile">
+        <Sample state="loading">{loading("candidate_profile")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "candidate_profile",
+              candidateProfileFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="withoutDetails">
+          <ToolResultView
+            call={okCall(
+              "candidate_profile",
+              candidateProfileBareFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="suppressedProfile">
+          <ToolResultView
+            call={okCall("candidate_profile", candidateProfileFixture, {
+              checkedPersonIds: [chatFixtureIds.person(8)],
+              suppressedPersonIds: [chatFixtureIds.person(8)],
+            })}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("candidate_profile", "not_found")}
         </Sample>
       </Group>
     </Section>

@@ -5,6 +5,7 @@ import {
   agentRoleBriefReadJobDescriptionLength,
   agentSourcingPacksMaximumLimit,
   agentSourcingResultsMaximumResultIds,
+  agentSourcingRunStatuses,
 } from "@provena/application";
 import type {
   AgentRoleBrief,
@@ -51,14 +52,7 @@ const briefRefusals: ReadonlySet<string> = new Set([
   "invalid_request",
   "role_not_found",
 ]);
-const runStatuses: ReadonlySet<string> = new Set([
-  "queued",
-  "running",
-  "evaluating",
-  "partially_completed",
-  "completed",
-  "failed",
-]);
+const runStatuses: ReadonlySet<string> = new Set(agentSourcingRunStatuses);
 const packSources: ReadonlySet<string> = new Set([
   "crust_search",
   "exa_search",
@@ -257,7 +251,7 @@ function readPack(
     runId: readUuid(value.runId),
     runNumber,
     source: value.source as AgentSourcingPackRow["source"],
-    status: value.status,
+    status: value.status as AgentSourcingPackRow["status"],
     strategyId: readUuid(value.strategyId),
     strategyVersionId: readUuid(value.strategyVersionId),
     threadNumber,

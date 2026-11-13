@@ -2,11 +2,15 @@ import type {
   ActingMemberPort,
   AgentConversationPort,
   AgentJsonObject,
+  AgentRoleBriefPort,
   CompanyBrainReadPort,
   CreateAgentProposedActionResult,
   ProposalConfirmTier,
   RoleDashboardPort,
   SourcingWorkspacePort,
+  SourcingCardProfilesPort,
+  SourcingPacksPort,
+  SourcingRunPort,
 } from "@provena/application";
 import type { ToolResult, ToolResultKind } from "@provena/contracts";
 import type { z } from "zod";
@@ -66,6 +70,10 @@ export type AgentToolPorts = Pick<
     | "setAgentConversationFocus"
   > &
   Pick<SourcingWorkspacePort, "loadSourcingWorkspace"> &
+  Pick<SourcingRunPort, "loadSourcingRunResultsPage"> &
+  SourcingCardProfilesPort &
+  SourcingPacksPort &
+  AgentRoleBriefPort &
   ActingMemberPort;
 
 /** What a tool proposes; the host adds the turn and the runner's fence. */
@@ -138,13 +146,15 @@ type ToolDefinitionCommon<I, O, M> = Readonly<{
 /**
  * A tool that returns candidate or contact data must name the people its result
  * is about, so a retention or erasure job can find the stored snapshots. The
- * runner keeps the ids that look like person ids and refuses the rest.
+ * runner keeps the ids that look like person ids and refuses the rest. A tool
+ * that touches no personal data cannot name anyone: the database refuses to
+ * settle a call tagged `none` with subjects, so the type refuses it first.
  */
 export type ToolDefinition<I, O, M> = ToolDefinitionCommon<I, O, M> &
   (
     | Readonly<{
         personalData: "none";
-        subjects?: (data: O) => readonly string[];
+        subjects?: never;
       }>
     | Readonly<{
         personalData: "candidate" | "contact";

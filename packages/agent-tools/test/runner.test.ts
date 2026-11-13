@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -28,7 +28,7 @@ type FixtureOverrides = Partial<
   (
     | {
         personalData?: "none";
-        subjects?: (data: Data) => readonly string[];
+        subjects?: never;
       }
     | {
         personalData: "candidate" | "contact";
@@ -555,10 +555,35 @@ describe("the people a result concerns", () => {
     expect(outcome.subjectPersonIds).toEqual([personA.toLowerCase()]);
   });
 
-  it("also keeps the people of a tool that says it names nobody but returns some", async () => {
-    const { tool } = fixture({ subjects: () => [personB] });
+  it("refuses a tool that touches no personal data and names people anyway", async () => {
+    const { tool } = fixture(
+      // @ts-expect-error a `none` tool cannot declare subjects; the database refuses to settle one
+      { subjects: () => [personB] },
+    );
+
     const outcome = await tool.execute(testContext(), valid, open);
-    expect(outcome.subjectPersonIds).toEqual([personB]);
+
+    expect(outcome.result).toEqual({
+      reason: "tool_output_invalid",
+      retryable: false,
+      status: "unavailable",
+    });
+    expect(outcome.subjectPersonIds).toEqual([]);
+  });
+
+  it("allows subjects by type only for a candidate or contact tool", () => {
+    type Definition = ToolDefinition<Input, Data, Model>;
+    type Subjects = (data: Data) => readonly string[];
+
+    expectTypeOf<
+      Extract<Definition, { personalData: "none" }>["subjects"]
+    >().toEqualTypeOf<undefined>();
+    expectTypeOf<
+      Extract<Definition, { personalData: "candidate" | "contact" }>["subjects"]
+    >().toEqualTypeOf<Subjects>();
+    expectTypeOf<Definition["personalData"]>().toEqualTypeOf<
+      "none" | "candidate" | "contact"
+    >();
   });
 
   it("allows 500 people and refuses 501", async () => {

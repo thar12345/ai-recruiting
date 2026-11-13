@@ -15,6 +15,10 @@ export const toolResultKinds = Object.freeze([
   "conversation_focus",
   "conversation_title",
   "sourcing_run_proposal",
+  "role_brief",
+  "sourcing_pack_list",
+  "sourcing_pack",
+  "candidate_profile",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -67,6 +71,74 @@ export type ToolResult<O> =
       status: "unavailable";
     }>;
 
+/**
+ * How well one requirement is met: the three words the chat uses. Met is a
+ * requirement the evidence settles, Not confirmed one nobody could settle, and
+ * Short one the person came close to or missed.
+ */
+export const sourcingRequirementVerdicts = Object.freeze([
+  "met",
+  "not_confirmed",
+  "short",
+] as const);
+export type SourcingRequirementVerdict =
+  (typeof sourcingRequirementVerdicts)[number];
+
+/** A pack carries at most this many requirements, as a checklist spec does. */
+const packRequirementMaximum = 12;
+/** Candidates of one band a pack carries. */
+const packBandCandidateMaximum = 50;
+const briefItemMaximum = 80;
+const briefItemTextMaximum = 600;
+const briefJobDescriptionTextMaximum = 8_000;
+
+const packRunStatuses = Object.freeze([
+  "queued",
+  "running",
+  "evaluating",
+  "partially_completed",
+  "completed",
+  "failed",
+] as const);
+
+const verdict = z.enum(sourcingRequirementVerdicts);
+const candidateBand = z.enum(["match", "near_miss"]);
+const isoInstant = z.iso.datetime({ offset: true });
+
+const packRequirement = z.strictObject({
+  id: z.string().min(1).max(64),
+  label: z.string().max(200),
+  protected: z.boolean(),
+});
+
+/**
+ * A candidate of a pack: ids, initials, band and a verdict per requirement, in
+ * the pack's requirement order. No name, no profile text and no evidence.
+ */
+const packCandidate = z.strictObject({
+  band: candidateBand,
+  candidateId: z.guid(),
+  initials: z.string().min(1).max(8),
+  personId: z.guid(),
+  verdicts: z.array(verdict).max(packRequirementMaximum),
+});
+
+const briefItem = z.strictObject({
+  section: z.string().max(64),
+  text: z.string().max(briefItemTextMaximum),
+});
+
+const briefBrainBase = {
+  itemCount: z.int().min(0),
+  items: z.array(briefItem).max(briefItemMaximum),
+  /**
+   * True when `items` is not the whole Brain: some items were left out or cut
+   * to keep the stored result small, or none were asked for.
+   */
+  truncated: z.boolean(),
+  versionNumber: z.int().min(1).nullable(),
+};
+
 const company = z.strictObject({
   companyId: z.guid(),
   name: z.string(),
@@ -108,6 +180,30 @@ export const toolResultDataSchemas = Object.freeze({
   conversation_title: z.strictObject({
     applied: z.boolean(),
     title: z.string().min(1),
+  }),
+  candidate_profile: z.strictObject({
+    band: candidateBand,
+    candidateId: z.guid(),
+    currentCompanyName: z.string().max(300).nullable(),
+    currentTitle: z.string().max(300).nullable(),
+    fullName: z.string().min(1).max(300),
+    headline: z.string().max(500).nullable(),
+    location: z.string().max(300).nullable(),
+    monthsInCurrentRole: z.int().min(0).max(1_200).nullable(),
+    packId: z.guid(),
+    personId: z.guid(),
+    requirements: z
+      .array(
+        z.strictObject({
+          ...packRequirement.shape,
+          explanation: z.string().max(400).nullable(),
+          verdict,
+        }),
+      )
+      .max(packRequirementMaximum),
+    roleId: z.guid(),
+    threadId: z.guid(),
+    yearsOfExperience: z.int().min(0).max(100).nullable(),
   }),
   company_detail: z.strictObject({
     companyId: z.guid(),
@@ -154,6 +250,35 @@ export const toolResultDataSchemas = Object.freeze({
     }),
     memberId: z.guid(),
   }),
+  role_brief: z.strictObject({
+    company,
+    companyBrain: z.strictObject(briefBrainBase),
+    jobDescription: z
+      .strictObject({
+        characterCount: z.int().min(0),
+        sourceKind: z.enum(["pasted_text", "uploaded_file", "url"]),
+        text: z.string().max(briefJobDescriptionTextMaximum).nullable(),
+        truncated: z.boolean(),
+      })
+      .nullable(),
+    /**
+     * The one source whose text the model asked for, or null for a summary of
+     * all three. A source that was not asked for carries its count and no text.
+     */
+    part: z.enum(["role_brain", "company_brain", "job_description"]).nullable(),
+    roleBrain: z.strictObject({
+      ...briefBrainBase,
+      state: z.enum([
+        "absent",
+        "not_approved",
+        "approved",
+        "changed_since_approval",
+      ]),
+    }),
+    roleId: z.guid(),
+    status: z.enum(roleLifecycleStatuses),
+    title: z.string(),
+  }),
   role_detail: z.strictObject({
     company,
     roleId: z.guid(),
@@ -188,6 +313,48 @@ export const toolResultDataSchemas = Object.freeze({
       }),
     ),
     status: z.enum(roleDashboardFilters),
+  }),
+  sourcing_pack: z
+    .strictObject({
+      createdAt: isoInstant,
+      matchCandidates: z.array(packCandidate).max(packBandCandidateMaximum),
+      matches: z.int().min(0),
+      nearMissCandidates: z.array(packCandidate).max(packBandCandidateMaximum),
+      nearMisses: z.int().min(0),
+      packId: z.guid(),
+      requirements: z.array(packRequirement).max(packRequirementMaximum),
+      roleId: z.guid(),
+      runNumber: z.int().min(1),
+      status: z.enum(packRunStatuses),
+      threadId: z.guid(),
+      threadNumber: z.int().min(1),
+    })
+    .refine(
+      (pack) =>
+        [...pack.matchCandidates, ...pack.nearMissCandidates].every(
+          (candidate) => candidate.verdicts.length === pack.requirements.length,
+        ),
+      { message: "A candidate needs one verdict per requirement." },
+    ),
+  sourcing_pack_list: z.strictObject({
+    packs: z
+      .array(
+        z.strictObject({
+          createdAt: isoInstant,
+          matches: z.int().min(0),
+          nearMisses: z.int().min(0),
+          packId: z.guid(),
+          readable: z.boolean(),
+          runNumber: z.int().min(1),
+          source: z.enum(["crust_search", "exa_search"]),
+          status: z.enum(packRunStatuses),
+          threadId: z.guid(),
+          threadNumber: z.int().min(1),
+        }),
+      )
+      .max(20),
+    roleId: z.guid(),
+    total: z.int().min(0),
   }),
 }) satisfies { readonly [K in ToolResultKind]: z.ZodType };
 
@@ -244,6 +411,9 @@ export const toolResultSchemas = Object.freeze({
   conversation_title: toolResultEnvelopeSchema(
     toolResultDataSchemas.conversation_title,
   ),
+  candidate_profile: toolResultEnvelopeSchema(
+    toolResultDataSchemas.candidate_profile,
+  ),
   company_detail: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_detail,
   ),
@@ -251,10 +421,15 @@ export const toolResultSchemas = Object.freeze({
   member_identity: toolResultEnvelopeSchema(
     toolResultDataSchemas.member_identity,
   ),
+  role_brief: toolResultEnvelopeSchema(toolResultDataSchemas.role_brief),
   role_detail: toolResultEnvelopeSchema(toolResultDataSchemas.role_detail),
   role_list: toolResultEnvelopeSchema(toolResultDataSchemas.role_list),
   sourcing_run_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_run_proposal,
+  ),
+  sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
+  sourcing_pack_list: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_pack_list,
   ),
 }) satisfies {
   readonly [K in ToolResultKind]: z.ZodType<ToolResult<ToolResultData<K>>>;

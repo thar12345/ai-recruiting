@@ -14,6 +14,17 @@ export {
   type FakeStoredTurn,
 } from "./agent-turn-store-fake.ts";
 export {
+  agentSourcingFakeIds,
+  defaultAgentToolFakeBriefs,
+  defaultAgentToolFakeRuns,
+  type AgentToolFakeBrief,
+  type AgentToolFakeCandidate,
+  type AgentToolFakeJudgement,
+  type AgentToolFakePosition,
+  type AgentToolFakeRequirementStatus,
+  type AgentToolFakeRun,
+} from "./agent-sourcing-fakes.ts";
+export {
   FakeAgentToolPorts,
   FakeToolProposals,
   agentToolContext,

@@ -676,11 +676,13 @@ export {
 
 export {
   isToolResultKind,
+  sourcingRequirementVerdicts,
   toolRefusalCodes,
   toolResultDataSchemas,
   toolResultKinds,
   toolResultSchemas,
   type ConflictRef,
+  type SourcingRequirementVerdict,
   type ToolRefusalCode,
   type ToolResult,
   type ToolResultData,

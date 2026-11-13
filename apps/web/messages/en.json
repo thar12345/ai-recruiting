@@ -243,6 +243,77 @@
           "roleList": {
             "title": "No roles to show",
             "description": "There are no roles in this view."
+          },
+          "sourcingPackList": {
+            "title": "No candidate packs yet",
+            "description": "This role has no search runs yet."
+          },
+          "sourcingPack": {
+            "title": "No candidates in this pack",
+            "description": "This run found no matches or near misses."
+          }
+        },
+        "roleBrief": {
+          "label": "Role context",
+          "roleBrain": "Role Brain",
+          "companyBrain": "Company Brain",
+          "jobDescription": "Job description",
+          "items": "{count, plural, one {# item} other {# items}}",
+          "noItems": "Nothing saved yet",
+          "noJobDescription": "No job description yet",
+          "characters": "{count, number} characters",
+          "brainState": {
+            "absent": "Not started",
+            "notApproved": "Not approved",
+            "approved": "Approved",
+            "changedSinceApproval": "Changed since approval"
+          },
+          "source": {
+            "pastedText": "Pasted text",
+            "uploadedFile": "Uploaded file",
+            "url": "From a link"
+          }
+        },
+        "packList": {
+          "label": "Candidate packs",
+          "showing": "Showing {shown, number} of {total, number}",
+          "meta": "Search {thread, number} · Started {date}"
+        },
+        "pack": {
+          "heading": "Run {run, number}",
+          "thread": "Search {thread, number}",
+          "counts": "{matches, plural, one {# match} other {# matches}} · {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "matches": "Matches",
+          "nearMisses": "Near misses",
+          "moreCandidates": "+{count, number}",
+          "requirements": "Requirements",
+          "moreRequirements": "+{count, number} more",
+          "open": "Open",
+          "openLabel": "Open run {run, number} in Sourcing",
+          "status": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Scoring candidates",
+            "partiallyCompleted": "Partly finished",
+            "completed": "Finished",
+            "failed": "Failed"
+          }
+        },
+        "candidate": {
+          "at": "{title} at {company}",
+          "experience": "{count, plural, one {# year} other {# years}} of experience",
+          "inRole": "{count, plural, one {# month} other {# months}} in the current role",
+          "requirements": "Requirements",
+          "noRequirements": "This search has no requirements.",
+          "open": "Open in Sourcing",
+          "band": {
+            "match": "Match",
+            "nearMiss": "Near miss"
+          },
+          "verdict": {
+            "met": "Met",
+            "notConfirmed": "Not confirmed",
+            "short": "Short"
           }
         }
       },
@@ -4795,6 +4866,10 @@
         "roleList": "Role list",
         "roleCard": "Role card",
         "sourcingRunProposal": "Search proposal summary",
+        "roleBrief": "Role context card",
+        "sourcingPackList": "Pack list",
+        "sourcingPack": "Pack card",
+        "candidateProfile": "Candidate profile card",
         "text": "Text",
         "factList": "Fact list",
         "providerCompanies": "Companies from a data provider",
@@ -4857,7 +4932,14 @@
         "loadFailed": "Could not be read",
         "suppressedPerson": "Suppressed person",
         "allowedPerson": "Person who can be contacted",
-        "uncheckedPerson": "Not checked yet"
+        "uncheckedPerson": "Not checked yet",
+        "matchesAndNearMisses": "Matches and near misses",
+        "matchesOnly": "Matches only, still scoring",
+        "suppressedCandidate": "With a suppressed candidate in the pack",
+        "redacted": "Redacted",
+        "withoutBrains": "Nothing saved yet",
+        "withoutDetails": "Without career details",
+        "suppressedProfile": "With a suppressed person"
       },
       "panel": {
         "openReady": "Open panel with details",

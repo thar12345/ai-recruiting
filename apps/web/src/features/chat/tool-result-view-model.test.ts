@@ -22,11 +22,20 @@ import {
   okCall,
   proposedCall,
   sourcingRunProposalFixture,
+  candidateProfileBareFixture,
+  candidateProfileFixture,
+  roleBriefBareFixture,
+  roleBriefFixture,
   roleDetailCompleteFixture,
   roleDetailIncompleteFixture,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingPackEmptyFixture,
+  sourcingPackFixture,
+  sourcingPackListEmptyFixture,
+  sourcingPackListFixture,
+  sourcingPackMatchesOnlyFixture,
   stateCall,
 } from "./chat-fixtures";
 import {
@@ -35,6 +44,7 @@ import {
   parseToolCallPart,
   refusalMessageKey,
   roleHref,
+  sourcingThreadHref,
   toToolCallView,
   toolResultViews,
 } from "./tool-result-view-model";
@@ -344,6 +354,235 @@ describe("role results", () => {
   });
 });
 
+describe("role brief", () => {
+  it("keeps the states and counts and drops the text the model reads", () => {
+    const view = toToolCallView(okCall("role_brief", roleBriefFixture));
+
+    expect(view).toEqual({
+      kind: "role_brief",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          companyBrain: { itemCount: 2 },
+          href: `/roles/${ids.roleA1}`,
+          jobDescription: { characterCount: 4200, sourceKind: "url" },
+          roleBrain: { itemCount: 12, state: "changed_since_approval" },
+          roleId: ids.roleA1,
+          status: "active",
+          title: "Staff Engineer",
+        },
+        state: "ready",
+      },
+    });
+    expect(JSON.stringify(view)).not.toContain("Led a payments team.");
+  });
+
+  it("keeps a missing job description as null", () => {
+    expect(
+      toToolCallView(okCall("role_brief", roleBriefBareFixture)),
+    ).toMatchObject({
+      view: {
+        model: {
+          jobDescription: null,
+          roleBrain: { itemCount: 0, state: "absent" },
+        },
+      },
+    });
+  });
+});
+
+describe("sourcing packs", () => {
+  const thread = `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`;
+
+  it("encodes the thread link's parts", () => {
+    expect(sourcingThreadHref("a b", "c&d")).toBe(
+      "/roles/a%20b/sourcing?thread=c%26d",
+    );
+  });
+
+  it("maps a pack to chips, every requirement label and the open link", () => {
+    const view = toToolCallView(okCall("sourcing_pack", sourcingPackFixture));
+
+    expect(view).toMatchObject({
+      kind: "sourcing_pack",
+      view: {
+        model: {
+          href: thread,
+          matches: 12,
+          nearMisses: 2,
+          runNumber: 2,
+          status: "completed",
+          checkedPersonIds: undefined,
+          suppressedPersonIds: undefined,
+          threadNumber: 1,
+        },
+        state: "ready",
+      },
+    });
+    const model =
+      view.kind === "sourcing_pack" && "model" in view.view
+        ? view.view.model
+        : null;
+    expect(model?.matchCandidates).toHaveLength(7);
+    expect(model?.matchCandidates[0]).toEqual({
+      candidateId: ids.candidate(1),
+      initials: "AL",
+      personId: ids.person(1),
+    });
+    expect(model?.requirementLabels).toContain("Early career builder");
+    expect(model?.requirementLabels).toHaveLength(8);
+    expect(JSON.stringify(model)).not.toContain("verdicts");
+  });
+
+  it("carries the checked and suppressed lists the call came with, and only those", () => {
+    const withList = toToolCallView(
+      okCall("sourcing_pack", sourcingPackFixture, {
+        checkedPersonIds: [ids.person(1), ids.person(2)],
+        suppressedPersonIds: [ids.person(2)],
+      }),
+    );
+    const withEmptyList = toToolCallView(
+      okCall("sourcing_pack", sourcingPackFixture, {
+        checkedPersonIds: [],
+        suppressedPersonIds: [],
+      }),
+    );
+
+    expect(withList).toMatchObject({
+      view: {
+        model: {
+          checkedPersonIds: [ids.person(1), ids.person(2)],
+          suppressedPersonIds: [ids.person(2)],
+        },
+      },
+    });
+    expect(withEmptyList).toMatchObject({
+      view: { model: { checkedPersonIds: [], suppressedPersonIds: [] } },
+    });
+  });
+
+  it("is empty only when the pack holds no candidate at all", () => {
+    expect(
+      toToolCallView(okCall("sourcing_pack", sourcingPackEmptyFixture)),
+    ).toEqual({
+      kind: "sourcing_pack",
+      view: { messageKey: "toolResult.empty.sourcingPack", state: "empty" },
+    });
+    expect(
+      toToolCallView(okCall("sourcing_pack", sourcingPackMatchesOnlyFixture)),
+    ).toMatchObject({ view: { state: "ready" } });
+  });
+
+  it("maps the list to rows with a thread link and the start as an instant", () => {
+    expect(
+      toToolCallView(okCall("sourcing_pack_list", sourcingPackListFixture)),
+    ).toMatchObject({
+      kind: "sourcing_pack_list",
+      view: {
+        model: {
+          rows: [
+            {
+              href: thread,
+              matches: 0,
+              readable: false,
+              runNumber: 3,
+              startedAt: "2026-11-12T09:00:00.000Z",
+              status: "running",
+              threadNumber: 1,
+            },
+            { matches: 12, nearMisses: 7, runNumber: 2, status: "completed" },
+          ],
+          total: 2,
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("sourcing_pack_list", sourcingPackListEmptyFixture),
+      ),
+    ).toEqual({
+      kind: "sourcing_pack_list",
+      view: {
+        messageKey: "toolResult.empty.sourcingPackList",
+        state: "empty",
+      },
+    });
+  });
+
+  it("has copy for both new empty states", () => {
+    for (const key of [
+      "toolResult.empty.sourcingPack.title",
+      "toolResult.empty.sourcingPack.description",
+      "toolResult.empty.sourcingPackList.title",
+      "toolResult.empty.sourcingPackList.description",
+    ]) {
+      expect(keyExists(key)).toBe(true);
+    }
+  });
+});
+
+describe("candidate profile", () => {
+  it("maps the face, the figures and each requirement's verdict and reason", () => {
+    expect(
+      toToolCallView(okCall("candidate_profile", candidateProfileFixture)),
+    ).toMatchObject({
+      kind: "candidate_profile",
+      view: {
+        model: {
+          band: "near_miss",
+          fullName: "Ada Synthetic",
+          href: `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`,
+          monthsInCurrentRole: 19,
+          personId: ids.person(8),
+          requirements: [
+            {
+              explanation: null,
+              label: "Held the role for two years",
+              verdict: "met",
+            },
+            {
+              explanation: "Built the ledger but not a payments product.",
+              label: "Built a payments product",
+              verdict: "short",
+            },
+            { label: "Early career builder", verdict: "not_confirmed" },
+          ],
+          checkedPersonIds: undefined,
+          suppressedPersonIds: undefined,
+          yearsOfExperience: 11,
+        },
+        state: "ready",
+      },
+    });
+  });
+
+  it("keeps the suppression list and missing facts as they are", () => {
+    expect(
+      toToolCallView(
+        okCall("candidate_profile", candidateProfileBareFixture, {
+          checkedPersonIds: [ids.person(8)],
+          suppressedPersonIds: [ids.person(8)],
+        }),
+      ),
+    ).toMatchObject({
+      view: {
+        model: {
+          currentTitle: null,
+          monthsInCurrentRole: null,
+          requirements: [],
+          checkedPersonIds: [ids.person(8)],
+          suppressedPersonIds: [ids.person(8)],
+          yearsOfExperience: null,
+        },
+      },
+    });
+  });
+});
+
 describe.each(toolResultKinds)("%s lifecycle", (kind) => {
   const call = (state: DatalessState) => stateCall(kind, state);
 
@@ -467,6 +706,30 @@ describe("parseToolCallPart", () => {
       call: { kind: "role_detail", state, toolCallId: "call-1" },
       type: "tool",
     });
+  });
+
+  it("returns a typed call for a pack and refuses one whose verdicts do not match its requirements", () => {
+    const state = {
+      data: sourcingPackFixture,
+      replayed: false,
+      status: "ok",
+    };
+    const [first, ...rest] = sourcingPackFixture.matchCandidates;
+    const mismatched = {
+      ...state,
+      data: {
+        ...sourcingPackFixture,
+        matchCandidates: [{ ...first, verdicts: ["met"] }, ...rest],
+      },
+    };
+
+    expect(parseToolCallPart(call("sourcing_pack", state))).toEqual({
+      call: { kind: "sourcing_pack", state, toolCallId: "call-1" },
+      type: "tool",
+    });
+    expect(parseToolCallPart(call("sourcing_pack", mismatched))).toEqual(
+      unsupported,
+    );
   });
 
   it.each([

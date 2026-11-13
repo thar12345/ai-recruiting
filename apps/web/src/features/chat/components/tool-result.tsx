@@ -19,6 +19,7 @@ import type {
   ChatDisplayComponent,
   ChatPart,
 } from "@/features/chat/chat-part-contract";
+import { CandidateProfileCard } from "@/features/chat/components/candidate-profile-card";
 import { CompanyCard } from "@/features/chat/components/company-card";
 import { CompanyListCard } from "@/features/chat/components/company-list-card";
 import { ConflictNotice } from "@/features/chat/components/conflict-notice";
@@ -34,14 +35,18 @@ import { TextComponent } from "@/features/chat/components/display/text-component
 import { DetailsExpiredNotice } from "@/features/chat/components/details-expired-notice";
 import { MemberIdentityLine } from "@/features/chat/components/member-identity-line";
 import { ProposedActionCard } from "@/features/chat/components/proposed-action-card";
+import { RoleBriefCard } from "@/features/chat/components/role-brief-card";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { RoleListCard } from "@/features/chat/components/role-list-card";
+import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card";
+import { SourcingPackListCard } from "@/features/chat/components/sourcing-pack-list-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
 import {
   toolResultViews,
   toToolCallView,
+  type EmptyMessageKey,
   type ToolCallView,
   type ToolResultModels,
 } from "@/features/chat/tool-result-view-model";
@@ -57,19 +62,21 @@ type ToolResultComponent<K extends ToolResultKind> = ComponentType<
 export const toolResultComponents = {
   conversation_focus: ConversationFocusLine,
   conversation_title: ConversationTitleResult,
+  candidate_profile: CandidateProfileCard,
   company_detail: CompanyCard,
   company_list: CompanyListCard,
   member_identity: MemberIdentityLine,
+  role_brief: RoleBriefCard,
   role_detail: RoleCard,
   role_list: RoleListCard,
   sourcing_run_proposal: SourcingRunProposalSummary,
+  sourcing_pack: SourcingPackCard,
+  sourcing_pack_list: SourcingPackListCard,
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultComponent<K> };
 
 function EmptyResult({
   messageKey,
-}: Readonly<{
-  messageKey: "toolResult.empty.companyList" | "toolResult.empty.roleList";
-}>) {
+}: Readonly<{ messageKey: EmptyMessageKey }>) {
   const t = useTranslations("Product.Chat");
   return (
     <Empty className="border">

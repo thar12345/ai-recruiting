@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   isToolResultKind,
   toolResultSchemas,
+  type SourcingRequirementVerdict,
   type ToolRefusalCode,
   type ToolResultData,
   type ToolResultKind,
@@ -81,6 +82,96 @@ export type RoleDetailModel = Readonly<{
   weeklyTarget: number;
 }>;
 
+export type RoleBriefBrainState =
+  ToolResultData<"role_brief">["roleBrain"]["state"];
+
+/**
+ * A Role's context as counts and states. The Brain and job description text
+ * the model reads stays out of the model: the card says what exists, not what
+ * it says.
+ */
+export type RoleBriefModel = Readonly<{
+  companyBrain: Readonly<{ itemCount: number }>;
+  company: Readonly<{ href: Route; name: string }>;
+  href: Route;
+  jobDescription: Readonly<{
+    characterCount: number;
+    sourceKind: "pasted_text" | "uploaded_file" | "url";
+  }> | null;
+  roleBrain: Readonly<{ itemCount: number; state: RoleBriefBrainState }>;
+  roleId: string;
+  status: RoleLifecycleStatus;
+  title: string;
+}>;
+
+export type SourcingPackStatus = ToolResultData<"sourcing_pack">["status"];
+
+export type SourcingPackListRowModel = Readonly<{
+  href: Route;
+  matches: number;
+  nearMisses: number;
+  packId: string;
+  readable: boolean;
+  runNumber: number;
+  /** The run's start as an ISO instant, drawn as a UTC date. */
+  startedAt: string;
+  status: SourcingPackStatus;
+  threadNumber: number;
+}>;
+
+export type SourcingPackListModel = Readonly<{
+  rows: readonly SourcingPackListRowModel[];
+  total: number;
+}>;
+
+/** A candidate as a pack card draws it: initials and the person it belongs to. */
+export type SourcingPackChipModel = Readonly<{
+  candidateId: string;
+  initials: string;
+  personId: string;
+}>;
+
+export type SourcingPackModel = Readonly<{
+  /** The people the conversation read looked up; absent when nobody did, as for a call streamed live. */
+  checkedPersonIds: readonly string[] | undefined;
+  /** Where the pack's run is reviewed; the side panel replaces it later. */
+  href: Route;
+  matchCandidates: readonly SourcingPackChipModel[];
+  matches: number;
+  nearMissCandidates: readonly SourcingPackChipModel[];
+  nearMisses: number;
+  /** Every requirement's label, a protected one included, as the Sourcing tab shows them. */
+  requirementLabels: readonly string[];
+  runNumber: number;
+  status: SourcingPackStatus;
+  /** Absent when nobody checked, as for a call streamed live. */
+  suppressedPersonIds: readonly string[] | undefined;
+  threadNumber: number;
+}>;
+
+export type CandidateProfileRequirementModel = Readonly<{
+  explanation: string | null;
+  label: string;
+  verdict: SourcingRequirementVerdict;
+}>;
+
+export type CandidateProfileModel = Readonly<{
+  band: "match" | "near_miss";
+  /** The people the conversation read looked up; absent when nobody did, as for a call streamed live. */
+  checkedPersonIds: readonly string[] | undefined;
+  currentCompanyName: string | null;
+  currentTitle: string | null;
+  fullName: string;
+  headline: string | null;
+  href: Route;
+  location: string | null;
+  monthsInCurrentRole: number | null;
+  personId: string;
+  requirements: readonly CandidateProfileRequirementModel[];
+  suppressedPersonIds: readonly string[] | undefined;
+  yearsOfExperience: number | null;
+}>;
+
 /** The names the chat focus now carries; both null means the focus was cleared. */
 export type ConversationFocusModel = Readonly<{
   company: string | null;
@@ -105,21 +196,28 @@ export type SourcingRunProposalModel = Readonly<{
 
 /** What each result kind is drawn from. A kind without a model fails to compile. */
 export type ToolResultModels = {
+  candidate_profile: CandidateProfileModel;
   conversation_focus: ConversationFocusModel;
   conversation_title: ConversationTitleModel;
   company_detail: CompanyDetailModel;
   company_list: CompanyListModel;
   member_identity: MemberIdentityModel;
+  role_brief: RoleBriefModel;
   role_detail: RoleDetailModel;
   role_list: RoleListModel;
   sourcing_run_proposal: SourcingRunProposalModel;
+  sourcing_pack: SourcingPackModel;
+  sourcing_pack_list: SourcingPackListModel;
 };
 
 /** The silhouette a loading result takes while it waits. */
 export type ToolResultShape = "card" | "line" | "list";
 
 export type EmptyMessageKey =
-  "toolResult.empty.companyList" | "toolResult.empty.roleList";
+  | "toolResult.empty.companyList"
+  | "toolResult.empty.roleList"
+  | "toolResult.empty.sourcingPack"
+  | "toolResult.empty.sourcingPackList";
 
 /** Slugs and ids are path segments, never trusted as markup or as more path. */
 export function companyHref(slug: string): Route {
@@ -128,6 +226,11 @@ export function companyHref(slug: string): Route {
 
 export function roleHref(roleId: string): Route {
   return `/roles/${encodeURIComponent(roleId)}` as Route;
+}
+
+/** The Sourcing tab on one search thread, where a pack's run is reviewed. */
+export function sourcingThreadHref(roleId: string, threadId: string): Route {
+  return `/roles/${encodeURIComponent(roleId)}/sourcing?thread=${encodeURIComponent(threadId)}` as Route;
 }
 
 function toCompanyModel(
@@ -236,6 +339,111 @@ function toRoleDetailModel(
   };
 }
 
+/** What a call knows that its result data does not. */
+export type ToolResultContext = Readonly<{
+  /** The people the conversation read looked up, when it did. */
+  checkedPersonIds: readonly string[] | undefined;
+  /** The people suppressed for the conversation's Company, when it was checked. */
+  suppressedPersonIds: readonly string[] | undefined;
+}>;
+
+function toRoleBriefModel(data: ToolResultData<"role_brief">): RoleBriefModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    companyBrain: { itemCount: data.companyBrain.itemCount },
+    href: roleHref(data.roleId),
+    jobDescription:
+      data.jobDescription === null
+        ? null
+        : {
+            characterCount: data.jobDescription.characterCount,
+            sourceKind: data.jobDescription.sourceKind,
+          },
+    roleBrain: {
+      itemCount: data.roleBrain.itemCount,
+      state: data.roleBrain.state,
+    },
+    roleId: data.roleId,
+    status: data.status,
+    title: data.title,
+  };
+}
+
+function toSourcingPackListModel(
+  data: ToolResultData<"sourcing_pack_list">,
+): SourcingPackListModel {
+  return {
+    rows: data.packs.map((pack) => ({
+      href: sourcingThreadHref(data.roleId, pack.threadId),
+      matches: pack.matches,
+      nearMisses: pack.nearMisses,
+      packId: pack.packId,
+      readable: pack.readable,
+      runNumber: pack.runNumber,
+      startedAt: pack.createdAt,
+      status: pack.status,
+      threadNumber: pack.threadNumber,
+    })),
+    total: data.total,
+  };
+}
+
+function toSourcingPackModel(
+  data: ToolResultData<"sourcing_pack">,
+  context: ToolResultContext,
+): SourcingPackModel {
+  const chip = (
+    candidate: ToolResultData<"sourcing_pack">["matchCandidates"][number],
+  ): SourcingPackChipModel => ({
+    candidateId: candidate.candidateId,
+    initials: candidate.initials,
+    personId: candidate.personId,
+  });
+  return {
+    checkedPersonIds: context.checkedPersonIds,
+    href: sourcingThreadHref(data.roleId, data.threadId),
+    matchCandidates: data.matchCandidates.map(chip),
+    matches: data.matches,
+    nearMissCandidates: data.nearMissCandidates.map(chip),
+    nearMisses: data.nearMisses,
+    requirementLabels: data.requirements.map(
+      (requirement) => requirement.label,
+    ),
+    runNumber: data.runNumber,
+    status: data.status,
+    suppressedPersonIds: context.suppressedPersonIds,
+    threadNumber: data.threadNumber,
+  };
+}
+
+function toCandidateProfileModel(
+  data: ToolResultData<"candidate_profile">,
+  context: ToolResultContext,
+): CandidateProfileModel {
+  return {
+    band: data.band,
+    checkedPersonIds: context.checkedPersonIds,
+    currentCompanyName: data.currentCompanyName,
+    currentTitle: data.currentTitle,
+    fullName: data.fullName,
+    headline: data.headline,
+    href: sourcingThreadHref(data.roleId, data.threadId),
+    location: data.location,
+    monthsInCurrentRole: data.monthsInCurrentRole,
+    personId: data.personId,
+    requirements: data.requirements.map((requirement) => ({
+      explanation: requirement.explanation,
+      label: requirement.label,
+      verdict: requirement.verdict,
+    })),
+    suppressedPersonIds: context.suppressedPersonIds,
+    yearsOfExperience: data.yearsOfExperience,
+  };
+}
+
 const microUsdPerDollar = 1_000_000;
 
 function toSourcingRunProposalModel(
@@ -257,12 +465,20 @@ type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
   /** The copy for a result with nothing in it, or null when it is never empty. */
   empty: (data: ToolResultData<K>) => EmptyMessageKey | null;
   shape: ToolResultShape;
-  toModel: (data: ToolResultData<K>) => ToolResultModels[K];
+  toModel: (
+    data: ToolResultData<K>,
+    context: ToolResultContext,
+  ) => ToolResultModels[K];
 }>;
 
 const neverEmpty = () => null;
 
 export const toolResultViews = {
+  candidate_profile: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCandidateProfileModel,
+  },
   conversation_focus: {
     empty: neverEmpty,
     shape: "line",
@@ -289,6 +505,7 @@ export const toolResultViews = {
     shape: "line",
     toModel: toMemberIdentityModel,
   },
+  role_brief: { empty: neverEmpty, shape: "card", toModel: toRoleBriefModel },
   role_detail: { empty: neverEmpty, shape: "card", toModel: toRoleDetailModel },
   role_list: {
     empty: (data) =>
@@ -300,6 +517,23 @@ export const toolResultViews = {
     empty: neverEmpty,
     shape: "card",
     toModel: toSourcingRunProposalModel,
+  },
+  sourcing_pack: {
+    empty: (data) =>
+      data.matches === 0 &&
+      data.nearMisses === 0 &&
+      data.matchCandidates.length === 0 &&
+      data.nearMissCandidates.length === 0
+        ? "toolResult.empty.sourcingPack"
+        : null,
+    shape: "card",
+    toModel: toSourcingPackModel,
+  },
+  sourcing_pack_list: {
+    empty: (data) =>
+      data.packs.length === 0 ? "toolResult.empty.sourcingPackList" : null,
+    shape: "list",
+    toModel: toSourcingPackListModel,
   },
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultViewEntry<K> };
 
@@ -359,6 +593,10 @@ function viewOf<K extends ToolResultKind>(
   registry: ToolResultViewEntry<K>,
 ): ToolCallView<K> {
   const { state } = call;
+  const context: ToolResultContext = {
+    checkedPersonIds: call.checkedPersonIds,
+    suppressedPersonIds: call.suppressedPersonIds,
+  };
   switch (state.status) {
     case "running":
       return { state: "loading" };
@@ -369,12 +607,12 @@ function viewOf<K extends ToolResultKind>(
     case "ok": {
       const messageKey = registry.empty(state.data);
       return messageKey === null
-        ? { model: registry.toModel(state.data), state: "ready" }
+        ? { model: registry.toModel(state.data, context), state: "ready" }
         : { messageKey, state: "empty" };
     }
     case "proposed":
       return {
-        model: registry.toModel(state.data),
+        model: registry.toModel(state.data, context),
         proposalId: state.proposalId,
         state: "proposed",
       };
@@ -397,6 +635,11 @@ function viewOf<K extends ToolResultKind>(
  */
 export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
   switch (call.kind) {
+    case "candidate_profile":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.candidate_profile),
+      };
     case "conversation_focus":
       return {
         kind: call.kind,
@@ -422,6 +665,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
         kind: call.kind,
         view: viewOf(call, toolResultViews.member_identity),
       };
+    case "role_brief":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_brief),
+      };
     case "role_detail":
       return {
         kind: call.kind,
@@ -436,6 +684,16 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.sourcing_run_proposal),
+      };
+    case "sourcing_pack":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_pack),
+      };
+    case "sourcing_pack_list":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_pack_list),
       };
   }
 }

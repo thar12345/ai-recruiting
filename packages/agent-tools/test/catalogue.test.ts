@@ -71,6 +71,26 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "roles_get_brief",
+    sha256: "e49b231e4ecf6c67fd77f8d498a5121a5582148aae3cb78822fd9e134439b9ef",
+    version: 1,
+  },
+  {
+    name: "sourcing_list_packs",
+    sha256: "32062bdb9024160d3b9816f12ba2f337808ee107449f8bf08d55b0026944f51e",
+    version: 1,
+  },
+  {
+    name: "sourcing_get_pack",
+    sha256: "9b5e07829d15408114866dd9ad5909eb2a51b29e84df9a8902c7a77bb9dafcb6",
+    version: 1,
+  },
+  {
+    name: "candidate_get_profile",
+    sha256: "c5b41ef1969f62011f9ea8f761c366c08d3db2b4dd6ceffd1287035d5337ebc7",
+    version: 1,
+  },
+  {
     name: "focus_set",
     sha256: "c134eb5daa89f2aabfb8e91b5760b15390ddf8409db44cb06c4c17ea7330fd57",
     version: 1,
@@ -87,8 +107,92 @@ const schemaPins = [
   },
 ] as const;
 
-/** The tools that change the conversation itself and nothing else. */
-const conversationEdits = ["focus_set", "conversation_rename"];
+/**
+ * What each tool declares. A tool that returns candidate data is tagged
+ * `candidate` and runs only with a Role in focus; every other tool touches no
+ * personal data. The confirm-tier tools are declared where they are tested.
+ * Changing a row is a decision a reviewer should see.
+ */
+const declarations = [
+  {
+    name: "whoami",
+    personalData: "none",
+    resultKind: "member_identity",
+    scope: "none",
+    tier: "read",
+  },
+  {
+    name: "companies_search",
+    personalData: "none",
+    resultKind: "company_list",
+    scope: "none",
+    tier: "read",
+  },
+  {
+    name: "companies_get",
+    personalData: "none",
+    resultKind: "company_detail",
+    scope: "none",
+    tier: "read",
+  },
+  {
+    name: "roles_list",
+    personalData: "none",
+    resultKind: "role_list",
+    scope: "none",
+    tier: "read",
+  },
+  {
+    name: "roles_get",
+    personalData: "none",
+    resultKind: "role_detail",
+    scope: "none",
+    tier: "read",
+  },
+  {
+    name: "roles_get_brief",
+    personalData: "none",
+    resultKind: "role_brief",
+    scope: "none",
+    tier: "read",
+  },
+  {
+    name: "sourcing_list_packs",
+    personalData: "none",
+    resultKind: "sourcing_pack_list",
+    scope: "role",
+    tier: "read",
+  },
+  {
+    name: "sourcing_get_pack",
+    personalData: "candidate",
+    resultKind: "sourcing_pack",
+    scope: "role",
+    tier: "read",
+  },
+  {
+    name: "candidate_get_profile",
+    personalData: "candidate",
+    resultKind: "candidate_profile",
+    scope: "role",
+    tier: "read",
+  },
+  {
+    name: "focus_set",
+    personalData: "none",
+    resultKind: "conversation_focus",
+    scope: "none",
+    tier: "internal_edit",
+  },
+  {
+    name: "conversation_rename",
+    personalData: "none",
+    resultKind: "conversation_title",
+    scope: "none",
+    tier: "internal_edit",
+  },
+] as const;
+
 /** The tools that propose a paid or irreversible action for a Member to confirm. */
 const confirmTierTools = ["sourcing_run_search"];
 const confirmTiers = [
@@ -112,15 +216,50 @@ describe("the agent tool catalogue", () => {
     expect(Object.isFrozen(agentToolCatalogue)).toBe(true);
   });
 
-  it("declares every other tool as a gate-free, none-scoped tool with no personal data", () => {
-    for (const tool of agentToolCatalogue) {
-      if (confirmTierTools.includes(tool.name)) continue;
-      expect(tool.tier).toBe(
-        conversationEdits.includes(tool.name) ? "internal_edit" : "read",
-      );
-      expect(tool.scope).toBe("none");
-      expect(tool.gates).toEqual([]);
-      expect(tool.personalData).toBe("none");
+  it("declares every other tool as a gate-free tool with its scope, kind and personal data", () => {
+    expect(
+      agentToolCatalogue
+        .filter((tool) => !confirmTierTools.includes(tool.name))
+        .map((tool) => ({
+          gates: tool.gates,
+          name: tool.name,
+          personalData: tool.personalData,
+          resultKind: tool.resultKind,
+          scope: tool.scope,
+          tier: tool.tier,
+        })),
+    ).toEqual(
+      declarations.map((declaration) => ({ ...declaration, gates: [] })),
+    );
+  });
+
+  it("offers the sourcing and candidate tools only with a Role in focus", () => {
+    const names = (focus: ToolFocus) =>
+      selectOfferedTools({
+        catalogue: agentToolCatalogue,
+        focus,
+        gates: [],
+      }).map((tool) => tool.name);
+    const sourcing = [
+      "sourcing_list_packs",
+      "sourcing_get_pack",
+      "candidate_get_profile",
+    ];
+
+    for (const focus of [
+      { companyId: null, roleId: null },
+      { companyId: ids.companyA, roleId: null },
+    ]) {
+      expect(names(focus)).toContain("roles_get_brief");
+      for (const name of sourcing) expect(names(focus)).not.toContain(name);
+    }
+    for (const focus of [
+      { companyId: null, roleId: ids.roleA },
+      { companyId: ids.companyA, roleId: ids.roleA },
+    ]) {
+      for (const name of ["roles_get_brief", ...sourcing]) {
+        expect(names(focus)).toContain(name);
+      }
     }
   });
 

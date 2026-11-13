@@ -16,7 +16,7 @@ import { RoleListCard } from "./role-list-card";
 
 function modelOf(data: Parameters<typeof okCall<"role_list">>[1]) {
   const { view } = toToolCallView(okCall("role_list", data));
-  if (view.state !== "ready" || !("rows" in view.model)) {
+  if (view.state !== "ready" || !("filter" in view.model)) {
     throw new Error("expected a ready role list");
   }
   return view.model;

@@ -4,12 +4,16 @@ import type {
   ToolProposal,
   ToolProposalPort,
 } from "@provena/agent-tools";
-import type {
-  CreateAgentProposedActionResult,
-  LoadSourcingWorkspacePortResult,
-  RoleIdentity,
-  StoredRoleDashboardRow,
-  CompanyRoleSnapshot,
+import {
+  agentRoleBriefReadItemLength,
+  agentRoleBriefReadJobDescriptionLength,
+  type AgentRoleBrief,
+  type CandidateReviewPosition,
+  type CreateAgentProposedActionResult,
+  type LoadSourcingWorkspacePortResult,
+  type RoleIdentity,
+  type StoredRoleDashboardRow,
+  type CompanyRoleSnapshot,
 } from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 import {
@@ -17,6 +21,15 @@ import {
   type RoleLifecycleStatus,
 } from "@provena/domain";
 
+import {
+  defaultAgentToolFakeBriefs,
+  defaultAgentToolFakeRuns,
+  fakePackRow,
+  fakeResultRows,
+  fakeResultsPage,
+  type AgentToolFakeBrief,
+  type AgentToolFakeRun,
+} from "./agent-sourcing-fakes.ts";
 import { testUuid } from "./clock.ts";
 
 export type AgentToolPortMethod = keyof AgentToolPorts;
@@ -76,10 +89,14 @@ export type AgentToolFakeWorkspace = Readonly<{
 }>;
 
 export type AgentToolFakeOptions = Readonly<{
+  /** Brain and job description text by Role; a Role without one reads as empty. */
+  briefs?: readonly AgentToolFakeBrief[];
   companies?: readonly AgentToolFakeCompany[];
   conversation?: Partial<AgentToolFakeConversation>;
   members?: readonly AgentToolFakeMember[];
   roles?: readonly AgentToolFakeRole[];
+  /** Sourcing runs, as packs, with their candidates. */
+  runs?: readonly AgentToolFakeRun[];
   scenarios?: Readonly<
     Partial<Record<AgentToolPortMethod, AgentToolFakeScenario>>
   >;
@@ -247,14 +264,18 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   /** Every rename that reached the fake, in order. */
   readonly renames: { source: string; title: string }[] = [];
   #conversation: AgentToolFakeConversation;
+  readonly #briefs: readonly AgentToolFakeBrief[];
   readonly #companies: readonly AgentToolFakeCompany[];
   readonly #members: readonly AgentToolFakeMember[];
   readonly #roles: readonly AgentToolFakeRole[];
+  readonly #runs: readonly AgentToolFakeRun[];
   readonly #scenarios: NonNullable<AgentToolFakeOptions["scenarios"]>;
   readonly #thrownMessage: string;
   readonly #workspace: AgentToolFakeWorkspace;
 
   constructor(options: AgentToolFakeOptions = {}) {
+    this.#briefs = options.briefs ?? defaultAgentToolFakeBriefs;
+    this.#runs = options.runs ?? defaultAgentToolFakeRuns;
     this.#companies = options.companies ?? defaultCompanies;
     this.#conversation = Object.freeze({
       ...defaultConversation,
@@ -654,6 +675,233 @@ export class FakeAgentToolPorts implements AgentToolPorts {
       },
       outcome: "loaded" as const,
     });
+  };
+
+  #run(
+    roleId: string,
+    runId: string | null | undefined,
+  ): AgentToolFakeRun | undefined {
+    return this.#runs.find(
+      (run) =>
+        run.roleId === roleId.toLowerCase() &&
+        run.runId === runId?.toLowerCase(),
+    );
+  }
+
+  readonly loadSourcingRunResultsPage: AgentToolPorts["loadSourcingRunResultsPage"] =
+    (command) => {
+      const scenario = this.#enter("loadSourcingRunResultsPage");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (
+        scenario === "not_found" ||
+        run === undefined ||
+        !fakePackRow(run, false).readable
+      ) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      return Promise.resolve(fakeResultsPage(run, command));
+    };
+
+  readonly loadSourcingCardProfiles: AgentToolPorts["loadSourcingCardProfiles"] =
+    (command) => {
+      const scenario = this.#enter("loadSourcingCardProfiles");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (scenario === "not_found" || run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      const wanted = new Set(command.resultIds.map((id) => id.toLowerCase()));
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        rows: run.candidates
+          .filter((row) => wanted.has(row.resultId.toLowerCase()))
+          .map((row) => {
+            const positionOf = (
+              position: (typeof row.positions)[number],
+            ): CandidateReviewPosition => ({
+              employerDomain: null,
+              employerName: position.employerName,
+              endDate: position.endDate,
+              startDate: position.startDate,
+              title: position.title,
+            });
+            const none = {
+              invalidWithinLimitCount: null,
+              omittedByLimitCount: null,
+              receivedCount: null,
+            };
+            return {
+              location: row.location,
+              photoUrl: null,
+              profile: command.includeProfile
+                ? {
+                    profile: {
+                      collectionEvidence: {
+                        currentEmployment: none,
+                        pastEmployment: none,
+                        schools: none,
+                      },
+                      currentCompanyName: row.currentCompanyName,
+                      currentEmployment: row.positions
+                        .filter((position) => position.current)
+                        .map(positionOf),
+                      currentTitle: row.currentTitle,
+                      fullName: row.fullName,
+                      headline: row.headline,
+                      linkedinUrl: row.linkedinUrl,
+                      location: row.location,
+                      pastEmployment: row.positions
+                        .filter((position) => !position.current)
+                        .map(positionOf),
+                      photoUrl: null,
+                      richerDetailsSaved: false,
+                      schools: [],
+                    },
+                    schemaVersion: 2,
+                    status: "loaded" as const,
+                  }
+                : null,
+              resultId: row.resultId,
+            };
+          }),
+      });
+    };
+
+  readonly loadAgentSourcingPacks: AgentToolPorts["loadAgentSourcingPacks"] = (
+    command,
+  ) => {
+    const scenario = this.#enter("loadAgentSourcingPacks");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const roleKnown = this.#roles.some(
+      (role) => role.roleId === command.roleId.toLowerCase(),
+    );
+    if (!roleKnown) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    const roleRuns = this.#runs
+      .filter((run) => run.roleId === command.roleId.toLowerCase())
+      .toSorted((left, right) => right.runNumber - left.runNumber);
+    if (command.runId !== null) {
+      const run = this.#run(command.roleId, command.runId);
+      if (scenario === "not_found" || run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        packs: [fakePackRow(run, true)],
+        totalCount: 1,
+      });
+    }
+    return Promise.resolve(
+      scenario === "not_found"
+        ? { outcome: "role_not_found" as const }
+        : {
+            outcome: "loaded" as const,
+            packs: roleRuns
+              .slice(0, command.limit)
+              .map((run) => fakePackRow(run, false)),
+            totalCount: roleRuns.length,
+          },
+    );
+  };
+
+  readonly loadAgentSourcingResults: AgentToolPorts["loadAgentSourcingResults"] =
+    (command) => {
+      const scenario = this.#enter("loadAgentSourcingResults");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (scenario === "not_found" || run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        rows: fakeResultRows(run, command.resultIds),
+      });
+    };
+
+  readonly loadAgentRoleBrief: AgentToolPorts["loadAgentRoleBrief"] = (
+    command,
+  ) => {
+    const scenario = this.#enter("loadAgentRoleBrief");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const role = this.#roles.find(
+      (candidate) => candidate.roleId === command.roleId.toLowerCase(),
+    );
+    const company = this.#companies.find(
+      (candidate) => candidate.companyId === role?.companyId,
+    );
+    if (
+      scenario === "not_found" ||
+      role === undefined ||
+      company === undefined
+    ) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    const brief = this.#briefs.find(
+      (candidate) => candidate.roleId === role.roleId,
+    );
+    // Like the door: at most 80 items read to 856 characters and a job
+    // description to 8,256, counted in code points.
+    const codePoints = (text: string) => Array.from(text);
+    const readOf = (text: string, maximum: number) => {
+      const points = codePoints(text);
+      return {
+        text: points.slice(0, maximum).join(""),
+        truncated: points.length > maximum,
+      };
+    };
+    const itemsOf = (items: readonly { section: string; text: string }[]) =>
+      items.slice(0, 80).map((item, ordinal) => ({
+        ordinal,
+        section: item.section,
+        ...readOf(item.text, agentRoleBriefReadItemLength),
+      }));
+    const roleItems = brief?.roleBrainItems ?? [];
+    const companyItems = brief?.companyBrainItems ?? [];
+    const jobText = brief?.jobDescriptionText ?? null;
+    const result: AgentRoleBrief = {
+      companyBrain: {
+        itemCount: companyItems.length,
+        items: itemsOf(companyItems),
+        versionId: companyItems.length === 0 ? null : testUuid(9411),
+        versionNumber: companyItems.length === 0 ? null : 1,
+      },
+      companyId: company.companyId,
+      companyName: company.name,
+      companySlug: company.slug,
+      jobDescription:
+        jobText === null
+          ? null
+          : {
+              characterCount: codePoints(jobText).length,
+              fetchStatus: "succeeded",
+              sourceKind: "pasted_text",
+              ...readOf(jobText, agentRoleBriefReadJobDescriptionLength),
+              versionId: testUuid(9402),
+            },
+      roleBrain: {
+        itemCount: roleItems.length,
+        items: itemsOf(roleItems),
+        state: brief?.roleBrainState ?? "absent",
+        versionId: roleItems.length === 0 ? null : testUuid(9412),
+        versionNumber: roleItems.length === 0 ? null : 1,
+      },
+      roleId: role.roleId,
+      roleStatus: role.status,
+      roleTitle: role.title,
+    };
+    return Promise.resolve({ brief: result, outcome: "loaded" as const });
   };
 }
 

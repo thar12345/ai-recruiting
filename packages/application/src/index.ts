@@ -2270,6 +2270,7 @@ export {
 export {
   agentSourcingPacksMaximumLimit,
   agentSourcingResultsMaximumResultIds,
+  agentSourcingRunStatuses,
   candidateInitials,
   listSourcingPacks,
   loadSourcingCandidate,
@@ -2286,6 +2287,7 @@ export {
   type AgentSourcingResultRow,
   type AgentSourcingResultsCommand,
   type AgentSourcingResultsOutcome,
+  type AgentSourcingRunStatus,
   type ListSourcingPacksResult,
   type LoadSourcingCandidateResult,
   type LoadSourcingPackResult,

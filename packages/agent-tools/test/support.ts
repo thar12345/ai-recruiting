@@ -22,12 +22,17 @@ export function unusedPorts(): AgentToolPorts {
   return {
     loadActingMember: vi.fn(),
     loadAgentConversationHead: vi.fn(),
+    loadAgentRoleBrief: vi.fn(),
+    loadAgentSourcingPacks: vi.fn(),
+    loadAgentSourcingResults: vi.fn(),
     loadCompanyIdentityById: vi.fn(),
     loadCompanyRoles: vi.fn(),
     loadRoleDashboard: vi.fn(),
     loadRoleIdentity: vi.fn(),
     loadSourcingWorkspace: vi.fn(),
     renameAgentConversation: vi.fn(),
+    loadSourcingCardProfiles: vi.fn(),
+    loadSourcingRunResultsPage: vi.fn(),
     searchActiveRoleCompanies: vi.fn(),
     setAgentConversationFocus: vi.fn(),
   };
