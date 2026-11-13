@@ -14,7 +14,21 @@ import { testUuid } from "./clock.ts";
 export type AgentToolPortMethod = keyof AgentToolPorts;
 
 export type AgentToolFakeScenario =
-  "actor_forbidden" | "not_found" | "ok" | "throws";
+  | "actor_forbidden"
+  | "conflict"
+  | "invalid_request"
+  | "not_found"
+  | "ok"
+  | "throws";
+
+/** The one conversation the fake ports serve, as the head door reports it. */
+export type AgentToolFakeConversation = Readonly<{
+  companyId: string | null;
+  lockVersion: number;
+  roleId: string | null;
+  title: string | null;
+  titleSource: "agent" | "member" | null;
+}>;
 
 export type AgentToolFakeCompany = Readonly<{
   companyId: string;
@@ -41,6 +55,7 @@ export type AgentToolFakeMember = Readonly<{
 
 export type AgentToolFakeOptions = Readonly<{
   companies?: readonly AgentToolFakeCompany[];
+  conversation?: Partial<AgentToolFakeConversation>;
   members?: readonly AgentToolFakeMember[];
   roles?: readonly AgentToolFakeRole[];
   scenarios?: Readonly<
@@ -135,6 +150,14 @@ const defaultRoles: readonly AgentToolFakeRole[] = Object.freeze([
   }),
 ]);
 
+const defaultConversation: AgentToolFakeConversation = Object.freeze({
+  companyId: null,
+  lockVersion: 4,
+  roleId: null,
+  title: null,
+  titleSource: null,
+});
+
 const defaultMembers: readonly AgentToolFakeMember[] = Object.freeze([
   Object.freeze({
     displayName: "Synthetic Owner",
@@ -149,6 +172,15 @@ const defaultMembers: readonly AgentToolFakeMember[] = Object.freeze([
  */
 export class FakeAgentToolPorts implements AgentToolPorts {
   readonly calls: AgentToolPortMethod[] = [];
+  /** Every focus write that reached the fake, in order. */
+  readonly focusWrites: {
+    companyId: string | null;
+    roleId: string | null;
+    source: string | null;
+  }[] = [];
+  /** Every rename that reached the fake, in order. */
+  readonly renames: { source: string; title: string }[] = [];
+  #conversation: AgentToolFakeConversation;
   readonly #companies: readonly AgentToolFakeCompany[];
   readonly #members: readonly AgentToolFakeMember[];
   readonly #roles: readonly AgentToolFakeRole[];
@@ -157,6 +189,10 @@ export class FakeAgentToolPorts implements AgentToolPorts {
 
   constructor(options: AgentToolFakeOptions = {}) {
     this.#companies = options.companies ?? defaultCompanies;
+    this.#conversation = Object.freeze({
+      ...defaultConversation,
+      ...options.conversation,
+    });
     this.#members = options.members ?? defaultMembers;
     this.#roles = options.roles ?? defaultRoles;
     this.#scenarios = options.scenarios ?? {};
@@ -169,6 +205,155 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     if (scenario === "throws") throw new Error(this.#thrownMessage);
     return scenario;
   }
+
+  /** The conversation as the fake holds it now. */
+  get conversation(): AgentToolFakeConversation {
+    return this.#conversation;
+  }
+
+  readonly loadAgentConversationHead: AgentToolPorts["loadAgentConversationHead"] =
+    (command) => {
+      const scenario = this.#enter("loadAgentConversationHead");
+      if (scenario === "actor_forbidden" || scenario === "invalid_request") {
+        return Promise.resolve({ outcome: scenario });
+      }
+      if (
+        scenario === "not_found" ||
+        command.conversationId !== agentToolFakeIds.conversationId
+      ) {
+        return Promise.resolve({ outcome: "not_found" as const });
+      }
+      const conversation = this.#conversation;
+      return Promise.resolve({
+        head: {
+          archivedAt: null,
+          companyId: conversation.companyId,
+          focusSource: conversation.companyId === null ? null : "agent",
+          id: agentToolFakeIds.conversationId,
+          lockVersion: String(conversation.lockVersion),
+          roleId: conversation.roleId,
+          title: conversation.title,
+          titleSource: conversation.titleSource,
+          visibility: "private" as const,
+        },
+        outcome: "loaded" as const,
+      });
+    };
+
+  readonly setAgentConversationFocus: AgentToolPorts["setAgentConversationFocus"] =
+    (command) => {
+      const scenario = this.#enter("setAgentConversationFocus");
+      if (scenario === "actor_forbidden" || scenario === "invalid_request") {
+        return Promise.resolve({ outcome: scenario });
+      }
+      if (scenario === "not_found") {
+        return Promise.resolve({ outcome: "not_found" as const });
+      }
+      const current = this.#conversation;
+      const company = this.#companies.find(
+        (candidate) => candidate.companyId === command.companyId,
+      );
+      const role = this.#roles.find(
+        (candidate) =>
+          candidate.roleId === command.roleId &&
+          candidate.companyId === command.companyId,
+      );
+      if (
+        (command.companyId !== null && company === undefined) ||
+        (command.roleId !== null && role === undefined)
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "focus_not_found" as const,
+        });
+      }
+      if (
+        current.companyId === command.companyId &&
+        current.roleId === command.roleId
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "unchanged" as const,
+        });
+      }
+      if (
+        scenario === "conflict" ||
+        command.expectedLockVersion !== String(current.lockVersion)
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion + 1),
+          outcome: "conflict" as const,
+        });
+      }
+      this.focusWrites.push({
+        companyId: command.companyId,
+        roleId: command.roleId,
+        source: command.source,
+      });
+      this.#conversation = Object.freeze({
+        ...current,
+        companyId: command.companyId,
+        lockVersion: current.lockVersion + 1,
+        roleId: command.roleId,
+      });
+      return Promise.resolve({
+        lockVersion: String(this.#conversation.lockVersion),
+        outcome: "focused" as const,
+      });
+    };
+
+  readonly renameAgentConversation: AgentToolPorts["renameAgentConversation"] =
+    (command) => {
+      const scenario = this.#enter("renameAgentConversation");
+      if (scenario === "actor_forbidden" || scenario === "invalid_request") {
+        return Promise.resolve({ outcome: scenario });
+      }
+      if (scenario === "not_found") {
+        return Promise.resolve({ outcome: "not_found" as const });
+      }
+      const current = this.#conversation;
+      const title = command.title.trim();
+      if (current.titleSource === "member" && command.source === "agent") {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "title_locked" as const,
+          title: current.title,
+          titleSource: current.titleSource,
+        });
+      }
+      if (current.title === title && current.titleSource === command.source) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "unchanged" as const,
+          title: current.title,
+          titleSource: current.titleSource,
+        });
+      }
+      if (
+        scenario === "conflict" ||
+        command.expectedLockVersion !== String(current.lockVersion)
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion + 1),
+          outcome: "conflict" as const,
+          title: current.title,
+          titleSource: current.titleSource,
+        });
+      }
+      this.renames.push({ source: command.source, title });
+      this.#conversation = Object.freeze({
+        ...current,
+        lockVersion: current.lockVersion + 1,
+        title,
+        titleSource: command.source,
+      });
+      return Promise.resolve({
+        lockVersion: String(this.#conversation.lockVersion),
+        outcome: "renamed" as const,
+        title,
+        titleSource: command.source,
+      });
+    };
 
   readonly loadActingMember: AgentToolPorts["loadActingMember"] = (actor) => {
     const scenario = this.#enter("loadActingMember");

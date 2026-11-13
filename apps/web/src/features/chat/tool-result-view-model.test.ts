@@ -11,6 +11,11 @@ import {
   companyListEmptyFixture,
   companyListFixture,
   conflictFixture,
+  conversationFocusClearedFixture,
+  conversationFocusCompanyFixture,
+  conversationFocusFixture,
+  conversationTitleFixture,
+  conversationTitleKeptFixture,
   type DatalessState,
   memberIdentityFixture,
   memberIdentityUnnamedFixture,
@@ -74,6 +79,78 @@ describe("member identity", () => {
     expect(
       toToolCallView(okCall("member_identity", memberIdentityUnnamedFixture)),
     ).toMatchObject({ view: { model: { displayName: null } } });
+  });
+});
+
+describe("conversation results", () => {
+  it("keeps the focus names and drops the ids", () => {
+    const view = toToolCallView(
+      okCall("conversation_focus", conversationFocusFixture),
+    );
+
+    expect(view).toEqual({
+      kind: "conversation_focus",
+      view: {
+        model: { company: "Northwind Synthetic", role: "Staff Engineer" },
+        state: "ready",
+      },
+    });
+    expect(JSON.stringify(view)).not.toContain(ids.companyA);
+    expect(JSON.stringify(view)).not.toContain(ids.roleA1);
+  });
+
+  it("keeps a Company-only focus and a cleared focus as nulls", () => {
+    expect(
+      toToolCallView(
+        okCall("conversation_focus", conversationFocusCompanyFixture),
+      ),
+    ).toMatchObject({
+      view: { model: { company: "Northwind Synthetic", role: null } },
+    });
+    expect(
+      toToolCallView(
+        okCall("conversation_focus", conversationFocusClearedFixture),
+      ),
+    ).toMatchObject({ view: { model: { company: null, role: null } } });
+  });
+
+  it("keeps whether a rename applied and drops the title", () => {
+    for (const [fixture, applied] of [
+      [conversationTitleFixture, true],
+      [conversationTitleKeptFixture, false],
+    ] as const) {
+      const view = toToolCallView(okCall("conversation_title", fixture));
+      expect(view).toEqual({
+        kind: "conversation_title",
+        view: { model: { applied }, state: "ready" },
+      });
+      expect(JSON.stringify(view)).not.toContain(fixture.title);
+    }
+  });
+
+  it("parses streamed focus and title results and refuses a stale shape", () => {
+    const ok = (data: unknown) => ({ data, replayed: false, status: "ok" });
+    expect(
+      parseToolCallPart({
+        kind: "conversation_focus",
+        state: ok(conversationFocusFixture),
+        toolCallId: "call",
+      }),
+    ).toMatchObject({ call: { kind: "conversation_focus" }, type: "tool" });
+    expect(
+      parseToolCallPart({
+        kind: "conversation_title",
+        state: ok(conversationTitleFixture),
+        toolCallId: "call",
+      }),
+    ).toMatchObject({ call: { kind: "conversation_title" }, type: "tool" });
+    expect(
+      parseToolCallPart({
+        kind: "conversation_title",
+        state: ok({ title: "No flag" }),
+        toolCallId: "call",
+      }),
+    ).toEqual({ type: "unsupported" });
   });
 });
 

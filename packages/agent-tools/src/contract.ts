@@ -1,5 +1,6 @@
 import type {
   ActingMemberPort,
+  AgentConversationPort,
   CompanyBrainReadPort,
   RoleDashboardPort,
 } from "@provena/application";
@@ -54,6 +55,12 @@ export type AgentToolPorts = Pick<
   "loadRoleDashboard" | "loadRoleIdentity" | "searchActiveRoleCompanies"
 > &
   Pick<CompanyBrainReadPort, "loadCompanyIdentityById" | "loadCompanyRoles"> &
+  Pick<
+    AgentConversationPort,
+    | "loadAgentConversationHead"
+    | "renameAgentConversation"
+    | "setAgentConversationFocus"
+  > &
   ActingMemberPort;
 
 export type ToolContext = Readonly<{

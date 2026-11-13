@@ -17,11 +17,14 @@ export { ids };
 export function unusedPorts(): AgentToolPorts {
   return {
     loadActingMember: vi.fn(),
+    loadAgentConversationHead: vi.fn(),
     loadCompanyIdentityById: vi.fn(),
     loadCompanyRoles: vi.fn(),
     loadRoleDashboard: vi.fn(),
     loadRoleIdentity: vi.fn(),
+    renameAgentConversation: vi.fn(),
     searchActiveRoleCompanies: vi.fn(),
+    setAgentConversationFocus: vi.fn(),
   };
 }
 

@@ -22,6 +22,8 @@ import type {
 import { CompanyCard } from "@/features/chat/components/company-card";
 import { CompanyListCard } from "@/features/chat/components/company-list-card";
 import { ConflictNotice } from "@/features/chat/components/conflict-notice";
+import { ConversationFocusLine } from "@/features/chat/components/conversation-focus-line";
+import { ConversationTitleResult } from "@/features/chat/components/conversation-title-result";
 import { CompanyListComponent } from "@/features/chat/components/display/company-list-component";
 import { FactListComponent } from "@/features/chat/components/display/fact-list-component";
 import {
@@ -52,6 +54,8 @@ type ToolResultComponent<K extends ToolResultKind> = ComponentType<
  * no entry here until it gets one, and the build fails until it does.
  */
 export const toolResultComponents = {
+  conversation_focus: ConversationFocusLine,
+  conversation_title: ConversationTitleResult,
   company_detail: CompanyCard,
   company_list: CompanyListCard,
   member_identity: MemberIdentityLine,

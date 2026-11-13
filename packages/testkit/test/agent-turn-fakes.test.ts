@@ -396,7 +396,7 @@ describe("the runner over the fakes", () => {
       );
       return { report, started };
     };
-    return { model, start, store, sunk };
+    return { model, ports, start, store, sunk };
   }
 
   it("answers a question with a real read tool and saves the whole turn", async () => {
@@ -434,6 +434,43 @@ describe("the runner over the fakes", () => {
     expect(model.calls.map((call) => call.toolChoice)).toEqual([
       "auto",
       "auto",
+    ]);
+  });
+
+  it("scopes the next step's calls to the focus focus_set moved to", async () => {
+    const { ports, start, store } = run([
+      {
+        toolCalls: [
+          {
+            input: { companyId: ids.companyA, roleId: null },
+            toolName: "focus_set",
+          },
+        ],
+      },
+      { toolCalls: [{ input: { roleId: ids.roleB1 }, toolName: "roles_get" }] },
+      { text: ["Focused on Northwind Synthetic."] },
+    ]);
+    const { report } = await start();
+    expect(await report).toMatchObject({
+      outcome: "succeeded",
+      steps: 3,
+      toolCalls: 2,
+    });
+    expect(store.toolCalls.map((call) => [call.toolName, call.status])).toEqual(
+      [
+        ["focus_set", "ok"],
+        ["roles_get", "refused"],
+      ],
+    );
+    expect(store.toolCalls[0]).toMatchObject({
+      resultKind: "conversation_focus",
+    });
+    expect(store.toolCalls[1]?.outcomeReason).toBe(
+      "role_outside_company_focus",
+    );
+    expect(ports.conversation.companyId).toBe(ids.companyA);
+    expect(ports.focusWrites).toEqual([
+      { companyId: ids.companyA, roleId: null, source: "agent" },
     ]);
   });
 

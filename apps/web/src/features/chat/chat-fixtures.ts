@@ -48,6 +48,32 @@ export const memberIdentityUnnamedFixture: ToolResultData<"member_identity"> = {
   displayName: null,
 };
 
+export const conversationFocusFixture: ToolResultData<"conversation_focus"> = {
+  companyId: chatFixtureIds.companyA,
+  companyName: "Northwind Synthetic",
+  roleId: chatFixtureIds.roleA1,
+  roleTitle: "Staff Engineer",
+};
+
+export const conversationFocusCompanyFixture: ToolResultData<"conversation_focus"> =
+  { ...conversationFocusFixture, roleId: null, roleTitle: null };
+
+export const conversationFocusClearedFixture: ToolResultData<"conversation_focus"> =
+  {
+    companyId: null,
+    companyName: null,
+    roleId: null,
+    roleTitle: null,
+  };
+
+export const conversationTitleFixture: ToolResultData<"conversation_title"> = {
+  applied: true,
+  title: "Northwind staff engineer",
+};
+
+export const conversationTitleKeptFixture: ToolResultData<"conversation_title"> =
+  { applied: false, title: "My own title" };
+
 export const companyListFixture: ToolResultData<"company_list"> = {
   companies: [
     {

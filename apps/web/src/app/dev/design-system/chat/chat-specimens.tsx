@@ -13,6 +13,9 @@ import {
   companyListEmptyFixture,
   companyListFixture,
   conflictFixture,
+  conversationFocusClearedFixture,
+  conversationFocusCompanyFixture,
+  conversationFocusFixture,
   displayCompanyListFixture,
   displayFactListFixture,
   displaySuggestedActionsFixture,
@@ -49,6 +52,8 @@ type GroupId =
   | "companyCard"
   | "companyList"
   | "conflict"
+  | "conversationFocus"
+  | "conversationTitle"
   | "detailsExpired"
   | "factList"
   | "interrupted"
@@ -68,6 +73,8 @@ type GroupId =
 
 type StateId =
   | "attachedActions"
+  | "cleared"
+  | "companyOnly"
   | "companyRows"
   | "dashboardRows"
   | "default"
@@ -181,6 +188,39 @@ function ToolResults() {
         </Sample>
         <Sample state="refusedNotFound">
           {refused("member_identity", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="conversationFocus">
+        <Sample state="loading">{loading("conversation_focus")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("conversation_focus", conversationFocusFixture)}
+          />
+        </Sample>
+        <Sample state="companyOnly">
+          <ToolResultView
+            call={okCall("conversation_focus", conversationFocusCompanyFixture)}
+          />
+        </Sample>
+        <Sample state="cleared">
+          <ToolResultView
+            call={okCall("conversation_focus", conversationFocusClearedFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("conversation_focus", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="conversationTitle">
+        <Sample state="loading">{loading("conversation_title")}</Sample>
+        <Sample state="unavailableFinal">
+          <ToolResultView
+            call={stateCall("conversation_title", {
+              reason: "tool_failed",
+              retryable: false,
+              status: "unavailable",
+            })}
+          />
         </Sample>
       </Group>
       <Group group="companyList">

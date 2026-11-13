@@ -15,6 +15,7 @@ import {
   agentToolFakeIds as ids,
   syntheticPersonalData,
   syntheticPersonalDataValues,
+  testUuid,
   type AgentToolFakeOptions,
 } from "../src/index.js";
 
@@ -304,6 +305,9 @@ describe("agent read tool results against the contract schemas", () => {
     ["roles_list", rolesIn(ids.companyA, "draft")],
     ["roles_get", forRole(ids.roleA1)],
     ["roles_get", forRole(ids.roleA2)],
+    ["focus_set", { companyId: ids.companyA, roleId: ids.roleA1 }],
+    ["focus_set", { companyId: null, roleId: null }],
+    ["conversation_rename", { title: "Northwind staff engineer" }],
   ];
 
   it.each(okCalls)("parses the %s data it returns", async (name, input) => {
@@ -635,6 +639,400 @@ describe("agent read tools and personal data", () => {
       for (const value of syntheticPersonalDataValues) {
         expect(JSON.stringify(outcomes)).not.toContain(value);
       }
+    }
+  });
+});
+
+describe("agent conversation tools over the fake ports", () => {
+  const focusOn = (companyId: string | null, roleId: string | null) => ({
+    companyId,
+    roleId,
+  });
+  const wanted = focusOn(ids.companyA, ids.roleA1);
+
+  it("focus_set moves the focus to a Company and Role and names both", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call("focus_set", context, wanted);
+
+    expect(outcome.result).toEqual({
+      data: {
+        companyId: ids.companyA,
+        companyName: "Northwind Synthetic",
+        roleId: ids.roleA1,
+        roleTitle: "Staff Engineer",
+      },
+      replayed: false,
+      status: "ok",
+    });
+    expect(outcome.focus).toEqual(wanted);
+    expect(outcome.model).toEqual(
+      outcome.result.status === "ok" ? outcome.result.data : null,
+    );
+    expect(ports.focusWrites).toEqual([{ ...wanted, source: "agent" }]);
+    expect(ports.conversation).toMatchObject({ ...wanted, lockVersion: 5 });
+    expect(ports.calls).toEqual([
+      "loadAgentConversationHead",
+      "loadCompanyIdentityById",
+      "loadRoleIdentity",
+      "setAgentConversationFocus",
+    ]);
+  });
+
+  it("focus_set moves the focus to a Company alone", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call(
+      "focus_set",
+      context,
+      focusOn(ids.companyB, null),
+    );
+
+    expect(outcome.result).toMatchObject({
+      data: {
+        companyId: ids.companyB,
+        companyName: "Contoso Synthetic",
+        roleId: null,
+        roleTitle: null,
+      },
+      status: "ok",
+    });
+    expect(outcome.focus).toEqual(focusOn(ids.companyB, null));
+    expect(ports.calls).not.toContain("loadRoleIdentity");
+  });
+
+  it("focus_set clears the focus and records no source", async () => {
+    const { context, ports } = setup({ conversation: { ...wanted } });
+
+    const outcome = await call("focus_set", context, focusOn(null, null));
+
+    expect(outcome.result).toMatchObject({
+      data: {
+        companyId: null,
+        companyName: null,
+        roleId: null,
+        roleTitle: null,
+      },
+      status: "ok",
+    });
+    expect(outcome.focus).toEqual(focusOn(null, null));
+    expect(ports.focusWrites).toEqual([
+      { companyId: null, roleId: null, source: null },
+    ]);
+    expect(ports.calls).toEqual([
+      "loadAgentConversationHead",
+      "setAgentConversationFocus",
+    ]);
+  });
+
+  it("focus_set leaves an unchanged focus alone and says so", async () => {
+    const { context, ports } = setup({ conversation: { ...wanted } });
+
+    const outcome = await call("focus_set", context, wanted);
+
+    expect(outcome.result).toMatchObject({ replayed: true, status: "ok" });
+    expect(ports.focusWrites).toEqual([]);
+    expect(ports.conversation.lockVersion).toBe(4);
+  });
+
+  it("focus_set is the scope exception: it can move to another Company", async () => {
+    const { context } = setup({}, { companyId: ids.companyA, roleId: null });
+
+    const outcome = await call(
+      "focus_set",
+      context,
+      focusOn(ids.companyB, null),
+    );
+
+    expect(outcome.result.status).toBe("ok");
+    expect(outcome.focus).toEqual(focusOn(ids.companyB, null));
+  });
+
+  it("focus_set refuses a Role without a Company before any port is called", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call("focus_set", context, focusOn(null, ids.roleA1));
+
+    expect(outcome.result).toEqual({
+      code: "invalid_input",
+      reason: "invalid_input",
+      status: "refused",
+    });
+    expect(outcome.focus).toBeNull();
+    expect(ports.calls).toEqual([]);
+  });
+
+  it("focus_set refuses a Role that is not in the Company and changes nothing", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call(
+      "focus_set",
+      context,
+      focusOn(ids.companyA, ids.roleB1),
+    );
+
+    expect(outcome.result).toEqual({
+      code: "not_found",
+      reason: "focus_not_found",
+      status: "refused",
+    });
+    expect(outcome.focus).toBeNull();
+    expect(ports.focusWrites).toEqual([]);
+    expect(ports.conversation.lockVersion).toBe(4);
+  });
+
+  it.each([
+    ["an unknown Company", focusOn(testUuid(9999), null), "company_not_found"],
+    [
+      "an unknown Role",
+      focusOn(ids.companyA, testUuid(9998)),
+      "role_not_found",
+    ],
+  ])("focus_set refuses %s before writing", async (_name, input, reason) => {
+    const { context, ports } = setup();
+
+    const outcome = await call("focus_set", context, input);
+
+    expect(outcome.result).toEqual({
+      code: "not_found",
+      reason,
+      status: "refused",
+    });
+    expect(ports.calls).not.toContain("setAgentConversationFocus");
+    expect(outcome.focus).toBeNull();
+  });
+
+  it("focus_set reports a conversation that changed since it was read", async () => {
+    const { context, ports } = setup({
+      scenarios: { setAgentConversationFocus: "conflict" },
+    });
+
+    const outcome = await call("focus_set", context, wanted);
+
+    expect(outcome.result).toEqual({
+      reason: "lock_conflict",
+      resource: {
+        currentLockVersion: "5",
+        expectedLockVersion: "4",
+        resourceId: ids.conversationId,
+        resourceType: "agent_conversation",
+      },
+      status: "conflict",
+    });
+    expect(outcome.focus).toBeNull();
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it.each([
+    ["not_found", { code: "not_found", reason: "not_found" }],
+    ["actor_forbidden", { code: "actor_forbidden", reason: "actor_forbidden" }],
+    ["invalid_request", { code: "invalid_input", reason: "invalid_request" }],
+  ] as const)(
+    "focus_set and conversation_rename map a %s head to a refusal and write nothing",
+    async (scenario, expected) => {
+      for (const [name, input] of [
+        ["focus_set", wanted],
+        ["conversation_rename", { title: "Any title" }],
+      ] as const) {
+        const { context, ports } = setup({
+          scenarios: { loadAgentConversationHead: scenario },
+        });
+
+        const outcome = await call(name, context, input);
+
+        expect(outcome.result, name).toEqual({
+          ...expected,
+          status: "refused",
+        });
+        expect(ports.calls, name).toEqual(["loadAgentConversationHead"]);
+      }
+    },
+  );
+
+  it.each([
+    ["actor_forbidden", "actor_forbidden", "actor_forbidden"],
+    ["not_found", "not_found", "not_found"],
+    ["invalid_request", "invalid_input", "invalid_request"],
+  ] as const)(
+    "focus_set maps a %s write to a refusal",
+    async (scenario, code, reason) => {
+      const { context } = setup({
+        scenarios: { setAgentConversationFocus: scenario },
+      });
+
+      const outcome = await call("focus_set", context, wanted);
+
+      expect(outcome.result).toEqual({ code, reason, status: "refused" });
+      expect(outcome.focus).toBeNull();
+    },
+  );
+
+  it("conversation_rename names a chat that has no title, as the agent", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call("conversation_rename", context, {
+      title: "Northwind staff engineer",
+    });
+
+    expect(outcome.result).toEqual({
+      data: { applied: true, title: "Northwind staff engineer" },
+      replayed: false,
+      status: "ok",
+    });
+    expect(outcome.model).toEqual({
+      applied: true,
+      title: "Northwind staff engineer",
+    });
+    expect(ports.renames).toEqual([
+      { source: "agent", title: "Northwind staff engineer" },
+    ]);
+    expect(outcome.focus).toBeNull();
+  });
+
+  it("conversation_rename answers an identical title without a second write", async () => {
+    const { context, ports } = setup({
+      conversation: { title: "Same title", titleSource: "agent" },
+    });
+
+    const outcome = await call("conversation_rename", context, {
+      title: "Same title",
+    });
+
+    expect(outcome.result).toMatchObject({
+      data: { applied: true, title: "Same title" },
+      replayed: true,
+      status: "ok",
+    });
+    expect(ports.renames).toEqual([]);
+  });
+
+  it("conversation_rename never replaces a title the Member chose", async () => {
+    const { context, ports } = setup({
+      conversation: { title: "My own title", titleSource: "member" },
+    });
+
+    const outcome = await call("conversation_rename", context, {
+      title: "Agent idea",
+    });
+
+    expect(outcome.result).toEqual({
+      data: { applied: false, title: "My own title" },
+      replayed: false,
+      status: "ok",
+    });
+    expect(ports.renames).toEqual([]);
+    expect(ports.conversation.title).toBe("My own title");
+  });
+
+  it("conversation_rename refuses a blank title before the write", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call("conversation_rename", context, {
+      title: "   ",
+    });
+
+    expect(outcome.result).toEqual({
+      code: "invalid_input",
+      reason: "invalid_request",
+      status: "refused",
+    });
+    expect(ports.calls).toEqual(["loadAgentConversationHead"]);
+  });
+
+  it("conversation_rename reports a conversation that changed since it was read", async () => {
+    const { context, ports } = setup({
+      scenarios: { renameAgentConversation: "conflict" },
+    });
+
+    const outcome = await call("conversation_rename", context, {
+      title: "A title",
+    });
+
+    expect(outcome.result).toMatchObject({
+      reason: "lock_conflict",
+      resource: {
+        currentLockVersion: "5",
+        expectedLockVersion: "4",
+        resourceType: "agent_conversation",
+      },
+      status: "conflict",
+    });
+    expect(ports.renames).toEqual([]);
+  });
+
+  it.each([
+    ["actor_forbidden", "actor_forbidden", "actor_forbidden"],
+    ["not_found", "not_found", "not_found"],
+  ] as const)(
+    "conversation_rename maps a %s write to a refusal",
+    async (scenario, code, reason) => {
+      const { context } = setup({
+        scenarios: { renameAgentConversation: scenario },
+      });
+
+      const outcome = await call("conversation_rename", context, {
+        title: "A title",
+      });
+
+      expect(outcome.result).toEqual({ code, reason, status: "refused" });
+    },
+  );
+
+  it("cuts a long Company, Role and title to the model's bound and keeps the full text for the page", async () => {
+    const longName = `${"Northwind ".repeat(12)}Synthetic`;
+    const { context } = setup({
+      companies: [
+        {
+          companyId: ids.companyA,
+          logoVersion: null,
+          name: longName,
+          primaryDomain: null,
+          slug: "northwind-synthetic",
+        },
+      ],
+    });
+
+    const focus = await call("focus_set", context, focusOn(ids.companyA, null));
+    const rename = await call("conversation_rename", context, {
+      title: "T".repeat(120),
+    });
+
+    expect(focus.result).toMatchObject({ data: { companyName: longName } });
+    expect(focus.model).toMatchObject({
+      companyName: expect.stringMatching(/…$/u),
+    });
+    expect(JSON.stringify(focus.model).length).toBeLessThan(400);
+    expect(rename.model).toMatchObject({ title: expect.stringMatching(/…$/u) });
+  });
+
+  it("turns a port that throws into tool_failed without its message", async () => {
+    for (const [name, input, method] of [
+      ["focus_set", wanted, "setAgentConversationFocus"],
+      ["focus_set", wanted, "loadAgentConversationHead"],
+      ["focus_set", wanted, "loadCompanyIdentityById"],
+      ["conversation_rename", { title: "A title" }, "renameAgentConversation"],
+      [
+        "conversation_rename",
+        { title: "A title" },
+        "loadAgentConversationHead",
+      ],
+    ] as const) {
+      const { context } = setup({
+        scenarios: { [method]: "throws" },
+        thrownMessage: syntheticPersonalData.messageBody,
+      });
+
+      const outcome = await call(name, context, input);
+
+      expect(outcome.result, `${name} ${method}`).toEqual({
+        reason: "tool_failed",
+        retryable: false,
+        status: "unavailable",
+      });
+      expect(outcome.focus).toBeNull();
+      expect(JSON.stringify(outcome)).not.toContain(
+        syntheticPersonalData.messageBody,
+      );
     }
   });
 });

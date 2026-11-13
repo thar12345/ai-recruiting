@@ -12,6 +12,8 @@ import {
   companyListEmptyFixture,
   companyListFixture,
   conflictFixture,
+  conversationFocusFixture,
+  conversationTitleFixture,
   memberIdentityFixture,
   okCall,
   proposedCall,
@@ -31,6 +33,7 @@ import {
 } from "./tool-result";
 
 const readyCalls = [
+  okCall("conversation_focus", conversationFocusFixture),
   okCall("member_identity", memberIdentityFixture),
   okCall("company_list", companyListFixture),
   okCall("company_detail", companyDetailFixture),
@@ -38,7 +41,12 @@ const readyCalls = [
   okCall("role_detail", roleDetailIncompleteFixture),
 ] as const;
 
-const readyText: Record<(typeof toolResultKinds)[number], string> = {
+/** A rename draws nothing: the header shows the title. */
+const readyText: Record<
+  Exclude<(typeof toolResultKinds)[number], "conversation_title">,
+  string
+> = {
+  conversation_focus: "Focus set to Northwind Synthetic, Staff Engineer",
   company_detail: "northwind.example.test",
   company_list: "Contoso Synthetic",
   member_identity: "Signed in as Synthetic Owner",
@@ -86,6 +94,16 @@ describe("tool result components", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Details expired");
     },
   );
+
+  it("draws a finished rename as nothing at all", () => {
+    const { container } = renderWithIntl(
+      <ToolResultView
+        call={okCall("conversation_title", conversationTitleFixture)}
+      />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
 
   it("draws an empty Company list and an empty Role list", () => {
     const companies = renderWithIntl(

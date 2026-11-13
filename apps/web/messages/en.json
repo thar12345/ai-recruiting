@@ -64,6 +64,10 @@
         "companyList": {
           "label": "Companies"
         },
+        "conversationFocus": {
+          "set": "Focus set to {focus}",
+          "cleared": "Focus cleared"
+        },
         "roleList": {
           "company": "At {company}",
           "labels": {
@@ -4586,6 +4590,8 @@
       },
       "groups": {
         "memberIdentity": "Member identity",
+        "conversationFocus": "Focus set",
+        "conversationTitle": "Chat renamed",
         "companyList": "Company list",
         "companyCard": "Company card",
         "roleList": "Role list",
@@ -4611,6 +4617,8 @@
         "ready": "Ready",
         "empty": "Empty",
         "nameUnknown": "Name unknown",
+        "companyOnly": "Company only",
+        "cleared": "Cleared",
         "withLogoAndDomain": "With logo and domain",
         "withoutDomain": "Without domain",
         "dashboardRows": "Dashboard rows with health",

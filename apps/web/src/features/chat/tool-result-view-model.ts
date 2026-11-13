@@ -81,8 +81,19 @@ export type RoleDetailModel = Readonly<{
   weeklyTarget: number;
 }>;
 
+/** The names the chat focus now carries; both null means the focus was cleared. */
+export type ConversationFocusModel = Readonly<{
+  company: string | null;
+  role: string | null;
+}>;
+
+/** The header shows the title, so a title result is drawn from nothing more. */
+export type ConversationTitleModel = Readonly<{ applied: boolean }>;
+
 /** What each result kind is drawn from. A kind without a model fails to compile. */
 export type ToolResultModels = {
+  conversation_focus: ConversationFocusModel;
+  conversation_title: ConversationTitleModel;
   company_detail: CompanyDetailModel;
   company_list: CompanyListModel;
   member_identity: MemberIdentityModel;
@@ -132,6 +143,18 @@ function toMemberIdentityModel(
   data: ToolResultData<"member_identity">,
 ): MemberIdentityModel {
   return { displayName: data.displayName };
+}
+
+function toConversationFocusModel(
+  data: ToolResultData<"conversation_focus">,
+): ConversationFocusModel {
+  return { company: data.companyName, role: data.roleTitle };
+}
+
+function toConversationTitleModel(
+  data: ToolResultData<"conversation_title">,
+): ConversationTitleModel {
+  return { applied: data.applied };
 }
 
 function toCompanyListModel(
@@ -209,6 +232,16 @@ type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
 const neverEmpty = () => null;
 
 export const toolResultViews = {
+  conversation_focus: {
+    empty: neverEmpty,
+    shape: "line",
+    toModel: toConversationFocusModel,
+  },
+  conversation_title: {
+    empty: neverEmpty,
+    shape: "line",
+    toModel: toConversationTitleModel,
+  },
   company_detail: {
     empty: neverEmpty,
     shape: "card",
@@ -319,6 +352,16 @@ function viewOf<K extends ToolResultKind>(
  */
 export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
   switch (call.kind) {
+    case "conversation_focus":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.conversation_focus),
+      };
+    case "conversation_title":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.conversation_title),
+      };
     case "company_detail":
       return {
         kind: call.kind,

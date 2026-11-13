@@ -68,7 +68,20 @@ const schemaPins = [
     sha256: "7df7fd5737c0ad1286b7565677f96c8b251be76ff7fbcc98bb6714e910716883",
     version: 1,
   },
+  {
+    name: "focus_set",
+    sha256: "c134eb5daa89f2aabfb8e91b5760b15390ddf8409db44cb06c4c17ea7330fd57",
+    version: 1,
+  },
+  {
+    name: "conversation_rename",
+    sha256: "4ee581473cde0619d27977a45b11597f013889373bf78420695201b5cda26de7",
+    version: 1,
+  },
 ] as const;
+
+/** The only tools that change anything; each changes the conversation itself. */
+const conversationEdits = ["focus_set", "conversation_rename"];
 
 describe("the agent tool catalogue", () => {
   it("has unique, well-formed names and known result kinds", () => {
@@ -84,9 +97,11 @@ describe("the agent tool catalogue", () => {
     expect(Object.isFrozen(agentToolCatalogue)).toBe(true);
   });
 
-  it("declares every read tool as a gate-free read that is none-scoped", () => {
+  it("declares every tool as a gate-free, none-scoped tool with no personal data", () => {
     for (const tool of agentToolCatalogue) {
-      expect(tool.tier).toBe("read");
+      expect(tool.tier).toBe(
+        conversationEdits.includes(tool.name) ? "internal_edit" : "read",
+      );
       expect(tool.scope).toBe("none");
       expect(tool.gates).toEqual([]);
       expect(tool.personalData).toBe("none");

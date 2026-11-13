@@ -12,6 +12,8 @@ export const toolResultKinds = Object.freeze([
   "company_detail",
   "role_list",
   "role_detail",
+  "conversation_focus",
+  "conversation_title",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -94,6 +96,18 @@ const roleSetup = z.strictObject({
  * their `output` schema, so the tool and the renderer cannot drift.
  */
 export const toolResultDataSchemas = Object.freeze({
+  /** The focus a chat now has, with the names the header and the reply use. */
+  conversation_focus: z.strictObject({
+    companyId: z.guid().nullable(),
+    companyName: z.string().nullable(),
+    roleId: z.guid().nullable(),
+    roleTitle: z.string().nullable(),
+  }),
+  /** The chat's title after a rename; not applied when the Member's own title stands. */
+  conversation_title: z.strictObject({
+    applied: z.boolean(),
+    title: z.string().min(1),
+  }),
   company_detail: z.strictObject({
     companyId: z.guid(),
     logoVersion: z.string().nullable(),
@@ -205,6 +219,12 @@ function toolResultEnvelopeSchema<O extends z.ZodType>(data: O) {
  * fails, so the reader can say the result is unsupported instead of trusting it.
  */
 export const toolResultSchemas = Object.freeze({
+  conversation_focus: toolResultEnvelopeSchema(
+    toolResultDataSchemas.conversation_focus,
+  ),
+  conversation_title: toolResultEnvelopeSchema(
+    toolResultDataSchemas.conversation_title,
+  ),
   company_detail: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_detail,
   ),

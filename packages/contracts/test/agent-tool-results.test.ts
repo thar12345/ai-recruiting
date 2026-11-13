@@ -12,6 +12,13 @@ const guid = "00000000-0000-4000-8000-000000000001";
 const company = { companyId: guid, name: "Northwind", slug: "northwind" };
 
 const samples = {
+  conversation_focus: {
+    companyId: guid,
+    companyName: "Northwind",
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+  },
+  conversation_title: { applied: true, title: "Northwind staff engineer" },
   company_detail: {
     companyId: guid,
     logoVersion: null,
@@ -112,6 +119,41 @@ describe("tool result data schemas", () => {
       ).toBe(false);
     },
   );
+
+  it("accepts a focus that names a Company only, and one that names nothing", () => {
+    for (const focus of [
+      { ...samples.conversation_focus, roleId: null, roleTitle: null },
+      {
+        companyId: null,
+        companyName: null,
+        roleId: null,
+        roleTitle: null,
+      },
+    ]) {
+      expect(
+        toolResultDataSchemas.conversation_focus.safeParse(focus).success,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses a focus with a malformed id and a title that is empty or missing", () => {
+    expect(
+      toolResultDataSchemas.conversation_focus.safeParse({
+        ...samples.conversation_focus,
+        roleId: "not-an-id",
+      }).success,
+    ).toBe(false);
+    expect(
+      toolResultDataSchemas.conversation_title.safeParse({
+        applied: false,
+        title: "",
+      }).success,
+    ).toBe(false);
+    expect(
+      toolResultDataSchemas.conversation_title.safeParse({ applied: true })
+        .success,
+    ).toBe(false);
+  });
 
   it("refuses a status outside the Role lifecycle", () => {
     expect(
