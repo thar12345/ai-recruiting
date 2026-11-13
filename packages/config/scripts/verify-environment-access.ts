@@ -370,6 +370,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-agent-proposal-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-agent-turn-runtime.ts",
     new Set(["argv", "exitCode", "stderr", "stdout"]),
   ],
