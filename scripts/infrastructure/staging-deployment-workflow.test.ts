@@ -1036,6 +1036,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
+    "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
@@ -1060,6 +1061,12 @@ test("builds and deploys the complete generic web runtime projection", () => {
     /OTEL_EXPORTER_OTLP_HEADERS: \$\{\{ secrets[.]SENTRY_WEB_OTLP_HEADERS \}\}/u,
   );
   assert.doesNotMatch(deployment, /SENTRY_WORKFLOWS_(?:DSN|OTLP)/u);
+  // Web calls a model for the agent chat turn only; the prompt row stays
+  // inactive until an environment activates it.
+  assert.match(
+    deployment,
+    /OPENAI_API_KEY: \$\{\{ secrets[.]OPENAI_API_KEY \}\}/u,
+  );
   for (const gate of [
     "TRIAGE_INBOX_ENABLED",
     "TRIAGE_CLASSIFIER_ENABLED",

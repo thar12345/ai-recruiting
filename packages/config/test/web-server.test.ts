@@ -61,6 +61,31 @@ describe("web server environment", () => {
     expect(Object.isFrozen(config)).toBe(true);
   });
 
+  it("reads the optional OpenAI key for the agent chat turn", () => {
+    const config = parseWebServerEnv({
+      ...hostedWebEnv,
+      OPENAI_API_KEY: "test-only-openai-key",
+    });
+    expect(config.openAiApiKey).toBe("test-only-openai-key");
+    expect(Object.keys(parseWebServerEnv(hostedWebEnv))).not.toContain(
+      "openAiApiKey",
+    );
+    expect(
+      Object.keys(parseWebServerEnv({ ...hostedWebEnv, OPENAI_API_KEY: "" })),
+    ).not.toContain("openAiApiKey");
+  });
+
+  it("rejects a placeholder OpenAI key on hosted web without echoing it", () => {
+    const thrown = renderThrownValue(() =>
+      parseWebServerEnv({ ...hostedWebEnv, OPENAI_API_KEY: "fake-local-only" }),
+    );
+    expect(thrown).toMatch(/OPENAI_API_KEY/u);
+    expect(thrown).not.toContain("fake-local-only");
+    expect(() =>
+      parseWebServerEnv({ ...localWebEnv, OPENAI_API_KEY: "fake-local-only" }),
+    ).not.toThrow();
+  });
+
   it("parses exact local Inngest development settings", () => {
     const config = parseWebServerEnv(localWebEnv);
 

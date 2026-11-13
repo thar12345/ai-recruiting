@@ -30,7 +30,9 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.workflows.WORKER_DATABASE_URL, localWorkerDatabaseUrl);
   assert.equal(bundle.workflows.OPENAI_API_KEY, "");
   assert.equal(bundle.workflows.SND06_INACTIVE_CAMPAIGN_ENABLED, "");
-  assert.equal("OPENAI_API_KEY" in bundle.web, false);
+  // Web calls a model only for the agent chat turn; local setup leaves it blank
+  // and a manual check supplies a key through the process environment.
+  assert.equal(bundle.web.OPENAI_API_KEY, "");
   assert.equal("SND06_INACTIVE_CAMPAIGN_ENABLED" in bundle.web, false);
   assert.equal(bundle.workflows.EXA_API_KEY, "");
   assert.equal("EXA_API_KEY" in bundle.web, false);

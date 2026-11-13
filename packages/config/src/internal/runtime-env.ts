@@ -56,6 +56,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_SIGNING_SECRET",
   "SLACK_BOT_TOKEN",
+  "OPENAI_API_KEY",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -126,6 +127,7 @@ const webServerSchema = z.object({
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
+  OPENAI_API_KEY: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -211,6 +213,12 @@ export interface WebServerConfig {
   readonly slackClientApprovalEnabled: boolean;
   readonly slackSigningSecret?: string;
   readonly slackBotToken?: string;
+  /**
+   * The key for the agent chat turn, the only model call web makes. Unset, the
+   * chat route refuses before it writes anything. Spend stays blocked until an
+   * environment activates the `agent_chat_turn` prompt.
+   */
+  readonly openAiApiKey?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -413,6 +421,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
+    OPENAI_API_KEY: environment.OPENAI_API_KEY,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -499,6 +508,16 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     },
     issues,
   );
+  if (parsed.OPENAI_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "OPENAI_API_KEY",
+        parsed.OPENAI_API_KEY,
+      ),
+    );
+  }
   validateLocalInngest(
     parsed.APP_ENV,
     parsed.INNGEST_DEV,
@@ -535,6 +554,9 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     ...(parsed.SLACK_BOT_TOKEN === undefined
       ? {}
       : { slackBotToken: parsed.SLACK_BOT_TOKEN }),
+    ...(parsed.OPENAI_API_KEY === undefined
+      ? {}
+      : { openAiApiKey: parsed.OPENAI_API_KEY }),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),

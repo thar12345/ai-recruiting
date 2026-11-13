@@ -880,6 +880,7 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "NEXT_PUBLIC_SENTRY_DSN",
     "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     "NEXT_PUBLIC_SUPABASE_URL",
+    "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
     "OTEL_SERVICE_NAME",
@@ -896,6 +897,12 @@ test("builds and deploys the complete generic web runtime projection", () => {
     "WORKFLOWS_ORIGIN",
   ]);
   assert.match(deployment, /SENTRY_DSN: \$\{\{ secrets[.]SENTRY_WEB_DSN \}\}/u);
+  // Web calls a model for the agent chat turn only; the prompt row stays
+  // inactive until an environment activates it.
+  assert.match(
+    deployment,
+    /OPENAI_API_KEY: \$\{\{ secrets[.]OPENAI_API_KEY \}\}/u,
+  );
   assert.match(
     deployment,
     /OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: \$\{\{ vars[.]SENTRY_WEB_OTLP_TRACES_ENDPOINT \}\}/u,
@@ -1451,7 +1458,7 @@ test("web deploy forwards reviewed gates and the gated Slack credentials", () =>
         gate === "1" ? "synthetic-signing" : "",
       );
       assert.equal(runtime.has("SLACK_CORE_MEMBER_USER_IDS"), false);
-      assert.equal(runtime.has("OPENAI_API_KEY"), false);
+      assert.equal(runtime.get("OPENAI_API_KEY"), "synthetic");
       assert.equal(runtime.has("INSTANTLY_API_KEY"), false);
     }
   } finally {

@@ -131,6 +131,21 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows OPENAI_API_KEY on both hosted boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("staging", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+  });
+
   it("allows the shared Slack signing secret on both hosted runtimes", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["SLACK_SIGNING_SECRET"]),

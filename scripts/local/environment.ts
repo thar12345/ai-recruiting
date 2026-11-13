@@ -56,6 +56,7 @@ export function createLocalEnvironmentBundle(
     SLACK_CLIENT_APPROVAL_ENABLED: "",
     SLACK_SIGNING_SECRET: "",
     SLACK_BOT_TOKEN: "",
+    OPENAI_API_KEY: "",
   } as const;
   const workflows = {
     ...sharedEnvironment,
