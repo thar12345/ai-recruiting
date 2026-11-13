@@ -517,14 +517,16 @@ select is(pg_temp.pst(1), 'executed', 'the proposal is executed');
 set local role provena_migrator;
 select is((
   select pg_catalog.jsonb_build_object('action', audit.action, 'member', audit.member_id,
+    'proposal', audit.agent_proposed_action_id, 'turn', audit.agent_turn_id,
     'after', audit.after_json)
   from app.audit_events as audit
   where audit.resource_type = 'agent_proposed_action' and audit.resource_id = pg_temp.pid(1)),
   pg_catalog.jsonb_build_object('action', 'agent.proposed_action_settled', 'member', pg_temp.a(),
+    'proposal', pg_temp.pid(1), 'turn', null,
     'after', pg_catalog.jsonb_build_object(
       'conversationId', pg_temp.cnv('t1'), 'toolCallId', pg_temp.cid(1),
       'toolName', 'sourcing_run_search', 'status', 'executed', 'outcomeCode', 'run_requested')),
-  'settling is audited with ids and tokens only');
+  'settling is audited with ids and tokens only, and names the proposal it settled');
 select is((
   select pg_catalog.jsonb_build_array(message.author, message.text, message.status,
     message.turn_id = pg_temp.trn('t1'))
@@ -686,13 +688,15 @@ select is(pg_temp.beg(15, 15), 'already_settled', 'a dismissed proposal cannot b
 select is(pg_temp.pst(15), 'dismissed', 'the proposal is dismissed');
 set local role provena_migrator;
 select is((
-  select pg_catalog.jsonb_build_object('action', audit.action, 'after', audit.after_json)
+  select pg_catalog.jsonb_build_object('action', audit.action,
+    'proposal', audit.agent_proposed_action_id, 'after', audit.after_json)
   from app.audit_events as audit
   where audit.resource_type = 'agent_proposed_action' and audit.resource_id = pg_temp.pid(15)),
   pg_catalog.jsonb_build_object('action', 'agent.proposed_action_dismissed',
+    'proposal', null,
     'after', pg_catalog.jsonb_build_object('conversationId', pg_temp.cnv('t1'),
       'toolCallId', pg_temp.cid(15), 'toolName', 'sourcing_run_search')),
-  'dismissing is audited with ids only');
+  'dismissing is audited with ids only and leaves the proposal column to resource_id');
 set local role provena_web;
 
 -- 9. Reading the card -------------------------------------------------------------

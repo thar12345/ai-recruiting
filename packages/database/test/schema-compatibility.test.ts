@@ -620,8 +620,16 @@ describe("schema compatibility", () => {
     // because the chat routes call the reads. The worker minimum and the ledger
     // floor stay put: an older worker still writes run statuses correctly, and
     // the trigger tells the watches whichever build wrote the status.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113230900");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113230900");
+    // The agent audit context revision adds the trigger that attributes a
+    // tool call's or a confirmation's audit rows to its turn or proposal,
+    // recreates the settle door so it names its proposal, and adds the turn
+    // audit read. The web build is what opens that context, and a new web build
+    // against a schema without the trigger would silently skip attribution, so
+    // the web minimum moves to it and readiness fails closed there. The worker
+    // minimum and the ledger floor stay put: no worker opens a context or calls
+    // the settle door, and an older web build never opens one.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113231000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113231000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

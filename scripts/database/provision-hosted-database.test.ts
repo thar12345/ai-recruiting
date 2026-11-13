@@ -2665,6 +2665,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 395"]),
     version: "20261113230900",
   }),
+  Object.freeze({
+    filename: "20261113231000_agent_audit_context.sql",
+    name: "agent_audit_context",
+    statements: Object.freeze(["select 396"]),
+    version: "20261113231000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4511,7 +4517,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261113230900");
+    assert.equal(MAX_SCHEMA_REVISION, "20261113231000");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
