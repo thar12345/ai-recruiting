@@ -16,7 +16,7 @@ import { openAiModelPrice } from "../local/openai-model-prices.ts";
  */
 const migration = readFileSync(
   new URL(
-    "../../supabase/migrations/20261113130000_agent_turn_runtime.sql",
+    "../../supabase/migrations/20261113230300_agent_turn_runtime.sql",
     import.meta.url,
   ),
   "utf8",
@@ -142,7 +142,7 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261113130000', '20261101021046', null\)/u,
+    /values \('20261113230300', '20261101021046', null\)/u,
   );
 });
 
