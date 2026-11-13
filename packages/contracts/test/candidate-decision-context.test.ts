@@ -260,21 +260,20 @@ describe("candidate decision context version 4 (chat, with its source)", () => {
   });
 
   it("refuses a missing source or proposal key", () => {
-    const { source: _source, ...withoutSource } = member;
-    const { proposedActionId: _id, ...withoutProposal } = member;
-    for (const value of [withoutSource, withoutProposal]) {
-      expect(candidateDecisionContextSchema.safeParse(value).success).toBe(
+    for (const key of ["source", "proposedActionId"] as const) {
+      const incomplete: Record<string, unknown> = { ...member };
+      delete incomplete[key];
+      expect(candidateDecisionContextSchema.safeParse(incomplete).success).toBe(
         false,
       );
     }
   });
 
   it("keeps version 3 free of the new keys", () => {
-    const { source: _source, proposedActionId: _id, ...v3 } = member;
-    expect(
-      candidateDecisionContextSchema.safeParse({ ...v3, schemaVersion: 3 })
-        .success,
-    ).toBe(true);
+    const v3: Record<string, unknown> = { ...member, schemaVersion: 3 };
+    delete v3.source;
+    delete v3.proposedActionId;
+    expect(candidateDecisionContextSchema.safeParse(v3).success).toBe(true);
     expect(
       candidateDecisionContextSchema.safeParse({
         ...member,
