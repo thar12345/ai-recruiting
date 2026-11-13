@@ -648,11 +648,11 @@ const encoder = new TextEncoder();
 
 const invalid = Object.freeze({ outcome: "invalid_request" as const });
 
-function isUuid(value: unknown): value is string {
+export function isUuid(value: unknown): value is string {
   return typeof value === "string" && uuidPattern.test(value);
 }
 
-function characters(value: string): number {
+export function characters(value: string): number {
   return Array.from(value).length;
 }
 
@@ -674,7 +674,7 @@ function normalizedText(value: string): string {
 const unstorableCharacters =
   /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
-function isStorableText(value: unknown): value is string {
+export function isStorableText(value: unknown): value is string {
   return typeof value === "string" && !unstorableCharacters.test(value);
 }
 
@@ -682,7 +682,11 @@ function isOptionalStorableText(value: unknown): boolean {
   return value === null || isStorableText(value);
 }
 
-function integerBetween(value: unknown, minimum: number, maximum: number) {
+export function integerBetween(
+  value: unknown,
+  minimum: number,
+  maximum: number,
+) {
   return (
     typeof value === "number" &&
     Number.isSafeInteger(value) &&
@@ -702,7 +706,7 @@ function isTimestampText(value: unknown): value is string {
   );
 }
 
-function isLockVersion(value: unknown): value is string {
+export function isLockVersion(value: unknown): value is string {
   return (
     typeof value === "string" &&
     lockVersionPattern.test(value) &&
@@ -729,7 +733,7 @@ function isJsonValue(value: unknown, depth = 0): value is AgentJsonValue {
  * The compact size. The database re-measures the stored form, which is a little
  * larger, and refuses what is still too big, so this only stops the obvious.
  */
-function jsonWithin(value: unknown, maximumBytes: number): boolean {
+export function jsonWithin(value: unknown, maximumBytes: number): boolean {
   return (
     isJsonValue(value) &&
     encoder.encode(JSON.stringify(value)).length <= maximumBytes
@@ -740,7 +744,7 @@ function optionalJsonWithin(value: unknown, maximumBytes: number): boolean {
   return value === null || jsonWithin(value, maximumBytes);
 }
 
-function isActor(command: AgentConversationActor): boolean {
+export function isActor(command: AgentConversationActor): boolean {
   return isUuid(command.actorMemberId) && isUuid(command.actorAuthUserId);
 }
 
@@ -759,7 +763,7 @@ function isChangeCommand(command: ConversationChangeCommand): boolean {
   );
 }
 
-function isMember<T extends string>(
+export function isMember<T extends string>(
   allowed: readonly T[],
   value: unknown,
 ): value is T {

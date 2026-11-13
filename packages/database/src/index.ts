@@ -307,6 +307,10 @@ export {
   type AgentConversationQueryExecutor,
 } from "./agent-conversation-repository.ts";
 export {
+  createAgentProposedActionRepository,
+  type AgentProposedActionQueryExecutor,
+} from "./agent-proposed-action-repository.ts";
+export {
   createChatPilotRepository,
   type ChatPilotQueryExecutor,
 } from "./chat-pilot-repository.ts";

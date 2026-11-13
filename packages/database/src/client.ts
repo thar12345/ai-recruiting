@@ -39,6 +39,8 @@ import type {
   InboundObservationStorePort,
   RetryEnrichmentBatchPort,
   AgentConversationPort,
+  AgentProposalCardPort,
+  AgentProposalCreationPort,
   AgentTurnRunnerPort,
   ChatPilotPort,
   CampaignCopyDraftPort,
@@ -71,6 +73,7 @@ import type {
   SourcingChatTurnPort,
   SourcingChecklistRescorePort,
   SourcingRunPort,
+  RequestedSourcingRunLookupPort,
   SourcingRunScanPort,
   SourcingRunEvaluationPort,
   CandidatePipelinePort,
@@ -148,6 +151,7 @@ import type {
   SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionStore,
 } from "@provena/application";
+import type { AgentProposalConfirmationPort } from "@provena/application/agent-proposal-confirmation";
 import type { PoolConfig } from "pg";
 
 import { Prisma, PrismaClient } from "./generated/prisma/client.ts";
@@ -328,6 +332,7 @@ import { createHeyReachExportRepository } from "./heyreach-export-repository.ts"
 
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
 import { createAgentConversationRepository } from "./agent-conversation-repository.ts";
+import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
 import { createChatPilotRepository } from "./chat-pilot-repository.ts";
 import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 import {
@@ -361,6 +366,9 @@ export interface Database
     SendingDayControlRecoveryStore,
     AgentTurnRunnerPort,
     AgentConversationPort,
+    AgentProposalCreationPort,
+    AgentProposalConfirmationPort,
+    AgentProposalCardPort,
     ChatPilotPort,
     Pick<
       HeyReachExportPorts,
@@ -395,6 +403,7 @@ export interface Database
     SourcingChatTurnPort,
     SourcingChecklistRescorePort,
     SourcingRunPort,
+    RequestedSourcingRunLookupPort,
     SourcingRunScanPort,
     Pick<
       SourcingExaRunStore,
@@ -758,6 +767,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentConversations = createAgentConversationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentProposedActions = createAgentProposedActionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3483,6 +3496,46 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentConversations.loadAgentConversationHead(...arguments_);
     },
+    createAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalCreationPort["createAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.createAgentProposedAction(...arguments_);
+    },
+    beginAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalConfirmationPort["beginAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.beginAgentProposedAction(...arguments_);
+    },
+    settleAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalConfirmationPort["settleAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.settleAgentProposedAction(...arguments_);
+    },
+    loadAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalCardPort["loadAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.loadAgentProposedAction(...arguments_);
+    },
+    dismissAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalCardPort["dismissAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.dismissAgentProposedAction(...arguments_);
+    },
     loadChatPilotEnrollment: async (
       ...arguments_: Parameters<ChatPilotPort["loadChatPilotEnrollment"]>
     ) => {
@@ -3868,6 +3921,16 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return sourcingRun.requestSourcingRun(...arguments_);
+    },
+    findRequestedSourcingRun: async (
+      ...arguments_: Parameters<
+        RequestedSourcingRunLookupPort["findRequestedSourcingRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.findRequestedSourcingRun(...arguments_);
     },
     stopSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["stopSourcingRun"]>

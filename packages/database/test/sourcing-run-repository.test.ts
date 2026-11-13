@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  FindRequestedSourcingRunCommand,
   RequestSourcingRunCommand,
   StopSourcingRunCommand,
 } from "@provena/application";
@@ -63,6 +64,103 @@ const stopCommand: StopSourcingRunCommand = Object.freeze({
   correlationId: ids.correlation,
   roleId: ids.role,
   runId: ids.run,
+});
+
+const findCommand: FindRequestedSourcingRunCommand = Object.freeze({
+  actorAuthUserId: ids.authUser,
+  actorMemberId: ids.member,
+  idempotencyKey: ids.idempotency,
+  roleId: ids.role,
+  strategyId: ids.strategy,
+});
+
+const foundRow = Object.freeze({
+  companyId: ids.company,
+  jobId: ids.job,
+  outcome: "found",
+  roleId: ids.role,
+  runId: ids.run,
+  runNumber: 4,
+});
+
+describe("findRequestedSourcingRun", () => {
+  it("maps a found row to the run a replay would report and sends the operands in door order", async () => {
+    const { execute, port } = repository([foundRow]);
+
+    expect(await port.findRequestedSourcingRun(findCommand)).toEqual({
+      outcome: "found",
+      run: {
+        companyId: ids.company,
+        jobId: ids.job,
+        outboxEventId: null,
+        roleId: ids.role,
+        runId: ids.run,
+        runNumber: 4,
+        wasReplayed: true,
+      },
+    });
+    const [strings, ...values] = execute.mock.calls[0] ?? [];
+    expect(strings?.join("")).toContain("private.find_requested_sourcing_run(");
+    expect(values).toEqual([
+      ids.member,
+      ids.authUser,
+      ids.role,
+      ids.strategy,
+      ids.idempotency,
+    ]);
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"] as const)(
+    "maps a %s refusal",
+    async (outcome) => {
+      const { port } = repository([
+        {
+          companyId: null,
+          jobId: null,
+          outcome,
+          roleId: null,
+          runId: null,
+          runNumber: null,
+        },
+      ]);
+
+      expect(await port.findRequestedSourcingRun(findCommand)).toEqual({
+        outcome,
+      });
+    },
+  );
+
+  it("refuses a malformed lookup without calling the door", async () => {
+    const { execute, port } = repository([foundRow]);
+
+    for (const bad of [
+      { actorMemberId: "member" },
+      { roleId: "role" },
+      { strategyId: "strategy" },
+      { idempotencyKey: " " },
+      { idempotencyKey: "k".repeat(201) },
+    ]) {
+      expect(
+        await port.findRequestedSourcingRun({ ...findCommand, ...bad }),
+      ).toEqual({ outcome: "invalid_request" });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no row", []],
+    ["two rows", [foundRow, foundRow]],
+    ["an unknown outcome", [{ ...foundRow, outcome: "created" }]],
+    ["a found row without a run", [{ ...foundRow, runId: null }]],
+    ["an extra column", [{ ...foundRow, extra: 1 }]],
+    ["a fractional run number", [{ ...foundRow, runNumber: 1.5 }]],
+  ])("answers with a safe error for %s", async (_name, rows) => {
+    const { port } = repository(rows);
+
+    await expect(port.findRequestedSourcingRun(findCommand)).rejects.toThrow(
+      safeDatabaseError,
+    );
+  });
 });
 
 describe("stopSourcingRun", () => {

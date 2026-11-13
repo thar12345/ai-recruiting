@@ -146,6 +146,7 @@ function databaseHandle(
     loadSourcingRunResultsPage: vi.fn(),
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
+    findRequestedSourcingRun: vi.fn(),
     requestSourcingRunRescore: vi.fn(),
     stopSourcingRun: vi.fn(),
     claimSourcingScanPage: vi.fn(),
@@ -439,6 +440,21 @@ function databaseHandle(
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadChatPilotEnrollment: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    createAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    beginAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    settleAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    dismissAgentProposedAction: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
     listAgentConversations: vi

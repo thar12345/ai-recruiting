@@ -99,6 +99,28 @@ export {
   type StopAgentTurnResult,
 } from "./agent-conversation.ts";
 export {
+  agentProposedActionLimits,
+  createAgentProposedAction,
+  dismissAgentProposedAction,
+  loadAgentProposedAction,
+  proposalConfirmTiers,
+  proposalItemKeyPattern,
+  proposalSettleStatuses,
+  proposedActionStatuses,
+  type AgentProposalCardPort,
+  type AgentProposalCreationPort,
+  type AgentProposedActionState,
+  type CreateAgentProposedActionCommand,
+  type CreateAgentProposedActionResult,
+  type DismissAgentProposedActionCommand,
+  type DismissAgentProposedActionResult,
+  type LoadAgentProposedActionCommand,
+  type LoadAgentProposedActionResult,
+  type ProposalConfirmTier,
+  type ProposalSettleStatus,
+  type ProposedActionStatus,
+} from "./agent-proposed-action.ts";
+export {
   loadChatPilotEnrollment,
   type ChatPilotActor,
   type ChatPilotPort,
