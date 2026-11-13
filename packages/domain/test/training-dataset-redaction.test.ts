@@ -1053,6 +1053,108 @@ describe("closed-key projections", () => {
     expect(filterTrainingDatasetDecisionContext(null, pseudonymize)).toBeNull();
   });
 
+  describe("a v4 decision context (the chat, with its source)", () => {
+    const proposalId = "00000000-0000-4000-8000-000000000403";
+    const v4 = (patch: Record<string, unknown> = {}) => ({
+      ...(fixtureInput.decisionContexts[2] as Record<string, unknown>),
+      proposedActionId: null,
+      schemaVersion: 4,
+      source: "member",
+      ...patch,
+    });
+
+    it("exports the v3 keys, pseudonymises the turn and prompt version, and drops the source and the proposal", () => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      const [, , v3] = fixtureInput.decisionContexts;
+      for (const input of [
+        v4(),
+        v4({ proposedActionId: proposalId, source: "agent_proposal" }),
+      ]) {
+        const filtered = filterTrainingDatasetDecisionContext(
+          input,
+          pseudonymize,
+        );
+        expect(Object.keys(filtered ?? {})).toEqual([
+          "schemaVersion",
+          "view",
+          "turnId",
+          "cardOrdinal",
+          "cardsShown",
+          "band",
+          "promptVersionId",
+          "dwellMs",
+          "dialogOpenMs",
+          "firstReasonCode",
+        ]);
+        expect(filtered).toEqual({
+          ...filterTrainingDatasetDecisionContext(v3, pseudonymize),
+          schemaVersion: 4,
+        });
+        expect(filtered).toMatchObject({
+          promptVersionId: pseudonymize(
+            "prompt_version",
+            "00000000-0000-4000-8000-000000000402",
+          ),
+          turnId: pseudonymize("turn", "00000000-0000-4000-8000-000000000401"),
+        });
+        const text = JSON.stringify(filtered);
+        expect(text).not.toContain("proposedActionId");
+        expect(text).not.toContain("source");
+        expect(text).not.toContain("agent_proposal");
+        expect(text).not.toContain(proposalId);
+        expect(text).not.toContain("00000000-0000");
+      }
+    });
+
+    it("does not let the proposal change what the Member's decision exports", () => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      expect(
+        filterTrainingDatasetDecisionContext(
+          v4({ proposedActionId: proposalId, source: "agent_proposal" }),
+          pseudonymize,
+        ),
+      ).toEqual(filterTrainingDatasetDecisionContext(v4(), pseudonymize));
+    });
+
+    it.each([
+      ["a missing source", { source: undefined }],
+      ["a missing proposal key", { proposedActionId: undefined }],
+      ["an unknown source", { source: "agent" }],
+      [
+        "a Member decision that names a proposal",
+        { proposedActionId: proposalId },
+      ],
+      [
+        "a proposal decision without its proposal",
+        { source: "agent_proposal" },
+      ],
+      [
+        "a proposal id that is not a uuid",
+        { proposedActionId: "proposal", source: "agent_proposal" },
+      ],
+      ["a turn that is not a uuid", { turnId: "not-a-uuid" }],
+    ])("refuses %s", (_label, patch) => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      const input = v4(patch);
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined) delete (input as Record<string, unknown>)[key];
+      }
+      expect(() =>
+        filterTrainingDatasetDecisionContext(input, pseudonymize),
+      ).toThrow("unrecognized_decision_context");
+    });
+
+    it("still refuses a version it has not learned", () => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      expect(() =>
+        filterTrainingDatasetDecisionContext(
+          v4({ schemaVersion: 5 }),
+          pseudonymize,
+        ),
+      ).toThrow("unrecognized_decision_context");
+    });
+  });
+
   it("refuses a decision context it does not recognise", () => {
     const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
     const v1 = fixtureInput.decisionContexts[0] as Record<string, unknown>;

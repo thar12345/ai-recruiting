@@ -1309,10 +1309,26 @@ const decisionContextKeysV3 = Object.freeze([
   "firstReasonCode",
 ] as const);
 
-/** Version 3 ids that are pseudonymised, and the scope each belongs to. */
+/** Version 3 and 4 ids that are pseudonymised, and the scope each belongs to. */
 const decisionContextPseudonymScopesV3: Readonly<
   Record<string, TrainingDatasetEntityScope>
 > = Object.freeze({ promptVersionId: "prompt_version", turnId: "turn" });
+
+/**
+ * Version 4 adds where the decision came from to the version 3 shape. Neither
+ * key is exported: which proposal a Member confirmed links a label to the
+ * agent's own proposal rows, and the source is not a feature of the decision.
+ * They are still checked, so a version 4 value of a shape this export has not
+ * learned fails instead of being exported as if it were version 3.
+ */
+function hasKnownDecisionProvenanceV4(json: Record<string, unknown>): boolean {
+  const { source, proposedActionId } = json;
+  if (source === "agent_proposal")
+    return (
+      typeof proposedActionId === "string" && uuidPattern.test(proposedActionId)
+    );
+  return source === "member" && proposedActionId === null;
+}
 
 function isScalar(value: unknown): value is string | number | null {
   return (
@@ -1324,9 +1340,11 @@ function isScalar(value: unknown): value is string | number | null {
 
 /**
  * `review_actions.decision_context_json` reduced to its closed v1 (11 keys),
- * v2 (13 keys) or v3 (10 keys, the chat) shape. A v3 `turnId` and
- * `promptVersionId` are pseudonymised under the `turn` and `prompt_version`
- * scopes. A missing context stays null. Anything else, an unknown
+ * v2 (13 keys) or v3 (10 keys, the chat) shape. A v4 context (the chat, with
+ * its source and proposal) exports as the v3 keys with its own
+ * `schemaVersion`, and drops `source` and `proposedActionId`. A v3 or v4
+ * `turnId` and `promptVersionId` are pseudonymised under the `turn` and
+ * `prompt_version` scopes. A missing context stays null. Anything else, an unknown
  * `schemaVersion`, a missing key or a known key holding a non-scalar, throws
  * `unrecognized_decision_context`: the database check makes that unreachable,
  * so a hit means a new shape this export has not learned, and exporting it as
@@ -1346,7 +1364,9 @@ export function filterTrainingDatasetDecisionContext(
         ? decisionContextKeysV2
         : json.schemaVersion === 3
           ? decisionContextKeysV3
-          : null;
+          : json.schemaVersion === 4 && hasKnownDecisionProvenanceV4(json)
+            ? decisionContextKeysV3
+            : null;
   if (keys === null) throw new TypeError("unrecognized_decision_context");
   const context: Record<string, string | number | null> = {};
   for (const key of keys) {
@@ -1355,7 +1375,7 @@ export function filterTrainingDatasetDecisionContext(
       throw new TypeError("unrecognized_decision_context");
     }
     const scope =
-      json.schemaVersion === 3
+      json.schemaVersion === 3 || json.schemaVersion === 4
         ? decisionContextPseudonymScopesV3[key]
         : undefined;
     if (scope === undefined) {
