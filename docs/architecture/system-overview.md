@@ -32,7 +32,8 @@ shape and the data schema of each result kind are in
 `packages/contracts/src/agent-tool-results.ts`: the tools use those schemas as their
 output, and `apps/web/src/features/chat/` validates and draws each kind from them.
 `apps/web` imports `packages/agent-tools` only on the server, in
-`apps/web/src/app/api/chat/turns/handler.ts` and
+`apps/web/src/app/api/chat/turns/handler.ts`,
+`apps/web/src/features/chat/stored-tool-call.ts` and
 `apps/web/src/server/agent-runtime-gates.ts`. ESLint bans
 the member-administration, sending-authority and client Slack decision exports by
 name (`agentToolNeverCapabilities`, cross-checked by `verify-boundaries.ts`), and
