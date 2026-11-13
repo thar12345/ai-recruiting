@@ -10,6 +10,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.agent_proposed_actions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.agent_tool_calls",
       "disposition": "exported"
     },

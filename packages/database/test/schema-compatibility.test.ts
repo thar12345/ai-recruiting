@@ -593,8 +593,14 @@ describe("schema compatibility", () => {
     // the chat routes call, so the web minimum moves to it. The worker minimum
     // and the ledger floor stay put: no worker reads the table, and an older
     // web build never reaches the doors.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113140000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113140000");
+    // The agent proposed actions revision adds the proposals table, one
+    // nullable column and five web doors that the confirmation flow calls, and
+    // recreates the settle door so a proposed call needs its proposal, so the
+    // web minimum moves to it. The worker minimum and the ledger floor stay put:
+    // no worker reads the table, and an older web build never produces a
+    // proposed call.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113150000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113150000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113120000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
