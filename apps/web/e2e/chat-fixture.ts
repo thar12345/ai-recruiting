@@ -120,6 +120,10 @@ export async function createChatFixture(
             [member.memberId],
           );
           await owner.query(
+            `delete from app.agent_job_watches where conversation_id in ${owned}`,
+            [member.memberId],
+          );
+          await owner.query(
             `delete from app.agent_proposed_actions where conversation_id in ${owned}`,
             [member.memberId],
           );

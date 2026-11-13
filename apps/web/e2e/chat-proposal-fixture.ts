@@ -165,3 +165,107 @@ export async function readProposalAuditRows(
   );
   return rows.map((row) => row.after);
 }
+
+/** The run a confirmed proposal started, read from the result it settled with. */
+export async function readStartedRun(
+  chat: ChatFixture,
+  proposalId: string,
+): Promise<Readonly<{ runId: string; runNumber: number }>> {
+  const row = await readProposal(chat, proposalId);
+  const runId = row.result?.runId;
+  const runNumber = row.result?.runNumber;
+  if (typeof runId !== "string" || typeof runNumber !== "number") {
+    throw new Error("The proposal did not start a run.");
+  }
+  return { runId, runNumber };
+}
+
+export type RunProgress = Readonly<{
+  failureCode?: string;
+  matchCount?: number;
+  nearMissCount?: number;
+  scannedCount?: number;
+  status: "cancelled" | "completed" | "evaluating" | "failed" | "running";
+}>;
+
+/**
+ * Moves a run's status and counts the way a worker's doors would leave them,
+ * in one write, so the status trigger tells the chats watching it. A settled
+ * status gets its completion time, and a failed one its code.
+ */
+export async function moveRun(
+  chat: ChatFixture,
+  runId: string,
+  progress: RunProgress,
+): Promise<void> {
+  await chat.queryOwner(
+    `update app.sourcing_runs
+     set status = $2::app.run_status,
+       failure_code = $3::text,
+       scanned_count = coalesce($4::int, scanned_count),
+       match_count = coalesce($5::int, match_count),
+       near_miss_count = coalesce($6::int, near_miss_count),
+       started_at = case when $2::text = 'queued' then null
+         else coalesce(started_at, pg_catalog.clock_timestamp()) end,
+       completed_at = case when $2::text in ('completed', 'failed', 'cancelled')
+         then pg_catalog.clock_timestamp() end
+     where id = $1::uuid`,
+    [
+      runId,
+      progress.status,
+      progress.failureCode ?? null,
+      progress.scannedCount ?? null,
+      progress.matchCount ?? null,
+      progress.nearMissCount ?? null,
+    ],
+  );
+}
+
+export type WatchRow = Readonly<{
+  settled: boolean;
+  state: string;
+}>;
+
+/** The chat's watch on a run, or null while the settle has not opened one. */
+export async function readWatch(
+  chat: ChatFixture,
+  runId: string,
+): Promise<WatchRow | null> {
+  const rows = await chat.queryOwner<WatchRow>(
+    `select state, settled_at is not null as settled
+     from app.agent_job_watches where resource_id = $1::uuid`,
+    [runId],
+  );
+  return rows[0] ?? null;
+}
+
+/** What the database says about the chat's dot: unread means attention is newer than the last view. */
+export async function readChatUnread(
+  chat: ChatFixture,
+  chatId: string,
+): Promise<boolean> {
+  const rows = await chat.queryOwner<{ unread: boolean }>(
+    `select coalesce(attention_at > last_viewed_at, false) as unread
+     from app.agent_conversations where id = $1::uuid`,
+    [chatId],
+  );
+  return rows[0]?.unread === true;
+}
+
+/** Everything a watch holds and every job note the chat was given, as text. */
+export async function readWatchFootprint(
+  chat: ChatFixture,
+  chatId: string,
+): Promise<readonly string[]> {
+  const watches = await chat.queryOwner<{ row: string }>(
+    `select to_jsonb(watch)::text as row from app.agent_job_watches as watch
+     where conversation_id = $1::uuid`,
+    [chatId],
+  );
+  const notes = await chat.queryOwner<{ text: string }>(
+    `select text from app.agent_messages
+     where conversation_id = $1::uuid and text like 'Job %'`,
+    [chatId],
+  );
+  return [...watches.map((row) => row.row), ...notes.map((row) => row.text)];
+}

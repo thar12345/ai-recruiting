@@ -101,6 +101,39 @@ test.describe("chat component kit", () => {
           page.getByRole("status").filter({ hasText: chat.toolResult.loading }),
         ).not.toHaveCount(0);
 
+        // The search status card in every state: steps in flight, and how an
+        // ended search ended, each in words.
+        const jobCards = page.getByRole("group", {
+          exact: true,
+          name: chat.job.headingNumbered.replace("{number, number}", "3"),
+        });
+        await expect(jobCards).toHaveCount(9);
+        await expect(
+          jobCards.getByRole("list", { name: chat.job.stepsLabel }),
+        ).toHaveCount(5);
+        await expect(
+          jobCards.filter({
+            hasText: chat.job.end.done.replace(
+              "{count, plural, one {# match} other {# matches}}",
+              "7 matches",
+            ),
+          }),
+        ).toHaveCount(1);
+        // The halted note says "stopped updating", so the ended line is matched
+        // whole rather than by a word it shares.
+        await expect(
+          jobCards.filter({
+            has: page.locator('[data-slot="alert-description"]', {
+              hasText: new RegExp(`^${chat.job.end.stopped}$`, "u"),
+            }),
+          }),
+        ).toHaveCount(1);
+        await expect(jobCards.filter({ hasText: /^.*Failed: /u })).toHaveCount(
+          2,
+        );
+        // The halted note is drawn and said once through the card's live region.
+        await expect(jobCards.getByText(chat.job.halted)).toHaveCount(2);
+
         await expectNoHorizontalOverflow(page);
         await expectNoAccessibilityViolations({
           attachmentName: `chat-components-${viewport.name}-${theme}-axe-results`,
