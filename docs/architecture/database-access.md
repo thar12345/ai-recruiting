@@ -123,6 +123,25 @@ revision other than the current head. The reader may also execute
 never calls it. A production export connects only while
 `scripts/dataset/export-sign-off.ts` names the legal sign-off.
 
+Agent attribution is not a door argument. A web host that runs a tool call or a
+confirmed proposal's executor sets the transaction-local setting
+`provena.agent_context` for the doors it calls. The before-insert trigger
+`private.stamp_audit_agent_context` on `app.audit_events` reads it and fills the
+agent columns of each audit row a Member acted:
+
+- Unset or empty: the row is untouched, so every other door writes what it
+  always wrote.
+- Malformed: it raises `22023`. A turn context must name a running turn with an
+  unexpired lease that holds that runner token and was requested by the row's Member, and a running
+  tool call of that turn. A proposal context must name a `confirming` proposal
+  that holds that confirm key and was confirmed by the row's Member. Anything
+  else raises `42501`. The raise aborts the door's transaction, so the write
+  rolls back with it.
+- A row whose actor is not a Member stays unstamped.
+- The trigger reads the turn and the proposal without locks, so a write that
+  commits within milliseconds of a Stop keeps its attribution. Taking a lock
+  here would reverse the runner doors' lock order.
+
 Door rules:
 
 - Functions are owned by `provena_migrator`, set `search_path = ''`, are revoked
@@ -195,6 +214,20 @@ connections in `scripts/local/verify-*-concurrency.ts`. See
   pool open. Other facades keep working. The `worker`, readiness and
   `slack-interaction` runtimes build a private pool and client per facade, and
   `close()` disconnects them. Only those runtimes honour `onError`.
+- `Database.withAgentContext(context, run)` sets that context for the queries
+  `run` causes, through an `AsyncLocalStorage` scope that belongs to one facade.
+  `executeMemberAccessQuery` in `packages/database/src/client.ts` is the one
+  executor every repository's SQL passes through. Inside a scope it sends
+  `pg_catalog.set_config('provena.agent_context', ..., true)` and the query as
+  one batch `$transaction`, so a context lasts for one door call and never
+  reaches another handle on the shared pool. The context has exactly the keys
+  of its kind and lowercase uuids. A malformed one, a nested one, a worker
+  handle and a closed handle are refused with `RuntimeDatabaseError` before
+  `run` starts. `createAgentTurnToolbox` in `packages/agent-tools/src/turn-toolbox.ts`
+  wraps every tool call, and `executeProposedAction` in
+  `packages/agent-tools/src/confirmation/execute-proposed-action.ts` wraps the
+  executor only. A write that bypasses the executor would be unattributed, so
+  `packages/database/test/client.test.ts` pins the direct uses of the client.
 - Each method checks the handle's runtime and throws a content-free
   `RuntimeDatabaseError` otherwise. A web handle cannot call worker doors, and
   the reverse. This mirrors the SQL grants.
@@ -214,8 +247,8 @@ private.<door>(${x}::pg_catalog.uuid, ...)` with every parameter cast. No
   The reporter travels with the query through `AsyncLocalStorage`, so concurrent
   requests on the shared pool each report to their own sink. A checkout outside
   a reported query reports nothing.
-- The only `$transaction` is a read-only repeatable-read snapshot used by the
-  campaign members reader.
+- Apart from the agent context batch, the only `$transaction` is a read-only
+  repeatable-read snapshot used by the campaign members reader.
 
 ## Schema revisions and runtime compatibility
 
