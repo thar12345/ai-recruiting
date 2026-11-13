@@ -1,4 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { vi } from "vitest";
+
+import type {
+  AgentAuditContext,
+  AgentAuditContextPort,
+} from "@provena/application";
 
 import type {
   AgentToolPorts,
@@ -58,5 +65,31 @@ export function testContext(overrides: Partial<ToolContext> = {}): ToolContext {
     proposals: unusedProposals(),
     scope: { companyId: null, roleId: null },
     ...overrides,
+  };
+}
+
+/**
+ * An audit-context port that records every context it opens and which one is
+ * active in the calling async chain. It refuses a nested context, as the
+ * database does, and `failWith` makes the next opening fail.
+ */
+export function recordingAuditContext() {
+  const storage = new AsyncLocalStorage<AgentAuditContext>();
+  const opened: AgentAuditContext[] = [];
+  const state: { failWith: Error | null } = { failWith: null };
+  const port: AgentAuditContextPort = {
+    withAgentContext: async (context, run) => {
+      if (storage.getStore() !== undefined)
+        throw new Error("nested agent context");
+      if (state.failWith !== null) throw state.failWith;
+      opened.push(context);
+      return storage.run(context, run);
+    },
+  };
+  return {
+    active: (): AgentAuditContext | null => storage.getStore() ?? null,
+    opened,
+    port,
+    state,
   };
 }

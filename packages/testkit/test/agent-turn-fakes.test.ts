@@ -15,6 +15,7 @@ import {
   FakeAgentModel,
   FakeAgentToolPorts,
   FakeAgentTurnStore,
+  RecordingAgentAuditContext,
   agentToolContext,
   agentToolFakeIds as ids,
   testUuid,
@@ -345,8 +346,10 @@ describe("the runner over the fakes", () => {
   function run(script: readonly FakeAgentStep[]) {
     const store = new FakeAgentTurnStore();
     const model = new FakeAgentModel(script);
-    const ports = new FakeAgentToolPorts();
+    const auditContext = new RecordingAgentAuditContext();
+    const ports = new FakeAgentToolPorts({ auditContext });
     const toolbox = createAgentTurnToolbox({
+      auditContext,
       catalogue: agentToolCatalogue,
       createContext: ({ fence, focus }) =>
         agentToolContext({
@@ -408,7 +411,7 @@ describe("the runner over the fakes", () => {
       );
       return { report, started };
     };
-    return { model, ports, start, store, sunk };
+    return { auditContext, model, ports, start, store, sunk };
   }
 
   it("answers a question with a real read tool and saves the whole turn", async () => {
@@ -447,6 +450,75 @@ describe("the runner over the fakes", () => {
       "auto",
       "auto",
     ]);
+  });
+
+  it("runs each tool call's port calls inside that call's audit context", async () => {
+    const { auditContext, ports, start, store } = run([
+      {
+        toolCalls: [
+          {
+            input: { companyId: ids.companyA, roleId: null },
+            toolName: "focus_set",
+          },
+          { input: { title: "Acme search" }, toolName: "conversation_rename" },
+        ],
+      },
+      { text: ["Done."] },
+    ]);
+    const { report, started } = await start();
+    await report;
+
+    const calls = store.toolCalls.map((call) => call.toolCallId);
+    expect(calls).toHaveLength(2);
+    expect(auditContext.opened).toEqual(
+      calls.map((toolCallId) => ({
+        kind: "turn",
+        runnerToken: started.runnerToken,
+        toolCallId,
+        turnId: started.turnId,
+      })),
+    );
+    // Every write the tools made happened under the context of its own call.
+    const writes = ports.calls
+      .map((method, index) => [method, ports.contextsAtCall[index]] as const)
+      .filter(
+        ([method]) =>
+          method === "setAgentConversationFocus" ||
+          method === "renameAgentConversation",
+      );
+    expect(writes.map(([method]) => method)).toEqual([
+      "setAgentConversationFocus",
+      "renameAgentConversation",
+    ]);
+    for (const [, context] of writes) {
+      expect(context).toMatchObject({
+        kind: "turn",
+        runnerToken: started.runnerToken,
+        turnId: started.turnId,
+      });
+    }
+    expect(writes[0]?.[1]).not.toEqual(writes[1]?.[1]);
+    expect(auditContext.active).toBeNull();
+  });
+
+  it("settles a call as unavailable, with no write, when the database refuses its context", async () => {
+    const { auditContext, ports, start, store } = run([
+      {
+        toolCalls: [
+          { input: { title: "Acme search" }, toolName: "conversation_rename" },
+        ],
+      },
+      { text: ["Could not rename."] },
+    ]);
+    auditContext.failWith = new Error("agent_context_rejected");
+    const { report } = await start();
+
+    expect(await report).toMatchObject({ outcome: "succeeded", toolCalls: 1 });
+    expect(store.toolCalls[0]).toMatchObject({
+      outcomeReason: "tool_failed",
+      status: "unavailable",
+    });
+    expect(ports.calls).not.toContain("renameAgentConversation");
   });
 
   it("scopes the next step's calls to the focus focus_set moved to", async () => {

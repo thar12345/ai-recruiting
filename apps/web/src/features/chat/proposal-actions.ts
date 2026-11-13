@@ -159,7 +159,12 @@ export async function confirmProposedActionAction(
   const correlationId = randomUUID();
   const result = await withDatabase((database) =>
     executeProposedAction(
-      { card: database, confirmation: database, ports: database },
+      {
+        auditContext: database,
+        card: database,
+        confirmation: database,
+        ports: database,
+      },
       {
         actor: {
           actorAuthUserId: actor.authUserId,

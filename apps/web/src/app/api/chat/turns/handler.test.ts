@@ -25,6 +25,7 @@ import {
   FakeAgentModel,
   FakeAgentToolPorts,
   FakeAgentTurnStore,
+  RecordingAgentAuditContext,
   agentToolFakeIds as ids,
   assertNoPersonalData,
   syntheticPersonalData,
@@ -65,7 +66,11 @@ function setup(
 ) {
   const store = new FakeAgentTurnStore(options);
   const model = new FakeAgentModel(script);
-  const tools = new FakeAgentToolPorts(options.tools);
+  const audit = new RecordingAgentAuditContext();
+  const tools = new FakeAgentToolPorts({
+    ...options.tools,
+    auditContext: audit,
+  });
   const logs: ChatTurnLogFields[] = [];
   const tasks: Promise<unknown>[] = [];
   const opened: string[] = [];
@@ -98,6 +103,7 @@ function setup(
         close: async () => {
           closed += 1;
         },
+        withAgentContext: audit.withAgentContext,
         createAgentProposedAction: async (command) => {
           proposals.push(command);
           return {
@@ -118,8 +124,10 @@ function setup(
     ...options.overrides,
   };
   return {
+    audit,
     closed: () => closed,
     handle: createChatTurnsHandler(dependencies),
+    tools,
     logs,
     model,
     opened,
@@ -258,6 +266,42 @@ describe("a normal turn", () => {
       },
       status: "ok",
     });
+  });
+
+  it("runs every tool call inside an audit context of the turn, the call and the runner token", async () => {
+    const { audit, handle, runnerTokens, settled, store, tools } = setup([
+      {
+        toolCalls: [
+          {
+            input: { companyId: ids.companyA, roleId: null },
+            toolName: "focus_set",
+          },
+        ],
+      },
+      { toolCalls: [rolesCall] },
+      { text: ["Done."] },
+    ]);
+    const response = await handle(post(body()));
+    await response.text();
+    await settled();
+
+    const turn = store.turns[0];
+    expect(store.toolCalls).toHaveLength(2);
+    expect(audit.opened).toEqual(
+      store.toolCalls.map((call) => ({
+        kind: "turn",
+        runnerToken: runnerTokens[0],
+        toolCallId: call.toolCallId,
+        turnId: turn?.id,
+      })),
+    );
+    // The write the first tool made, and the read the second made, each ran
+    // inside the context of its own call and none ran outside one.
+    expect(tools.contextsAtCall).toHaveLength(tools.calls.length);
+    expect(tools.contextsAtCall.every((context) => context !== null)).toBe(
+      true,
+    );
+    expect(audit.active).toBeNull();
   });
 
   it("binds a proposal to the turn's fence without handing the runner token to the tool", async () => {

@@ -231,6 +231,7 @@ describe("confirmProposedActionAction", () => {
       Record<string, unknown>,
     ];
     expect(dependencies).toEqual({
+      auditContext: database,
       card: database,
       confirmation: database,
       ports: database,

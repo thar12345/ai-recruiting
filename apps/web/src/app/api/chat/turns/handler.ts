@@ -10,6 +10,7 @@ import {
   createAgentProposedAction,
   requestAgentTurn,
   runAgentTurn,
+  type AgentAuditContextPort,
   type AgentModelPort,
   type AgentProposalCreationPort,
   type AgentTurnReport,
@@ -50,7 +51,8 @@ const streamHeaders = {
 } as const;
 const keepAliveMilliseconds = 15_000;
 
-export type ChatTurnDatabase = AgentTurnRunnerPort &
+export type ChatTurnDatabase = AgentAuditContextPort &
+  AgentTurnRunnerPort &
   AgentToolPorts &
   AgentProposalCreationPort &
   Readonly<{ close: () => Promise<void> }>;
@@ -258,6 +260,8 @@ export function createChatTurnsHandler(
       const gates = dependencies.openGates();
       const correlationId = ids.correlation;
       const toolbox = createAgentTurnToolbox({
+        // Each tool call's audit rows are attributed to this turn and call.
+        auditContext: database,
         catalogue: agentToolCatalogue,
         createContext: ({ fence, focus }) => ({
           actor: {

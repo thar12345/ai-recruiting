@@ -20,7 +20,7 @@ import {
   type ExecuteProposedActionInput,
   type ProposalExecutorPorts,
 } from "../src/confirmation/index.ts";
-import { ids } from "./support.ts";
+import { ids, recordingAuditContext } from "./support.ts";
 
 vi.mock("@provena/application", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@provena/application")>()),
@@ -138,6 +138,7 @@ function world() {
     findRequestedSourcingRun,
   } as unknown as ProposalExecutorPorts;
   const dependencies = {
+    auditContext: recordingAuditContext().port,
     card: {
       loadAgentProposedAction: async () =>
         ({ outcome: "loaded", proposal: state }) as const,

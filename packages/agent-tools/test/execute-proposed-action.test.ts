@@ -19,7 +19,7 @@ import {
   type ProposalExecutor,
   type ProposalExecutorPorts,
 } from "../src/confirmation/index.ts";
-import { ids } from "./support.ts";
+import { ids, recordingAuditContext } from "./support.ts";
 
 const proposalId = "00000000-0000-4000-8000-0000000000e1";
 const confirmKey = "00000000-0000-4000-8000-0000000000e2";
@@ -79,8 +79,12 @@ function setup(
   }> = {},
 ) {
   const order: string[] = [];
+  const audit = recordingAuditContext();
+  // Which audit context was active as each step ran, parallel to `order`.
+  const activeAt: unknown[] = [];
   const load = vi.fn(async () => {
     order.push("load");
+    activeAt.push(audit.active());
     return (
       options.load ??
       ({
@@ -94,10 +98,12 @@ function setup(
   });
   const begin = vi.fn(async () => {
     order.push("begin");
+    activeAt.push(audit.active());
     return options.begin ?? begun;
   });
   const settle = vi.fn(async () => {
     order.push("settle");
+    activeAt.push(audit.active());
     if (options.settle instanceof Error) throw options.settle;
     return (
       options.settle ?? ({ outcome: "settled", status: "executed" } as const)
@@ -105,6 +111,7 @@ function setup(
   });
   const execute = vi.fn(async () => {
     order.push("execute");
+    activeAt.push(audit.active());
     if (options.execution instanceof Error) throw options.execution;
     return options.execution ?? executed;
   });
@@ -116,6 +123,7 @@ function setup(
   };
   const ports = Object.freeze({}) as unknown as ProposalExecutorPorts;
   const dependencies = {
+    auditContext: audit.port,
     card: { loadAgentProposedAction: load } as Pick<
       AgentProposalCardPort,
       "loadAgentProposedAction"
@@ -127,7 +135,17 @@ function setup(
     executors: { sourcing_run_search: executor },
     ports,
   };
-  return { begin, dependencies, execute, load, order, ports, settle };
+  return {
+    activeAt,
+    audit,
+    begin,
+    dependencies,
+    execute,
+    load,
+    order,
+    ports,
+    settle,
+  };
 }
 
 describe("executeProposedAction", () => {
@@ -159,6 +177,87 @@ describe("executeProposedAction", () => {
       result: { runId: "run-1" },
       status: "executed",
     });
+  });
+
+  it("opens the proposal's context for the executor only, never for load, begin or settle", async () => {
+    const fixture = setup();
+    await executeProposedAction(fixture.dependencies, input);
+
+    expect(fixture.order).toEqual(["load", "begin", "execute", "settle"]);
+    expect(fixture.activeAt).toEqual([
+      null,
+      null,
+      { confirmKey, kind: "proposal", proposedActionId: proposalId },
+      null,
+    ]);
+    expect(fixture.audit.opened).toEqual([
+      { confirmKey, kind: "proposal", proposedActionId: proposalId },
+    ]);
+  });
+
+  it("does not strand a proposal when the ids arrive in capitals", async () => {
+    const fixture = setup();
+    // The database's context accepts lowercase uuids only, and it opens after
+    // begin has taken the proposal.
+    const lowercaseOnly = {
+      withAgentContext: (async (context, run) => {
+        const ids = Object.values(context).filter(
+          (value) => value !== context.kind,
+        );
+        if (ids.some((id) => id !== id.toLowerCase()))
+          throw new Error("context refused");
+        return fixture.audit.port.withAgentContext(context, run);
+      }) satisfies typeof fixture.audit.port.withAgentContext,
+    };
+
+    const result = await executeProposedAction(
+      { ...fixture.dependencies, auditContext: lowercaseOnly },
+      {
+        ...input,
+        confirmKey: confirmKey.toUpperCase(),
+        proposalId: proposalId.toUpperCase(),
+      },
+    );
+
+    expect(result).toMatchObject({ outcome: "executed" });
+    expect(fixture.order).toEqual(["load", "begin", "execute", "settle"]);
+    expect(fixture.begin).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmKey, proposalId }),
+    );
+    expect(fixture.settle).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmKey, proposalId }),
+    );
+    expect(fixture.audit.opened).toEqual([
+      { confirmKey, kind: "proposal", proposedActionId: proposalId },
+    ]);
+  });
+
+  it("opens no context for a proposal it never executes", async () => {
+    for (const fixture of [
+      setup({ load: { outcome: "not_found" } }),
+      setup({ begin: { outcome: "in_progress", status: "confirming" } }),
+    ]) {
+      await executeProposedAction(fixture.dependencies, input);
+      expect(fixture.audit.opened).toEqual([]);
+      expect(fixture.execute).not.toHaveBeenCalled();
+    }
+    const closed = setup();
+    await executeProposedAction(closed.dependencies, {
+      ...input,
+      openGates: [],
+    });
+    expect(closed.audit.opened).toEqual([]);
+  });
+
+  it("answers unavailable, runs no executor and settles nothing when the context is refused", async () => {
+    const fixture = setup();
+    fixture.audit.state.failWith = new Error("context refused");
+
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outcome: "unavailable",
+    });
+    expect(fixture.execute).not.toHaveBeenCalled();
+    expect(fixture.settle).not.toHaveBeenCalled();
   });
 
   it("hands the executor the begun payload, the proposal id as its key and the first confirmation's clock", async () => {

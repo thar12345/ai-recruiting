@@ -28,6 +28,7 @@ export {
 export {
   FakeAgentToolPorts,
   FakeToolProposals,
+  RecordingAgentAuditContext,
   agentToolContext,
   agentToolFakeIds,
   type AgentToolFakeCompany,

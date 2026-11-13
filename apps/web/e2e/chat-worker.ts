@@ -78,6 +78,7 @@ async function runStarted(
   openGates: readonly RuntimeGate[] = [],
 ): Promise<boolean> {
   const toolbox = createAgentTurnToolbox({
+    auditContext: database,
     catalogue: agentToolCatalogue,
     createContext: ({ fence, focus }) => ({
       actor: actorFields(actor),

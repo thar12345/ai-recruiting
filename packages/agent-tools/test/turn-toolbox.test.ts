@@ -1,17 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import type { AgentAuditContextPort } from "@provena/application";
+
 import {
   agentToolCatalogue,
   createAgentTurnToolbox,
   defineAgentTool,
+  toolTiers,
   type AgentTool,
   type RuntimeGate,
   type ToolContext,
   type ToolContextFactory,
   type ToolResult,
+  type ToolTier,
 } from "../src/index.js";
-import { ids, testContext } from "./support.js";
+import { ids, recordingAuditContext, testContext } from "./support.js";
 
 const runnerToken = "00000000-0000-4000-8000-0000000000f1";
 const fence = Object.freeze({
@@ -41,6 +45,7 @@ function fixtureTool(
   overrides: {
     gates?: readonly RuntimeGate[];
     scope?: "company" | "none" | "role";
+    tier?: ToolTier;
     run?: (ctx: ToolContext) => Promise<ToolResult<Data>>;
   } = {},
 ): AgentTool {
@@ -63,7 +68,7 @@ function fixtureTool(
         })),
     scope: overrides.scope ?? "none",
     subjects: () => [person.toUpperCase()],
-    tier: "read",
+    tier: overrides.tier ?? "read",
     toModel: (data) => data,
     version: 3,
   });
@@ -73,8 +78,14 @@ function toolbox(
   catalogue: readonly AgentTool[],
   createContext: ToolContextFactory = factoryFor(),
   openGates: readonly RuntimeGate[] = [],
+  auditContext: AgentAuditContextPort = recordingAuditContext().port,
 ) {
-  return createAgentTurnToolbox({ catalogue, createContext, openGates });
+  return createAgentTurnToolbox({
+    auditContext,
+    catalogue,
+    createContext,
+    openGates,
+  });
 }
 
 describe("offered tools", () => {
@@ -110,6 +121,164 @@ describe("offered tools", () => {
     expect(toolbox([], factoryFor(), ["triage_inbox"]).openGates).toEqual([
       "triage_inbox",
     ]);
+  });
+});
+
+describe("the audit context of a tool call", () => {
+  const ok = Promise.resolve({
+    data: { name: "Ada" },
+    replayed: false,
+    status: "ok",
+  } as const);
+
+  it.each(toolTiers)(
+    "runs a %s tool inside its turn's context, with the runner token held by the port alone",
+    async (tier) => {
+      const audit = recordingAuditContext();
+      const during: unknown[] = [];
+      const tool = fixtureTool({
+        run: () => {
+          during.push(audit.active());
+          return ok;
+        },
+        tier,
+      });
+      await toolbox([tool], factoryFor(), [], audit.port).execute({
+        fence,
+        focus: noFocus,
+        input: {},
+        toolName: "fixture_tool",
+      });
+      const expected = {
+        kind: "turn",
+        runnerToken,
+        toolCallId: fence.toolCallId,
+        turnId: fence.turnId,
+      };
+      expect(during).toEqual([expected]);
+      expect(audit.opened).toEqual([expected]);
+      expect(audit.active()).toBeNull();
+    },
+  );
+
+  it("runs every tool of the real catalogue inside its turn's context", async () => {
+    // The toolbox wraps whatever the catalogue holds, so a tool added later,
+    // such as a sourcing read, is attributed without its own wiring.
+    const audit = recordingAuditContext();
+    const seen = new Map<string, unknown>();
+    const stubbed = agentToolCatalogue.map((tool): AgentTool => ({
+      ...tool,
+      execute: () => {
+        seen.set(tool.name, audit.active());
+        return Promise.resolve({
+          diagnostic: null,
+          focus: null,
+          model: {},
+          result: { data: {}, replayed: false, status: "ok" },
+          subjectPersonIds: [],
+        });
+      },
+    }));
+    const box = toolbox(stubbed, factoryFor(), [], audit.port);
+    for (const tool of agentToolCatalogue)
+      await box.execute({
+        fence,
+        focus: noFocus,
+        input: {},
+        toolName: tool.name,
+      });
+    const expected = {
+      kind: "turn",
+      runnerToken,
+      toolCallId: fence.toolCallId,
+      turnId: fence.turnId,
+    };
+    expect(agentToolCatalogue.length).toBeGreaterThan(0);
+    expect([...seen.keys()]).toEqual(agentToolCatalogue.map((t) => t.name));
+    expect([...seen.values()].every((value) => value !== null)).toBe(true);
+    expect(new Set([...seen.values()].map((v) => JSON.stringify(v)))).toEqual(
+      new Set([JSON.stringify(expected)]),
+    );
+    expect(audit.opened).toHaveLength(agentToolCatalogue.length);
+  });
+
+  it("builds the tool's context outside the audit context", async () => {
+    const audit = recordingAuditContext();
+    const active: unknown[] = [];
+    const factory: ToolContextFactory = (request) => {
+      active.push(audit.active());
+      return factoryFor()(request);
+    };
+    await toolbox([fixtureTool()], factory, [], audit.port).execute({
+      fence,
+      focus: noFocus,
+      input: {},
+      toolName: "fixture_tool",
+    });
+    expect(active).toEqual([null]);
+  });
+
+  it("gives parallel calls their own contexts", async () => {
+    const audit = recordingAuditContext();
+    const seen: unknown[] = [];
+    const tool = fixtureTool({
+      run: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        seen.push(audit.active());
+        return ok;
+      },
+    });
+    const box = toolbox([tool], factoryFor(), [], audit.port);
+    const second = {
+      ...fence,
+      toolCallId: "00000000-0000-4000-8000-000000000021",
+    };
+    await Promise.all(
+      [fence, second].map((own) =>
+        box.execute({
+          fence: own,
+          focus: noFocus,
+          input: {},
+          toolName: "fixture_tool",
+        }),
+      ),
+    );
+    const contexts = [fence, second].map((own) => ({
+      kind: "turn",
+      runnerToken,
+      toolCallId: own.toolCallId,
+      turnId: own.turnId,
+    }));
+    expect(audit.opened).toEqual(contexts);
+    expect(seen).toEqual(expect.arrayContaining(contexts));
+    expect(seen).toHaveLength(2);
+  });
+
+  it("opens none for a tool that does not exist", async () => {
+    const audit = recordingAuditContext();
+    const outcome = await toolbox([], factoryFor(), [], audit.port).execute({
+      fence,
+      focus: noFocus,
+      input: {},
+      toolName: "no_such_tool",
+    });
+    expect(outcome).toMatchObject({ status: "refused" });
+    expect(audit.opened).toEqual([]);
+  });
+
+  it("fails the call without running the tool when the context is refused", async () => {
+    const audit = recordingAuditContext();
+    audit.state.failWith = new Error("context refused");
+    const run = vi.fn(() => ok);
+    await expect(
+      toolbox([fixtureTool({ run })], factoryFor(), [], audit.port).execute({
+        fence,
+        focus: noFocus,
+        input: {},
+        toolName: "fixture_tool",
+      }),
+    ).rejects.toThrow("context refused");
+    expect(run).not.toHaveBeenCalled();
   });
 });
 

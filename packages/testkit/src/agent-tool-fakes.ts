@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import type {
   AgentToolPorts,
   ToolContext,
@@ -7,6 +9,8 @@ import type {
 import {
   agentRoleBriefReadItemLength,
   agentRoleBriefReadJobDescriptionLength,
+  type AgentAuditContext,
+  type AgentAuditContextPort,
   type AgentRoleBrief,
   type CandidateReviewPosition,
   type CreateAgentProposedActionResult,
@@ -88,9 +92,42 @@ export type AgentToolFakeWorkspace = Readonly<{
   versionNumber: number;
 }>;
 
+/**
+ * An audit-context port that records what it was opened for and, inside a
+ * callback's async chain, which context is active, so a test can prove a write
+ * happened inside the right one and never outside it. Like the database it
+ * scopes by async chain, so parallel tool calls each see their own, and it
+ * refuses a nested context. `failWith` rehearses a database that rejects one.
+ */
+export class RecordingAgentAuditContext implements AgentAuditContextPort {
+  /** Every context opened, in order. */
+  readonly opened: AgentAuditContext[] = [];
+  /** Set to make the next opening fail before its callback runs. */
+  failWith: Error | null = null;
+  readonly #storage = new AsyncLocalStorage<AgentAuditContext>();
+
+  /** The context of the async chain that is running now, if any. */
+  get active(): AgentAuditContext | null {
+    return this.#storage.getStore() ?? null;
+  }
+
+  readonly withAgentContext: AgentAuditContextPort["withAgentContext"] = async (
+    context,
+    run,
+  ) => {
+    if (this.#storage.getStore() !== undefined)
+      throw new Error("nested agent context");
+    if (this.failWith !== null) throw this.failWith;
+    this.opened.push(context);
+    return this.#storage.run(context, run);
+  };
+}
+
 export type AgentToolFakeOptions = Readonly<{
   /** Brain and job description text by Role; a Role without one reads as empty. */
   briefs?: readonly AgentToolFakeBrief[];
+  /** When set, each port call records the context that was active for it. */
+  auditContext?: RecordingAgentAuditContext;
   companies?: readonly AgentToolFakeCompany[];
   conversation?: Partial<AgentToolFakeConversation>;
   members?: readonly AgentToolFakeMember[];
@@ -255,6 +292,8 @@ const defaultMembers: readonly AgentToolFakeMember[] = Object.freeze([
  */
 export class FakeAgentToolPorts implements AgentToolPorts {
   readonly calls: AgentToolPortMethod[] = [];
+  /** The audit context active for each call, parallel to `calls`; null when none. */
+  readonly contextsAtCall: (AgentAuditContext | null)[] = [];
   /** Every focus write that reached the fake, in order. */
   readonly focusWrites: {
     companyId: string | null;
@@ -265,6 +304,7 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   readonly renames: { source: string; title: string }[] = [];
   #conversation: AgentToolFakeConversation;
   readonly #briefs: readonly AgentToolFakeBrief[];
+  readonly #auditContext: RecordingAgentAuditContext | undefined;
   readonly #companies: readonly AgentToolFakeCompany[];
   readonly #members: readonly AgentToolFakeMember[];
   readonly #roles: readonly AgentToolFakeRole[];
@@ -276,6 +316,7 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   constructor(options: AgentToolFakeOptions = {}) {
     this.#briefs = options.briefs ?? defaultAgentToolFakeBriefs;
     this.#runs = options.runs ?? defaultAgentToolFakeRuns;
+    this.#auditContext = options.auditContext;
     this.#companies = options.companies ?? defaultCompanies;
     this.#conversation = Object.freeze({
       ...defaultConversation,
@@ -293,6 +334,7 @@ export class FakeAgentToolPorts implements AgentToolPorts {
 
   #enter(method: AgentToolPortMethod): AgentToolFakeScenario {
     this.calls.push(method);
+    this.contextsAtCall.push(this.#auditContext?.active ?? null);
     const scenario = this.#scenarios[method] ?? "ok";
     if (scenario === "throws") throw new Error(this.#thrownMessage);
     return scenario;

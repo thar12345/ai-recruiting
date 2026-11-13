@@ -1,5 +1,6 @@
 import {
   loadAgentProposedAction,
+  type AgentAuditContextPort,
   type AgentJsonObject,
   type AgentProposalCardPort,
   type ProposedActionStatus,
@@ -21,6 +22,11 @@ import type {
 } from "./proposal-executor.ts";
 
 export type ExecuteProposedActionDependencies = Readonly<{
+  /**
+   * Attributes the audit rows the executor causes to the proposal the Member
+   * is confirming, so each reads "Member X confirmed proposal Y".
+   */
+  auditContext: AgentAuditContextPort;
   /** Reads the proposal's tool, so its gate is checked before anything is taken. */
   card: Pick<AgentProposalCardPort, "loadAgentProposedAction">;
   confirmation: AgentProposalConfirmationPort;
@@ -105,10 +111,16 @@ export async function executeProposedAction(
   dependencies: ExecuteProposedActionDependencies,
   input: ExecuteProposedActionInput,
 ): Promise<ExecuteProposedActionResult> {
+  // A form can carry a uuid in capitals. The audit context accepts one form
+  // only, and it is opened after `begin` has taken the proposal, so a capital
+  // id would otherwise strand the proposal as confirming until its lease
+  // passes. The database compares uuids by value, so nothing else changes.
+  const proposalId = input.proposalId.toLowerCase();
+  const confirmKey = input.confirmKey.toLowerCase();
   try {
     const loaded = await loadAgentProposedAction(dependencies.card, {
       ...input.actor,
-      proposalId: input.proposalId,
+      proposalId,
     });
     if (loaded.outcome !== "loaded") return { outcome: loaded.outcome };
 
@@ -127,10 +139,10 @@ export async function executeProposedAction(
 
     const begun = await beginAgentProposedAction(dependencies.confirmation, {
       ...input.actor,
-      confirmKey: input.confirmKey,
+      confirmKey,
       excludedItemKeys: input.excludedItemKeys,
       expectedPayloadSha256: input.expectedPayloadSha256,
-      proposalId: input.proposalId,
+      proposalId,
     });
     switch (begun.outcome) {
       case "begun":
@@ -159,24 +171,36 @@ export async function executeProposedAction(
         return { outcome: begun.outcome };
     }
 
-    const execution = await executor.execute(
+    // Only the executor runs inside the context. `begin` and `settle` stay
+    // outside it: the database checks the context against a confirming
+    // proposal, and settling moves the proposal out of that state before it
+    // audits, so the settle door names its proposal itself.
+    const execution = await dependencies.auditContext.withAgentContext(
       {
-        actor: input.actor,
-        clock: { now: () => begun.confirmedAt },
-        correlationId: input.correlationId,
-        idempotencyKey: input.proposalId,
-        ports: dependencies.ports,
+        confirmKey,
+        kind: "proposal",
+        proposedActionId: proposalId,
       },
-      begun.payload,
+      () =>
+        executor.execute(
+          {
+            actor: input.actor,
+            clock: { now: () => begun.confirmedAt },
+            correlationId: input.correlationId,
+            idempotencyKey: proposalId,
+            ports: dependencies.ports,
+          },
+          begun.payload,
+        ),
     );
     if (execution.status === "unavailable") return unavailable;
 
     const settled = await settleAgentProposedAction(dependencies.confirmation, {
       ...input.actor,
-      confirmKey: input.confirmKey,
+      confirmKey,
       correlationId: input.correlationId,
       outcomeCode: execution.outcomeCode,
-      proposalId: input.proposalId,
+      proposalId,
       result: execution.result,
       status: execution.status,
     });

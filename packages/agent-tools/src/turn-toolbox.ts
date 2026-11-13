@@ -1,4 +1,5 @@
 import type {
+  AgentAuditContextPort,
   AgentJsonValue,
   AgentToolCallRequest,
   AgentToolDescriptor,
@@ -84,9 +85,16 @@ const unknownToolResult = Object.freeze({
  * The tool layer as the turn runner sees it. The runner decides which tools to
  * offer for a focus and calls one by name; the host supplies the context
  * factory, so the runner token reaches the host's factory and never a tool.
+ *
+ * Every tool call runs inside an audit context of its own turn and call,
+ * whatever its tier, so the audit rows a write causes are attributed to the
+ * turn without any tool, or any tier label, deciding whether they are. The
+ * runner token goes to the audit port here and nowhere else, and the runner's
+ * own doors run outside this scope and stay unattributed.
  */
 export function createAgentTurnToolbox(
   input: Readonly<{
+    auditContext: AgentAuditContextPort;
     catalogue: readonly AgentTool[];
     createContext: ToolContextFactory;
     openGates: readonly RuntimeGate[];
@@ -129,9 +137,18 @@ export function createAgentTurnToolbox(
     });
     assertContextMatches(context, call);
     return executionOf(
-      await tool.execute(context, call.input, {
-        openGates: input.openGates,
-      }),
+      await input.auditContext.withAgentContext(
+        {
+          kind: "turn",
+          runnerToken: call.fence.runnerToken,
+          toolCallId: call.fence.toolCallId,
+          turnId: call.fence.turnId,
+        },
+        () =>
+          tool.execute(context, call.input, {
+            openGates: input.openGates,
+          }),
+      ),
     );
   };
 
