@@ -1293,6 +1293,8 @@ it("serves the agent conversation doors only to an open web handle", async () =>
     () => database.failAgentTurn({ ...runner, errorCode: "provider_timeout" }),
     () => database.loadAgentTurnControl(runner),
     () =>
+      database.loadAgentTurnContext({ ...runner, fullTurns: 6, maxTurns: 20 }),
+    () =>
       database.stopAgentTurn({
         ...actor,
         correlationId: change.correlationId,

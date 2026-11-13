@@ -113,6 +113,8 @@ export const agentConversationLimits = Object.freeze({
   turnLeaseSeconds: 330,
   turnRequestWindowMinutes: 10,
   turnRequestsPerWindow: 30,
+  contextFullTurnsMaximum: 10,
+  contextTurnsMaximum: 50,
   costMicroUsdPerStepMaximum: 1_000_000_000_000,
 });
 
@@ -274,6 +276,78 @@ export type LoadAgentTurnControlResult =
   | Refusal<"stopped">
   | RunnerRefusal;
 
+export type LoadAgentTurnContextCommand = RunnerTurnCommand &
+  Readonly<{
+    /** Earlier turns that keep provider state and tool payloads, 1 to 10. */
+    fullTurns: number;
+    /** Earlier turns read in all, 1 to 50. */
+    maxTurns: number;
+  }>;
+
+export type AgentTurnContextMessage = Readonly<{
+  author: "assistant";
+  kind: "message";
+  ordinal: number;
+  /** Null outside the full window. The context builder never replays it. */
+  providerState: AgentJsonValue | null;
+  status: AgentMessageStatus;
+  stepIndex: number;
+  /** Cut to 600 characters outside the full window. */
+  text: string;
+}>;
+
+export type AgentTurnContextToolCall = Readonly<{
+  /** Null outside the full window. */
+  input: AgentJsonObject | null;
+  kind: "tool_call";
+  /** The trimmed projection the model saw; null outside the full window. */
+  modelResult: AgentJsonValue | null;
+  ordinal: number;
+  outcomeReason: string | null;
+  providerCallId: string;
+  resultKind: string | null;
+  status: AgentToolCallStatus;
+  toolName: string;
+}>;
+
+export type AgentTurnContextHistoryTurn = Readonly<{
+  /** True for the newest turns, which keep their payloads. */
+  full: boolean;
+  /** Assistant steps and tool calls in ordinal order. */
+  items: readonly (AgentTurnContextMessage | AgentTurnContextToolCall)[];
+  /** The Member's words; a retried turn's words come from its retry. */
+  memberText: string;
+  sequence: number;
+  status: AgentTurnStatus;
+  turnId: string;
+}>;
+
+/** Everything the runner replays; never a tool call's full result. */
+export type AgentTurnContext = Readonly<{
+  conversation: Readonly<{
+    companyId: string | null;
+    companyName: string | null;
+    id: string;
+    roleId: string | null;
+    roleTitle: string | null;
+  }>;
+  /** Earlier turns, newest first. */
+  history: readonly AgentTurnContextHistoryTurn[];
+  member: Readonly<{ displayName: string | null }>;
+  turn: Readonly<{
+    id: string;
+    /** The words this turn answers; a retry returns its chain's first turn's. */
+    memberText: string;
+    retryOfTurnId: string | null;
+    sequence: number;
+  }>;
+}>;
+
+export type LoadAgentTurnContextResult =
+  | Readonly<{ context: AgentTurnContext; outcome: "loaded" }>
+  | Refusal<"stopped">
+  | RunnerRefusal;
+
 export interface AgentTurnRunnerPort {
   readonly requestAgentTurn: (
     command: RequestAgentTurnCommand,
@@ -296,6 +370,9 @@ export interface AgentTurnRunnerPort {
   readonly loadAgentTurnControl: (
     command: LoadAgentTurnControlCommand,
   ) => Promise<LoadAgentTurnControlResult>;
+  readonly loadAgentTurnContext: (
+    command: LoadAgentTurnContextCommand,
+  ) => Promise<LoadAgentTurnContextResult>;
 }
 
 // ---------------------------------------------------------------------------
@@ -822,6 +899,27 @@ export async function loadAgentTurnControl(
 ): Promise<LoadAgentTurnControlResult> {
   if (!isRunnerCommand(command)) return invalid;
   return port.loadAgentTurnControl(command);
+}
+
+export async function loadAgentTurnContext(
+  port: Pick<AgentTurnRunnerPort, "loadAgentTurnContext">,
+  command: LoadAgentTurnContextCommand,
+): Promise<LoadAgentTurnContextResult> {
+  if (
+    !isRunnerCommand(command) ||
+    !integerBetween(
+      command.fullTurns,
+      1,
+      agentConversationLimits.contextFullTurnsMaximum,
+    ) ||
+    !integerBetween(
+      command.maxTurns,
+      1,
+      agentConversationLimits.contextTurnsMaximum,
+    )
+  )
+    return invalid;
+  return port.loadAgentTurnContext(command);
 }
 
 export async function stopAgentTurn(

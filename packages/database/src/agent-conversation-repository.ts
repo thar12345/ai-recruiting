@@ -17,7 +17,12 @@ import type {
   AgentConversationListItem,
   AgentConversationPage,
   AgentConversationPort,
+  AgentJsonObject,
   AgentJsonValue,
+  AgentTurnContext,
+  AgentTurnContextHistoryTurn,
+  AgentTurnContextMessage,
+  AgentTurnContextToolCall,
   AgentTurnRunnerPort,
   AgentTurnSummary,
   ArchiveAgentConversationResult,
@@ -26,6 +31,7 @@ import type {
   FailAgentTurnResult,
   ListAgentConversationsResult,
   LoadAgentConversationResult,
+  LoadAgentTurnContextResult,
   LoadAgentTurnControlResult,
   MarkAgentConversationViewedResult,
   RecordAgentTurnStepResult,
@@ -368,6 +374,161 @@ function readControl(value: unknown): LoadAgentTurnControlResult {
     });
   const outcome = refusal([...runnerRefusals, "stopped"] as const, row.outcome);
   allNull(row, ["leaseExpiresAt"]);
+  return Object.freeze({ outcome });
+}
+
+const contextResultKeys = ["outcome", "contextJson"] as const;
+const contextKeys = ["conversation", "history", "member", "turn"] as const;
+const contextConversationKeys = [
+  "companyId",
+  "companyName",
+  "id",
+  "roleId",
+  "roleTitle",
+] as const;
+const contextTurnKeys = [
+  "id",
+  "memberText",
+  "retryOfTurnId",
+  "sequence",
+] as const;
+const contextHistoryKeys = [
+  "full",
+  "items",
+  "memberText",
+  "sequence",
+  "status",
+  "turnId",
+] as const;
+const contextMessageKeys = [
+  "author",
+  "kind",
+  "ordinal",
+  "providerState",
+  "status",
+  "stepIndex",
+  "text",
+] as const;
+const contextToolKeys = [
+  "input",
+  "kind",
+  "modelResult",
+  "ordinal",
+  "outcomeReason",
+  "providerCallId",
+  "resultKind",
+  "status",
+  "toolName",
+] as const;
+
+function readJsonObject(value: unknown): AgentJsonObject {
+  if (!isRecord(value))
+    throw new TypeError("Invalid agent conversation payload.");
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, readJson(entry, 1)]),
+  );
+}
+
+function readContextItem(
+  value: unknown,
+  full: boolean,
+): AgentTurnContextMessage | AgentTurnContextToolCall {
+  if (!isRecord(value)) throw new TypeError("Invalid agent conversation row.");
+  if (value.kind === "message") {
+    const row = exactKeys(value, contextMessageKeys);
+    if (row.author !== "assistant")
+      throw new TypeError("Invalid agent conversation author.");
+    const providerState = nullable(row.providerState, readJson);
+    if (!full && providerState !== null)
+      throw new TypeError("Invalid agent conversation payload.");
+    return Object.freeze({
+      kind: "message",
+      ordinal: readInteger(row.ordinal, 1),
+      author: "assistant",
+      text: readText(row.text),
+      stepIndex: readInteger(row.stepIndex, 0),
+      status: readMember(agentMessageStatuses, row.status),
+      providerState,
+    });
+  }
+  const row = exactKeys(value, contextToolKeys);
+  if (row.kind !== "tool_call")
+    throw new TypeError("Invalid agent conversation item.");
+  const input = nullable(row.input, readJsonObject);
+  const modelResult = nullable(row.modelResult, readJson);
+  if (!full && (input !== null || modelResult !== null))
+    throw new TypeError("Invalid agent conversation payload.");
+  return Object.freeze({
+    kind: "tool_call",
+    ordinal: readInteger(row.ordinal, 1),
+    providerCallId: readText(row.providerCallId),
+    toolName: readText(row.toolName),
+    status: readMember(agentToolCallStatuses, row.status),
+    outcomeReason: nullable(row.outcomeReason, readText),
+    resultKind: nullable(row.resultKind, readText),
+    input,
+    modelResult,
+  });
+}
+
+function readContextHistoryTurn(value: unknown): AgentTurnContextHistoryTurn {
+  const row = exactKeys(value, contextHistoryKeys);
+  const full = readBoolean(row.full);
+  const items = readArray(row.items).map((item) => readContextItem(item, full));
+  for (let index = 1; index < items.length; index += 1) {
+    if ((items[index]?.ordinal ?? 0) <= (items[index - 1]?.ordinal ?? 0))
+      throw new TypeError("Invalid agent conversation order.");
+  }
+  return Object.freeze({
+    turnId: readUuid(row.turnId),
+    sequence: readInteger(row.sequence, 1),
+    status: readMember(agentTurnStatuses, row.status),
+    full,
+    memberText: readText(row.memberText),
+    items: Object.freeze(items),
+  });
+}
+
+function readContext(value: unknown): AgentTurnContext {
+  const row = exactKeys(value, contextKeys);
+  const conversation = exactKeys(row.conversation, contextConversationKeys);
+  const member = exactKeys(row.member, ["displayName"]);
+  const turn = exactKeys(row.turn, contextTurnKeys);
+  const history = readArray(row.history).map(readContextHistoryTurn);
+  for (let index = 1; index < history.length; index += 1) {
+    if ((history[index]?.sequence ?? 0) >= (history[index - 1]?.sequence ?? 0))
+      throw new TypeError("Invalid agent conversation order.");
+  }
+  return Object.freeze({
+    conversation: Object.freeze({
+      id: readUuid(conversation.id),
+      companyId: nullable(conversation.companyId, readUuid),
+      companyName: nullable(conversation.companyName, readText),
+      roleId: nullable(conversation.roleId, readUuid),
+      roleTitle: nullable(conversation.roleTitle, readText),
+    }),
+    member: Object.freeze({
+      displayName: nullable(member.displayName, readText),
+    }),
+    turn: Object.freeze({
+      id: readUuid(turn.id),
+      sequence: readInteger(turn.sequence, 1),
+      retryOfTurnId: nullable(turn.retryOfTurnId, readUuid),
+      memberText: readText(turn.memberText),
+    }),
+    history: Object.freeze(history),
+  });
+}
+
+function readContextResult(value: unknown): LoadAgentTurnContextResult {
+  const row = onlyRow(value, contextResultKeys);
+  if (row.outcome === "loaded")
+    return Object.freeze({
+      outcome: "loaded",
+      context: readContext(row.contextJson),
+    });
+  const outcome = refusal([...runnerRefusals, "stopped"] as const, row.outcome);
+  allNull(row, ["contextJson"]);
   return Object.freeze({ outcome });
 }
 
@@ -774,6 +935,15 @@ export function createAgentConversationRepository(
             ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
             ${c.turnId}::uuid, ${c.runnerToken}::uuid)`,
         readControl,
+      ),
+    loadAgentTurnContext: (c) =>
+      run(
+        () => execute`select outcome, context_json as "contextJson"
+          from private.load_agent_turn_context(
+            ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
+            ${c.turnId}::uuid, ${c.runnerToken}::uuid, ${c.fullTurns}::integer,
+            ${c.maxTurns}::integer)`,
+        readContextResult,
       ),
     stopAgentTurn: (c) =>
       run(

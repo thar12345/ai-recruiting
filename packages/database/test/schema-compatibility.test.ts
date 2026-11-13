@@ -584,8 +584,13 @@ describe("schema compatibility", () => {
     // minimum and the ledger floor stay put; a deployed web that has not
     // learned the code throws on a run that failed with it, which needs a
     // revocation and a claim inside the deploy window.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113120000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261105171311");
+    // The agent turn runtime revision adds the fenced context door that the
+    // streaming route calls on every turn, so the web minimum moves to it: a web
+    // build that calls the door against an older database would fail every turn.
+    // The worker minimum and the ledger floor stay put: no worker calls the new
+    // door, and the prompt row it seeds is inactive.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113130000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113130000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113120000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

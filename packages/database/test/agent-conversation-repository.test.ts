@@ -407,6 +407,219 @@ describe("agent turn runner repository", () => {
   });
 });
 
+const contextMessage = {
+  author: "assistant",
+  kind: "message",
+  ordinal: 2,
+  providerState: { reasoning: 1 },
+  status: "complete",
+  stepIndex: 0,
+  text: "Answer",
+};
+const contextTool = {
+  input: { q: 1 },
+  kind: "tool_call",
+  modelResult: { n: 1 },
+  ordinal: 3,
+  outcomeReason: null,
+  providerCallId: "call-1",
+  resultKind: "role_list",
+  status: "ok",
+  toolName: "roles_list",
+};
+const contextJson = {
+  conversation: {
+    companyId: id(50),
+    companyName: "Company",
+    id: id(5),
+    roleId: null,
+    roleTitle: null,
+  },
+  history: [
+    {
+      full: true,
+      items: [contextMessage, contextTool],
+      memberText: "Earlier question",
+      sequence: 2,
+      status: "succeeded",
+      turnId: id(21),
+    },
+    {
+      full: false,
+      items: [
+        { ...contextMessage, providerState: null },
+        { ...contextTool, input: null, modelResult: null },
+      ],
+      memberText: "First question",
+      sequence: 1,
+      status: "failed",
+      turnId: id(20),
+    },
+  ],
+  member: { displayName: "Member" },
+  turn: {
+    id: id(3),
+    memberText: "Question",
+    retryOfTurnId: null,
+    sequence: 3,
+  },
+};
+const contextCommand = { ...runner, fullTurns: 6, maxTurns: 20 };
+
+describe("agent turn context reader", () => {
+  it("reads the fenced context with exact keys", async () => {
+    const { port, values, statements } = setup([
+      { outcome: "loaded", contextJson },
+    ]);
+    const result = await port.loadAgentTurnContext(contextCommand);
+    expect(result).toMatchObject({
+      outcome: "loaded",
+      context: {
+        conversation: { companyName: "Company", roleTitle: null },
+        member: { displayName: "Member" },
+        turn: { memberText: "Question", sequence: 3 },
+      },
+    });
+    if (result.outcome !== "loaded") throw new Error("expected loaded");
+    expect(result.context.history.map((turn) => turn.sequence)).toEqual([2, 1]);
+    expect(result.context.history[0]?.items[1]).toMatchObject({
+      input: { q: 1 },
+      modelResult: { n: 1 },
+    });
+    expect(result.context.history[1]?.items[1]).toMatchObject({
+      input: null,
+      modelResult: null,
+    });
+    expect(values[0]).toEqual([id(1), id(2), id(3), id(4), 6, 20]);
+    expect(statements[0]).toContain("private.load_agent_turn_context");
+  });
+
+  it.each([
+    "stopped",
+    "stale",
+    "not_found",
+    "actor_forbidden",
+    "invalid_request",
+  ])("reads the refusal %s", async (outcome) => {
+    await expect(
+      setup([{ outcome, contextJson: null }]).port.loadAgentTurnContext(
+        contextCommand,
+      ),
+    ).resolves.toEqual({ outcome });
+  });
+
+  it.each([
+    ["an unknown outcome", [{ outcome: "later", contextJson: null }]],
+    ["a refusal that carries a context", [{ outcome: "stale", contextJson }]],
+    ["no row", []],
+    [
+      "an unexpected key",
+      [{ outcome: "loaded", contextJson: { ...contextJson, extra: 1 } }],
+    ],
+    [
+      "a result column",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            history: [
+              {
+                ...contextJson.history[0],
+                items: [{ ...contextTool, resultJson: { visible: true } }],
+              },
+            ],
+          },
+        },
+      ],
+    ],
+    [
+      "provider state outside the full window",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            history: [
+              {
+                ...contextJson.history[1],
+                items: [contextMessage],
+              },
+            ],
+          },
+        },
+      ],
+    ],
+    [
+      "history that is not newest first",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            history: [...contextJson.history].reverse(),
+          },
+        },
+      ],
+    ],
+    [
+      "items out of ordinal order",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            history: [
+              {
+                ...contextJson.history[0],
+                items: [contextTool, contextMessage],
+              },
+            ],
+          },
+        },
+      ],
+    ],
+    [
+      "a user message in a step",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            history: [
+              {
+                ...contextJson.history[0],
+                items: [{ ...contextMessage, author: "member" }],
+              },
+            ],
+          },
+        },
+      ],
+    ],
+    [
+      "a tool input that is not an object",
+      [
+        {
+          outcome: "loaded",
+          contextJson: {
+            ...contextJson,
+            history: [
+              {
+                ...contextJson.history[0],
+                items: [{ ...contextTool, input: [1] }],
+              },
+            ],
+          },
+        },
+      ],
+    ],
+  ])("refuses %s", async (_name, rows) => {
+    await expect(
+      setup(rows).port.loadAgentTurnContext(contextCommand),
+    ).rejects.toThrow("runtime database error");
+  });
+});
+
 const conversationJson = {
   archivedAt: null,
   companyId: id(50),

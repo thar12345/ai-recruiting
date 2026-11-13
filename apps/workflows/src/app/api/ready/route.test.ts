@@ -436,6 +436,9 @@ function databaseHandle(
     loadAgentTurnControl: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentTurnContext: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     stopAgentTurn: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
     loadAgentConversation: vi
       .fn()

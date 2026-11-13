@@ -8,6 +8,7 @@ import {
   failAgentTurn,
   listAgentConversations,
   loadAgentConversation,
+  loadAgentTurnContext,
   loadAgentTurnControl,
   markAgentConversationViewed,
   recordAgentTurnStep,
@@ -50,6 +51,7 @@ const port = () => {
       completeAgentTurn: call,
       failAgentTurn: call,
       loadAgentTurnControl: call,
+      loadAgentTurnContext: call,
     } satisfies AgentTurnRunnerPort,
     conversation: {
       stopAgentTurn: call,
@@ -280,6 +282,40 @@ describe("agent turn commands", () => {
     await expect(
       failAgentTurn(ports, { ...runner, errorCode: "made_up" as never }),
     ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(call).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("agent turn context command", () => {
+  it("validates the fence and the window before the port is called", async () => {
+    const { call, runner: ports } = port();
+    await loadAgentTurnContext(ports, {
+      ...runner,
+      fullTurns: 6,
+      maxTurns: 20,
+    });
+    await loadAgentTurnContext(ports, { ...runner, fullTurns: 1, maxTurns: 1 });
+    await loadAgentTurnContext(ports, {
+      ...runner,
+      fullTurns: 10,
+      maxTurns: 50,
+    });
+    expect(call).toHaveBeenCalledTimes(3);
+    for (const bad of [
+      { ...runner, fullTurns: 6, maxTurns: 20, turnId: "nope" },
+      { ...runner, fullTurns: 6, maxTurns: 20, runnerToken: "nope" },
+      { ...runner, fullTurns: 6, maxTurns: 20, actorMemberId: "nope" },
+      { ...runner, fullTurns: 0, maxTurns: 20 },
+      { ...runner, fullTurns: 11, maxTurns: 20 },
+      { ...runner, fullTurns: 6, maxTurns: 0 },
+      { ...runner, fullTurns: 6, maxTurns: 51 },
+      { ...runner, fullTurns: 1.5, maxTurns: 20 },
+      { ...runner, fullTurns: Number.NaN, maxTurns: 20 },
+    ]) {
+      await expect(loadAgentTurnContext(ports, bad)).resolves.toEqual({
+        outcome: "invalid_request",
+      });
+    }
     expect(call).toHaveBeenCalledTimes(3);
   });
 });

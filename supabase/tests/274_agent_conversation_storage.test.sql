@@ -269,12 +269,13 @@ set local role provena_web;
 select is(pg_temp.cap('noprompt', '00000000-0000-4000-8000-000000027411', null, 'Hello'),
   'prompt_unavailable', 'with no active agent_chat_turn prompt a request is refused');
 
+-- Version 2: the agent turn runtime migration already seeds version 1, inactive.
 set local role provena_migrator;
 insert into app.ai_prompt_versions (
   id, capability, version_number, provider, model_default, prompt_template,
   output_schema_json, schema_hash
 ) values (
-  '00000000-0000-4000-8000-000000027441', 'agent_chat_turn', 1, 'pgtap-provider',
+  '00000000-0000-4000-8000-000000027441', 'agent_chat_turn', 2, 'pgtap-provider',
   'pgtap-model', 'pgTAP agent prompt', '{"type":"object"}'::jsonb, 'sha256:pgtap-agent');
 update app.ai_prompt_versions
 set activated_at = pg_catalog.transaction_timestamp()

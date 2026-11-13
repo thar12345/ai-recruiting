@@ -3450,6 +3450,12 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentConversations.loadAgentTurnControl(...arguments_);
     },
+    loadAgentTurnContext: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["loadAgentTurnContext"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentTurnContext(...arguments_);
+    },
     stopAgentTurn: async (
       ...arguments_: Parameters<AgentConversationPort["stopAgentTurn"]>
     ) => {
