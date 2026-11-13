@@ -604,8 +604,12 @@ describe("schema compatibility", () => {
     // (redactedAt, checkedPersonIds and suppressedPersonIds), which its decoder
     // now requires, so both minimums move to it. The ledger floor stays put: no
     // deployed build calls the door or reads the keys.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113160000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113160000");
+    // The agent sourcing reads revision adds three web-only doors the agent
+    // tool catalogue calls from the chat turn route, so the web minimum moves
+    // to it. No worker calls them and an older web never did, so the worker
+    // minimum and the ledger floor stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113170000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113170000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113160000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

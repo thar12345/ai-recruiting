@@ -75,6 +75,7 @@ export const provenPgCatalogNames: readonly string[] = [
   "jsonb_each_text",
   "jsonb_object_agg",
   "jsonb_object_keys",
+  "jsonb_path_exists",
   "jsonb_path_query",
   "jsonb_set",
   "jsonb_strip_nulls",
