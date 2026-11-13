@@ -177,6 +177,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/agent-session.ts", new Set(["argv", "exitCode"])],
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
   ["apps/web/e2e/campaign-control-worker-fixture.ts", new Set(["cwd"])],
+  ["apps/web/e2e/chat-worker-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/chat-worker.ts", new Set(["exit", "on", "send"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
   [
