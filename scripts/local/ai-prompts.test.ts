@@ -61,7 +61,7 @@ test("agent chat turn v1 is pinned to the reviewed inactive seed", () => {
   assert.equal(reviewed.model, "gpt-6-sol");
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261113130000_agent_turn_runtime.sql",
+      "../../supabase/migrations/20261113230300_agent_turn_runtime.sql",
       import.meta.url,
     ),
     "utf8",

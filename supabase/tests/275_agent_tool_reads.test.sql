@@ -6,7 +6,7 @@ select plan(24);
 
 -- 1. The revision row. Nothing calls the doors yet, so the floor holds.
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261113110000'
+  where revision.revision = '20261113230100'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the agent tool reads revision keeps the previous runtime floor');
