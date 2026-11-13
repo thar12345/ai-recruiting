@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./agent-chat/ai-sdk": "./src/agent-chat/ai-sdk-agent-model.ts",
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
     "./company-brain/openai": "./src/company-brain/openai-company-brain.ts",
@@ -63,10 +64,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ai-sdk/openai": "4.0.105",
     "@instantlyai/sdk": "1.0.0-beta.1",
     "@provena/application": "workspace:*",
     "@provena/contracts": "workspace:*",
     "@provena/domain": "workspace:*",
+    "ai": "7.0.157",
     "openai": "7.9.0",
     "parse5": "8.0.1",
     "server-only": "0.0.1",
