@@ -81,8 +81,11 @@ function internalPackages(...packageNames) {
 
 const frameworkImports = {
   group: [
+    "@ai-sdk/**",
     "@prisma/**",
     "@slack/**",
+    "ai",
+    "ai/**",
     "inngest",
     "inngest/**",
     "next",

@@ -8,6 +8,7 @@ vi.mock("@sentry/nextjs", () => ({
   captureRequestError: vi.fn(),
   init: vi.fn(),
   pinoIntegration: vi.fn(),
+  vercelAIIntegration: vi.fn(),
 }));
 vi.mock("@prisma/instrumentation", () => ({
   PrismaInstrumentation: class PrismaInstrumentation {},

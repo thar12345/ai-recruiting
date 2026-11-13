@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     },
   },
   transpilePackages: [
+    "@provena/agent-tools",
     "@provena/application",
     "@provena/config",
     "@provena/contracts",

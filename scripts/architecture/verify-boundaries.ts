@@ -17,7 +17,10 @@ const fixtureRoot = fileURLToPath(new URL("./fixtures/", import.meta.url));
 type ImportCase = {
   allowed: boolean;
   name: string;
-  ruleId?: "no-restricted-imports" | "no-restricted-syntax";
+  ruleId?:
+    | "@typescript-eslint/no-restricted-imports"
+    | "no-restricted-imports"
+    | "no-restricted-syntax";
   source: string;
 };
 
@@ -90,6 +93,7 @@ async function main() {
   assert.equal("./jd-extraction" in integrationsManifest.exports, true);
   assert.equal("./exa" in integrationsManifest.exports, true);
   assert.equal("./exa/contract" in integrationsManifest.exports, true);
+  assert.equal("./agent-chat/ai-sdk" in integrationsManifest.exports, true);
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({
@@ -131,6 +135,27 @@ async function main() {
       source: 'import "@provena/domain/src/private";',
     },
   ]);
+
+  for (const layer of ["domain", "contracts", "application"]) {
+    await verifyEslintCases(
+      packageEslint,
+      `packages/${layer}/src/ai-sdk-fixture.ts`,
+      ["ai", "ai/test", "@ai-sdk/openai"].map((specifier) => ({
+        allowed: false,
+        name: `${layer} cannot import ${specifier}`,
+        source: `import "${specifier}";`,
+      })),
+    );
+  }
+  await verifyEslintCases(
+    packageEslint,
+    "packages/integrations/src/agent-chat/fixture.ts",
+    ["ai", "@ai-sdk/openai"].map((specifier) => ({
+      allowed: true,
+      name: `integrations may import ${specifier}`,
+      source: `import "${specifier}";`,
+    })),
+  );
 
   const agentToolFixture = "packages/agent-tools/src/fixture.ts";
   await verifyEslintCases(packageEslint, agentToolFixture, [
@@ -365,6 +390,149 @@ async function main() {
         name: "production testkit",
         source: 'import "@provena/testkit";',
       },
+      ...[
+        "createUIMessageStreamResponse",
+        "readUIMessageStream",
+        "parseJsonEventStream",
+        "uiMessageChunkSchema",
+      ].map((name) => ({
+        allowed: true,
+        name: `AI SDK stream helper ${name}`,
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: `import { ${name} } from "ai";`,
+      })),
+      ...["UIMessageChunk", "UIMessage", "LanguageModelUsage"].map((name) => ({
+        allowed: true,
+        name: `AI SDK type ${name}`,
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: `import type { ${name} } from "ai";`,
+      })),
+      {
+        allowed: true,
+        name: "AI SDK inline type import",
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: 'import { type UIMessageChunk } from "ai";',
+      },
+      ...[
+        "streamText",
+        "generateText",
+        "streamObject",
+        "generateObject",
+        "ToolLoopAgent",
+        "Experimental_Agent",
+        "gateway",
+        "createGateway",
+        "embed",
+        "embedMany",
+        "rerank",
+        "generateImage",
+        "experimental_generateSpeech",
+        "experimental_transcribe",
+        "experimental_streamTextLowMemory",
+        "experimental_streamLanguageModelCall",
+        "experimental_decide",
+        "experimental_startBatch",
+        "tool",
+        "jsonSchema",
+        "createProviderRegistry",
+        "wrapLanguageModel",
+      ].map((name) => ({
+        allowed: false,
+        name: `AI SDK export ${name}`,
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: `import { ${name} } from "ai";`,
+      })),
+      {
+        allowed: false,
+        name: "AI SDK model call under an alias",
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: 'import { streamText as run } from "ai";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK namespace import",
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: 'import * as ai from "ai";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK default import",
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: 'import ai from "ai";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK side-effect import",
+        ruleId: "no-restricted-syntax",
+        source: 'import "ai";',
+      },
+      ...["ai/internal", "ai/test", "ai/anything"].flatMap((specifier) => [
+        {
+          allowed: false,
+          name: `AI SDK subpath ${specifier}`,
+          ruleId: "@typescript-eslint/no-restricted-imports",
+          source: `import { resolveLanguageModel } from "${specifier}";`,
+        },
+        {
+          allowed: false,
+          name: `AI SDK type from subpath ${specifier}`,
+          ruleId: "@typescript-eslint/no-restricted-imports",
+          source: `import type { X } from "${specifier}";`,
+        },
+      ]),
+      {
+        allowed: false,
+        name: "AI SDK provider package",
+        source: 'import "@ai-sdk/openai";',
+      },
+      {
+        allowed: false,
+        name: "dynamic AI SDK import",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("ai");',
+      },
+      {
+        allowed: false,
+        name: "dynamic AI SDK provider import",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@ai-sdk/openai");',
+      },
+      {
+        allowed: false,
+        name: "AI SDK re-export",
+        ruleId: "no-restricted-syntax",
+        source: 'export { streamText } from "ai";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK wildcard re-export",
+        ruleId: "no-restricted-syntax",
+        source: 'export * from "ai";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK stream helper in a Client Component",
+        ruleId: "no-restricted-syntax",
+        source:
+          '"use client";\nimport { createUIMessageStreamResponse } from "ai";',
+      },
+      {
+        allowed: true,
+        name: "AI SDK types in a Client Component",
+        ruleId: "no-restricted-syntax",
+        source: '"use client";\nimport type { UIMessageChunk } from "ai";',
+      },
+      {
+        allowed: false,
+        name: "agent chat model adapter outside its server composition",
+        source: 'import "@provena/integrations/agent-chat/ai-sdk";',
+      },
+      {
+        allowed: false,
+        name: "dynamic agent chat model adapter outside its server composition",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/agent-chat/ai-sdk");',
+      },
     ]);
 
     await verifyEslintCases(webEslint, "src/server/slack-card-image-check.ts", [
@@ -384,6 +552,50 @@ async function main() {
         ruleId: "no-restricted-syntax",
         source:
           'export { createSlackImageChecker } from "@provena/integrations/slack/image-check";',
+      },
+    ]);
+
+    await verifyEslintCases(webEslint, "src/server/agent-chat-model.ts", [
+      {
+        allowed: true,
+        name: "agent chat model server composition",
+        source: 'import "@provena/integrations/agent-chat/ai-sdk";',
+      },
+      {
+        allowed: false,
+        name: "JD extraction in the agent chat model composition",
+        source: 'import "@provena/integrations/jd-extraction";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK model call in the agent chat model composition",
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: 'import { streamText } from "ai";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK internal subpath in the agent chat model composition",
+        ruleId: "@typescript-eslint/no-restricted-imports",
+        source: 'import { resolveLanguageModel } from "ai/internal";',
+      },
+      {
+        allowed: false,
+        name: "AI SDK provider in the agent chat model composition",
+        source: 'import "@ai-sdk/openai";',
+      },
+      {
+        allowed: false,
+        name: "agent chat model adapter re-export",
+        ruleId: "no-restricted-syntax",
+        source:
+          'export { createAgentChatModel } from "@provena/integrations/agent-chat/ai-sdk";',
+      },
+      {
+        allowed: false,
+        name: "dynamic agent chat model adapter in a Client Component",
+        ruleId: "no-restricted-syntax",
+        source:
+          '"use client";\nvoid import("@provena/integrations/agent-chat/ai-sdk");',
       },
     ]);
 

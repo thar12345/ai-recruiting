@@ -16,6 +16,78 @@ const integrationReexportRestrictions = [
       "Integration adapters cannot be re-exported from the web deployable.",
   },
 ];
+// The web app streams a turn that `@provena/integrations/agent-chat/ai-sdk`
+// runs, so it imports `ai` for stream helpers and types only. Every call that
+// reaches a model stays in the one designated adapter file, and `@ai-sdk/*`
+// provider packages never enter the web deployable.
+const aiAllowedValueImports = [
+  "createUIMessageStreamResponse",
+  "parseJsonEventStream",
+  "readUIMessageStream",
+  "uiMessageChunkSchema",
+];
+const aiModelCallMessage =
+  "The web app may import `ai` only for stream helpers and types; model calls belong to the designated agent chat adapter.";
+// An allowlist, not a denylist: a new `ai` export is refused until reviewed.
+// The TypeScript rule is used because it can allow type-only imports.
+const aiImportRule = [
+  "error",
+  {
+    paths: [
+      {
+        name: "ai",
+        allowImportNames: aiAllowedValueImports,
+        allowTypeImports: true,
+        message: aiModelCallMessage,
+      },
+    ],
+    patterns: [
+      {
+        group: ["ai/**"],
+        message:
+          "The web app cannot import `ai` subpaths: `ai/internal` and `ai/test` are not stream helpers.",
+      },
+    ],
+  },
+];
+const aiSdkRestrictions = [
+  {
+    selector:
+      ":matches(ExportAllDeclaration, ExportNamedDeclaration)[source.value=/^(?:ai|@ai-sdk\\/.+)$/]",
+    message: "AI SDK exports cannot be re-exported from the web deployable.",
+  },
+  {
+    selector: "ImportExpression[source.value=/^(?:ai|@ai-sdk\\/.+)$/]",
+    message: aiModelCallMessage,
+  },
+  {
+    selector:
+      "ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=/^(?:ai|@ai-sdk\\/.+)$/]",
+    message: aiModelCallMessage,
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) > ImportDeclaration[source.value="@provena/integrations/agent-chat/ai-sdk"]',
+    message:
+      "Client Components cannot import the server-only agent chat model adapter.",
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) ImportExpression[source.value="@provena/integrations/agent-chat/ai-sdk"]',
+    message:
+      "Client Components cannot dynamically import the server-only agent chat model adapter.",
+  },
+  {
+    selector: 'ImportDeclaration[source.value="ai"][specifiers.length=0]',
+    message: aiModelCallMessage,
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) > ImportDeclaration[source.value="ai"][importKind!="type"]',
+    message:
+      "Client Components can import only types from `ai`; the stream helpers are server-side.",
+  },
+];
 const clientJdAdapterRestrictions = [
   {
     selector:
@@ -54,6 +126,10 @@ const designatedServerAdapters = Object.freeze({
     plain: "slack/image-check",
     selector: "slack\\/image-check",
   },
+  agentChatModel: {
+    plain: "agent-chat/ai-sdk",
+    selector: "agent-chat\\/ai-sdk",
+  },
 });
 
 function webRestrictedDynamicImports(designated) {
@@ -64,6 +140,7 @@ function webRestrictedDynamicImports(designated) {
     "Dynamic integration imports must use a reviewed web subpath and server-only composition boundary.";
 
   return [
+    ...aiSdkRestrictions,
     {
       selector: 'ImportExpression[source.type!="Literal"]',
       message:
@@ -110,6 +187,11 @@ function webRestrictedImports(designated) {
         },
       ],
       patterns: [
+        {
+          group: ["@ai-sdk/**"],
+          message:
+            "AI SDK provider packages belong to the integrations adapter, not the web deployable.",
+        },
         {
           group: [
             "@provena/*/src",
@@ -214,6 +296,7 @@ const eslintConfig = defineConfig([
     ],
     rules: {
       "no-restricted-imports": webRestrictedImports(null),
+      "@typescript-eslint/no-restricted-imports": aiImportRule,
       "no-restricted-syntax": [
         "error",
         ...webRestrictedDynamicImports(null),
@@ -254,11 +337,13 @@ const eslintConfig = defineConfig([
       "src/server/slack-card-image-check.ts",
       designatedServerAdapters.slackImageCheck,
     ],
+    ["src/server/agent-chat-model.ts", designatedServerAdapters.agentChatModel],
   ].map(([file, designated]) => ({
     files: [file],
     ignores: ["src/**/*.test.{ts,tsx}", "src/**/*.spec.{ts,tsx}"],
     rules: {
       "no-restricted-imports": webRestrictedImports(designated),
+      "@typescript-eslint/no-restricted-imports": aiImportRule,
       "no-restricted-syntax": [
         "error",
         ...webRestrictedDynamicImports(designated),

@@ -65,6 +65,7 @@ describe("web authorization inventory", () => {
   it("requires every Route Handler to enter the reviewed route matrix", () => {
     expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
       "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
+      "api/chat/turns/route.ts",
       "api/companies/[companyId]/logo/route.ts",
       "api/health/route.ts",
       "api/ready/route.ts",
@@ -207,6 +208,44 @@ describe("web authorization inventory", () => {
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
+  it("authenticates the chat turn before the body, the model key check or any database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/chat/turns/handler.ts"),
+      "utf8",
+    );
+    const member = source.indexOf("await dependencies.readMember()");
+    const config = source.indexOf("dependencies.loadConfig()");
+    const origin = source.indexOf('request.headers.get("origin")');
+    const contentType = source.indexOf('request.headers.get("content-type")');
+    const body = source.indexOf("await readTurnRequest(");
+    const key = source.indexOf("config.openAiApiKey === undefined");
+    const database = source.indexOf("dependencies.openDatabase(");
+    const turn = source.indexOf("await requestAgentTurn(");
+    expect(member).toBeGreaterThan(-1);
+    expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
+      1,
+    );
+    expect(member).toBeLessThan(config);
+    expect(config).toBeLessThan(origin);
+    expect(origin).toBeLessThan(contentType);
+    expect(contentType).toBeLessThan(body);
+    expect(body).toBeLessThan(key);
+    expect(key).toBeLessThan(database);
+    expect(database).toBeLessThan(turn);
+    // Production composition reads the Member through the shared check and the
+    // route is not cached and runs long enough for the turn.
+    expect(source).toContain("readMember: readActiveMember");
+    expect(source.indexOf("createDatabase(")).toBeGreaterThan(turn);
+    const route = readFileSync(
+      path.join(appDirectory, "api/chat/turns/route.ts"),
+      "utf8",
+    );
+    expect(route).toContain('export const runtime = "nodejs";');
+    expect(route).toContain('export const dynamic = "force-dynamic";');
+    expect(route).toContain("export const maxDuration = 300;");
+    expect(route).toContain("after(task)");
+  });
+
   it("guards the shell badges read once, before any gate or the database", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/shell/badges/route.ts"),
@@ -231,6 +270,7 @@ describe("web authorization inventory", () => {
     });
 
     expect(actionModules).toEqual([
+      "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/companies/company-creation-actions.ts",
       "features/companies/company-logo-actions.ts",
       "features/companies/data-use-policy-actions.ts",
@@ -278,6 +318,7 @@ describe("web authorization inventory", () => {
   // trusting the page that rendered the form.
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
+      "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/company-brain/company-brain-actions.ts",
       "features/companies/company-creation-actions.ts",
       "features/companies/company-logo-actions.ts",

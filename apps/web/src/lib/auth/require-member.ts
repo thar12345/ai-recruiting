@@ -106,13 +106,28 @@ export function projectMemberIdentity(
   });
 }
 
-const membersByRequest = new WeakMap<object, Promise<ActiveMember>>();
+export type ActiveMemberRead =
+  | Readonly<{ member: ActiveMember; status: "active" }>
+  | Readonly<{ status: "unauthenticated" }>
+  | Readonly<{ status: "forbidden" }>
+  /** The check could not run; `error` is whatever it raised. */
+  | Readonly<{ error: unknown; status: "unavailable" }>;
+
+const membersByRequest = new WeakMap<object, Promise<ActiveMemberRead>>();
 
 function isServerRejection(error: unknown): boolean {
   return isAuthApiError(error) && [400, 401, 403].includes(error.status);
 }
 
-async function loadActiveMember(): Promise<ActiveMember> {
+const unauthenticated = Object.freeze({ status: "unauthenticated" as const });
+const forbidden = Object.freeze({ status: "forbidden" as const });
+
+/**
+ * Verify the Auth session locally and the active Member. Answers with a status
+ * instead of redirecting, so a page can redirect and a Route Handler can answer
+ * JSON with the same decision.
+ */
+async function readMember(): Promise<ActiveMemberRead> {
   let claimsResult: Awaited<
     ReturnType<
       Awaited<
@@ -127,7 +142,10 @@ async function loadActiveMember(): Promise<ActiveMember> {
     claimsResult = await supabase.auth.getClaims();
   } catch (error) {
     diagnoseReadFailure(error, diagnostics, "verified_user", "auth", startedAt);
-    throw new Error(unavailableMessage);
+    return Object.freeze({
+      error: new Error(unavailableMessage),
+      status: "unavailable" as const,
+    });
   }
   const { data, error } = claimsResult;
   const authDenied =
@@ -146,10 +164,13 @@ async function loadActiveMember(): Promise<ActiveMember> {
             code: authDenied ? "AUTH_DENIED" : "AUTH_UNAVAILABLE",
           }),
     });
-    if (error === null) redirect("/login");
-    if (isLocallyInvalidSession(error)) redirect("/login");
-    if (isServerRejection(error)) redirect("/not-authorized");
-    throw new Error(unavailableMessage);
+    if (error === null) return unauthenticated;
+    if (isLocallyInvalidSession(error)) return unauthenticated;
+    if (isServerRejection(error)) return forbidden;
+    return Object.freeze({
+      error: new Error(unavailableMessage),
+      status: "unavailable" as const,
+    });
   }
 
   const identity = parseVerifiedGoogleClaims(data.claims);
@@ -162,7 +183,7 @@ async function loadActiveMember(): Promise<ActiveMember> {
       category: "schema_validation",
       code: "AUTH_CLAIMS_INVALID",
     });
-    redirect("/not-authorized");
+    return forbidden;
   }
   // Symmetric or kid-less tokens make getClaims ask the Auth server, so the
   // diagnostic names the cases where this check costs a network round trip.
@@ -176,42 +197,58 @@ async function loadActiveMember(): Promise<ActiveMember> {
     ...(verifiedLocally ? {} : { code: "AUTH_SYMMETRIC_FALLBACK" }),
   });
 
-  const database = createDatabase(loadWebServerConfig().databaseUrl, {
-    runtime: "web",
-    readDiagnostics: await sourcingReadReporter(),
-  });
-  let result: Awaited<ReturnType<typeof authorizeActiveMember>>;
   try {
-    result = await authorizeActiveMember(database, identity);
-  } finally {
-    await database.close();
+    const database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+      readDiagnostics: await sourcingReadReporter(),
+    });
+    let result: Awaited<ReturnType<typeof authorizeActiveMember>>;
+    try {
+      result = await authorizeActiveMember(database, identity);
+    } finally {
+      await database.close();
+    }
+    return result.ok
+      ? Object.freeze({ member: result.member, status: "active" as const })
+      : forbidden;
+  } catch (failure) {
+    return Object.freeze({ error: failure, status: "unavailable" as const });
   }
-  if (!result.ok) redirect("/not-authorized");
-
-  return result.member;
 }
 
 /**
- * Verify the Auth session locally and the active Member once per HTTP request.
- *
- * Next.js reuses one request store, and so one headers object, for a Server
- * Action and the re-render that follows it, so keying on that object spans both
- * without module-level state. Without a request store the check runs
- * unmemoised; it is never skipped.
+ * The active Member once per HTTP request, as a status. Next.js reuses one
+ * request store, and so one headers object, for a Server Action and the
+ * re-render that follows it, so keying on that object spans both without
+ * module-level state. Without a request store the check runs unmemoised; it is
+ * never skipped.
  */
-export async function requireActiveMember(): Promise<ActiveMember> {
+export async function readActiveMember(): Promise<ActiveMemberRead> {
   await connection();
   let request: object;
   try {
     request = await headers();
   } catch {
-    return loadActiveMember();
+    return readMember();
   }
   const pending = membersByRequest.get(request);
   if (pending !== undefined) return pending;
-  const member = loadActiveMember();
-  membersByRequest.set(request, member);
-  return member;
+  const read = readMember();
+  membersByRequest.set(request, read);
+  return read;
+}
+
+/**
+ * The active Member for a page or action: no session redirects to `/login`, a
+ * Member who is not active or has no access to `/not-authorized`, and an
+ * unavailable check raises.
+ */
+export async function requireActiveMember(): Promise<ActiveMember> {
+  const read = await readActiveMember();
+  if (read.status === "active") return read.member;
+  if (read.status === "unauthenticated") redirect("/login");
+  if (read.status === "forbidden") redirect("/not-authorized");
+  throw read.error;
 }
 
 /** Project only the identity fields used by the shared application shell. */
