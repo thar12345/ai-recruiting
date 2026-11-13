@@ -27,7 +27,10 @@ rules reject forbidden imports. All of them run in `pnpm check`.
 
 `packages/agent-tools` adapts application commands into model-callable tools. Its
 runner validates input, checks the Company and Role focus and the runtime gates,
-and returns one result shape whose model projection is at most 4 KiB. The result
+and returns one result shape whose model projection is at most 4 KiB. A tool
+that returns candidate or contact data declares `personalData` and a `subjects`
+function, and the runner keeps the lowercase person ids, at most 500. The type
+forbids `subjects` on a `none` tool. The result
 shape and the data schema of each result kind are in
 `packages/contracts/src/agent-tool-results.ts`: the tools use those schemas as their
 output, and `apps/web/src/features/chat/` validates and draws each kind from them.

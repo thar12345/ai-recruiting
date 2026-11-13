@@ -33,9 +33,10 @@
   enrichment. A fake imports a pure contract subpath so it uses the real parser.
 - Agent tools: `FakeAgentToolPorts` and `agentToolContext` in
   `packages/testkit/src/agent-tool-fakes.ts` implement `AgentToolPorts` over
-  synthetic Members, Companies and Roles. A per-method scenario forces
-  `actor_forbidden`, `not_found` or a throw, and `calls` records every port that
-  ran. The tool tests live in `packages/testkit/test/agent-tools.test.ts` because
+  synthetic Members, Companies and Roles, and over the sourcing runs, results,
+  profiles and Brain text in `packages/testkit/src/agent-sourcing-fakes.ts`. A
+  per-method scenario forces `actor_forbidden`, `not_found` or a throw, and
+  `calls` records every port that ran. The tool tests live in `packages/testkit/test/agent-tools.test.ts` because
   `agent-tools` cannot depend on the testkit.
 - Clock: `TestClock` and `testUuid` in `packages/testkit/src/clock.ts`. Leases,
   backoff and outbox jitter depend on time and row UUIDs.

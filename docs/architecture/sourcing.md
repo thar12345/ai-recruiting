@@ -411,6 +411,17 @@ failed newest run draws no cards, since the results door shows a failed run only
 when it failed on `sourcing_scoring_incomplete`, so the completed run before it is
 what stays reachable.
 
+The agent reads a candidate pack, which is one checklist search run of the Role
+and never a cancelled run or an import, through `private.load_agent_sourcing_packs`
+and `private.load_agent_sourcing_results`. `loadSourcingPack` in
+`packages/application/src/sourcing-packs.ts` reads the pack's Matches and Near
+misses with `sourcingCardsBandQuery`, the query `readSourcingCardsPage` sends too,
+and maps each requirement to Met, Not confirmed or Short. It holds at most the
+first fifty of each band, beside the band's full total, so the model's pack view
+counts Met, Not confirmed and Short over those candidates only and carries
+`countedCandidates`, with `countsAreSample` when that is fewer than the band
+totals; the pack card's "+N" is the band total less the initials shown.
+
 A card names a requirement by the label in the spec its run was pinned to, never
 the chat's current version's: a refinement keeps a requirement's id and can change
 what it asks. `readRunRequirementLabels` (`sourcing-chat-cards-data.ts`) reads

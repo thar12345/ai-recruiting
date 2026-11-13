@@ -280,6 +280,18 @@ Storage: `role_brains` (pointers), `role_brain_versions`, `role_brain_items`
 `packages/integrations/src/role-brain/openai-role-brain.ts` and
 `openai-role-brain-diff.ts`. See [ai-platform.md](ai-platform.md).
 
+`private.load_agent_role_brief` reads a Role's Brain and job description as
+bounded text for the agent: the latest approved Role Brain version, else the
+current one, the Company's current Brain version and the current job description.
+It returns no transcript line, speaker, evidence excerpt, source URL, hiring
+manager or scheduling link. It returns at most 80 items a Brain, each Brain
+section in the product's own section order, and reads each item 256 characters
+and the job description 256 characters past the 600 and 8,000 a model reads. The
+agent tool masks personal data in that text and only then cuts it, so an address
+or number that straddles the cut is masked whole; each item and the job
+description say whether the door cut them. It is web only and is read through
+`loadAgentRoleBrief` in `packages/application/src/agent-role-brief.ts`.
+
 Consumers: role activation and tab gating, sourcing chat source lines, the
 campaign copy draft (`campaign_copy_drafts.role_brain_version_id`), submission
 pinning, and the triage reply drafter's selling points.

@@ -365,9 +365,14 @@ Tables that hold personal data:
   `agent_messages.provider_state_json`, which can name candidates, and
   `agent_tool_calls.input_json`, `result_json` and `model_result_json`, which
   hold candidate and contact snapshots. `agent_tool_calls.subject_person_ids`
-  names the people those snapshots concern. `agent_proposed_actions.payload_json`
-  and `display_json` can name candidates for a batch proposal. The settle door's
-  audit row and system note hold ids and tokens only.
+  names the people those snapshots concern. `sourcing_get_pack` and
+  `candidate_get_profile` store a `candidate` call and name every person in
+  their result. `roles_get_brief` and `sourcing_list_packs` store a `none` call,
+  name nobody, and keep Brain and job description text only after
+  `redactPersonalData` masked its emails, URLs, phones and credentials.
+  `agent_proposed_actions.payload_json` and `display_json` can name candidates
+  for a batch proposal. The settle door's audit row and system note hold ids and
+  tokens only.
 
 Protection layers:
 

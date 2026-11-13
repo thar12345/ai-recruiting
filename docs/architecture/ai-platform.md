@@ -256,8 +256,12 @@ step outputs or logs. `packages/testkit/src/personal-data-canary.ts` guards
 events and logs generally.
 
 The agent chat turn sends the Member's messages, replayed turns and the 4 KiB
-projections of tool results. `FakeAgentModel` in the testkit replaces the model
-in web and application tests.
+projections of tool results. The sourcing tools project counts, ids, labels and
+verdict indexes only: never a candidate's name, initials, profile text, URL or
+a judge's sentence, and a requirement that tests a protected attribute is counted
+and never named or scored. The brief tool masks Brain and job description text
+with `redactPersonalData` before the model reads it. `FakeAgentModel` in the
+testkit replaces the model in web and application tests.
 
 Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
 `TRIAGE_CLASSIFIER_ENABLED` through `packages/config/src/provider-free-test.ts`.
