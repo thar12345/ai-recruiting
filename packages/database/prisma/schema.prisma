@@ -13,19 +13,141 @@ datasource db {
   schemas  = ["app"]
 }
 
+model agent_conversations {
+  id                                                         String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  owner_member_id                                            String        @db.Uuid
+  title                                                      String?
+  title_source                                               String?
+  company_id                                                 String?       @db.Uuid
+  role_id                                                    String?       @db.Uuid
+  focus_source                                               String?
+  visibility                                                 String        @default("private")
+  archived_at                                                DateTime?     @db.Timestamptz(6)
+  archived_by_member_id                                      String?       @db.Uuid
+  last_activity_at                                           DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  last_viewed_at                                             DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  attention_at                                               DateTime?     @db.Timestamptz(6)
+  last_ordinal                                               Int           @default(0)
+  lock_version                                               BigInt        @default(0)
+  created_at                                                 DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                 DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members_agent_conversations_archived_by_member_idTomembers members?      @relation("agent_conversations_archived_by_member_idTomembers", fields: [archived_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "agent_conversations_archived_by_fkey")
+  companies                                                  companies?    @relation(fields: [company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "agent_conversations_company_fkey")
+  members_agent_conversations_owner_member_idTomembers       members       @relation("agent_conversations_owner_member_idTomembers", fields: [owner_member_id], references: [id], onUpdate: NoAction, map: "agent_conversations_owner_fkey")
+  roles                                                      roles?        @relation(fields: [company_id, role_id], references: [company_id, id], onDelete: Restrict, onUpdate: NoAction, map: "agent_conversations_role_fkey")
+  agent_turns                                                agent_turns[]
+
+  @@index([company_id, role_id], map: "agent_conversations_focus_idx")
+  @@index([owner_member_id, archived_at, last_activity_at(sort: Desc), id(sort: Desc)], map: "agent_conversations_owner_activity_idx")
+  @@index([owner_member_id], map: "agent_conversations_owner_unread_idx", where: raw("(attention_at > last_viewed_at)"))
+  @@schema("app")
+}
+
+model agent_messages {
+  id                  String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id     String                   @db.Uuid
+  turn_id             String                   @db.Uuid
+  ordinal             Int
+  step_index          Int?                     @db.SmallInt
+  author              String
+  text                String
+  display_json        Json?
+  provider_state_json Json?
+  status              String                   @default("complete")
+  search_tsv          Unsupported("tsvector")? @default(dbgenerated("\nCASE\n    WHEN (author = 'member'::text) THEN to_tsvector('simple'::regconfig, text)\n    ELSE NULL::tsvector\nEND"))
+  created_at          DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at          DateTime                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  agent_turns         agent_turns              @relation(fields: [turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_messages_turn_fkey")
+
+  @@unique([conversation_id, ordinal], map: "agent_messages_conversation_ordinal_key")
+  @@unique([turn_id, step_index], map: "agent_messages_turn_step_key")
+  @@index([search_tsv], map: "agent_messages_search_idx", type: Gin)
+  @@schema("app")
+}
+
+model agent_tool_calls {
+  id                 String      @id @db.Uuid
+  conversation_id    String      @db.Uuid
+  turn_id            String      @db.Uuid
+  ordinal            Int
+  provider_call_id   String
+  tool_name          String
+  tool_version       Int
+  tier               String
+  input_json         Json
+  result_kind        String?
+  result_json        Json?
+  model_result_json  Json?
+  status             String      @default("running")
+  outcome_reason     String?
+  personal_data      String      @default("none")
+  subject_person_ids String[]    @default([]) @db.Uuid
+  started_at         DateTime    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at       DateTime?   @db.Timestamptz(6)
+  agent_turns        agent_turns @relation(fields: [turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_tool_calls_turn_fkey")
+
+  @@unique([conversation_id, ordinal], map: "agent_tool_calls_conversation_ordinal_key")
+  @@unique([turn_id, provider_call_id], map: "agent_tool_calls_turn_provider_call_key")
+  @@index([subject_person_ids], map: "agent_tool_calls_subject_people_idx", type: Gin)
+  @@schema("app")
+}
+
+model agent_turns {
+  id                     String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id        String              @db.Uuid
+  sequence               Int
+  requested_by_member_id String              @db.Uuid
+  idempotency_key        String              @db.Uuid
+  request_hash           String
+  retry_of_turn_id       String?             @db.Uuid
+  status                 String              @default("running")
+  active_conversation_id String?             @unique(map: "agent_turns_one_running_key") @default(dbgenerated("\nCASE\n    WHEN (status = 'running'::text) THEN conversation_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  runner_token           String?             @db.Uuid
+  lease_expires_at       DateTime?           @db.Timestamptz(6)
+  stop_requested_at      DateTime?           @db.Timestamptz(6)
+  prompt_version_id      String              @db.Uuid
+  provider               String
+  model                  String
+  ai_run_id              String              @unique(map: "agent_turns_ai_run_key") @db.Uuid
+  step_count             Int                 @default(0) @db.SmallInt
+  tool_call_count        Int                 @default(0) @db.SmallInt
+  input_tokens           Int                 @default(0)
+  output_tokens          Int                 @default(0)
+  cost_micro_usd         BigInt?             @default(0)
+  error_code             String?
+  correlation_id         String              @db.Uuid
+  started_at             DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at           DateTime?           @db.Timestamptz(6)
+  agent_messages         agent_messages[]
+  agent_tool_calls       agent_tool_calls[]
+  ai_runs                ai_runs             @relation(fields: [ai_run_id], references: [id], onUpdate: NoAction, map: "agent_turns_ai_run_fkey")
+  agent_conversations    agent_conversations @relation(fields: [conversation_id], references: [id], onUpdate: NoAction, map: "agent_turns_conversation_fkey")
+  ai_prompt_versions     ai_prompt_versions  @relation(fields: [prompt_version_id, provider], references: [id, provider], onUpdate: NoAction, map: "agent_turns_prompt_version_fkey")
+  members                members             @relation(fields: [requested_by_member_id], references: [id], onUpdate: NoAction, map: "agent_turns_requested_by_fkey")
+  agent_turns            agent_turns?        @relation("agent_turnsToagent_turns", fields: [retry_of_turn_id, conversation_id], references: [id, conversation_id], onUpdate: NoAction, map: "agent_turns_retry_fkey")
+  other_agent_turns      agent_turns[]       @relation("agent_turnsToagent_turns")
+
+  @@unique([conversation_id, sequence], map: "agent_turns_conversation_sequence_key")
+  @@unique([id, conversation_id], map: "agent_turns_id_conversation_key")
+  @@unique([requested_by_member_id, idempotency_key], map: "agent_turns_member_idempotency_key")
+  @@index([requested_by_member_id, started_at(sort: Desc)], map: "agent_turns_member_started_idx")
+  @@schema("app")
+}
+
 model ai_prompt_versions {
-  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  capability         String    @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
+  id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  capability         String        @unique(map: "ai_prompt_versions_one_active_idx", where: raw("((activated_at IS NOT NULL) AND (retired_at IS NULL))"))
   version_number     Int
   provider           String
   model_default      String
   prompt_template    String
   output_schema_json Json
   schema_hash        String
-  created_at         DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  activated_at       DateTime? @db.Timestamptz(6)
-  retired_at         DateTime? @db.Timestamptz(6)
+  created_at         DateTime      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  activated_at       DateTime?     @db.Timestamptz(6)
+  retired_at         DateTime?     @db.Timestamptz(6)
   reasoning_effort   String?
+  agent_turns        agent_turns[]
   ai_runs            ai_runs[]
 
   @@unique([capability, version_number], map: "ai_prompt_versions_capability_version_key")
@@ -73,6 +195,7 @@ model ai_runs {
   tool_call_count              Int                            @default(0)
   usage_measurement_status     String?
   cost_calculation_status      String?
+  agent_turns                  agent_turns?
   ai_run_sources               ai_run_sources[]
   job_runs                     job_runs?                      @relation(fields: [job_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "ai_runs_job_run_fkey")
   ai_prompt_versions           ai_prompt_versions             @relation(fields: [prompt_version_id, provider], references: [id, provider], onUpdate: NoAction, map: "ai_runs_prompt_version_provider_fkey")
@@ -493,6 +616,7 @@ model companies {
   updated_at                                                                                DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   archived_at                                                                               DateTime?                        @db.Timestamptz(6)
   current_data_use_policy_id                                                                String?                          @db.Uuid
+  agent_conversations                                                                       agent_conversations[]
   members                                                                                   members                          @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?       @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
   company_brains                                                                            company_brains?
@@ -1650,6 +1774,9 @@ model members {
   lock_version                                                            BigInt                                      @default(0)
   created_at                                                              DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                                                              DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  agent_conversations_agent_conversations_archived_by_member_idTomembers  agent_conversations[]                       @relation("agent_conversations_archived_by_member_idTomembers")
+  agent_conversations_agent_conversations_owner_member_idTomembers        agent_conversations[]                       @relation("agent_conversations_owner_member_idTomembers")
+  agent_turns                                                             agent_turns[]
   audit_events                                                            audit_events[]
   campaign_batch_dismissals                                               campaign_batch_dismissals[]
   campaign_bounce_acknowledgements                                        campaign_bounce_acknowledgements[]
@@ -2653,6 +2780,7 @@ model roles {
   activated_at                                                                           DateTime?                                @db.Timestamptz(6)
   paused_at                                                                              DateTime?                                @db.Timestamptz(6)
   archived_at                                                                            DateTime?                                @db.Timestamptz(6)
+  agent_conversations                                                                    agent_conversations[]
   campaigns                                                                              campaigns[]
   candidacies                                                                            candidacies[]
   candidate_state_events                                                                 candidate_state_events[]
