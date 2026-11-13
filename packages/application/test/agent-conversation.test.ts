@@ -82,7 +82,7 @@ const request: RequestAgentTurnCommand = {
 const step: RecordAgentTurnStepCommand = {
   ...runner,
   assistantText: "Here is what I found.",
-  costMicroUsd: 1200,
+  cost: { costMicroUsd: 1200, status: "calculated" },
   displayJson: { card: "people" },
   final: true,
   inputTokens: 100,
@@ -182,13 +182,20 @@ describe("agent turn commands", () => {
       { assistantText: "a".repeat(20_001) },
       { inputTokens: -1 },
       { outputTokens: agentConversationLimits.tokensPerStepMaximum + 1 },
-      { costMicroUsd: -1 },
-      { costMicroUsd: 0.5 },
+      { cost: { costMicroUsd: -1, status: "calculated" as const } },
+      { cost: { costMicroUsd: 0.5, status: "calculated" as const } },
+      { cost: { status: "calculated" as const } },
+      { cost: { costMicroUsd: 5, status: "unknown" as const } },
+      { cost: { costMicroUsd: 5, status: "unpriced" as const } },
+      { cost: { status: "estimated" } },
       { displayJson: { text: "a".repeat(33_000) } },
       { providerStateJson: { text: "a".repeat(66_000) } },
     ]) {
       await expect(
-        recordAgentTurnStep(ports, { ...step, ...patch }),
+        recordAgentTurnStep(ports, {
+          ...step,
+          ...patch,
+        } as RecordAgentTurnStepCommand),
       ).resolves.toEqual({ outcome: "invalid_request" });
     }
     expect(call).toHaveBeenCalledTimes(1);
@@ -199,7 +206,7 @@ describe("agent turn commands", () => {
     await recordAgentTurnStep(ports, {
       ...step,
       assistantText: "",
-      costMicroUsd: null,
+      cost: { status: "unknown" },
       displayJson: null,
     });
     expect(call).toHaveBeenCalledTimes(1);

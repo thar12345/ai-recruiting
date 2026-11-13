@@ -45,6 +45,7 @@ import type {
   SettleAgentToolCallResult,
   StopAgentTurnResult,
 } from "@provena/application";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 /**
  * Worker-only retention sweep of agent chat: the daily cron calls it in
@@ -983,8 +984,10 @@ export function createAgentConversationRepository(
             ${c.correlationId}::uuid)`,
         readRequest,
       ),
-    recordAgentTurnStep: (c) =>
-      run(
+    recordAgentTurnStep: (c) => {
+      // A cost the door cannot record is sent as no status, which it refuses.
+      const cost = aiRunCostArguments(c.cost);
+      return run(
         () => execute`select outcome, message_id as "messageId",
           message_ordinal as "messageOrdinal"
           from private.record_agent_turn_step(
@@ -992,10 +995,11 @@ export function createAgentConversationRepository(
             ${c.turnId}::uuid, ${c.runnerToken}::uuid, ${c.stepIndex}::integer,
             ${c.assistantText}::text, ${json(c.displayJson)}::jsonb,
             ${json(c.providerStateJson)}::jsonb, ${c.inputTokens}::integer,
-            ${c.outputTokens}::integer, ${c.costMicroUsd}::bigint,
-            ${c.final}::boolean)`,
+            ${c.outputTokens}::integer, ${cost?.costMicroUsd ?? null}::bigint,
+            ${c.final}::boolean, ${cost?.status ?? null}::text)`,
         readStep,
-      ),
+      );
+    },
     beginAgentToolCall: (c) =>
       run(
         () => execute`select outcome, tool_call_id as "toolCallId",

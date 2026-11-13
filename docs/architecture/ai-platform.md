@@ -180,6 +180,9 @@ reasoning tokens and each `web_search_call` item come from the response
 across the rounds of one run. A response with no usable usage reports none, and
 so does a sourcing chat answer whose one repair round threw, because that round
 may have been billed before it failed.
+The agent chat adapter maps each AI SDK step's usage the same way
+(`packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`), and a step that
+reports no input or output count reports none rather than zero.
 
 The command that settles the run prices that usage with `priceOpenAiRun`
 (`packages/application/src/ai-run-cost.ts`) from the one dated price table in

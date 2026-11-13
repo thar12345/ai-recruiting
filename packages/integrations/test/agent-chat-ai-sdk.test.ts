@@ -195,7 +195,13 @@ describe("what a step yields", () => {
           version: 1,
         },
         type: "finish",
-        usage: { inputTokens: 10, outputTokens: 5 },
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 5,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       },
     ]);
   });
@@ -240,7 +246,32 @@ describe("what a step yields", () => {
     });
   });
 
-  it("reports zero usage when the provider reports none", async () => {
+  it("reports cached and reasoning tokens beside the totals", async () => {
+    const model = modelWith([
+      ...textParts("Hi"),
+      {
+        finishReason: { raw: "stop", unified: "stop" },
+        type: "finish",
+        usage: {
+          inputTokens: { cacheRead: 4, cacheWrite: 0, noCache: 6, total: 10 },
+          outputTokens: { reasoning: 2, text: 3, total: 5 },
+        },
+      },
+    ]);
+    const events = await collect(model);
+    expect(events.at(-1)).toMatchObject({
+      type: "finish",
+      usage: {
+        cachedInputTokens: 4,
+        inputTokens: 10,
+        outputTokens: 5,
+        reasoningTokens: 2,
+        webSearchCalls: 0,
+      },
+    });
+  });
+
+  it("reports no usage, never a free step, when the provider reports none", async () => {
     const model = modelWith([
       ...textParts("Hi"),
       {
@@ -264,7 +295,7 @@ describe("what a step yields", () => {
     const events = await collect(model);
     expect(events.at(-1)).toMatchObject({
       type: "finish",
-      usage: { inputTokens: 0, outputTokens: 0 },
+      usage: null,
     });
   });
 

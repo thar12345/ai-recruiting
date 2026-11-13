@@ -1,3 +1,4 @@
+import { priceOpenAiRun } from "./ai-run-cost.ts";
 import {
   agentConversationLimits,
   beginAgentToolCall,
@@ -513,7 +514,8 @@ export async function runAgentTurn(
       const result = await recordAgentTurnStep(deps.doors, {
         ...fence,
         assistantText: storableText(text),
-        costMicroUsd: null,
+        // Only a final write adds cost, so a checkpoint carries none.
+        cost: { status: "unknown" },
         displayJson: null,
         final: false,
         inputTokens: 0,
@@ -610,11 +612,13 @@ export async function runAgentTurn(
     const recorded = await recordAgentTurnStep(deps.doors, {
       ...fence,
       assistantText: storedText,
-      costMicroUsd: null,
+      cost: priceOpenAiRun(start.prompt.model, finished.usage, {
+        now: () => new Date(deps.clock.nowMs()),
+      }),
       displayJson: null,
       final: true,
-      inputTokens: tokenCount(finished.usage.inputTokens),
-      outputTokens: tokenCount(finished.usage.outputTokens),
+      inputTokens: tokenCount(finished.usage?.inputTokens ?? 0),
+      outputTokens: tokenCount(finished.usage?.outputTokens ?? 0),
       providerStateJson: providerState,
       stepIndex,
     });

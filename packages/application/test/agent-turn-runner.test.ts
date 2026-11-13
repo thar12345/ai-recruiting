@@ -58,7 +58,8 @@ describe("a normal turn", () => {
     expect(doors.steps).toEqual([
       expect.objectContaining({
         assistantText: "",
-        costMicroUsd: null,
+        // model-x has no dated price.
+        cost: { status: "unpriced" },
         final: true,
         inputTokens: 100,
         outputTokens: 20,
@@ -885,13 +886,60 @@ describe("what the model sends back", () => {
       step(text("Done"), {
         providerState: null,
         type: "finish",
-        usage: { inputTokens: Number.NaN, outputTokens: 1e12 },
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: Number.NaN,
+          outputTokens: 1e12,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       }),
     ]);
     await run(harness);
     expect(harness.doors.steps[0]).toMatchObject({
       inputTokens: 0,
       outputTokens: 100_000_000,
+    });
+  });
+});
+
+describe("what a turn costs", () => {
+  const priced = {
+    ...start,
+    prompt: { ...start.prompt, model: "gpt-6-sol" },
+  };
+
+  it("prices a final step from its reported usage and a checkpoint at none", async () => {
+    const harness = createHarness([
+      step(text("a"), { delayMs: 2_000 }, text("b"), finish()),
+    ]);
+    const report = runAgentTurn(harness.dependencies, priced);
+    await vi.advanceTimersByTimeAsync(2_500);
+    await report;
+    // gpt-6-sol: 100 input at 2,000 and 20 output at 10,000 nano-USD a token.
+    expect(
+      harness.doors.steps.map((entry) => [entry.final, entry.cost]),
+    ).toEqual([
+      [false, { status: "unknown" }],
+      [true, { costMicroUsd: 400, status: "calculated" }],
+    ]);
+  });
+
+  it("records an unpriced model with no amount", async () => {
+    const harness = createHarness([step(text("Done"), finish())]);
+    await runAgentTurn(harness.dependencies, start);
+    expect(harness.doors.steps[0]?.cost).toEqual({ status: "unpriced" });
+  });
+
+  it("records a step that reported no usage as unknown, never a free step", async () => {
+    const harness = createHarness([
+      step(text("Done"), { providerState: null, type: "finish", usage: null }),
+    ]);
+    await runAgentTurn(harness.dependencies, priced);
+    expect(harness.doors.steps[0]).toMatchObject({
+      cost: { status: "unknown" },
+      inputTokens: 0,
+      outputTokens: 0,
     });
   });
 });

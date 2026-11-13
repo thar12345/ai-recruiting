@@ -1361,7 +1361,7 @@ it("serves the agent conversation doors only to an open web handle", async () =>
       database.recordAgentTurnStep({
         ...runner,
         assistantText: "a",
-        costMicroUsd: null,
+        cost: { status: "unknown" as const },
         displayJson: null,
         final: false,
         inputTokens: 0,

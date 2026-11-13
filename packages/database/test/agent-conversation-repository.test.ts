@@ -214,7 +214,7 @@ describe("agent turn runner repository", () => {
       fixture.port.recordAgentTurnStep({
         ...runner,
         assistantText: "Answer",
-        costMicroUsd: null,
+        cost: { status: "unknown" as const },
         displayJson: { card: 1 },
         final: false,
         inputTokens: 10,
@@ -241,7 +241,44 @@ describe("agent turn runner repository", () => {
       5,
       null,
       false,
+      "unknown",
     ]);
+  });
+
+  it("sends a priced step's exact amount and its status", async () => {
+    const fixture = setup([
+      { outcome: "recorded", messageId: id(20), messageOrdinal: 4 },
+    ]);
+    await fixture.port.recordAgentTurnStep({
+      ...runner,
+      assistantText: "Answer",
+      cost: { costMicroUsd: 400, status: "calculated" },
+      displayJson: null,
+      final: true,
+      inputTokens: 100,
+      outputTokens: 20,
+      providerStateJson: null,
+      stepIndex: 0,
+    });
+    expect(fixture.values[0]?.slice(-3)).toEqual([400, true, "calculated"]);
+  });
+
+  it("sends a cost the door cannot record as no status, which the door refuses", async () => {
+    const fixture = setup([
+      { outcome: "invalid_request", messageId: null, messageOrdinal: null },
+    ]);
+    await fixture.port.recordAgentTurnStep({
+      ...runner,
+      assistantText: "Answer",
+      cost: { costMicroUsd: -1, status: "calculated" },
+      displayJson: null,
+      final: true,
+      inputTokens: 100,
+      outputTokens: 20,
+      providerStateJson: null,
+      stepIndex: 0,
+    });
+    expect(fixture.values[0]?.slice(-3)).toEqual([null, true, null]);
   });
 
   it.each([
@@ -256,7 +293,7 @@ describe("agent turn runner repository", () => {
       fixture.port.recordAgentTurnStep({
         ...runner,
         assistantText: "a",
-        costMicroUsd: 0,
+        cost: { costMicroUsd: 0, status: "calculated" as const },
         displayJson: null,
         final: true,
         inputTokens: 0,

@@ -611,12 +611,11 @@ describe("schema compatibility", () => {
     // to it. No worker calls them and an older web never did, so the worker
     // minimum and the ledger floor stay put.
     // The AI run cost revision adds door signatures that carry a priced cost
-    // beside the existing ones. A worker that predates it still calls the old
-    // signatures and records every run unknown, so the worker minimum moves to
-    // it for the build that prices; the web minimum and the ledger floor stay
-    // put.
+    // beside the existing ones. A worker or web build that prices calls the new
+    // signatures, so each minimum moves to it. The ledger floor stays put: the
+    // old signatures remain and an older build records every run unknown.
     expect(MAX_SCHEMA_REVISION).toBe("20261113230800");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113230700");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113230800");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

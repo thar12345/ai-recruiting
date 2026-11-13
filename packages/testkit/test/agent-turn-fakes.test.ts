@@ -66,7 +66,13 @@ describe("FakeAgentModel", () => {
         providerState: { reasoning: [] },
         text: ["Hello ", "there"],
         toolCalls: [{ input: { a: 1 }, toolName: "roles_list" }],
-        usage: { inputTokens: 7, outputTokens: 3 },
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 7,
+          outputTokens: 3,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       },
     ]);
     expect(await collect(model)).toEqual([
@@ -81,7 +87,13 @@ describe("FakeAgentModel", () => {
       {
         providerState: { reasoning: [] },
         type: "finish",
-        usage: { inputTokens: 7, outputTokens: 3 },
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 7,
+          outputTokens: 3,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       },
     ]);
     expect(model.calls).toEqual([
@@ -213,7 +225,7 @@ describe("FakeAgentTurnStore", () => {
     const step = {
       ...fence,
       assistantText: "Hi",
-      costMicroUsd: null,
+      cost: { status: "unknown" as const },
       displayJson: null,
       final: true,
       inputTokens: 5,

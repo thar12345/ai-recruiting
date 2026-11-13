@@ -13,6 +13,7 @@ import type {
   AgentModelToolSpec,
   AgentTurnErrorCode,
 } from "@provena/application";
+import { isModelUsage, type ModelUsage } from "@provena/domain";
 import {
   jsonSchema,
   streamText,
@@ -272,13 +273,39 @@ function failed(error: AgentChatFailure): AgentModelEvent {
   };
 }
 
+/**
+ * What the SDK reported for one step, or null when it reported no input or
+ * output count: a step that did not say is unmeasured, never a free step. The
+ * SDK's input count includes cached tokens and its output count includes
+ * reasoning tokens, as the Responses API's do. The agent offers no hosted tool.
+ */
+function modelUsageOf(
+  usage: Readonly<{
+    inputTokenDetails?: Readonly<{ cacheReadTokens?: number | undefined }>;
+    inputTokens: number | undefined;
+    outputTokenDetails?: Readonly<{ reasoningTokens?: number | undefined }>;
+    outputTokens: number | undefined;
+  }>,
+): ModelUsage | null {
+  if (usage.inputTokens === undefined || usage.outputTokens === undefined)
+    return null;
+  const reading = {
+    cachedInputTokens: usage.inputTokenDetails?.cacheReadTokens ?? 0,
+    inputTokens: usage.inputTokens,
+    outputTokens: usage.outputTokens,
+    reasoningTokens: usage.outputTokenDetails?.reasoningTokens ?? 0,
+    webSearchCalls: 0,
+  };
+  return isModelUsage(reading) ? Object.freeze(reading) : null;
+}
+
 async function* streamStep(
   languageModel: (modelId: string) => LanguageModel,
   request: AgentModelStepRequest,
 ): AsyncGenerator<AgentModelEvent> {
   if (request.signal.aborted) return;
   const reasoning = new Map<string, ReasoningItem>();
-  let usage: { inputTokens?: number; outputTokens?: number } = {};
+  let usage: ModelUsage | null = null;
   let finishReason: string | undefined;
   try {
     const result = streamText({
@@ -328,10 +355,7 @@ async function* streamStep(
           type: "tool_call",
         };
       } else if (part.type === "finish-step") {
-        usage = {
-          inputTokens: part.usage.inputTokens ?? 0,
-          outputTokens: part.usage.outputTokens ?? 0,
-        };
+        usage = modelUsageOf(part.usage);
         finishReason = part.finishReason;
       } else if (part.type === "error") {
         if (request.signal.aborted) return;
@@ -359,10 +383,7 @@ async function* streamStep(
     yield {
       providerState: providerStateOf(reasoning),
       type: "finish",
-      usage: {
-        inputTokens: usage.inputTokens ?? 0,
-        outputTokens: usage.outputTokens ?? 0,
-      },
+      usage,
     };
 }
 

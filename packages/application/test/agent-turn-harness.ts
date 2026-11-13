@@ -249,7 +249,13 @@ export const finish = (
 ): AgentModelEvent => ({
   providerState,
   type: "finish",
-  usage: { inputTokens: 100, outputTokens: 20 },
+  usage: {
+    cachedInputTokens: 0,
+    inputTokens: 100,
+    outputTokens: 20,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  },
 });
 export const call = (
   callId: string,

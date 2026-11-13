@@ -6,6 +6,8 @@
  * vocabularies and limits exported here.
  */
 
+import type { AiRunCost } from "@provena/domain";
+
 export type AgentConversationActor = Readonly<{
   actorAuthUserId: string;
   actorMemberId: string;
@@ -202,7 +204,8 @@ export type RunnerTurnCommand = AgentConversationActor &
 export type RecordAgentTurnStepCommand = RunnerTurnCommand &
   Readonly<{
     assistantText: string;
-    costMicroUsd: number | null;
+    /** The step's priced cost. A step that is not final records `unknown`. */
+    cost: AiRunCost;
     displayJson: AgentJsonValue | null;
     /** True when the step is finished: usage and the step count land once. */
     final: boolean;
@@ -708,6 +711,21 @@ export function integerBetween(
   );
 }
 
+/** An amount only on a calculated step, within what one step may cost. */
+function isValidStepCost(cost: AiRunCost): boolean {
+  if (typeof cost !== "object" || cost === null) return false;
+  if (cost.status === "calculated")
+    return integerBetween(
+      cost.costMicroUsd,
+      0,
+      agentConversationLimits.costMicroUsdPerStepMaximum,
+    );
+  return (
+    (cost.status === "unpriced" || cost.status === "unknown") &&
+    !("costMicroUsd" in cost)
+  );
+}
+
 const timestampTextPattern =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/u;
 
@@ -837,12 +855,7 @@ export async function recordAgentTurnStep(
       0,
       agentConversationLimits.tokensPerStepMaximum,
     ) ||
-    (command.costMicroUsd !== null &&
-      !integerBetween(
-        command.costMicroUsd,
-        0,
-        agentConversationLimits.costMicroUsdPerStepMaximum,
-      )) ||
+    !isValidStepCost(command.cost) ||
     !optionalJsonWithin(
       command.displayJson,
       agentConversationLimits.displayJsonMaximumBytes,

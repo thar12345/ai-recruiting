@@ -19,7 +19,12 @@ import {
   type Database,
 } from "../../packages/database/src/client.ts";
 import {
+  aiRunCostMinor,
+  priceModelUsage,
+} from "../../packages/domain/src/index.ts";
+import {
   FakeAgentModel,
+  syntheticModelUsage,
   assertNoPersonalData,
   syntheticPersonalData,
   type FakeAgentStep,
@@ -245,7 +250,7 @@ export async function verifyAgentTurnRuntime(
            prompt_template, output_schema_json, schema_hash)
          select $1::uuid, 'agent_chat_turn',
            coalesce(max(version_number), 0) + 1, 'synthetic-provider',
-           'synthetic-model', 'Synthetic agent runtime prompt',
+           'gpt-6-sol', 'Synthetic agent runtime prompt',
            '{"type":"string"}'::jsonb, 'sha256:synthetic-agent-runtime'
          from app.ai_prompt_versions where capability = 'agent_chat_turn'`,
         [promptVersionId],
@@ -320,6 +325,37 @@ export async function verifyAgentTurnRuntime(
         [started.turnId],
       );
       assert.equal(runs[0]?.status, "succeeded");
+      // Both steps reported the fake's default usage, so the turn's cost is
+      // twice one priced step: exact micro-USD on the turn and the run, and
+      // whole cents rounded up on the run. A model with no price records none.
+      const stepCost = priceModelUsage(
+        "openai",
+        started.prompt.model,
+        syntheticModelUsage(100, 20),
+        new Date(),
+      );
+      const expectedMicro =
+        stepCost.status === "calculated" ? stepCost.costMicroUsd * 2 : null;
+      const costs = await read<Record<string, string | null>>(
+        `select turn.cost_calculation_status as turn_status,
+                turn.cost_micro_usd::text as turn_micro,
+                run.cost_calculation_status as run_status,
+                run.cost_micro_usd::text as run_micro,
+                run.cost_minor::text as run_minor
+           from app.agent_turns as turn
+           join app.ai_runs as run on run.id = turn.ai_run_id
+          where turn.id = $1::uuid`,
+        [started.turnId],
+      );
+      const expectedStatus = expectedMicro === null ? "unpriced" : "calculated";
+      assert.deepEqual(costs[0], {
+        run_micro: expectedMicro === null ? null : String(expectedMicro),
+        run_minor:
+          expectedMicro === null ? "0" : String(aiRunCostMinor(expectedMicro)),
+        run_status: expectedStatus,
+        turn_micro: expectedMicro === null ? null : String(expectedMicro),
+        turn_status: expectedStatus,
+      });
     }
 
     // 2. A client that is gone still gets its turn finished and saved. ---------
@@ -415,7 +451,7 @@ export async function verifyAgentTurnRuntime(
         actorAuthUserId: authUserId,
         actorMemberId: memberId,
         assistantText: "late",
-        costMicroUsd: null,
+        cost: { status: "unknown" },
         displayJson: null,
         final: true,
         inputTokens: 1,

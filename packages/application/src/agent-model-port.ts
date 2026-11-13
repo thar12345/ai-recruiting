@@ -1,3 +1,5 @@
+import type { ModelUsage } from "@provena/domain";
+
 import type {
   AgentConversationActor,
   AgentJsonValue,
@@ -74,11 +76,6 @@ export type AgentModelStepRequest = Readonly<{
   tools: readonly AgentModelToolSpec[];
 }>;
 
-export type AgentModelUsage = Readonly<{
-  inputTokens: number;
-  outputTokens: number;
-}>;
-
 export type AgentModelEvent =
   | Readonly<{ text: string; type: "text_delta" }>
   | Readonly<{
@@ -91,7 +88,9 @@ export type AgentModelEvent =
   | Readonly<{
       providerState: AgentJsonValue | null;
       type: "finish";
-      usage: AgentModelUsage;
+      /** What the provider reported for the step; null when it reported none.
+       * The runner prices it, never the adapter. */
+      usage: ModelUsage | null;
     }>
   /** The step cannot continue. `errorCode` is the closed cause, never a message. */
   | Readonly<{

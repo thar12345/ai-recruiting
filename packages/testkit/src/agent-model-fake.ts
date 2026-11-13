@@ -6,6 +6,9 @@ import type {
   AgentModelStepRequest,
   AgentTurnErrorCode,
 } from "@provena/application";
+import type { ModelUsage } from "@provena/domain";
+
+import { syntheticModelUsage } from "./model-usage.ts";
 
 export type FakeAgentToolCall = Readonly<{
   /** The provider's call id; one is made up when omitted. */
@@ -26,7 +29,8 @@ export type FakeAgentStep = Readonly<{
   /** Text deltas, in order. */
   text?: readonly string[];
   toolCalls?: readonly FakeAgentToolCall[];
-  usage?: Readonly<{ inputTokens: number; outputTokens: number }>;
+  /** Reported usage; null is a step that reported none. Default 100 and 20. */
+  usage?: ModelUsage | null;
 }>;
 
 /** What a step was asked, for assertions. */
@@ -143,7 +147,8 @@ export class FakeAgentModel implements AgentModelPort {
     yield {
       providerState: step.providerState ?? null,
       type: "finish",
-      usage: step.usage ?? { inputTokens: 100, outputTokens: 20 },
+      usage:
+        step.usage === undefined ? syntheticModelUsage(100, 20) : step.usage,
     };
   }
 }

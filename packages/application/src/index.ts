@@ -142,7 +142,6 @@ export {
   type AgentModelToolCall,
   type AgentModelToolResult,
   type AgentModelToolSpec,
-  type AgentModelUsage,
   type AgentToolCallRequest,
   type AgentToolDescriptor,
   type AgentToolExecution,
