@@ -1,0 +1,23 @@
+{
+  "name": "@provena/agent-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@provena/application": "workspace:*",
+    "@provena/contracts": "workspace:*",
+    "@provena/domain": "workspace:*",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "vitest": "4.1.12"
+  }
+}

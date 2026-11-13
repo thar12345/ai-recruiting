@@ -1,0 +1,14 @@
+import type { AgentTool } from "./contract.ts";
+import { companiesGet } from "./companies/companies-get.ts";
+import { companiesSearch } from "./companies/companies-search.ts";
+import { whoami } from "./members/whoami.ts";
+import { rolesGet } from "./roles/roles-get.ts";
+import { rolesList } from "./roles/roles-list.ts";
+
+export const agentToolCatalogue: readonly AgentTool[] = Object.freeze([
+  whoami,
+  companiesSearch,
+  companiesGet,
+  rolesList,
+  rolesGet,
+]);

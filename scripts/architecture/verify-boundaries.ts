@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 
 import { ESLint } from "eslint";
 
+import { agentToolNeverCapabilities } from "../../packages/agent-tools/src/never-capabilities.js";
+
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const webRoot = fileURLToPath(new URL("../../apps/web/", import.meta.url));
 const workflowsRoot = fileURLToPath(
@@ -129,6 +131,82 @@ async function main() {
       source: 'import "@provena/domain/src/private";',
     },
   ]);
+
+  const agentToolFixture = "packages/agent-tools/src/fixture.ts";
+  await verifyEslintCases(packageEslint, agentToolFixture, [
+    {
+      allowed: true,
+      name: "agent tools use an application read command",
+      source: 'import { loadRoleIdentity } from "@provena/application";',
+    },
+    {
+      allowed: true,
+      name: "agent tools use contracts",
+      source: 'import { toolResultKinds } from "@provena/contracts";',
+    },
+    {
+      allowed: true,
+      name: "agent tools use domain",
+      source: 'import { roleLifecycleStatuses } from "@provena/domain";',
+    },
+    {
+      allowed: true,
+      name: "agent tools use zod",
+      source: 'import { z } from "zod";',
+    },
+    ...[
+      ["runtime database", "@provena/database"],
+      ["web server config", "@provena/config/web-server"],
+      ["provider adapter", "@provena/integrations/exa"],
+      ["observability", "@provena/observability"],
+      ["testkit", "@provena/testkit"],
+      ["OpenAI SDK", "openai"],
+      ["AI SDK", "ai"],
+      ["AI SDK provider", "@ai-sdk/openai"],
+      ["Next.js", "next"],
+      ["React", "react"],
+      ["Inngest", "inngest"],
+      ["private package source", "@provena/domain/src/private"],
+    ].map(([name, specifier]) => ({
+      allowed: false,
+      name: `agent tools cannot import ${name}`,
+      source: `import "${specifier}";`,
+    })),
+    {
+      allowed: false,
+      name: "agent tools cannot import the application namespace for a never capability",
+      source: 'import * as application from "@provena/application";',
+    },
+    ...agentToolNeverCapabilities.map((name) => ({
+      allowed: false,
+      name: `agent tools cannot import ${name}`,
+      source: `import { ${name} } from "@provena/application";`,
+    })),
+  ]);
+
+  const agentToolConfig: unknown =
+    await packageEslint.calculateConfigForFile(agentToolFixture);
+  const restrictedConfig = (
+    agentToolConfig as {
+      rules?: Record<string, unknown>;
+    }
+  ).rules?.["no-restricted-imports"];
+  const configuredNever = (
+    (restrictedConfig as [unknown, { paths?: unknown[] }] | undefined)?.[1]
+      ?.paths ?? []
+  ).flatMap((entry) =>
+    typeof entry === "object" &&
+    entry !== null &&
+    "importNames" in entry &&
+    Array.isArray(entry.importNames)
+      ? (entry.importNames as string[])
+      : [],
+  );
+  assert.deepEqual(
+    [...configuredNever].sort(),
+    [...agentToolNeverCapabilities].sort(),
+    "the ESLint never list and agentToolNeverCapabilities must match",
+  );
 
   const originalWorkingDirectory = process.cwd();
   process.chdir(webRoot);
@@ -490,6 +568,19 @@ async function main() {
   );
   assert.match(forbiddenOutput, /apps-use-public-package-exports/);
   assert.match(forbiddenOutput, /contracts-uses-public-package-exports/);
+
+  const agentToolsCruise = runDependencyFixture(
+    "packages/agent-tools/src/forbidden.ts",
+    "packages/database/src/index.ts",
+  );
+  const agentToolsOutput = `${agentToolsCruise.stdout}${agentToolsCruise.stderr}`;
+  assert.notEqual(
+    agentToolsCruise.status,
+    0,
+    "an agent tool importing the database unexpectedly passed",
+  );
+  assert.match(agentToolsOutput, /agent-tools-package-boundary/);
+  assert.match(agentToolsOutput, /agent-tools-uses-public-package-exports/);
 
   const nameTableCruise = runDependencyFixture(
     "apps/web/first-name-gender.ts",

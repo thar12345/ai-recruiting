@@ -8,21 +8,30 @@ database and integrations, then the apps. Two rule sets enforce it:
 `eslint.config.mjs`. `scripts/architecture/verify-boundaries.ts` proves the
 rules reject forbidden imports. All of them run in `pnpm check`.
 
-| Unit                     | Responsibility                                                        | May depend on                                                      |
-| ------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `packages/domain`        | Framework-free invariants and state rules.                            | Nothing. No npm, core or `@provena/*` imports.                     |
-| `packages/contracts`     | Zod schemas for events, wire formats and AI output.                   | `domain`, `zod`.                                                   |
-| `packages/application`   | Use cases and the ports they need.                                    | `contracts`, `domain`.                                             |
-| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`.                             |
-| `packages/integrations`  | Provider adapters. No root export, only reviewed `exports` subpaths.  | `application`, `contracts`, `domain`, provider SDKs.               |
-| `packages/config`        | Zod-validated environment loading per runtime. No root export.        | Itself, `zod`, `server-only`.                                      |
-| `packages/observability` | Logging, OpenTelemetry context, Sentry scrubbers and trace redaction. | Itself.                                                            |
-| `packages/testkit`       | Fakes, conformance suites and the personal-data canary.               | `application`, `contracts`, `domain`, `integrations`.              |
-| `apps/web`               | Product UI, server actions, Slack ingress, probes.                    | Every package except `testkit`. Narrow subpaths of `integrations`. |
-| `apps/workflows`         | Next.js app with no UI. Serves Inngest functions, webhooks, probes.   | `application`, `config`, `contracts`, `database`, `integrations`.  |
-| `supabase/`              | The only DDL authority: migrations, seeds, pgTAP tests, config.       | Not applicable.                                                    |
-| `scripts/`               | Tooling run with tsx: verifiers, local stack, backup, operators.      | No package boundary rule.                                          |
-| `infrastructure/`        | Runbook text, a CloudFormation template, backup classification.       | Not applicable.                                                    |
+| Unit                     | Responsibility                                                        | May depend on                                                        |
+| ------------------------ | --------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `packages/domain`        | Framework-free invariants and state rules.                            | Nothing. No npm, core or `@provena/*` imports.                       |
+| `packages/contracts`     | Zod schemas for events, wire formats and AI output.                   | `domain`, `zod`.                                                     |
+| `packages/application`   | Use cases and the ports they need.                                    | `contracts`, `domain`.                                               |
+| `packages/agent-tools`   | Framework-free chat tool layer. No app imports it yet.                | `application`, `contracts`, `domain`, `zod`.                         |
+| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`.                               |
+| `packages/integrations`  | Provider adapters. No root export, only reviewed `exports` subpaths.  | `application`, `contracts`, `domain`, provider SDKs.                 |
+| `packages/config`        | Zod-validated environment loading per runtime. No root export.        | Itself, `zod`, `server-only`.                                        |
+| `packages/observability` | Logging, OpenTelemetry context, Sentry scrubbers and trace redaction. | Itself.                                                              |
+| `packages/testkit`       | Fakes, conformance suites and the personal-data canary.               | `agent-tools`, `application`, `contracts`, `domain`, `integrations`. |
+| `apps/web`               | Product UI, server actions, Slack ingress, probes.                    | Every package except `testkit`. Narrow subpaths of `integrations`.   |
+| `apps/workflows`         | Next.js app with no UI. Serves Inngest functions, webhooks, probes.   | `application`, `config`, `contracts`, `database`, `integrations`.    |
+| `supabase/`              | The only DDL authority: migrations, seeds, pgTAP tests, config.       | Not applicable.                                                      |
+| `scripts/`               | Tooling run with tsx: verifiers, local stack, backup, operators.      | No package boundary rule.                                            |
+| `infrastructure/`        | Runbook text, a CloudFormation template, backup classification.       | Not applicable.                                                      |
+
+`packages/agent-tools` adapts application commands into model-callable tools. Its
+runner validates input, checks the Company and Role focus and the runtime gates,
+and returns one result shape whose model projection is at most 4 KiB. ESLint bans
+the member-administration, sending-authority and client Slack decision exports by
+name (`agentToolNeverCapabilities`, cross-checked by `verify-boundaries.ts`), and
+bans `config`, `database`, `integrations`, `observability`, `testkit`, model SDKs,
+`next`, `react` and `inngest`.
 
 Cross-cutting rules in `dependency-cruiser.config.mjs`:
 

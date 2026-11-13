@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@provena/agent-tools": "workspace:*",
     "@provena/application": "workspace:*",
     "@provena/contracts": "workspace:*",
     "@provena/domain": "workspace:*",

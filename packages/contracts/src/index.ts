@@ -673,3 +673,5 @@ export {
   type LinkedInImportRowFailureCode,
   type LinkedInImportRowOutcome,
 } from "./linkedin-import.ts";
+
+export { toolResultKinds, type ToolResultKind } from "./agent-tool-results.ts";

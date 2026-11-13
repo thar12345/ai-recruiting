@@ -1,0 +1,252 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { toolResultKinds } from "@provena/contracts";
+
+import {
+  agentToolCatalogue,
+  agentToolNeverCapabilities,
+  modelToolSpec,
+  runtimeGates,
+  selectOfferedTools,
+  strictModelSchemaProblems,
+  toModelJsonSchema,
+  type RuntimeGate,
+  type ToolFocus,
+} from "../src/index.js";
+import { ids } from "./support.js";
+
+const sourceRoot = fileURLToPath(new URL("../src/", import.meta.url));
+const applicationIndex = readFileSync(
+  fileURLToPath(new URL("../../application/src/index.ts", import.meta.url)),
+  "utf8",
+);
+
+function sourceFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? sourceFiles(join(directory, entry.name))
+      : entry.name.endsWith(".ts")
+        ? [join(directory, entry.name)]
+        : [],
+  );
+}
+
+/**
+ * The model-facing input schema of every tool. A change to a hash needs a
+ * `version` bump on the tool, and both land in this table in the same change,
+ * so a reviewer sees the contract move.
+ */
+const schemaPins = [
+  {
+    name: "whoami",
+    sha256: "32062bdb9024160d3b9816f12ba2f337808ee107449f8bf08d55b0026944f51e",
+    version: 1,
+  },
+  {
+    name: "companies_search",
+    sha256: "c918d828ce821dc02a950fff57b9ee5fb6206327ab7451c5d0fc6bd332f30c83",
+    version: 1,
+  },
+  {
+    name: "companies_get",
+    sha256: "472e414b83acfa4ee0eda09ff581f54564de1974695d754e80ea0a1c15cde79e",
+    version: 1,
+  },
+  {
+    name: "roles_list",
+    sha256: "871af73baf7025bb2079958f66e1342788c206b6ffb734778ebbd633ff95d9a9",
+    version: 1,
+  },
+  {
+    name: "roles_get",
+    sha256: "7df7fd5737c0ad1286b7565677f96c8b251be76ff7fbcc98bb6714e910716883",
+    version: 1,
+  },
+] as const;
+
+describe("the agent tool catalogue", () => {
+  it("has unique, well-formed names and known result kinds", () => {
+    const names = agentToolCatalogue.map((tool) => tool.name);
+
+    expect(new Set(names).size).toBe(names.length);
+    for (const tool of agentToolCatalogue) {
+      expect(tool.name).toMatch(/^[a-z][a-z0-9_]{2,63}$/u);
+      expect(toolResultKinds).toContain(tool.resultKind);
+      expect(Number.isInteger(tool.version) && tool.version >= 1).toBe(true);
+      expect(tool.description.length).toBeGreaterThan(20);
+    }
+    expect(Object.isFrozen(agentToolCatalogue)).toBe(true);
+  });
+
+  it("declares every read tool as a gate-free read that is none-scoped", () => {
+    for (const tool of agentToolCatalogue) {
+      expect(tool.tier).toBe("read");
+      expect(tool.scope).toBe("none");
+      expect(tool.gates).toEqual([]);
+      expect(tool.personalData).toBe("none");
+    }
+  });
+
+  it("gives every tool a strict-compatible model schema", () => {
+    for (const tool of agentToolCatalogue) {
+      const schema = toModelJsonSchema(tool);
+
+      expect(strictModelSchemaProblems(schema), tool.name).toEqual([]);
+      expect(schema).not.toHaveProperty("$schema");
+      expect(schema).toMatchObject({
+        additionalProperties: false,
+        type: "object",
+      });
+    }
+  });
+
+  it("detects a schema that strict mode would reject", () => {
+    const loose = z.toJSONSchema(
+      z.object({
+        optional: z.string().optional(),
+        rows: z.array(z.string()).nullable(),
+      }),
+      { io: "input" },
+    );
+
+    expect(strictModelSchemaProblems(loose)).not.toEqual([]);
+  });
+
+  it("rejects the keywords strict mode does not support and allows anyOf", () => {
+    const strict = (extra: Record<string, unknown>) => ({
+      additionalProperties: false,
+      properties: { value: { type: "string", ...extra } },
+      required: ["value"],
+      type: "object",
+    });
+    const twoPatterns = z.toJSONSchema(
+      z.strictObject({ value: z.string().regex(/^a/u).regex(/b$/u) }),
+      { io: "input" },
+    );
+    const union = z.toJSONSchema(
+      z.strictObject({
+        value: z.discriminatedUnion("kind", [
+          z.strictObject({ kind: z.literal("a") }),
+          z.strictObject({ kind: z.literal("b") }),
+        ]),
+      }),
+      { io: "input" },
+    );
+
+    expect(JSON.stringify(twoPatterns)).toContain("allOf");
+    expect(strictModelSchemaProblems(twoPatterns)).toEqual([
+      "$.properties.value: allOf is rejected by strict mode",
+    ]);
+    expect(strictModelSchemaProblems(union).join()).toContain(
+      "oneOf is rejected by strict mode",
+    );
+    for (const keyword of [
+      "allOf",
+      "oneOf",
+      "not",
+      "if",
+      "then",
+      "else",
+      "dependentSchemas",
+      "dependentRequired",
+      "patternProperties",
+    ]) {
+      expect(strictModelSchemaProblems(strict({ [keyword]: {} }))).toEqual([
+        `$.properties.value: ${keyword} is rejected by strict mode`,
+      ]);
+    }
+    expect(
+      strictModelSchemaProblems(
+        z.toJSONSchema(z.strictObject({ value: z.string().nullable() }), {
+          io: "input",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("does not mistake a property named like a keyword for the keyword", () => {
+    const schema = {
+      additionalProperties: false,
+      properties: { not: { type: "string" }, if: { type: "string" } },
+      required: ["if", "not"],
+      type: "object",
+    };
+
+    expect(strictModelSchemaProblems(schema)).toEqual([]);
+  });
+
+  it("pins each tool's schema to a version", () => {
+    expect(agentToolCatalogue.map((tool) => tool.name)).toEqual(
+      schemaPins.map((pin) => pin.name),
+    );
+    for (const tool of agentToolCatalogue) {
+      const pin = schemaPins.find((candidate) => candidate.name === tool.name);
+      const sha256 = createHash("sha256")
+        .update(JSON.stringify(toModelJsonSchema(tool)))
+        .digest("hex");
+
+      expect(
+        { name: tool.name, sha256, version: tool.version },
+        `${tool.name}: the model schema changed; bump its version and update the pin`,
+      ).toEqual(pin);
+    }
+  });
+
+  it("never imports a never capability or the whole application namespace", () => {
+    for (const file of sourceFiles(sourceRoot)) {
+      const text = readFileSync(file, "utf8");
+      if (file.endsWith("never-capabilities.ts")) continue;
+
+      expect(text, file).not.toMatch(/import\s+\*\s+as/u);
+      expect(text, file).not.toMatch(/export\s+\*\s+from/u);
+      for (const name of agentToolNeverCapabilities) {
+        expect(text, `${file} mentions ${name}`).not.toMatch(
+          new RegExp(`\\b${name}\\b`, "u"),
+        );
+      }
+    }
+  });
+
+  it("names only exports the application barrel really has", () => {
+    expect(new Set(agentToolNeverCapabilities).size).toBe(
+      agentToolNeverCapabilities.length,
+    );
+    for (const name of agentToolNeverCapabilities) {
+      expect(applicationIndex, name).toMatch(new RegExp(`\\b${name}\\b`, "u"));
+    }
+  });
+
+  it("stays within the offered-tool budget for every focus and gate set", () => {
+    const focuses: readonly ToolFocus[] = [
+      { companyId: null, roleId: null },
+      { companyId: ids.companyA, roleId: null },
+      { companyId: null, roleId: ids.roleA },
+      { companyId: ids.companyA, roleId: ids.roleA },
+    ];
+    let combinations = 0;
+    for (const focus of focuses) {
+      for (let mask = 0; mask < 2 ** runtimeGates.length; mask += 1) {
+        const gates: RuntimeGate[] = runtimeGates.filter(
+          (_gate, index) => (mask >> index) % 2 === 1,
+        );
+        const offered = selectOfferedTools({
+          catalogue: agentToolCatalogue,
+          focus,
+          gates,
+        });
+        const specs = JSON.stringify(offered.map(modelToolSpec));
+
+        expect(offered.length).toBeLessThanOrEqual(24);
+        expect(specs.length).toBeLessThanOrEqual(12_000);
+        combinations += 1;
+      }
+    }
+    expect(combinations).toBe(256);
+  });
+});

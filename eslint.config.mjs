@@ -28,15 +28,48 @@ const restrictedPackageRoots = [
   },
 ];
 
-function restrictedImports(...patterns) {
+function restrictedImportsWithPaths(extraPaths, ...patterns) {
   return [
     "error",
     {
-      paths: restrictedPackageRoots,
+      paths: [...restrictedPackageRoots, ...extraPaths],
       patterns: [...publicBoundaryPatterns, ...patterns],
     },
   ];
 }
+
+function restrictedImports(...patterns) {
+  return restrictedImportsWithPaths([], ...patterns);
+}
+
+/**
+ * Application exports an agent tool must never import. Keep this list equal to
+ * `agentToolNeverCapabilities`; `scripts/architecture/verify-boundaries.ts`
+ * fails when they differ.
+ */
+const agentToolNeverImports = {
+  name: "@provena/application",
+  importNames: [
+    "listActiveAllowlistMembers",
+    "addAllowlistMember",
+    "revokeAllowlistMember",
+    "MemberAdministrationPort",
+    "admitSendingReleaseEffect",
+    "requiresSendingReleaseEffectAdmission",
+    "SendingReleaseEffectAdmissionPort",
+    "parseAuthorizeSlackActionInput",
+    "parseAuthorizeSlackActionResult",
+    "parseRecordSubmissionDecisionInput",
+    "parseRecordSubmissionDecisionResult",
+    "parseRecordSubmissionDecisionCorrectionInput",
+    "parseRecordSubmissionDecisionCorrectionResult",
+    "SlackDecisionIngressPort",
+    "SlackDecisionCorrectionPort",
+    "updateSubmissionDecisionCard",
+  ],
+  message:
+    "An agent tool is a Member's delegate: it cannot administer Members, hold sending authority or record a client's Slack decision.",
+};
 
 function internalPackages(...packageNames) {
   return {
@@ -108,6 +141,26 @@ export default defineConfig([
           "testkit",
         ),
         frameworkImports,
+      ),
+    },
+  },
+  {
+    files: ["packages/agent-tools/**/*.ts"],
+    rules: {
+      "no-restricted-imports": restrictedImportsWithPaths(
+        [agentToolNeverImports],
+        internalPackages(
+          "config",
+          "database",
+          "integrations",
+          "observability",
+          "testkit",
+        ),
+        frameworkImports,
+        {
+          group: ["ai", "ai/**", "@ai-sdk/**"],
+          message: "Model SDKs belong to the host app, not the tool layer.",
+        },
       ),
     },
   },

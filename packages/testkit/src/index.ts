@@ -1,6 +1,17 @@
 // Deterministic test fakes and fixtures are exported from this boundary.
 export { TestClock, testUuid } from "./clock.ts";
 export {
+  FakeAgentToolPorts,
+  agentToolContext,
+  agentToolFakeIds,
+  type AgentToolFakeCompany,
+  type AgentToolFakeMember,
+  type AgentToolFakeOptions,
+  type AgentToolFakeRole,
+  type AgentToolFakeScenario,
+  type AgentToolPortMethod,
+} from "./agent-tool-fakes.ts";
+export {
   FakeCampaignCopyDrafter,
   type CampaignCopyFakeScenario,
 } from "./campaign-copy-fakes.ts";
