@@ -52,7 +52,11 @@ authenticatedTest(
   },
 );
 
-for (const path of ["/dev/design-system", "/dev/design-system/internal"]) {
+for (const path of [
+  "/dev/design-system",
+  "/dev/design-system/chat",
+  "/dev/design-system/internal",
+]) {
   test(`${path} is unavailable in production`, async ({ request }) => {
     const response = await request.get(path);
 

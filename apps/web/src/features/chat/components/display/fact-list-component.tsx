@@ -2,22 +2,19 @@
 
 import { useTranslations } from "next-intl";
 
-import type { SourcingChatTurnComponent } from "@provena/application";
+import type { ChatDisplayComponent } from "@/features/chat/chat-part-contract";
 
-type FactListComponent = Extract<
-  SourcingChatTurnComponent,
-  { kind: "fact_list" }
->;
+type FactListComponent = Extract<ChatDisplayComponent, { kind: "fact_list" }>;
 
 /** Labelled facts as a definition list under their title. */
 export function FactListComponent({
   component,
 }: Readonly<{ component: FactListComponent }>) {
-  const t = useTranslations("Product.Role.sourcing");
+  const t = useTranslations("Product.Chat.display");
   return (
     <div className="flex flex-col gap-1">
       <p className="type-label text-muted-foreground">
-        {component.title ?? t("components.factList.label")}
+        {component.title ?? t("factList.label")}
       </p>
       <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 type-body">
         {component.facts.map((fact, index) => (

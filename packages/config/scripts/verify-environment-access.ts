@@ -576,6 +576,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     new Set(["NEXT_PUBLIC_APP_ENV"]),
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
+  ["apps/web/src/app/dev/design-system/chat/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
   [
     "scripts/members/bootstrap.ts",

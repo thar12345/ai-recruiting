@@ -2,12 +2,11 @@
 
 import { useTranslations } from "next-intl";
 
-import type { SourcingChatTurnComponent } from "@provena/application";
-
 import { Button } from "@/components/ui/button";
+import type { ChatDisplayComponent } from "@/features/chat/chat-part-contract";
 
 export type SuggestedActionsComponentValue = Extract<
-  SourcingChatTurnComponent,
+  ChatDisplayComponent,
   { kind: "suggested_actions" }
 >;
 
@@ -25,10 +24,10 @@ export function SuggestedActions({
   onSend: (message: string) => void;
   sendDisabled: boolean;
 }>) {
-  const t = useTranslations("Product.Role.sourcing");
+  const t = useTranslations("Product.Chat.display");
   return (
     <ul
-      aria-label={t("components.suggestedActions.label")}
+      aria-label={t("suggestedActions.label")}
       className="flex flex-wrap gap-2"
     >
       {component.actions.map((action) => (

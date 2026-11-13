@@ -6,6 +6,13 @@ import { InfoIcon } from "lucide-react";
 import type { SourcingChatTurnComponent } from "@provena/application";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { CompanyListComponent } from "@/features/chat/components/display/company-list-component";
+import { FactListComponent } from "@/features/chat/components/display/fact-list-component";
+import {
+  SuggestedActions,
+  type SuggestedActionsComponentValue,
+} from "@/features/chat/components/display/suggested-actions";
+import { TextComponent } from "@/features/chat/components/display/text-component";
 import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 import type {
   SourcingChatTurnView,
@@ -17,16 +24,9 @@ import {
   type CandidateCardsEnv,
 } from "./candidate-cards-component";
 
-import { CompanyListComponent } from "./components/company-list-component";
-import { FactListComponent } from "./components/fact-list-component";
 import { ProposalCard } from "./components/proposal-card";
 import { QuestionOptions } from "./components/question-options";
 import { RunStatus } from "./components/run-status";
-import {
-  SuggestedActions,
-  type SuggestedActionsComponentValue,
-} from "./components/suggested-actions";
-import { TextComponent } from "./components/text-component";
 
 type SuggestedActionsEntry = SuggestedActionsComponentValue;
 

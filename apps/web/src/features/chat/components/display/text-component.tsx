@@ -1,8 +1,8 @@
-import type { SourcingChatTurnComponent } from "@provena/application";
+import type { ChatDisplayComponent } from "@/features/chat/chat-part-contract";
 
-import { CitedText } from "../cited-text";
+import { CitedText } from "./cited-text";
 
-type TextComponent = Extract<SourcingChatTurnComponent, { kind: "text" }>;
+type TextComponent = Extract<ChatDisplayComponent, { kind: "text" }>;
 
 /** The agent's words as paragraphs: only its citations become links. */
 export function TextComponent({

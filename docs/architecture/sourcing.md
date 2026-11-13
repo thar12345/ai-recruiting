@@ -228,14 +228,14 @@ pending or processing analysis left from before the Exa chat is not in the
 transcript, but `activeTurn` carries it, so the closed composer, the status row,
 Stop and the poller all read the same turn.
 
-The generative parts live in `components/sourcing/components/`:
+The generative parts live in `components/sourcing/components/`, except the answer parts, which are shared with the chat kit:
 
-| Part             | File                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Answer parts     | `text-component.tsx`, `company-list-component.tsx`, `fact-list-component.tsx`, `suggested-actions.tsx`                |
-| Question options | `question-options.tsx`: a radio group per question, optional own words, one Send answers                              |
-| Proposal         | `proposal-card.tsx`: underlined additions, time zone for a draft Role, Approve, `request-changes-input.tsx` for edits |
-| Search progress  | `run-status.tsx`: step rows, outcome in words, cost line, Stop search, Try again and Find more                        |
+| Part             | File                                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Answer parts     | `apps/web/src/features/chat/components/display/`: `text-component.tsx`, `company-list-component.tsx`, `fact-list-component.tsx`, `suggested-actions.tsx` |
+| Question options | `question-options.tsx`: a radio group per question, optional own words, one Send answers                                                                 |
+| Proposal         | `proposal-card.tsx`: underlined additions, time zone for a draft Role, Approve, `request-changes-input.tsx` for edits                                    |
+| Search progress  | `run-status.tsx`: step rows, outcome in words, cost line, Stop search, Try again and Find more                                                           |
 
 The view model derives what these draw. A proposal turn is `pending`, `approved`,
 `superseded` or `stale` from its result version, the thread's current version, the

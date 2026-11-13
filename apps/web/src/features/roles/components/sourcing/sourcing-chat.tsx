@@ -64,6 +64,7 @@ import type {
   SourcingChatTurnProgressLabel,
 } from "@provena/application";
 
+import { CitedText } from "@/features/chat/components/display/cited-text";
 import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 
 import type { CandidateDecisionActor } from "./candidate-decision-saves";
@@ -75,7 +76,6 @@ import {
 } from "./chat-component";
 import { EarlierRunCards } from "./candidate-cards-component";
 import { RunStatus } from "./components/run-status";
-import { CitedText } from "./cited-text";
 import {
   ImportEntry,
   ImportRefusal,

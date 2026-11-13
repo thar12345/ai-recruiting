@@ -2,16 +2,16 @@
 
 import { useTranslations } from "next-intl";
 
-import type { SourcingChatTurnComponent } from "@provena/application";
+import type { ChatDisplayComponent } from "@/features/chat/chat-part-contract";
 
-import { CitedText } from "../cited-text";
+import { CitedText } from "./cited-text";
 import {
   SuggestedActions,
   type SuggestedActionsComponentValue,
 } from "./suggested-actions";
 
 type CompanyListComponentValue = Extract<
-  SourcingChatTurnComponent,
+  ChatDisplayComponent,
   { kind: "company_list" }
 >;
 
@@ -33,8 +33,8 @@ export function CompanyListComponent({
   onSend: (message: string) => void;
   sendDisabled: boolean;
 }>) {
-  const t = useTranslations("Product.Role.sourcing");
-  const label = component.title ?? t("components.companyList.label");
+  const t = useTranslations("Product.Chat.display");
+  const label = component.title ?? t("companyList.label");
   return (
     <div className="flex flex-col gap-2">
       <p className="type-label break-words text-muted-foreground">{label}</p>
@@ -53,7 +53,7 @@ export function CompanyListComponent({
               </span>
               {company.headcount === null ? null : (
                 <span className="shrink-0 type-caption text-muted-foreground">
-                  {t("components.companyList.headcount", {
+                  {t("companyList.headcount", {
                     count: company.headcount,
                   })}
                 </span>

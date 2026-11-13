@@ -20,6 +20,7 @@ and `OPENAI_API_KEY`.
 | `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                                           |
 | `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                                           |
 | `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                                       |
+| `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                            |
 | `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [ai-platform.md](ai-platform.md). |
 | `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                      |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                            |
@@ -148,15 +149,16 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 
 ## Features map
 
-| Feature directory        | Surface                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------- |
-| `features/companies`     | Register, Company page, logo upload, manual suppression, Slack channel card.          |
-| `features/company-brain` | Panel, editor, start, retry, refresh, edit actions.                                   |
-| `features/roles`         | Dashboard, create dialog, Role workspace, Role Brain, sourcing, candidate decisions.  |
-| `features/outreach`      | Members, publish, enrichment retry, sequence, sending setup, review, launch, exports. |
-| `features/settings`      | Member allowlist and read-only loaders.                                               |
-| `features/tasks`         | Operator task list, dismiss, restore, badge.                                          |
-| `features/triage`        | Inbox, decisions, drafts, submission and unmatched handling. Three gates.             |
+| Feature directory        | Surface                                                                                                                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `features/companies`     | Register, Company page, logo upload, manual suppression, Slack channel card.                                                                                                        |
+| `features/chat`          | Chat component kit (tool result renderer, view models, notices, proposal card shell, side panel) and `runtime/`: `turn-request.ts`, `turn-stream.ts`, `stop-agent-turn-actions.ts`. |
+| `features/company-brain` | Panel, editor, start, retry, refresh, edit actions.                                                                                                                                 |
+| `features/roles`         | Dashboard, create dialog, Role workspace, Role Brain, sourcing, candidate decisions.                                                                                                |
+| `features/outreach`      | Members, publish, enrichment retry, sequence, sending setup, review, launch, exports.                                                                                               |
+| `features/settings`      | Member allowlist and read-only loaders.                                                                                                                                             |
+| `features/tasks`         | Operator task list, dismiss, restore, badge.                                                                                                                                        |
+| `features/triage`        | Inbox, decisions, drafts, submission and unmatched handling. Three gates.                                                                                                           |
 
 Details are in the subsystem docs: [roles-companies-and-brains.md](roles-companies-and-brains.md),
 [sourcing.md](sourcing.md), [outreach-and-sending.md](outreach-and-sending.md),

@@ -1,0 +1,230 @@
+import { expect, type Page, type TestInfo } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import { waitForLandmark } from "./landmarks";
+
+const kit = englishMessages.DesignSystem.chatKit;
+const chat = englishMessages.Product.Chat;
+
+const viewports = [
+  { height: 844, name: "phone", width: 390 },
+  { height: 800, name: "desktop", width: 1280 },
+] as const;
+const themes = ["light", "dark"] as const;
+type Theme = (typeof themes)[number];
+
+async function openKit(page: Page, theme: Theme): Promise<void> {
+  await page.emulateMedia({ colorScheme: theme });
+  const response = await page.goto("/dev/design-system/chat");
+
+  expect(response?.status()).toBe(200);
+  await waitForLandmark(page.getByRole("main"));
+  await expect(
+    page.getByRole("heading", { level: 1, name: kit.title }),
+  ).toBeVisible();
+}
+
+async function attachScreenshot(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ fullPage: true, path });
+  await testInfo.attach(name, { contentType: "image/png", path });
+}
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function focusIsInside(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => (document.activeElement?.closest('[role="dialog"]') ?? null) !== null,
+  );
+}
+
+// Past the first or last control the dialog's focus guard holds focus for a
+// moment before it hands focus back to the dialog, so a trapped Tab settles
+// inside the dialog rather than lands there at once.
+async function expectFocusInsideDialog(page: Page): Promise<void> {
+  await expect.poll(() => focusIsInside(page)).toBe(true);
+}
+
+test.describe("chat component kit", () => {
+  for (const viewport of viewports) {
+    for (const theme of themes) {
+      test(`shows every component and state at ${String(viewport.width)} px in ${theme} mode`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize(viewport);
+        await openKit(page, theme);
+
+        for (const name of Object.values(kit.groups)) {
+          await expect(
+            page.getByRole("heading", { exact: true, level: 3, name }),
+          ).toBeVisible();
+        }
+        await expect(
+          page.getByText(chat.labels.suppressed, { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("status")
+            .filter({ hasText: chat.notices.conflict.title }),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("status")
+            .filter({ hasText: chat.notices.expired.title }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("button", {
+            exact: true,
+            name: chat.notices.interrupted.retrying,
+          }),
+        ).toBeDisabled();
+        await expect(
+          page.getByRole("status").filter({ hasText: chat.toolResult.loading }),
+        ).not.toHaveCount(0);
+
+        await expectNoHorizontalOverflow(page);
+        await expectNoAccessibilityViolations({
+          attachmentName: `chat-components-${viewport.name}-${theme}-axe-results`,
+          include: "main",
+          page,
+          testInfo,
+        });
+        await attachScreenshot(
+          page,
+          testInfo,
+          `chat-components-${viewport.name}-${theme}`,
+        );
+      });
+    }
+
+    test(`side panel traps focus, closes on Escape and docks correctly at ${String(viewport.width)} px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await openKit(page, "light");
+
+      const trigger = page.getByRole("button", {
+        exact: true,
+        name: kit.panel.openReady,
+      });
+      await trigger.click();
+      const dialog = page.getByRole("dialog", {
+        name: kit.panel.title,
+      });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(
+        chat.toolResult.role.weeklyTarget.replace("{count, number}", "3"),
+      );
+
+      // The panel slides in, so wait for its right edge to reach the viewport's.
+      await expect
+        .poll(async () => {
+          const box = await dialog.boundingBox();
+          return box === null ? null : Math.round(box.x + box.width);
+        })
+        .toBe(viewport.width);
+      const box = await dialog.boundingBox();
+      if (box === null) throw new Error("The side panel has no box.");
+      expect(Math.round(box.y)).toBe(0);
+      expect(Math.round(box.height)).toBe(viewport.height);
+      if (viewport.name === "phone") {
+        expect(Math.round(box.x)).toBe(0);
+        expect(Math.round(box.width)).toBe(viewport.width);
+      } else {
+        expect(box.x).toBeGreaterThan(0);
+        expect(box.width).toBeLessThan(viewport.width);
+      }
+
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-side-panel-${viewport.name}-axe-results`,
+        include: '[role="dialog"]',
+        page,
+        testInfo,
+      });
+      await attachScreenshot(
+        page,
+        testInfo,
+        `chat-side-panel-${viewport.name}`,
+      );
+
+      for (let press = 0; press < 8; press += 1) {
+        await page.keyboard.press("Tab");
+        await expectFocusInsideDialog(page);
+      }
+      for (let press = 0; press < 8; press += 1) {
+        await page.keyboard.press("Shift+Tab");
+        await expectFocusInsideDialog(page);
+      }
+
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+    });
+  }
+
+  test("side panel closes from its close button and shows each body state", async ({
+    page,
+  }) => {
+    await openKit(page, "light");
+
+    for (const [open, text] of [
+      [kit.panel.openLoading, chat.panel.loading],
+      [kit.panel.openEmpty, chat.panel.empty.title],
+      [kit.panel.openError, chat.panel.error.title],
+    ] as const) {
+      const trigger = page.getByRole("button", { exact: true, name: open });
+      await trigger.click();
+      const dialog = page.getByRole("dialog", { name: kit.panel.title });
+      await expect(dialog).toContainText(text);
+      await dialog
+        .getByRole("button", {
+          exact: true,
+          name: englishMessages.Product.Common.close,
+        })
+        .click();
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+    }
+  });
+
+  test("side panel does not animate when reduced motion is requested", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openKit(page, "light");
+
+    await page
+      .getByRole("button", { exact: true, name: kit.panel.openReady })
+      .click();
+
+    await expect(page.getByRole("dialog", { name: kit.panel.title })).toHaveCSS(
+      "transition-property",
+      "none",
+    );
+  });
+
+  test("the colour book links to the chat components", async ({ page }) => {
+    await page.goto("/dev/design-system");
+    await waitForLandmark(page.getByRole("main"));
+
+    await page.getByRole("link", { exact: true, name: kit.link }).click();
+
+    await expect(page).toHaveURL(/\/dev\/design-system\/chat$/u);
+    await expect(
+      page.getByRole("heading", { level: 1, name: kit.title }),
+    ).toBeVisible();
+  });
+});
