@@ -167,9 +167,9 @@ test.describe("the Sourcing chat's candidate cards", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await openSourcingChat(page, fixture.roleId);
-    await expect(matchesList(page).getByRole("article")).toHaveCount(
-      rows.length,
-    );
+    // `sourcingCardsPageSize`: the first page renders and Show more adds the rest.
+    const firstPage = 25;
+    await expect(matchesList(page).getByRole("article")).toHaveCount(firstPage);
 
     // A photo that loaded proves hydration finished; the preload this replaced
     // asked for every photo at that moment.
@@ -178,15 +178,37 @@ test.describe("the Sourcing chat's candidate cards", () => {
     );
     await expect(firstLoaded).toHaveCount(1);
     expect(requested.size).toBeGreaterThan(0);
-    expect(requested.size).toBeLessThan(rows.length);
+    expect(requested.size).toBeLessThan(firstPage);
     const requestedAtLoad = requested.size;
 
+    const pageEnd = rows[firstPage - 1]!;
+    const pageEndCard = candidateCard(page, pageEnd.name);
+    const pageEndPhoto = `${photoHost}/${pageEnd.slug}.png`;
+    expect(requested.has(pageEndPhoto)).toBe(false);
+    await pageEndCard.scrollIntoViewIfNeeded();
+    await expect.poll(() => requested.has(pageEndPhoto)).toBe(true);
+    expect(requested.size).toBeGreaterThan(requestedAtLoad);
+    await expect(
+      pageEndCard.locator(
+        'img[data-slot="avatar-image"][data-status="loaded"]',
+      ),
+    ).toHaveCount(1);
+
+    // The next page's photos load the same way once Show more adds its cards.
+    const more = page.getByRole("button", {
+      exact: true,
+      name: cardsCopy.showMoreMatches,
+    });
+    await more.scrollIntoViewIfNeeded();
+    await expectHydrated(more);
+    await more.click();
+    await expect(matchesList(page).getByRole("article")).toHaveCount(
+      rows.length,
+    );
     const lastCard = candidateCard(page, lastName);
     const lastPhoto = `${photoHost}/${rows[rows.length - 1]!.slug}.png`;
-    expect(requested.has(lastPhoto)).toBe(false);
     await lastCard.scrollIntoViewIfNeeded();
     await expect.poll(() => requested.has(lastPhoto)).toBe(true);
-    expect(requested.size).toBeGreaterThan(requestedAtLoad);
     await expect(
       lastCard.locator('img[data-slot="avatar-image"][data-status="loaded"]'),
     ).toHaveCount(1);
