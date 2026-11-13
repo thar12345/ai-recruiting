@@ -128,7 +128,7 @@ $$;
 -- 1. Structure ---------------------------------------------------------------
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261113100000'
+  where revision.revision = '20261113230000'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the revision row keeps the previous runtime floor: additive tables and doors nothing calls yet');

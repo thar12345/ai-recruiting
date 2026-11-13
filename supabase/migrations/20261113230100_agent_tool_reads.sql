@@ -114,7 +114,7 @@ comment on function private.load_acting_member(uuid, uuid) is
   'PRO-571. Active-Member-pair checked read of the acting Member''s id and trimmed display name (null when blank). Outcomes: loaded, actor_forbidden. Web only.';
 
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261113110000', '20261101021046', null);
+values ('20261113230100', '20261101021046', null);
 
 reset search_path;
 reset role;
