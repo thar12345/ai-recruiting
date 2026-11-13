@@ -8,6 +8,10 @@ create temporary table expected_v1_product_tables (
 
 insert into expected_v1_product_tables (name)
 values
+  ('agent_conversations'),
+  ('agent_messages'),
+  ('agent_tool_calls'),
+  ('agent_turns'),
   ('ai_prompt_versions'),
   ('ai_run_sources'),
   ('ai_runs'),

@@ -2,6 +2,22 @@
   "formatVersion": 1,
   "databaseTables": [
     {
+      "name": "app.agent_conversations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_messages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_tool_calls",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_turns",
+      "disposition": "exported"
+    },
+    {
       "name": "app.ai_prompt_versions",
       "disposition": "migration-recreated"
     },
