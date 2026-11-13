@@ -747,6 +747,97 @@ describe("agent conversation repository", () => {
     },
   );
 
+  const headJson = {
+    archivedAt: null,
+    companyId: id(20),
+    focusSource: "agent",
+    id: id(5),
+    lockVersion: "7",
+    roleId: id(21),
+    title: "Acme chat",
+    titleSource: "member",
+    visibility: "private",
+  };
+
+  it("reads a conversation head with exact keys and the lock version as text", async () => {
+    const fixture = setup([{ outcome: "loaded", conversationJson: headJson }]);
+    const result = await fixture.port.loadAgentConversationHead({
+      ...actor,
+      conversationId: id(5),
+    });
+    expect(result).toEqual({
+      head: { ...headJson },
+      outcome: "loaded",
+    });
+    expect(fixture.statements[0]).toContain(
+      "private.load_agent_conversation_head(",
+    );
+    expect(fixture.values[0]).toEqual([id(1), id(2), id(5)]);
+  });
+
+  it("reads an archived head's timestamp as a date", async () => {
+    const fixture = setup([
+      {
+        outcome: "loaded",
+        conversationJson: {
+          ...headJson,
+          archivedAt: "2026-11-13T09:00:00+00:00",
+        },
+      },
+    ]);
+    const result = await fixture.port.loadAgentConversationHead({
+      ...actor,
+      conversationId: id(5),
+    });
+    expect(
+      result.outcome === "loaded" && result.head.archivedAt,
+    ).toBeInstanceOf(Date);
+  });
+
+  it.each([
+    ["an extra key", { ...headJson, isOwner: true }],
+    ["a missing key", { ...headJson, visibility: undefined }],
+    ["a number lock version", { ...headJson, lockVersion: 7 }],
+    ["an unknown visibility", { ...headJson, visibility: "public" }],
+    ["a malformed company id", { ...headJson, companyId: "nope" }],
+  ])("refuses a head with %s", async (_name, head) => {
+    const fixture = setup([{ outcome: "loaded", conversationJson: head }]);
+    await expect(
+      fixture.port.loadAgentConversationHead({
+        ...actor,
+        conversationId: id(5),
+      }),
+    ).rejects.toThrow("runtime database error");
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"])(
+    "reads the head refusal %s",
+    async (outcome) => {
+      const fixture = setup([{ outcome, conversationJson: null }]);
+      await expect(
+        fixture.port.loadAgentConversationHead({
+          ...actor,
+          conversationId: id(5),
+        }),
+      ).resolves.toEqual({ outcome });
+    },
+  );
+
+  it("refuses a head refusal that carries data and an unknown outcome", async () => {
+    for (const row of [
+      { outcome: "not_found", conversationJson: headJson },
+      { outcome: "stale", conversationJson: null },
+    ]) {
+      const fixture = setup([row]);
+      await expect(
+        fixture.port.loadAgentConversationHead({
+          ...actor,
+          conversationId: id(5),
+        }),
+      ).rejects.toThrow("runtime database error");
+    }
+  });
+
   it("reads a list page and sends the cursor as text", async () => {
     const item = {
       archivedAt: null,

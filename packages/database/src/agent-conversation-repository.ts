@@ -13,6 +13,7 @@ import {
 import type {
   AgentConversationCursor,
   AgentConversationDetail,
+  AgentConversationHead,
   AgentConversationItem,
   AgentConversationListItem,
   AgentConversationPage,
@@ -30,6 +31,7 @@ import type {
   CompleteAgentTurnResult,
   FailAgentTurnResult,
   ListAgentConversationsResult,
+  LoadAgentConversationHeadResult,
   LoadAgentConversationResult,
   LoadAgentTurnContextResult,
   LoadAgentTurnControlResult,
@@ -835,6 +837,49 @@ function readViewed(value: unknown): MarkAgentConversationViewedResult {
   return Object.freeze({ outcome });
 }
 
+const headKeys = [
+  "archivedAt",
+  "companyId",
+  "focusSource",
+  "id",
+  "lockVersion",
+  "roleId",
+  "title",
+  "titleSource",
+  "visibility",
+] as const;
+
+function readHead(value: unknown): AgentConversationHead {
+  const row = exactKeys(value, headKeys);
+  return Object.freeze({
+    id: readUuid(row.id),
+    title: nullable(row.title, readText),
+    titleSource: nullable(row.titleSource, (source) =>
+      readMember(agentTitleSources, source),
+    ),
+    companyId: nullable(row.companyId, readUuid),
+    roleId: nullable(row.roleId, readUuid),
+    focusSource: nullable(row.focusSource, (source) =>
+      readMember(agentFocusSources, source),
+    ),
+    visibility: readMember(agentConversationVisibilities, row.visibility),
+    archivedAt: nullable(row.archivedAt, readDate),
+    lockVersion: readLockVersion(row.lockVersion),
+  });
+}
+
+function readLoadHead(value: unknown): LoadAgentConversationHeadResult {
+  const row = onlyRow(value, loadKeys);
+  if (row.outcome === "loaded")
+    return Object.freeze({
+      outcome: "loaded",
+      head: readHead(row.conversationJson),
+    });
+  const outcome = refusal(actorRefusals, row.outcome);
+  allNull(row, ["conversationJson"]);
+  return Object.freeze({ outcome });
+}
+
 // ---------------------------------------------------------------------------
 // Repository
 // ---------------------------------------------------------------------------
@@ -961,6 +1006,14 @@ export function createAgentConversationRepository(
             ${c.conversationId}::uuid, ${c.beforeOrdinal}::integer,
             ${c.limit}::integer)`,
         readLoad,
+      ),
+    loadAgentConversationHead: (c) =>
+      run(
+        () => execute`select outcome, conversation_json as "conversationJson"
+          from private.load_agent_conversation_head(
+            ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
+            ${c.conversationId}::uuid)`,
+        readLoadHead,
       ),
     listAgentConversations: (c) =>
       run(

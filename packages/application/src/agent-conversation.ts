@@ -468,6 +468,28 @@ export type AgentConversationPage = Readonly<{
 export type LoadAgentConversationResult =
   Readonly<{ outcome: "loaded"; page: AgentConversationPage }> | ActorRefusal;
 
+export type LoadAgentConversationHeadCommand = AgentConversationActor &
+  Readonly<{ conversationId: string }>;
+
+/**
+ * The owner's own conversation fields with no turns or messages. Reading it
+ * writes nothing, unlike the page read, which advances last_viewed_at.
+ */
+export type AgentConversationHead = Readonly<{
+  archivedAt: Date | null;
+  companyId: string | null;
+  focusSource: AgentFocusSource | null;
+  id: string;
+  /** A base-10 string; bigint does not survive JSON. */
+  lockVersion: string;
+  roleId: string | null;
+  title: string | null;
+  titleSource: AgentTitleSource | null;
+  visibility: AgentConversationVisibility;
+}>;
+export type LoadAgentConversationHeadResult =
+  Readonly<{ head: AgentConversationHead; outcome: "loaded" }> | ActorRefusal;
+
 /**
  * Keyset cursor handed back by the previous page. The timestamp stays text as
  * the database printed it, because a Date would drop its microseconds and skip
@@ -584,6 +606,9 @@ export interface AgentConversationPort {
   readonly loadAgentConversation: (
     command: LoadAgentConversationCommand,
   ) => Promise<LoadAgentConversationResult>;
+  readonly loadAgentConversationHead: (
+    command: LoadAgentConversationHeadCommand,
+  ) => Promise<LoadAgentConversationHeadResult>;
   readonly listAgentConversations: (
     command: ListAgentConversationsCommand,
   ) => Promise<ListAgentConversationsResult>;
@@ -952,6 +977,14 @@ export async function loadAgentConversation(
   )
     return invalid;
   return port.loadAgentConversation(command);
+}
+
+export async function loadAgentConversationHead(
+  port: Pick<AgentConversationPort, "loadAgentConversationHead">,
+  command: LoadAgentConversationHeadCommand,
+): Promise<LoadAgentConversationHeadResult> {
+  if (!isActor(command) || !isUuid(command.conversationId)) return invalid;
+  return port.loadAgentConversationHead(command);
 }
 
 export async function listAgentConversations(

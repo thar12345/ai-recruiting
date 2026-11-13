@@ -8,6 +8,7 @@ import {
   failAgentTurn,
   listAgentConversations,
   loadAgentConversation,
+  loadAgentConversationHead,
   loadAgentTurnContext,
   loadAgentTurnControl,
   markAgentConversationViewed,
@@ -56,6 +57,7 @@ const port = () => {
     conversation: {
       stopAgentTurn: call,
       loadAgentConversation: call,
+      loadAgentConversationHead: call,
       listAgentConversations: call,
       renameAgentConversation: call,
       archiveAgentConversation: call,
@@ -365,6 +367,26 @@ describe("agent conversation commands", () => {
       ).resolves.toEqual({ outcome: "invalid_request" });
     }
     expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it("validates the head read", async () => {
+    const { call, conversation: ports } = port();
+    await loadAgentConversationHead(ports, { ...actor, conversationId: id(5) });
+    expect(call).toHaveBeenCalledTimes(1);
+    for (const patch of [
+      { conversationId: "nope" },
+      { actorMemberId: "nope" },
+      { actorAuthUserId: "" },
+    ]) {
+      await expect(
+        loadAgentConversationHead(ports, {
+          ...actor,
+          conversationId: id(5),
+          ...patch,
+        }),
+      ).resolves.toEqual({ outcome: "invalid_request" });
+    }
+    expect(call).toHaveBeenCalledTimes(1);
   });
 
   it("validates list", async () => {

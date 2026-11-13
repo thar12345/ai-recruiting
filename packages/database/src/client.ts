@@ -40,6 +40,7 @@ import type {
   RetryEnrichmentBatchPort,
   AgentConversationPort,
   AgentTurnRunnerPort,
+  ChatPilotPort,
   CampaignCopyDraftPort,
   CandidateReviewPort,
   LinkedInImportReadPort,
@@ -327,6 +328,7 @@ import { createHeyReachExportRepository } from "./heyreach-export-repository.ts"
 
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
 import { createAgentConversationRepository } from "./agent-conversation-repository.ts";
+import { createChatPilotRepository } from "./chat-pilot-repository.ts";
 import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 import {
   createCampaignMembersRepository,
@@ -359,6 +361,7 @@ export interface Database
     SendingDayControlRecoveryStore,
     AgentTurnRunnerPort,
     AgentConversationPort,
+    ChatPilotPort,
     Pick<
       HeyReachExportPorts,
       "loadExportReplay" | "loadExportCandidates" | "commitExport"
@@ -755,6 +758,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentConversations = createAgentConversationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const chatPilot = createChatPilotRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3467,6 +3474,20 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentConversations.loadAgentConversation(...arguments_);
+    },
+    loadAgentConversationHead: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["loadAgentConversationHead"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentConversationHead(...arguments_);
+    },
+    loadChatPilotEnrollment: async (
+      ...arguments_: Parameters<ChatPilotPort["loadChatPilotEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return chatPilot.loadChatPilotEnrollment(...arguments_);
     },
     listAgentConversations: async (
       ...arguments_: Parameters<AgentConversationPort["listAgentConversations"]>

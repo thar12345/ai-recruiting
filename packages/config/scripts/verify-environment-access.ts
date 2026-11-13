@@ -401,6 +401,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "platform"]),
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
+  ["scripts/members/chat-pilot.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/outreach/admit-staging-ready-pool.ts",
     new Set(["argv", "exitCode"]),

@@ -59,7 +59,7 @@ interface MemberBootstrapEnvironmentVariables {
   readonly SUPABASE_REGION?: string | undefined;
 }
 
-function readEnvironment(): MemberBootstrapEnvironmentVariables {
+export function readEnvironment(): MemberBootstrapEnvironmentVariables {
   return {
     DIRECT_URL: process.env.DIRECT_URL,
     GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,

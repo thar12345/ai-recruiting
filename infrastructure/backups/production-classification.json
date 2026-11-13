@@ -78,6 +78,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.chat_pilot_members",
+      "disposition": "exported"
+    },
+    {
       "name": "app.companies",
       "disposition": "exported"
     },

@@ -1308,6 +1308,12 @@ it("serves the agent conversation doors only to an open web handle", async () =>
         limit: 10,
       }),
     () =>
+      database.loadAgentConversationHead({
+        ...actor,
+        conversationId: change.conversationId,
+      }),
+    () => database.loadChatPilotEnrollment(actor),
+    () =>
       database.listAgentConversations({
         ...actor,
         before: null,

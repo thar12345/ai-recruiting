@@ -27,6 +27,7 @@ values
   ('candidacies'),
   ('candidate_evaluations'),
   ('candidate_state_events'),
+  ('chat_pilot_members'),
   ('companies'),
   ('company_brain_items'),
   ('company_brain_sources'),

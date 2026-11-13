@@ -306,6 +306,10 @@ export {
   createAgentConversationRepository,
   type AgentConversationQueryExecutor,
 } from "./agent-conversation-repository.ts";
+export {
+  createChatPilotRepository,
+  type ChatPilotQueryExecutor,
+} from "./chat-pilot-repository.ts";
 export { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 export {
   createCampaignMembersRepository,

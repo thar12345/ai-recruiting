@@ -443,6 +443,12 @@ function databaseHandle(
     loadAgentConversation: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentConversationHead: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadChatPilotEnrollment: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     listAgentConversations: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

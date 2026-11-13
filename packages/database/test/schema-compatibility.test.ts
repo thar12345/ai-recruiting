@@ -589,8 +589,12 @@ describe("schema compatibility", () => {
     // build that calls the door against an older database would fail every turn.
     // The worker minimum and the ledger floor stay put: no worker calls the new
     // door, and the prompt row it seeds is inactive.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113130000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113130000");
+    // The chat pilot revision adds the enrollment table and two web read doors
+    // the chat routes call, so the web minimum moves to it. The worker minimum
+    // and the ledger floor stay put: no worker reads the table, and an older
+    // web build never reaches the doors.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113140000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113140000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113120000");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

@@ -17,6 +17,7 @@ export {
   failAgentTurn,
   listAgentConversations,
   loadAgentConversation,
+  loadAgentConversationHead,
   loadAgentTurnContext,
   loadAgentTurnControl,
   markAgentConversationViewed,
@@ -31,6 +32,7 @@ export {
   type AgentConversationActor,
   type AgentConversationCursor,
   type AgentConversationDetail,
+  type AgentConversationHead,
   type AgentConversationItem,
   type AgentConversationListItem,
   type AgentConversationMessageItem,
@@ -69,6 +71,8 @@ export {
   type ListAgentConversationsCommand,
   type ListAgentConversationsResult,
   type LoadAgentConversationCommand,
+  type LoadAgentConversationHeadCommand,
+  type LoadAgentConversationHeadResult,
   type LoadAgentConversationResult,
   type LoadAgentTurnContextCommand,
   type LoadAgentTurnContextResult,
@@ -94,6 +98,12 @@ export {
   type StopAgentTurnCommand,
   type StopAgentTurnResult,
 } from "./agent-conversation.ts";
+export {
+  loadChatPilotEnrollment,
+  type ChatPilotActor,
+  type ChatPilotPort,
+  type LoadChatPilotEnrollmentResult,
+} from "./chat-pilot.ts";
 export {
   agentContextLimits,
   buildAgentTurnInput,
