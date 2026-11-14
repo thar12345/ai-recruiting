@@ -22,7 +22,7 @@ and `OPENAI_API_KEY`.
 | `/chat`, `/chat/[conversationId]`                    | `chat/page.tsx`, `chat/[conversationId]/page.tsx`         | Chat home and one conversation, behind the chat pilot. See below.                                                                                                                                                 |
 | `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                                                                                                                                                        |
 | `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                                                                                                                                             |
-| `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [ai-platform.md](ai-platform.md).                                                                                                                  |
+| `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [agent-chat.md](agent-chat.md).                                                                                                                    |
 | `/api/chat/conversations`                            | `api/chat/conversations/`                                 | POST only: the Member's own chats, recent or archived, optionally searched. The query is in the body and never logged.                                                                                            |
 | `/api/chat/conversations/[id]/jobs`                  | `api/chat/conversations/[conversationId]/jobs/`           | GET only: where the background searches a chat started are, for the status card's poll. Ids, tokens, counts and times.                                                                                            |
 | `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                                                                       |
@@ -35,6 +35,8 @@ and `OPENAI_API_KEY`.
 | `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                                                                                                                                          |
 
 Chat pilot:
+
+The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
 
 - `app.chat_pilot_members` holds the Members who see the chat. The web runtime
   reads only its own row through `private.load_chat_pilot_enrollment`, and an
@@ -213,8 +215,8 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 | `features/triage`        | Inbox, decisions, drafts, submission and unmatched handling. Three gates.                                                                                                                                                                                                                                                                                                                                                                      |
 
 Details are in the subsystem docs: [roles-companies-and-brains.md](roles-companies-and-brains.md),
-[sourcing.md](sourcing.md), [outreach-and-sending.md](outreach-and-sending.md),
-[triage.md](triage.md).
+[sourcing.md](sourcing.md), [agent-chat.md](agent-chat.md),
+[outreach-and-sending.md](outreach-and-sending.md), [triage.md](triage.md).
 
 ## Data access rules
 

@@ -26,14 +26,7 @@ rules reject forbidden imports. All of them run in `pnpm check`.
 | `infrastructure/`        | Runbook text, a CloudFormation template, backup classification.            | Not applicable.                                                      |
 
 `packages/agent-tools` adapts application commands into model-callable tools. Its
-runner validates input, checks the Company and Role focus and the runtime gates,
-and returns one result shape whose model projection is at most 4 KiB. A tool
-that returns candidate or contact data declares `personalData` and a `subjects`
-function, and the runner keeps the lowercase person ids, at most 500. The type
-forbids `subjects` on a `none` tool. The result
-shape and the data schema of each result kind are in
-`packages/contracts/src/agent-tool-results.ts`: the tools use those schemas as their
-output, and `apps/web/src/features/chat/` validates and draws each kind from them.
+runner, result shapes and catalogue are in [agent-chat.md](agent-chat.md#tools).
 A tool can propose an action but not confirm one. `ToolContext.proposals` writes a
 proposal for the tool's own call, bound by the turn route to the turn's fence so
 the runner token never reaches tool code. Confirming lives in the
@@ -77,14 +70,14 @@ rules are in `apps/web/eslint.config.mjs`.
 
 ## Runtime topology
 
-| Process         | Role                                                               |
-| --------------- | ------------------------------------------------------------------ |
-| Web app         | Product UI, server actions, `POST /api/slack/events`, probes.      |
-| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders API. |
-| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.   |
-| Inngest         | Durable function runtime. Holds no business state.                 |
-| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                     |
-| AWS             | Backup storage only. No runtime receives AWS credentials.          |
+| Process         | Role                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------- |
+| Web app         | Product UI, server actions, `POST /api/chat/turns`, `POST /api/slack/events`, probes. |
+| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders API.                    |
+| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.                      |
+| Inngest         | Durable function runtime. Holds no business state.                                    |
+| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                                        |
+| AWS             | Backup storage only. No runtime receives AWS credentials.                             |
 
 How the parts talk:
 
@@ -99,6 +92,7 @@ How the parts talk:
   `apps/web/src/server/a2-outbox-wake.ts`.
 - Inngest to workflows: signed callbacks to `/api/inngest`, served by
   `apps/workflows/src/app/api/inngest/route.ts`.
+- Web to OpenAI: the agent chat turn only. See [agent-chat.md](agent-chat.md).
 - Web to workflows: one synchronous internal call,
   `apps/web/src/lib/workflows/sending-orders-client.ts`. It reaches
   `apps/workflows/src/app/api/internal/sending-orders/route.ts` with a bearer
@@ -223,6 +217,9 @@ HEALTHCHECK_TOKEN`, compared by SHA-256 digest with `timingSafeEqual`.
 | Outreach          | `apps/web/src/features/outreach`                            | `release-sends-v1`, `process-webhook-inbox-v1`         | [outreach-and-sending.md](outreach-and-sending.md)             |
 | Triage            | `apps/web/src/features/triage`                              | `accept-reply-v1`, `classify-reply-v1`                 | [triage.md](triage.md)                                         |
 | Client approval   | `apps/web/src/features/companies`, `tasks`                  | `post-submission-card-v1`, `process-slack-inbox-v1`    | [slack-client-approval.md](slack-client-approval.md)           |
+
+The agent chat at `/chat` reads Companies, Roles and sourcing results through
+tools and proposes a paid search. See [agent-chat.md](agent-chat.md).
 
 ## Enforced principles
 

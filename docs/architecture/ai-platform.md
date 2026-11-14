@@ -13,7 +13,7 @@ effort. See each adapter for its limits.
 
 | Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                       | Output contract (`packages/contracts/src/`)            | Function (event)                                                    | Gate                                                   |
 | ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------ |
-| `agent_chat_turn`            | `agent-chat/ai-sdk-agent-model.ts`                    | `runAgentTurn` in `agent-turn-runner.ts`                     | `agent-chat-turn.ts`                                   | `POST /api/chat/turns` (no event)                                   | Key and an activated prompt row. Seeded inactive.      |
+| `agent_chat_turn`            | `agent-chat/ai-sdk-agent-model.ts`                    | `runAgentTurn` in `agent-turn-runner.ts`                     | `agent-chat-turn.ts`                                   | `POST /api/chat/turns` (no event)                                   | Key, active prompt row, chat pilot. Seeded inactive.   |
 | `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-chat-components.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `EXA_API_KEY`.                    |
 | `sourcing_strategy_analysis` | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-strategy-analysis.ts`                        | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Retired: no new request. Key.                          |
 | `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`  | `sourcing-profile-judgement.ts`                        | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
@@ -26,20 +26,9 @@ effort. See each adapter for its limits.
 | `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
 
 The agent chat turn is the only capability that streams to a person and the only
-one the web app runs. One AI SDK `streamText` call is one model step, with
-`store: false` and encrypted reasoning kept as provider state and replayed on the
-next step of the same turn and never in a later one. The tools carry no `execute`: `runAgentTurn` owns every tool call, the
-8-step cap whose last step is forced to answer in text, the 16-call cap, the
-240-second soft deadline, the 30-second tool limit and the stop check every 1.5
-seconds, all under the turn's runner fence. `buildAgentTurnInput` replays the
-newest six turns in full and older ones as stubs inside a 48,000-token estimate.
-What settled while the Member was away reaches the model as one wrapped
-`untrustedContext.systemNotes` message before the Member's words: the newest ten
-database-written lines of ids and state words for a settled proposal or a settled
-background job, which `private.load_agent_turn_context` returns and no other
-system text.
-Tool results reach the model only as wrapped untrusted projections. Two tools change the conversation itself: `focus_set` moves the Company and Role focus and `conversation_rename` titles a chat, never replacing a title the Member chose. Both read the lock version through `load_agent_conversation_head` and write through the compare-and-set doors, and `focus_set` is the one tool exempt from the focus scope. A tool that returns a new focus has it applied by the runner after the call settles, so the next step is offered tools and scoped for it. The adapter
-is the one file `apps/web/src/server/agent-chat-model.ts` reaches.
+one the web app runs. Its runner, limits, replay window, tools, approvals and
+audit trail are in [agent-chat.md](agent-chat.md). The adapter is the one file
+`apps/web/src/server/agent-chat-model.ts` reaches.
 
 Company Brain returns source-cited items across product, customers and business
 model, competitors, technology and engineering, funding, growth, founders,
@@ -141,11 +130,12 @@ All adapters start with `import "server-only"` and share a shape.
 
 ## Tool use
 
-- Sourcing chat is the only function-tool user. Its only function tool is
-  `company_lookup`, beside hosted `web_search`. See
-  [sourcing-chat.md](sourcing-chat.md). The executor owns schema validation,
-  caps, pacing admission, the grounded company set and the dollar cost. The
-  adapter sends each tool's description.
+- The agent chat turn and the sourcing chat use function tools. The agent offers
+  no hosted tool, and its catalogue is in [agent-chat.md](agent-chat.md#tools).
+  Sourcing chat's only function tool is `company_lookup`, beside hosted
+  `web_search`. See [sourcing-chat.md](sourcing-chat.md). The executor owns
+  schema validation, caps, pacing admission, the grounded company set and the
+  dollar cost. The adapter sends each tool's description.
 - Company Brain requires hosted `web_search` with a call cap. For nine-section
   strict JSON, source authority includes completed search/open/find action URLs and
   validated native `url_citation` annotations on completed output messages.
@@ -351,6 +341,10 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
   `TRIAGE_REPLY_SEND_ENABLED` gates sending, not AI.
 - Sourcing tools exist only with `CRUSTDATA_API_KEY`. Hosted web search exists
   only when `resolve` exists.
+- The agent chat turn needs the key and an active `agent_chat_turn` prompt row.
+  Its web routes need the chat pilot, and `exa_search` decides whether
+  `sourcing_run_search` is offered. See
+  [agent-chat.md](agent-chat.md#gates-and-authority).
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.

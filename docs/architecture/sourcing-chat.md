@@ -3,7 +3,8 @@
 The chat agent answers a recruiter's message as one of four kinds. A proposal
 carries a persona the Member approves and a checklist spec v2 behind it. The
 flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
-[ai-platform.md](ai-platform.md).
+[ai-platform.md](ai-platform.md). The agent chat at `/chat` is a different system,
+described in [agent-chat.md](agent-chat.md).
 
 ## Turn execution
 
