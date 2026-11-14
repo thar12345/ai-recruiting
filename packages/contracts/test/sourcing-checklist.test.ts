@@ -30,9 +30,11 @@ import {
   sourcingChecklistSpecV2Schema,
   sourcingChecklistV2Signals,
   sourcingCrustSearchSpecSchema,
+  sourcingQueryPlanMaximumResultsPerVariant,
   sourcingQueryPlanMaximumVariants,
   sourcingQueryPlanProjectedCostMicroUsd,
   sourcingQueryPlanSchema,
+  sourcingRunDefaultCostCapMicroUsd,
   sourcingSearchSignals,
   sourcingSearchSorts,
   sourcingSearchSpecSchema,
@@ -3118,5 +3120,21 @@ describe("the v2-only person_country rule", () => {
       max: null,
       min: null,
     });
+  });
+});
+
+describe("the largest query plan and the default run cap", () => {
+  it("projects no more than a run is allowed to spend on its variants", () => {
+    const largest = {
+      variants: Array.from(
+        { length: sourcingQueryPlanMaximumVariants },
+        () => ({
+          numResults: sourcingQueryPlanMaximumResultsPerVariant,
+        }),
+      ),
+    };
+    expect(sourcingQueryPlanProjectedCostMicroUsd(largest)).toBeLessThanOrEqual(
+      sourcingRunDefaultCostCapMicroUsd,
+    );
   });
 });

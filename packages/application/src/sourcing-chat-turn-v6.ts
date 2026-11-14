@@ -216,7 +216,8 @@ export function checkSourcingChatEnvelopeV6(
     answeringQuestions: boolean;
     baseSpec: SourcingChecklistSpecV2 | null;
     grounded: ReadonlyMap<string, string>;
-    maximumCostMicroUsd?: number;
+    /** The cap of the run a proposal would start; see `checkSourcingProposalForSave`. */
+    maximumCostMicroUsd: number;
   }>,
 ): SourcingChatEnvelopeV6Check {
   const mismatch = checkKindPayloads(envelope, context.answeringQuestions);
@@ -276,9 +277,7 @@ export function checkSourcingChatEnvelopeV6(
     const checked = checkSourcingProposalForSave(envelope.proposal, {
       baseSpec: context.baseSpec,
       grounded: context.grounded,
-      ...(context.maximumCostMicroUsd === undefined
-        ? {}
-        : { maximumCostMicroUsd: context.maximumCostMicroUsd }),
+      maximumCostMicroUsd: context.maximumCostMicroUsd,
     });
     if (!checked.ok) return refusal(checked.detail, checked.repairIssues);
     proposal = Object.freeze({
