@@ -134,18 +134,20 @@ doors are in [data-model.md](data-model.md#agent-chat) and
 The catalogue is `packages/agent-tools/src/catalogue.ts`. The tier and scope
 lists are in `packages/agent-tools/src/contract.ts`.
 
-| Tool                                                                              | Tier            | Scope | Personal data | Gate         |
-| --------------------------------------------------------------------------------- | --------------- | ----- | ------------- | ------------ |
-| `whoami`                                                                          | `read`          | none  | none          | None.        |
-| `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none  | none          | None.        |
-| `sourcing_list_packs`                                                             | `read`          | role  | none          | None.        |
-| `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role  | candidate     | None.        |
-| `focus_set`, `conversation_rename`                                                | `internal_edit` | none  | none          | None.        |
-| `sourcing_run_search`                                                             | `spend`         | role  | none          | `exa_search` |
+| Tool                                                                              | Tier            | Scope   | Personal data | Gate         |
+| --------------------------------------------------------------------------------- | --------------- | ------- | ------------- | ------------ |
+| `whoami`                                                                          | `read`          | none    | none          | None.        |
+| `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none    | none          | None.        |
+| `roles_list_open`                                                                 | `read`          | company | none          | None.        |
+| `sourcing_list_packs`                                                             | `read`          | role    | none          | None.        |
+| `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role    | candidate     | None.        |
+| `focus_set`, `conversation_rename`                                                | `internal_edit` | none    | none          | None.        |
+| `roles_create_draft`                                                              | `internal_edit` | company | none          | None.        |
+| `sourcing_run_search`                                                             | `spend`         | role    | none          | `exa_search` |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
-  drops a tool whose gate is closed, and a `role` tool while the chat has no Role
-  in focus.
+  drops a tool whose gate is closed, a `company` tool while the chat has no
+  Company in focus and a `role` tool while it has no Role.
 - `defineAgentTool` in `packages/agent-tools/src/runner.ts` fixes the order of one
   call: the gate, the input schema, the focus and target check, `run`, the output
   schema, and a model projection of at most 4 KiB. A refusal reason is a token.
@@ -156,6 +158,20 @@ lists are in `packages/agent-tools/src/contract.ts`.
   through the compare-and-set doors. `conversation_rename` never replaces a title
   the Member chose. `focus_set` names no target, so the focus check does not
   apply to it, and the runner applies the focus it returns once the call is saved.
+- `roles_list_open` and `roles_create_draft` are the first `company` tools. The
+  first lists the focused Company's draft, active and paused Roles as a picker.
+  The Member's pick is a chat message, and the agent then calls `focus_set`.
+- `roles_create_draft` runs `createDraftRole` from
+  `packages/application/src/role-intake.ts` for the focused Company, so the Role
+  is a `draft` assigned to the Member. A link is read through
+  `ToolContext.jobDescriptions`, which the handler fills with the resolver from
+  `apps/web/src/server/job-description-resolver.ts`, after the preflight door and
+  outside any transaction. An unreadable link refuses with `invalid_input` and
+  writes nothing, and a `timeout` is `unavailable` and retryable. The tool then
+  writes the new focus itself through the head and focus doors, because
+  `focusAfter` only changes the runner's copy. A lost lock leaves the focus and
+  reports it. No door discards a Role, so undoing it is archiving it from the Role
+  page.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
@@ -209,7 +225,8 @@ adds a system note of ids and a state word when the run settles. The page polls
   `agent.proposed_action_dismissed`. Creating a proposal and the confirm click
   write no row of their own.
 - An audit row that a tool call causes carries `agent_turn_id` and
-  `agent_tool_call_id`. One that a confirmed executor causes carries
+  `agent_tool_call_id`, as `role.draft_created` does for `roles_create_draft`. One
+  that a confirmed executor causes carries
   `agent_proposed_action_id`. The actor stays the Member, and
   `audit_events_agent_shape_check` enforces it.
 - The before-insert trigger `private.stamp_audit_agent_context` fills those

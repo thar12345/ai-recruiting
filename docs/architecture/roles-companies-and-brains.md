@@ -158,6 +158,8 @@ None has a UI. They are migration-recreated in backups.
   event, an empty `role_brains` row, the job description version and any Company
   suppressions. See
   [outreach-and-sending.md#suppression](outreach-and-sending.md#suppression).
+  The agent's `roles_create_draft` calls the same command for the focused
+  Company. See [agent-chat.md](agent-chat.md#tools).
 - `private.update_role_scheduling_url` edits the scheduling URL later, called by
   `apps/web/src/features/roles/role-scheduling-actions.ts`.
 - Lifecycle: `draft` to `active` only through `private.activate_role_for_sourcing`.
@@ -251,7 +253,8 @@ Destination policy (`packages/integrations/src/jd-extraction/destination-policy.
 - The connection is pinned to the vetted address with the hostname kept for SNI.
 
 The web calls it synchronously, after the preflight door and before the write
-transaction, so no provider call runs inside a transaction. It is composed in one
+transaction, so no provider call runs inside a transaction. The Create Role action
+and the agent's `roles_create_draft` are the two callers. It is composed in one
 file, `apps/web/src/server/job-description-resolver.ts`, enforced by
 `scripts/architecture/verify-boundaries.ts`. Storage is
 `app.job_description_versions` with `source_kind`, `source_url`, `pasted_text`,
