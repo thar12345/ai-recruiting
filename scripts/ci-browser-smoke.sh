@@ -25,6 +25,7 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/company-brain.spec.ts 'shows eight research sections as readable bullets on desktop and mobile' 'Eight section Company Brain'
     run_selected playwright.config.ts e2e/company-suppression.spec.ts 'adds a person from the modal and keeps the list searchable' 'Suppression'
     run_selected playwright.config.ts e2e/sourcing-chat.spec.ts 'sends a message, shows the pending turn and settles the reply' 'Sourcing chat'
+    run_selected playwright.config.ts e2e/chat-turn.spec.ts 'sends a message, streams the reply and keeps it after a reload' 'Agent chat'
     run_selected playwright.config.ts e2e/sourcing-threads.spec.ts 'opens a second persona, keeps the two apart, then closes and restores it' 'Sourcing chats'
     run_selected playwright.config.ts e2e/sourcing-candidate-cards.spec.ts 'approves and rejects from a chat card and stores where the card sat' 'Sourcing candidate cards'
     run_selected playwright.config.ts e2e/sourcing-calibration.spec.ts 'labels a sampled profile from the Calibration card and stores independent labels' 'Calibration labels'
