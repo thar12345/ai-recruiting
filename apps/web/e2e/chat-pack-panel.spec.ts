@@ -1,0 +1,526 @@
+import { expect, type Locator, type Page } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test as authenticatedTest } from "./authenticated-test";
+import {
+  approvalTags,
+  openApprovalDialog,
+  submitApproval,
+} from "./candidate-decision";
+import { createChatFixture, type ChatFixture } from "./chat-fixture";
+import { expectHydrated } from "./hydration";
+import {
+  cardsJudgedRequirementLabel,
+  exaCardRows,
+  seedExaCardsChat,
+  suppressRunResultPerson,
+  type ExaCardRow,
+} from "./sourcing-cards-fixture";
+import {
+  createSourcingFixture,
+  readCandidateDecisionContexts,
+  readCriterionVerdictCorrections,
+  settleSourcingRunEvaluation,
+  type SourcingFixture,
+} from "./sourcing-fixture";
+import type { SyntheticSession } from "./synthetic-member-session";
+
+const copy = englishMessages.Product.Chat;
+const panelCopy = copy.packPanel;
+const shell = copy.shell;
+const rejection = englishMessages.Product.rejection;
+const why = englishMessages.Product.Role.sourcing.results.why;
+
+const test = authenticatedTest.extend<{ chat: ChatFixture }>({
+  chat: async ({ syntheticSession }, provide) => {
+    const chat = await createChatFixture(syntheticSession);
+    try {
+      await provide(chat);
+    } finally {
+      await chat.dispose();
+    }
+  },
+});
+
+// A fixture activates the one chat prompt itself when none is active, and the
+// panel's stories decide candidates of their own Role, so they run in turn.
+test.describe.configure({ mode: "serial" });
+
+test.beforeEach(async ({ chat }) => {
+  await chat.enroll();
+});
+
+const desktop = { height: 900, width: 1440 } as const;
+const phone = { height: 844, width: 390 } as const;
+
+type PackChat = Readonly<{
+  chatId: string;
+  fixture: SourcingFixture;
+  runId: string;
+}>;
+
+/**
+ * A finished Exa search of a Role, and a chat of the Member's that read its
+ * pack with `sourcing_get_pack`, so the pack card is in the transcript the way
+ * the agent would have put it there.
+ */
+async function seedPackChat(
+  chat: ChatFixture,
+  session: SyntheticSession,
+  rows: readonly ExaCardRow[],
+  options: Readonly<{ judged?: boolean }> = {},
+): Promise<PackChat> {
+  const fixture = await createSourcingFixture(session.ids.memberId);
+  const cards = await seedExaCardsChat(
+    fixture.roleId,
+    fixture.memberId,
+    rows,
+    options,
+  );
+  if (options.judged === true) {
+    await settleSourcingRunEvaluation(fixture.roleId, {
+      verdicts: Object.fromEntries(
+        rows.map((_row, index) => [`p${String(index + 1)}`, "met"]),
+      ),
+    });
+  }
+  const seeded = await chat.worker.scriptedTurn({
+    actor: chat.actor,
+    conversationId: null,
+    focus: { companyId: fixture.companyId, roleId: fixture.roleId },
+    message: "Show me the pack",
+    script: [
+      {
+        toolCalls: [
+          { input: { packId: cards.runId }, toolName: "sourcing_get_pack" },
+        ],
+      },
+      { text: ["Here is the pack."] },
+    ],
+  });
+  return { chatId: seeded.conversationId, fixture, runId: cards.runId };
+}
+
+const sixPeople = [
+  ...exaCardRows("Match Person", "match", 3),
+  ...exaCardRows("Near Person", "near_miss", 2),
+];
+
+async function openChat(page: Page, chatId: string): Promise<void> {
+  await page.goto(`/chat/${chatId}`);
+  const box = page.getByRole("textbox", { name: shell.composer.label });
+  await expect(box).toBeVisible();
+  await expectHydrated(box);
+}
+
+function openButton(page: Page): Locator {
+  return page.getByRole("button", {
+    name: /^Open run \d+ candidates in the panel$/u,
+  });
+}
+
+/** The docked panel at desktop width, or the dialog the sheet is below it. */
+function panel(page: Page, docked: boolean): Locator {
+  return docked
+    ? page.getByRole("complementary", { name: /^Run \d+ candidates$/u })
+    : page.getByRole("dialog", { name: /^Run \d+ candidates$/u });
+}
+
+function candidateList(panelRegion: Locator): Locator {
+  return panelRegion.getByRole("list", { name: panelCopy.listLabel });
+}
+
+function tab(panelRegion: Locator, name: string): Locator {
+  return panelRegion.getByRole("tab", { name });
+}
+
+async function openPanel(page: Page, docked: boolean): Promise<Locator> {
+  const open = openButton(page);
+  await expect(open).toBeVisible();
+  await expectHydrated(open);
+  await open.click();
+  const region = panel(page, docked);
+  await expect(candidateList(region)).toBeVisible();
+  return region;
+}
+
+function candidateHeading(panelRegion: Locator, name: string): Locator {
+  return panelRegion.getByRole("heading", { level: 3, name });
+}
+
+function decisionPost(page: Page) {
+  const response = page.waitForResponse(
+    (candidate) =>
+      candidate.request().method() === "POST" &&
+      new URL(candidate.url()).pathname.startsWith("/chat/"),
+  );
+  response.catch(() => undefined);
+  return response;
+}
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+test.describe("reviewing a pack beside the chat", () => {
+  test("docks at desktop width, keeps the chat usable, decides with the keyboard and stores a version 5 context", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    // The chat stays usable beside the panel.
+    const composer = page.getByRole("textbox", { name: shell.composer.label });
+    await expect(composer).toBeEnabled();
+    await expect(tab(region, "Matches (3)")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(tab(region, "Near misses (2)")).toBeVisible();
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    // The saved experience reads after the panel opens; the picture waits for it.
+    await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1440.png"),
+    });
+    // At the narrowest docked width the panel still docks beside the chat.
+    await page.setViewportSize({ height: 900, width: 1280 });
+    await expect(panel(page, true)).toBeVisible();
+    await expect(composer).toBeEnabled();
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1280.png"),
+    });
+    await page.setViewportSize(desktop);
+
+    // J and K move through the list.
+    const first = candidateList(region).getByRole("button", {
+      name: /Match Person 1/u,
+    });
+    await first.focus();
+    await page.keyboard.press("j");
+    await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
+    await page.keyboard.press("k");
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+
+    // Keys typed into the chat's composer are the Member's words, not shortcuts.
+    await composer.fill("");
+    await composer.pressSequentially("ajkr");
+    await expect(composer).toHaveValue("ajkr");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await composer.fill("");
+
+    // A opens the approve dialog; the Member picks a reason and confirms with it.
+    await first.focus();
+    await page.keyboard.press("a");
+    const dialog = page.getByRole("dialog", { name: /./u });
+    await expect(dialog).toBeVisible();
+    const saved = decisionPost(page);
+    await submitApproval(dialog, { tags: [approvalTags.strong_trajectory] });
+    await expect(dialog).toBeHidden();
+    await saved;
+
+    // The row left Matches, Approved is one more, and the next candidate is shown.
+    await expect(tab(region, "Matches (2)")).toBeVisible();
+    await expect(tab(region, "Approved (1)")).toBeVisible();
+    await expect(
+      candidateList(region).getByRole("button", { name: /Match Person 1/u }),
+    ).toHaveCount(0);
+    await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
+
+    const contexts = await readCandidateDecisionContexts(seeded.fixture.roleId);
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0]).toMatchObject({
+      band: "match",
+      cardOrdinal: 1,
+      cardsShown: 3,
+      conversationId: seeded.chatId,
+      proposedActionId: null,
+      schemaVersion: 5,
+      source: "member",
+      view: "pack_panel",
+    });
+    const context = contexts[0] as Record<string, unknown>;
+    expect(context.dwellMs).not.toBeNull();
+    const calls = await chat.queryOwner<{ id: string; turn_id: string }>(
+      `select id, turn_id from app.agent_tool_calls
+       where conversation_id = $1::uuid and tool_name = 'sourcing_get_pack'`,
+      [seeded.chatId],
+    );
+    expect(context.toolCallId).toBe(calls[0]?.id);
+    expect(context.turnId).toBe(calls[0]?.turn_id);
+
+    // The approved person is on the Role's candidates, and the panel offers outreach.
+    await tab(region, "Approved (1)").click();
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+    await expect(
+      region.getByText(
+        panelCopy.outreach.suggestion.replace("{count, number}", "1"),
+      ),
+    ).toBeVisible();
+    await region.getByRole("link", { name: panelCopy.outreach.link }).click();
+    await expect(page).toHaveURL(`/roles/${seeded.fixture.roleId}/outreach`);
+    await page.goto(`/roles/${seeded.fixture.roleId}/candidates`);
+    await expect(page.getByText("Match Person 1").first()).toBeVisible();
+  });
+
+  test("rejects with a standard reason, skips without writing, and keeps its place across a reload and Back", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    // Skip moves on and writes nothing.
+    await region.getByRole("button", { name: /^Skip/u }).click();
+    await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
+    expect(await readCandidateDecisionContexts(seeded.fixture.roleId)).toEqual(
+      [],
+    );
+
+    // R rejects the chosen candidate with a standard reason.
+    const second = candidateList(region).getByRole("button", {
+      name: /Match Person 2/u,
+    });
+    await second.focus();
+    await page.keyboard.press("r");
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    const saved = decisionPost(page);
+    await dialog
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    await expect(dialog).toBeHidden();
+    await saved;
+    await expect(tab(region, "Rejected (1)")).toBeVisible();
+    await expect(tab(region, "Matches (2)")).toBeVisible();
+
+    // A reload keeps the tab and the candidate.
+    await tab(region, "Rejected (1)").click();
+    await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
+    await page.reload();
+    const reloaded = panel(page, true);
+    await expect(candidateList(reloaded)).toBeVisible();
+    await expect(tab(reloaded, "Rejected (1)")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(candidateHeading(reloaded, "Match Person 2")).toBeVisible();
+
+    // Back closes the panel it opened.
+    await page.goBack();
+    await expect(panel(page, true)).toHaveCount(0);
+    await expect(openButton(page)).toBeVisible();
+  });
+
+  test("stores a correction made in the verdict popover with the decision", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(
+      chat,
+      syntheticSession,
+      exaCardRows("Match Person", "match", 2),
+      { judged: true },
+    );
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    await region
+      .getByRole("button", {
+        name: why.correction.disagreeFor.replace(
+          "{label}",
+          cardsJudgedRequirementLabel,
+        ),
+      })
+      .click();
+    await page.getByRole("radio", { name: why.verdict.not }).click();
+    await page.getByRole("button", { name: why.correction.done }).click();
+
+    const saved = decisionPost(page);
+    const dialog = await openApprovalDialog(
+      page,
+      region.getByRole("button", { exact: true, name: /^Approve/u }),
+    );
+    await submitApproval(dialog);
+    await expect(dialog).toBeHidden();
+    await saved;
+
+    expect(
+      await readCriterionVerdictCorrections(seeded.fixture.roleId),
+    ).toEqual([
+      expect.objectContaining({
+        action: "approve",
+        humanVerdict: "not",
+        sameDecision: true,
+      }),
+    ]);
+    expect(await readCandidateDecisionContexts(seeded.fixture.roleId)).toEqual([
+      expect.objectContaining({ schemaVersion: 5, view: "pack_panel" }),
+    ]);
+
+    // Escape closes the docked panel and focus returns to the control that opened it.
+    await candidateList(region).getByRole("button").first().focus();
+    await page.keyboard.press("Escape");
+    await expect(panel(page, true)).toHaveCount(0);
+    await expect(openButton(page)).toBeFocused();
+  });
+
+  test("labels a suppressed candidate and keeps an approved one who is suppressed later out of outreach", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(
+      chat,
+      syntheticSession,
+      exaCardRows("Match Person", "match", 3),
+    );
+    await suppressRunResultPerson(
+      seeded.fixture.roleId,
+      seeded.fixture.memberId,
+      "Match Person 3",
+    );
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    // Before approval: the label is in the list and the candidate has no controls.
+    await expect(
+      candidateList(region).getByText(copy.labels.suppressed),
+    ).toBeVisible();
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 3/u })
+      .click();
+    await expect(
+      region.getByText(panelCopy.suppressed.undecided),
+    ).toBeVisible();
+    await expect(
+      region.getByRole("button", { exact: true, name: /^Approve/u }),
+    ).toHaveCount(0);
+
+    // Approve a candidate, then suppress them: the label appears and outreach
+    // no longer counts them.
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 1/u })
+      .click();
+    const saved = decisionPost(page);
+    const dialog = await openApprovalDialog(
+      page,
+      region.getByRole("button", { exact: true, name: /^Approve/u }),
+    );
+    await submitApproval(dialog);
+    await expect(dialog).toBeHidden();
+    await saved;
+    await tab(region, "Approved (1)").click();
+    await expect(
+      region.getByText(
+        panelCopy.outreach.suggestion.replace("{count, number}", "1"),
+      ),
+    ).toBeVisible();
+
+    await suppressRunResultPerson(
+      seeded.fixture.roleId,
+      seeded.fixture.memberId,
+      "Match Person 1",
+    );
+    await page.reload();
+    const reloaded = panel(page, true);
+    await expect(candidateList(reloaded)).toBeVisible();
+    await expect(
+      candidateList(reloaded).getByText(copy.labels.suppressed),
+    ).toBeVisible();
+    await expect(reloaded.getByText(panelCopy.outreach.blocked)).toBeVisible();
+    await expect(
+      reloaded.getByRole("link", { name: panelCopy.outreach.link }),
+    ).toHaveCount(0);
+  });
+
+  test("passes axe with the panel open at desktop width", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    await openPanel(page, true);
+    await expectNoAccessibilityViolations({
+      attachmentName: "chat-pack-panel-desktop-axe",
+      include: "#pack-panel",
+      page,
+      testInfo,
+    });
+  });
+});
+
+test.describe("the pack panel on a phone", () => {
+  test("fills the screen, goes from the list to a candidate, approves and returns focus on close", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(phone);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, false);
+    const box = await region.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(phone.width - 1);
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-phone-390-list.png"),
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "chat-pack-panel-phone-axe",
+      include: '[role="dialog"]',
+      page,
+      testInfo,
+    });
+
+    // The list first; choosing a candidate shows them, and Back returns to the list.
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 2/u })
+      .click();
+    await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
+    await expect(candidateList(region)).toBeHidden();
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-phone-390-detail.png"),
+    });
+    await region.getByRole("button", { name: panelCopy.backToList }).click();
+    await expect(candidateList(region)).toBeVisible();
+
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 2/u })
+      .click();
+    const saved = decisionPost(page);
+    const dialog = await openApprovalDialog(
+      page,
+      region.getByRole("button", { exact: true, name: /^Approve/u }),
+    );
+    await submitApproval(dialog);
+    await expect(dialog).toBeHidden();
+    await saved;
+    await expect(tab(region, "Approved (1)")).toBeVisible();
+
+    // Close returns focus to the control that opened the panel.
+    await region.getByRole("button", { name: "Close" }).first().click();
+    await expect(panel(page, false)).toHaveCount(0);
+    await expect(openButton(page)).toBeFocused();
+  });
+});

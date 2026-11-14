@@ -189,6 +189,38 @@ test.describe("chat component kit", () => {
         // The halted note is drawn and said once through the card's live region.
         await expect(jobCards.getByText(chat.job.halted)).toHaveCount(2);
 
+        // The pack panel in each state: eleven drawn bodies, the outreach
+        // suggestion as an offer, once naming who is left out, and once as a
+        // note when everyone approved is suppressed, and a suppressed
+        // candidate who is labelled and offered no decision.
+        const packSamples = page
+          .getByRole("heading", {
+            exact: true,
+            level: 3,
+            name: kit.groups.packPanel,
+          })
+          .locator("xpath=following-sibling::div[1]");
+        await expect(
+          packSamples.getByRole("tablist", { name: chat.packPanel.tabsLabel }),
+        ).toHaveCount(11);
+        await expect(
+          packSamples
+            .getByRole("link", { name: chat.packPanel.outreach.link })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          packSamples.getByText(chat.packPanel.outreach.suppressedLeftOut),
+        ).toHaveCount(1);
+        await expect(
+          packSamples.getByText(chat.packPanel.outreach.blocked),
+        ).toHaveCount(1);
+        await expect(
+          packSamples.getByText(chat.packPanel.suppressed.undecided),
+        ).toHaveCount(1);
+        await expect(
+          packSamples.getByText(chat.packPanel.banner.readOnly),
+        ).toHaveCount(1);
+
         await expectNoHorizontalOverflow(page);
         await expectNoAccessibilityViolations({
           attachmentName: `chat-components-${viewport.name}-${theme}-axe-results`,

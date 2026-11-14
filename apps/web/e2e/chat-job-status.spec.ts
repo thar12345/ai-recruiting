@@ -297,6 +297,22 @@ test.describe("a search confirmed from a chat", () => {
     );
     expect(await readChatUnread(chat, seeded.chatId)).toBe(false);
 
+    // The finished search's status card opens its pack in the side panel.
+    const openPack = statusCard(back, 1).getByRole("button", {
+      name: job.openPack,
+    });
+    await expectHydrated(openPack);
+    await openPack.click();
+    const packPanel = back.getByRole("complementary", {
+      name: /^Run \d+ candidates$/u,
+    });
+    // At 1280 px the panel is narrow, so it shows the chosen candidate.
+    await expect(
+      packPanel.getByRole("heading", { level: 3, name: /^Atlas \d$/u }),
+    ).toBeVisible();
+    await packPanel.getByRole("button", { name: "Close" }).click();
+    await expect(packPanel).toHaveCount(0);
+
     await back.getByRole("link", { name: sidebarCopy.newChat }).click();
     await expect(
       waitingRegion(back).getByText(home.waiting.empty),
