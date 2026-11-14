@@ -14,6 +14,7 @@ import {
 
 import {
   fakeStepsOf,
+  offeredToolsOf,
   parseAgentChatEvalFixture,
   recordingProvenanceProblems,
   verifyAgentChatReplay,
@@ -183,6 +184,7 @@ describe("what makes a replay fail", () => {
           observation,
           templateHash: fixture.recording.templateHash,
         }),
+        offeredTools: offeredToolsOf(observation),
       };
     })();
 
@@ -230,16 +232,20 @@ describe("what makes a replay fail", () => {
   });
 
   it("only warns when the offered tools changed", async () => {
+    // Built from what the turn offers today, so the only drift is the one
+    // tool removed here, however the catalogue has grown since the recording.
+    const { offeredTools } = await replay(spend, prompt.template);
     const wider = {
       ...spend,
-      offeredTools: spend.offeredTools.filter(
-        (name) => name !== "sourcing_get_pack",
-      ),
+      offeredTools: offeredTools.filter((name) => name !== "sourcing_get_pack"),
     };
 
     const { verification } = await replay(wider, prompt.template);
 
     assert.deepEqual(verification.stale, []);
-    assert.match(verification.warnings.join(" "), /added: sourcing_get_pack/u);
+    assert.match(
+      verification.warnings.join(" "),
+      /added: sourcing_get_pack; removed: none/u,
+    );
   });
 });
