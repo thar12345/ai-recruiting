@@ -15,6 +15,7 @@ import {
   type AgentProposalCreationPort,
   type AgentTurnReport,
   type AgentTurnRunnerPort,
+  type PublicJobDescriptionResolverPort,
   type RequestAgentTurnResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -32,6 +33,7 @@ import {
 import { webLogger } from "@/observability";
 import { agentChatModelFor } from "@/server/agent-chat-model";
 import { openAgentRuntimeGates } from "@/server/agent-runtime-gates";
+import { publicJobDescriptionResolver } from "@/server/job-description-resolver";
 import {
   isJsonContentType,
   readTurnRequest,
@@ -78,6 +80,8 @@ export type ChatTurnLogFields = Readonly<{
 export type ChatTurnsHandlerDependencies = Readonly<{
   agentModel: (apiKey: string | undefined) => AgentModelPort;
   clock: Readonly<{ nowMs: () => number }>;
+  /** Reads the public link a Member gives `roles_create_draft`. */
+  jobDescriptions: PublicJobDescriptionResolverPort;
   loadConfig: () => ChatTurnsConfig;
   log: (fields: ChatTurnLogFields) => void;
   newId: () => string;
@@ -275,6 +279,7 @@ export function createChatTurnsHandler(
           },
           correlationId,
           idempotencyKey: fence.toolCallId,
+          jobDescriptions: dependencies.jobDescriptions,
           now: () => new Date(dependencies.clock.nowMs()),
           ports: database,
           // A tool can propose for its own call and nothing more: the runner
@@ -351,6 +356,7 @@ export const productionChatTurnsDependencies: Omit<
 > = Object.freeze({
   agentModel: agentChatModelFor,
   clock: { nowMs: () => Date.now() },
+  jobDescriptions: publicJobDescriptionResolver,
   loadConfig: loadWebServerConfig,
   log: (fields: ChatTurnLogFields) => webLogger.info(fields, "agent_chat_turn"),
   newId: randomUUID,

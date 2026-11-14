@@ -47,6 +47,7 @@ export {
 } from "./agent-sourcing-fakes.ts";
 export {
   FakeAgentToolPorts,
+  FakeJobDescriptionResolver,
   FakeToolProposals,
   RecordingAgentAuditContext,
   agentToolContext,
@@ -54,6 +55,7 @@ export {
   agentToolFakeIds,
   agentToolFakeRoles,
   type AgentToolFakeCompany,
+  type AgentToolFakeJobDescriptionPage,
   type AgentToolFakeMember,
   type AgentToolFakeOptions,
   type AgentToolFakeProposalScenario,

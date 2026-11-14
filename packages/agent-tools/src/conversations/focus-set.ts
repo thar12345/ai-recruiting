@@ -8,26 +8,15 @@ import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
-import {
-  failureResult,
-  type CommandErrorCode,
-  type ToolFailure,
-} from "../outcome-map.ts";
+import { failureResult, type ToolFailure } from "../outcome-map.ts";
 import { defineAgentTool } from "../runner.ts";
 import { companyReadFailures } from "../companies/company-read-failures.ts";
+import { roleReadFailures } from "../roles/role-read-failures.ts";
 import {
   conversationConflict,
   conversationWriteFailures,
   readConversationHead,
 } from "./conversation-head.ts";
-
-const roleFailures = {
-  role_not_found: { code: "not_found", status: "refused" },
-  roles_dashboard_forbidden: { code: "actor_forbidden", status: "refused" },
-} as const satisfies Record<
-  CommandErrorCode<Awaited<ReturnType<typeof loadRoleIdentity>>>,
-  ToolFailure
->;
 
 const setFailures = {
   ...conversationWriteFailures,
@@ -93,7 +82,7 @@ export const focusSet = defineAgentTool({
         ...ctx.actor,
         roleId: request.roleId,
       });
-      if (!role.ok) return failureResult(roleFailures, role.error.code);
+      if (!role.ok) return failureResult(roleReadFailures, role.error.code);
       roleTitle = role.identity.title;
     }
 

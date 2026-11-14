@@ -11,6 +11,8 @@ export const toolResultKinds = Object.freeze([
   "company_list",
   "company_detail",
   "role_list",
+  "role_choice",
+  "role_draft",
   "role_detail",
   "conversation_focus",
   "conversation_title",
@@ -151,6 +153,8 @@ const roleCounts = z.strictObject({
   draft: z.int().min(0),
 });
 
+const roleChoiceMaximum = 50;
+
 const roleSetup = z.strictObject({
   hiringManagerConfigured: z.boolean(),
   jobDescription: z
@@ -277,6 +281,43 @@ export const toolResultDataSchemas = Object.freeze({
     }),
     roleId: z.guid(),
     status: z.enum(roleLifecycleStatuses),
+    title: z.string(),
+  }),
+  /**
+   * The open Roles of the focused Company, offered so the Member picks the one
+   * a search belongs to. Open means draft, active or paused.
+   */
+  role_choice: z.strictObject({
+    company,
+    roles: z
+      .array(
+        z.strictObject({
+          roleId: z.guid(),
+          status: z.enum(roleLifecycleStatuses),
+          title: z.string(),
+        }),
+      )
+      .max(roleChoiceMaximum),
+    total: z.int().min(0),
+  }),
+  /**
+   * A draft Role the agent created from a job description. `focusMoved` is false
+   * when the Member changed the conversation first, so `focus` is then what the
+   * chat is still focused on.
+   */
+  role_draft: z.strictObject({
+    company,
+    focus: z.strictObject({
+      companyId: z.guid().nullable(),
+      roleId: z.guid().nullable(),
+    }),
+    focusMoved: z.boolean(),
+    jobDescription: z.strictObject({
+      sourceKind: z.enum(["pasted_text", "url"]),
+      versionId: z.guid().nullable(),
+    }),
+    roleId: z.guid(),
+    status: z.literal("draft"),
     title: z.string(),
   }),
   role_detail: z.strictObject({
@@ -422,7 +463,9 @@ export const toolResultSchemas = Object.freeze({
     toolResultDataSchemas.member_identity,
   ),
   role_brief: toolResultEnvelopeSchema(toolResultDataSchemas.role_brief),
+  role_choice: toolResultEnvelopeSchema(toolResultDataSchemas.role_choice),
   role_detail: toolResultEnvelopeSchema(toolResultDataSchemas.role_detail),
+  role_draft: toolResultEnvelopeSchema(toolResultDataSchemas.role_draft),
   role_list: toolResultEnvelopeSchema(toolResultDataSchemas.role_list),
   sourcing_run_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_run_proposal,

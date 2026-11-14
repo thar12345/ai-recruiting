@@ -26,8 +26,13 @@ import {
   candidateProfileFixture,
   roleBriefBareFixture,
   roleBriefFixture,
+  roleChoiceCutFixture,
+  roleChoiceEmptyFixture,
+  roleChoiceFixture,
   roleDetailCompleteFixture,
   roleDetailIncompleteFixture,
+  roleDraftFixture,
+  roleDraftFocusKeptFixture,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
@@ -307,6 +312,73 @@ describe("role results", () => {
     expect(toToolCallView(okCall("role_list", roleListEmptyFixture))).toEqual({
       kind: "role_list",
       view: { messageKey: "toolResult.empty.roleList", state: "empty" },
+    });
+  });
+
+  it("maps the open Roles to pick from, with status and no links to other Companies", () => {
+    const view = toToolCallView(okCall("role_choice", roleChoiceFixture));
+
+    expect(view).toEqual({
+      kind: "role_choice",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          openCount: 3,
+          rows: [
+            { roleId: ids.roleA1, status: "active", title: "Staff Engineer" },
+            {
+              roleId: ids.roleA2,
+              status: "draft",
+              title: "Product Designer",
+            },
+            { roleId: ids.roleA3, status: "paused", title: "Data Engineer" },
+          ],
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(okCall("role_choice", roleChoiceCutFixture)),
+    ).toMatchObject({ view: { model: { openCount: 60 } } });
+  });
+
+  it("is empty when the Company has no open Role", () => {
+    expect(
+      toToolCallView(okCall("role_choice", roleChoiceEmptyFixture)),
+    ).toEqual({
+      kind: "role_choice",
+      view: { messageKey: "toolResult.empty.roleChoice", state: "empty" },
+    });
+    expect(keyExists("toolResult.empty.roleChoice.title")).toBe(true);
+    expect(keyExists("toolResult.empty.roleChoice.description")).toBe(true);
+  });
+
+  it("maps a created draft to its link, its Company and where the focus went", () => {
+    expect(toToolCallView(okCall("role_draft", roleDraftFixture))).toEqual({
+      kind: "role_draft",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          focusMoved: true,
+          href: `/roles/${ids.roleA4}`,
+          jobDescriptionSource: "url",
+          title: "Payments Engineer",
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(okCall("role_draft", roleDraftFocusKeptFixture)),
+    ).toMatchObject({
+      view: {
+        model: { focusMoved: false, jobDescriptionSource: "pasted_text" },
+      },
     });
   });
 
@@ -669,6 +741,63 @@ describe("refusal and conflict copy", () => {
     for (const key of Object.values(refusalMessageKey)) {
       expect(keyExists(key)).toBe(true);
     }
+  });
+
+  it.each([
+    "invalid_url",
+    "blocked_destination",
+    "redirect_limit",
+    "http_status",
+    "too_large",
+    "unsupported_mime",
+    "login_required",
+    "empty",
+    "extraction_failed",
+    "invalid_role_job_description_url",
+  ])("says an unreadable link for a draft refused with %s", (reason) => {
+    const view = toToolCallView(
+      stateCall("role_draft", {
+        code: "invalid_input",
+        reason,
+        status: "refused",
+      }),
+    );
+
+    expect(view).toEqual({
+      kind: "role_draft",
+      view: {
+        messageKey: "notices.refused.jobDescriptionUnreadable",
+        state: "refused",
+      },
+    });
+    expect(keyExists("notices.refused.jobDescriptionUnreadable")).toBe(true);
+    expect(JSON.stringify(view)).not.toContain(reason);
+  });
+
+  it("keeps the generic words for every other refusal of a draft and for other kinds", () => {
+    const refused = (kind: "role_draft" | "role_list", reason: string) =>
+      toToolCallView(
+        stateCall(kind, { code: "invalid_input", reason, status: "refused" }),
+      );
+
+    expect(refused("role_draft", "invalid_role_title")).toMatchObject({
+      view: { messageKey: "notices.refused.invalidInput" },
+    });
+    expect(refused("role_draft", "job_description_too_long")).toMatchObject({
+      view: { messageKey: "notices.refused.invalidInput" },
+    });
+    expect(refused("role_list", "login_required")).toMatchObject({
+      view: { messageKey: "notices.refused.invalidInput" },
+    });
+    expect(
+      toToolCallView(
+        stateCall("role_draft", {
+          code: "state_conflict",
+          reason: "login_required",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
   });
 
   it("names a Company, a Role, or says it generically", () => {

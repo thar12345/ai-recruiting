@@ -27,7 +27,10 @@ import {
   proposedCall,
   candidateProfileFixture,
   roleBriefFixture,
+  roleChoiceEmptyFixture,
+  roleChoiceFixture,
   roleDetailIncompleteFixture,
+  roleDraftFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
   sourcingPackEmptyFixture,
@@ -55,6 +58,8 @@ const readyCalls = [
   okCall("company_detail", companyDetailFixture),
   okCall("role_list", roleListDashboardFixture),
   okCall("role_detail", roleDetailIncompleteFixture),
+  okCall("role_choice", roleChoiceFixture),
+  okCall("role_draft", roleDraftFixture),
   okCall("role_brief", roleBriefFixture),
   okCall("sourcing_pack_list", sourcingPackListFixture),
   okCall("sourcing_pack", sourcingPackFixture),
@@ -73,7 +78,9 @@ const readyText: Record<
   company_list: "Contoso Synthetic",
   member_identity: "Signed in as Synthetic Owner",
   role_brief: "Role context",
+  role_choice: "Create a new Role",
   role_detail: "Weekly approval target: 3",
+  role_draft: "Draft Role created",
   role_list: "Data Scientist",
   sourcing_pack: "12 matches · 2 near misses",
   sourcing_pack_list: "Candidate packs",
@@ -167,6 +174,45 @@ describe("tool result components", () => {
       <ToolResultView call={okCall("role_list", roleListEmptyFixture)} />,
     );
     expect(screen.getByText("No roles to show")).toBeVisible();
+  });
+
+  it("draws an empty Role picker as an empty result, and an unreadable link as a refusal that never draws its reason", () => {
+    const empty = renderWithIntl(
+      <ToolResultView call={okCall("role_choice", roleChoiceEmptyFixture)} />,
+    );
+    expect(screen.getByText("No open roles")).toBeVisible();
+    empty.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("role_draft", {
+          code: "invalid_input",
+          reason: "login_required",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(screen.getByText(/I couldn't read that link/u)).toBeVisible();
+    expect(document.body).not.toHaveTextContent("login_required");
+  });
+
+  it("sends a pick from a drawn Role picker through the chat's send", () => {
+    const onSend = vi.fn();
+    renderWithIntl(
+      <ChatToolResultView
+        call={okCall("role_choice", roleChoiceFixture)}
+        onSend={onSend}
+        sendDisabled={false}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use Product Designer, Draft" }),
+    );
+
+    expect(onSend).toHaveBeenCalledExactlyOnceWith(
+      "Use the Product Designer Role at Northwind Synthetic.",
+    );
   });
 
   it("draws a proposed result as a proposal card that reads its own live state", async () => {

@@ -26,6 +26,7 @@ import {
   FakeAgentModel,
   FakeAgentToolPorts,
   FakeAgentTurnStore,
+  FakeJobDescriptionResolver,
   RecordingAgentAuditContext,
   agentToolFakeIds as ids,
   assertNoPersonalData,
@@ -47,6 +48,7 @@ const member = {
   authUserId: ids.authUserId,
   id: ids.memberId,
 } as unknown as ActiveMember;
+const jobUrl = "https://jobs.example.test/payments-engineer";
 const rolesCall = {
   input: { companyId: null, status: null },
   toolName: "roles_list",
@@ -72,6 +74,10 @@ function setup(
     ...options.tools,
     auditContext: audit,
   });
+  const resolver = new FakeJobDescriptionResolver(
+    { [jobUrl]: { text: "Own payments reliability." } },
+    tools,
+  );
   const logs: ChatTurnLogFields[] = [];
   const tasks: Promise<unknown>[] = [];
   const opened: string[] = [];
@@ -84,6 +90,7 @@ function setup(
   const dependencies: ChatTurnsHandlerDependencies = {
     agentModel: () => model,
     clock: { nowMs: () => Date.now() },
+    jobDescriptions: resolver,
     loadConfig: () => ({
       appOrigin: origin,
       databaseUrl: "postgresql://synthetic",
@@ -133,6 +140,7 @@ function setup(
     model,
     opened,
     proposals,
+    resolver,
     runnerTokens,
     settled: () => Promise.all(tasks),
     store,
@@ -302,6 +310,40 @@ describe("a normal turn", () => {
     expect(tools.contextsAtCall.every((context) => context !== null)).toBe(
       true,
     );
+    expect(audit.active).toBeNull();
+  });
+
+  it("reads a job description link through the injected resolver, inside the turn's audit context", async () => {
+    const { audit, handle, resolver, settled, store, tools } = setup([
+      {
+        toolCalls: [
+          {
+            input: {
+              jobDescription: { kind: "url", url: jobUrl },
+              title: "Payments Engineer",
+            },
+            toolName: "roles_create_draft",
+          },
+        ],
+      },
+      { text: ["Created a draft."] },
+    ]);
+    const response = await handle(
+      post(body({ focus: { companyId: ids.companyA, roleId: null } })),
+    );
+    await response.text();
+    await settled();
+
+    expect(resolver.calls).toMatchObject([
+      { correlationId: testUuid(7001), sourceUrl: jobUrl },
+    ]);
+    expect(store.toolCalls[0]?.resultJson).toMatchObject({
+      data: { jobDescription: { sourceKind: "url" }, status: "draft" },
+      status: "ok",
+    });
+    const created = tools.calls.indexOf("createDraftRole");
+    expect(created).toBeGreaterThanOrEqual(0);
+    expect(tools.contextsAtCall[created]).toMatchObject({ kind: "turn" });
     expect(audit.active).toBeNull();
   });
 

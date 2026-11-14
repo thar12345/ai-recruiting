@@ -37,6 +37,8 @@ import { MemberIdentityLine } from "@/features/chat/components/member-identity-l
 import { ProposedActionCard } from "@/features/chat/components/proposed-action-card";
 import { RoleBriefCard } from "@/features/chat/components/role-brief-card";
 import { RoleCard } from "@/features/chat/components/role-card";
+import { RoleChoiceCard } from "@/features/chat/components/role-choice-card";
+import { RoleDraftCard } from "@/features/chat/components/role-draft-card";
 import { RoleListCard } from "@/features/chat/components/role-list-card";
 import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card";
 import { SourcingPackListCard } from "@/features/chat/components/sourcing-pack-list-card";
@@ -51,8 +53,16 @@ import {
   type ToolResultModels,
 } from "@/features/chat/tool-result-view-model";
 
+/**
+ * A result component takes its model, and the chat's send for the few that ask
+ * the agent something; one that needs neither simply declares fewer props.
+ */
 type ToolResultComponent<K extends ToolResultKind> = ComponentType<
-  Readonly<{ model: ToolResultModels[K] }>
+  Readonly<{
+    model: ToolResultModels[K];
+    onSend: (message: string) => void;
+    sendDisabled: boolean;
+  }>
 >;
 
 /**
@@ -67,7 +77,9 @@ export const toolResultComponents = {
   company_list: CompanyListCard,
   member_identity: MemberIdentityLine,
   role_brief: RoleBriefCard,
+  role_choice: RoleChoiceCard,
   role_detail: RoleCard,
+  role_draft: RoleDraftCard,
   role_list: RoleListCard,
   sourcing_run_proposal: SourcingRunProposalSummary,
   sourcing_pack: SourcingPackCard,
@@ -120,7 +132,13 @@ function ToolCallBody<K extends ToolResultKind>({
     case "loading":
       return <ToolResultSkeleton shape={toolResultViews[kind].shape} />;
     case "ready":
-      return <Component model={view.model} />;
+      return (
+        <Component
+          model={view.model}
+          onSend={onSend}
+          sendDisabled={sendDisabled}
+        />
+      );
     case "proposed":
       return (
         <ProposedActionCard
@@ -128,7 +146,11 @@ function ToolCallBody<K extends ToolResultKind>({
           proposalId={view.proposalId}
           sendDisabled={sendDisabled}
         >
-          <Component model={view.model} />
+          <Component
+            model={view.model}
+            onSend={onSend}
+            sendDisabled={sendDisabled}
+          />
         </ProposedActionCard>
       );
     case "empty":

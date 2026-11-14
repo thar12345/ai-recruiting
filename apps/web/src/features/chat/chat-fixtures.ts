@@ -21,6 +21,8 @@ export const chatFixtureIds = Object.freeze({
   member: "00000000-0000-4000-8000-000000000b01",
   roleA1: "00000000-0000-4000-8000-000000000c01",
   roleA2: "00000000-0000-4000-8000-000000000c02",
+  roleA3: "00000000-0000-4000-8000-000000000c04",
+  roleA4: "00000000-0000-4000-8000-000000000c05",
   roleB1: "00000000-0000-4000-8000-000000000c03",
   versionA1: "00000000-0000-4000-8000-000000000d01",
   packA1: "00000000-0000-4000-8000-000000000f01",
@@ -171,6 +173,54 @@ export const roleListEmptyFixture: ToolResultData<"role_list"> = {
   counts: { active: 0, archived: 0, draft: 0 },
   roles: [],
   status: "archived",
+};
+
+export const roleChoiceFixture: ToolResultData<"role_choice"> = {
+  company: northwind,
+  roles: [
+    {
+      roleId: chatFixtureIds.roleA1,
+      status: "active",
+      title: "Staff Engineer",
+    },
+    {
+      roleId: chatFixtureIds.roleA2,
+      status: "draft",
+      title: "Product Designer",
+    },
+    { roleId: chatFixtureIds.roleA3, status: "paused", title: "Data Engineer" },
+  ],
+  total: 3,
+};
+
+/** More open Roles than the card holds, so it says it shows some of them. */
+export const roleChoiceCutFixture: ToolResultData<"role_choice"> = {
+  ...roleChoiceFixture,
+  total: 60,
+};
+
+export const roleChoiceEmptyFixture: ToolResultData<"role_choice"> = {
+  company: northwind,
+  roles: [],
+  total: 0,
+};
+
+export const roleDraftFixture: ToolResultData<"role_draft"> = {
+  company: northwind,
+  focus: { companyId: chatFixtureIds.companyA, roleId: chatFixtureIds.roleA4 },
+  focusMoved: true,
+  jobDescription: { sourceKind: "url", versionId: chatFixtureIds.versionA1 },
+  roleId: chatFixtureIds.roleA4,
+  status: "draft",
+  title: "Payments Engineer",
+};
+
+/** The Member changed the chat's focus first, so it stays where they put it. */
+export const roleDraftFocusKeptFixture: ToolResultData<"role_draft"> = {
+  ...roleDraftFixture,
+  focus: { companyId: chatFixtureIds.companyA, roleId: null },
+  focusMoved: false,
+  jobDescription: { sourceKind: "pasted_text", versionId: null },
 };
 
 export const roleDetailCompleteFixture: ToolResultData<"role_detail"> = {

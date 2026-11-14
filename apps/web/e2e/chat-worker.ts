@@ -13,12 +13,17 @@ import {
   type AgentTurnSink,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
-import { FakeAgentModel, type FakeAgentStep } from "@provena/testkit";
+import {
+  FakeAgentModel,
+  FakeJobDescriptionResolver,
+  type FakeAgentStep,
+} from "@provena/testkit";
 import { createUIMessageStreamResponse } from "ai";
 
 import { localWebDatabaseUrl } from "../../../scripts/local/environment.js";
 import { readTurnRequest } from "../src/features/chat/runtime/turn-request";
 import { createTurnStream } from "../src/features/chat/runtime/turn-stream";
+import { syntheticJobDescriptionPages } from "./chat-job-descriptions";
 import type {
   ChatActor,
   ChatWorkerReply,
@@ -60,6 +65,10 @@ const database: Database = createDatabase(localWebDatabaseUrl, {
   runtime: "web",
 });
 
+const jobDescriptions = new FakeJobDescriptionResolver(
+  syntheticJobDescriptionPages,
+);
+
 function actorFields(actor: ChatActor) {
   return {
     actorAuthUserId: actor.authUserId,
@@ -89,6 +98,7 @@ async function runStarted(
       },
       correlationId: randomUUID(),
       idempotencyKey: fence.toolCallId,
+      jobDescriptions,
       now: () => new Date(),
       ports: database,
       proposals: {

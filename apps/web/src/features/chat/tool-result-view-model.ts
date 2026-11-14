@@ -1,6 +1,7 @@
 import type { Route } from "next";
 import { z } from "zod";
 
+import { JOB_DESCRIPTION_RESOLUTION_ERROR_CODES } from "@provena/application";
 import {
   isToolResultKind,
   toolResultSchemas,
@@ -67,6 +68,29 @@ export type RoleListModel = Readonly<{
   counts: RoleCountsModel;
   filter: RoleDashboardFilter;
   rows: readonly RoleRowModel[];
+}>;
+
+export type RoleChoiceRowModel = Readonly<{
+  roleId: string;
+  status: RoleLifecycleStatus;
+  title: string;
+}>;
+
+/** The open Roles a search can belong to, offered as a pick. */
+export type RoleChoiceModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }>;
+  /** How many open Roles the Company has; more than `rows` when the card was cut. */
+  openCount: number;
+  rows: readonly RoleChoiceRowModel[];
+}>;
+
+/** A draft Role the agent created, and where the chat's focus went. */
+export type RoleDraftModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }>;
+  focusMoved: boolean;
+  href: Route;
+  jobDescriptionSource: "pasted_text" | "url";
+  title: string;
 }>;
 
 export type RoleSetupItemKey =
@@ -203,7 +227,9 @@ export type ToolResultModels = {
   company_list: CompanyListModel;
   member_identity: MemberIdentityModel;
   role_brief: RoleBriefModel;
+  role_choice: RoleChoiceModel;
   role_detail: RoleDetailModel;
+  role_draft: RoleDraftModel;
   role_list: RoleListModel;
   sourcing_run_proposal: SourcingRunProposalModel;
   sourcing_pack: SourcingPackModel;
@@ -215,6 +241,7 @@ export type ToolResultShape = "card" | "line" | "list";
 
 export type EmptyMessageKey =
   | "toolResult.empty.companyList"
+  | "toolResult.empty.roleChoice"
   | "toolResult.empty.roleList"
   | "toolResult.empty.sourcingPack"
   | "toolResult.empty.sourcingPackList";
@@ -314,6 +341,36 @@ function toRoleListModel(data: ToolResultData<"role_list">): RoleListModel {
       status: role.status,
       title: role.title,
     })),
+  };
+}
+
+function toRoleChoiceModel(
+  data: ToolResultData<"role_choice">,
+): RoleChoiceModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    openCount: data.total,
+    rows: data.roles.map((role) => ({
+      roleId: role.roleId,
+      status: role.status,
+      title: role.title,
+    })),
+  };
+}
+
+function toRoleDraftModel(data: ToolResultData<"role_draft">): RoleDraftModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    focusMoved: data.focusMoved,
+    href: roleHref(data.roleId),
+    jobDescriptionSource: data.jobDescription.sourceKind,
+    title: data.title,
   };
 }
 
@@ -506,7 +563,14 @@ export const toolResultViews = {
     toModel: toMemberIdentityModel,
   },
   role_brief: { empty: neverEmpty, shape: "card", toModel: toRoleBriefModel },
+  role_choice: {
+    empty: (data) =>
+      data.roles.length === 0 ? "toolResult.empty.roleChoice" : null,
+    shape: "list",
+    toModel: toRoleChoiceModel,
+  },
   role_detail: { empty: neverEmpty, shape: "card", toModel: toRoleDetailModel },
+  role_draft: { empty: neverEmpty, shape: "card", toModel: toRoleDraftModel },
   role_list: {
     empty: (data) =>
       data.roles.length === 0 ? "toolResult.empty.roleList" : null,
@@ -549,7 +613,32 @@ export const refusalMessageKey = {
   state_conflict: "notices.refused.stateConflict",
   suppressed: "notices.refused.suppressed",
 } as const satisfies Record<ToolRefusalCode, string>;
-export type RefusalMessageKey = (typeof refusalMessageKey)[ToolRefusalCode];
+
+/**
+ * The one refusal whose words depend on its reason: a link that could not be
+ * read. The reason only picks between two closed keys and is never drawn.
+ */
+const jobDescriptionUnreadableKey =
+  "notices.refused.jobDescriptionUnreadable" as const;
+const jobDescriptionRefusalReasons: ReadonlySet<string> = new Set([
+  ...JOB_DESCRIPTION_RESOLUTION_ERROR_CODES,
+  "invalid_role_job_description_url",
+]);
+
+export type RefusalMessageKey =
+  | (typeof refusalMessageKey)[ToolRefusalCode]
+  | typeof jobDescriptionUnreadableKey;
+
+function refusalKeyOf(
+  kind: ToolResultKind,
+  refusal: Readonly<{ code: ToolRefusalCode; reason: string }>,
+): RefusalMessageKey {
+  return kind === "role_draft" &&
+    refusal.code === "invalid_input" &&
+    jobDescriptionRefusalReasons.has(refusal.reason)
+    ? jobDescriptionUnreadableKey
+    : refusalMessageKey[refusal.code];
+}
 
 export type ConflictMessageKey =
   | "notices.conflict.company"
@@ -622,7 +711,10 @@ function viewOf<K extends ToolResultKind>(
         state: "conflict",
       };
     case "refused":
-      return { messageKey: refusalMessageKey[state.code], state: "refused" };
+      return {
+        messageKey: refusalKeyOf(call.kind, state),
+        state: "refused",
+      };
     case "unavailable":
       return { retryable: state.retryable, state: "unavailable" };
   }
@@ -670,10 +762,20 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
         kind: call.kind,
         view: viewOf(call, toolResultViews.role_brief),
       };
+    case "role_choice":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_choice),
+      };
     case "role_detail":
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.role_detail),
+      };
+    case "role_draft":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_draft),
       };
     case "role_list":
       return {

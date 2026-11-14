@@ -160,6 +160,23 @@ const samples = {
     roleId: guid,
     total: 1,
   },
+  role_choice: {
+    company,
+    roles: [
+      { roleId: guid, status: "draft", title: "Payments Engineer" },
+      { roleId: guid, status: "paused", title: "Staff Engineer" },
+    ],
+    total: 2,
+  },
+  role_draft: {
+    company,
+    focus: { companyId: guid, roleId: guid },
+    focusMoved: true,
+    jobDescription: { sourceKind: "url", versionId: guid },
+    roleId: guid,
+    status: "draft",
+    title: "Payments Engineer",
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -416,6 +433,57 @@ describe("tool result data schemas", () => {
         ],
       }),
     ).toBe(false);
+  });
+
+  it("bounds the Role choice and refuses a status outside the lifecycle", () => {
+    const choice = samples.role_choice;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.role_choice.safeParse(value).success;
+    const [row] = choice.roles;
+
+    expect(
+      parse({ ...choice, roles: Array.from({ length: 50 }, () => row) }),
+    ).toBe(true);
+    expect(
+      parse({ ...choice, roles: Array.from({ length: 51 }, () => row) }),
+    ).toBe(false);
+    expect(parse({ ...choice, roles: [{ ...row, status: "archived!" }] })).toBe(
+      false,
+    );
+    expect(parse({ ...choice, roles: [{ ...row, assignee: null }] })).toBe(
+      false,
+    );
+    expect(parse({ ...choice, total: -1 })).toBe(false);
+  });
+
+  it("holds a created draft to a draft status and a readable job description source", () => {
+    const draft = samples.role_draft;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.role_draft.safeParse(value).success;
+
+    expect(
+      parse({
+        ...draft,
+        focus: { companyId: null, roleId: null },
+        focusMoved: false,
+        jobDescription: { sourceKind: "pasted_text", versionId: null },
+      }),
+    ).toBe(true);
+    expect(parse({ ...draft, status: "active" })).toBe(false);
+    expect(
+      parse({
+        ...draft,
+        jobDescription: { sourceKind: "uploaded_file", versionId: guid },
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...draft,
+        jobDescription: { ...draft.jobDescription, text: "Pay band" },
+      }),
+    ).toBe(false);
+    expect(parse({ ...draft, roleId: "not-an-id" })).toBe(false);
+    expect(parse({ ...draft, focusMoved: "yes" })).toBe(false);
   });
 
   it("refuses a status outside the Role lifecycle", () => {

@@ -232,6 +232,27 @@
             "archived": "Archived roles"
           }
         },
+        "roleChoice": {
+          "label": "Open roles",
+          "company": "At {company}",
+          "useLabel": "Use {title}, {status}",
+          "useMessage": "Use the {title} Role at {company}.",
+          "showing": "Showing {shown, number} of {total, number} open roles",
+          "create": "Create a new Role",
+          "createMessage": "I want to create a new Role."
+        },
+        "roleDraft": {
+          "label": "Draft Role created",
+          "open": "Open the Role",
+          "openLabel": "Open {title}",
+          "undoHint": "Not right? Archive it from the Role page to undo.",
+          "source": {
+            "pastedText": "From pasted text",
+            "url": "From a link"
+          },
+          "focusMoved": "Chat focus moved to this Role",
+          "focusNotMoved": "Chat focus left as it was"
+        },
         "counts": "{active, number} active, {draft, number} draft, {archived, number} archived",
         "role": {
           "unassigned": "Unassigned",
@@ -254,6 +275,10 @@
           "companyList": {
             "title": "No companies found",
             "description": "No company matches that search."
+          },
+          "roleChoice": {
+            "title": "No open roles",
+            "description": "This company has no open roles yet. Paste a job description or a link and I'll create a draft."
           },
           "roleList": {
             "title": "No roles to show",
@@ -337,6 +362,7 @@
         "refused": {
           "title": "I couldn't do that",
           "invalidInput": "That request wasn't valid, so I didn't run it.",
+          "jobDescriptionUnreadable": "I couldn't read that link, so I didn't create a Role. Paste the job description text instead.",
           "actorForbidden": "You don't have access to that.",
           "notFound": "I couldn't find that.",
           "scopeMismatch": "That is outside what this chat is focused on.",
@@ -4907,6 +4933,8 @@
         "companyCard": "Company card",
         "roleList": "Role list",
         "roleCard": "Role card",
+        "roleChoice": "Role picker",
+        "roleDraft": "Draft Role card",
         "sourcingRunProposal": "Search proposal summary",
         "roleBrief": "Role context card",
         "sourcingPackList": "Pack list",
@@ -4946,6 +4974,9 @@
         "setupIncomplete": "Setup incomplete",
         "refusedNotFound": "Refused: not found",
         "refusedSuppressed": "Refused: suppressed",
+        "refusedUnreadableLink": "Refused: link could not be read",
+        "cutShort": "Cut to the first rows",
+        "focusKept": "Focus left as it was",
         "unavailableRetryable": "Unavailable, can retry",
         "unavailableFinal": "Unavailable, cannot retry",
         "default": "Default",

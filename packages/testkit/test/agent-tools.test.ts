@@ -13,6 +13,7 @@ import { findPersonalDataMatches } from "@provena/domain";
 
 import {
   FakeAgentToolPorts,
+  FakeJobDescriptionResolver,
   FakeToolProposals,
   agentSourcingFakeIds,
   agentToolContext,
@@ -22,7 +23,9 @@ import {
   syntheticPersonalDataValues,
   testUuid,
   type AgentToolFakeCandidate,
+  type AgentToolFakeJobDescriptionPage,
   type AgentToolFakeOptions,
+  type AgentToolFakeRole,
   type AgentToolFakeProposalScenario,
   type AgentToolFakeRun,
 } from "../src/index.js";
@@ -305,6 +308,14 @@ describe("agent read tools over the fake ports", () => {
 });
 
 const inRole = { companyId: ids.companyA, roleId: ids.roleA1 };
+const inCompany = { companyId: ids.companyA, roleId: null };
+const pastedDraft = {
+  jobDescription: {
+    kind: "pasted_text",
+    text: "Build and run our payments platform.",
+  },
+  title: "Payments Engineer",
+};
 const briefOf = (part: string | null) => ({ part, roleId: ids.roleA1 });
 const packOf = (packId: string) => ({ packId });
 const candidateOf = (candidateId: string) => ({
@@ -337,6 +348,8 @@ describe("agent read tool results against the contract schemas", () => {
         candidateOf(firstCandidate?.resultId ?? ""),
         inRole,
       ],
+      ["roles_list_open", none, inCompany],
+      ["roles_create_draft", pastedDraft, inCompany],
       ["focus_set", { companyId: ids.companyA, roleId: ids.roleA1 }, noFocus],
       ["focus_set", { companyId: null, roleId: null }, noFocus],
       ["conversation_rename", { title: "Northwind staff engineer" }, noFocus],
@@ -2381,5 +2394,604 @@ describe("the sourcing tools at their worst case", () => {
       truncated: true,
     });
     expect(outcome.subjectPersonIds).toHaveLength(100);
+  });
+});
+
+describe("roles_list_open", () => {
+  const roleOf = (
+    seed: number,
+    status: AgentToolFakeRole["status"],
+    companyId: string = ids.companyA,
+  ): AgentToolFakeRole => ({
+    assignee: null,
+    companyId,
+    createdAt: new Date("2026-11-01T00:00:00.000Z"),
+    roleId: testUuid(8000 + seed),
+    setup: {
+      hiringManagerEmail: null,
+      hiringManagerName: null,
+      jobDescription: null,
+      schedulingUrl: null,
+      slackChannelConfigured: false,
+      weeklyApprovalTarget: 3,
+    },
+    status,
+    title: `Role ${String(seed)}`,
+  });
+
+  it("lists the focused Company's draft, active and paused Roles and no archived one", async () => {
+    const { context, ports } = setup(
+      {
+        roles: [
+          roleOf(1, "active"),
+          roleOf(2, "draft"),
+          roleOf(3, "paused"),
+          roleOf(4, "archived"),
+          roleOf(5, "active", ids.companyB),
+        ],
+      },
+      inCompany,
+    );
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(ports.calls).toEqual([
+      "loadCompanyIdentityById",
+      "loadCompanyRoles",
+    ]);
+    expect(outcome.result).toEqual({
+      data: {
+        company: {
+          companyId: ids.companyA,
+          name: "Northwind Synthetic",
+          slug: "northwind-synthetic",
+        },
+        roles: [
+          { roleId: testUuid(8001), status: "active", title: "Role 1" },
+          { roleId: testUuid(8002), status: "draft", title: "Role 2" },
+          { roleId: testUuid(8003), status: "paused", title: "Role 3" },
+        ],
+        total: 3,
+      },
+      replayed: false,
+      status: "ok",
+    });
+    expect(outcome.model).toMatchObject({
+      company: { companyId: ids.companyA, name: "Northwind Synthetic" },
+      total: 3,
+      truncated: false,
+    });
+    expect(outcome.focus).toBeNull();
+  });
+
+  it("shows at most 50 Roles on screen and 15 to the model, and says so", async () => {
+    const roles = Array.from({ length: 60 }, (_, index) =>
+      roleOf(index + 1, "active"),
+    );
+    const { context } = setup({ roles }, inCompany);
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toMatchObject({
+      data: { total: 60 },
+      status: "ok",
+    });
+    const data =
+      outcome.result.status === "ok"
+        ? toolResultDataSchemas.role_choice.parse(outcome.result.data)
+        : null;
+    expect(data?.roles).toHaveLength(50);
+    expect(outcome.model).toMatchObject({ total: 60, truncated: true });
+    expect((outcome.model as { roles: unknown[] }).roles).toHaveLength(15);
+    expect(JSON.stringify(outcome.model).length).toBeLessThan(4096);
+  });
+
+  it("shows an empty list when the Company has no open Role", async () => {
+    const { context } = setup({ roles: [roleOf(1, "archived")] }, inCompany);
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toMatchObject({
+      data: { roles: [], total: 0 },
+      status: "ok",
+    });
+  });
+
+  it("refuses with no Company in focus before any port is called", async () => {
+    const { context, ports } = setup();
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toEqual({
+      code: "scope_mismatch",
+      reason: "company_focus_required",
+      status: "refused",
+    });
+    expect(ports.calls).toEqual([]);
+  });
+
+  it.each([
+    [
+      "loadCompanyIdentityById",
+      "actor_forbidden",
+      "actor_forbidden",
+      "company_forbidden",
+    ],
+    [
+      "loadCompanyRoles",
+      "actor_forbidden",
+      "actor_forbidden",
+      "company_forbidden",
+    ],
+    ["loadCompanyIdentityById", "not_found", "not_found", "company_not_found"],
+    ["loadCompanyRoles", "not_found", "not_found", "company_not_found"],
+  ] as const)(
+    "maps a %s %s read to a refusal",
+    async (method, scenario, code, reason) => {
+      const { context } = setup(
+        { scenarios: { [method]: scenario } },
+        inCompany,
+      );
+
+      const outcome = await call("roles_list_open", context, none);
+
+      expect(outcome.result).toEqual({ code, reason, status: "refused" });
+    },
+  );
+
+  it("turns a port that throws into tool_failed without its message", async () => {
+    const { context } = setup(
+      {
+        scenarios: { loadCompanyRoles: "throws" },
+        thrownMessage: syntheticPersonalData.messageBody,
+      },
+      inCompany,
+    );
+
+    const outcome = await call("roles_list_open", context, none);
+
+    expect(outcome.result).toEqual({
+      reason: "tool_failed",
+      retryable: false,
+      status: "unavailable",
+    });
+    expect(JSON.stringify(outcome)).not.toContain(
+      syntheticPersonalData.messageBody,
+    );
+  });
+});
+
+describe("roles_create_draft", () => {
+  const jobUrl = "https://jobs.example.test/payments-engineer";
+  const jobText = "Own payments reliability for a growing platform.";
+  const urlDraft = {
+    jobDescription: { kind: "url", url: jobUrl },
+    title: "Payments Engineer",
+  };
+  const intakeSequence = [
+    "preflightDraftRole",
+    "createDraftRole",
+    "loadRoleIdentity",
+    "loadAgentConversationHead",
+    "setAgentConversationFocus",
+  ];
+
+  function draftSetup(
+    options: AgentToolFakeOptions = {},
+    pages: Readonly<Record<string, AgentToolFakeJobDescriptionPage>> = {
+      [jobUrl]: { text: jobText },
+    },
+  ) {
+    const ports = new FakeAgentToolPorts({
+      conversation: { companyId: ids.companyA },
+      ...options,
+    });
+    const resolver = new FakeJobDescriptionResolver(pages, ports);
+    return {
+      context: agentToolContext({
+        jobDescriptions: resolver,
+        ports,
+        scope: inCompany,
+      }),
+      ports,
+      resolver,
+    };
+  }
+
+  it("creates a draft Role from pasted text and focuses it", async () => {
+    const { context, ports, resolver } = draftSetup();
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    const roleId = ports.draftCreations[0]?.roleId ?? "";
+    expect(ports.calls).toEqual(intakeSequence);
+    expect(resolver.calls).toEqual([]);
+    expect(ports.draftCreations).toEqual([
+      {
+        companyId: ids.companyA,
+        idempotencyKey: ids.toolCallId,
+        jobDescription: {
+          kind: "pasted_text",
+          text: pastedDraft.jobDescription.text,
+        },
+        roleId,
+        title: "Payments Engineer",
+        weeklyApprovalTarget: 3,
+      },
+    ]);
+    expect(outcome.result).toEqual({
+      data: {
+        company: {
+          companyId: ids.companyA,
+          name: "Northwind Synthetic",
+          slug: "northwind-synthetic",
+        },
+        focus: { companyId: ids.companyA, roleId },
+        focusMoved: true,
+        jobDescription: {
+          sourceKind: "pasted_text",
+          versionId: expect.any(String) as string,
+        },
+        roleId,
+        status: "draft",
+        title: "Payments Engineer",
+      },
+      replayed: false,
+      status: "ok",
+    });
+    expect(ports.focusWrites).toEqual([
+      { companyId: ids.companyA, roleId, source: "agent" },
+    ]);
+    expect(outcome.focus).toEqual({ companyId: ids.companyA, roleId });
+    expect(outcome.model).toMatchObject({
+      focusMoved: true,
+      jobDescriptionSourceKind: "pasted_text",
+      roleId,
+      status: "draft",
+      title: "Payments Engineer",
+    });
+  });
+
+  it("reads a link between the preflight and the create, and stores what it read", async () => {
+    const { context, ports, resolver } = draftSetup();
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result.status).toBe("ok");
+    expect(resolver.calls).toHaveLength(1);
+    expect(resolver.calls[0]).toMatchObject({
+      portCallsBefore: ["preflightDraftRole"],
+      sourceUrl: jobUrl,
+    });
+    expect(ports.calls).toEqual(intakeSequence);
+    expect(ports.draftCreations[0]?.jobDescription).toMatchObject({
+      extractedText: jobText,
+      kind: "url",
+      sourceUrl: jobUrl,
+    });
+    expect(outcome.result).toMatchObject({
+      data: { jobDescription: { sourceKind: "url" } },
+    });
+  });
+
+  it.each([
+    "invalid_url",
+    "blocked_destination",
+    "redirect_limit",
+    "http_status",
+    "too_large",
+    "unsupported_mime",
+    "login_required",
+    "empty",
+    "extraction_failed",
+  ] as const)(
+    "refuses a link that fails with %s and writes nothing",
+    async (error) => {
+      const { context, ports } = draftSetup({}, { [jobUrl]: { error } });
+
+      const outcome = await call("roles_create_draft", context, urlDraft);
+
+      expect(outcome.result).toEqual({
+        code: "invalid_input",
+        reason: error,
+        status: "refused",
+      });
+      expect(outcome.focus).toBeNull();
+      expect(ports.calls).toEqual(["preflightDraftRole"]);
+      expect(ports.draftCreations).toEqual([]);
+      expect(ports.focusWrites).toEqual([]);
+      expect(ports.conversation.roleId).toBeNull();
+    },
+  );
+
+  it("answers a link that times out as unavailable and retryable", async () => {
+    const { context, ports } = draftSetup(
+      {},
+      { [jobUrl]: { error: "timeout" } },
+    );
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result).toEqual({
+      reason: "timeout",
+      retryable: true,
+      status: "unavailable",
+    });
+    expect(outcome.model).toEqual({
+      reason: "timeout",
+      retryable: true,
+      status: "unavailable",
+    });
+    expect(ports.draftCreations).toEqual([]);
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it("refuses a link whose resolver fails outright instead of guessing a Role", async () => {
+    const { context, ports } = draftSetup({}, { [jobUrl]: "throws" });
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result).toMatchObject({
+      code: "invalid_input",
+      reason: "extraction_failed",
+      status: "refused",
+    });
+    expect(ports.draftCreations).toEqual([]);
+  });
+
+  it("replays one call id as the same Role, with no second Role and the focus kept", async () => {
+    const { context, ports, resolver } = draftSetup();
+
+    const first = await call("roles_create_draft", context, urlDraft);
+    const second = await call("roles_create_draft", context, urlDraft);
+
+    expect(ports.draftCreations).toHaveLength(1);
+    expect(resolver.calls).toHaveLength(1);
+    expect(first.result).toMatchObject({ replayed: false, status: "ok" });
+    expect(second.result).toMatchObject({
+      data: { focusMoved: true, roleId: ports.draftCreations[0]?.roleId },
+      replayed: true,
+      status: "ok",
+    });
+    expect(ports.focusWrites).toHaveLength(1);
+  });
+
+  it("reports the focus the Member kept when the conversation changed first", async () => {
+    const { context, ports } = draftSetup({
+      scenarios: { setAgentConversationFocus: "conflict" },
+    });
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    const roleId = ports.draftCreations[0]?.roleId ?? "";
+    expect(outcome.result).toMatchObject({
+      data: {
+        focus: { companyId: ids.companyA, roleId: null },
+        focusMoved: false,
+        roleId,
+      },
+      status: "ok",
+    });
+    expect(outcome.focus).toEqual({ companyId: ids.companyA, roleId: null });
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it("keeps the new Role visible when the conversation cannot be read afterwards", async () => {
+    const { context, ports } = draftSetup({
+      scenarios: { loadAgentConversationHead: "not_found" },
+    });
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    expect(outcome.result).toMatchObject({
+      data: { focus: inCompany, focusMoved: false },
+      status: "ok",
+    });
+    expect(ports.draftCreations).toHaveLength(1);
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it.each([
+    ["company_inactive", "state_conflict", "role_intake_company_inactive"],
+    ["actor_forbidden", "actor_forbidden", "role_intake_forbidden"],
+    ["not_found", "not_found", "role_intake_company_not_found"],
+    [
+      "idempotency_conflict",
+      "idempotency_conflict",
+      "role_intake_idempotency_conflict",
+    ],
+    ["invalid_request", "invalid_input", "role_intake_invalid_request"],
+  ] as const)(
+    "maps a %s preflight to a refusal and writes nothing",
+    async (scenario, code, reason) => {
+      const { context, ports, resolver } = draftSetup({
+        scenarios: { preflightDraftRole: scenario },
+      });
+
+      const outcome = await call("roles_create_draft", context, urlDraft);
+
+      expect(outcome.result).toEqual({ code, reason, status: "refused" });
+      expect(outcome.focus).toBeNull();
+      expect(ports.calls).toEqual(["preflightDraftRole"]);
+      expect(resolver.calls).toEqual([]);
+    },
+  );
+
+  it("maps a refusal from the create door after a link was read", async () => {
+    const { context, ports } = draftSetup({
+      scenarios: { createDraftRole: "company_inactive" },
+    });
+
+    const outcome = await call("roles_create_draft", context, urlDraft);
+
+    expect(outcome.result).toEqual({
+      code: "state_conflict",
+      reason: "role_intake_company_inactive",
+      status: "refused",
+    });
+    expect(ports.calls).toEqual(["preflightDraftRole", "createDraftRole"]);
+    expect(ports.focusWrites).toEqual([]);
+  });
+
+  it.each([
+    ["a blank title", { ...pastedDraft, title: "   " }, "invalid_input"],
+    [
+      "a title that is too long",
+      { ...pastedDraft, title: "T".repeat(201) },
+      "invalid_input",
+    ],
+    [
+      "blank pasted text",
+      { ...pastedDraft, jobDescription: { kind: "pasted_text", text: " \n " } },
+      "invalid_input",
+    ],
+    [
+      "pasted text that is too long",
+      {
+        ...pastedDraft,
+        jobDescription: { kind: "pasted_text", text: "x".repeat(8_001) },
+      },
+      "invalid_input",
+    ],
+    [
+      "pasted text that is short in characters but too large in bytes",
+      {
+        ...pastedDraft,
+        jobDescription: { kind: "pasted_text", text: "字".repeat(7_000) },
+      },
+      "job_description_too_long",
+    ],
+    [
+      "a blank link",
+      { ...urlDraft, jobDescription: { kind: "url", url: "  " } },
+      "invalid_input",
+    ],
+    [
+      "a link that is not https",
+      {
+        ...urlDraft,
+        jobDescription: { kind: "url", url: "http://jobs.example.test/a" },
+      },
+      "invalid_role_job_description_url",
+    ],
+    [
+      "a link with no description kind",
+      { ...urlDraft, jobDescription: { kind: "file", url: jobUrl } },
+      "invalid_input",
+    ],
+  ] as const)(
+    "refuses %s before any port is called",
+    async (_label, input, reason) => {
+      const { context, ports, resolver } = draftSetup();
+
+      const outcome = await call("roles_create_draft", context, input);
+
+      expect(outcome.result).toEqual({
+        code: "invalid_input",
+        reason,
+        status: "refused",
+      });
+      expect(ports.calls).toEqual([]);
+      expect(resolver.calls).toEqual([]);
+    },
+  );
+
+  it("refuses with no Company in focus before any port is called", async () => {
+    const ports = new FakeAgentToolPorts();
+    const context = agentToolContext({ ports });
+
+    const outcome = await call("roles_create_draft", context, pastedDraft);
+
+    expect(outcome.result).toEqual({
+      code: "scope_mismatch",
+      reason: "company_focus_required",
+      status: "refused",
+    });
+    expect(ports.calls).toEqual([]);
+  });
+
+  it("turns a port that throws into tool_failed without its message", async () => {
+    for (const method of [
+      "preflightDraftRole",
+      "createDraftRole",
+      "loadRoleIdentity",
+      "loadAgentConversationHead",
+      "setAgentConversationFocus",
+    ] as const) {
+      const { context } = draftSetup({
+        scenarios: { [method]: "throws" },
+        thrownMessage: syntheticPersonalData.messageBody,
+      });
+
+      const outcome = await call("roles_create_draft", context, pastedDraft);
+
+      expect(outcome.result, method).toEqual({
+        reason: "tool_failed",
+        retryable: false,
+        status: "unavailable",
+      });
+      expect(outcome.focus).toBeNull();
+      expect(JSON.stringify(outcome), method).not.toContain(
+        syntheticPersonalData.messageBody,
+      );
+    }
+  });
+
+  it("carries no job description text or personal data in the result or the model output", async () => {
+    const secret = `Contact ${syntheticPersonalData.emailAddress} or ${syntheticPersonalData.phoneNumber}. ${syntheticPersonalData.messageBody}`;
+    for (const [input, pages] of [
+      [
+        {
+          jobDescription: { kind: "pasted_text", text: secret },
+          title: "Payments Engineer",
+        },
+        {},
+      ],
+      [urlDraft, { [jobUrl]: { text: secret } }],
+    ] as const) {
+      const { context } = draftSetup({}, pages);
+
+      const outcome = await call("roles_create_draft", context, input);
+
+      expect(outcome.result.status).toBe("ok");
+      const serialized = JSON.stringify(outcome);
+      for (const value of syntheticPersonalDataValues) {
+        expect(serialized).not.toContain(value);
+      }
+      expect(serialized).not.toContain("Contact");
+      expect(findPersonalDataMatches(JSON.stringify(outcome.model))).toEqual(
+        [],
+      );
+      expect(JSON.stringify(outcome.model).length).toBeLessThan(4096);
+    }
+  });
+
+  it("cuts a long Role title and Company name for the model and keeps them whole for the card", async () => {
+    const longName = `${"Northwind ".repeat(12)}Synthetic`;
+    const longTitle = `${"Payments ".repeat(20)}Engineer`;
+    const { context } = draftSetup({
+      companies: [
+        {
+          companyId: ids.companyA,
+          logoVersion: null,
+          name: longName,
+          primaryDomain: null,
+          slug: "northwind-synthetic",
+        },
+      ],
+    });
+
+    const outcome = await call("roles_create_draft", context, {
+      ...pastedDraft,
+      title: longTitle,
+    });
+
+    expect(outcome.result).toMatchObject({
+      data: { company: { name: longName }, title: longTitle },
+    });
+    expect(outcome.model).toMatchObject({
+      company: { name: expect.stringMatching(/…$/u) },
+      title: expect.stringMatching(/…$/u),
+    });
   });
 });

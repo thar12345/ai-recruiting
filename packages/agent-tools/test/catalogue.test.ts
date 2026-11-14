@@ -66,6 +66,11 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "roles_list_open",
+    sha256: "32062bdb9024160d3b9816f12ba2f337808ee107449f8bf08d55b0026944f51e",
+    version: 1,
+  },
+  {
     name: "roles_get",
     sha256: "7df7fd5737c0ad1286b7565677f96c8b251be76ff7fbcc98bb6714e910716883",
     version: 1,
@@ -98,6 +103,11 @@ const schemaPins = [
   {
     name: "conversation_rename",
     sha256: "4ee581473cde0619d27977a45b11597f013889373bf78420695201b5cda26de7",
+    version: 1,
+  },
+  {
+    name: "roles_create_draft",
+    sha256: "a2599556dc19009fc353dcc3dddd0e5bbac835c6d2347dbe8a013df49e5e54aa",
     version: 1,
   },
   {
@@ -140,6 +150,13 @@ const declarations = [
     personalData: "none",
     resultKind: "role_list",
     scope: "none",
+    tier: "read",
+  },
+  {
+    name: "roles_list_open",
+    personalData: "none",
+    resultKind: "role_choice",
+    scope: "company",
     tier: "read",
   },
   {
@@ -189,6 +206,13 @@ const declarations = [
     personalData: "none",
     resultKind: "conversation_title",
     scope: "none",
+    tier: "internal_edit",
+  },
+  {
+    name: "roles_create_draft",
+    personalData: "none",
+    resultKind: "role_draft",
+    scope: "company",
     tier: "internal_edit",
   },
 ] as const;
@@ -260,6 +284,25 @@ describe("the agent tool catalogue", () => {
       for (const name of ["roles_get_brief", ...sourcing]) {
         expect(names(focus)).toContain(name);
       }
+    }
+  });
+
+  it("offers the Role picker and the draft Role tool only with a Company in focus", () => {
+    const names = (focus: ToolFocus) =>
+      selectOfferedTools({
+        catalogue: agentToolCatalogue,
+        focus,
+        gates: [],
+      }).map((tool) => tool.name);
+    const companyTools = ["roles_list_open", "roles_create_draft"];
+
+    for (const name of companyTools) {
+      expect(names({ companyId: null, roleId: null })).not.toContain(name);
+      expect(names({ companyId: null, roleId: ids.roleA })).not.toContain(name);
+      expect(names({ companyId: ids.companyA, roleId: null })).toContain(name);
+      expect(names({ companyId: ids.companyA, roleId: ids.roleA })).toContain(
+        name,
+      );
     }
   });
 

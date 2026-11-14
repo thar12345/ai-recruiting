@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 
 import type {
   AgentToolPorts,
@@ -18,6 +19,10 @@ import {
   type RoleIdentity,
   type StoredRoleDashboardRow,
   type CompanyRoleSnapshot,
+  type DraftRoleCreation,
+  type JobDescriptionResolutionErrorCode,
+  type PreparedRoleJobDescription,
+  type PublicJobDescriptionResolverPort,
 } from "@provena/application";
 import { sourcingSearchSpecSchema } from "@provena/contracts";
 import {
@@ -40,7 +45,9 @@ export type AgentToolPortMethod = keyof AgentToolPorts;
 
 export type AgentToolFakeScenario =
   | "actor_forbidden"
+  | "company_inactive"
   | "conflict"
+  | "idempotency_conflict"
   | "invalid_request"
   | "not_found"
   | "ok"
@@ -305,12 +312,22 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   }[] = [];
   /** Every rename that reached the fake, in order. */
   readonly renames: { source: string; title: string }[] = [];
+  /** Every draft Role the fake created, in order; a replay adds none. */
+  readonly draftCreations: {
+    companyId: string;
+    idempotencyKey: string;
+    jobDescription: PreparedRoleJobDescription;
+    roleId: string;
+    title: string;
+    weeklyApprovalTarget: number;
+  }[] = [];
+  readonly #draftsByKey = new Map<string, DraftRoleCreation>();
   #conversation: AgentToolFakeConversation;
   readonly #briefs: readonly AgentToolFakeBrief[];
   readonly #auditContext: RecordingAgentAuditContext | undefined;
   readonly #companies: readonly AgentToolFakeCompany[];
   readonly #members: readonly AgentToolFakeMember[];
-  readonly #roles: readonly AgentToolFakeRole[];
+  readonly #roles: AgentToolFakeRole[];
   readonly #runs: readonly AgentToolFakeRun[];
   readonly #scenarios: NonNullable<AgentToolFakeOptions["scenarios"]>;
   readonly #thrownMessage: string;
@@ -326,7 +343,7 @@ export class FakeAgentToolPorts implements AgentToolPorts {
       ...options.conversation,
     });
     this.#members = options.members ?? defaultMembers;
-    this.#roles = options.roles ?? agentToolFakeRoles;
+    this.#roles = [...(options.roles ?? agentToolFakeRoles)];
     this.#scenarios = options.scenarios ?? {};
     this.#thrownMessage = options.thrownMessage ?? "synthetic port failure";
     this.#workspace = Object.freeze({
@@ -438,6 +455,107 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         outcome: "focused" as const,
       });
     };
+
+  /** The outcome a scenario forces on the intake doors, or null to proceed. */
+  #intakeRefusal(
+    scenario: AgentToolFakeScenario,
+    companyId: string,
+  ):
+    | "actor_forbidden"
+    | "company_inactive"
+    | "company_not_found"
+    | "idempotency_conflict"
+    | "invalid_request"
+    | null {
+    if (scenario === "actor_forbidden") return "actor_forbidden";
+    if (scenario === "company_inactive") return "company_inactive";
+    if (scenario === "idempotency_conflict") return "idempotency_conflict";
+    if (scenario === "invalid_request") return "invalid_request";
+    const known = this.#companies.some(
+      (company) => company.companyId === companyId.toLowerCase(),
+    );
+    return scenario === "not_found" || !known ? "company_not_found" : null;
+  }
+
+  readonly preflightDraftRole: AgentToolPorts["preflightDraftRole"] = (
+    command,
+  ) => {
+    const scenario = this.#enter("preflightDraftRole");
+    const refusal =
+      command.company.kind === "existing"
+        ? this.#intakeRefusal(scenario, command.company.companyId)
+        : "invalid_request";
+    if (refusal !== null) return Promise.resolve({ outcome: refusal });
+    const replay = this.#draftsByKey.get(command.idempotencyKey);
+    return Promise.resolve(
+      replay === undefined
+        ? { outcome: "ready" as const }
+        : { outcome: "replayed" as const, role: replay },
+    );
+  };
+
+  readonly createDraftRole: AgentToolPorts["createDraftRole"] = (command) => {
+    const scenario = this.#enter("createDraftRole");
+    const refusal =
+      command.company.kind === "existing"
+        ? this.#intakeRefusal(scenario, command.company.companyId)
+        : "invalid_request";
+    if (refusal !== null || command.company.kind !== "existing") {
+      return Promise.resolve({ outcome: refusal ?? "invalid_request" });
+    }
+    const replay = this.#draftsByKey.get(command.idempotencyKey);
+    if (replay !== undefined) {
+      return Promise.resolve({ outcome: "replayed" as const, role: replay });
+    }
+    const number = this.draftCreations.length + 1;
+    const jobDescription = command.jobDescription;
+    const versionId =
+      jobDescription.kind === "none" ? null : testUuid(9800 + number);
+    const created: DraftRoleCreation = Object.freeze({
+      companyId: command.company.companyId,
+      jobDescriptionVersionId: versionId,
+      roleBrainId: testUuid(9700 + number),
+      roleId: testUuid(9900 + number),
+    });
+    this.#draftsByKey.set(command.idempotencyKey, created);
+    this.draftCreations.push({
+      companyId: command.company.companyId,
+      idempotencyKey: command.idempotencyKey,
+      jobDescription,
+      roleId: created.roleId,
+      title: command.title,
+      weeklyApprovalTarget: command.weeklyApprovalTarget,
+    });
+    this.#roles.push(
+      Object.freeze({
+        assignee: null,
+        companyId: command.company.companyId,
+        createdAt,
+        roleId: created.roleId,
+        setup: Object.freeze({
+          hiringManagerEmail: command.hiringManagerEmail,
+          hiringManagerName: command.hiringManagerName,
+          jobDescription:
+            versionId === null || jobDescription.kind === "none"
+              ? null
+              : Object.freeze({
+                  sourceKind: jobDescription.kind,
+                  sourceUrl:
+                    jobDescription.kind === "url"
+                      ? jobDescription.sourceUrl
+                      : null,
+                  versionId,
+                }),
+          schedulingUrl: command.schedulingUrl,
+          slackChannelConfigured: false,
+          weeklyApprovalTarget: command.weeklyApprovalTarget,
+        }),
+        status: "draft" as const,
+        title: command.title,
+      }),
+    );
+    return Promise.resolve({ outcome: "created" as const, role: created });
+  };
 
   readonly renameAgentConversation: AgentToolPorts["renameAgentConversation"] =
     (command) => {
@@ -950,6 +1068,70 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   };
 }
 
+export type AgentToolFakeJobDescriptionPage =
+  | Readonly<{ error: JobDescriptionResolutionErrorCode }>
+  | Readonly<{ text: string }>
+  | "throws";
+
+/**
+ * A public job description resolver that reads no network: each URL maps to the
+ * text it yields or the closed error it fails with, and an unmapped URL fails
+ * with `http_status`. `calls` keeps the port methods that had run when each
+ * URL was resolved, so a test can prove the fetch came between the doors.
+ */
+export class FakeJobDescriptionResolver implements PublicJobDescriptionResolverPort {
+  readonly calls: {
+    correlationId: string;
+    portCallsBefore: AgentToolPortMethod[];
+    sourceUrl: string;
+  }[] = [];
+  readonly #pages: Readonly<Record<string, AgentToolFakeJobDescriptionPage>>;
+  readonly #ports: Pick<FakeAgentToolPorts, "calls"> | undefined;
+
+  constructor(
+    pages: Readonly<Record<string, AgentToolFakeJobDescriptionPage>> = {},
+    ports?: Pick<FakeAgentToolPorts, "calls">,
+  ) {
+    this.#pages = pages;
+    this.#ports = ports;
+  }
+
+  readonly resolve: PublicJobDescriptionResolverPort["resolve"] = (input) => {
+    this.calls.push({
+      correlationId: input.correlationId,
+      portCallsBefore: [...(this.#ports?.calls ?? [])],
+      sourceUrl: input.sourceUrl,
+    });
+    const page = this.#pages[input.sourceUrl];
+    if (page === "throws") {
+      return Promise.reject(new Error("synthetic resolver failure"));
+    }
+    if (page === undefined || "error" in page) {
+      return Promise.resolve({
+        error: {
+          code: page?.error ?? "http_status",
+          correlationId: input.correlationId,
+          kind: "job_description_resolution_failed" as const,
+        },
+        ok: false as const,
+      });
+    }
+    return Promise.resolve({
+      ok: true as const,
+      value: {
+        canonicalSourceUrl: input.sourceUrl,
+        contentChecksum: createHash("sha256").update(page.text).digest("hex"),
+        contentClassification: "untrusted_public_job_description" as const,
+        extractorVersion: "jd-extraction-v1" as const,
+        retrievedAt: "2026-11-13T12:00:00.000Z",
+        sourceFamily: "generic" as const,
+        sourceKind: "visible_html" as const,
+        text: page.text,
+      },
+    });
+  };
+}
+
 export type AgentToolFakeProposalScenario =
   CreateAgentProposedActionResult["outcome"] | "throws";
 
@@ -999,6 +1181,7 @@ export function agentToolContext(
     }),
     correlationId: testUuid(9304),
     idempotencyKey: agentToolFakeIds.toolCallId,
+    jobDescriptions: new FakeJobDescriptionResolver(),
     now: () => new Date("2026-11-13T12:00:00.000Z"),
     ports: new FakeAgentToolPorts(),
     proposals: new FakeToolProposals(),

@@ -6,7 +6,9 @@ import type {
   CompanyBrainReadPort,
   CreateAgentProposedActionResult,
   ProposalConfirmTier,
+  PublicJobDescriptionResolverPort,
   RoleDashboardPort,
+  RoleIntakePort,
   SourcingWorkspacePort,
   SourcingCardProfilesPort,
   SourcingPacksPort,
@@ -69,6 +71,7 @@ export type AgentToolPorts = Pick<
     | "renameAgentConversation"
     | "setAgentConversationFocus"
   > &
+  Pick<RoleIntakePort, "createDraftRole" | "preflightDraftRole"> &
   Pick<SourcingWorkspacePort, "loadSourcingWorkspace"> &
   Pick<SourcingRunPort, "loadSourcingRunResultsPage"> &
   SourcingCardProfilesPort &
@@ -107,6 +110,11 @@ export type ToolContext = Readonly<{
   correlationId: string;
   /** Equals `agent.toolCallId`; commands that take a key receive this one. */
   idempotencyKey: string;
+  /**
+   * Reads a public job description link. A tool never imports the network
+   * adapter, so the host passes the resolver and a test passes a fake.
+   */
+  jobDescriptions: PublicJobDescriptionResolverPort;
   now: () => Date;
   ports: AgentToolPorts;
   proposals: ToolProposalPort;

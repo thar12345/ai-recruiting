@@ -27,6 +27,7 @@ export { ids };
 /** Ports whose methods fail the test if a runner test reaches a real one. */
 export function unusedPorts(): AgentToolPorts {
   return {
+    createDraftRole: vi.fn(),
     loadActingMember: vi.fn(),
     loadAgentConversationHead: vi.fn(),
     loadAgentRoleBrief: vi.fn(),
@@ -40,6 +41,7 @@ export function unusedPorts(): AgentToolPorts {
     renameAgentConversation: vi.fn(),
     loadSourcingCardProfiles: vi.fn(),
     loadSourcingRunResultsPage: vi.fn(),
+    preflightDraftRole: vi.fn(),
     searchActiveRoleCompanies: vi.fn(),
     setAgentConversationFocus: vi.fn(),
   };
@@ -60,6 +62,7 @@ export function testContext(overrides: Partial<ToolContext> = {}): ToolContext {
     },
     correlationId: "00000000-0000-4000-8000-000000000013",
     idempotencyKey: "00000000-0000-4000-8000-000000000011",
+    jobDescriptions: { resolve: vi.fn() },
     now: () => new Date("2026-11-13T12:00:00.000Z"),
     ports: unusedPorts(),
     proposals: unusedProposals(),

@@ -28,8 +28,13 @@ import {
   okCall,
   roleBriefBareFixture,
   roleBriefFixture,
+  roleChoiceCutFixture,
+  roleChoiceEmptyFixture,
+  roleChoiceFixture,
   roleDetailCompleteFixture,
   roleDetailIncompleteFixture,
+  roleDraftFixture,
+  roleDraftFocusKeptFixture,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
@@ -91,6 +96,8 @@ type GroupId =
   | "refusal"
   | "roleBrief"
   | "roleCard"
+  | "roleChoice"
+  | "roleDraft"
   | "roleList"
   | "sidePanel"
   | "sourcingPack"
@@ -118,8 +125,10 @@ type StateId =
   | "disabled"
   | "dismissed"
   | "done"
+  | "cutShort"
   | "empty"
   | "enabled"
+  | "focusKept"
   | "ended"
   | "error"
   | "executed"
@@ -147,6 +156,7 @@ type StateId =
   | "redacted"
   | "refusedNotFound"
   | "refusedSuppressed"
+  | "refusedUnreadableLink"
   | "retrying"
   | "searching"
   | "setupComplete"
@@ -316,6 +326,19 @@ function refused(kind: ToolResultKind, code: "not_found" | "suppressed") {
   );
 }
 
+/** A draft Role refused because its job description link could not be read. */
+function unreadableLink() {
+  return (
+    <ToolResultView
+      call={stateCall("role_draft", {
+        code: "invalid_input",
+        reason: "login_required",
+        status: "refused",
+      })}
+    />
+  );
+}
+
 type PanelBody = "empty" | "error" | "loading" | "ready";
 
 function ToolResults() {
@@ -424,6 +447,41 @@ function ToolResults() {
         </Sample>
         <Sample state="refusedNotFound">
           {refused("role_list", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="roleChoice">
+        <Sample state="loading">{loading("role_choice")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("role_choice", roleChoiceFixture)} />
+        </Sample>
+        <Sample state="cutShort">
+          <ToolResultView call={okCall("role_choice", roleChoiceCutFixture)} />
+        </Sample>
+        <Sample state="disabled">
+          <ChatToolResultView
+            call={okCall("role_choice", roleChoiceFixture)}
+            onSend={noop}
+            sendDisabled
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("role_choice", roleChoiceEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("role_choice", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="roleDraft">
+        <Sample state="loading">{loading("role_draft")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("role_draft", roleDraftFixture)} />
+        </Sample>
+        <Sample state="focusKept">
+          <ToolResultView
+            call={okCall("role_draft", roleDraftFocusKeptFixture)}
+          />
         </Sample>
       </Group>
       <Group group="sourcingRunProposal">
@@ -655,6 +713,7 @@ function Notices() {
         <Sample state="refusedSuppressed">
           {refused("role_detail", "suppressed")}
         </Sample>
+        <Sample state="refusedUnreadableLink">{unreadableLink()}</Sample>
       </Group>
       <Group group="unavailable">
         <Sample state="unavailableRetryable">

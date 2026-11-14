@@ -7,7 +7,9 @@ import { candidateGetProfile } from "./candidates/candidate-get-profile.ts";
 import { whoami } from "./members/whoami.ts";
 import { rolesGet } from "./roles/roles-get.ts";
 import { rolesGetBrief } from "./roles/roles-get-brief.ts";
+import { rolesCreateDraft } from "./roles/roles-create-draft.ts";
 import { rolesList } from "./roles/roles-list.ts";
+import { rolesListOpen } from "./roles/roles-list-open.ts";
 import { sourcingRunSearch } from "./sourcing/sourcing-run-search.ts";
 import { sourcingGetPack } from "./sourcing/sourcing-get-pack.ts";
 import { sourcingListPacks } from "./sourcing/sourcing-list-packs.ts";
@@ -17,6 +19,7 @@ export const agentToolCatalogue: readonly AgentTool[] = Object.freeze([
   companiesSearch,
   companiesGet,
   rolesList,
+  rolesListOpen,
   rolesGet,
   rolesGetBrief,
   sourcingListPacks,
@@ -24,5 +27,6 @@ export const agentToolCatalogue: readonly AgentTool[] = Object.freeze([
   candidateGetProfile,
   focusSet,
   conversationRename,
+  rolesCreateDraft,
   sourcingRunSearch,
 ]);
