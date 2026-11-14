@@ -24,6 +24,7 @@ import {
 } from "../../packages/domain/src/index.ts";
 import {
   FakeAgentModel,
+  FakeJobDescriptionResolver,
   syntheticModelUsage,
   assertNoPersonalData,
   syntheticPersonalData,
@@ -122,6 +123,7 @@ export async function verifyAgentTurnRuntime(
     conversationId: string | null,
     message: string | null,
     retryOfTurnId: string | null = null,
+    focus: Readonly<{ companyId: string; roleId: null }> | null = null,
   ) => {
     assert.ok(database !== null);
     const started = await requestAgentTurn(database, {
@@ -129,8 +131,8 @@ export async function verifyAgentTurnRuntime(
       actorMemberId: memberId,
       conversationId,
       correlationId: randomUUID(),
-      focusCompanyId: null,
-      focusRoleId: null,
+      focusCompanyId: focus?.companyId ?? null,
+      focusRoleId: focus?.roleId ?? null,
       idempotencyKey: randomUUID(),
       messageText: message,
       retryOfTurnId,
@@ -160,6 +162,8 @@ export async function verifyAgentTurnRuntime(
         },
         correlationId: randomUUID(),
         idempotencyKey: fence.toolCallId,
+        // This lane only pastes text, so no link is ever read.
+        jobDescriptions: new FakeJobDescriptionResolver(),
         now: () => new Date(),
         ports: db,
         proposals: {
@@ -742,6 +746,108 @@ export async function verifyAgentTurnRuntime(
         { message: refusedMessage },
       );
     }
+
+    // 9. roles_create_draft writes a draft Role, stamps its audit row and
+    // focuses the conversation on it. -----------------------------------------
+    {
+      const draftTitle = "Synthetic Drafted Role";
+      const started = await start(
+        null,
+        "Create a Role from this description",
+        null,
+        { companyId, roleId: null },
+      );
+      const { report } = run(started, [
+        {
+          toolCalls: [
+            {
+              input: {
+                jobDescription: {
+                  kind: "pasted_text",
+                  text: "Synthetic job description for the runtime lane.",
+                },
+                title: draftTitle,
+              },
+              toolName: "roles_create_draft",
+            },
+          ],
+        },
+        { text: ["Created a draft."] },
+      ]);
+      assert.equal((await report).outcome, "succeeded", "draft turn outcome");
+      const calls = await read<{
+        id: string;
+        result_kind: string;
+        status: string;
+      }>(
+        "select id, status, result_kind from app.agent_tool_calls where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.deepEqual(
+        calls.map((call) => [call.status, call.result_kind]),
+        [["ok", "role_draft"]],
+        "the draft tool call settles ok",
+      );
+      const drafted = await read<{
+        assigned_member_id: string | null;
+        id: string;
+        status: string;
+      }>(
+        "select id, status, assigned_member_id from app.roles where company_id = $1::uuid and title = $2",
+        [companyId, draftTitle],
+      );
+      assert.equal(drafted.length, 1, "exactly one Role was created");
+      const draftedRoleId = drafted[0]?.id;
+      assert.ok(draftedRoleId, "the drafted Role has an id");
+      assert.deepEqual(
+        [drafted[0]?.status, drafted[0]?.assigned_member_id],
+        ["draft", memberId],
+        "the Role is a draft assigned to the Member",
+      );
+      const documents = await read<{ source_kind: string }>(
+        "select source_kind from app.job_description_versions where role_id = $1::uuid",
+        [draftedRoleId],
+      );
+      assert.deepEqual(
+        documents.map((row) => row.source_kind),
+        ["pasted_text"],
+        "the pasted description is stored",
+      );
+      const audit = await read<{
+        actor_kind: string;
+        agent_tool_call_id: string | null;
+        agent_turn_id: string | null;
+        member_id: string | null;
+      }>(
+        `select actor_kind::text as actor_kind, member_id, agent_turn_id, agent_tool_call_id
+         from app.audit_events
+         where resource_id = $1::uuid and action = 'role.draft_created'`,
+        [draftedRoleId],
+      );
+      assert.deepEqual(
+        audit.map((row) => [
+          row.actor_kind,
+          row.member_id,
+          row.agent_turn_id,
+          row.agent_tool_call_id,
+        ]),
+        [["member", memberId, started.turnId, calls[0]?.id]],
+        "the draft's audit row carries the turn and the tool call",
+      );
+      const focus = await read<{
+        company_id: string | null;
+        focus_source: string | null;
+        role_id: string | null;
+      }>(
+        "select company_id, role_id, focus_source from app.agent_conversations where id = $1::uuid",
+        [started.conversationId],
+      );
+      assert.deepEqual(
+        focus.map((row) => [row.company_id, row.role_id, row.focus_source]),
+        [[companyId, draftedRoleId, "agent"]],
+        "the conversation's focus is the new Role",
+      );
+    }
   } finally {
     let cleanupFailed = false;
     await database?.close().catch(() => undefined);
@@ -782,6 +888,24 @@ export async function verifyAgentTurnRuntime(
           "delete from app.agent_conversations where owner_member_id = $1::uuid",
           [memberId],
         );
+        // A draft Role the agent created leaves rows a seeded Role does not.
+        const companyRoles =
+          "(select id from app.roles where company_id = $1::uuid)";
+        await owner.query(
+          `delete from app.idempotency_records
+           where scope = 'role.create_draft' and resource_id in ${companyRoles}`,
+          [companyId],
+        );
+        for (const table of [
+          "job_description_versions",
+          "role_brains",
+          "role_target_events",
+        ]) {
+          await owner.query(
+            `delete from app.${table} where role_id in ${companyRoles}`,
+            [companyId],
+          );
+        }
         await owner.query("delete from app.roles where company_id = $1::uuid", [
           companyId,
         ]);
