@@ -628,9 +628,15 @@ describe("schema compatibility", () => {
     // the web minimum moves to it and readiness fails closed there. The worker
     // minimum and the ledger floor stay put: no worker opens a context or calls
     // the settle door, and an older web build never opens one.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113231000");
+    // Interested reply alerts add a table and worker-only doors, and replace
+    // the classification completion with the same signature and outcomes. The
+    // new worker calls the doors, so its minimum follows the head; an older
+    // worker never calls them, and a notification event it cannot route stays
+    // pending for the new worker's sweep, so the web minimum and the ledger
+    // floor stay.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114185836");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113231000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114185836");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

@@ -36,6 +36,7 @@ export const PROVIDER_FREE_TEST_ENVIRONMENT_POLICY = Object.freeze({
   SLACK_CLIENT_APPROVAL_ENABLED: "blank",
   SLACK_BOT_TOKEN: "blank",
   SLACK_CORE_MEMBER_USER_IDS: "blank",
+  SLACK_INTERESTED_REPLY_CHANNEL_ID: "blank",
   SLACK_SIGNING_SECRET: "blank",
   SENTRY_DSN: "preserve",
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "preserve",
@@ -67,6 +68,7 @@ export const PROVIDER_FREE_TEST_OVERRIDES = Object.freeze({
   SLACK_SIGNING_SECRET: "",
   SLACK_BOT_TOKEN: "",
   SLACK_CORE_MEMBER_USER_IDS: "",
+  SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
 } as const);
 
 export function providerFreeTestPolicyCovers(
