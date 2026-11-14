@@ -21,6 +21,7 @@ import type {
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import {
+  CandidateDecisionSavesProvider,
   useCandidateDecisionSaves,
   type CandidateDecisionVariant,
 } from "./candidate-decision-saves";
@@ -170,6 +171,36 @@ beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
   mocks.pollHold.mockReset();
+});
+
+describe("CandidateDecisionSavesProvider actions", () => {
+  it("sends decisions through the actions it was given and never the Sourcing tab's", async () => {
+    const panelApprove = vi.fn().mockResolvedValue({
+      decision: receipt("approve", "Strong trajectory"),
+      status: "success",
+    });
+    const panelReject = vi.fn().mockResolvedValue({
+      decision: receipt("reject", "Too senior"),
+      status: "success",
+    });
+    renderWithIntl(
+      <CandidateDecisionSavesProvider
+        actions={{ approve: panelApprove, reject: panelReject }}
+        actor={decisionActor}
+        rows={rows}
+      >
+        <Probe />
+      </CandidateDecisionSavesProvider>,
+    );
+
+    await press("approve first");
+    await press("reject second");
+
+    expect(panelApprove).toHaveBeenCalledOnce();
+    expect(panelReject).toHaveBeenCalledOnce();
+    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(mocks.reject).not.toHaveBeenCalled();
+  });
 });
 
 describe("CandidateDecisionSavesProvider", () => {

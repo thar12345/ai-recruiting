@@ -29,6 +29,8 @@ const common = Object.freeze({
     },
   ]),
   contextSchemaVersion: "2",
+  contextConversationId: "",
+  contextToolCallId: "",
   contextTurnId: "",
   contextCardOrdinal: "",
   contextCardsShown: "",

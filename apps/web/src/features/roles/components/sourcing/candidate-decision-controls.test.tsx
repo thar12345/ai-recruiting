@@ -98,6 +98,8 @@ const chatPresentation: SourcingResultsDecisionPresentation = Object.freeze({
 });
 const contextFieldNames = [
   "contextSchemaVersion",
+  "contextConversationId",
+  "contextToolCallId",
   "contextTurnId",
   "contextCardOrdinal",
   "contextCardsShown",
@@ -288,6 +290,8 @@ describe("CandidateDecisionControls", () => {
     expect(posted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
     expect(posted).toMatchObject({
       contextSchemaVersion: "2",
+      contextConversationId: "",
+      contextToolCallId: "",
       contextTurnId: "",
       contextBand: "match",
       contextCompany: "",
@@ -841,6 +845,8 @@ describe("CandidateDecisionControls", () => {
     );
     expect(rejection).toMatchObject({
       contextSchemaVersion: "3",
+      contextConversationId: "",
+      contextToolCallId: "",
       contextTurnId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       contextCardOrdinal: "3",
       contextCardsShown: "8",

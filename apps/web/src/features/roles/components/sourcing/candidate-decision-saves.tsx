@@ -33,6 +33,19 @@ import { useSourcingPollHold } from "./sourcing-status-poller";
 
 export type CandidateDecisionVariant = "approve" | "reject";
 
+/** The two Server Actions a surface decides through. The Sourcing tab's are the
+ * default; the chat's pack panel passes its own, which post a version 5 context
+ * and refresh no page. */
+export type CandidateDecisionActions = Readonly<{
+  approve: typeof approveCandidateFromResultsAction;
+  reject: typeof rejectCandidateFromResultsAction;
+}>;
+
+const resultsActions: CandidateDecisionActions = Object.freeze({
+  approve: approveCandidateFromResultsAction,
+  reject: rejectCandidateFromResultsAction,
+});
+
 /** The signed-in Member, who an optimistic decision is shown as made by. */
 export type CandidateDecisionActor = Readonly<{
   displayName: string | null;
@@ -132,10 +145,13 @@ function applyOptimistic(
  * once. The status poller waits while any is unanswered.
  */
 export function CandidateDecisionSavesProvider({
+  actions = resultsActions,
   actor,
   children,
   rows,
 }: Readonly<{
+  /** Where decisions are sent. Defaults to the Sourcing tab's actions. */
+  actions?: CandidateDecisionActions;
   actor: CandidateDecisionActor;
   children: ReactNode;
   rows: readonly SaveRow[];
@@ -181,9 +197,7 @@ export function CandidateDecisionSavesProvider({
       new Map(previous).set(item.resultId, { ...item, status: "saving" }),
     );
     const result = await safelyDecide(
-      item.variant === "approve"
-        ? approveCandidateFromResultsAction
-        : rejectCandidateFromResultsAction,
+      item.variant === "approve" ? actions.approve : actions.reject,
       idleCandidateDecisionActionState,
       item.request,
     );
