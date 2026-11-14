@@ -2893,3 +2893,15 @@ export {
   type CreateCompanyPortCommand,
   type CreateCompanyResult,
 } from "./company-creation.ts";
+export {
+  everySourcingBriefCompanyIdKnown,
+  sourcingBriefCompanyIds,
+  sourcingBriefEducationProblem,
+  sourcingBriefProtectedAttributeFindings,
+  textMentionsEducation,
+  ungroundedSourcingBriefCompanyIds,
+  withGroundedSourcingBriefNames,
+  type SourcingBriefEducationProblem,
+  type SourcingBriefProtectedAttributeFinding,
+  type SourcingBriefRoleBrainItems,
+} from "./sourcing-brief.ts";

@@ -890,3 +890,21 @@ export {
   type SlackTranscriptLine,
 } from "./slack/transcript.ts";
 export { resolveCandidateNames } from "./candidate-names.ts";
+export {
+  sourcingBriefAlwaysRequiredItemKeys,
+  sourcingBriefItemKeys,
+  sourcingBriefItemRequired,
+  sourcingBriefItemStatuses,
+  sourcingBriefOpenItems,
+  sourcingBriefProgress,
+  sourcingBriefReadiness,
+  sourcingBriefSkipRefusal,
+  sourcingBriefSources,
+  type SourcingBriefItemKey,
+  type SourcingBriefItemStatus,
+  type SourcingBriefProgress,
+  type SourcingBriefReadiness,
+  type SourcingBriefRuleInput,
+  type SourcingBriefSkipRefusal,
+  type SourcingBriefSource,
+} from "./sourcing-brief.ts";
