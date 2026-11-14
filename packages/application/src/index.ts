@@ -2945,6 +2945,16 @@ export {
   type StoredSourcingBriefRecord,
 } from "./sourcing-brief.ts";
 export {
+  compileSourcingBriefSearch,
+  sourcingBriefSearchMaximumJudgementCriteria,
+  sourcingBriefSearchMaximumPreferences,
+  sourcingBriefSearchMaximumRequirements,
+  sourcingBriefSearchMaximumVariants,
+  type CompileSourcingBriefSearchResult,
+  type SourcingBriefSearchModelInput,
+  type SourcingBriefSearchRefusal,
+} from "./sourcing-brief-search.ts";
+export {
   runAgentCompanyLookup,
   type AgentCompanyLookupDependencies,
   type AgentCompanyLookupPort,
