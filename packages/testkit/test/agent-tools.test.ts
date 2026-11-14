@@ -8,13 +8,12 @@ import {
   type ToolContext,
   type ToolRun,
 } from "@provena/agent-tools";
-import { emptySourcingBrief, toolResultDataSchemas } from "@provena/contracts";
+import { toolResultDataSchemas } from "@provena/contracts";
 import { findPersonalDataMatches } from "@provena/domain";
 
 import {
   FakeAgentToolPorts,
   FakeJobDescriptionResolver,
-  FakeToolProposals,
   agentSourcingFakeIds,
   agentToolContext,
   agentToolFakeIds as ids,
@@ -26,7 +25,6 @@ import {
   type AgentToolFakeJobDescriptionPage,
   type AgentToolFakeOptions,
   type AgentToolFakeRole,
-  type AgentToolFakeProposalScenario,
   type AgentToolFakeRun,
 } from "../src/index.js";
 
@@ -414,7 +412,6 @@ describe("agent read tool results against the contract schemas", () => {
         },
         inRole,
       ],
-      ["sourcing_run_search", { roleId: ids.roleA1, threadId: null }, inRole],
     ];
 
   it.each(okCalls)(
@@ -427,9 +424,7 @@ describe("agent read tool results against the contract schemas", () => {
 
       const outcome = await call(name, context, input);
 
-      expect(outcome.result.status).toBe(
-        name === "sourcing_run_search" ? "proposed" : "ok",
-      );
+      expect(outcome.result.status).toBe("ok");
       expect(tool).toBeDefined();
       if (
         tool === undefined ||
@@ -444,9 +439,11 @@ describe("agent read tool results against the contract schemas", () => {
   );
 
   it("covers every tool in the catalogue", () => {
-    expect(new Set(okCalls.map(([name]) => name))).toEqual(
-      new Set(agentToolCatalogue.map((tool) => tool.name)),
-    );
+    // sourcing_propose_search needs a ready brief and its own refusals; its
+    // data is parsed against the contract in agent-sourcing-propose-search-tool.test.ts.
+    expect(
+      new Set([...okCalls.map(([name]) => name), "sourcing_propose_search"]),
+    ).toEqual(new Set(agentToolCatalogue.map((tool) => tool.name)));
   });
 });
 
@@ -1149,325 +1146,6 @@ describe("agent conversation tools over the fake ports", () => {
         syntheticPersonalData.messageBody,
       );
     }
-  });
-});
-
-describe("sourcing_run_search over the fake ports", () => {
-  const focus = { companyId: ids.companyA, roleId: ids.roleA1 };
-  const request = { roleId: ids.roleA1, threadId: null };
-
-  function propose(
-    options: AgentToolFakeOptions = {},
-    scenario: AgentToolFakeProposalScenario = "created",
-    input: unknown = request,
-    gates: readonly RuntimeGate[] = runtimeGates,
-    scope: ToolContext["scope"] = focus,
-  ) {
-    const ports = new FakeAgentToolPorts(options);
-    const proposals = new FakeToolProposals(scenario);
-    const context = agentToolContext({ ports, proposals, scope });
-    return {
-      outcome: call("sourcing_run_search", context, input, gates),
-      ports,
-      proposals,
-    };
-  }
-
-  it("proposes the saved, approved search with the exact content the card shows", async () => {
-    const { outcome, proposals } = propose();
-
-    const run = await outcome;
-
-    expect(run.result).toEqual({
-      data: {
-        companyName: "Northwind Synthetic",
-        costCapMicroUsd: 2_500_000,
-        expiresAt: "2026-11-13T12:30:00.000Z",
-        proposalId: testUuid(9601),
-        requestedMatchCount: 50,
-        roleId: ids.roleA1,
-        roleTitle: "Staff Engineer",
-        thread: { number: 2, title: "Synthetic search" },
-        versionNumber: 4,
-      },
-      proposalId: testUuid(9601),
-      status: "proposed",
-    });
-    expect(run.model).toEqual({
-      proposalId: testUuid(9601),
-      status: "proposed",
-    });
-    expect(proposals.created).toEqual([
-      {
-        bindings: [
-          { resourceId: ids.roleA1, resourceType: "role" },
-          {
-            lockVersion: "3",
-            resourceId: ids.strategyVersionId,
-            resourceType: "strategy_version",
-          },
-        ],
-        display: {
-          companyName: "Northwind Synthetic",
-          costCapMicroUsd: 2_500_000,
-          requestedMatchCount: 50,
-          roleId: ids.roleA1,
-          roleTitle: "Staff Engineer",
-          thread: { number: 2, title: "Synthetic search" },
-          versionNumber: 4,
-        },
-        payload: {
-          batchSize: 100,
-          costCapMicroUsd: 2_500_000,
-          expectedLockVersion: "3",
-          requestedMatchCount: 50,
-          roleId: ids.roleA1,
-          source: "exa_search",
-          strategyId: ids.strategyId,
-          versionId: ids.strategyVersionId,
-        },
-        tier: "spend",
-      },
-    ]);
-    expect(run.subjectPersonIds).toEqual([]);
-  });
-
-  it("names a thread of its own when asked", async () => {
-    const { outcome, proposals } = propose({}, "created", {
-      roleId: ids.roleA1,
-      threadId: ids.strategyId,
-    });
-    expect((await outcome).result.status).toBe("proposed");
-    expect(proposals.created).toHaveLength(1);
-  });
-
-  describe("with a search brief started in the chat", () => {
-    const empty = emptySourcingBrief(null);
-    const answeredAny = {
-      answer: {
-        any: true,
-        companies: [],
-        description: null,
-        quantifier: "any" as const,
-      },
-      source: "member" as const,
-      status: "answered" as const,
-    };
-    const briefWith = (locationAnswered: boolean) => ({
-      sourcingBriefVersions: [
-        {
-          briefJson: {
-            ...empty,
-            items: {
-              ...empty.items,
-              excluded_companies: answeredAny,
-              location: locationAnswered
-                ? {
-                    answer: {
-                      any: true,
-                      countryCodes: [],
-                      places: [],
-                      relocationOk: null,
-                      workMode: "any" as const,
-                    },
-                    source: "member" as const,
-                    status: "answered" as const,
-                  }
-                : empty.items.location,
-              seniority: {
-                answer: {
-                  any: true,
-                  leadsTeam: null,
-                  levels: [],
-                  maxYears: null,
-                  minYears: null,
-                },
-                source: "member" as const,
-                status: "answered" as const,
-              },
-              target_companies: answeredAny,
-            },
-          },
-          source: "member" as const,
-        },
-      ],
-    });
-
-    it("refuses brief_not_ready while a required item is open, and proposes nothing", async () => {
-      const { outcome, proposals } = propose(briefWith(false));
-      const run = await outcome;
-      expect(run.result).toEqual({
-        code: "state_conflict",
-        reason: "brief_not_ready",
-        status: "refused",
-      });
-      expect(proposals.created).toEqual([]);
-    });
-
-    it("proposes once every required item is answered", async () => {
-      const { outcome, proposals } = propose(briefWith(true));
-      expect((await outcome).result.status).toBe("proposed");
-      expect(proposals.created).toHaveLength(1);
-    });
-  });
-
-  it("is refused with gate_closed, and proposes nothing, while the exa_search gate is closed", async () => {
-    const { outcome, ports, proposals } = propose({}, "created", request, []);
-    expect((await outcome).result).toEqual({
-      code: "gate_closed",
-      reason: "exa_search",
-      status: "refused",
-    });
-    expect(ports.calls).toEqual([]);
-    expect(proposals.created).toEqual([]);
-  });
-
-  it.each([
-    [
-      "a Role that is not active",
-      { roleId: ids.roleA2, threadId: null },
-      {},
-      "role_not_active",
-    ],
-    [
-      "a version that is not approved",
-      request,
-      { workspace: { approved: false } },
-      "search_not_approved",
-    ],
-    [
-      "a version without the Exa plan",
-      request,
-      { workspace: { planned: false } },
-      "plan_missing",
-    ],
-    [
-      "a search already running",
-      request,
-      { workspace: { activeRun: true } },
-      "run_active",
-    ],
-    [
-      "an archived thread",
-      request,
-      { workspace: { archived: true } },
-      "thread_archived",
-    ],
-    [
-      "a Role Brain that is not approved",
-      request,
-      { workspace: { roleBrainApproved: false } },
-      "role_brain_not_approved",
-    ],
-  ] as const)(
-    "refuses %s as a state conflict, and proposes nothing",
-    async (_name, input, options, reason) => {
-      const { outcome, proposals } = propose(
-        options as AgentToolFakeOptions,
-        "created",
-        input,
-        runtimeGates,
-        { companyId: ids.companyA, roleId: input.roleId },
-      );
-      const run = await outcome;
-      expect(run.result).toEqual({
-        code: "state_conflict",
-        reason,
-        status: "refused",
-      });
-      expect(run.model).toEqual({
-        code: "state_conflict",
-        reason,
-        status: "refused",
-      });
-      expect(proposals.created).toEqual([]);
-    },
-  );
-
-  it("refuses a Role outside the focus before any port is called", async () => {
-    const { outcome, ports, proposals } = propose({}, "created", {
-      roleId: ids.roleA2,
-      threadId: null,
-    });
-    // roleA2 is not the focused Role.
-    expect((await outcome).result).toEqual({
-      code: "scope_mismatch",
-      reason: "role_outside_focus",
-      status: "refused",
-    });
-    expect(ports.calls).toEqual([]);
-    expect(proposals.created).toEqual([]);
-  });
-
-  it("refuses a missing Role, a missing thread and a forbidden actor", async () => {
-    const missingRole = propose({ roles: [] });
-    expect((await missingRole.outcome).result).toMatchObject({
-      code: "not_found",
-      status: "refused",
-    });
-    const missingThread = propose({}, "created", {
-      roleId: ids.roleA1,
-      threadId: testUuid(9999),
-    });
-    expect((await missingThread.outcome).result).toMatchObject({
-      code: "not_found",
-      status: "refused",
-    });
-    const forbidden = propose({
-      scenarios: { loadSourcingWorkspace: "actor_forbidden" },
-    });
-    expect((await forbidden.outcome).result).toMatchObject({
-      code: "actor_forbidden",
-      status: "refused",
-    });
-    for (const fixture of [missingRole, missingThread, forbidden]) {
-      expect(fixture.proposals.created).toEqual([]);
-    }
-  });
-
-  it.each([
-    ["actor_forbidden", { code: "actor_forbidden", status: "refused" }],
-    [
-      "idempotency_conflict",
-      { code: "idempotency_conflict", status: "refused" },
-    ],
-    ["invalid_request", { code: "invalid_input", status: "refused" }],
-    ["not_found", { code: "not_found", status: "refused" }],
-    ["stale", { retryable: false, status: "unavailable" }],
-  ] as const)(
-    "turns a %s answer of the proposal port into a closed result",
-    async (scenario, expected) => {
-      const { outcome } = propose({}, scenario);
-      expect((await outcome).result).toMatchObject({
-        ...expected,
-        reason: scenario,
-      });
-    },
-  );
-
-  it("answers a repeated proposal for the same call with the same card", async () => {
-    const { outcome } = propose({}, "replayed");
-    expect((await outcome).result).toMatchObject({
-      proposalId: testUuid(9601),
-      status: "proposed",
-    });
-  });
-
-  it("turns a thrown error into tool_failed without its message", async () => {
-    const thrown = propose({}, "throws");
-    expect((await thrown.outcome).result).toEqual({
-      reason: "tool_failed",
-      retryable: false,
-      status: "unavailable",
-    });
-    const portThrown = propose({
-      scenarios: { loadSourcingWorkspace: "throws" },
-      thrownMessage: syntheticPersonalData.messageBody,
-    });
-    const run = await portThrown.outcome;
-    expect(JSON.stringify(run)).not.toContain(
-      syntheticPersonalData.messageBody,
-    );
   });
 });
 

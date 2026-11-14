@@ -18,7 +18,10 @@ import {
   type CreateAgentProposedActionResult,
   type GroundedCompany,
   type LoadSourcingWorkspacePortResult,
+  agentSourcingSearchRefusals,
+  type AgentSourcingSearchRefusal,
   type SaveAgentSourcingBriefCommand,
+  type SaveAgentSourcingSearchPortCommand,
   type RoleIdentity,
   type StoredRoleDashboardRow,
   type CompanyRoleSnapshot,
@@ -53,6 +56,7 @@ import { testUuid } from "./clock.ts";
 export type AgentToolPortMethod = keyof AgentToolPorts;
 
 export type AgentToolFakeScenario =
+  | AgentSourcingSearchRefusal
   | "actor_forbidden"
   | "company_inactive"
   | "conflict"
@@ -351,6 +355,8 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   }[] = [];
   /** Every brief save that reached the fake, in order, even a refused one. */
   readonly briefSaves: SaveAgentSourcingBriefCommand[] = [];
+  /** Every search save that reached the fake, in order, even a refused one. */
+  readonly searchSaves: SaveAgentSourcingSearchPortCommand[] = [];
   readonly #briefVersions: AgentToolFakeBriefVersion[];
   readonly #hiddenVerdicts: Readonly<
     Record<string, readonly SourcingHiddenVerdictRow[]>
@@ -1137,35 +1143,33 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     return this.#briefVersions;
   }
 
-  readonly loadAgentSourcingBrief: AgentToolPorts["loadAgentSourcingBrief"] = (
-    command,
-  ) => {
-    const scenario = this.#enter("loadAgentSourcingBrief");
-    if (
-      scenario === "actor_forbidden" ||
-      scenario === "invalid_request" ||
-      scenario === "not_found"
-    ) {
-      return Promise.resolve({ outcome: scenario });
-    }
-    const latest = this.#briefVersions.at(-1);
-    if (
-      latest === undefined ||
-      command.conversationId !== agentToolFakeIds.conversationId
-    ) {
-      return Promise.resolve({ outcome: "none" as const });
-    }
-    return Promise.resolve({
-      outcome: "loaded" as const,
-      record: {
-        briefId: testUuid(9600 + this.#briefVersions.length),
-        briefJson: latest.briefJson,
-        createdAt: createdAt,
-        source: latest.source,
-        versionNumber: this.#briefVersions.length,
-      },
-    });
-  };
+  readonly loadAgentSourcingBrief: AgentToolPorts["loadAgentSourcingBrief"] =
+    () => {
+      const scenario = this.#enter("loadAgentSourcingBrief");
+      if (
+        scenario === "actor_forbidden" ||
+        scenario === "invalid_request" ||
+        scenario === "not_found"
+      ) {
+        return Promise.resolve({ outcome: scenario });
+      }
+      // The fake holds the briefs of the one conversation it serves, whatever id
+      // a host that opens its own conversation gives it.
+      const latest = this.#briefVersions.at(-1);
+      if (latest === undefined) {
+        return Promise.resolve({ outcome: "none" as const });
+      }
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        record: {
+          briefId: testUuid(9600 + this.#briefVersions.length),
+          briefJson: latest.briefJson,
+          createdAt: createdAt,
+          source: latest.source,
+          versionNumber: this.#briefVersions.length,
+        },
+      });
+    };
 
   readonly saveAgentSourcingBrief: AgentToolPorts["saveAgentSourcingBrief"] = (
     command,
@@ -1207,6 +1211,31 @@ export class FakeAgentToolPorts implements AgentToolPorts {
       versionNumber: this.#briefVersions.length,
     });
   };
+
+  /**
+   * Saves a search version as the door does: a refusal when the scenario names
+   * one of its outcomes, `replayed` for a call that already saved, else `saved`
+   * in the workspace's thread at its next lock version.
+   */
+  readonly saveAgentSourcingSearch: AgentToolPorts["saveAgentSourcingSearch"] =
+    (command) => {
+      const scenario = this.#enter("saveAgentSourcingSearch");
+      this.searchSaves.push(command);
+      const refusal = agentSourcingSearchRefusals.find(
+        (outcome) => outcome === scenario,
+      );
+      if (refusal !== undefined) return Promise.resolve({ outcome: refusal });
+      const replayed = this.searchSaves
+        .slice(0, -1)
+        .some((earlier) => earlier.toolCallId === command.toolCallId);
+      return Promise.resolve({
+        lockVersion: BigInt(this.#workspace.lockVersion + 1),
+        outcome: replayed ? ("replayed" as const) : ("saved" as const),
+        strategyId: agentToolFakeIds.strategyId,
+        versionId: agentToolFakeIds.strategyVersionId,
+        versionNumber: this.#workspace.versionNumber,
+      });
+    };
 
   readonly loadAgentConversationGroundedCompanies: AgentToolPorts["loadAgentConversationGroundedCompanies"] =
     () => {

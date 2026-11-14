@@ -40,7 +40,7 @@ const state: AgentProposedActionState = {
   serverNow: confirmedAt,
   status: "pending",
   tier: "spend",
-  toolName: "sourcing_run_search",
+  toolName: "sourcing_propose_search",
   toolVersion: 1,
 };
 
@@ -59,7 +59,7 @@ const begun: BeginAgentProposedActionResult = {
   confirmedAt,
   outcome: "begun",
   payload,
-  toolName: "sourcing_run_search",
+  toolName: "sourcing_propose_search",
   toolVersion: 1,
 };
 const executed: ProposalExecution = {
@@ -118,7 +118,7 @@ function setup(
   const executor: ProposalExecutor = {
     execute,
     gates: ["exa_search"],
-    name: "sourcing_run_search",
+    name: "sourcing_propose_search",
     version: 1,
   };
   const ports = Object.freeze({}) as unknown as ProposalExecutorPorts;
@@ -132,7 +132,7 @@ function setup(
       beginAgentProposedAction: begin,
       settleAgentProposedAction: settle,
     } satisfies AgentProposalConfirmationPort,
-    executors: { sourcing_run_search: executor },
+    executors: { sourcing_propose_search: executor },
     ports,
   };
   return {

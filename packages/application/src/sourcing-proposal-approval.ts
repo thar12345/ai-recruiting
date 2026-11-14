@@ -110,14 +110,15 @@ export type ApproveAndRunSourcingProposalCommand = Readonly<{
   /** The zone the Member chose for a draft Role; null for an active one. */
   reviewedTimeZone: string | null;
   /**
-   * For a caller that only starts a search someone already approved, such as a
-   * confirmed agent proposal: the command then never approves a strategy or
-   * activates a Role as a side effect. The current version must already be the
-   * approved one and the Role active, or it refuses before writing. It also
-   * leaves the run-in-progress checks to the run door, whose idempotency key
-   * answers a repeated request with the run it already made; the checks here
-   * would refuse that repeat before it got there. Omitted, the command behaves
-   * as it does for the Sourcing tab.
+   * For a caller that only starts a search someone else already approved: the
+   * command then never approves a strategy or activates a Role as a side
+   * effect. The current version must already be the approved one and the Role
+   * active, or it refuses before writing. It also leaves the run-in-progress
+   * checks to the run door, whose idempotency key answers a repeated request
+   * with the run it already made; the checks here would refuse that repeat
+   * before it got there. The agent chat's confirmation does not set it: the
+   * Member's confirmation is the approval of the version the card showed.
+   * Omitted, the command behaves as it does for the Sourcing tab.
    */
   requireApprovedVersion?: boolean;
   roleId: string;

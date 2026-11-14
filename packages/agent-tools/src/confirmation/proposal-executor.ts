@@ -2,6 +2,7 @@ import type {
   AgentJsonObject,
   ApproveAndRunSourcingProposalPort,
   RequestedSourcingRunLookupPort,
+  SourcingBriefPort,
 } from "@provena/application";
 import type { z } from "zod";
 
@@ -9,7 +10,8 @@ import type { RuntimeGate, ToolActor } from "../contract.ts";
 
 /** The ports an executor needs; the database satisfies all of them. */
 export type ProposalExecutorPorts = ApproveAndRunSourcingProposalPort &
-  RequestedSourcingRunLookupPort;
+  RequestedSourcingRunLookupPort &
+  Pick<SourcingBriefPort, "loadAgentSourcingBrief">;
 
 export type ProposalExecutorContext = Readonly<{
   actor: ToolActor;

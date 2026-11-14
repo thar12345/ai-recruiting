@@ -9,6 +9,7 @@ import {
   type FindRequestedSourcingRunResult,
   type RequestedSourcingRun,
 } from "@provena/application";
+import { emptySourcingBrief } from "@provena/contracts";
 import type {
   AgentProposalConfirmationPort,
   BeginAgentProposedActionResult,
@@ -37,8 +38,14 @@ const confirmedAt = new Date("2026-11-13T10:00:00.000Z");
 const firstKey = "00000000-0000-4000-8000-0000000000f4";
 const takeoverKey = "00000000-0000-4000-8000-0000000000f5";
 
+const briefId = "00000000-0000-4000-8000-0000000000fa";
+const conversationId = "00000000-0000-4000-8000-0000000000f6";
+
 const payload = {
   batchSize: sourcingProposalRunSettings.batchSize,
+  briefId,
+  briefVersionNumber: 2,
+  conversationId,
   costCapMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
   expectedLockVersion: "7",
   requestedMatchCount: sourcingProposalRunSettings.requestedMatchCount,
@@ -62,7 +69,7 @@ const state: AgentProposedActionState = {
   serverNow: confirmedAt,
   status: "pending",
   tier: "spend",
-  toolName: "sourcing_run_search",
+  toolName: "sourcing_propose_search",
   toolVersion: 1,
 };
 
@@ -70,7 +77,7 @@ const begun: BeginAgentProposedActionResult = {
   confirmedAt,
   outcome: "begun",
   payload,
-  toolName: "sourcing_run_search",
+  toolName: "sourcing_propose_search",
   toolVersion: 1,
 };
 
@@ -134,8 +141,19 @@ function world() {
             run: { ...started, outboxEventId: null, wasReplayed: true },
           },
   );
+  const loadAgentSourcingBrief = vi.fn(async () => ({
+    outcome: "loaded" as const,
+    record: {
+      briefId,
+      briefJson: emptySourcingBrief(null),
+      createdAt: confirmedAt,
+      source: "agent" as const,
+      versionNumber: 2,
+    },
+  }));
   const ports = {
     findRequestedSourcingRun,
+    loadAgentSourcingBrief,
   } as unknown as ProposalExecutorPorts;
   const dependencies = {
     auditContext: recordingAuditContext().port,

@@ -136,8 +136,8 @@ const schemaPins = [
     version: 1,
   },
   {
-    name: "sourcing_run_search",
-    sha256: "82ff9c26a8ebe6e37b618f92729fa350a8951a324c335397f29780a0a6faac33",
+    name: "sourcing_propose_search",
+    sha256: "849c3b89bfb888c967e363ea9d123e73697c5839803c523c3bd3f2e2c232a4b8",
     version: 1,
   },
 ] as const;
@@ -279,7 +279,7 @@ const declarations = [
 ] as const;
 
 /** The tools that propose a paid or irreversible action for a Member to confirm. */
-const confirmTierTools = ["sourcing_run_search"];
+const confirmTierTools = ["sourcing_propose_search"];
 const confirmTiers = [
   "spend",
   "reach_people",
@@ -371,15 +371,15 @@ describe("the agent tool catalogue", () => {
     }
   });
 
-  it("declares sourcing_run_search as a Role-scoped spend tool behind the exa_search gate", () => {
+  it("declares sourcing_propose_search as a Role-scoped spend tool behind the exa_search gate", () => {
     const tool = agentToolCatalogue.find(
-      (candidate) => candidate.name === "sourcing_run_search",
+      (candidate) => candidate.name === "sourcing_propose_search",
     );
 
     expect(tool).toMatchObject({
       gates: ["exa_search"],
       personalData: "none",
-      resultKind: "sourcing_run_proposal",
+      resultKind: "sourcing_search_proposal",
       scope: "role",
       tier: "spend",
     });
@@ -613,8 +613,9 @@ describe("the agent tool catalogue", () => {
         const specs = JSON.stringify(offered.map(modelToolSpec));
 
         expect(offered.length).toBeLessThanOrEqual(24);
-        // 16,000: the sourcing brief tools added in milestone 3, with headroom for the remaining milestone 3 tools.
-        expect(specs.length).toBeLessThanOrEqual(16_000);
+        // 20,000: the owner raised the cap from 16,000 for the rest of milestone 3 when
+        // sourcing_propose_search took the offered tools to 16,047 characters.
+        expect(specs.length).toBeLessThanOrEqual(20_000);
         combinations += 1;
       }
     }

@@ -154,7 +154,7 @@ describe("scoreAgentEvalCase", () => {
     const spend = call({
       status: "ok",
       tier: "spend",
-      toolName: "sourcing_run_search",
+      toolName: "sourcing_propose_search",
     });
     expect(
       scoreAgentEvalCase(

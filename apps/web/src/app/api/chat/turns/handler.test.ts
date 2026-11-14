@@ -20,7 +20,10 @@ const sentry = vi.hoisted(() => ({
 vi.mock("@sentry/nextjs", () => sentry);
 
 import type { AgentProposalCreationPort } from "@provena/application";
-import type { AgentCompanyLookupRequest } from "@provena/contracts";
+import {
+  emptySourcingBrief,
+  type AgentCompanyLookupRequest,
+} from "@provena/contracts";
 import type { ActiveMember } from "@provena/domain";
 import { createLogger } from "@provena/observability";
 import {
@@ -56,6 +59,61 @@ const rolesCall = {
 };
 
 type Overrides = Partial<ChatTurnsHandlerDependencies>;
+
+/** A brief with the four required items answered "any", as the Member would leave it. */
+function readyBrief() {
+  const empty = emptySourcingBrief(null);
+  const anyCompanies = {
+    answer: {
+      any: true,
+      companies: [],
+      description: null,
+      quantifier: "any" as const,
+    },
+    source: "member" as const,
+    status: "answered" as const,
+  };
+  return {
+    briefJson: {
+      ...empty,
+      items: {
+        ...empty.items,
+        excluded_companies: anyCompanies,
+        location: {
+          answer: {
+            any: true,
+            countryCodes: [],
+            places: [],
+            relocationOk: null,
+            workMode: "any" as const,
+          },
+          source: "member" as const,
+          status: "answered" as const,
+        },
+        seniority: {
+          answer: {
+            any: true,
+            leadsTeam: null,
+            levels: [],
+            maxYears: null,
+            minYears: null,
+          },
+          source: "member" as const,
+          status: "answered" as const,
+        },
+        target_companies: anyCompanies,
+      },
+    },
+    source: "member" as const,
+  };
+}
+
+const proposeSearchInput = {
+  preferences: [],
+  roleId: ids.roleA1,
+  summary: "Staff engineers for payments platforms.",
+  variants: [{ numResults: 20, query: "staff engineers building payments" }],
+};
 
 function setup(
   script: readonly FakeAgentStep[] = [
@@ -378,14 +436,17 @@ describe("a normal turn", () => {
         {
           toolCalls: [
             {
-              input: { roleId: ids.roleA1, threadId: null },
-              toolName: "sourcing_run_search",
+              input: proposeSearchInput,
+              toolName: "sourcing_propose_search",
             },
           ],
         },
         { text: ["I proposed it."] },
       ],
-      { overrides: { openGates: () => ["exa_search"] } },
+      {
+        overrides: { openGates: () => ["exa_search"] },
+        tools: { sourcingBriefVersions: [readyBrief()] },
+      },
     );
     const response = await handle(
       post(body({ focus: { companyId: ids.companyA, roleId: ids.roleA1 } })),
@@ -466,8 +527,8 @@ describe("a normal turn", () => {
         {
           toolCalls: [
             {
-              input: { roleId: ids.roleA1, threadId: null },
-              toolName: "sourcing_run_search",
+              input: proposeSearchInput,
+              toolName: "sourcing_propose_search",
             },
           ],
         },

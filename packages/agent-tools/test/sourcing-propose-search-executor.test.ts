@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { emptySourcingBrief } from "@provena/contracts";
 import {
   approveAndRunSourcingProposal,
   sourcingProposalRunSettings,
@@ -8,7 +9,7 @@ import {
   type FindRequestedSourcingRunResult,
 } from "@provena/application";
 
-import { sourcingRunSearchExecutor } from "../src/confirmation/sourcing-run-search-executor.ts";
+import { sourcingProposeSearchExecutor } from "../src/confirmation/sourcing-propose-search-executor.ts";
 import type {
   ProposalExecutorContext,
   ProposalExecutorPorts,
@@ -26,8 +27,14 @@ const strategyId = "00000000-0000-4000-8000-0000000000c2";
 const versionId = "00000000-0000-4000-8000-0000000000c3";
 const confirmedAt = new Date("2026-11-13T23:59:59.000Z");
 
+const briefId = "00000000-0000-4000-8000-0000000000c5";
+const conversationId = "00000000-0000-4000-8000-0000000000c6";
+
 const payload = {
   batchSize: sourcingProposalRunSettings.batchSize,
+  briefId,
+  briefVersionNumber: 3,
+  conversationId,
   costCapMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
   expectedLockVersion: "7",
   requestedMatchCount: sourcingProposalRunSettings.requestedMatchCount,
@@ -39,9 +46,22 @@ const payload = {
 
 const notFound: FindRequestedSourcingRunResult = { outcome: "not_found" };
 const lookup = vi.fn<ProposalExecutorPorts["findRequestedSourcingRun"]>();
+const loadBrief = vi.fn<ProposalExecutorPorts["loadAgentSourcingBrief"]>();
 const ports = Object.freeze({
   findRequestedSourcingRun: lookup,
+  loadAgentSourcingBrief: loadBrief,
 }) as unknown as ProposalExecutorPorts;
+const storedBrief = (versionNumber: number, id = briefId) =>
+  ({
+    outcome: "loaded",
+    record: {
+      briefId: id,
+      briefJson: emptySourcingBrief(null),
+      createdAt: confirmedAt,
+      source: "agent",
+      versionNumber,
+    },
+  }) as const;
 const context: ProposalExecutorContext = {
   actor: { actorAuthUserId: ids.authUserId, actorMemberId: ids.memberId },
   clock: { now: () => confirmedAt },
@@ -73,6 +93,8 @@ beforeEach(() => {
   command.mockReset();
   lookup.mockReset();
   lookup.mockResolvedValue(notFound);
+  loadBrief.mockReset();
+  loadBrief.mockResolvedValue(storedBrief(3));
 });
 
 const firstAttemptsRun = {
@@ -96,11 +118,11 @@ const replayedExecution = {
   status: "executed",
 };
 
-describe("the sourcing_run_search executor", () => {
+describe("the sourcing_propose_search executor", () => {
   it("declares the tool's name, version and gate", () => {
-    expect(sourcingRunSearchExecutor).toMatchObject({
+    expect(sourcingProposeSearchExecutor).toMatchObject({
       gates: ["exa_search"],
-      name: "sourcing_run_search",
+      name: "sourcing_propose_search",
       version: 1,
     });
   });
@@ -108,7 +130,7 @@ describe("the sourcing_run_search executor", () => {
   it("looks for the run the proposal id already requested before anything else", async () => {
     command.mockResolvedValue(requested(false, "outbox-1"));
 
-    await sourcingRunSearchExecutor.execute(context, payload);
+    await sourcingProposeSearchExecutor.execute(context, payload);
 
     expect(lookup).toHaveBeenCalledWith({
       actorAuthUserId: ids.authUserId,
@@ -128,15 +150,15 @@ describe("the sourcing_run_search executor", () => {
     });
 
     it("reports that run as executed, replayed and with no wake, without running the command", async () => {
-      expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual(
-        replayedExecution,
-      );
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual(replayedExecution);
       expect(command).not.toHaveBeenCalled();
     });
 
     it("reports it even when the run settings changed since the card", async () => {
       expect(
-        await sourcingRunSearchExecutor.execute(context, {
+        await sourcingProposeSearchExecutor.execute(context, {
           ...payload,
           costCapMicroUsd: payload.costCapMicroUsd + 1,
         }),
@@ -156,7 +178,7 @@ describe("the sourcing_run_search executor", () => {
         command.mockResolvedValue({ code, outcome: "precheck_refused" });
 
         expect(
-          await sourcingRunSearchExecutor.execute(context, payload),
+          await sourcingProposeSearchExecutor.execute(context, payload),
         ).toEqual(replayedExecution);
         expect(command).not.toHaveBeenCalled();
       },
@@ -176,7 +198,7 @@ describe("the sourcing_run_search executor", () => {
         });
 
         expect(
-          await sourcingRunSearchExecutor.execute(context, payload),
+          await sourcingProposeSearchExecutor.execute(context, payload),
         ).toEqual(replayedExecution);
         expect(command).not.toHaveBeenCalled();
       },
@@ -189,9 +211,9 @@ describe("the sourcing_run_search executor", () => {
       lookup.mockResolvedValue({ outcome });
       command.mockResolvedValue(requested(false, "outbox-1"));
 
-      expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual(
-        expect.objectContaining({ status: "executed" }),
-      );
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual(expect.objectContaining({ status: "executed" }));
       expect(command).toHaveBeenCalledTimes(1);
     },
   );
@@ -200,15 +222,106 @@ describe("the sourcing_run_search executor", () => {
     lookup.mockRejectedValue(new Error("database unavailable"));
 
     await expect(
-      sourcingRunSearchExecutor.execute(context, payload),
+      sourcingProposeSearchExecutor.execute(context, payload),
     ).rejects.toThrow("database unavailable");
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it("reads the brief of the proposal's own conversation and Role after the lookup and before the command", async () => {
+    command.mockResolvedValue(requested(false, "outbox-1"));
+
+    await sourcingProposeSearchExecutor.execute(context, payload);
+
+    expect(loadBrief).toHaveBeenCalledExactlyOnceWith({
+      actorAuthUserId: ids.authUserId,
+      actorMemberId: ids.memberId,
+      conversationId,
+      roleId: ids.roleA,
+    });
+    expect(lookup.mock.invocationCallOrder[0]).toBeLessThan(
+      loadBrief.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(loadBrief.mock.invocationCallOrder[0]).toBeLessThan(
+      command.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  describe("a brief that is no longer the one the card was drawn from", () => {
+    it.each([
+      ["a newer version", storedBrief(4)],
+      [
+        "another brief id",
+        storedBrief(3, "00000000-0000-4000-8000-0000000000c9"),
+      ],
+      ["no brief at all", { outcome: "none" } as const],
+      ["a brief that cannot be found", { outcome: "not_found" } as const],
+      [
+        "a brief the Member cannot read",
+        { outcome: "invalid_request" } as const,
+      ],
+    ])(
+      "is stale with %s, and nothing is approved or run",
+      async (_name, loaded) => {
+        loadBrief.mockResolvedValue(loaded);
+
+        expect(
+          await sourcingProposeSearchExecutor.execute(context, payload),
+        ).toEqual({
+          outcomeCode: "brief_changed",
+          result: null,
+          status: "stale",
+        });
+        expect(command).not.toHaveBeenCalled();
+      },
+    );
+
+    it("fails for a Member the door forbids, and for a brief that no longer parses", async () => {
+      loadBrief.mockResolvedValue({ outcome: "actor_forbidden" });
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual({
+        outcomeCode: "actor_forbidden",
+        result: null,
+        status: "failed",
+      });
+      loadBrief.mockResolvedValue({
+        outcome: "loaded",
+        record: {
+          briefId,
+          briefJson: { schemaVersion: 1 },
+          createdAt: confirmedAt,
+          source: "agent",
+          versionNumber: 3,
+        },
+      });
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual({
+        outcomeCode: "brief_unreadable",
+        result: null,
+        status: "failed",
+      });
+      expect(command).not.toHaveBeenCalled();
+    });
+
+    it("is not asked when a run the proposal started already exists", async () => {
+      lookup.mockResolvedValue({ outcome: "found", run: firstAttemptsRun });
+      loadBrief.mockResolvedValue(storedBrief(9));
+
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual(replayedExecution);
+      expect(loadBrief).not.toHaveBeenCalled();
+    });
   });
 
   it("starts the approved search under the proposal id, on the first confirmation's clock", async () => {
     command.mockResolvedValue(requested(false, "outbox-1"));
 
-    const execution = await sourcingRunSearchExecutor.execute(context, payload);
+    const execution = await sourcingProposeSearchExecutor.execute(
+      context,
+      payload,
+    );
 
     expect(execution).toEqual({
       outboxEventId: "outbox-1",
@@ -231,7 +344,6 @@ describe("the sourcing_run_search executor", () => {
       expectedLockVersion: BigInt(7),
       expectedRoleLockVersion: null,
       idempotencyKey: proposalId,
-      requireApprovedVersion: true,
       reviewedTimeZone: null,
       roleId: ids.roleA,
       strategyId,
@@ -243,7 +355,9 @@ describe("the sourcing_run_search executor", () => {
   it("reports a run the command had already requested as executed, with no wake", async () => {
     command.mockResolvedValue(requested(true, null));
 
-    expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual({
+    expect(
+      await sourcingProposeSearchExecutor.execute(context, payload),
+    ).toEqual({
       outboxEventId: null,
       outcomeCode: "run_requested",
       result: expect.objectContaining({ wasReplayed: true }),
@@ -258,7 +372,7 @@ describe("the sourcing_run_search executor", () => {
       { batchSize: 200 },
     ]) {
       expect(
-        await sourcingRunSearchExecutor.execute(context, {
+        await sourcingProposeSearchExecutor.execute(context, {
           ...payload,
           ...changed,
         }),
@@ -274,6 +388,9 @@ describe("the sourcing_run_search executor", () => {
   it.each([
     ["an extra key", { ...payload, note: "x" }],
     ["a missing key", { ...payload, roleId: undefined }],
+    ["no brief id", { ...payload, briefId: undefined }],
+    ["brief version 0", { ...payload, briefVersionNumber: 0 }],
+    ["a malformed conversation id", { ...payload, conversationId: "nope" }],
     ["a malformed id", { ...payload, strategyId: "not-an-id" }],
     [
       "a lock version that is not a number",
@@ -289,11 +406,13 @@ describe("the sourcing_run_search executor", () => {
   ])(
     "fails with payload_invalid for %s, without calling the command",
     async (_name, bad) => {
-      expect(await sourcingRunSearchExecutor.execute(context, bad)).toEqual({
-        outcomeCode: "payload_invalid",
-        result: null,
-        status: "failed",
-      });
+      expect(await sourcingProposeSearchExecutor.execute(context, bad)).toEqual(
+        {
+          outcomeCode: "payload_invalid",
+          result: null,
+          status: "failed",
+        },
+      );
       expect(command).not.toHaveBeenCalled();
     },
   );
@@ -317,13 +436,13 @@ describe("the sourcing_run_search executor", () => {
     "is stale when the command refuses with %s",
     async (code) => {
       command.mockResolvedValue({ code, outcome: "precheck_refused" });
-      expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual(
-        {
-          outcomeCode: code,
-          result: null,
-          status: "stale",
-        },
-      );
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual({
+        outcomeCode: code,
+        result: null,
+        status: "stale",
+      });
     },
   );
 
@@ -331,13 +450,13 @@ describe("the sourcing_run_search executor", () => {
     "fails when the command refuses with %s",
     async (code) => {
       command.mockResolvedValue({ code, outcome: "precheck_refused" });
-      expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual(
-        {
-          outcomeCode: code,
-          result: null,
-          status: "failed",
-        },
-      );
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual({
+        outcomeCode: code,
+        result: null,
+        status: "failed",
+      });
     },
   );
 
@@ -362,13 +481,13 @@ describe("the sourcing_run_search executor", () => {
         landed,
         outcome: "run_refused",
       });
-      expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual(
-        {
-          outcomeCode,
-          result: null,
-          status,
-        },
-      );
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual({
+        outcomeCode,
+        result: null,
+        status,
+      });
     },
   );
 
@@ -376,13 +495,13 @@ describe("the sourcing_run_search executor", () => {
     "fails when the read is refused with %s",
     async (code) => {
       command.mockResolvedValue({ code, outcome: "read_refused" });
-      expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual(
-        {
-          outcomeCode: code,
-          result: null,
-          status: "failed",
-        },
-      );
+      expect(
+        await sourcingProposeSearchExecutor.execute(context, payload),
+      ).toEqual({
+        outcomeCode: code,
+        result: null,
+        status: "failed",
+      });
     },
   );
 
@@ -391,7 +510,9 @@ describe("the sourcing_run_search executor", () => {
       error: { code: "sourcing_workspace_conflict", kind: "conflict" },
       outcome: "approval_refused",
     });
-    expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual({
+    expect(
+      await sourcingProposeSearchExecutor.execute(context, payload),
+    ).toEqual({
       outcomeCode: "approval_conflict",
       result: null,
       status: "stale",
@@ -400,7 +521,9 @@ describe("the sourcing_run_search executor", () => {
       error: { code: "sourcing_workspace_forbidden", kind: "forbidden" },
       outcome: "approval_refused",
     });
-    expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual({
+    expect(
+      await sourcingProposeSearchExecutor.execute(context, payload),
+    ).toEqual({
       outcomeCode: "approval_refused",
       result: null,
       status: "failed",
@@ -410,7 +533,9 @@ describe("the sourcing_run_search executor", () => {
       outcome: "activation_refused",
       reason: "role_inactive",
     });
-    expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual({
+    expect(
+      await sourcingProposeSearchExecutor.execute(context, payload),
+    ).toEqual({
       outcomeCode: "activation_refused",
       result: null,
       status: "failed",
@@ -419,7 +544,9 @@ describe("the sourcing_run_search executor", () => {
 
   it("settles nothing when the command cannot say whether the run was requested", async () => {
     command.mockResolvedValue({ landed, outcome: "unavailable", step: "run" });
-    expect(await sourcingRunSearchExecutor.execute(context, payload)).toEqual({
+    expect(
+      await sourcingProposeSearchExecutor.execute(context, payload),
+    ).toEqual({
       status: "unavailable",
     });
   });
@@ -427,7 +554,7 @@ describe("the sourcing_run_search executor", () => {
   it("lets a thrown error reach the caller, which settles nothing", async () => {
     command.mockRejectedValue(new Error("down"));
     await expect(
-      sourcingRunSearchExecutor.execute(context, payload),
+      sourcingProposeSearchExecutor.execute(context, payload),
     ).rejects.toThrow("down");
   });
 });

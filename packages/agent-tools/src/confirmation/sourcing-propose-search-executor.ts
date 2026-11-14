@@ -1,6 +1,7 @@
 import {
   approveAndRunSourcingProposal,
   findRequestedSourcingRun,
+  loadSourcingBrief,
   sourcingProposalRunSettings,
   type ApproveAndRunPrecheckRefusalCode,
   type ApproveAndRunSourcingProposalOutcome,
@@ -16,6 +17,9 @@ import {
 /** What the proposal was drawn with; the tool writes exactly these keys. */
 const payload = z.strictObject({
   batchSize: z.int(),
+  briefId: z.uuid(),
+  briefVersionNumber: z.int().min(1),
+  conversationId: z.uuid(),
   costCapMicroUsd: z.int(),
   expectedLockVersion: z.string().regex(/^(0|[1-9]\d*)$/u),
   requestedMatchCount: z.int(),
@@ -101,8 +105,9 @@ function resultOf(
       return failed(outcome.code);
     case "precheck_refused":
       return precheckResults[outcome.code];
-    // The command is asked never to approve or activate, so these are not
-    // expected; they still end the proposal instead of leaving it held.
+    // The proposal is for an active Role, so activation is never asked of the
+    // command; a Role that became a draft still ends the proposal here instead
+    // of leaving it held.
     case "approval_refused":
       return outcome.error.kind === "conflict"
         ? stale("approval_conflict")
@@ -120,11 +125,16 @@ function resultOf(
  * Runs the search a confirmed proposal names. The confirmation binds the cost
  * cap and settings the person saw to the ones the run will really use: if the
  * command's settings changed since, the proposal is stale rather than run on
- * terms nobody agreed to. The run goes through the approve-and-run command,
- * which only starts a search that is already approved.
+ * terms nobody agreed to. It also binds the brief the search was built from: a
+ * brief the Member or the agent changed after the card was drawn makes the card
+ * stale, whatever the hash says, because the hash covers the version the tool
+ * wrote and not the brief that was edited later. The Member's confirmation is
+ * the approval: the version, which no one approved before, is approved and run
+ * by the approve-and-run command, which refuses a version that is no longer the
+ * thread's current one.
  *
  * A takeover can follow a click that crashed after it had started the search.
- * By then the world may have moved on (a newer version, an archived thread, a
+ * By then the world may have moved on (a newer brief, an archived thread, a
  * Role Brain no longer approved, a pool date outside its window, a key older
  * than a day), and the command or the run door would refuse the repeat before
  * their idempotency answer, settling the proposal refused while a paid run
@@ -132,7 +142,7 @@ function resultOf(
  * if it exists, is the outcome, whatever the checks would say now. A lookup
  * that cannot answer settles nothing and the proposal stays held.
  */
-export const sourcingRunSearchExecutor = defineProposalExecutor({
+export const sourcingProposeSearchExecutor = defineProposalExecutor({
   execute: async (context, proposal) => {
     const existing = await findRequestedSourcingRun(context.ports, {
       ...context.actor,
@@ -151,6 +161,29 @@ export const sourcingRunSearchExecutor = defineProposalExecutor({
     ) {
       return stale("run_settings_changed");
     }
+
+    const brief = await loadSourcingBrief(context.ports, {
+      ...context.actor,
+      conversationId: proposal.conversationId,
+      roleId: proposal.roleId,
+    });
+    if (!brief.ok) {
+      return brief.error.code === "sourcing_brief_not_found"
+        ? stale("brief_changed")
+        : failed(
+            brief.error.code === "sourcing_brief_forbidden"
+              ? "actor_forbidden"
+              : "brief_unreadable",
+          );
+    }
+    if (
+      brief.state === "none" ||
+      brief.briefId !== proposal.briefId ||
+      brief.versionNumber !== proposal.briefVersionNumber
+    ) {
+      return stale("brief_changed");
+    }
+
     return resultOf(
       await approveAndRunSourcingProposal(
         context.ports,
@@ -160,7 +193,6 @@ export const sourcingRunSearchExecutor = defineProposalExecutor({
           expectedLockVersion: BigInt(proposal.expectedLockVersion),
           expectedRoleLockVersion: null,
           idempotencyKey: context.idempotencyKey,
-          requireApprovedVersion: true,
           reviewedTimeZone: null,
           roleId: proposal.roleId,
           strategyId: proposal.strategyId,
@@ -171,7 +203,7 @@ export const sourcingRunSearchExecutor = defineProposalExecutor({
     );
   },
   gates: ["exa_search"],
-  name: "sourcing_run_search",
+  name: "sourcing_propose_search",
   payload,
   version: 1,
 });
