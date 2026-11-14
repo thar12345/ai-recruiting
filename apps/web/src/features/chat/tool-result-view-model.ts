@@ -212,6 +212,8 @@ export type SourcingPackListRowModel = Readonly<{
   href: Route;
   matches: number;
   nearMisses: number;
+  /** Opens the pack in the side panel. */
+  opener: SourcingPackOpener;
   packId: string;
   readable: boolean;
   runNumber: number;
@@ -233,15 +235,25 @@ export type SourcingPackChipModel = Readonly<{
   personId: string;
 }>;
 
+/** What the pack panel needs to open a pack: the run, its Role, and the tool
+ * call whose card is opening it. */
+export type SourcingPackOpener = Readonly<{
+  packId: string;
+  roleId: string;
+  toolCallId: string;
+}>;
+
 export type SourcingPackModel = Readonly<{
   /** The people the conversation read looked up; absent when nobody did, as for a call streamed live. */
   checkedPersonIds: readonly string[] | undefined;
-  /** Where the pack's run is reviewed; the side panel replaces it later. */
+  /** Where the pack's run is reviewed on the Sourcing tab, for where no panel is offered. */
   href: Route;
   matchCandidates: readonly SourcingPackChipModel[];
   matches: number;
   nearMissCandidates: readonly SourcingPackChipModel[];
   nearMisses: number;
+  /** Opens the pack in the side panel. */
+  opener: SourcingPackOpener;
   /** Every requirement's label, a protected one included, as the Sourcing tab shows them. */
   requirementLabels: readonly string[];
   runNumber: number;
@@ -598,6 +610,8 @@ export type ToolResultContext = Readonly<{
   checkedPersonIds: readonly string[] | undefined;
   /** The people suppressed for the conversation's Company, when it was checked. */
   suppressedPersonIds: readonly string[] | undefined;
+  /** The tool call this result belongs to. */
+  toolCallId: string;
 }>;
 
 function toRoleBriefModel(data: ToolResultData<"role_brief">): RoleBriefModel {
@@ -627,12 +641,18 @@ function toRoleBriefModel(data: ToolResultData<"role_brief">): RoleBriefModel {
 
 function toSourcingPackListModel(
   data: ToolResultData<"sourcing_pack_list">,
+  context: ToolResultContext,
 ): SourcingPackListModel {
   return {
     rows: data.packs.map((pack) => ({
       href: sourcingThreadHref(data.roleId, pack.threadId),
       matches: pack.matches,
       nearMisses: pack.nearMisses,
+      opener: {
+        packId: pack.packId,
+        roleId: data.roleId,
+        toolCallId: context.toolCallId,
+      },
       packId: pack.packId,
       readable: pack.readable,
       runNumber: pack.runNumber,
@@ -662,6 +682,11 @@ function toSourcingPackModel(
     matches: data.matches,
     nearMissCandidates: data.nearMissCandidates.map(chip),
     nearMisses: data.nearMisses,
+    opener: {
+      packId: data.packId,
+      roleId: data.roleId,
+      toolCallId: context.toolCallId,
+    },
     requirementLabels: data.requirements.map(
       (requirement) => requirement.label,
     ),
@@ -994,6 +1019,7 @@ function viewOf<K extends ToolResultKind>(
   const context: ToolResultContext = {
     checkedPersonIds: call.checkedPersonIds,
     suppressedPersonIds: call.suppressedPersonIds,
+    toolCallId: call.toolCallId,
   };
   switch (state.status) {
     case "running":

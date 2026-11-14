@@ -207,7 +207,10 @@ async function fetchCardsPage(
   return parsed.data;
 }
 
-function CardsBanner({
+/** Why a run's candidates cannot be decided, when they cannot: the Role is not
+ * active, its Brain is not approved, or a newer search carried them forward. The
+ * chat's cards and the pack panel say it in the same words. */
+export function CardsBanner({
   review,
   roleId,
   threadId,

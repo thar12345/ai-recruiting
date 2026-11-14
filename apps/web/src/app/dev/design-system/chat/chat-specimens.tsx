@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 
+import type { Route } from "next";
 import { useTranslations } from "next-intl";
 
 import type { ToolResultKind } from "@provena/contracts";
@@ -67,6 +68,19 @@ import {
   ChatSidePanelLoading,
 } from "@/features/chat/components/chat-side-panel-states";
 import { JobStatusCardView } from "@/features/chat/components/job-status-card-view";
+import {
+  PackPanelLoading,
+  PackPanelRefusal,
+  PackPanelView,
+} from "@/features/chat/components/pack-panel-view";
+import {
+  packPanelFixture,
+  packPanelIds,
+  packPanelRowFixture,
+  type PackPanelFixtureOptions,
+} from "@/features/chat/pack-panel-fixtures";
+import type { PackPanelRow } from "@/features/chat/pack-panel-contract";
+import { CandidateDecisionSavesProvider } from "@/features/roles/components/sourcing/candidate-decision-saves";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
 import {
   ProposedActionCardView,
@@ -121,6 +135,7 @@ type GroupId =
   | "sourcingQuestion"
   | "sourcingPack"
   | "sourcingPackList"
+  | "packPanel"
   | "sourcingRunProposal"
   | "sourcingSearchProposal"
   | "stopped"
@@ -132,6 +147,20 @@ type GroupId =
   | "unsupported";
 
 type StateId =
+  | "packApproved"
+  | "packEmptyTab"
+  | "packError"
+  | "packLoading"
+  | "packMatches"
+  | "packNearMiss"
+  | "packNoTurn"
+  | "packNotReady"
+  | "packOutreach"
+  | "packOutreachBlocked"
+  | "packPhoneDetail"
+  | "packPhoneList"
+  | "packReadOnly"
+  | "packSuppressed"
   | "allowedPerson"
   | "attachedActions"
   | "cancelled"
@@ -318,7 +347,8 @@ function Section({
   section,
 }: Readonly<{
   children: ReactNode;
-  section: "display" | "notices" | "panel" | "proposal" | "toolResults";
+  section:
+    "display" | "notices" | "packPanel" | "panel" | "proposal" | "toolResults";
 }>) {
   const t = useTranslations("DesignSystem.chatKit.sections");
   return (
@@ -1287,6 +1317,177 @@ function SidePanelDemo() {
   );
 }
 
+const specimenActor = Object.freeze({
+  displayName: "Synthetic Owner",
+  memberId: "00000000-0000-4000-8000-000000000b01",
+});
+// A decision made on a specimen succeeds at once, so the controls can be tried.
+const specimenActions = Object.freeze({
+  approve: async () => ({
+    decision: {
+      action: "approve" as const,
+      actorDisplayName: specimenActor.displayName,
+      actorMemberId: specimenActor.memberId,
+      note: null,
+      occurredAt: "2026-11-14T10:00:00.000Z",
+      reasonText: "Strong trajectory",
+    },
+    status: "success" as const,
+  }),
+  reject: async () => ({
+    decision: {
+      action: "reject" as const,
+      actorDisplayName: specimenActor.displayName,
+      actorMemberId: specimenActor.memberId,
+      note: null,
+      occurredAt: "2026-11-14T10:00:00.000Z",
+      reasonText: "Too senior",
+    },
+    status: "success" as const,
+  }),
+});
+
+function PackPanelSample({
+  canDecide = true,
+  detailOpen = true,
+  fixture,
+  narrow = false,
+  noTurn = false,
+  selected,
+  state,
+}: Readonly<{
+  canDecide?: boolean;
+  detailOpen?: boolean;
+  fixture?: PackPanelFixtureOptions;
+  narrow?: boolean;
+  noTurn?: boolean;
+  selected?: number;
+  state: StateId;
+}>) {
+  const data = packPanelFixture(fixture);
+  const suppressed = new Set(data.suppressedResultIds);
+  const chosen = data.rows[selected ?? 0]?.resultId ?? null;
+  const presentationFor = (row: PackPanelRow) =>
+    canDecide && row.band !== null && row.review !== null
+      ? {
+          band: row.band,
+          cardOrdinal: data.rows.indexOf(row) + 1,
+          cardsShown: data.rows.length,
+          conversationId: packPanelIds.conversation,
+          kind: "pack_panel" as const,
+          promptVersionId: row.review.strategyVersionId,
+          toolCallId: packPanelIds.toolCall,
+          turnId: packPanelIds.turn,
+        }
+      : null;
+  return (
+    <Sample state={state}>
+      <div
+        className={
+          narrow
+            ? "flex max-w-[22rem] min-w-0 flex-col rounded-xl border bg-card p-3"
+            : "flex min-w-0 flex-col rounded-xl border bg-card p-3 md:col-span-2"
+        }
+      >
+        <CandidateDecisionSavesProvider
+          actions={specimenActions}
+          actor={specimenActor}
+          rows={data.rows}
+        >
+          <PackPanelView
+            approveTriggerRef={null}
+            canDecide={canDecide && !data.readOnly}
+            counts={data.counts}
+            data={data}
+            detailOpen={detailOpen}
+            docked={false}
+            loadMore={{ failed: false, loading: false, onLoadMore: null }}
+            noTurn={noTurn}
+            onBack={noop}
+            onConfirm={noop}
+            onSelect={noop}
+            onSkip={noop}
+            onTabChange={noop}
+            outreachApprovedHere={0}
+            presentationFor={presentationFor}
+            rejectTriggerRef={null}
+            rows={data.rows}
+            selectedId={chosen}
+            sourcingHref={`/roles/${packPanelIds.role}/sourcing` as Route}
+            suppressedResultIds={suppressed}
+          />
+        </CandidateDecisionSavesProvider>
+      </div>
+    </Sample>
+  );
+}
+
+function PackPanelSpecimens() {
+  const suppressedRow = packPanelRowFixture(2);
+  return (
+    <Section section="packPanel">
+      <Group group="packPanel">
+        <Sample state="packLoading">
+          <PackPanelLoading />
+        </Sample>
+        <Sample state="packError">
+          <PackPanelRefusal kind="error" onRetry={noop} />
+        </Sample>
+        <Sample state="packNotReady">
+          <PackPanelRefusal kind="not_ready" onRetry={null} />
+        </Sample>
+        <PackPanelSample state="packMatches" />
+        <PackPanelSample
+          fixture={{ tab: "near_misses" }}
+          selected={0}
+          state="packNearMiss"
+        />
+        <PackPanelSample
+          fixture={{
+            counts: { matches: 0 },
+            rows: [],
+            tab: "matches",
+          }}
+          state="packEmptyTab"
+        />
+        <PackPanelSample
+          fixture={{
+            rows: [
+              packPanelRowFixture(1),
+              suppressedRow,
+              packPanelRowFixture(3),
+            ],
+            suppressedResultIds: [suppressedRow.resultId],
+          }}
+          selected={1}
+          state="packSuppressed"
+        />
+        <PackPanelSample fixture={{ tab: "approved" }} state="packApproved" />
+        <PackPanelSample
+          fixture={{
+            approvedCount: 3,
+            approvedSuppressedCount: 1,
+            tab: "approved",
+          }}
+          state="packOutreach"
+        />
+        <PackPanelSample
+          fixture={{
+            approvedCount: 2,
+            approvedSuppressedCount: 2,
+            tab: "approved",
+          }}
+          state="packOutreachBlocked"
+        />
+        <PackPanelSample fixture={{ readOnly: true }} state="packReadOnly" />
+        <PackPanelSample canDecide={false} noTurn state="packNoTurn" />
+        <PackPanelSample detailOpen={false} narrow state="packPhoneList" />
+        <PackPanelSample narrow state="packPhoneDetail" />
+      </Group>
+    </Section>
+  );
+}
+
 /** Every chat component in every state, drawn through the real renderer. */
 export function ChatSpecimens() {
   return (
@@ -1296,6 +1497,7 @@ export function ChatSpecimens() {
         <DisplayParts />
         <Notices />
         <Proposals />
+        <PackPanelSpecimens />
         <SidePanelDemo />
       </div>
     </SourcingBriefPreviewProvider>

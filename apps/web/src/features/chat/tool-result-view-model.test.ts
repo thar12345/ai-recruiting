@@ -1162,3 +1162,31 @@ describe("parseToolCallPart", () => {
     }
   });
 });
+
+describe("pack openers", () => {
+  it("name the run, its Role and the tool call of the card, on a pack and on each row of a pack list", () => {
+    const packCall = okCall("sourcing_pack", sourcingPackFixture);
+    const listCall = okCall("sourcing_pack_list", sourcingPackListFixture);
+    const pack = toToolCallView(packCall);
+    const list = toToolCallView(listCall);
+    if (
+      pack.kind !== "sourcing_pack" ||
+      pack.view.state !== "ready" ||
+      list.kind !== "sourcing_pack_list" ||
+      list.view.state !== "ready"
+    )
+      throw new Error("expected ready results");
+    expect(pack.view.model.opener).toEqual({
+      packId: sourcingPackFixture.packId,
+      roleId: sourcingPackFixture.roleId,
+      toolCallId: packCall.toolCallId,
+    });
+    expect(list.view.model.rows.map((row) => row.opener)).toEqual(
+      sourcingPackListFixture.packs.map((entry) => ({
+        packId: entry.packId,
+        roleId: sourcingPackListFixture.roleId,
+        toolCallId: listCall.toolCallId,
+      })),
+    );
+  });
+});
