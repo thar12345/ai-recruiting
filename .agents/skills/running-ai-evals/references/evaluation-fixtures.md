@@ -89,6 +89,14 @@ Two things score a case, and they are separate.
 
 The summary (`summarizeEvalRun`) gives pass rate over every scored turn, kind misses, tool misses, p50 and p95 latency, cost per turn over priced turns, Exa dollars per turn (`exaUsdPerTurn`), and failures by category.
 
+## Agent chat fixture
+
+`scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Six cases are `live` and two are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.
+
+- `expect` is written from what the request implies, never from what a recording did. It never matches reply wording.
+- The replay hard-fails, naming the case, when the prompt hash differs from the pin, a called tool's name, version, result status or result kind changed, or the step count changed. A change in the tools offered only warns.
+- The replay runs through `runAgentEvalTurn` in `packages/testkit/src/agent-chat-eval.ts` over `FakeAgentToolPorts`, so a case sees the synthetic Companies and Roles of `agentToolFakeIds`.
+
 ## Local AI corpus and rubric
 
 `local-ai-evaluation-v1.json` is `{ corpusVersion, cases[] }`. Schemas and scorer are in `local-ai-evaluation.ts`.

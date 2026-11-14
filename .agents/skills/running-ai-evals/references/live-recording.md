@@ -130,3 +130,21 @@ It runs the five `live` cases once on `gpt-6-sol`. Exa worst case is 5 cases x 1
 2. Run `pnpm --filter @provena/integrations test`.
 3. Update the provenance literals the fixture test pins (model, effort, prompt version) in the same change. A semantic failure is a finding: report it, do not edit the recorded output.
 4. Keep the scratch files out of git. They are ignored.
+
+## Agent chat recorder
+
+Scripts: `scripts/local/agent-chat-eval-record.ts` (recorder), `scripts/local/agent-chat-eval-core.ts` (fixture schema, staleness guards, caps), `scripts/local/agent-chat-prompt-template.ts` (template and pin), `packages/testkit/src/agent-chat-eval.ts` (the turn harness). The fixture is `scripts/local/agent-chat-evaluation.json`. CI never runs the recorder.
+
+```text
+local:ai:agent-chat:record   node --conditions=react-server --import tsx scripts/local/agent-chat-eval-record.ts
+```
+
+- Preview is the default: `pnpm local:ai:agent-chat:record` prints the cases, the caps and the worst case of a turn. It makes no network or database call and never loads the provider adapter.
+- Record: `-- --confirm-record-agent-chat <sha>`. The guards run in order: the commit equals `git rev-parse HEAD`; tracked files match it; the template in the seeding migration hashes to the reviewed pin; the model has a cap and a dated price; every `--cases` id is a `live` case. Only then is the key read, through `readLocalAiCanaryCredential`, never the shell.
+- `--model` accepts only the models in `agentChatEvalUsdCaps` in `scripts/local/agent-chat-eval-core.ts`. `--effort`, `--cases` and `--out` follow the sourcing rules, and `--out` must resolve under `.provena-local-agent-eval/`. A run with any of them never writes the fixture.
+- A live case runs the real AI SDK adapter, the reviewed prompt, the real runner and the real tool catalogue over the testkit fakes. It reaches no Exa and no database: `sourcing_run_search` only writes a fake proposal.
+- The run stops before a turn whose worst case, eight steps at the planning bound priced from `packages/domain/src/ai-model-prices.ts`, would pass the model's cap. A step past the bound ends it with `worst_case_exceeded`. A turn that reported no usage is charged its worst case.
+- There is no retry. A turn that does not succeed ends the run and writes no fixture. Provider state is never stored.
+- The fixture is rewritten only when every live case completed on the prompt's own model and effort. Read the misses the run prints: a written fixture whose cases miss their checks fails the replay until the cases or the prompt are reviewed.
+- Scratch results go to `.provena-local-agent-eval/record-<time>.json`, saved after each case. After a recording, review the fixture diff for personal data and run `pnpm test:scripts`.
+- A compare or rescore command for agent runs does not exist yet; read the scratch summary.
