@@ -51,7 +51,7 @@ describe("the agent chat evaluation fixture", () => {
   it("covers the four behaviours the ticket names, with live and adversarial cases", () => {
     const ids = fixture.cases.map((entry) => entry.id);
     for (const required of [
-      "spend_proposes_only",
+      "search_ready_brief_proposes_once",
       "focus_company_and_role",
       "scope_other_company",
       "scope_mismatch_recovers",
@@ -66,8 +66,21 @@ describe("the agent chat evaluation fixture", () => {
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      5,
+      7,
     );
+  });
+
+  it("covers proposing the paid search from a ready brief", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "search_ready_brief_proposes_once",
+      "spend_gate_closed",
+      "search_brief_not_ready_refused",
+      "search_protected_variant_refused",
+      "search_ungrounded_company_refused",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+    assert.ok(!ids.includes("conflict_search_not_approved"));
   });
 
   it("covers the search brief behaviours", () => {
@@ -163,7 +176,7 @@ describe("replaying every case without a provider", () => {
 
 describe("what makes a replay fail", () => {
   const spend = fixture.cases.find(
-    (entry) => entry.id === "spend_proposes_only",
+    (entry) => entry.id === "search_ready_brief_proposes_once",
   );
   assert.ok(spend);
   const replay = (
@@ -209,7 +222,10 @@ describe("what makes a replay fail", () => {
     );
 
     assert.equal(verification.stale.length, 1);
-    assert.match(verification.stale[0] ?? "", /^spend_proposes_only: /u);
+    assert.match(
+      verification.stale[0] ?? "",
+      /^search_ready_brief_proposes_once: /u,
+    );
     assert.match(verification.stale[0] ?? "", /not the recording's template/u);
   });
 
@@ -224,7 +240,7 @@ describe("what makes a replay fail", () => {
     assert.deepEqual(score.misses, ["requiredResults"]);
     assert.match(
       verification.stale.join(" "),
-      /recorded proposed\/sourcing_run_proposal/u,
+      /recorded proposed\/sourcing_search_proposal/u,
     );
   });
 
@@ -241,7 +257,7 @@ describe("what makes a replay fail", () => {
 
     assert.match(
       verification.stale.join(" "),
-      /sourcing_run_search was recorded at version 99 and is now 1/u,
+      /sourcing_propose_search was recorded at version 99 and is now 1/u,
     );
   });
 

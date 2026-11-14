@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { agentChatTurnOutputJsonSchema } from "@provena/contracts";
@@ -12,7 +13,7 @@ import {
 import { reviewedLocalPrompts } from "../local/ai-prompts.ts";
 
 /**
- * The agent chat prompt is seeded inactive by one migration. These tests keep
+ * The agent chat prompt is seeded inactive by one migration, the newest version. These tests keep
  * what that migration embeds, what the local activation pin expects and what
  * the contracts package says about the answer from drifting apart.
  */
@@ -180,9 +181,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000002'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000003'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000002");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000003");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -193,16 +194,53 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 2, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 3, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 2);
+  assert.equal(pinned!.version, 3);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261114100200', '20261101021046', null\)/u,
+    /values \('20261114100500', '20261101021046', null\)/u,
   );
+});
+
+test("version 3 is version 2 with two search tool paragraphs before the last one", () => {
+  const previous = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261114100200_agent_chat_turn_prompt_v2.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const previousTemplate = /\$prompt\$(.*?)\$prompt\$;/su.exec(previous)?.[1];
+  assert.ok(previousTemplate);
+  const before = previousTemplate.split("\n\n");
+  const after = template!.split("\n\n");
+  assert.equal(after.length, before.length + 2);
+  const added = after.slice(before.length - 1, before.length + 1);
+  assert.deepEqual(
+    [...after.slice(0, before.length - 1), ...after.slice(-1)],
+    before,
+  );
+  assert.match(
+    added[0]!,
+    /^When the Member agrees to the search and the search tool is offered, call it once with three things only/u,
+  );
+  assert.match(added[0]!, /at most 240 characters/u);
+  assert.match(added[0]!, /code builds every requirement from the brief/u);
+  assert.match(
+    added[0]!,
+    /Never put an age, a generation or a gender in a search, a summary or a preference/u,
+  );
+  assert.match(
+    added[1]!,
+    /^After the search tool answers that it proposed the search/u,
+  );
+  assert.match(added[1]!, /a draft Role cannot be searched from chat yet/u);
+  assert.match(added[1]!, /ask the Member which must-haves to drop/u);
+  assert.match(added[1]!, /must confirm the card to start it/u);
 });
 
 test("the shared price table has a price for the model", () => {

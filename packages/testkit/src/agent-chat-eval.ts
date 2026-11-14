@@ -79,10 +79,11 @@ export type AgentEvalWorld = Readonly<{
   roleBrainSections?: readonly string[];
   /**
    * A brief already stored for the focused Role: `location_open` has every
-   * required item answered but the location, `ready` has all four answered.
-   * None by default.
+   * required item answered but the location, `ready` has all four answered, and
+   * `ungrounded_company` is ready but names a company no lookup of the chat
+   * returned. None by default.
    */
-  sourcingBrief?: "location_open" | "ready";
+  sourcingBrief?: "location_open" | "ready" | "ungrounded_company";
   /** Stops the turn this long after it starts, as the Member's Stop would. */
   stopAfterMs?: number;
   workspace?: AgentToolFakeOptions["workspace"];
@@ -91,6 +92,7 @@ export type AgentEvalWorld = Readonly<{
 export const agentEvalSourcingBriefPresets = Object.freeze([
   "location_open",
   "ready",
+  "ungrounded_company",
 ] as const);
 
 function presetBrief(
@@ -113,7 +115,7 @@ function presetBrief(
       ...empty.items,
       excluded_companies: companies,
       location:
-        preset === "ready"
+        preset !== "location_open"
           ? {
               answer: {
                 any: true,
@@ -137,7 +139,21 @@ function presetBrief(
         source: "member" as const,
         status: "answered" as const,
       },
-      target_companies: companies,
+      target_companies:
+        preset === "ungrounded_company"
+          ? {
+              answer: {
+                any: false,
+                companies: [
+                  { name: "Unlooked Synthetic", providerCompanyId: "unlooked" },
+                ],
+                description: null,
+                quantifier: "current" as const,
+              },
+              source: "member" as const,
+              status: "answered" as const,
+            }
+          : companies,
     },
   };
 }
