@@ -34,6 +34,12 @@ export type BuildAgentTurnInputOptions = Readonly<{
   minimumTurns: number;
   /** Gates that are open for this request. */
   openGates: readonly string[];
+  /**
+   * The tools the model may be told to call again to reload a stubbed result:
+   * the read tools offered this turn. A stub of any other tool carries no hint,
+   * so an older write or spend call is never an invitation to repeat it.
+   */
+  reloadableTools: ReadonlySet<string>;
   /** Today, for the context header. */
   today: Date;
 }>;
@@ -195,13 +201,20 @@ function assistantTexts(turn: AgentTurnContextHistoryTurn): string[] {
     .map((item) => item.text);
 }
 
-function stubLine(call: AgentTurnContextToolCall): string {
-  return `[earlier: ${call.toolName} → ${call.resultKind ?? call.status}; call ${call.toolName} to reload]`;
+function stubLine(
+  call: AgentTurnContextToolCall,
+  reloadableTools: ReadonlySet<string>,
+): string {
+  const outcome = `${call.toolName} → ${call.resultKind ?? call.status}`;
+  return reloadableTools.has(call.toolName)
+    ? `[earlier: ${outcome}; call ${call.toolName} to reload]`
+    : `[earlier: ${outcome}]`;
 }
 
 /** An older turn: the words, the answer text and one stub per tool call. */
 function stubTurnMessages(
   turn: AgentTurnContextHistoryTurn,
+  reloadableTools: ReadonlySet<string>,
 ): readonly AgentModelMessage[] {
   const messages: AgentModelMessage[] = [
     { role: "user", text: turn.memberText },
@@ -216,7 +229,7 @@ function stubTurnMessages(
             (item): item is AgentTurnContextToolCall =>
               item.kind === "tool_call",
           )
-          .map(stubLine)
+          .map((call) => stubLine(call, reloadableTools))
       : [];
   const lines = [
     ...assistantTexts(turn),
@@ -265,7 +278,9 @@ export function buildAgentTurnInput(
     return [
       header(context, options),
       ...kept.flatMap(({ stub, turn }) =>
-        stub ? stubTurnMessages(turn) : fullTurnMessages(turn),
+        stub
+          ? stubTurnMessages(turn, options.reloadableTools)
+          : fullTurnMessages(turn),
       ),
       ...systemNotes(context),
       { role: "user", text: context.turn.memberText },
