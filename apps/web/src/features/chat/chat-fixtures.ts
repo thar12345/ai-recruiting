@@ -743,6 +743,86 @@ export const sourcingRunProposalUntitledFixture: ToolResultData<"sourcing_run_pr
     thread: { number: 1, title: null },
   };
 
+export const sourcingSearchProposalFixture: ToolResultData<"sourcing_search_proposal"> =
+  {
+    brief: {
+      education: null,
+      educationRequired: false,
+      excludedCompanies: {
+        any: false,
+        description: null,
+        names: ["Initech Synthetic"],
+        quantifier: "current",
+        total: 1,
+      },
+      location: {
+        any: false,
+        countryCodes: ["US", "CA"],
+        places: [],
+        relocationOk: null,
+        workMode: "remote",
+      },
+      mustHaves: ["Has led a platform migration"],
+      seniority: {
+        any: false,
+        leadsTeam: true,
+        levels: ["senior", "lead"],
+        maxYears: 12,
+        minYears: 6,
+      },
+      targetCompanies: {
+        any: false,
+        description: null,
+        names: ["Northwind Synthetic", "Globex Synthetic", "Acme Synthetic"],
+        quantifier: "current",
+        total: 5,
+      },
+      versionNumber: 4,
+    },
+    companyName: "Northwind Synthetic",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e01",
+    requestedMatchCount: 50,
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    searches: [
+      {
+        numResults: 50,
+        query: "senior platform engineers who lead teams at payments companies",
+      },
+      {
+        numResults: 40,
+        query: "staff engineers who migrated a monolith to services in Canada",
+      },
+    ],
+  };
+
+export const sourcingSearchProposalManyFixture: ToolResultData<"sourcing_search_proposal"> =
+  {
+    ...sourcingSearchProposalFixture,
+    brief: {
+      ...sourcingSearchProposalFixture.brief,
+      education: {
+        degreeLevels: ["bachelor", "master"],
+        fields: ["computer science"],
+        schools: [],
+      },
+      educationRequired: true,
+      excludedCompanies: {
+        any: true,
+        description: null,
+        names: [],
+        quantifier: "any",
+        total: 0,
+      },
+    },
+    searches: Array.from({ length: 12 }, (_, index) => ({
+      numResults: 100,
+      query: `platform engineer leading a team, search variant ${String(index + 1)}`,
+    })),
+  };
+
 /**
  * A finished call carrying `data`. `people` is what the conversation read
  * reported for the call's people; leave it out for a call streamed live, which

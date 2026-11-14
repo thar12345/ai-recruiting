@@ -45,6 +45,7 @@ import {
   sourcingPackListEmptyFixture,
   sourcingPackListFixture,
   sourcingRunProposalFixture,
+  sourcingSearchProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
 import { loadProposedActionAction } from "@/features/chat/proposal-actions";
@@ -76,6 +77,7 @@ const readyCalls = [
   okCall("sourcing_run_verdicts", sourcingRunVerdictsFixture),
   okCall("candidate_profile", candidateProfileFixture),
   okCall("sourcing_run_proposal", sourcingRunProposalFixture),
+  okCall("sourcing_search_proposal", sourcingSearchProposalFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -101,6 +103,7 @@ const readyText: Record<
   sourcing_run_verdicts: "Who the judge left out",
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
+  sourcing_search_proposal: "Run this search",
 };
 
 const noop = () => undefined;
@@ -260,6 +263,38 @@ describe("tool result components", () => {
     expect(within(region).getByText("Staff Engineer")).toBeVisible();
     expect(within(region).getByText("Waiting for confirmation")).toBeVisible();
     expect(loadProposedActionAction).toHaveBeenCalledOnce();
+  });
+
+  it("frames a proposed search from a brief in the card that confirms it", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall(
+          "sourcing_search_proposal",
+          sourcingSearchProposalFixture,
+        )}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByRole("button", { name: "Confirm" }),
+    ).toBeVisible();
+    expect(within(region).getByText("Spends at most $2.50")).toBeVisible();
+    expect(within(region).getByText("2 web searches")).toBeVisible();
   });
 
   it("explains a refusal from its code and never draws the reason", () => {

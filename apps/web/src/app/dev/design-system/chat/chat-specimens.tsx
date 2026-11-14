@@ -50,6 +50,8 @@ import {
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
   sourcingRunProposalFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalManyFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
@@ -73,6 +75,7 @@ import {
 } from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
 import { SuppressionGate } from "@/features/chat/components/suppression-gate";
 import {
@@ -119,6 +122,7 @@ type GroupId =
   | "sourcingPack"
   | "sourcingPackList"
   | "sourcingRunProposal"
+  | "sourcingSearchProposal"
   | "stopped"
   | "suggestedActions"
   | "suppressed"
@@ -157,6 +161,7 @@ type StateId =
   | "idle"
   | "judging"
   | "loadFailed"
+  | "manySearches"
   | "loading"
   | "matchesAndNearMisses"
   | "matchesOnly"
@@ -589,6 +594,45 @@ function ToolResults() {
         <Sample state="refusedNotFound">
           {refused("sourcing_run_proposal", "not_found")}
         </Sample>
+      </Group>
+      <Group group="sourcingSearchProposal">
+        <Sample state="loading">{loading("sourcing_search_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "sourcing_search_proposal",
+              sourcingSearchProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="manySearches">
+          <ToolResultView
+            call={okCall(
+              "sourcing_search_proposal",
+              sourcingSearchProposalManyFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_search_proposal", "not_found")}
+        </Sample>
+        <CardSample state="pending">
+          <SourcingSearchProposalSummary
+            model={toolResultViews.sourcing_search_proposal.toModel(
+              sourcingSearchProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          state="stale"
+          view={{ outcomeCode: "brief_changed", status: "stale" }}
+        >
+          <SourcingSearchProposalSummary
+            model={toolResultViews.sourcing_search_proposal.toModel(
+              sourcingSearchProposalFixture,
+            )}
+          />
+        </CardSample>
       </Group>
       <Group group="roleCard">
         <Sample state="loading">{loading("role_detail")}</Sample>
@@ -1117,6 +1161,7 @@ const specimenView: ProposedActionView = {
 
 /** One card in one state, drawn by the same view the live card uses. */
 function CardSample({
+  children,
   excluded = [],
   load,
   notice = null,
@@ -1124,6 +1169,8 @@ function CardSample({
   submitting = null,
   view,
 }: Readonly<{
+  /** The proposed change the card frames; the saved-search summary when left out. */
+  children?: ReactNode;
   excluded?: readonly string[];
   load?: ProposedActionCardLoad;
   notice?: ProposedActionNotice | null;
@@ -1147,11 +1194,13 @@ function CardSample({
         sendDisabled={false}
         submitting={submitting}
       >
-        <SourcingRunProposalSummary
-          model={toolResultViews.sourcing_run_proposal.toModel(
-            sourcingRunProposalFixture,
-          )}
-        />
+        {children ?? (
+          <SourcingRunProposalSummary
+            model={toolResultViews.sourcing_run_proposal.toModel(
+              sourcingRunProposalFixture,
+            )}
+          />
+        )}
       </ProposedActionCardView>
     </Sample>
   );

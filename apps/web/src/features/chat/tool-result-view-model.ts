@@ -3,8 +3,10 @@ import { z } from "zod";
 
 import { JOB_DESCRIPTION_RESOLUTION_ERROR_CODES } from "@provena/application";
 import {
+  emptySourcingBrief,
   isToolResultKind,
   toolResultSchemas,
+  type SourcingBriefV1,
   type SourcingRequirementVerdict,
   type ToolRefusalCode,
   type ToolResultData,
@@ -294,6 +296,31 @@ export type SourcingRunProposalModel = Readonly<{
   versionNumber: number;
 }>;
 
+/**
+ * The paid search a proposal card asks the Member to confirm: what it will
+ * require, in the words of the brief card, the web searches it will run, and the
+ * most it can spend. `briefAnswers` holds only what the card carries; its other
+ * items are open, and `rowKeys` names the rows worth drawing.
+ */
+export type SourcingSearchProposalModel = Readonly<{
+  briefAnswers: SourcingBriefV1;
+  briefVersionNumber: number;
+  companyName: string;
+  /** How many companies each list names in all; the brief holds the first few. */
+  companyTotals: Readonly<{
+    excluded_companies: number;
+    target_companies: number;
+  }>;
+  /** Dollars, from the cap in millionths the proposal was bound to. */
+  costCapUsd: number;
+  requestedMatchCount: number;
+  roleHref: Route;
+  roleTitle: string;
+  /** The brief rows worth drawing, in the order the brief asks. */
+  rowKeys: readonly SourcingBriefItemKey[];
+  searches: readonly Readonly<{ numResults: number; query: string }>[];
+}>;
+
 /** What each result kind is drawn from. A kind without a model fails to compile. */
 export type ToolResultModels = {
   candidate_profile: CandidateProfileModel;
@@ -312,6 +339,7 @@ export type ToolResultModels = {
   sourcing_question: SourcingQuestionModel;
   sourcing_run_verdicts: SourcingRunVerdictsModel;
   sourcing_run_proposal: SourcingRunProposalModel;
+  sourcing_search_proposal: SourcingSearchProposalModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
 };
@@ -686,6 +714,92 @@ function toSourcingRunProposalModel(
   };
 }
 
+function toSourcingSearchProposalModel(
+  data: ToolResultData<"sourcing_search_proposal">,
+): SourcingSearchProposalModel {
+  const { brief } = data;
+  const companies = (summary: typeof brief.targetCompanies) => ({
+    answer: {
+      any: summary.any,
+      companies: summary.names.map((name) => ({
+        name,
+        providerCompanyId: name,
+      })),
+      description: summary.description,
+      quantifier: summary.quantifier,
+    },
+    source: "member" as const,
+    status: "answered" as const,
+  });
+  const empty = emptySourcingBrief(null);
+  const education =
+    brief.education === null
+      ? empty.items.education
+      : {
+          answer: brief.education,
+          requiredBecause: brief.educationRequired
+            ? { kind: "member" as const }
+            : null,
+          source: "member" as const,
+          status: "answered" as const,
+        };
+  const mustHaves =
+    brief.mustHaves.length === 0
+      ? empty.items.must_haves
+      : {
+          answer: {
+            mustHaves: brief.mustHaves.map((text) => ({
+              origin: "member" as const,
+              text,
+            })),
+          },
+          source: "member" as const,
+          status: "answered" as const,
+        };
+  return {
+    briefAnswers: {
+      ...empty,
+      items: {
+        ...empty.items,
+        education,
+        excluded_companies: companies(brief.excludedCompanies),
+        location: {
+          answer: brief.location,
+          source: "member",
+          status: "answered",
+        },
+        must_haves: mustHaves,
+        seniority: {
+          answer: brief.seniority,
+          source: "member",
+          status: "answered",
+        },
+        target_companies: companies(brief.targetCompanies),
+      },
+    },
+    briefVersionNumber: brief.versionNumber,
+    companyName: data.companyName,
+    companyTotals: {
+      excluded_companies: brief.excludedCompanies.total,
+      target_companies: brief.targetCompanies.total,
+    },
+    costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
+    rowKeys: sourcingBriefItemKeys.filter(
+      (key) =>
+        key !== "compensation" &&
+        (key !== "education" || brief.education !== null) &&
+        (key !== "must_haves" || brief.mustHaves.length > 0),
+    ),
+    requestedMatchCount: data.requestedMatchCount,
+    roleHref: roleHref(data.roleId),
+    roleTitle: data.roleTitle,
+    searches: data.searches.map((search) => ({
+      numResults: search.numResults,
+      query: search.query,
+    })),
+  };
+}
+
 type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
   /** The copy for a result with nothing in it, or null when it is never empty. */
   empty: (data: ToolResultData<K>) => EmptyMessageKey | null;
@@ -771,6 +885,11 @@ export const toolResultViews = {
     empty: neverEmpty,
     shape: "card",
     toModel: toSourcingRunProposalModel,
+  },
+  sourcing_search_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toSourcingSearchProposalModel,
   },
   sourcing_pack: {
     empty: (data) =>
@@ -996,6 +1115,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.sourcing_run_proposal),
+      };
+    case "sourcing_search_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_search_proposal),
       };
     case "sourcing_pack":
       return {

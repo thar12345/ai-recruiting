@@ -684,6 +684,7 @@ export {
 export {
   isToolResultKind,
   sourcingRequirementVerdicts,
+  sourcingSearchProposalMaximumQueryLength,
   toolRefusalCodes,
   toolResultDataSchemas,
   toolResultKinds,

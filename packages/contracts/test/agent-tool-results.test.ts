@@ -247,6 +247,52 @@ const samples = {
     source: null,
     versionNumber: 0,
   },
+  sourcing_search_proposal: {
+    brief: {
+      education: null,
+      educationRequired: false,
+      excludedCompanies: {
+        any: true,
+        description: null,
+        names: [],
+        quantifier: "any",
+        total: 0,
+      },
+      location: {
+        any: false,
+        countryCodes: ["US"],
+        places: [],
+        relocationOk: null,
+        workMode: "remote",
+      },
+      mustHaves: ["Has sold to banks"],
+      seniority: {
+        any: false,
+        leadsTeam: null,
+        levels: ["senior"],
+        maxYears: 8,
+        minYears: 5,
+      },
+      targetCompanies: {
+        any: false,
+        description: null,
+        names: ["Northwind Synthetic", "Globex"],
+        quantifier: "current",
+        total: 5,
+      },
+      versionNumber: 4,
+    },
+    companyName: "Northwind",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    proposalId: guid,
+    requestedMatchCount: 50,
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+    searches: [
+      { numResults: 50, query: "staff engineers building payments systems" },
+    ],
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -365,6 +411,86 @@ describe("tool result data schemas", () => {
         proposal.safeParse({ ...samples.sourcing_run_proposal, ...changed })
           .success,
       ).toBe(false);
+  });
+
+  it("bounds a search proposal: its searches, its names, its counts and its size", () => {
+    const proposal = toolResultDataSchemas.sourcing_search_proposal;
+    const sample = samples.sourcing_search_proposal;
+    const parse = (value: unknown) => proposal.safeParse(value).success;
+    const search = { numResults: 10, query: "synthetic engineers" };
+    expect(parse(sample)).toBe(true);
+    expect(parse({ ...sample, searches: [] })).toBe(false);
+    expect(parse({ ...sample, searches: Array(25).fill(search) })).toBe(true);
+    expect(parse({ ...sample, searches: Array(26).fill(search) })).toBe(false);
+    expect(
+      parse({ ...sample, searches: [{ ...search, numResults: 101 }] }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, searches: [{ ...search, query: "x".repeat(241) }] }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        brief: {
+          ...sample.brief,
+          targetCompanies: {
+            ...sample.brief.targetCompanies,
+            names: ["a", "b", "c", "d"],
+          },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, brief: { ...sample.brief, versionNumber: 0 } }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        brief: { ...sample.brief, mustHaves: Array(11).fill("x") },
+      }),
+    ).toBe(false);
+    expect(parse({ ...sample, expiresAt: "tomorrow" })).toBe(false);
+    expect(parse({ ...sample, costCapMicroUsd: -1 })).toBe(false);
+    // The worst card a schema allows still fits the 16 KiB the database keeps.
+    const widest = {
+      ...sample,
+      brief: {
+        education: {
+          degreeLevels: ["bachelor", "master", "doctorate", "other"],
+          fields: Array(10).fill("f".repeat(100)),
+          schools: Array(10).fill("s".repeat(100)),
+        },
+        educationRequired: true,
+        excludedCompanies: {
+          any: false,
+          description: "d".repeat(300),
+          names: Array(3).fill("n".repeat(100)),
+          quantifier: "any",
+          total: 50,
+        },
+        location: {
+          any: false,
+          countryCodes: Array(10).fill("US"),
+          places: Array(10).fill("p".repeat(100)),
+          relocationOk: true,
+          workMode: "hybrid",
+        },
+        mustHaves: Array(10).fill("m".repeat(200)),
+        seniority: sample.brief.seniority,
+        targetCompanies: {
+          any: false,
+          description: "d".repeat(300),
+          names: Array(3).fill("n".repeat(100)),
+          quantifier: "current",
+          total: 50,
+        },
+        versionNumber: 99,
+      },
+      searches: Array(25).fill({ numResults: 100, query: "q".repeat(240) }),
+    };
+    expect(parse(widest)).toBe(true);
+    // The names are the only unbounded text, so they are what the size check catches.
+    expect(parse({ ...widest, companyName: "c".repeat(20_000) })).toBe(false);
   });
 
   it("holds a pack to one verdict per requirement for every candidate", () => {

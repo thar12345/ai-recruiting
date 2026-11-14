@@ -9,7 +9,14 @@ import {
   agentCompanyLookupCompanySchema,
   agentCompanyLookupMaximumResults,
 } from "./agent-company-lookup.ts";
-import { sourcingBriefV1Schema } from "./sourcing-brief.ts";
+import {
+  sourcingBriefEducationAnswerSchema,
+  sourcingBriefLocationAnswerSchema,
+  sourcingBriefQuantifiers,
+  sourcingBriefSeniorityAnswerSchema,
+  sourcingBriefV1Schema,
+} from "./sourcing-brief.ts";
+import { sourcingQueryPlanMaximumVariants } from "./sourcing-checklist.ts";
 
 /**
  * The closed set of result kinds an agent tool can declare. The chat renderer
@@ -35,6 +42,7 @@ export const toolResultKinds = Object.freeze([
   "sourcing_run_verdicts",
   "company_lookup_results",
   "candidate_profile",
+  "sourcing_search_proposal",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -155,6 +163,23 @@ const briefBrainBase = {
   versionNumber: z.int().min(1).nullable(),
 };
 
+/** The most bytes a proposal's card data takes: the database's limit on its display. */
+const searchProposalMaximumBytes = 16_384;
+/** The most characters of one query variant the card shows. */
+export const sourcingSearchProposalMaximumQueryLength = 240;
+/** The most company names a card names for one list; the rest are counted. */
+const searchProposalNamedCompanies = 3;
+const searchProposalEncoder = new TextEncoder();
+
+/** One list of companies as the proposal card says it: a few names and the count. */
+const searchProposalCompanies = z.strictObject({
+  any: z.boolean(),
+  description: z.string().min(1).max(300).nullable(),
+  names: z.array(z.string().min(1).max(100)).max(searchProposalNamedCompanies),
+  quantifier: z.enum(sourcingBriefQuantifiers),
+  total: z.int().min(0).max(50),
+});
+
 const company = z.strictObject({
   companyId: z.guid(),
   name: z.string(),
@@ -260,6 +285,51 @@ export const toolResultDataSchemas = Object.freeze({
     }),
     versionNumber: z.int().min(1),
   }),
+  /**
+   * The paid search the agent proposes for a ready brief: what the search will
+   * require, the web searches it will run, the most it can spend and how many
+   * matches it asks for. Nothing runs until the Member confirms the card. The
+   * brief lines are what code built the requirements from, as the Member
+   * answered them.
+   */
+  sourcing_search_proposal: z
+    .strictObject({
+      brief: z.strictObject({
+        education: sourcingBriefEducationAnswerSchema.nullable(),
+        educationRequired: z.boolean(),
+        excludedCompanies: searchProposalCompanies,
+        location: sourcingBriefLocationAnswerSchema,
+        mustHaves: z.array(z.string().min(1).max(200)).max(10),
+        seniority: sourcingBriefSeniorityAnswerSchema,
+        targetCompanies: searchProposalCompanies,
+        versionNumber: z.int().min(1),
+      }),
+      companyName: z.string(),
+      costCapMicroUsd: z.int().min(0),
+      expiresAt: z.iso.datetime({ offset: true }),
+      proposalId: z.guid(),
+      requestedMatchCount: z.int().min(1),
+      roleId: z.guid(),
+      roleTitle: z.string(),
+      searches: z
+        .array(
+          z.strictObject({
+            numResults: z.int().min(1).max(100),
+            query: z
+              .string()
+              .min(1)
+              .max(sourcingSearchProposalMaximumQueryLength),
+          }),
+        )
+        .min(1)
+        .max(sourcingQueryPlanMaximumVariants),
+    })
+    .refine(
+      (proposal) =>
+        searchProposalEncoder.encode(JSON.stringify(proposal)).length <=
+        searchProposalMaximumBytes,
+      { message: "The proposal is too large for its card." },
+    ),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
     focus: z.strictObject({
@@ -570,6 +640,9 @@ export const toolResultSchemas = Object.freeze({
   role_list: toolResultEnvelopeSchema(toolResultDataSchemas.role_list),
   sourcing_run_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_run_proposal,
+  ),
+  sourcing_search_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_search_proposal,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

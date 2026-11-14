@@ -47,6 +47,7 @@ import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card"
 import { SourcingPackListCard } from "@/features/chat/components/sourcing-pack-list-card";
 import { SourcingRunVerdictsCard } from "@/features/chat/components/sourcing-run-verdicts-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
 import {
@@ -90,6 +91,7 @@ export const toolResultComponents = {
   sourcing_question: SourcingQuestionCard,
   sourcing_run_verdicts: SourcingRunVerdictsCard,
   sourcing_run_proposal: SourcingRunProposalSummary,
+  sourcing_search_proposal: SourcingSearchProposalSummary,
   sourcing_pack: SourcingPackCard,
   sourcing_pack_list: SourcingPackListCard,
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultComponent<K> };

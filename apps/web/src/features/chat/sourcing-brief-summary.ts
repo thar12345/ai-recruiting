@@ -29,11 +29,13 @@ export const briefSourceMessageKey = {
  * States; Remote", "Senior; 5 to 8 years". An open or skipped item has no line:
  * its status word says all there is to say. The same
  * words serve the brief card and, collapsed, the question card, so what the
- * Member answered reads the same wherever it shows.
+ * Member answered reads the same wherever it shows. A caller that holds only the
+ * first names of a long company list says how many the list has in all.
  */
 export function useSourcingBriefSummary(): (
   key: SourcingBriefItemKey,
   brief: SourcingBriefV1,
+  companyTotal?: number,
 ) => string | null {
   const t = useTranslations("Product.Chat.sourcingBrief.summary");
   const format = useFormatter();
@@ -48,13 +50,15 @@ export function useSourcingBriefSummary(): (
       return code;
     }
   };
-  const namesOf = (names: readonly string[]) =>
-    names.length <= namedCompanies
-      ? list(names)
+  const namesOf = (names: readonly string[], total = names.length) => {
+    const shown = names.slice(0, namedCompanies);
+    return total <= shown.length
+      ? list(shown)
       : t("companies.moreNames", {
-          count: names.length - namedCompanies,
-          names: names.slice(0, namedCompanies).join(", "),
+          count: total - shown.length,
+          names: shown.join(", "),
         });
+  };
   const money = (amount: number, currency: string) => {
     try {
       return format.number(amount, {
@@ -67,7 +71,7 @@ export function useSourcingBriefSummary(): (
     }
   };
 
-  return (key, brief) => {
+  return (key, brief, companyTotal) => {
     switch (key) {
       case "target_companies":
       case "excluded_companies": {
@@ -81,7 +85,10 @@ export function useSourcingBriefSummary(): (
         const names =
           answer.companies.length === 0
             ? null
-            : namesOf(answer.companies.map((company) => company.name));
+            : namesOf(
+                answer.companies.map((company) => company.name),
+                companyTotal,
+              );
         const scope = target
           ? answer.quantifier === "current"
             ? "companies.currentTarget"

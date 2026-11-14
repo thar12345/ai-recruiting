@@ -485,6 +485,18 @@
           "spend": "Costs up to {cap, number, usd}",
           "matches": "Looks for up to {count, number} matches",
           "factsLabel": "What will run"
+        },
+        "sourcingSearch": {
+          "title": "Run this search",
+          "company": "At {company}",
+          "requirements": "What it looks for, from brief version {version, number}",
+          "requirementsLabel": "Search requirements",
+          "searches": "{count, plural, one {# web search} other {# web searches}}",
+          "searchesLabel": "Web searches",
+          "search": "{query} (up to {results, number} results)",
+          "factsLabel": "What will run",
+          "spend": "Spends at most {cap, number, usd}",
+          "matches": "Looks for up to {count, number} matches"
         }
       },
       "job": {
@@ -5093,6 +5105,7 @@
         "roleChoice": "Role picker",
         "roleDraft": "Draft Role card",
         "sourcingRunProposal": "Search proposal summary",
+        "sourcingSearchProposal": "Search proposal from a brief",
         "roleBrief": "Role context card",
         "sourcingPackList": "Pack list",
         "sourcingPack": "Pack card",
@@ -5185,6 +5198,7 @@
         "halted": "No longer updating",
         "withSpend": "With spend so far",
         "partlyAnswered": "Partly answered",
+        "manySearches": "Many searches, folded",
         "complete": "Ready to propose",
         "required": "Required question",
         "companyChoices": "With company choices",
