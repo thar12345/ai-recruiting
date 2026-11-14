@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SourcingChecklistEvidence } from "../src/sourcing-run.ts";
 import type { SourcingCardProfilesPort } from "../src/sourcing-card-profiles.ts";
 import type {
+  AgentPackSuppressionOutcome,
   AgentSourcingPackRow,
   AgentSourcingPacksOutcome,
   AgentSourcingResultsOutcome,
@@ -11,6 +12,7 @@ import type {
 import {
   candidateInitials,
   listSourcingPacks,
+  loadAgentPackSuppression,
   loadSourcingCandidate,
   loadSourcingPack,
   sourcingCardsBandQuery,
@@ -300,6 +302,7 @@ describe("sourcingCardsBandQuery", () => {
     });
     expect(Object.isFrozen(sourcingCardsBandQuery("match", 2, 25))).toBe(true);
   });
+
 });
 
 describe("candidateInitials", () => {
@@ -919,5 +922,49 @@ describe("loadSourcingCandidate", () => {
     expect(await loadSourcingCandidate(gone.port, query)).toMatchObject({
       error: { code: "sourcing_pack_not_found" },
     });
+  });
+});
+
+describe("loadAgentPackSuppression", () => {
+  const command = {
+    ...actor,
+    resultIds: [resultId(1), resultId(2)],
+    roleId: ids.roleId,
+    runId: ids.packId,
+  };
+
+  it("passes the actor, Role, run and results to the door and returns what it answers", async () => {
+    const loadAgentPackSuppression_ = vi.fn(
+      async (): Promise<AgentPackSuppressionOutcome> => ({
+        approvedCount: 4,
+        approvedSuppressedCount: 1,
+        outcome: "loaded",
+        suppressedResultIds: [resultId(2)],
+      }),
+    );
+    const result = await loadAgentPackSuppression(
+      { loadAgentPackSuppression: loadAgentPackSuppression_ },
+      command,
+    );
+    expect(loadAgentPackSuppression_).toHaveBeenCalledWith(command);
+    expect(result).toEqual({
+      approvedCount: 4,
+      approvedSuppressedCount: 1,
+      ok: true,
+      suppressedResultIds: [resultId(2)],
+    });
+  });
+
+  it.each([
+    ["actor_forbidden", "sourcing_pack_forbidden"],
+    ["role_not_found", "sourcing_pack_not_found"],
+    ["run_not_found", "sourcing_pack_not_found"],
+    ["invalid_request", "sourcing_pack_unavailable"],
+  ] as const)("maps %s to %s", async (outcome, code) => {
+    const result = await loadAgentPackSuppression(
+      { loadAgentPackSuppression: async () => ({ outcome }) },
+      command,
+    );
+    expect(result).toMatchObject({ error: { code }, ok: false });
   });
 });

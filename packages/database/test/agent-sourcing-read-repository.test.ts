@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createAgentPackSuppressionRepository,
   createAgentRoleBriefRepository,
   createAgentSourcingPacksRepository,
   createAgentSourcingResultsRepository,
@@ -837,6 +838,134 @@ describe("the agent Role brief repository", () => {
   ])("refuses %s", async (_name, rows) => {
     await expect(
       create(executor(rows)).loadAgentRoleBrief(command),
+    ).rejects.toThrow(safeError);
+  });
+});
+
+describe("the agent pack suppression repository", () => {
+  const command = {
+    ...actor,
+    resultIds: [ids.resultOne, ids.resultTwo],
+    roleId: ids.roleId,
+    runId: ids.runId,
+  };
+  const create = (execute: AgentSourcingReadQueryExecutor) =>
+    createAgentPackSuppressionRepository(execute, () => new Error(safeError));
+  const loaded = (overrides: Record<string, unknown> = {}) => [
+    {
+      approvedCount: 3,
+      approvedSuppressedCount: 1,
+      outcome: "loaded",
+      suppressedResultIds: [ids.resultTwo],
+      ...overrides,
+    },
+  ];
+
+  it("reads the suppressed results and the approved counts with the command's values", async () => {
+    const execute = executor(loaded());
+
+    await expect(
+      create(execute).loadAgentPackSuppression(command),
+    ).resolves.toEqual({
+      approvedCount: 3,
+      approvedSuppressedCount: 1,
+      outcome: "loaded",
+      suppressedResultIds: [ids.resultTwo],
+    });
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.actorMemberId,
+      ids.actorAuthUserId,
+      ids.roleId,
+      ids.runId,
+      [ids.resultOne, ids.resultTwo],
+    ]);
+  });
+
+  it("reads the counts for no shown results", async () => {
+    await expect(
+      create(
+        executor(loaded({ suppressedResultIds: [] })),
+      ).loadAgentPackSuppression({ ...command, resultIds: [] }),
+    ).resolves.toMatchObject({ outcome: "loaded", suppressedResultIds: [] });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "role_not_found",
+    "run_not_found",
+  ])("passes a %s refusal through", async (outcome) => {
+    await expect(
+      create(
+        executor([
+          {
+            approvedCount: null,
+            approvedSuppressedCount: null,
+            outcome,
+            suppressedResultIds: null,
+          },
+        ]),
+      ).loadAgentPackSuppression(command),
+    ).resolves.toEqual({ outcome });
+  });
+
+  it.each([
+    ["a malformed actor", { actorMemberId: "invalid" }],
+    ["a malformed Role", { roleId: "invalid" }],
+    ["a malformed run", { runId: "invalid" }],
+    ["a malformed result id", { resultIds: ["invalid"] }],
+    [
+      "more than 100 results",
+      { resultIds: Array.from({ length: 101 }, () => ids.resultOne) },
+    ],
+  ])("refuses %s without a database call", async (_label, overrides) => {
+    const execute = executor(loaded());
+    await expect(
+      create(execute).loadAgentPackSuppression({ ...command, ...overrides }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no row", []],
+    ["two rows", [...loaded(), ...loaded()]],
+    ["an extra key", loaded({ personId: ids.personId })],
+    [
+      "a result nobody asked about",
+      loaded({ suppressedResultIds: [ids.personId] }),
+    ],
+    [
+      "a result named twice",
+      loaded({ suppressedResultIds: [ids.resultOne, ids.resultOne] }),
+    ],
+    ["more suppressed than approved", loaded({ approvedSuppressedCount: 4 })],
+    ["a negative count", loaded({ approvedCount: -1 })],
+    ["a fractional count", loaded({ approvedCount: 1.5 })],
+    ["ids that are not a list", loaded({ suppressedResultIds: null })],
+    [
+      "a refusal that carries a count",
+      [
+        {
+          approvedCount: 1,
+          approvedSuppressedCount: null,
+          outcome: "run_not_found",
+          suppressedResultIds: null,
+        },
+      ],
+    ],
+    ["an outcome outside the vocabulary", loaded({ outcome: "ok" })],
+  ])("throws the safe error for %s", async (_label, rows) => {
+    await expect(
+      create(executor(rows)).loadAgentPackSuppression(command),
+    ).rejects.toThrow(safeError);
+  });
+
+  it("throws the safe error when the database fails", async () => {
+    const execute = vi
+      .fn<AgentSourcingReadQueryExecutor>()
+      .mockRejectedValue(new Error("connection reset"));
+    await expect(
+      create(execute).loadAgentPackSuppression(command),
     ).rejects.toThrow(safeError);
   });
 });

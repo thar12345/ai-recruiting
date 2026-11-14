@@ -8,6 +8,9 @@ import {
   agentSourcingRunStatuses,
 } from "@provena/application";
 import type {
+  AgentPackSuppressionCommand,
+  AgentPackSuppressionOutcome,
+  AgentPackSuppressionPort,
   AgentRoleBrief,
   AgentRoleBriefActor,
   AgentRoleBriefItem,
@@ -27,9 +30,10 @@ import { roleLifecycleStatuses } from "@provena/domain";
 import { readChecklistEvidence } from "./sourcing-run-repository.ts";
 
 /**
- * Adapts the three agent sourcing read doors
- * (`private.load_agent_sourcing_packs`, `private.load_agent_sourcing_results`
- * and `private.load_agent_role_brief`) to their application ports. Every key is
+ * Adapts the agent sourcing read doors (`private.load_agent_sourcing_packs`,
+ * `private.load_agent_sourcing_results`, `private.load_agent_role_brief` and the
+ * pack panel's `private.load_agent_pack_suppression`) to their application
+ * ports. Every key is
  * checked exactly and every returned value is held to what the command asked
  * for, so a database this adapter was not written for is refused rather than
  * half-read.
@@ -87,6 +91,12 @@ const resultsQueryKeys = [
   "outcome",
   "personId",
   "resultId",
+] as const;
+const suppressionQueryKeys = [
+  "approvedCount",
+  "approvedSuppressedCount",
+  "outcome",
+  "suppressedResultIds",
 ] as const;
 const briefQueryKeys = ["briefJson", "outcome"] as const;
 const briefKeys = [
@@ -456,6 +466,103 @@ export function createAgentSourcingResultsRepository(
           outcome: "loaded" as const,
           rows: Object.freeze(results),
         });
+      } catch {
+        throw createError();
+      }
+    },
+  });
+}
+
+function readSuppression(
+  row: Record<string, unknown>,
+  command: AgentPackSuppressionCommand,
+): AgentPackSuppressionOutcome {
+  const approvedCount = readCount(row.approvedCount);
+  const approvedSuppressedCount = readCount(row.approvedSuppressedCount);
+  if (
+    approvedSuppressedCount > approvedCount ||
+    !Array.isArray(row.suppressedResultIds)
+  ) {
+    throw new Error("Invalid pack suppression counts.");
+  }
+  const asked = new Set(command.resultIds.map((id) => id.toLowerCase()));
+  const suppressed = row.suppressedResultIds.map((id) =>
+    readUuid(id).toLowerCase(),
+  );
+  // A result the request did not name is the database answering another
+  // question, so it is refused rather than passed on as a label.
+  if (
+    new Set(suppressed).size !== suppressed.length ||
+    suppressed.some((id) => !asked.has(id))
+  ) {
+    throw new Error("Pack suppression names an unexpected result.");
+  }
+  return Object.freeze({
+    approvedCount,
+    approvedSuppressedCount,
+    outcome: "loaded" as const,
+    suppressedResultIds: Object.freeze(suppressed),
+  });
+}
+
+export function createAgentPackSuppressionRepository(
+  execute: AgentSourcingReadQueryExecutor,
+  createError: () => Error = () =>
+    new Error("Agent pack suppression database unavailable."),
+): AgentPackSuppressionPort {
+  return Object.freeze({
+    async loadAgentPackSuppression(
+      command: AgentPackSuppressionCommand,
+    ): Promise<AgentPackSuppressionOutcome> {
+      try {
+        if (
+          !isActorWellFormed(command) ||
+          !canonicalUuidPattern.test(command.roleId) ||
+          !canonicalUuidPattern.test(command.runId) ||
+          !Array.isArray(command.resultIds) ||
+          command.resultIds.length > agentSourcingResultsMaximumResultIds ||
+          command.resultIds.some(
+            (id) => typeof id !== "string" || !canonicalUuidPattern.test(id),
+          )
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`select outcome,
+          suppressed_result_ids as "suppressedResultIds",
+          approved_count as "approvedCount",
+          approved_suppressed_count as "approvedSuppressedCount"
+          from private.load_agent_pack_suppression(
+            ${command.actorMemberId}::uuid, ${command.actorAuthUserId}::uuid,
+            ${command.roleId}::uuid, ${command.runId}::uuid,
+            ${command.resultIds}::uuid[])`;
+        if (!Array.isArray(rows) || rows.length !== 1) {
+          throw new Error("Invalid pack suppression result.");
+        }
+        const row: unknown = rows[0];
+        if (
+          !isRecord(row) ||
+          !hasExactKeys(row, suppressionQueryKeys) ||
+          typeof row.outcome !== "string"
+        ) {
+          throw new Error("Invalid pack suppression result shape.");
+        }
+        if (row.outcome !== "loaded") {
+          if (
+            !packsRefusals.has(row.outcome) ||
+            row.suppressedResultIds !== null ||
+            row.approvedCount !== null ||
+            row.approvedSuppressedCount !== null
+          ) {
+            throw new Error("Invalid pack suppression refusal.");
+          }
+          return Object.freeze({
+            outcome: row.outcome as Exclude<
+              AgentPackSuppressionOutcome["outcome"],
+              "loaded"
+            >,
+          });
+        }
+        return readSuppression(row, command);
       } catch {
         throw createError();
       }

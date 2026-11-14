@@ -58,6 +58,7 @@ import type {
   SourcingDuplicateDecisionRowsPort,
   SourcingVersionRequirementLabelsPort,
   SourcingPacksPort,
+  AgentPackSuppressionPort,
   SourcingBriefPort,
   AgentSourcingSearchPort,
   SourcingHiddenVerdictsPort,
@@ -222,6 +223,7 @@ import { createSourcingDuplicateDecisionRowsRepository } from "./sourcing-duplic
 import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-version-requirement-labels-repository.ts";
 import {
   createAgentRoleBriefRepository,
+  createAgentPackSuppressionRepository,
   createAgentSourcingPacksRepository,
   createAgentSourcingResultsRepository,
 } from "./agent-sourcing-read-repository.ts";
@@ -455,6 +457,7 @@ export interface Database
     SourcingDuplicateDecisionRowsPort,
     SourcingVersionRequirementLabelsPort,
     SourcingPacksPort,
+    AgentPackSuppressionPort,
     AgentRoleBriefPort,
     SourcingStatusPort,
     CandidateStagePort,
@@ -993,6 +996,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentSourcingResults = createAgentSourcingResultsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentPackSuppression = createAgentPackSuppressionRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4184,6 +4191,14 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentSourcingResults.loadAgentSourcingResults(...arguments_);
+    },
+    loadAgentPackSuppression: async (
+      ...arguments_: Parameters<
+        AgentPackSuppressionPort["loadAgentPackSuppression"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentPackSuppression.loadAgentPackSuppression(...arguments_);
     },
     loadAgentRoleBrief: async (
       ...arguments_: Parameters<AgentRoleBriefPort["loadAgentRoleBrief"]>

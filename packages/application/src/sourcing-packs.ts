@@ -199,6 +199,43 @@ export interface SourcingPacksPort {
 export type SourcingPackSummary = Readonly<{
   createdAt: Date;
   matches: number;
+export type AgentPackSuppressionCommand = AgentSourcingActor &
+  Readonly<{
+    resultIds: readonly string[];
+    roleId: string;
+    runId: string;
+  }>;
+
+export type AgentPackSuppressionOutcome =
+  | Readonly<{
+      outcome: "loaded";
+      /** Approved results of the run whose person is suppressed now. */
+      approvedSuppressedCount: number;
+      /** The run's approved results. */
+      approvedCount: number;
+      /** Which of the asked results hide a suppressed person. */
+      suppressedResultIds: readonly string[];
+    }>
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "invalid_request"
+        | "role_not_found"
+        | "run_not_found";
+    }>;
+
+/**
+ * Live suppression for a pack, kept apart from `SourcingPacksPort` because only
+ * the pack panel reads it: the review facets door reports suppression for an
+ * undecided candidate alone, and the panel must also label a candidate who was
+ * approved and suppressed afterwards.
+ */
+export interface AgentPackSuppressionPort {
+  loadAgentPackSuppression(
+    command: AgentPackSuppressionCommand,
+  ): Promise<AgentPackSuppressionOutcome>;
+}
+
   nearMisses: number;
   packId: string;
   readable: boolean;
@@ -584,5 +621,39 @@ export async function loadSourcingCandidate(
       ...candidateCareerFigures(saved.profile, query.now),
     }),
     ok: true as const,
+  });
+}
+
+export type LoadAgentPackSuppressionResult =
+  | Readonly<{
+      approvedCount: number;
+      approvedSuppressedCount: number;
+      ok: true;
+      suppressedResultIds: readonly string[];
+    }>
+  | Readonly<{ error: PackError; ok: false }>;
+
+/**
+ * Which of a pack's candidates are suppressed now, and how many of the pack's
+ * approved candidates are and are not. A refusal maps to the same errors as the
+ * other pack reads; a candidate this does not name is never reported.
+ */
+export async function loadAgentPackSuppression(
+  port: AgentPackSuppressionPort,
+  query: AgentPackSuppressionCommand,
+): Promise<LoadAgentPackSuppressionResult> {
+  const result = await port.loadAgentPackSuppression({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    resultIds: query.resultIds,
+    roleId: query.roleId,
+    runId: query.runId,
+  });
+  if (result.outcome !== "loaded") return failure(refusalOf(result.outcome));
+  return Object.freeze({
+    approvedCount: result.approvedCount,
+    approvedSuppressedCount: result.approvedSuppressedCount,
+    ok: true as const,
+    suppressedResultIds: Object.freeze([...result.suppressedResultIds]),
   });
 }

@@ -33,6 +33,7 @@ export {
 } from "./sourcing-version-requirement-labels-repository.ts";
 export {
   createAgentRoleBriefRepository,
+  createAgentPackSuppressionRepository,
   createAgentSourcingPacksRepository,
   createAgentSourcingResultsRepository,
   type AgentSourcingReadQueryExecutor,

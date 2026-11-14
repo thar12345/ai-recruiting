@@ -414,6 +414,26 @@ function queryPlan(): Row {
 }
 
 function decisionContext(provider: SeedProvider, ordinal: number): Row {
+  if (provider === "exa" && ordinal === 2) {
+    // The second decision of an Exa run was made in the pack side panel, so the
+    // export meets a version 5 context beside the chat's version 3.
+    return {
+      band: "match",
+      cardOrdinal: ordinal,
+      cardsShown: matchCount,
+      conversationId: randomUUID(),
+      dialogOpenMs: 2100,
+      dwellMs: 9000,
+      firstReasonCode: "strong_trajectory",
+      promptVersionId: randomUUID(),
+      proposedActionId: null,
+      schemaVersion: 5,
+      source: "member",
+      toolCallId: randomUUID(),
+      turnId: randomUUID(),
+      view: "pack_panel",
+    };
+  }
   if (provider === "exa") {
     return {
       band: "match",

@@ -656,8 +656,13 @@ describe("schema compatibility", () => {
     // writes either column.
     // The agent chat prompt v3 revision seeds an inactive prompt row and nothing
     // else, so neither runtime minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100500");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100400");
+    // The agent pack review revision adds a decision context validator and
+    // dispatcher branch that no deployed build writes, and a web-only read of a
+    // pack's suppression. The web build writes version 5 and calls the read, so
+    // the web minimum moves to it. The worker minimum and the ledger floor stay
+    // put: nothing a worker runs touches either.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100600");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100600");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
