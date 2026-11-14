@@ -1,8 +1,13 @@
-import { emptySourcingBrief, type SourcingBriefV1 } from "@provena/contracts";
+import {
+  emptySourcingBrief,
+  sourcingChecklistRequirementV2Schema,
+  type SourcingBriefV1,
+} from "@provena/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
   everySourcingBriefCompanyIdKnown,
+  sourcingBriefCodeRequirements,
   sourcingBriefCompanyIds,
   sourcingBriefEducationProblem,
   sourcingBriefProtectedAttributeFindings,
@@ -303,5 +308,146 @@ describe("sourcing brief education requirement", () => {
     ]) {
       expect(textMentionsEducation(text)).toBe(false);
     }
+  });
+});
+
+describe("sourcing brief code requirements", () => {
+  const anyLocation: NonNullable<Items["location"]["answer"]> = {
+    any: true,
+    countryCodes: [],
+    places: [],
+    relocationOk: null,
+    workMode: "any",
+  };
+
+  it("produces nothing for an empty brief or for every item answered any", () => {
+    expect(sourcingBriefCodeRequirements(emptySourcingBrief(null))).toEqual([]);
+    const anyAnswer: NonNullable<Items["target_companies"]["answer"]> = {
+      any: true,
+      companies: [],
+      description: null,
+      quantifier: "any",
+    };
+    const brief = briefWith({
+      excluded_companies: {
+        answer: anyAnswer,
+        source: "member",
+        status: "answered",
+      },
+      location: { answer: anyLocation, source: "member", status: "answered" },
+      target_companies: {
+        answer: anyAnswer,
+        source: "member",
+        status: "answered",
+      },
+    });
+    expect(sourcingBriefCodeRequirements(brief)).toEqual([]);
+  });
+
+  it("turns named companies and countries into rules that pass the v2 requirement schema", () => {
+    const brief = briefWith({
+      excluded_companies: {
+        answer: { ...companies([["exa-9", "Initech"]]), quantifier: "current" },
+        source: "agent",
+        status: "answered",
+      },
+      location: {
+        answer: {
+          any: false,
+          countryCodes: ["US", "CA"],
+          places: ["Austin, TX"],
+          relocationOk: null,
+          workMode: "hybrid",
+        },
+        source: "member",
+        status: "answered",
+      },
+      target_companies: {
+        answer: {
+          ...companies([
+            ["exa-1", "Acme Corporation"],
+            ["exa-2", "Globex"],
+          ]),
+          quantifier: "current",
+        },
+        source: "member",
+        status: "answered",
+      },
+    });
+    const requirements = sourcingBriefCodeRequirements(brief);
+    expect(requirements.map((requirement) => requirement.rule)).toEqual([
+      {
+        companyIds: ["exa-1", "exa-2"],
+        kind: "employer",
+        quantifier: "current",
+        values: ["Acme Corporation", "Globex"],
+      },
+      {
+        kind: "group",
+        op: "not",
+        rules: [
+          {
+            companyIds: ["exa-9"],
+            kind: "employer",
+            quantifier: "current",
+            values: ["Initech"],
+          },
+        ],
+      },
+      { countryCodes: ["US", "CA"], kind: "person_country" },
+    ]);
+    expect(requirements.map((requirement) => requirement.origin)).toEqual([
+      "member",
+      "agent",
+      "member",
+    ]);
+    for (const requirement of requirements) {
+      expect(
+        sourcingChecklistRequirementV2Schema.safeParse(requirement).success,
+      ).toBe(true);
+    }
+    expect(new Set(requirements.map((r) => r.id)).size).toBe(3);
+  });
+
+  it("makes no rule from a description alone or from a place with no country", () => {
+    const brief = briefWith({
+      location: {
+        answer: {
+          any: false,
+          countryCodes: [],
+          places: ["Austin, TX"],
+          relocationOk: null,
+          workMode: "any",
+        },
+        source: "member",
+        status: "answered",
+      },
+      target_companies: {
+        answer: { ...companies([]), description: "seed-stage fintechs" },
+        source: "member",
+        status: "answered",
+      },
+    });
+    expect(sourcingBriefCodeRequirements(brief)).toEqual([]);
+  });
+
+  it("keeps a long company list inside the requirement label limit", () => {
+    const brief = briefWith({
+      target_companies: {
+        answer: companies(
+          Array.from({ length: 40 }, (_, index) => [
+            `exa-${String(index)}`,
+            `A synthetic company named number ${String(index)}`,
+          ]),
+        ),
+        source: "member",
+        status: "answered",
+      },
+    });
+    const [requirement] = sourcingBriefCodeRequirements(brief);
+    expect(requirement!.label.length).toBeLessThanOrEqual(200);
+    expect(
+      sourcingChecklistRequirementV2Schema.safeParse(requirement).success,
+    ).toBe(true);
   });
 });

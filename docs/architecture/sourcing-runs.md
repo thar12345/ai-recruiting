@@ -265,7 +265,7 @@ Tables `app.company_facts` (key `provider_company_id`),
   does not report absence.
 - `CompanyFactsView.provider` lets the evaluator read a snapshot under the rules
   of the provider that wrote it. Evidence schema 7 records `provider` and
-  `profileSchemaVersion`; evaluator version 2 reads both Crust profiles (schemas
+  `profileSchemaVersion`; evaluator version 3 reads both Crust profiles (schemas
   3 and 4) and Exa profiles (schema 5). A version 1 spec still evaluates over
   either.
 
@@ -323,7 +323,8 @@ Tables `app.company_facts` (key `provider_company_id`),
   `candidate_evaluations.checklist_evidence_json`, and the evaluation constraint
   requires a positive value on a stored v6 row. Older rows read back with a
   null `evaluatorVersion`. A change to either output must bump its constant,
-  and `sourcing-profile-projection.test.ts` pins the projection bytes.
+  and `sourcing-profile-projection.test.ts` pins the projection bytes. Version 3
+  added the `person_country` rule, which the Known gaps section describes; rows scored under version 2 keep it.
   `criterion_evaluations.evidence_json` stays `{"schemaVersion":1}`.
 - Blend: `sourcing-judgement-blend.ts` combines preference judgements with
   signals using weighted tiers.
@@ -760,8 +761,11 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 ## Known gaps
 
-- The status machine has no `location` rule for Exa profiles; location is
-  carried on the profile and not judged by code.
+- Location is judged by code only for a country: the `person_country` rule reads
+  the profile's free-text `location` through `personLocationCountry`
+  (`packages/domain/src/person-location.ts`), which knows US states, Canadian
+  provinces and a bounded list of countries. A city, a metro area or "Remote" is
+  `unverified`, never a fail, and no rule reads a city or a radius.
 - The `stopped` and judged `done` system turns, and a turn for a claim-level
   `ambiguous` outcome, are not recorded. The `done` turn of a run with no
   judgement has no detail count. The `judging` turn is written in SQL by

@@ -908,3 +908,4 @@ export {
   type SourcingBriefSkipRefusal,
   type SourcingBriefSource,
 } from "./sourcing-brief.ts";
+export { personLocationCountry } from "./person-location.ts";

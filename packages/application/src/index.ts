@@ -2895,6 +2895,7 @@ export {
 } from "./company-creation.ts";
 export {
   everySourcingBriefCompanyIdKnown,
+  sourcingBriefCodeRequirements,
   sourcingBriefCompanyIds,
   sourcingBriefEducationProblem,
   sourcingBriefProtectedAttributeFindings,

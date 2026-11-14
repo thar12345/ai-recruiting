@@ -8,6 +8,7 @@
 import {
   textMentionsProtectedAttribute,
   type SourcingBriefV1,
+  type SourcingChecklistRequirementV2,
 } from "@provena/contracts";
 import type { SourcingBriefItemKey } from "@provena/domain";
 
@@ -209,4 +210,114 @@ export function sourcingBriefEducationProblem(
   return textMentionsEducation(cited.text)
     ? null
     : "education_cite_not_education";
+}
+
+const maximumRequirementLabelLength = 200;
+
+function companiesLabel(prefix: string, names: readonly string[]): string {
+  const label = `${prefix} ${names.join(", ")}`;
+  return label.length <= maximumRequirementLabelLength
+    ? label
+    : `${label.slice(0, maximumRequirementLabelLength - 1)}\u2026`;
+}
+
+/**
+ * PRO-494. The code rules a brief says in full: named employers, excluded
+ * employers and the countries a person may be located in. An item answered
+ * "any", or only by a description or a place no country can be read from,
+ * produces nothing here. Seniority, education, the query plan and ranking are
+ * left to the step that turns a ready brief into a search. A requirement is
+ * the Member's own when the Member gave the answer, and the agent's otherwise.
+ */
+export function sourcingBriefCodeRequirements(
+  brief: SourcingBriefV1,
+): readonly SourcingChecklistRequirementV2[] {
+  const requirements: SourcingChecklistRequirementV2[] = [];
+  const allowance = { max: null, min: null } as const;
+  const originOf = (source: string | null) =>
+    source === "member" ? ("member" as const) : ("agent" as const);
+
+  const {
+    excluded_companies: excluded,
+    location,
+    target_companies: target,
+  } = brief.items;
+
+  const targetAnswer = target.answer;
+  if (
+    target.status === "answered" &&
+    targetAnswer !== null &&
+    !targetAnswer.any &&
+    targetAnswer.companies.length > 0
+  ) {
+    requirements.push({
+      allowance,
+      id: "brief-target-companies",
+      label: companiesLabel(
+        targetAnswer.quantifier === "current" ? "Currently at" : "Worked at",
+        targetAnswer.companies.map((company) => company.name),
+      ),
+      origin: originOf(target.source),
+      rule: {
+        companyIds: targetAnswer.companies.map((c) => c.providerCompanyId),
+        kind: "employer",
+        quantifier: targetAnswer.quantifier,
+        values: targetAnswer.companies.map((company) => company.name),
+      },
+    });
+  }
+
+  const excludedAnswer = excluded.answer;
+  if (
+    excluded.status === "answered" &&
+    excludedAnswer !== null &&
+    !excludedAnswer.any &&
+    excludedAnswer.companies.length > 0
+  ) {
+    requirements.push({
+      allowance,
+      id: "brief-excluded-companies",
+      label: companiesLabel(
+        excludedAnswer.quantifier === "current"
+          ? "Not currently at"
+          : "Never worked at",
+        excludedAnswer.companies.map((company) => company.name),
+      ),
+      origin: originOf(excluded.source),
+      rule: {
+        kind: "group",
+        op: "not",
+        rules: [
+          {
+            companyIds: excludedAnswer.companies.map(
+              (company) => company.providerCompanyId,
+            ),
+            kind: "employer",
+            quantifier: excludedAnswer.quantifier,
+            values: excludedAnswer.companies.map((company) => company.name),
+          },
+        ],
+      },
+    });
+  }
+
+  const locationAnswer = location.answer;
+  if (
+    location.status === "answered" &&
+    locationAnswer !== null &&
+    !locationAnswer.any &&
+    locationAnswer.countryCodes.length > 0
+  ) {
+    requirements.push({
+      allowance,
+      id: "brief-location",
+      label: `Located in ${locationAnswer.countryCodes.join(", ")}`,
+      origin: originOf(location.source),
+      rule: {
+        countryCodes: [...locationAnswer.countryCodes],
+        kind: "person_country",
+      },
+    });
+  }
+  return Object.freeze(requirements);
 }

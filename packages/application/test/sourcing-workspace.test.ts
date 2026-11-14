@@ -830,6 +830,23 @@ describe("renderSourcingChecklistV2Text", () => {
     );
   });
 
+  it("describes a person_country requirement by its country codes", () => {
+    const text = renderSourcingChecklistV2Text(
+      specV2({
+        requirements: [
+          {
+            allowance: { max: null, min: null },
+            id: "in-country",
+            label: "Located in the US or Canada",
+            origin: "member",
+            rule: { countryCodes: ["US", "CA"], kind: "person_country" },
+          },
+        ],
+      }),
+    );
+    expect(text.criteriaDisplayText).toContain("located in US or CA");
+  });
+
   it("writes the one variant singular", () => {
     expect(
       renderSourcingChecklistV2Text(

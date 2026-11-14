@@ -1509,6 +1509,8 @@ function describeChecklistRule(
       return `attended ${rule.values.join(" or ")}`;
     case "judgement":
       return `AI-judged: ${rule.text}`;
+    case "person_country":
+      return `located in ${rule.countryCodes.join(" or ")}`;
   }
 }
 
