@@ -317,6 +317,10 @@ describe("runAgentEvalTurn", () => {
       model: "gpt-6-sol",
       reasoningEffort: "low",
     });
+    expect(model.calls[0]?.tools.map((tool) => tool.name)).toEqual(
+      model.calls[0]?.toolNames,
+    );
+    expect(model.calls[0]?.tools.length).toBeGreaterThan(0);
   });
 
   it("shows the model the focused Company and Role by name", async () => {
