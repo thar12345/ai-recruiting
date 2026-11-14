@@ -267,7 +267,7 @@ async function routeTurn(
     started,
     payload.script,
     stream.sink,
-    [],
+    payload.openGates,
     request.message,
   );
   const response = createUIMessageStreamResponse({ stream: stream.stream });

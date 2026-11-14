@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { RuntimeGate } from "@provena/agent-tools";
 import type { FakeAgentStep } from "@provena/testkit";
 
 import type { ChatFixture } from "./chat-fixture";
@@ -19,17 +20,23 @@ export type ChatTurnHarness = Readonly<{
    * Queues the scripted answer to the next turn the page sends. A held answer
    * waits for the returned `release` before the turn runs, so the page shows
    * its pending state for as long as the test likes; releasing a turn that is
-   * not held does nothing.
+   * not held does nothing. The runtime gates the turn's tools see as open are
+   * closed unless `openGates` names them, as for a turn the page sends in the
+   * app when no feature switch is on.
    */
   enqueue: (
     script: readonly FakeAgentStep[],
-    options?: Readonly<{ held?: boolean }>,
+    options?: Readonly<{
+      held?: boolean;
+      openGates?: readonly RuntimeGate[];
+    }>,
   ) => () => void;
 }>;
 
 type QueuedTurn = Readonly<{
   /** Resolves when a held turn is released; null when it is not held. */
   gate: Promise<void> | null;
+  openGates: readonly RuntimeGate[];
   script: readonly FakeAgentStep[];
 }>;
 
@@ -51,6 +58,7 @@ export async function installChatTurnHarness(
     const answer = await fixture.worker.routeTurn({
       actor: fixture.actor,
       body: request.postData() ?? "",
+      openGates: next?.openGates ?? [],
       script: next?.script ?? [{ text: ["Done."] }],
     });
     retries.push(answer.retryOfTurnId);
@@ -71,7 +79,7 @@ export async function installChatTurnHarness(
               release = resolve;
             })
           : null;
-      queue.push({ gate, script });
+      queue.push({ gate, openGates: options?.openGates ?? [], script });
       return release;
     },
     retries,

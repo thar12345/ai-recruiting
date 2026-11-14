@@ -29,6 +29,8 @@ export type ChatWorkerRequest = Readonly<{ id: number }> &
         payload: {
           actor: ChatActor;
           body: string;
+          /** The runtime gates the turn's tools see as open; none by default. */
+          openGates?: readonly RuntimeGate[];
           script: readonly FakeAgentStep[];
         };
       }
