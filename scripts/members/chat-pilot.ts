@@ -13,16 +13,16 @@ import {
 
 const failureMessage = "Chat pilot enrollment failed.";
 const usageMessage =
-  "Usage: pnpm members:chat-pilot --email <google-email> --environment <local|staging> <--enroll|--withdraw>";
+  "Usage: pnpm members:chat-pilot --email <google-email> --environment <local|staging|production> <--enroll|--withdraw>";
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 /**
- * Production is refused here on purpose: the hosted pilot starts from a
- * separate approved change that adds a protected workflow, as the production
- * Member bootstrap has.
+ * Production is reachable only through `loadMemberBootstrapConfig`'s guard: a
+ * workflow dispatch from `production-release` in the production environment
+ * (`chat-rollout-production.yml`). Anywhere else the config loader refuses it.
  */
-export type ChatPilotEnvironment = "local" | "staging";
+export type ChatPilotEnvironment = "local" | "staging" | "production";
 
 export type ChatPilotAction = "enroll" | "withdraw";
 
@@ -103,7 +103,9 @@ export function parseChatPilotArguments(
   if (
     email === undefined ||
     action === undefined ||
-    (environment !== "local" && environment !== "staging")
+    (environment !== "local" &&
+      environment !== "staging" &&
+      environment !== "production")
   )
     return undefined;
   try {

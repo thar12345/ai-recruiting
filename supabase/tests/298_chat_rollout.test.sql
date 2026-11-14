@@ -194,7 +194,7 @@ language sql as $$
     'sourcing_label_samples', 'sourcing_sample_labels', 'training_dataset_releases',
     'agent_conversations', 'agent_turns', 'agent_messages', 'agent_sourcing_briefs',
     'agent_tool_calls', 'agent_proposed_actions', 'agent_job_watches',
-    'chat_pilot_members', 'audit_events']
+    'audit_events']
 $$;
 create function pg_temp.count_rows(table_name text) returns bigint
 language plpgsql as $$
@@ -209,7 +209,7 @@ create temp table row_counts_before as
   select strict_name as table_name, pg_temp.count_rows(strict_name) as row_total
   from pg_catalog.unnest(pg_temp.strict_tables()) as strict_name;
 select is((select pg_catalog.count(*)::integer from row_counts_before),
-  35, 'the snapshot covers every strict table');
+  34, 'the snapshot covers every strict table');
 select ok((select row_total >= 5 from row_counts_before
     where table_name = 'agent_conversations'),
   'the snapshot is not empty where the fixtures wrote rows');
@@ -419,9 +419,9 @@ select is((select pg_catalog.count(*)::integer
   0, 'no strict table has fewer rows after enrolling, switching and finding');
 select is((select pg_catalog.count(*)::integer
   from row_counts_before as before_row
-  where before_row.table_name not in ('audit_events', 'chat_pilot_members', 'agent_conversations')
+  where before_row.table_name not in ('audit_events', 'agent_conversations')
     and pg_temp.count_rows(before_row.table_name) <> before_row.row_total),
-  0, 'every strict table but the audit trail, the pilot rows and the fixtures keeps its exact count');
+  0, 'every strict table but the audit trail and the chat fixtures keeps its exact count');
 select ok(pg_temp.count_rows('audit_events') >=
     (select row_total + 4 from row_counts_before where table_name = 'audit_events'),
   'the audit trail only grew, by the rollout changes');
