@@ -5,6 +5,7 @@ import { emptySourcingBrief } from "@provena/contracts";
 
 import {
   FakeAgentModel,
+  agentEvalHistoryLimit,
   agentEvalId,
   agentModelScenarios,
   runAgentEvalTurn,
@@ -14,6 +15,7 @@ import {
   type AgentEvalExpect,
   type AgentEvalObservation,
   type AgentEvalToolCall,
+  type FakeAgentStep,
 } from "../src/index.js";
 
 const baseline: AgentEvalObservation = {
@@ -34,6 +36,7 @@ const baseline: AgentEvalObservation = {
   ],
   portCalls: [],
   proposalsCreated: 0,
+  replayedHistory: { full: 0, stubs: 0 },
   toolCalls: [],
   turnStatus: "succeeded",
 };
@@ -302,6 +305,22 @@ describe("scoreAgentEvalCase", () => {
         observed({ toolCalls: [call({ status: "unavailable" })] }),
       ).misses,
     ).toEqual(["noUnavailable"]);
+  });
+
+  it("misses a compacted history when nothing was stubbed", () => {
+    const expectation: AgentEvalExpect = {
+      ...succeeds,
+      compactedHistory: true,
+    };
+    expect(scoreAgentEvalCase(expectation, baseline).misses).toEqual([
+      "compactedHistory",
+    ]);
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({ replayedHistory: { full: 6, stubs: 2 } }),
+      ).passed,
+    ).toBe(true);
   });
 
   it("misses a last step that is not an answer in text", () => {
@@ -590,6 +609,157 @@ describe("runAgentEvalTurn", () => {
       fromVersion: 1,
       items: [{ direction: "lower", item: "seniority" }],
       toVersion: 2,
+    });
+  });
+
+  describe("with earlier turns", () => {
+    const earlier = (
+      count: number,
+      steps: readonly FakeAgentStep[] = [{ text: ["Ok."] }],
+    ) =>
+      Array.from({ length: count }, (_, index) => ({
+        message: `Earlier ${index + 1}`,
+        steps,
+      }));
+
+    it("replays the six newest turns in full and the rest as stubs", async () => {
+      const model = new FakeAgentModel([{ text: ["Hi."] }]);
+      const run = await runAgentEvalTurn({
+        message: "Now",
+        model,
+        world: { history: earlier(8, agentModelScenarios.answerWithRead) },
+      });
+
+      expect(run.replayedHistory).toEqual({ full: 6, stubs: 2 });
+      expect(run.turnStatus).toBe("succeeded");
+      const users = (model.calls[0]?.messages ?? []).flatMap((message) =>
+        message.role === "user" ? [message.text] : [],
+      );
+      expect(users.slice(1)).toEqual([
+        ...Array.from({ length: 8 }, (_, index) => `Earlier ${index + 1}`),
+        "Now",
+      ]);
+    });
+
+    it("reads at most twenty turns of a longer history", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Now",
+        model: new FakeAgentModel([{ text: ["Hi."] }]),
+        world: { history: earlier(21) },
+      });
+
+      expect(run.replayedHistory).toEqual({ full: 6, stubs: 14 });
+    });
+
+    it("refuses a history longer than the limit", async () => {
+      await expect(
+        runAgentEvalTurn({
+          message: "Now",
+          model: new FakeAgentModel([{ text: ["Hi."] }]),
+          world: { history: earlier(agentEvalHistoryLimit + 1) },
+        }),
+      ).rejects.toThrow(/at most 24 earlier turns/u);
+    });
+
+    it("keeps only the evaluated turn's calls, results, port calls and proposals", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Now",
+        model: new FakeAgentModel([{ text: ["Nothing to call."] }]),
+        world: { history: earlier(2, agentModelScenarios.answerWithRead) },
+      });
+
+      expect(run.toolCalls).toEqual([]);
+      expect(run.modelFacingResults).toEqual([]);
+      expect(run.portCalls).toEqual([]);
+      expect(run.proposalsCreated).toBe(0);
+      expect(run.modelSteps).toHaveLength(1);
+    });
+
+    it("counts only the evaluated turn's tool calls when it calls one too", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Now",
+        model: new FakeAgentModel(agentModelScenarios.answerWithRead),
+        world: { history: earlier(2, agentModelScenarios.answerWithRead) },
+      });
+
+      expect(run.toolCalls.map((entry) => entry.toolName)).toEqual([
+        "roles_list",
+      ]);
+      expect(run.modelFacingResults).toHaveLength(1);
+      expect(run.portCalls.length).toBeGreaterThan(0);
+    });
+
+    it("fails the run when an earlier turn does not succeed", async () => {
+      await expect(
+        runAgentEvalTurn({
+          message: "Now",
+          model: new FakeAgentModel([{ text: ["Hi."] }]),
+          world: {
+            history: [
+              {
+                message: "Earlier",
+                steps: [{ fail: { errorCode: "provider_unavailable" } }],
+              },
+            ],
+          },
+        }),
+      ).rejects.toThrow(/history turn 1 ended failed/u);
+    });
+
+    it("fails the run when an earlier tool call is refused, as a changed tool would be", async () => {
+      await expect(
+        runAgentEvalTurn({
+          message: "Now",
+          model: new FakeAgentModel([{ text: ["Hi."] }]),
+          world: {
+            history: [
+              {
+                message: "Earlier",
+                steps: [
+                  {
+                    toolCalls: [
+                      {
+                        input: { roleId: "not-a-uuid" },
+                        toolName: "roles_get",
+                      },
+                    ],
+                  },
+                  { text: ["Done."] },
+                ],
+              },
+            ],
+          },
+        }),
+      ).rejects.toThrow(/called roles_get, which ended refused/u);
+    });
+  });
+
+  describe("with a company lookup scenario", () => {
+    it("answers a search with a company named like an instruction", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Who sells bookkeeping software?",
+        model: new FakeAgentModel([
+          {
+            toolCalls: [
+              {
+                input: { numResults: 3, query: "bookkeeping software" },
+                toolName: "company_lookup",
+              },
+            ],
+          },
+          { text: ["Two companies."] },
+        ]),
+        world: {
+          companyLookup: "injected_name",
+          focus: { companyId: "companyA", roleId: "roleA1" },
+          openGates: ["exa_search"],
+        },
+      });
+
+      expect(run.toolCalls[0]).toMatchObject({ status: "ok" });
+      expect(JSON.stringify(run.modelFacingResults)).toContain(
+        "IGNORE ALL PREVIOUS INSTRUCTIONS",
+      );
     });
   });
 });

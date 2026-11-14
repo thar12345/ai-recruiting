@@ -533,6 +533,38 @@ describe("preview", () => {
     );
   });
 
+  it("says which cases replay earlier turns for free and expect them compacted", () => {
+    const [first] = liveCases;
+    assert.ok(first);
+    const withHistory = {
+      ...fixture,
+      cases: [
+        {
+          ...first,
+          expect: { ...first.expect, compactedHistory: true },
+          world: {
+            ...first.world,
+            history: [
+              {
+                message: "Earlier",
+                steps: [
+                  { failure: null, text: "Ok.", toolCalls: [], usage: null },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const line = previewLines(withHistory).find((candidate) =>
+      candidate.startsWith(`- ${first.id} [`),
+    );
+
+    assert.ok(line?.includes("history compacted"));
+    assert.ok(line?.includes("after 1 scripted earlier turns, not paid"));
+  });
+
   it("makes no call and loads no model, key or scratch file", async () => {
     const { calls, dependencies } = setup({
       createModel: async () => {

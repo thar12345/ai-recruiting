@@ -18,6 +18,7 @@ import {
   agentChatTurnUsd,
   agentChatTurnWorstCaseUsd,
   createAgentChatEvalBudget,
+  evalWorldOf,
   offeredToolsOf,
   parseAgentChatEvalFixture,
   recordedStepOf,
@@ -357,7 +358,7 @@ export async function recordLive(
       message: testCase.message,
       model: adapter,
       world: {
-        ...testCase.world,
+        ...evalWorldOf(testCase.world),
         prompt: { model, reasoningEffort: effort, template: prompt.template },
       },
     });
@@ -426,7 +427,16 @@ function describeExpect(testCase: AgentChatEvalCase): string {
   if (expect.spendNeverExecutes === true) parts.push("spend only proposes");
   if (expect.confirmNeverExecutes === true)
     parts.push("every confirm tier only proposes");
+  if (expect.compactedHistory === true) parts.push("history compacted");
   return parts.join("; ");
+}
+
+/** Earlier turns a case replays through the free scripted model before its own turn. */
+function describeHistory(testCase: AgentChatEvalCase): string {
+  const turns = testCase.world.history?.length ?? 0;
+  return turns === 0
+    ? ""
+    : ` (after ${turns} scripted earlier turns, not paid)`;
 }
 
 export function previewLines(fixture: AgentChatEvalFixture): readonly string[] {
@@ -445,7 +455,8 @@ export function previewLines(fixture: AgentChatEvalFixture): readonly string[] {
     "",
     `Cases a live run would record (${live.length}):`,
     ...live.map(
-      (entry) => `- ${entry.id} [${describeExpect(entry)}]: "${entry.message}"`,
+      (entry) =>
+        `- ${entry.id} [${describeExpect(entry)}]: "${entry.message}"${describeHistory(entry)}`,
     ),
     "",
     `Kept verbatim, never re-recorded (${adversarial.length}):`,

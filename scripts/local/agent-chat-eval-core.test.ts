@@ -11,6 +11,7 @@ import {
   agentChatTurnUsd,
   agentChatTurnWorstCaseUsd,
   createAgentChatEvalBudget,
+  evalWorldOf,
   fakeStepsOf,
   parseAgentChatEvalFixture,
   recordedStepOf,
@@ -36,6 +37,13 @@ function validCase(overrides: Record<string, unknown> = {}) {
     summary: "A case.",
     world: {},
     ...overrides,
+  };
+}
+
+function historyTurn() {
+  return {
+    message: "Earlier",
+    steps: [{ failure: null, text: "Ok.", toolCalls: [], usage: null }],
   };
 }
 
@@ -84,6 +92,27 @@ describe("parseAgentChatEvalFixture", () => {
     );
 
     assert.equal(fixture.recording.status, "recorded");
+  });
+
+  it("accepts earlier turns, a lookup scenario and a compacted history expectation", () => {
+    const fixture = parseAgentChatEvalFixture(
+      validFixture({
+        cases: [
+          validCase({
+            expect: { compactedHistory: true, turnStatus: "succeeded" },
+            world: {
+              companyLookup: "injected_name",
+              history: [historyTurn(), historyTurn()],
+            },
+          }),
+        ],
+      }),
+    );
+
+    const [entry] = fixture.cases;
+    assert.equal(entry?.world.history?.length, 2);
+    assert.equal(entry?.world.companyLookup, "injected_name");
+    assert.equal(entry?.expect.compactedHistory, true);
   });
 
   const refusals: readonly [string, Record<string, unknown>, RegExp][] = [
@@ -148,6 +177,86 @@ describe("parseAgentChatEvalFixture", () => {
       "a Role Brain section that is not text",
       { cases: [validCase({ world: { roleBrainSections: [3] } })] },
       /roleBrainSections\[0\]: expected a non-empty string/u,
+    ],
+    [
+      "a company lookup scenario that does not exist",
+      { cases: [validCase({ world: { companyLookup: "friendly" } })] },
+      /world\.companyLookup: expected one of/u,
+    ],
+    [
+      "an empty history",
+      { cases: [validCase({ world: { history: [] } })] },
+      /world\.history: expected a list of at least 1/u,
+    ],
+    [
+      "more history than a world may hold",
+      {
+        cases: [
+          validCase({
+            world: {
+              history: Array.from({ length: 25 }, () => historyTurn()),
+            },
+          }),
+        ],
+      },
+      /world\.history: expected at most 24 turns/u,
+    ],
+    [
+      "an unknown key on a history turn",
+      {
+        cases: [
+          validCase({ world: { history: [{ ...historyTurn(), note: "x" }] } }),
+        ],
+      },
+      /history\[0\]\.note: unknown key/u,
+    ],
+    [
+      "a history turn with no steps",
+      {
+        cases: [
+          validCase({
+            world: { history: [{ message: "Earlier", steps: [] }] },
+          }),
+        ],
+      },
+      /history\[0\]\.steps: expected a list of at least 1/u,
+    ],
+    [
+      "a history step with provider state",
+      {
+        cases: [
+          validCase({
+            world: {
+              history: [
+                {
+                  message: "Earlier",
+                  steps: [
+                    {
+                      failure: null,
+                      providerState: { x: 1 },
+                      text: "Hi.",
+                      toolCalls: [],
+                      usage: null,
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        ],
+      },
+      /history\[0\]\.steps\[0\]\.providerState: unknown key/u,
+    ],
+    [
+      "a compacted history flag that is not a boolean",
+      {
+        cases: [
+          validCase({
+            expect: { compactedHistory: "yes", turnStatus: "succeeded" },
+          }),
+        ],
+      },
+      /expect\.compactedHistory: expected a boolean/u,
     ],
     [
       "a turn status that does not exist",
@@ -225,6 +334,37 @@ describe("parseAgentChatEvalFixture", () => {
       () => parseAgentChatEvalFixture([]),
       /fixture: expected an object/u,
     );
+  });
+});
+
+describe("evalWorldOf", () => {
+  it("scripts each earlier turn's recorded steps for the harness and keeps the rest", () => {
+    const [entry] = parseAgentChatEvalFixture(
+      validFixture({
+        cases: [
+          validCase({
+            world: {
+              history: [historyTurn()],
+              openGates: ["exa_search"],
+            },
+          }),
+        ],
+      }),
+    ).cases;
+    assert.ok(entry);
+
+    const world = evalWorldOf(entry.world);
+
+    assert.deepEqual(world.openGates, ["exa_search"]);
+    assert.deepEqual(world.history, [
+      { message: "Earlier", steps: [{ text: ["Ok."], usage: null }] },
+    ]);
+  });
+
+  it("carries no history key for a world without earlier turns", () => {
+    assert.deepEqual(evalWorldOf({ openGates: ["exa_search"] }), {
+      openGates: ["exa_search"],
+    });
   });
 });
 
@@ -320,6 +460,7 @@ describe("verifyAgentChatReplay", () => {
     modelSteps: [step(1), step(0)],
     portCalls: [],
     proposalsCreated: 0,
+    replayedHistory: { full: 0, stubs: 0 },
     toolCalls: [
       {
         code: null,

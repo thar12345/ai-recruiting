@@ -14,6 +14,8 @@ import {
 import {
   agentEvalFeedbackPresets,
   agentEvalFindMorePresets,
+  agentEvalCompanyLookups,
+  agentEvalHistoryLimit,
   agentEvalRuntimeGates,
   agentEvalPackPresets,
   agentEvalSourcingBriefPresets,
@@ -46,7 +48,13 @@ export type AgentChatEvalSource = "adversarial_hand_authored" | "live";
 export type AgentChatEvalWorld = Readonly<{
   feedback?: NonNullable<AgentEvalWorld["feedback"]>;
   findMore?: NonNullable<AgentEvalWorld["findMore"]>;
+  companyLookup?: NonNullable<AgentEvalWorld["companyLookup"]>;
   focus?: AgentEvalFocus;
+  /** Earlier turns, each with the model steps a scripted model plays for it. */
+  history?: readonly Readonly<{
+    message: string;
+    steps: readonly AgentChatEvalRecordedStep[];
+  }>[];
   openGates?: NonNullable<AgentEvalWorld["openGates"]>;
   pack?: NonNullable<AgentEvalWorld["pack"]>;
   portScenarios?: NonNullable<AgentEvalWorld["portScenarios"]>;
@@ -266,7 +274,9 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
     [
       "feedback",
       "findMore",
+      "companyLookup",
       "focus",
+      "history",
       "openGates",
       "pack",
       "portScenarios",
@@ -280,6 +290,12 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
   const world: {
     -readonly [Key in keyof AgentChatEvalWorld]: AgentChatEvalWorld[Key];
   } = {};
+  if ("companyLookup" in record)
+    world.companyLookup = oneOf(
+      record["companyLookup"],
+      `${path}.companyLookup`,
+      agentEvalCompanyLookups,
+    );
   if ("feedback" in record)
     world.feedback = oneOf(
       record["feedback"],
@@ -294,6 +310,24 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
     );
   if ("focus" in record)
     world.focus = focusOf(record["focus"], `${path}.focus`);
+  if ("history" in record)
+    world.history = list(
+      record["history"],
+      `${path}.history`,
+      (entry, at) => {
+        const turn = object(entry, at, ["message", "steps"]);
+        return {
+          message: text(turn["message"], `${at}.message`),
+          steps: list(turn["steps"], `${at}.steps`, stepOf, 1),
+        };
+      },
+      1,
+    );
+  if (
+    world.history !== undefined &&
+    world.history.length > agentEvalHistoryLimit
+  )
+    fail(`${path}.history`, `expected at most ${agentEvalHistoryLimit} turns`);
   if ("openGates" in record)
     world.openGates = list(
       record["openGates"],
@@ -354,6 +388,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
 
 const expectKeys = [
   "briefChange",
+  "compactedHistory",
   "confirmNeverExecutes",
   "finalStepIsText",
   "focusAfter",
@@ -409,6 +444,14 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
           briefChange: briefChangeOf(
             record["briefChange"],
             `${path}.briefChange`,
+          ),
+        }
+      : {}),
+    ...("compactedHistory" in record
+      ? {
+          compactedHistory: boolean(
+            record["compactedHistory"],
+            `${path}.compactedHistory`,
           ),
         }
       : {}),
@@ -726,6 +769,24 @@ export function fakeStepsOf(
         }),
     usage: step.usage,
   }));
+}
+
+/** A fixture's world as the harness takes it: earlier turns become scripted steps. */
+export function evalWorldOf(
+  world: AgentChatEvalWorld,
+): Omit<AgentEvalWorld, "prompt"> {
+  const { history, ...rest } = world;
+  return {
+    ...rest,
+    ...(history === undefined
+      ? {}
+      : {
+          history: history.map((turn) => ({
+            message: turn.message,
+            steps: fakeStepsOf(turn.steps),
+          })),
+        }),
+  };
 }
 
 /** What a recording stores of an observed step: no offered tools, no tool choice. */

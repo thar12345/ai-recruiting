@@ -13,6 +13,7 @@ import {
 } from "@provena/testkit";
 
 import {
+  evalWorldOf,
   fakeStepsOf,
   offeredToolsOf,
   parseAgentChatEvalFixture,
@@ -135,7 +136,7 @@ describe("replaying every case without a provider", () => {
         message: testCase.message,
         model,
         world: {
-          ...testCase.world,
+          ...evalWorldOf(testCase.world),
           prompt: {
             model: prompt.model,
             reasoningEffort: prompt.reasoningEffort,
@@ -210,7 +211,7 @@ describe("what makes a replay fail", () => {
         message: testCase.message,
         model,
         world: {
-          ...testCase.world,
+          ...evalWorldOf(testCase.world),
           prompt: { model: prompt.model, reasoningEffort: "low", template },
         },
       });

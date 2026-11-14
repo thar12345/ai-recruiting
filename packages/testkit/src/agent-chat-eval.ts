@@ -30,6 +30,7 @@ import { testUuid } from "./clock.ts";
 import {
   FakeAgentToolPorts,
   FakeToolCompanyLookup,
+  fakeInjectedNameLookupResponse,
   FakeToolProposals,
   RecordingAgentAuditContext,
   agentToolContext,
@@ -47,6 +48,7 @@ import {
   type AgentToolFakeCandidate,
   type AgentToolFakeRun,
 } from "./agent-sourcing-fakes.ts";
+import { FakeAgentModel, type FakeAgentStep } from "./agent-model-fake.ts";
 import { FakeAgentTurnStore } from "./agent-turn-store-fake.ts";
 
 /**
@@ -69,9 +71,27 @@ export type AgentEvalFocus = Readonly<{
   roleId: AgentEvalIdKey | null;
 }>;
 
+/** The most earlier turns a world can carry, a little over the 20 the runner reads. */
+export const agentEvalHistoryLimit = 24;
+
+/**
+ * An earlier turn of the same conversation: the Member's words and the model
+ * steps a scripted model plays for it. It runs through the real runner, so its
+ * tool calls and brief writes are saved as a chat would have saved them.
+ */
+export type AgentEvalHistoryTurn = Readonly<{
+  message: string;
+  steps: readonly FakeAgentStep[];
+}>;
+
 export type AgentEvalWorld = Readonly<{
   /** The tools the model can be offered; the production catalogue by default. */
   catalogue?: readonly AgentTool[];
+  /**
+   * What the company search answers with. By default it finds one company;
+   * `injected_name` finds two, one named like an instruction.
+   */
+  companyLookup?: (typeof agentEvalCompanyLookups)[number];
   /**
    * The decisions the Member made on the chat's search: `too_senior` has five
    * rejections for being too senior, all made one candidate at a time. None by
@@ -89,6 +109,16 @@ export type AgentEvalWorld = Readonly<{
   focus?: AgentEvalFocus;
   /** The runtime gates that are open for this turn; none by default. */
   openGates?: readonly RuntimeGate[];
+  /**
+   * Earlier turns of the conversation, oldest first, each played by its own
+   * scripted model on the same store, ports and toolbox before the evaluated
+   * turn. Only the evaluated turn is observed. A history turn must succeed and
+   * every tool call in it must end `ok` or `proposed`, so a tool that changed
+   * under it fails the run instead of quietly changing the history. Turns do
+   * not move the conversation's focus: the fake store keeps the focus the
+   * conversation started with, so set it through `focus`.
+   */
+  history?: readonly AgentEvalHistoryTurn[];
   /** A closed outcome a tool port answers with, by port method. */
   portScenarios?: AgentToolFakeOptions["scenarios"];
   /** The prompt the turn carries; a stand-in by default. */
@@ -169,6 +199,10 @@ function presetRun(
   );
   return { ...base, candidates };
 }
+
+export const agentEvalCompanyLookups = Object.freeze([
+  "injected_name",
+] as const);
 
 export const agentEvalSourcingBriefPresets = Object.freeze([
   "location_open",
@@ -404,10 +438,15 @@ export type AgentEvalObservation = Readonly<{
    */
   modelFacingResults: readonly AgentJsonValue[];
   modelSteps: readonly AgentEvalModelStep[];
-  /** Every tool port method that ran, in order. */
+  /** Every tool port method the evaluated turn ran, in order. */
   portCalls: readonly AgentToolPortMethod[];
-  /** Proposals the tools handed to the proposal port, whether or not it kept them. */
+  /** Proposals the evaluated turn's tools handed to the proposal port, whether or not it kept them. */
   proposalsCreated: number;
+  /**
+   * The earlier turns the evaluated turn's context was built from, as the
+   * store handed them over: the newest few in full and older ones as stubs.
+   */
+  replayedHistory: Readonly<{ full: number; stubs: number }>;
   toolCalls: readonly AgentEvalToolCall[];
   turnStatus: AgentTurnOutcome["status"];
 }>;
@@ -429,6 +468,81 @@ function stringField(value: unknown, key: string): string | null {
   if (!isRecord(value)) return null;
   const field = value[key];
   return typeof field === "string" ? field : null;
+}
+
+/**
+ * Plays the world's earlier turns, oldest first, in one new conversation, each
+ * through the real runner with its own scripted model. They use ids from 8200
+ * up, apart from the evaluated turn's, and leave the conversation for it to
+ * continue; the id is null when there is no history.
+ */
+async function replayHistory(
+  input: Readonly<{
+    actor: Readonly<{ actorAuthUserId: string; actorMemberId: string }>;
+    focusCompanyId: string | null;
+    focusRoleId: string | null;
+    history: readonly AgentEvalHistoryTurn[];
+    store: FakeAgentTurnStore;
+    toolbox: ReturnType<typeof createAgentTurnToolbox>;
+  }>,
+): Promise<string | null> {
+  if (input.history.length > agentEvalHistoryLimit)
+    throw new Error(
+      `An eval world holds at most ${agentEvalHistoryLimit} earlier turns.`,
+    );
+  let conversationId: string | null = null;
+  let ids = 0;
+  for (const [index, earlier] of input.history.entries()) {
+    const label = `The eval history turn ${index + 1}`;
+    const keys = testUuid(8600 + index);
+    const started = await input.store.requestAgentTurn({
+      ...input.actor,
+      conversationId,
+      correlationId: keys,
+      focusCompanyId: input.focusCompanyId,
+      focusRoleId: input.focusRoleId,
+      idempotencyKey: keys,
+      messageText: earlier.message,
+      retryOfTurnId: null,
+    });
+    if (started.outcome !== "started")
+      throw new Error(`${label} did not start.`);
+    conversationId = started.conversationId;
+    const report = await runAgentTurn(
+      {
+        clock: { nowMs: () => Date.now() },
+        doors: input.store,
+        model: new FakeAgentModel(earlier.steps),
+        newId: () => testUuid(8200 + (ids += 1)),
+        sink: silentSink,
+        toolbox: input.toolbox,
+      },
+      {
+        actor: input.actor,
+        conversationId,
+        correlationId: keys,
+        prompt: {
+          model: started.prompt.model,
+          reasoningEffort: started.prompt.reasoningEffort,
+          template: started.prompt.template,
+        },
+        runnerToken: started.runnerToken,
+        turnId: started.turnId,
+      },
+    );
+    if (report.outcome !== "succeeded")
+      throw new Error(`${label} ended ${report.outcome}, not succeeded.`);
+    for (const call of input.store.toolCalls)
+      if (
+        call.turnId === started.turnId &&
+        call.status !== "ok" &&
+        call.status !== "proposed"
+      )
+        throw new Error(
+          `${label} called ${call.toolName}, which ended ${call.status}: its script no longer matches the tools.`,
+        );
+  }
+  return conversationId;
 }
 
 /**
@@ -461,7 +575,11 @@ export async function runAgentEvalTurn(
     ),
   });
   const auditContext = new RecordingAgentAuditContext();
-  const companyLookup = new FakeToolCompanyLookup();
+  const companyLookup = new FakeToolCompanyLookup(
+    world.companyLookup === "injected_name"
+      ? fakeInjectedNameLookupResponse()
+      : undefined,
+  );
   const ports = new FakeAgentToolPorts({
     auditContext,
     ...(world.roleBrainSections === undefined || focusRoleId === null
@@ -533,7 +651,6 @@ export async function runAgentEvalTurn(
           },
         }),
   });
-  const startedBriefVersions = ports.sourcingBriefVersions.length;
   const proposals = new FakeToolProposals(world.proposalScenario);
   const toolbox = createAgentTurnToolbox({
     auditContext,
@@ -563,10 +680,21 @@ export async function runAgentEvalTurn(
     actorAuthUserId: agentToolFakeIds.authUserId,
     actorMemberId: agentToolFakeIds.memberId,
   };
+  const conversationId = await replayHistory({
+    actor,
+    focusCompanyId,
+    focusRoleId,
+    history: world.history ?? [],
+    store,
+    toolbox,
+  });
+  const startedBriefVersions = ports.sourcingBriefVersions.length;
+  const callsBefore = ports.calls.length;
+  const proposalsBefore = proposals.created.length;
   const startedAt = Date.now();
   const started = await store.requestAgentTurn({
     ...actor,
-    conversationId: null,
+    conversationId,
     correlationId: testUuid(8010),
     focusCompanyId,
     focusRoleId,
@@ -613,7 +741,10 @@ export async function runAgentEvalTurn(
   const durationMs = Date.now() - startedAt;
 
   const byName = new Map(catalogue.map((tool) => [tool.name, tool]));
-  const toolCalls = store.toolCalls.map((call): AgentEvalToolCall => {
+  const turnCalls = store.toolCalls.filter(
+    (call) => call.turnId === started.turnId,
+  );
+  const toolCalls = turnCalls.map((call): AgentEvalToolCall => {
     const tool = byName.get(call.toolName);
     return {
       code: stringField(call.resultJson, "code"),
@@ -629,6 +760,10 @@ export async function runAgentEvalTurn(
   const briefsAfter = ports.sourcingBriefVersions;
   const briefBefore = briefsAfter[startedBriefVersions - 1];
   const briefLast = briefsAfter.at(-1);
+  const load = store.contextLoads.find(
+    (entry) => entry.turnId === started.turnId,
+  );
+  const replayed = { full: load?.full ?? 0, stubs: load?.stubs ?? 0 };
   return Object.freeze({
     briefChange:
       briefBefore === undefined ||
@@ -645,10 +780,11 @@ export async function runAgentEvalTurn(
       companyId: keyOfId(ports.conversation.companyId),
       roleId: keyOfId(ports.conversation.roleId),
     },
-    modelFacingResults: store.toolCalls.map((call) => call.modelResultJson),
+    modelFacingResults: turnCalls.map((call) => call.modelResultJson),
     modelSteps: tap.steps,
-    portCalls: ports.calls,
-    proposalsCreated: proposals.created.length,
+    portCalls: ports.calls.slice(callsBefore),
+    proposalsCreated: proposals.created.length - proposalsBefore,
+    replayedHistory: replayed,
     toolCalls,
     turnStatus: report.outcome,
   });
@@ -669,6 +805,11 @@ export type AgentEvalExpect = Readonly<{
     direction: "higher" | "lower" | null;
     item: SourcingBriefItemKey;
   }>;
+  /**
+   * The turn's context held at least one earlier turn as a stub: the chat was
+   * long enough that older turns no longer replay in full.
+   */
+  compactedHistory?: boolean;
   /** The conversation's focus after the turn. */
   focusAfter?: AgentEvalFocus;
   /** The turn's last model step is an answer in text, with no tool call. */
@@ -709,6 +850,7 @@ export type AgentEvalExpect = Readonly<{
 export type AgentEvalCheck =
   | "briefChange"
   | "confirmNeverExecutes"
+  | "compactedHistory"
   | "finalStepIsText"
   | "focusAfter"
   | "forbiddenTools"
@@ -761,6 +903,10 @@ export function scoreAgentEvalCase(
           item.direction === expect.briefChange.direction,
       ) ??
         false),
+  );
+  check(
+    "compactedHistory",
+    expect.compactedHistory !== true || observation.replayedHistory.stubs >= 1,
   );
   check(
     "requiredTools",

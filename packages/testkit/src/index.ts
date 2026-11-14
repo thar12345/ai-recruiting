@@ -14,6 +14,8 @@ export {
 export {
   agentEvalFeedbackPresets,
   agentEvalFindMorePresets,
+  agentEvalCompanyLookups,
+  agentEvalHistoryLimit,
   agentEvalId,
   agentEvalRuntimeGates,
   agentEvalPackPresets,
@@ -24,6 +26,7 @@ export {
   type AgentEvalCheck,
   type AgentEvalExpect,
   type AgentEvalFocus,
+  type AgentEvalHistoryTurn,
   type AgentEvalIdKey,
   type AgentEvalModelStep,
   type AgentEvalObservation,
