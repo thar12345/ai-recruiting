@@ -538,7 +538,8 @@ whole. The photo is the result's image, excluding LinkedIn's shared silhouette.
 - Snapshots referenced only by hidden rows are redacted 30 days after the newest
   reference by `redact-filtered-profile-snapshots-v1`, unless a calibration
   sample from `draw-sourcing-label-samples-v1` retains them until its
-  `retain_until`. See [sourcing-runs.md](sourcing-runs.md).
+  `retain_until`. The same pass nulls the judge's explanations kept for those
+  rows and leaves the verdict words. See [sourcing-runs.md](sourcing-runs.md).
 
 ## Known gaps
 

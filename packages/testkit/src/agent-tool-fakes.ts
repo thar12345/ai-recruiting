@@ -26,6 +26,7 @@ import {
   type JobDescriptionResolutionErrorCode,
   type PreparedRoleJobDescription,
   type PublicJobDescriptionResolverPort,
+  type SourcingHiddenVerdictRow,
 } from "@provena/application";
 import {
   sourcingSearchSpecSchema,
@@ -158,6 +159,10 @@ export type AgentToolFakeOptions = Readonly<{
    */
   groundedCompanies?:
     readonly GroundedCompany[] | (() => readonly GroundedCompany[]);
+  /** The kept verdicts of the Hidden people of each run, by run id. */
+  hiddenVerdicts?: Readonly<
+    Record<string, readonly SourcingHiddenVerdictRow[]>
+  >;
   /** Brief versions already stored for the focused Role, oldest first. */
   sourcingBriefVersions?: readonly AgentToolFakeBriefVersion[];
   members?: readonly AgentToolFakeMember[];
@@ -347,6 +352,9 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   /** Every brief save that reached the fake, in order, even a refused one. */
   readonly briefSaves: SaveAgentSourcingBriefCommand[] = [];
   readonly #briefVersions: AgentToolFakeBriefVersion[];
+  readonly #hiddenVerdicts: Readonly<
+    Record<string, readonly SourcingHiddenVerdictRow[]>
+  >;
   readonly #groundedCompanies:
     readonly GroundedCompany[] | (() => readonly GroundedCompany[]);
   readonly #draftsByKey = new Map<string, DraftRoleCreation>();
@@ -364,6 +372,7 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   constructor(options: AgentToolFakeOptions = {}) {
     this.#briefs = options.briefs ?? defaultAgentToolFakeBriefs;
     this.#briefVersions = [...(options.sourcingBriefVersions ?? [])];
+    this.#hiddenVerdicts = options.hiddenVerdicts ?? {};
     this.#groundedCompanies = options.groundedCompanies ?? [];
     this.#runs = options.runs ?? defaultAgentToolFakeRuns;
     this.#auditContext = options.auditContext;
@@ -1018,6 +1027,32 @@ export class FakeAgentToolPorts implements AgentToolPorts {
       return Promise.resolve({
         outcome: "loaded" as const,
         rows: fakeResultRows(run, command.resultIds),
+      });
+    };
+
+  readonly loadSourcingRunHiddenVerdicts: AgentToolPorts["loadSourcingRunHiddenVerdicts"] =
+    (command) => {
+      const scenario = this.#enter("loadSourcingRunHiddenVerdicts");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (scenario === "not_found" || run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      const all = (this.#hiddenVerdicts[run.runId] ?? []).toSorted(
+        (left, right) => left.resultId.localeCompare(right.resultId),
+      );
+      const after = all.filter(
+        (row) =>
+          command.afterResultId === null ||
+          row.resultId.localeCompare(command.afterResultId) > 0,
+      );
+      return Promise.resolve({
+        hasNext: after.length > command.limit,
+        hiddenCount: all.length,
+        outcome: "loaded" as const,
+        rows: after.slice(0, command.limit),
       });
     };
 

@@ -96,6 +96,11 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "sourcing_explain_run",
+    sha256: "9b5e07829d15408114866dd9ad5909eb2a51b29e84df9a8902c7a77bb9dafcb6",
+    version: 1,
+  },
+  {
     name: "sourcing_get_brief",
     sha256: "7df7fd5737c0ad1286b7565677f96c8b251be76ff7fbcc98bb6714e910716883",
     version: 1,
@@ -216,6 +221,13 @@ const declarations = [
     tier: "read",
   },
   {
+    name: "sourcing_explain_run",
+    personalData: "none",
+    resultKind: "sourcing_run_verdicts",
+    scope: "role",
+    tier: "read",
+  },
+  {
     name: "sourcing_get_brief",
     personalData: "none",
     resultKind: "sourcing_brief",
@@ -316,6 +328,7 @@ describe("the agent tool catalogue", () => {
     const sourcing = [
       "sourcing_list_packs",
       "sourcing_get_pack",
+      "sourcing_explain_run",
       "sourcing_get_brief",
       "sourcing_update_brief",
       "sourcing_ask_question",

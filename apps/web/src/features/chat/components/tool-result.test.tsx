@@ -40,6 +40,7 @@ import {
   sourcingBriefFixture,
   companyLookupFixture,
   sourcingQuestionLocationFixture,
+  sourcingRunVerdictsFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
   sourcingPackListFixture,
@@ -72,6 +73,7 @@ const readyCalls = [
   okCall("sourcing_brief", sourcingBriefFixture),
   okCall("company_lookup_results", companyLookupFixture),
   okCall("sourcing_question", sourcingQuestionLocationFixture),
+  okCall("sourcing_run_verdicts", sourcingRunVerdictsFixture),
   okCall("candidate_profile", candidateProfileFixture),
   okCall("sourcing_run_proposal", sourcingRunProposalFixture),
 ] as const;
@@ -96,6 +98,7 @@ const readyText: Record<
   company_lookup_results: "Companies found on the web",
   // Drawn with no brief to answer into, so only its title and a plain status.
   sourcing_question: "Not answered in this chat",
+  sourcing_run_verdicts: "Who the judge left out",
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
 };

@@ -129,6 +129,25 @@ export type CompanyLookupRowModel = Readonly<{
   roundName: string | null;
 }>;
 
+export type SourcingRunVerdictsRowModel = Readonly<{
+  id: string;
+  label: string;
+  met: number;
+  notEnoughEvidence: number;
+  notMet: number;
+  partly: number;
+}>;
+
+/** How many of a run's judged Hidden people each requirement hid, by verdict. */
+export type SourcingRunVerdictsModel = Readonly<{
+  countedPeople: number;
+  countsAreSample: boolean;
+  hiddenCount: number;
+  protectedRequirementCount: number;
+  rows: readonly SourcingRunVerdictsRowModel[];
+  runNumber: number;
+}>;
+
 /** The companies a web search found for the agent, as the Member can check them. */
 export type CompanyLookupModel = Readonly<{
   droppedCount: number;
@@ -291,6 +310,7 @@ export type ToolResultModels = {
   role_list: RoleListModel;
   sourcing_brief: SourcingBriefModel;
   sourcing_question: SourcingQuestionModel;
+  sourcing_run_verdicts: SourcingRunVerdictsModel;
   sourcing_run_proposal: SourcingRunProposalModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
@@ -305,7 +325,8 @@ export type EmptyMessageKey =
   | "toolResult.empty.roleChoice"
   | "toolResult.empty.roleList"
   | "toolResult.empty.sourcingPack"
-  | "toolResult.empty.sourcingPackList";
+  | "toolResult.empty.sourcingPackList"
+  | "toolResult.empty.sourcingRunVerdicts";
 
 /** Slugs and ids are path segments, never trusted as markup or as more path. */
 export function companyHref(slug: string): Route {
@@ -455,6 +476,26 @@ function toCompanyLookupModel(
         roundName: company.latestRound?.name ?? null,
       };
     }),
+  };
+}
+
+function toSourcingRunVerdictsModel(
+  data: ToolResultData<"sourcing_run_verdicts">,
+): SourcingRunVerdictsModel {
+  return {
+    countedPeople: data.countedPeople,
+    countsAreSample: data.countsAreSample,
+    hiddenCount: data.hiddenCount,
+    protectedRequirementCount: data.protectedRequirementCount,
+    rows: data.requirements.map((requirement) => ({
+      id: requirement.id,
+      label: requirement.label,
+      met: requirement.met,
+      notEnoughEvidence: requirement.notEnoughEvidence,
+      notMet: requirement.notMet,
+      partly: requirement.partly,
+    })),
+    runNumber: data.runNumber,
   };
 }
 
@@ -720,6 +761,12 @@ export const toolResultViews = {
     shape: "card",
     toModel: toSourcingQuestionModel,
   },
+  sourcing_run_verdicts: {
+    empty: (data) =>
+      data.hiddenCount === 0 ? "toolResult.empty.sourcingRunVerdicts" : null,
+    shape: "card",
+    toModel: toSourcingRunVerdictsModel,
+  },
   sourcing_run_proposal: {
     empty: neverEmpty,
     shape: "card",
@@ -939,6 +986,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.sourcing_question),
+      };
+    case "sourcing_run_verdicts":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_run_verdicts),
       };
     case "sourcing_run_proposal":
       return {

@@ -12,6 +12,8 @@ import {
   companyListFixture,
   companyLookupEmptyFixture,
   companyLookupFixture,
+  sourcingRunVerdictsEmptyFixture,
+  sourcingRunVerdictsFixture,
   conflictFixture,
   conversationFocusClearedFixture,
   conversationFocusCompanyFixture,
@@ -431,6 +433,51 @@ describe("role results", () => {
     });
     expect(keyExists("toolResult.empty.companyLookup.title")).toBe(true);
     expect(keyExists("toolResult.empty.companyLookup.description")).toBe(true);
+  });
+
+  it("maps hidden verdict counts to rows, and a run with none to the empty notice", () => {
+    expect(
+      toToolCallView(
+        okCall("sourcing_run_verdicts", sourcingRunVerdictsFixture),
+      ),
+    ).toMatchObject({
+      kind: "sourcing_run_verdicts",
+      view: {
+        model: {
+          countedPeople: 12,
+          countsAreSample: false,
+          hiddenCount: 12,
+          protectedRequirementCount: 1,
+          rows: [
+            {
+              id: "payments-infra",
+              label: "Worked on payments infrastructure",
+              met: 1,
+              notEnoughEvidence: 2,
+              notMet: 8,
+              partly: 1,
+            },
+            { id: "led-team", notMet: 3, partly: 5 },
+          ],
+          runNumber: 3,
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("sourcing_run_verdicts", sourcingRunVerdictsEmptyFixture),
+      ),
+    ).toMatchObject({
+      view: {
+        messageKey: "toolResult.empty.sourcingRunVerdicts",
+        state: "empty",
+      },
+    });
+    expect(keyExists("toolResult.empty.sourcingRunVerdicts.title")).toBe(true);
+    expect(keyExists("toolResult.empty.sourcingRunVerdicts.description")).toBe(
+      true,
+    );
   });
 
   it("maps a question to what its card asks and whether it can be skipped", () => {

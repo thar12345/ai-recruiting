@@ -125,6 +125,19 @@ test.describe("chat component kit", () => {
             .first(),
         ).toBeVisible();
 
+        // The hidden verdict counts: a list of requirements, the sample note
+        // and the protected-requirement note, and no person or link.
+        await expect(
+          page
+            .getByRole("list", {
+              name: chat.toolResult.sourcingRunVerdicts.listLabel,
+            })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(chat.toolResult.sourcingRunVerdicts.label).first(),
+        ).toBeVisible();
+
         // The search status card in every state: steps in flight, and how an
         // ended search ended, each in words.
         const jobCards = page.getByRole("group", {

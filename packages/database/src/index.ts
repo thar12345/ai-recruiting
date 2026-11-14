@@ -322,6 +322,10 @@ export {
   type AgentCompanyLookupQueryExecutor,
 } from "./agent-company-lookup-repository.ts";
 export {
+  createSourcingHiddenVerdictsRepository,
+  type SourcingHiddenVerdictsQueryExecutor,
+} from "./sourcing-hidden-verdicts-repository.ts";
+export {
   createAgentSourcingBriefRepository,
   type AgentSourcingBriefQueryExecutor,
 } from "./agent-sourcing-brief-repository.ts";

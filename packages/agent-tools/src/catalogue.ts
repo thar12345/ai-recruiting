@@ -12,6 +12,7 @@ import { rolesCreateDraft } from "./roles/roles-create-draft.ts";
 import { rolesList } from "./roles/roles-list.ts";
 import { rolesListOpen } from "./roles/roles-list-open.ts";
 import { sourcingAskQuestion } from "./sourcing/sourcing-ask-question.ts";
+import { sourcingExplainRun } from "./sourcing/sourcing-explain-run.ts";
 import { sourcingGetBrief } from "./sourcing/sourcing-get-brief.ts";
 import { sourcingRunSearch } from "./sourcing/sourcing-run-search.ts";
 import { sourcingUpdateBrief } from "./sourcing/sourcing-update-brief.ts";
@@ -29,6 +30,7 @@ export const agentToolCatalogue: readonly AgentTool[] = Object.freeze([
   rolesGetBrief,
   sourcingListPacks,
   sourcingGetPack,
+  sourcingExplainRun,
   sourcingGetBrief,
   candidateGetProfile,
   focusSet,

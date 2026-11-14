@@ -286,6 +286,7 @@ values
   ('sourcing_run_results', 19, 'band'),
   ('sourcing_run_results', 20, 'carried_from_result_id'),
   ('sourcing_run_results', 21, 'code_checklist_evidence_json'),
+  ('sourcing_run_results', 22, 'hidden_judgement_evidence_json'),
   ('candidate_evaluations', 1, 'id'),
   ('candidate_evaluations', 2, 'sourcing_run_result_id'),
   ('candidate_evaluations', 3, 'role_id'),

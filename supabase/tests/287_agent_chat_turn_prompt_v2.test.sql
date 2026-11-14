@@ -112,9 +112,5 @@ select is(
   1::bigint,
   'the revision row is recorded once');
 
-select ok(
-  (select pg_catalog.max(revision) = '20261114100200' from app.schema_revisions),
-  'the prompt revision is the head');
-
 select * from finish();
 rollback;

@@ -296,6 +296,10 @@
           "companyLookup": {
             "title": "No companies found",
             "description": "The web search found nothing for that description, so nothing can be added to the brief from it."
+          },
+          "sourcingRunVerdicts": {
+            "title": "No judged verdicts to show",
+            "description": "The judge hid no one in this run, or the verdicts were not kept for the people it hid."
           }
         },
         "roleBrief": {
@@ -369,6 +373,17 @@
           "founded": "Founded {year}",
           "round": "Latest round: {round}",
           "dropped": "{count, plural, one {# result} other {# results}} left out because the provider gave no usable id or name."
+        },
+        "sourcingRunVerdicts": {
+          "label": "Who the judge left out",
+          "summary": "{hidden, plural, one {# person was} other {# people were}} hidden by the judge in run {run, number}.",
+          "sample": "These counts cover the first {counted, number} of {hidden, number} people.",
+          "listLabel": "Hidden people by requirement",
+          "met": "Met {count, number}",
+          "partly": "Partly met {count, number}",
+          "notMet": "Not met {count, number}",
+          "notEnoughEvidence": "Not enough evidence {count, number}",
+          "protected": "{count, plural, one {# requirement is} other {# requirements are}} counted but not shown, because it tests a protected attribute."
         }
       },
       "notices": {
@@ -5102,7 +5117,8 @@
         "sidePanel": "Side panel",
         "sourcingBrief": "Search brief card",
         "companyLookup": "Company lookup results",
-        "sourcingQuestion": "Search brief question card"
+        "sourcingQuestion": "Search brief question card",
+        "sourcingRunVerdicts": "Hidden verdict counts card"
       },
       "states": {
         "loading": "Loading",
@@ -5121,6 +5137,7 @@
         "refusedSuppressed": "Refused: suppressed",
         "refusedUnreadableLink": "Refused: link could not be read",
         "cutShort": "Cut to the first rows",
+        "sample": "Counts from a sample",
         "focusKept": "Focus left as it was",
         "unavailableRetryable": "Unavailable, can retry",
         "unavailableFinal": "Unavailable, cannot retry",

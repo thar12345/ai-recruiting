@@ -211,6 +211,25 @@ const samples = {
     versionNumber: 1,
     whyAsking: "Your search needs named employers to look at first.",
   },
+  sourcing_run_verdicts: {
+    countedPeople: 12,
+    countsAreSample: false,
+    hiddenCount: 12,
+    packId: guid,
+    protectedRequirementCount: 1,
+    requirements: [
+      {
+        id: "payments-infra",
+        label: "Worked on payments infrastructure",
+        met: 1,
+        notEnoughEvidence: 2,
+        notMet: 8,
+        partly: 1,
+      },
+    ],
+    roleId: guid,
+    runNumber: 3,
+  },
   sourcing_brief: {
     brief: emptySourcingBrief(null),
     briefId: null,

@@ -2334,6 +2334,22 @@ export {
   type SourcingRequirementVerdict,
 } from "./sourcing-packs.ts";
 export {
+  loadSourcingHiddenVerdictSummary,
+  sourcingHiddenVerdicts,
+  sourcingHiddenVerdictsMaximumPages,
+  sourcingHiddenVerdictsPageSize,
+  type LoadSourcingHiddenVerdictSummaryResult,
+  type LoadSourcingRunHiddenVerdictsCommand,
+  type LoadSourcingRunHiddenVerdictsOutcome,
+  type SourcingHiddenRequirementCounts,
+  type SourcingHiddenRequirementVerdict,
+  type SourcingHiddenVerdict,
+  type SourcingHiddenVerdictRow,
+  type SourcingHiddenVerdictSummary,
+  type SourcingHiddenVerdictsError,
+  type SourcingHiddenVerdictsPort,
+} from "./sourcing-hidden-verdicts.ts";
+export {
   loadSourcingDuplicateDecisionRows,
   sourcingDuplicateDecisionRowsMaximumResultIds,
   type SourcingDuplicateDecisionRow,

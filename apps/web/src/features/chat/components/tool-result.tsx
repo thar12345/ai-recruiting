@@ -45,6 +45,7 @@ import { SourcingBriefCard } from "@/features/chat/components/sourcing-brief-car
 import { SourcingQuestionCard } from "@/features/chat/components/sourcing-question-card";
 import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card";
 import { SourcingPackListCard } from "@/features/chat/components/sourcing-pack-list-card";
+import { SourcingRunVerdictsCard } from "@/features/chat/components/sourcing-run-verdicts-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
@@ -87,6 +88,7 @@ export const toolResultComponents = {
   role_list: RoleListCard,
   sourcing_brief: SourcingBriefCard,
   sourcing_question: SourcingQuestionCard,
+  sourcing_run_verdicts: SourcingRunVerdictsCard,
   sourcing_run_proposal: SourcingRunProposalSummary,
   sourcing_pack: SourcingPackCard,
   sourcing_pack_list: SourcingPackListCard,

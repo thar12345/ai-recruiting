@@ -431,6 +431,52 @@ export const companyLookupFixture: ToolResultData<"company_lookup_results"> = {
 export const companyLookupEmptyFixture: ToolResultData<"company_lookup_results"> =
   { companies: [], droppedCount: 0, query: "no such kind of company" };
 
+export const sourcingRunVerdictsFixture: ToolResultData<"sourcing_run_verdicts"> =
+  {
+    countedPeople: 12,
+    countsAreSample: false,
+    hiddenCount: 12,
+    packId: chatFixtureIds.packA1,
+    protectedRequirementCount: 1,
+    requirements: [
+      {
+        id: "payments-infra",
+        label: "Worked on payments infrastructure",
+        met: 1,
+        notEnoughEvidence: 2,
+        notMet: 8,
+        partly: 1,
+      },
+      {
+        id: "led-team",
+        label: "Has led a team of five or more",
+        met: 0,
+        notEnoughEvidence: 4,
+        notMet: 3,
+        partly: 5,
+      },
+    ],
+    roleId: chatFixtureIds.roleA1,
+    runNumber: 3,
+  };
+
+export const sourcingRunVerdictsSampleFixture: ToolResultData<"sourcing_run_verdicts"> =
+  {
+    ...sourcingRunVerdictsFixture,
+    countedPeople: 2_000,
+    countsAreSample: true,
+    hiddenCount: 2_400,
+    protectedRequirementCount: 0,
+  };
+
+export const sourcingRunVerdictsEmptyFixture: ToolResultData<"sourcing_run_verdicts"> =
+  {
+    ...sourcingRunVerdictsFixture,
+    countedPeople: 0,
+    hiddenCount: 0,
+    requirements: [],
+  };
+
 export const roleDetailCompleteFixture: ToolResultData<"role_detail"> = {
   company: northwind,
   roleId: chatFixtureIds.roleA1,

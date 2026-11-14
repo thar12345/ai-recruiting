@@ -141,7 +141,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none    | none          | None.        |
 | `company_lookup`                                                                  | `ai_work`       | none    | none          | `exa_search` |
 | `roles_list_open`                                                                 | `read`          | company | none          | None.        |
-| `sourcing_list_packs`, `sourcing_get_brief`                                       | `read`          | role    | none          | None.        |
+| `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`          | role    | none          | None.        |
 | `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role    | candidate     | None.        |
 | `focus_set`, `conversation_rename`                                                | `internal_edit` | none    | none          | None.        |
 | `roles_create_draft`                                                              | `internal_edit` | company | none          | None.        |
@@ -187,7 +187,12 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `private.record_agent_company_lookup_cost`, and on a 429 records the cooldown
   from Retry-After. A call is never retried, and a call already marked dispatched
   is never sent again. A row with no id, an id over 64 characters or a name that
-  is not a plain label is dropped. The result lists each company's
+  is not a plain label is dropped, and every text and number is held to the
+  response schema's own limits (UTF-16 units, never inside a surrogate pair;
+  a number past its range becomes null), so a paid answer is never rejected as
+  malformed. The whole call, gate waits included, has a 20-second budget counted
+  from the route's start; the web client waits 22 seconds and the route's
+  `maxDuration` is 25 seconds. The result lists each company's
   `providerCompanyId` and name, which are the only companies a brief may name.
 - The search brief is the answers a search needs before one is proposed: target
   and excluded companies, location, seniority, education, compensation and
@@ -202,13 +207,23 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `packages/application/src/sourcing-brief.ts`. A save builds the whole next
   version from the stored one, parses it, refuses age or gender wording the
   Member did not write, checks an education citation against the Role Brain,
-  holds every company to the ids an ok `company_lookup` of this chat returned
-  (and replaces its name with the lookup's), and calls
+  holds every company newly added to the ids an ok `company_lookup` of this chat
+  returned (a company the stored brief already holds stays valid, because the
+  grounded read returns only the newest 500), replaces each name with the
+  lookup's, and calls
   `private.save_agent_sourcing_brief`, which repeats the grounding, compares the
   version the writer read and writes `agent.sourcing_brief_saved` with the version
   and source only. An agent write must come from a running call of the update
   tool, and a Member's write is refused while a turn runs. Every call runs inside
   `withAgentContext`, so the audit row names the turn and the call.
+- A claim that the Member said something is checked against what they said. The
+  tool context carries `memberMessage`, the words the turn answers (null for a
+  retried turn). Age or gender wording with origin `member`, an education
+  requirement set or dropped as the Member's, and education details with origin
+  `member` are accepted only when that message contains the wording, or mentions
+  education and holds every school and field named. Wording the stored brief
+  already holds is left alone when its item is unchanged. A Member's own write
+  through the card needs no message.
 - `sourcing_ask_question` asks one question about one open brief item and writes
   it as the brief's `pendingQuestion` (the item, the turn and the call). It
   refuses an item already answered (`item_answered`), a second question in the
@@ -232,6 +247,12 @@ lists are in `packages/agent-tools/src/contract.ts`.
 - `sourcing_run_search` refuses `brief_not_ready` while a brief this chat stored
   for the Role has a required item open. A chat that stored no brief is not held
   back, because its search was saved and approved on the Role's own screen.
+- `sourcing_explain_run` takes a pack id and says how many people the judge hid
+  and, for each requirement that does not test a protected attribute, how many it
+  found met, partly met, not met or could not decide. It reads the verdicts kept
+  for Hidden people (see [sourcing-runs.md](sourcing-runs.md)) and returns counts
+  only: no person, no explanation. Its card is
+  `sourcing-run-verdicts-card.tsx`.
 - Prompt version 2 (`agent_chat_turn`, seeded inactive beside version 1 by
   `20261114100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
   agent to build the brief: read it, record what a Brain answers, ask one

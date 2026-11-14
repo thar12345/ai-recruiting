@@ -294,6 +294,19 @@ Tables `app.company_facts` (key `provider_company_id`),
   while any judged requirement is unconfirmed. A judged `not` or a failed code
   rule still hides. `private.rank_checklist_run_results` orders near misses by
   how few requirements are unverified, then by score times closeness.
+- A judged Hidden person keeps the judge's verdicts. The hidden branch of
+  `private.settle_sourcing_judgement_batch` stores
+  `sourcing_run_results.hidden_judgement_evidence_json`: for each requirement the
+  judge assessed, its id, code status, verdict and explanation, built by
+  `private.sourcing_hidden_judgement_evidence`. A row hidden by the code rules
+  alone, and every row that is not hidden, keeps it null, and a check allows it
+  only when `band` is `hidden`. When `private.redact_expired_filtered_profile_snapshots`
+  blanks a snapshot it also nulls the explanations of that snapshot's rows and
+  keeps the verdict words. `private.load_sourcing_run_hidden_verdicts` is the web's
+  read, per run and Role, by result id: person id, requirement label, status,
+  verdict and explanation, never profile text. The chat's `sourcing_explain_run`
+  sums it into counts per requirement through `loadSourcingHiddenVerdictSummary`
+  and names no person.
 - The judge's input is `toJudgeProfile` (`sourcing-profile-projection.ts`):
   `toModelPreviewSample` plus the stored `profileText` and the cached
   description of the person's current employer, each null when absent. Both are

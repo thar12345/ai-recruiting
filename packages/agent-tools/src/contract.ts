@@ -10,6 +10,7 @@ import type {
   RoleDashboardPort,
   RoleIntakePort,
   SourcingBriefPort,
+  SourcingHiddenVerdictsPort,
   SourcingWorkspacePort,
   SourcingCardProfilesPort,
   SourcingPacksPort,
@@ -82,6 +83,7 @@ export type AgentToolPorts = Pick<
   SourcingCardProfilesPort &
   SourcingPacksPort &
   SourcingBriefPort &
+  SourcingHiddenVerdictsPort &
   AgentRoleBriefPort &
   ActingMemberPort;
 

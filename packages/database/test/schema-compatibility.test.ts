@@ -643,8 +643,14 @@ describe("schema compatibility", () => {
     // The agent chat prompt v2 revision seeds an inactive prompt row and nothing
     // else, so neither runtime minimum moves: no build reads the row until a
     // reviewed rollout activates it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100200");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100000");
+    // The hidden judgement verdicts revision adds a nullable column, a helper and
+    // the web's read of a run's Hidden verdicts, and patches two bodies that
+    // behave as before for every row but a judged Hidden one. The web build
+    // calls the new read, so the web minimum moves to it. The worker minimum and
+    // the ledger floor stay put: an older worker settles through the same
+    // signature and simply keeps nothing extra.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100300");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100300");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

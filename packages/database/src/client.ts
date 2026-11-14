@@ -59,6 +59,7 @@ import type {
   SourcingVersionRequirementLabelsPort,
   SourcingPacksPort,
   SourcingBriefPort,
+  SourcingHiddenVerdictsPort,
   AgentRoleBriefPort,
   SourcingStatusPort,
   CandidateStagePort,
@@ -351,6 +352,7 @@ import {
 import { createAgentCompanyLookupRepository } from "./agent-company-lookup-repository.ts";
 import { createAgentJobWatchRepository } from "./agent-job-watch-repository.ts";
 import { createAgentSourcingBriefRepository } from "./agent-sourcing-brief-repository.ts";
+import { createSourcingHiddenVerdictsRepository } from "./sourcing-hidden-verdicts-repository.ts";
 import { createAgentAuditScope } from "./agent-audit-context.ts";
 import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
 import { createChatPilotRepository } from "./chat-pilot-repository.ts";
@@ -391,6 +393,7 @@ export interface Database
     AgentCompanyLookupPort,
     AgentJobWatchPort,
     SourcingBriefPort,
+    SourcingHiddenVerdictsPort,
     AgentProposalCreationPort,
     AgentProposalConfirmationPort,
     AgentProposalCardPort,
@@ -831,6 +834,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentSourcingBriefs = createAgentSourcingBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const sourcingHiddenVerdicts = createSourcingHiddenVerdictsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3672,6 +3679,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentSourcingBriefs.loadAgentConversationGroundedCompanies(
+        ...arguments_,
+      );
+    },
+    loadSourcingRunHiddenVerdicts: async (
+      ...arguments_: Parameters<
+        SourcingHiddenVerdictsPort["loadSourcingRunHiddenVerdicts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return sourcingHiddenVerdicts.loadSourcingRunHiddenVerdicts(
         ...arguments_,
       );
     },

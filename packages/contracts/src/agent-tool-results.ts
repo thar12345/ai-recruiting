@@ -32,6 +32,7 @@ export const toolResultKinds = Object.freeze([
   "sourcing_pack",
   "sourcing_brief",
   "sourcing_question",
+  "sourcing_run_verdicts",
   "company_lookup_results",
   "candidate_profile",
 ] as const);
@@ -379,6 +380,32 @@ export const toolResultDataSchemas = Object.freeze({
     versionNumber: z.int().min(1),
     whyAsking: z.string().min(1).max(160),
   }),
+  /**
+   * How many of a run's judged Hidden people each requirement hid, by the
+   * judge's verdict. Counts only: no person, no explanation, and no label for a
+   * requirement that tests a protected attribute.
+   */
+  sourcing_run_verdicts: z.strictObject({
+    countedPeople: z.int().min(0),
+    countsAreSample: z.boolean(),
+    hiddenCount: z.int().min(0),
+    packId: z.guid(),
+    protectedRequirementCount: z.int().min(0).max(packRequirementMaximum),
+    requirements: z
+      .array(
+        z.strictObject({
+          id: z.string().min(1).max(64),
+          label: z.string().max(200),
+          met: z.int().min(0),
+          notEnoughEvidence: z.int().min(0),
+          notMet: z.int().min(0),
+          partly: z.int().min(0),
+        }),
+      )
+      .max(packRequirementMaximum),
+    roleId: z.guid(),
+    runNumber: z.int().min(1),
+  }),
   role_draft: z.strictObject({
     company,
     focus: z.strictObject({
@@ -553,6 +580,9 @@ export const toolResultSchemas = Object.freeze({
   ),
   sourcing_question: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_question,
+  ),
+  sourcing_run_verdicts: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_run_verdicts,
   ),
   company_lookup_results: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_lookup_results,

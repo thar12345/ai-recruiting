@@ -40,6 +40,9 @@ import {
   roleListEmptyFixture,
   companyLookupEmptyFixture,
   companyLookupFixture,
+  sourcingRunVerdictsEmptyFixture,
+  sourcingRunVerdictsFixture,
+  sourcingRunVerdictsSampleFixture,
   sourcingBriefEmptyFixture,
   sourcingQuestionCompaniesFixture,
   sourcingQuestionLocationFixture,
@@ -92,6 +95,7 @@ type GroupId =
   | "companyCard"
   | "companyList"
   | "companyLookup"
+  | "sourcingRunVerdicts"
   | "conflict"
   | "conversationFocus"
   | "conversationTitle"
@@ -171,6 +175,7 @@ type StateId =
   | "ready"
   | "required"
   | "redacted"
+  | "sample"
   | "refusedNotFound"
   | "refusedSuppressed"
   | "refusedUnreadableLink"
@@ -511,6 +516,30 @@ function ToolResults() {
         <Sample state="empty">
           <ToolResultView
             call={okCall("company_lookup_results", companyLookupEmptyFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingRunVerdicts">
+        <Sample state="loading">{loading("sourcing_run_verdicts")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_run_verdicts", sourcingRunVerdictsFixture)}
+          />
+        </Sample>
+        <Sample state="sample">
+          <ToolResultView
+            call={okCall(
+              "sourcing_run_verdicts",
+              sourcingRunVerdictsSampleFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall(
+              "sourcing_run_verdicts",
+              sourcingRunVerdictsEmptyFixture,
+            )}
           />
         </Sample>
       </Group>
