@@ -1188,7 +1188,7 @@ export type LoadSourcingWorkspaceResult =
  * `threads` still list every thread the Role has.
  */
 export async function loadSourcingWorkspace(
-  port: SourcingWorkspacePort,
+  port: Pick<SourcingWorkspacePort, "loadSourcingWorkspace">,
   actor: SourcingWorkspaceActor,
   roleId: string,
   strategyId: string | null,

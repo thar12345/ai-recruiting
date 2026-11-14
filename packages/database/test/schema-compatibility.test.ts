@@ -570,9 +570,67 @@ describe("schema compatibility", () => {
     // so this revision moves the head without raising a runtime floor.
     // The Company Brain claim reasoning settlement replaces the worker claim
     // with the same signature and row shape, so only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113220401");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261105171311");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261101021039");
+    // The agent conversation storage revision adds four tables, web doors
+    // nothing calls yet and a wider ai_runs tool-call check an older build
+    // never reaches, so only the head moves; the web minimum moves when the
+    // streaming route that calls the doors ships.
+    // The agent tool read doors are new web-only functions that nothing calls
+    // yet, so this revision moves the head without raising a runtime floor. The
+    // web minimum moves when a web build first calls them.
+    // The requester check revision changes what the worker's page claim does:
+    // it settles a revoked requester's run failed, and a worker that predates
+    // it keeps claiming pages for a Member who has lost access, so the worker
+    // minimum moves to it. A worker that predates the new outcome still fails
+    // closed, because the claim has already settled the run and its decoder
+    // throws on the unknown answer. Web only reads the failure code, so its
+    // minimum and the ledger floor stay put; a deployed web that has not
+    // learned the code throws on a run that failed with it, which needs a
+    // revocation and a claim inside the deploy window.
+    // The agent turn runtime revision adds the fenced context door that the
+    // streaming route calls on every turn, so the web minimum moves to it: a web
+    // build that calls the door against an older database would fail every turn.
+    // The worker minimum and the ledger floor stay put: no worker calls the new
+    // door, and the prompt row it seeds is inactive.
+    // The chat pilot revision adds the enrollment table and two web read doors
+    // the chat routes call, so the web minimum moves to it. The worker minimum
+    // and the ledger floor stay put: no worker reads the table, and an older
+    // web build never reaches the doors.
+    // The agent proposed actions revision adds the proposals table, one
+    // nullable column and five web doors that the confirmation flow calls, and
+    // recreates the settle door so a proposed call needs its proposal, so the
+    // web minimum moves to it. The worker minimum and the ledger floor stay put:
+    // no worker reads the table, and an older web build never produces a
+    // proposed call.
+    // The agent transcript retention revision adds the redaction door the
+    // worker's daily sweep calls and three keys on every tool call the web reads
+    // (redactedAt, checkedPersonIds and suppressedPersonIds), which its decoder
+    // now requires, so both minimums move to it. The ledger floor stays put: no
+    // deployed build calls the door or reads the keys.
+    // The agent sourcing reads revision adds three web-only doors the agent
+    // tool catalogue calls from the chat turn route, so the web minimum moves
+    // to it. No worker calls them and an older web never did, so the worker
+    // minimum and the ledger floor stay put.
+    // The AI run cost revision adds door signatures that carry a priced cost
+    // beside the existing ones. A worker or web build that prices calls the new
+    // signatures, so each minimum moves to it. The ledger floor stays put: the
+    // old signatures remain and an older build records every run unknown.
+    // The agent job watches revision adds the watches table, the trigger on
+    // sourcing_runs that notifies them and two web reads, and recreates the
+    // settle door and the turn context read. The web minimum moves to it
+    // because the chat routes call the reads. The worker minimum and the ledger
+    // floor stay put: an older worker still writes run statuses correctly, and
+    // the trigger tells the watches whichever build wrote the status.
+    // The agent audit context revision adds the trigger that attributes a
+    // tool call's or a confirmation's audit rows to its turn or proposal,
+    // recreates the settle door so it names its proposal, and adds the turn
+    // audit read. The web build is what opens that context, and a new web build
+    // against a schema without the trigger would silently skip attribution, so
+    // the web minimum moves to it and readiness fails closed there. The worker
+    // minimum and the ledger floor stay put: no worker opens a context or calls
+    // the settle door, and an older web build never opens one.
+    expect(MAX_SCHEMA_REVISION).toBe("20261113231000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113231000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

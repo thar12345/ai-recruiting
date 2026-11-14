@@ -190,3 +190,95 @@ describe("candidate decision context version 3 (chat)", () => {
     ).toBe(false);
   });
 });
+
+describe("candidate decision context version 4 (chat, with its source)", () => {
+  const member = {
+    schemaVersion: 4,
+    view: "chat",
+    turnId: "00000000-0000-4000-8000-000000000481",
+    cardOrdinal: 2,
+    cardsShown: 5,
+    band: "near_miss",
+    promptVersionId: "00000000-0000-4000-8000-000000000482",
+    dwellMs: 1200,
+    dialogOpenMs: null,
+    firstReasonCode: null,
+    source: "member",
+    proposedActionId: null,
+  } as const;
+  const proposal = {
+    ...member,
+    source: "agent_proposal",
+    proposedActionId: "00000000-0000-4000-8000-000000000483",
+  } as const;
+
+  it("accepts a Member's own decision and a confirmed proposal", () => {
+    expect(candidateDecisionContextSchema.parse(member)).toEqual(member);
+    expect(candidateDecisionContextSchema.parse(proposal)).toEqual(proposal);
+  });
+
+  it("keeps the keys in the version 3 order, then the source and the proposal", () => {
+    expect(Object.keys(candidateDecisionContextSchema.parse(proposal))).toEqual(
+      [
+        "schemaVersion",
+        "view",
+        "turnId",
+        "cardOrdinal",
+        "cardsShown",
+        "band",
+        "promptVersionId",
+        "dwellMs",
+        "dialogOpenMs",
+        "firstReasonCode",
+        "source",
+        "proposedActionId",
+      ],
+    );
+  });
+
+  it.each([
+    [
+      "a proposal named on a Member decision",
+      { proposedActionId: proposal.proposedActionId },
+    ],
+    ["a proposal decision without its proposal", { source: "agent_proposal" }],
+    [
+      "a proposal id that is not a uuid",
+      { source: "agent_proposal", proposedActionId: "proposal" },
+    ],
+    ["an unknown source", { source: "agent" }],
+    ["a null source", { source: null }],
+    ["the table view", { view: "table" }],
+    ["a card past the cards shown", { cardOrdinal: 6 }],
+    ["a turn id that is not a uuid", { turnId: "turn" }],
+    ["a version 1 key", { page: 1 }],
+  ])("refuses %s", (_label, overrides) => {
+    expect(
+      candidateDecisionContextSchema.safeParse({ ...member, ...overrides })
+        .success,
+    ).toBe(false);
+  });
+
+  it("refuses a missing source or proposal key", () => {
+    for (const key of ["source", "proposedActionId"] as const) {
+      const incomplete: Record<string, unknown> = { ...member };
+      delete incomplete[key];
+      expect(candidateDecisionContextSchema.safeParse(incomplete).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it("keeps version 3 free of the new keys", () => {
+    const v3: Record<string, unknown> = { ...member, schemaVersion: 3 };
+    delete v3.source;
+    delete v3.proposedActionId;
+    expect(candidateDecisionContextSchema.safeParse(v3).success).toBe(true);
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...member,
+        schemaVersion: 3,
+      }).success,
+    ).toBe(false);
+  });
+});

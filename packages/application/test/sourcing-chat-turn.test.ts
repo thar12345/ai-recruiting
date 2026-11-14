@@ -64,6 +64,15 @@ const validSpec = Object.freeze({
   sort: "stable",
 });
 
+const usage = (inputTokens: number, outputTokens: number) =>
+  Object.freeze({
+    cachedInputTokens: 0,
+    inputTokens,
+    outputTokens,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  });
+
 function command(
   overrides: Partial<RequestSourcingChatTurnCommand> = {},
 ): RequestSourcingChatTurnCommand {
@@ -126,16 +135,21 @@ const clock = Object.freeze({
   now: () => new Date("2026-09-18T00:00:00.000Z"),
 });
 
+/** After the model's price came into force: the table reads the day of the call. */
+const pricedClock = Object.freeze({
+  now: () => new Date("2026-11-13T00:00:00.000Z"),
+});
+
 function drafted(
   spec: unknown = validSpec,
   assumptions: readonly string[] = [],
 ): SourcingChatAgentOutcome {
   return Object.freeze({
     assumptions,
-    costMinor: 0,
     inputTokenCount: 10,
     outcome: "drafted" as const,
     outputTokenCount: 20,
+    usage: usage(10, 20),
     questions: null,
     reply: "I added a title filter.",
     spec,
@@ -436,7 +450,7 @@ describe("running a sourcing chat turn", () => {
         resolve: unavailableSourcingResolve,
       },
       ids.job,
-      clock,
+      pricedClock,
     );
 
     expect(result).toStrictEqual({
@@ -455,6 +469,8 @@ describe("running a sourcing chat turn", () => {
     expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         agentReply: "I added a title filter.",
+        // gpt-5.6-luna: 10 input at 200 and 20 output at 1,200 nano-USD a token.
+        aiCost: { costMicroUsd: 26, status: "calculated" },
         aiRunId: ids.aiRun,
         assumptions: ["Assumed Ramp means the company Ramp."],
         claimToken: ids.claimToken,
@@ -463,6 +479,33 @@ describe("running a sourcing chat turn", () => {
         jobId: ids.job,
         spec: validSpec,
       }),
+    );
+  });
+
+  it("records a turn whose rounds reported no usage as unknown, never a calculated zero", async () => {
+    const database = port();
+    await runSourcingChatTurn(
+      database,
+      agent(
+        Object.freeze({
+          ...drafted(validSpec),
+          usage: null,
+        }),
+      ),
+      {
+        companyFacts: null,
+        companyLookup: unavailableSourcingCompanyLookup,
+        explore: unavailableSourcingExploreValues,
+        findCompanies: unavailableSourcingFindCompanies,
+        preview: unavailableSourcingPeoplePreview,
+        resolve: unavailableSourcingResolve,
+      },
+      ids.job,
+      pricedClock,
+    );
+
+    expect(database.completeSourcingChatTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ aiCost: { status: "unknown" } }),
     );
   });
 
@@ -481,10 +524,10 @@ describe("running a sourcing chat turn", () => {
       agent(
         Object.freeze({
           assumptions: [],
-          costMinor: 0,
           inputTokenCount: 5,
           outcome: "drafted" as const,
           outputTokenCount: 5,
+          usage: usage(5, 5),
           questions: null,
           reply: "Should this include contractors, or full-time only?",
           spec: null,
@@ -2066,10 +2109,10 @@ describe("preview_people's filters-equality rule (F9, PRO-259)", () => {
       }
       return Object.freeze({
         assumptions: [],
-        costMinor: 0,
         inputTokenCount: 5,
         outcome: "drafted" as const,
         outputTokenCount: 5,
+        usage: usage(5, 5),
         questions: null,
         reply: "Should this include contractors, or full-time only?",
         spec: null,
@@ -2858,10 +2901,10 @@ describe("running an analysis turn (PRO-467)", () => {
         summary: analysisSummary,
         verdict: "too_broad" as const,
       },
-      costMinor: 0,
       inputTokenCount: 10,
       outcome: "analyzed" as const,
       outputTokenCount: 20,
+      usage: usage(10, 20),
     }) as SourcingChatAgentOutcome;
   }
 

@@ -1,0 +1,736 @@
+import type { Route } from "next";
+import { z } from "zod";
+
+import {
+  isToolResultKind,
+  toolResultSchemas,
+  type SourcingRequirementVerdict,
+  type ToolRefusalCode,
+  type ToolResultData,
+  type ToolResultKind,
+} from "@provena/contracts";
+import type { RoleDashboardFilter, RoleLifecycleStatus } from "@provena/domain";
+
+import type { CompanyAvatarProps } from "@/features/companies/components/company-avatar";
+
+import type {
+  AnyChatToolCall,
+  ChatPart,
+  ChatToolCall,
+} from "@/features/chat/chat-part-contract";
+
+export type RoleCountsModel = Readonly<{
+  active: number;
+  archived: number;
+  draft: number;
+}>;
+
+export type MemberIdentityModel = Readonly<{ displayName: string | null }>;
+
+export type CompanyModel = Readonly<{
+  avatar: CompanyAvatarProps;
+  companyId: string;
+  domain: string | null;
+  href: Route;
+  name: string;
+}>;
+
+export type CompanyDetailModel = CompanyModel &
+  Readonly<{ roleCounts: RoleCountsModel }>;
+
+export type CompanyListModel = Readonly<{
+  companies: readonly CompanyModel[];
+}>;
+
+export type RoleHealthModel = Readonly<{
+  approvedThisWeek: number;
+  behindTarget: boolean;
+  pendingCount: number;
+  pendingSignal: "current" | "none" | "overdue";
+  weeklyTarget: number;
+}>;
+
+export type RoleRowModel = Readonly<{
+  /** Null when no Member is assigned; a null name is an assignee we cannot name. */
+  assignee: Readonly<{ name: string | null }> | null;
+  companyHref: Route;
+  companyName: string;
+  health: RoleHealthModel | null;
+  href: Route;
+  roleId: string;
+  status: RoleLifecycleStatus;
+  title: string;
+}>;
+
+export type RoleListModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }> | null;
+  counts: RoleCountsModel;
+  filter: RoleDashboardFilter;
+  rows: readonly RoleRowModel[];
+}>;
+
+export type RoleSetupItemKey =
+  "hiringManager" | "jobDescription" | "scheduling" | "slackChannel";
+
+export type RoleDetailModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }>;
+  href: Route;
+  roleId: string;
+  setup: readonly Readonly<{ done: boolean; item: RoleSetupItemKey }>[];
+  status: RoleLifecycleStatus;
+  title: string;
+  weeklyTarget: number;
+}>;
+
+export type RoleBriefBrainState =
+  ToolResultData<"role_brief">["roleBrain"]["state"];
+
+/**
+ * A Role's context as counts and states. The Brain and job description text
+ * the model reads stays out of the model: the card says what exists, not what
+ * it says.
+ */
+export type RoleBriefModel = Readonly<{
+  companyBrain: Readonly<{ itemCount: number }>;
+  company: Readonly<{ href: Route; name: string }>;
+  href: Route;
+  jobDescription: Readonly<{
+    characterCount: number;
+    sourceKind: "pasted_text" | "uploaded_file" | "url";
+  }> | null;
+  roleBrain: Readonly<{ itemCount: number; state: RoleBriefBrainState }>;
+  roleId: string;
+  status: RoleLifecycleStatus;
+  title: string;
+}>;
+
+export type SourcingPackStatus = ToolResultData<"sourcing_pack">["status"];
+
+export type SourcingPackListRowModel = Readonly<{
+  href: Route;
+  matches: number;
+  nearMisses: number;
+  packId: string;
+  readable: boolean;
+  runNumber: number;
+  /** The run's start as an ISO instant, drawn as a UTC date. */
+  startedAt: string;
+  status: SourcingPackStatus;
+  threadNumber: number;
+}>;
+
+export type SourcingPackListModel = Readonly<{
+  rows: readonly SourcingPackListRowModel[];
+  total: number;
+}>;
+
+/** A candidate as a pack card draws it: initials and the person it belongs to. */
+export type SourcingPackChipModel = Readonly<{
+  candidateId: string;
+  initials: string;
+  personId: string;
+}>;
+
+export type SourcingPackModel = Readonly<{
+  /** The people the conversation read looked up; absent when nobody did, as for a call streamed live. */
+  checkedPersonIds: readonly string[] | undefined;
+  /** Where the pack's run is reviewed; the side panel replaces it later. */
+  href: Route;
+  matchCandidates: readonly SourcingPackChipModel[];
+  matches: number;
+  nearMissCandidates: readonly SourcingPackChipModel[];
+  nearMisses: number;
+  /** Every requirement's label, a protected one included, as the Sourcing tab shows them. */
+  requirementLabels: readonly string[];
+  runNumber: number;
+  status: SourcingPackStatus;
+  /** Absent when nobody checked, as for a call streamed live. */
+  suppressedPersonIds: readonly string[] | undefined;
+  threadNumber: number;
+}>;
+
+export type CandidateProfileRequirementModel = Readonly<{
+  explanation: string | null;
+  label: string;
+  verdict: SourcingRequirementVerdict;
+}>;
+
+export type CandidateProfileModel = Readonly<{
+  band: "match" | "near_miss";
+  /** The people the conversation read looked up; absent when nobody did, as for a call streamed live. */
+  checkedPersonIds: readonly string[] | undefined;
+  currentCompanyName: string | null;
+  currentTitle: string | null;
+  fullName: string;
+  headline: string | null;
+  href: Route;
+  location: string | null;
+  monthsInCurrentRole: number | null;
+  personId: string;
+  requirements: readonly CandidateProfileRequirementModel[];
+  suppressedPersonIds: readonly string[] | undefined;
+  yearsOfExperience: number | null;
+}>;
+
+/** The names the chat focus now carries; both null means the focus was cleared. */
+export type ConversationFocusModel = Readonly<{
+  company: string | null;
+  role: string | null;
+}>;
+
+/** The header shows the title, so a title result is drawn from nothing more. */
+export type ConversationTitleModel = Readonly<{ applied: boolean }>;
+
+/** The paid search a proposal card asks the Member to confirm. */
+export type SourcingRunProposalModel = Readonly<{
+  companyName: string;
+  /** Dollars, from the cap in millionths the proposal was bound to. */
+  costCapUsd: number;
+  requestedMatchCount: number;
+  roleHref: Route;
+  roleTitle: string;
+  threadNumber: number;
+  threadTitle: string | null;
+  versionNumber: number;
+}>;
+
+/** What each result kind is drawn from. A kind without a model fails to compile. */
+export type ToolResultModels = {
+  candidate_profile: CandidateProfileModel;
+  conversation_focus: ConversationFocusModel;
+  conversation_title: ConversationTitleModel;
+  company_detail: CompanyDetailModel;
+  company_list: CompanyListModel;
+  member_identity: MemberIdentityModel;
+  role_brief: RoleBriefModel;
+  role_detail: RoleDetailModel;
+  role_list: RoleListModel;
+  sourcing_run_proposal: SourcingRunProposalModel;
+  sourcing_pack: SourcingPackModel;
+  sourcing_pack_list: SourcingPackListModel;
+};
+
+/** The silhouette a loading result takes while it waits. */
+export type ToolResultShape = "card" | "line" | "list";
+
+export type EmptyMessageKey =
+  | "toolResult.empty.companyList"
+  | "toolResult.empty.roleList"
+  | "toolResult.empty.sourcingPack"
+  | "toolResult.empty.sourcingPackList";
+
+/** Slugs and ids are path segments, never trusted as markup or as more path. */
+export function companyHref(slug: string): Route {
+  return `/companies/${encodeURIComponent(slug)}` as Route;
+}
+
+export function roleHref(roleId: string): Route {
+  return `/roles/${encodeURIComponent(roleId)}` as Route;
+}
+
+/** The Sourcing tab on one search thread, where a pack's run is reviewed. */
+export function sourcingThreadHref(roleId: string, threadId: string): Route {
+  return `/roles/${encodeURIComponent(roleId)}/sourcing?thread=${encodeURIComponent(threadId)}` as Route;
+}
+
+function toCompanyModel(
+  company: Readonly<{
+    companyId: string;
+    logoVersion: string | null;
+    name: string;
+    primaryDomain: string | null;
+    slug: string;
+  }>,
+): CompanyModel {
+  return {
+    avatar: {
+      companyId: company.companyId,
+      logoVersion: company.logoVersion,
+      name: company.name,
+      primaryDomain: company.primaryDomain,
+    },
+    companyId: company.companyId,
+    domain: company.primaryDomain,
+    href: companyHref(company.slug),
+    name: company.name,
+  };
+}
+
+function toMemberIdentityModel(
+  data: ToolResultData<"member_identity">,
+): MemberIdentityModel {
+  return { displayName: data.displayName };
+}
+
+function toConversationFocusModel(
+  data: ToolResultData<"conversation_focus">,
+): ConversationFocusModel {
+  return { company: data.companyName, role: data.roleTitle };
+}
+
+function toConversationTitleModel(
+  data: ToolResultData<"conversation_title">,
+): ConversationTitleModel {
+  return { applied: data.applied };
+}
+
+function toCompanyListModel(
+  data: ToolResultData<"company_list">,
+): CompanyListModel {
+  return { companies: data.companies.map(toCompanyModel) };
+}
+
+function toCompanyDetailModel(
+  data: ToolResultData<"company_detail">,
+): CompanyDetailModel {
+  return { ...toCompanyModel(data), roleCounts: { ...data.roleCounts } };
+}
+
+function toRoleListModel(data: ToolResultData<"role_list">): RoleListModel {
+  return {
+    company:
+      data.company === null
+        ? null
+        : { href: companyHref(data.company.slug), name: data.company.name },
+    counts: { ...data.counts },
+    filter: data.status,
+    rows: data.roles.map((role) => ({
+      assignee:
+        role.assignee === null ? null : { name: role.assignee.displayName },
+      companyHref: companyHref(role.company.slug),
+      companyName: role.company.name,
+      health:
+        role.health === null
+          ? null
+          : {
+              approvedThisWeek: role.health.approvedThisWeek,
+              behindTarget: role.health.approvalSignal === "behind_target",
+              pendingCount: role.health.pendingCount,
+              pendingSignal: role.health.pendingSignal,
+              weeklyTarget: role.health.weeklyTarget,
+            },
+      href: roleHref(role.roleId),
+      roleId: role.roleId,
+      status: role.status,
+      title: role.title,
+    })),
+  };
+}
+
+function toRoleDetailModel(
+  data: ToolResultData<"role_detail">,
+): RoleDetailModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    href: roleHref(data.roleId),
+    roleId: data.roleId,
+    setup: [
+      { done: data.setup.jobDescription !== null, item: "jobDescription" },
+      { done: data.setup.slackChannelConfigured, item: "slackChannel" },
+      { done: data.setup.schedulingConfigured, item: "scheduling" },
+      { done: data.setup.hiringManagerConfigured, item: "hiringManager" },
+    ],
+    status: data.status,
+    title: data.title,
+    weeklyTarget: data.setup.weeklyApprovalTarget,
+  };
+}
+
+/** What a call knows that its result data does not. */
+export type ToolResultContext = Readonly<{
+  /** The people the conversation read looked up, when it did. */
+  checkedPersonIds: readonly string[] | undefined;
+  /** The people suppressed for the conversation's Company, when it was checked. */
+  suppressedPersonIds: readonly string[] | undefined;
+}>;
+
+function toRoleBriefModel(data: ToolResultData<"role_brief">): RoleBriefModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    companyBrain: { itemCount: data.companyBrain.itemCount },
+    href: roleHref(data.roleId),
+    jobDescription:
+      data.jobDescription === null
+        ? null
+        : {
+            characterCount: data.jobDescription.characterCount,
+            sourceKind: data.jobDescription.sourceKind,
+          },
+    roleBrain: {
+      itemCount: data.roleBrain.itemCount,
+      state: data.roleBrain.state,
+    },
+    roleId: data.roleId,
+    status: data.status,
+    title: data.title,
+  };
+}
+
+function toSourcingPackListModel(
+  data: ToolResultData<"sourcing_pack_list">,
+): SourcingPackListModel {
+  return {
+    rows: data.packs.map((pack) => ({
+      href: sourcingThreadHref(data.roleId, pack.threadId),
+      matches: pack.matches,
+      nearMisses: pack.nearMisses,
+      packId: pack.packId,
+      readable: pack.readable,
+      runNumber: pack.runNumber,
+      startedAt: pack.createdAt,
+      status: pack.status,
+      threadNumber: pack.threadNumber,
+    })),
+    total: data.total,
+  };
+}
+
+function toSourcingPackModel(
+  data: ToolResultData<"sourcing_pack">,
+  context: ToolResultContext,
+): SourcingPackModel {
+  const chip = (
+    candidate: ToolResultData<"sourcing_pack">["matchCandidates"][number],
+  ): SourcingPackChipModel => ({
+    candidateId: candidate.candidateId,
+    initials: candidate.initials,
+    personId: candidate.personId,
+  });
+  return {
+    checkedPersonIds: context.checkedPersonIds,
+    href: sourcingThreadHref(data.roleId, data.threadId),
+    matchCandidates: data.matchCandidates.map(chip),
+    matches: data.matches,
+    nearMissCandidates: data.nearMissCandidates.map(chip),
+    nearMisses: data.nearMisses,
+    requirementLabels: data.requirements.map(
+      (requirement) => requirement.label,
+    ),
+    runNumber: data.runNumber,
+    status: data.status,
+    suppressedPersonIds: context.suppressedPersonIds,
+    threadNumber: data.threadNumber,
+  };
+}
+
+function toCandidateProfileModel(
+  data: ToolResultData<"candidate_profile">,
+  context: ToolResultContext,
+): CandidateProfileModel {
+  return {
+    band: data.band,
+    checkedPersonIds: context.checkedPersonIds,
+    currentCompanyName: data.currentCompanyName,
+    currentTitle: data.currentTitle,
+    fullName: data.fullName,
+    headline: data.headline,
+    href: sourcingThreadHref(data.roleId, data.threadId),
+    location: data.location,
+    monthsInCurrentRole: data.monthsInCurrentRole,
+    personId: data.personId,
+    requirements: data.requirements.map((requirement) => ({
+      explanation: requirement.explanation,
+      label: requirement.label,
+      verdict: requirement.verdict,
+    })),
+    suppressedPersonIds: context.suppressedPersonIds,
+    yearsOfExperience: data.yearsOfExperience,
+  };
+}
+
+const microUsdPerDollar = 1_000_000;
+
+function toSourcingRunProposalModel(
+  data: ToolResultData<"sourcing_run_proposal">,
+): SourcingRunProposalModel {
+  return {
+    companyName: data.companyName,
+    costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
+    requestedMatchCount: data.requestedMatchCount,
+    roleHref: roleHref(data.roleId),
+    roleTitle: data.roleTitle,
+    threadNumber: data.thread.number,
+    threadTitle: data.thread.title,
+    versionNumber: data.versionNumber,
+  };
+}
+
+type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
+  /** The copy for a result with nothing in it, or null when it is never empty. */
+  empty: (data: ToolResultData<K>) => EmptyMessageKey | null;
+  shape: ToolResultShape;
+  toModel: (
+    data: ToolResultData<K>,
+    context: ToolResultContext,
+  ) => ToolResultModels[K];
+}>;
+
+const neverEmpty = () => null;
+
+export const toolResultViews = {
+  candidate_profile: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCandidateProfileModel,
+  },
+  conversation_focus: {
+    empty: neverEmpty,
+    shape: "line",
+    toModel: toConversationFocusModel,
+  },
+  conversation_title: {
+    empty: neverEmpty,
+    shape: "line",
+    toModel: toConversationTitleModel,
+  },
+  company_detail: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCompanyDetailModel,
+  },
+  company_list: {
+    empty: (data) =>
+      data.companies.length === 0 ? "toolResult.empty.companyList" : null,
+    shape: "list",
+    toModel: toCompanyListModel,
+  },
+  member_identity: {
+    empty: neverEmpty,
+    shape: "line",
+    toModel: toMemberIdentityModel,
+  },
+  role_brief: { empty: neverEmpty, shape: "card", toModel: toRoleBriefModel },
+  role_detail: { empty: neverEmpty, shape: "card", toModel: toRoleDetailModel },
+  role_list: {
+    empty: (data) =>
+      data.roles.length === 0 ? "toolResult.empty.roleList" : null,
+    shape: "list",
+    toModel: toRoleListModel,
+  },
+  sourcing_run_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toSourcingRunProposalModel,
+  },
+  sourcing_pack: {
+    empty: (data) =>
+      data.matches === 0 &&
+      data.nearMisses === 0 &&
+      data.matchCandidates.length === 0 &&
+      data.nearMissCandidates.length === 0
+        ? "toolResult.empty.sourcingPack"
+        : null,
+    shape: "card",
+    toModel: toSourcingPackModel,
+  },
+  sourcing_pack_list: {
+    empty: (data) =>
+      data.packs.length === 0 ? "toolResult.empty.sourcingPackList" : null,
+    shape: "list",
+    toModel: toSourcingPackListModel,
+  },
+} as const satisfies { readonly [K in ToolResultKind]: ToolResultViewEntry<K> };
+
+export const refusalMessageKey = {
+  actor_forbidden: "notices.refused.actorForbidden",
+  gate_closed: "notices.refused.gateClosed",
+  idempotency_conflict: "notices.refused.idempotencyConflict",
+  invalid_input: "notices.refused.invalidInput",
+  limit_reached: "notices.refused.limitReached",
+  not_allowed: "notices.refused.notAllowed",
+  not_found: "notices.refused.notFound",
+  scope_mismatch: "notices.refused.scopeMismatch",
+  state_conflict: "notices.refused.stateConflict",
+  suppressed: "notices.refused.suppressed",
+} as const satisfies Record<ToolRefusalCode, string>;
+export type RefusalMessageKey = (typeof refusalMessageKey)[ToolRefusalCode];
+
+export type ConflictMessageKey =
+  | "notices.conflict.company"
+  | "notices.conflict.generic"
+  | "notices.conflict.role";
+
+/** A resource type the notice can name; any other says it generically. */
+export function conflictMessageKey(resourceType: string): ConflictMessageKey {
+  switch (resourceType) {
+    case "company":
+      return "notices.conflict.company";
+    case "role":
+      return "notices.conflict.role";
+    default:
+      return "notices.conflict.generic";
+  }
+}
+
+export type ToolCallView<K extends ToolResultKind> =
+  | Readonly<{ state: "loading" }>
+  | Readonly<{ state: "cancelled" }>
+  | Readonly<{ state: "redacted" }>
+  | Readonly<{ messageKey: EmptyMessageKey; state: "empty" }>
+  | Readonly<{ model: ToolResultModels[K]; state: "ready" }>
+  | Readonly<{
+      model: ToolResultModels[K];
+      /** The proposal the card confirms; its live state is read by this id. */
+      proposalId: string;
+      state: "proposed";
+    }>
+  | Readonly<{ messageKey: ConflictMessageKey; state: "conflict" }>
+  | Readonly<{ messageKey: RefusalMessageKey; state: "refused" }>
+  | Readonly<{ retryable: boolean; state: "unavailable" }>;
+
+export type AnyToolCallView = {
+  [K in ToolResultKind]: Readonly<{ kind: K; view: ToolCallView<K> }>;
+}[ToolResultKind];
+
+function viewOf<K extends ToolResultKind>(
+  call: ChatToolCall<K>,
+  registry: ToolResultViewEntry<K>,
+): ToolCallView<K> {
+  const { state } = call;
+  const context: ToolResultContext = {
+    checkedPersonIds: call.checkedPersonIds,
+    suppressedPersonIds: call.suppressedPersonIds,
+  };
+  switch (state.status) {
+    case "running":
+      return { state: "loading" };
+    case "cancelled":
+      return { state: "cancelled" };
+    case "redacted":
+      return { state: "redacted" };
+    case "ok": {
+      const messageKey = registry.empty(state.data);
+      return messageKey === null
+        ? { model: registry.toModel(state.data, context), state: "ready" }
+        : { messageKey, state: "empty" };
+    }
+    case "proposed":
+      return {
+        model: registry.toModel(state.data, context),
+        proposalId: state.proposalId,
+        state: "proposed",
+      };
+    case "conflict":
+      return {
+        messageKey: conflictMessageKey(state.resource.resourceType),
+        state: "conflict",
+      };
+    case "refused":
+      return { messageKey: refusalMessageKey[state.code], state: "refused" };
+    case "unavailable":
+      return { retryable: state.retryable, state: "unavailable" };
+  }
+}
+
+/**
+ * Maps where a tool call is to what the chat draws. A refusal's `reason`, a
+ * conflict's resource id and a resource type this build does not know are
+ * dropped here, so no view can show them.
+ */
+export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
+  switch (call.kind) {
+    case "candidate_profile":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.candidate_profile),
+      };
+    case "conversation_focus":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.conversation_focus),
+      };
+    case "conversation_title":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.conversation_title),
+      };
+    case "company_detail":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.company_detail),
+      };
+    case "company_list":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.company_list),
+      };
+    case "member_identity":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.member_identity),
+      };
+    case "role_brief":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_brief),
+      };
+    case "role_detail":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_detail),
+      };
+    case "role_list":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_list),
+      };
+    case "sourcing_run_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_run_proposal),
+      };
+    case "sourcing_pack":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_pack),
+      };
+    case "sourcing_pack_list":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_pack_list),
+      };
+  }
+}
+
+const webStateSchema = z.discriminatedUnion("status", [
+  z.strictObject({ status: z.literal("running") }),
+  z.strictObject({ status: z.literal("cancelled") }),
+  z.strictObject({ status: z.literal("redacted") }),
+]);
+
+const unsupportedPart: ChatPart = Object.freeze({ type: "unsupported" });
+
+function parseKnown<K extends ToolResultKind>(
+  kind: K,
+  toolCallId: string,
+  state: unknown,
+): ChatPart {
+  const own = webStateSchema.safeParse(state);
+  const parsed = own.success ? own : toolResultSchemas[kind].safeParse(state);
+  if (!parsed.success) return unsupportedPart;
+  // `safeParse` over a union of schemas widens the state to the union of every
+  // kind; the schema was picked by `kind`, so the pair is the one `K` names.
+  return {
+    call: { kind, state: parsed.data, toolCallId } as AnyChatToolCall,
+    type: "tool",
+  };
+}
+
+/**
+ * A stored or streamed tool call to the part the chat draws. A kind this build
+ * does not know, an unknown status or refusal code, or a result its schema
+ * refuses is `unsupported`: the chat says so rather than drawing it.
+ */
+export function parseToolCallPart(
+  call: Readonly<{ kind: string; state: unknown; toolCallId: string }>,
+): ChatPart {
+  return isToolResultKind(call.kind)
+    ? parseKnown(call.kind, call.toolCallId, call.state)
+    : unsupportedPart;
+}

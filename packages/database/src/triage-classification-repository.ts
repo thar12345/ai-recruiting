@@ -42,6 +42,7 @@ import {
   type TriageErrorFactory,
   type TriageQueryExecutor,
 } from "./triage-repository-values.ts";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 export type TriageClassificationQueryExecutor = TriageQueryExecutor;
 
@@ -348,6 +349,7 @@ export function createTriageClassificationRepository(
       command: CompleteReplyClassificationCommand,
     ) {
       try {
+        const cost = aiRunCostArguments(command.cost);
         const jobId = normalizeUuidInput(command.jobId);
         const aiRunId = normalizeUuidInput(command.aiRunId);
         const claimToken = normalizeUuidInput(command.claimToken);
@@ -366,7 +368,7 @@ export function createTriageClassificationRepository(
           command.inputTokenCount > 2_147_483_647 ||
           !isCount(command.outputTokenCount) ||
           command.outputTokenCount > 2_147_483_647 ||
-          !isCount(command.costMinor)
+          cost === null
         ) {
           return Object.freeze({ outcome: "stale" as const });
         }
@@ -379,7 +381,8 @@ export function createTriageClassificationRepository(
             ${command.rationale}::pg_catalog.text,
             ${command.inputTokenCount}::pg_catalog.int4,
             ${command.outputTokenCount}::pg_catalog.int4,
-            ${command.costMinor}::pg_catalog.int8
+            ${cost.costMicroUsd}::pg_catalog.int8,
+            ${cost.status}::pg_catalog.text
           )
         `;
         return mapComplete(rows);

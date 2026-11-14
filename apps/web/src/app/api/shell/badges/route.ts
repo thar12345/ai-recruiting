@@ -7,64 +7,19 @@ import {
   shellBadgesResponseSchema,
   type ShellBadgesResponse,
 } from "@/components/product/shell-badges-contract";
+import {
+  badgeNumber,
+  readTasksOpen,
+  readTriageUnread,
+  type BadgeReadPair,
+} from "@/components/product/shell-badge-reads.server";
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 import { triageInboxEnabled } from "@/features/triage/triage-runtime-availability.server";
-import {
-  toTriageBadgeCount,
-  toTriageBadgeView,
-} from "@/features/triage/view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
-import { webLogger } from "@/observability";
 
 export const runtime = "nodejs";
 
 const privateHeaders = { "Cache-Control": "private, no-store" } as const;
-
-type Pair = Readonly<{ actorAuthUserId: string; actorMemberId: string }>;
-
-/** Null draws no badge: zero, and any read that failed, which is not zero. */
-async function readTriageUnread(
-  database: Database,
-  pair: Pair,
-): Promise<number | null> {
-  try {
-    const result = await database.loadTriageBadge(pair);
-    if (result.outcome !== "loaded") {
-      webLogger.warn(
-        { badge: "triage", outcome: result.outcome },
-        "shell_badge_read_refused",
-      );
-      return null;
-    }
-    return toTriageBadgeCount({
-      status: "ready",
-      view: toTriageBadgeView(result),
-    });
-  } catch {
-    webLogger.warn({ badge: "triage" }, "shell_badge_read_failed");
-    return null;
-  }
-}
-
-async function readTasksOpen(
-  database: Database,
-  pair: Pair,
-): Promise<number | null> {
-  try {
-    const result = await database.countOpenOperatorTasks(pair);
-    if (result.outcome !== "loaded") {
-      webLogger.warn(
-        { badge: "tasks", outcome: result.outcome },
-        "shell_badge_read_refused",
-      );
-      return null;
-    }
-    return result.count > 0 ? result.count : null;
-  } catch {
-    webLogger.warn({ badge: "tasks" }, "shell_badge_read_failed");
-    return null;
-  }
-}
 
 /**
  * The sidebar's two counts for the Member, read once per page change. The
@@ -75,7 +30,7 @@ export async function GET() {
   const actor = await requireActiveMember();
   const triageOn = triageInboxEnabled();
   const tasksOn = slackClientApprovalEnabled();
-  const pair: Pair = {
+  const pair: BadgeReadPair = {
     actorAuthUserId: actor.authUserId,
     actorMemberId: actor.id,
   };
@@ -88,10 +43,12 @@ export async function GET() {
       database = createDatabase(loadWebServerConfig().databaseUrl, {
         runtime: "web",
       });
-      [triageUnread, tasksOpen] = await Promise.all([
+      const [triage, tasks] = await Promise.all([
         triageOn ? readTriageUnread(database, pair) : null,
         tasksOn ? readTasksOpen(database, pair) : null,
       ]);
+      triageUnread = triage === null ? null : badgeNumber(triage);
+      tasksOpen = tasks === null ? null : badgeNumber(tasks);
     }
     const body: ShellBadgesResponse = shellBadgesResponseSchema.parse({
       readAt: Date.now(),

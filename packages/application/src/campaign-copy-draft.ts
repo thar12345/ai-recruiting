@@ -14,11 +14,18 @@
 import { campaignCopyDraftOutputSchema } from "@provena/contracts";
 import {
   groundCampaignCopyDraft,
+  type AiRunCost,
   type CampaignCopyDraftedStep,
   type CampaignCopyUnverifiedSpan,
   type CampaignRedraftFeedback,
+  type ModelUsage,
 } from "@provena/domain";
 
+import {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "./ai-run-cost.ts";
 import type { CampaignBodySanitizerPort } from "./campaign-copy.ts";
 import {
   prepareCampaignSequence,
@@ -163,7 +170,7 @@ export type CampaignCopyDraftPersistedStep = Readonly<{
 export type CompleteCampaignCopyDraftCommand = Readonly<{
   aiRunId: string;
   claimToken: string;
-  costMinor: number;
+  cost: AiRunCost;
   inputTokenCount: number;
   jobId: string;
   output: unknown;
@@ -315,11 +322,12 @@ export async function loadCampaignCopyDraftState(
 
 export type CampaignCopyDraftOutcome =
   | Readonly<{
-      costMinor: number;
       inputTokenCount: number;
       outcome: "succeeded";
       output: unknown;
       outputTokenCount: number;
+      /** What the provider reported; the command prices it. Null when none. */
+      usage: ModelUsage | null;
     }>
   | Readonly<{
       errorCode: CampaignCopyDraftFailureCode;
@@ -558,6 +566,7 @@ export async function runCampaignCopyDraft(
   drafter: CampaignCopyDrafterPort,
   sanitizer: CampaignBodySanitizerPort,
   jobId: string,
+  clock: AiRunClock = systemAiRunClock,
 ): Promise<RunCampaignCopyDraftResult> {
   if (!uuidPattern.test(jobId)) return safeRunResult(jobId, "not_found");
   const claimed = await port.claimCampaignCopyDraft(jobId);
@@ -687,7 +696,7 @@ export async function runCampaignCopyDraft(
   const completed = await port.completeCampaignCopyDraft({
     aiRunId: claim.aiRunId,
     claimToken: claim.claimToken,
-    costMinor: drafted.costMinor,
+    cost: priceOpenAiRun(claim.model, drafted.usage, clock),
     inputTokenCount: drafted.inputTokenCount,
     jobId,
     output: parsed.data,

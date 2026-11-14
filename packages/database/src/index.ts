@@ -32,6 +32,12 @@ export {
   type SourcingVersionRequirementLabelsQueryExecutor,
 } from "./sourcing-version-requirement-labels-repository.ts";
 export {
+  createAgentRoleBriefRepository,
+  createAgentSourcingPacksRepository,
+  createAgentSourcingResultsRepository,
+  type AgentSourcingReadQueryExecutor,
+} from "./agent-sourcing-read-repository.ts";
+export {
   createLinkedInImportRepository,
   type LinkedInImportQueryExecutor,
 } from "./linkedin-import-repository.ts";
@@ -302,6 +308,23 @@ export {
   createCampaignPublicationRepository,
   type CampaignPublicationQueryExecutor,
 } from "./campaign-publication-repository.ts";
+export {
+  createAgentConversationRepository,
+  type AgentConversationQueryExecutor,
+  type AgentTranscriptRedactionStore,
+} from "./agent-conversation-repository.ts";
+export {
+  createAgentJobWatchRepository,
+  type AgentJobWatchQueryExecutor,
+} from "./agent-job-watch-repository.ts";
+export {
+  createAgentProposedActionRepository,
+  type AgentProposedActionQueryExecutor,
+} from "./agent-proposed-action-repository.ts";
+export {
+  createChatPilotRepository,
+  type ChatPilotQueryExecutor,
+} from "./chat-pilot-repository.ts";
 export { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 export {
   createCampaignMembersRepository,

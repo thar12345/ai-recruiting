@@ -89,6 +89,7 @@ function databaseHandle(
     loadSourcingRunResultsPage: vi.fn(),
     persistSourcingRunChunk: vi.fn(),
     requestSourcingRun: vi.fn(),
+    findRequestedSourcingRun: vi.fn(),
     requestSourcingRunRescore: vi.fn(),
     stopSourcingRun: vi.fn(),
     claimSourcingScanPage: vi.fn(),
@@ -260,6 +261,9 @@ function databaseHandle(
       warmupStartedAt: null,
     }),
     listActiveMembers: vi.fn().mockResolvedValue([]),
+    loadActingMember: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
     loadCompanyBrain: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
@@ -267,6 +271,9 @@ function databaseHandle(
       outcome: "actor_forbidden",
     }),
     loadCompanyIdentity: vi.fn().mockResolvedValue({
+      outcome: "actor_forbidden",
+    }),
+    loadCompanyIdentityById: vi.fn().mockResolvedValue({
       outcome: "actor_forbidden",
     }),
     loadCompanyRoles: vi.fn().mockResolvedValue({
@@ -413,6 +420,82 @@ function databaseHandle(
     acknowledgeCampaignBounces: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    requestAgentTurn: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
+    recordAgentTurnStep: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    beginAgentToolCall: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    settleAgentToolCall: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    completeAgentTurn: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    failAgentTurn: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentTurnControl: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentTurnContext: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    stopAgentTurn: vi.fn().mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentConversationHead: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentTurnAudit: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    withAgentContext: vi.fn(),
+    loadChatPilotEnrollment: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    createAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    beginAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    settleAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    dismissAgentProposedAction: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentJobWatches: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    listAgentWaitingJobs: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    listAgentConversations: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    renameAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    archiveAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    restoreAgentConversation: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    setAgentConversationFocus: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    markAgentConversationViewed: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    setAgentConversationVisibility: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadCampaignMembersSnapshot: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
@@ -510,6 +593,9 @@ function databaseHandle(
     loadSourcingCardProfiles: vi.fn(),
     loadSourcingDuplicateDecisionRows: vi.fn(),
     loadSourcingVersionRequirementLabels: vi.fn(),
+    loadAgentSourcingPacks: vi.fn(),
+    loadAgentSourcingResults: vi.fn(),
+    loadAgentRoleBrief: vi.fn(),
     loadSourcingStatus: vi.fn(),
     recordCandidateStage: vi.fn(),
     loadRoleCandidateStages: vi.fn(),
@@ -614,6 +700,9 @@ function databaseHandle(
     retryRetainedSendingAttribution: vi.fn().mockResolvedValue("ineligible"),
     redactExpiredSendingOutboundEvidence: vi.fn().mockResolvedValue(0),
     redactExpiredFilteredProfileSnapshots: vi.fn().mockResolvedValue(0),
+    redactExpiredAgentTranscripts: vi
+      .fn()
+      .mockResolvedValue({ providerStatesCleared: 0, toolCallsRedacted: 0 }),
     drawSourcingLabelSamples: vi
       .fn()
       .mockResolvedValue({ runsDrawn: 0, samplesDrawn: 0 }),

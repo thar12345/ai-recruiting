@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   loadCompanyBrainState,
   loadCompanyIdentity,
+  loadCompanyIdentityById,
   loadCompanyRoles,
   type CompanyBrainReadPort,
   type CompanyBrainReadSnapshot,
@@ -48,6 +49,17 @@ function port(value: CompanyBrainReadSnapshot): CompanyBrainReadPort {
         status: "active",
       },
     }),
+    loadCompanyIdentityById: vi.fn().mockResolvedValue({
+      outcome: "loaded",
+      value: {
+        companyId,
+        logoVersion: null,
+        name: "Acme",
+        primaryDomain: "acme.example",
+        slug: "acme",
+        status: "active",
+      },
+    }),
     loadCompanyRoles: vi.fn().mockResolvedValue({
       outcome: "loaded",
       value: Object.freeze([]),
@@ -78,6 +90,72 @@ describe("Company Brain reads", () => {
       ...actor,
       slug: "acme",
     });
+  });
+
+  it("loads a Company identity by id and maps every refusal", async () => {
+    const repository = port(snapshot());
+
+    await expect(
+      loadCompanyIdentityById(repository, { ...actor, companyId }),
+    ).resolves.toEqual({
+      identity: {
+        companyId,
+        logoVersion: null,
+        name: "Acme",
+        primaryDomain: "acme.example",
+        slug: "acme",
+        status: "active",
+      },
+      ok: true,
+    });
+    expect(repository.loadCompanyIdentityById).toHaveBeenCalledWith({
+      ...actor,
+      companyId,
+    });
+
+    vi.mocked(repository.loadCompanyIdentityById).mockResolvedValueOnce({
+      outcome: "actor_forbidden",
+    });
+    await expect(
+      loadCompanyIdentityById(repository, { ...actor, companyId }),
+    ).resolves.toEqual({
+      error: { code: "company_forbidden", kind: "forbidden" },
+      ok: false,
+    });
+    vi.mocked(repository.loadCompanyIdentityById).mockResolvedValueOnce({
+      outcome: "not_found",
+    });
+    await expect(
+      loadCompanyIdentityById(repository, { ...actor, companyId }),
+    ).resolves.toEqual({
+      error: { code: "company_not_found", kind: "not_found" },
+      ok: false,
+    });
+  });
+
+  it("does not query for an invalid actor or Company id", async () => {
+    const repository = port(snapshot());
+
+    await expect(
+      loadCompanyIdentityById(repository, {
+        ...actor,
+        companyId: "not-a-uuid",
+      }),
+    ).resolves.toEqual({
+      error: { code: "company_not_found", kind: "not_found" },
+      ok: false,
+    });
+    await expect(
+      loadCompanyIdentityById(repository, {
+        actorAuthUserId: "not-a-uuid",
+        actorMemberId: actor.actorMemberId,
+        companyId,
+      }),
+    ).resolves.toEqual({
+      error: { code: "company_not_found", kind: "not_found" },
+      ok: false,
+    });
+    expect(repository.loadCompanyIdentityById).not.toHaveBeenCalled();
   });
 
   it("keeps content state independent from a pending refresh", async () => {

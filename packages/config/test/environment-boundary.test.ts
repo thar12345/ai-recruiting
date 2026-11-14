@@ -131,6 +131,21 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows OPENAI_API_KEY on both hosted boundaries", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("staging", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("staging", ["OPENAI_API_KEY"]),
+    ).not.toThrow();
+  });
+
   it("allows the shared Slack signing secret on both hosted runtimes", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["SLACK_SIGNING_SECRET"]),
@@ -146,10 +161,20 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("allows the web-only Exa search availability flag on hosted web", () => {
+    expect(() =>
+      assertWebDeploymentBoundary("production", ["EXA_SEARCH_AVAILABLE"]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("staging", ["EXA_SEARCH_AVAILABLE"]),
+    ).not.toThrow();
+  });
+
   it.each([
     "DATABASE_URL",
     "WORKFLOWS_INTERNAL_BASE_URL",
     "TRIAGE_INBOX_ENABLED",
+    "EXA_SEARCH_AVAILABLE",
   ])("rejects web-only %s from hosted workflows", (name) => {
     expect(() =>
       assertWorkflowsDeploymentBoundary("production", [name]),

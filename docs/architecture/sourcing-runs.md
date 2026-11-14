@@ -6,13 +6,43 @@ flow is in [sourcing.md](sourcing.md). Provider adapters are in
 
 ## Run request
 
-The web requests an Exa run through `requestExaRun` in
-`apps/web/src/features/roles/sourcing-actions.ts`, from three actions:
-`approveSourcingProposalAction` (Approve), `runSourcingSearchAction` (Try again,
-for the approved current version) and `findMoreSourcingMatchesAction`. Each calls
-the door `request_sourcing_run` with `source: 'exa_search'`, the default dollar
-cap, 50 requested matches, no credit cap, no provider query and no variant cap,
-so the door clamps the variants to the plan. The browser posts identifiers only.
+The application owns the Exa run request. `requestExaSourcingRun` in
+`packages/application/src/sourcing-proposal-approval.ts` builds it from
+`sourcingProposalRunSettings`, so the dollar cap lives in one place. Three web
+actions reach it: `approveSourcingProposalAction` (Approve), through
+`approveAndRunSourcingProposal` in the same file, `runSourcingSearchAction` (Try
+again, for the approved current version) and `findMoreSourcingMatchesAction`.
+Each calls the door `request_sourcing_run` with `source: 'exa_search'`, the
+default dollar cap, a batch size of 100, 50 requested matches, no credit cap, no
+provider query and no variant cap, so the door clamps the variants to the plan.
+The pool date is the UTC day by the command's clock, or the lineage's pinned date
+for Find more. The browser posts identifiers only.
+A fourth caller is a confirmed agent proposal. The `sourcing_run_search`
+executor (`packages/agent-tools/src/confirmation/sourcing-run-search-executor.ts`)
+calls `approveAndRunSourcingProposal` with `requireApprovedVersion`, so the
+command never approves a strategy or activates a Role and refuses a version that
+is not the approved current one. That flag also leaves the run-in-progress checks
+to the door. The executor's clock is the first confirmation time, so a takeover
+after a crash hashes the same pool date, and it settles the proposal stale when
+the cap, batch size or match count the card showed differs from
+`sourcingProposalRunSettings`.
+A takeover can follow a click that crashed after the door had started the
+search, and by then the command's prechecks or the door's own checks (a newer
+version, an archived thread, a Role Brain no longer approved, a pool date outside
+its window, a key older than its 24 hours) would refuse the repeat before the
+door's idempotency answer. So the executor first calls
+`private.find_requested_sourcing_run`, which reads the `exa_search` run the same
+Member requested for the Role and thread under the proposal id from the job run
+and run the door wrote. A run found is the outcome, settled `executed` with its
+ids, `wasReplayed: true` and no wake, whatever the checks would say now. Only
+when none exists does the normal path continue, and a lookup that cannot answer
+settles nothing and leaves the proposal held.
+A confirmed proposal also opens a watch on its run for the chat that confirmed
+it. `private.settle_agent_proposed_action` inserts an `agent_job_watches` row in
+the settle transaction when the result names a search run of the proposal's Role,
+starting from the run's status at that moment. A result that names no such run
+opens none and the proposal still settles (see
+[data-model.md](data-model.md), "State machines and their doors").
 A Crust checklist run records the requested match count, page size, credit cap in
 milli-credits and `pool_as_of_date`
 (`packages/contracts/src/sourcing-run.ts`). The door inserts a `queued` run, a
@@ -33,6 +63,15 @@ lock across threads.
 | `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.                             |
 | `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                        |
 
+Every door above that writes `sourcing_runs.status` fires the trigger
+`sourcing_runs_notify_agent_job_watch`, which tells the chats watching the run in
+the same transaction: queued, running as searching, evaluating as judging,
+completed as done, failed, cancelled as stopped. No door calls the notification
+itself, so the claim, scan, evaluation, rescore, stop and dead-letter paths, and
+the settlement of a run whose requester is no longer active, share one rule. A
+retry that writes the status again changes nothing, and the trigger adds one
+indexed lookup per status change.
+
 ### Scan page mechanics
 
 `runSourcingScanPage` in `packages/application/src/sourcing-run-scan.ts` handles
@@ -51,6 +90,16 @@ one provider page:
 `claimed`, `dispatched`, then `persisted`, `failed` or `ambiguous`. The row holds
 cursors, credits, counts and per-requirement pass counts.
 
+- The claim refuses a page for authority before it issues one. An inactive Role
+  or Company answers `role_inactive`, then a run whose `requested_by_member_id`
+  is no longer an `active` Member answers `requester_inactive`, for either
+  provider. Each settles the run and its job `failed` with that code in the same
+  call, so the next claim answers `already_settled` and no page exists to pay for.
+  The Member is read without a lock, so a revocation that commits while a page
+  is in flight stops the run at the next claim. Neither refusal charges or marks
+  a page a crash left `dispatched`, unlike the re-claim path below.
+  `requester_inactive` is not a code `fail_sourcing_run` accepts, and
+  `execute-sourcing-scan-v1` ends on it like any other settled claim.
 - Each paid page is fenced with `claim_provider_effect` and
   `complete_provider_effect`, key `v1|sourcing_scan_page|<page id>`. A page found
   still `dispatched` after a crash becomes `ambiguous`. The run then fails with

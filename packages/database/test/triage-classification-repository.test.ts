@@ -379,7 +379,7 @@ describe("claimReplyClassification", () => {
 const complete: CompleteReplyClassificationCommand = Object.freeze({
   aiRunId: ids.aiRun,
   claimToken: ids.claim,
-  costMinor: 3,
+  cost: { costMicroUsd: 2_500, status: "calculated" as const },
   inputTokenCount: 120,
   jobId: ids.job,
   label: "interested",
@@ -408,8 +408,25 @@ describe("completeReplyClassification", () => {
         "Asks to schedule a call next week.",
         120,
         20,
-        3,
+        2_500,
+        "calculated",
       ]);
+    },
+  );
+
+  it.each(["unpriced", "unknown"] as const)(
+    "sends no amount for a %s run",
+    async (status) => {
+      const { execute, port } = repository([
+        { labelApplied: true, outcome: "completed" },
+      ]);
+
+      await port.completeReplyClassification({
+        ...complete,
+        cost: { status },
+      });
+
+      expect(execute.mock.calls[0]?.slice(-2)).toStrictEqual([null, status]);
     },
   );
 
@@ -431,7 +448,13 @@ describe("completeReplyClassification", () => {
     ["an empty rationale", { rationale: "" }],
     ["a long rationale", { rationale: "x".repeat(201) }],
     ["a negative count", { inputTokenCount: -1 }],
-    ["a fractional cost", { costMinor: 0.5 }],
+    [
+      "a fractional cost",
+      { cost: { costMicroUsd: 0.5, status: "calculated" } },
+    ],
+    ["a calculated cost with no amount", { cost: { status: "calculated" } }],
+    ["a negative cost", { cost: { costMicroUsd: -1, status: "calculated" } }],
+    ["an unknown cost status", { cost: { status: "estimated" } }],
   ])("answers %s as stale without querying", async (_name, overrides) => {
     const { execute, port } = repository([]);
 

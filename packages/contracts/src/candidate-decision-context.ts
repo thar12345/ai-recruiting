@@ -15,8 +15,8 @@ import {
  * open. Results and `match_rank` are immutable per run, so this is enough to
  * reconstruct the list later and estimate position bias.
  *
- * `private.review_decision_context_v1_valid`, `_v2_valid` and `_v3_valid` are
- * the database's mirrors of the schemas below; change both together. A new shape is
+ * `private.review_decision_context_v1_valid` to `_v4_valid` are the database's
+ * mirrors of the schemas below; change both together. A new shape is
  * a new `schemaVersion`, a new schema in the union and a new database
  * validator.
  *
@@ -31,6 +31,12 @@ import {
  * Version 3 (PRO-481) is a decision made from a card in the sourcing chat. It
  * has its own shape, with `view: "chat"`, and `private.review_decision_context_v3_valid`
  * never admits a table, cards or focus view under it.
+ *
+ * Version 4 (PRO-580) is version 3 plus where the decision came from: the
+ * Member's own click (`source: "member"`) or the Member's confirmation of an
+ * action the agent proposed (`source: "agent_proposal"`, naming the proposal).
+ * No writer produces it yet; the training export drops both new keys, so the
+ * export a version 3 context gives is the export a version 4 one gives.
  */
 export const candidateDecisionViewModes = ["table", "cards", "focus"] as const;
 export const candidateDecisionViewModeSchema = z.enum(
@@ -114,44 +120,77 @@ export const candidateDecisionContextV2Schema = z
   .strict()
   .refine(ordinalWithinPage, ordinalWithinPageIssue);
 
+/** What a decision made from a chat card records, in versions 3 and 4. */
+const candidateDecisionChatShape = {
+  /** A decision made from a card in the sourcing chat. It never validates
+   * through the table, cards or focus views of versions 1 and 2. */
+  view: z.literal("chat"),
+  /** The chat turn the card was shown in: the run's newest status turn. */
+  turnId: z.string().uuid(),
+  /** The card's place among the cards of that turn, from one. */
+  cardOrdinal: z.number().int().min(1).max(candidateDecisionPageMaximum),
+  /** How many cards the turn showed, never fewer than the card's place. */
+  cardsShown: z.number().int().min(1).max(candidateDecisionPageMaximum),
+  band: z.enum(["match", "near_miss"]),
+  /** The sourcing strategy version the run was pinned to. The web cannot read
+   * the chat prompt version the turn was produced under. */
+  promptVersionId: z.string().uuid(),
+  dwellMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(candidateDecisionDwellMaximumMs)
+    .nullable(),
+  dialogOpenMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(candidateDecisionDialogOpenMaximumMs)
+    .nullable(),
+  firstReasonCode: z
+    .string()
+    .regex(/^[a-z_]{1,64}$/u)
+    .nullable(),
+};
+
+const cardWithinCardsShown = (value: {
+  cardOrdinal: number;
+  cardsShown: number;
+}) => value.cardOrdinal <= value.cardsShown;
+const cardWithinCardsShownIssue = {
+  message: "The card's place cannot exceed the cards shown.",
+  path: ["cardOrdinal"],
+};
+
 export const candidateDecisionContextV3Schema = z
+  .object({ schemaVersion: z.literal(3), ...candidateDecisionChatShape })
+  .strict()
+  .refine(cardWithinCardsShown, cardWithinCardsShownIssue);
+
+export const candidateDecisionSources = ["member", "agent_proposal"] as const;
+export const candidateDecisionSourceSchema = z.enum(candidateDecisionSources);
+
+export const candidateDecisionContextV4Schema = z
   .object({
-    schemaVersion: z.literal(3),
-    /** A decision made from a card in the sourcing chat. It never validates
-     * through the table, cards or focus views of versions 1 and 2. */
-    view: z.literal("chat"),
-    /** The chat turn the card was shown in: the run's newest status turn. */
-    turnId: z.string().uuid(),
-    /** The card's place among the cards of that turn, from one. */
-    cardOrdinal: z.number().int().min(1).max(candidateDecisionPageMaximum),
-    /** How many cards the turn showed, never fewer than the card's place. */
-    cardsShown: z.number().int().min(1).max(candidateDecisionPageMaximum),
-    band: z.enum(["match", "near_miss"]),
-    /** The sourcing strategy version the run was pinned to. The web cannot read
-     * the chat prompt version the turn was produced under. */
-    promptVersionId: z.string().uuid(),
-    dwellMs: z
-      .number()
-      .int()
-      .min(0)
-      .max(candidateDecisionDwellMaximumMs)
-      .nullable(),
-    dialogOpenMs: z
-      .number()
-      .int()
-      .min(0)
-      .max(candidateDecisionDialogOpenMaximumMs)
-      .nullable(),
-    firstReasonCode: z
-      .string()
-      .regex(/^[a-z_]{1,64}$/u)
-      .nullable(),
+    schemaVersion: z.literal(4),
+    ...candidateDecisionChatShape,
+    /** Whose decision it was: the Member's own click, or the Member's
+     * confirmation of an action the agent proposed. */
+    source: candidateDecisionSourceSchema,
+    /** The proposal the Member confirmed. Named exactly when the source is
+     * `agent_proposal`, and null otherwise. */
+    proposedActionId: z.string().uuid().nullable(),
   })
   .strict()
-  .refine((value) => value.cardOrdinal <= value.cardsShown, {
-    message: "The card's place cannot exceed the cards shown.",
-    path: ["cardOrdinal"],
-  });
+  .refine(cardWithinCardsShown, cardWithinCardsShownIssue)
+  .refine(
+    (value) =>
+      (value.source === "agent_proposal") === (value.proposedActionId !== null),
+    {
+      message: "A proposal is named exactly when the source is a proposal.",
+      path: ["proposedActionId"],
+    },
+  );
 
 export const candidateDecisionContextSchema = z.discriminatedUnion(
   "schemaVersion",
@@ -159,6 +198,7 @@ export const candidateDecisionContextSchema = z.discriminatedUnion(
     candidateDecisionContextV1Schema,
     candidateDecisionContextV2Schema,
     candidateDecisionContextV3Schema,
+    candidateDecisionContextV4Schema,
   ],
 );
 

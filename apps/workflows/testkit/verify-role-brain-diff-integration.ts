@@ -245,7 +245,13 @@ async function exercise(
   const extractor: RoleBrainDiffExtractorPort = Object.freeze({
     extractDiff: async () =>
       Object.freeze({
-        costMinor: 0,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 5,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
         inputTokenCount: 10,
         outcome: "succeeded" as const,
         output: Object.freeze({

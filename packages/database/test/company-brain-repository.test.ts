@@ -69,6 +69,96 @@ describe("the Company Brain read repository", () => {
     });
   });
 
+  it("reads a Company identity by id through the by-id door only", async () => {
+    const execute = executor([
+      {
+        companyId,
+        companyName: "Acme",
+        companySlug: "acme",
+        companyStatus: "active",
+        logoVersion: null,
+        outcome: "loaded",
+        primaryDomain: null,
+      },
+    ]);
+    const reads = createCompanyBrainReadRepository(
+      execute,
+      () => new Error("safe"),
+    );
+
+    await expect(
+      reads.loadCompanyIdentityById({
+        ...actor,
+        companyId: companyId.toUpperCase(),
+      }),
+    ).resolves.toEqual({
+      outcome: "loaded",
+      value: {
+        companyId,
+        logoVersion: null,
+        name: "Acme",
+        primaryDomain: null,
+        slug: "acme",
+        status: "active",
+      },
+    });
+    const [query, ...values] = execute.mock.calls[0] ?? [];
+    expect(query?.join("?")).toContain("private.load_company_identity_by_id(");
+    expect(values).toEqual([
+      actor.actorMemberId,
+      actor.actorAuthUserId,
+      companyId.toUpperCase(),
+    ]);
+  });
+
+  it.each(["actor_forbidden", "not_found"] as const)(
+    "maps the %s outcome of the by-id door and rejects stray data",
+    async (outcome) => {
+      const empty = {
+        companyId: null,
+        companyName: null,
+        companySlug: null,
+        companyStatus: null,
+        logoVersion: null,
+        outcome,
+        primaryDomain: null,
+      };
+
+      await expect(
+        repository([empty]).loadCompanyIdentityById({ ...actor, companyId }),
+      ).resolves.toEqual({ outcome });
+      await expect(
+        repository([{ ...empty, companyName: "Acme" }]).loadCompanyIdentityById(
+          { ...actor, companyId },
+        ),
+      ).rejects.toThrow("safe");
+    },
+  );
+
+  it("fails closed when the by-id door returns another Company or a malformed row", async () => {
+    const loaded = {
+      companyId: "00000000-0000-4000-8000-000000000399",
+      companyName: "Acme",
+      companySlug: "acme",
+      companyStatus: "active",
+      logoVersion: null,
+      outcome: "loaded",
+      primaryDomain: null,
+    };
+
+    await expect(
+      repository([loaded]).loadCompanyIdentityById({ ...actor, companyId }),
+    ).rejects.toThrow("safe");
+    await expect(
+      repository([
+        { ...loaded, companyId, providerDetail: "x" },
+      ]).loadCompanyIdentityById({ ...actor, companyId }),
+    ).rejects.toThrow("safe");
+    await expect(
+      repository([]).loadCompanyIdentityById({ ...actor, companyId }),
+    ).rejects.toThrow("safe");
+  });
+
   it("fails closed on a malformed logo version in Company identity", async () => {
     await expect(
       repository([

@@ -3,7 +3,8 @@
 The chat agent answers a recruiter's message as one of four kinds. A proposal
 carries a persona the Member approves and a checklist spec v2 behind it. The
 flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
-[ai-platform.md](ai-platform.md).
+[ai-platform.md](ai-platform.md). The agent chat at `/chat` is a different system,
+described in [agent-chat.md](agent-chat.md).
 
 ## Turn execution
 
@@ -292,13 +293,13 @@ Question-bundle answers are rebuilt in SQL from stored options by
 
 ## Known gaps
 
-- The sourcing chat adapters write `costMinor: 0`. No code in the repository
-  prices OpenAI usage into `ai_runs.cost_minor`. See [ai-platform.md](ai-platform.md).
+- A failed sourcing chat turn is recorded with an unknown OpenAI cost, because
+  its failure door takes no usage. See [ai-platform.md](ai-platform.md).
 - `checkSourcingProposalForSave` in `packages/application/src/sourcing-proposal-check.ts`
-  refuses a query plan only when its projected cost exceeds
-  `sourcingRunMaximumCostCapMicroUsd`. `requestExaRun` in
-  `apps/web/src/features/roles/sourcing-actions.ts` starts every run at
-  `sourcingRunDefaultCostCapMicroUsd`. The query plan schema's largest plan
+  refuses a query plan only when its projected cost exceeds the cap it is given,
+  `sourcingRunMaximumCostCapMicroUsd` unless the caller holds a tighter one.
+  `sourcingProposalRunSettings` in `packages/application/src/sourcing-proposal-approval.ts`
+  starts every run at `sourcingRunDefaultCostCapMicroUsd`. The query plan schema's largest plan
   projects less than the default cap, so no accepted plan exceeds it. A higher
   variant or result limit would let a plan through that the scan stops early
   with `credit_cap`.

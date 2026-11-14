@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { normalizeMemberEmail } from "@provena/domain";
@@ -8,7 +10,9 @@ import {
 
 const prismaClient = vi.hoisted(() => ({
   disconnect: vi.fn<() => Promise<void>>(),
+  executeRaw: vi.fn(),
   queryRaw: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@prisma/adapter-pg", () => ({
@@ -21,7 +25,9 @@ vi.mock("../src/generated/prisma/client.ts", () => ({
   },
   PrismaClient: class {
     readonly $disconnect = prismaClient.disconnect;
+    readonly $executeRaw = prismaClient.executeRaw;
     readonly $queryRaw = prismaClient.queryRaw;
+    readonly $transaction = prismaClient.transaction;
   },
 }));
 
@@ -629,6 +635,44 @@ describe("runtime database client", () => {
       }),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     await expect(
+      database.loadCompanyIdentityById({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        companyId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadActingMember({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadAgentSourcingPacks({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        limit: 5,
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        runId: null,
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadAgentSourcingResults({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        resultIds: ["dddddddd-dddd-4ddd-8ddd-dddddddddddd"],
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        runId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.loadAgentRoleBrief({
+        actorAuthUserId: memberIdentity.authUserId,
+        actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+        roleId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      }),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
       database.addRoleSendingMailbox({
         actorAuthUserId: memberIdentity.authUserId,
         actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -1209,4 +1253,546 @@ it("restricts retained attribution repair to an open worker handle", async () =>
     RuntimeDatabaseError,
   );
   await web.close();
+});
+
+it("serves the proposed action doors only to an open web handle", async () => {
+  prismaClient.queryRaw.mockReset();
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const actor = {
+    actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  };
+  const proposalId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const correlationId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const calls = (database: typeof web) => [
+    () =>
+      database.createAgentProposedAction({
+        ...actor,
+        bindingsJson: [],
+        displayJson: {},
+        payloadJson: {},
+        runnerToken: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        tier: "spend",
+        toolCallId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        turnId: "99999999-9999-4999-8999-999999999999",
+      }),
+    () =>
+      database.beginAgentProposedAction({
+        ...actor,
+        confirmKey: correlationId,
+        excludedItemKeys: [],
+        expectedPayloadSha256: "a".repeat(64),
+        proposalId,
+      }),
+    () =>
+      database.settleAgentProposedAction({
+        ...actor,
+        confirmKey: correlationId,
+        correlationId,
+        outcomeCode: "run_requested",
+        proposalId,
+        result: null,
+        status: "executed",
+      }),
+    () => database.loadAgentProposedAction({ ...actor, proposalId }),
+    () =>
+      database.findRequestedSourcingRun({
+        ...actor,
+        idempotencyKey: proposalId,
+        roleId: "12121212-1212-4212-8212-121212121212",
+        strategyId: "34343434-3434-4434-8434-343434343434",
+      }),
+    () =>
+      database.dismissAgentProposedAction({
+        ...actor,
+        correlationId,
+        expectedLockVersion: "0",
+        proposalId,
+      }),
+  ];
+
+  for (const call of calls(worker))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { outcome: "not_found", proposalJson: null },
+  ]);
+  await expect(
+    web.loadAgentProposedAction({ ...actor, proposalId }),
+  ).resolves.toEqual({ outcome: "not_found" });
+  expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+
+  await web.close();
+  prismaClient.queryRaw.mockClear();
+  for (const call of calls(web))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  await worker.close();
+});
+
+it("serves the job watch reads only to an open web handle", async () => {
+  prismaClient.queryRaw.mockReset();
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const actor = {
+    actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  };
+  const conversationId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const calls = (database: typeof web) => [
+    () => database.loadAgentJobWatches({ ...actor, conversationId }),
+    () => database.listAgentWaitingJobs({ ...actor, limit: 5 }),
+  ];
+
+  for (const call of calls(worker))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { outcome: "not_found", watchesJson: null },
+  ]);
+  await expect(
+    web.loadAgentJobWatches({ ...actor, conversationId }),
+  ).resolves.toEqual({ outcome: "not_found" });
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { itemsJson: [], outcome: "loaded" },
+  ]);
+  await expect(
+    web.listAgentWaitingJobs({ ...actor, limit: 5 }),
+  ).resolves.toEqual({ outcome: "loaded", packs: [] });
+  expect(prismaClient.queryRaw).toHaveBeenCalledTimes(2);
+
+  await web.close();
+  prismaClient.queryRaw.mockClear();
+  for (const call of calls(web))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  await worker.close();
+});
+
+it("serves the agent conversation doors only to an open web handle", async () => {
+  prismaClient.queryRaw.mockReset();
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const actor = {
+    actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  };
+  const runner = {
+    ...actor,
+    runnerToken: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    turnId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+  };
+  const change = {
+    ...actor,
+    conversationId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    correlationId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    expectedLockVersion: "0",
+  };
+  const calls = (database: typeof web) => [
+    () =>
+      database.requestAgentTurn({
+        ...actor,
+        conversationId: null,
+        correlationId: change.correlationId,
+        focusCompanyId: null,
+        focusRoleId: null,
+        idempotencyKey: change.conversationId,
+        messageText: "Hello",
+        retryOfTurnId: null,
+      }),
+    () =>
+      database.recordAgentTurnStep({
+        ...runner,
+        assistantText: "a",
+        cost: { status: "unknown" as const },
+        displayJson: null,
+        final: false,
+        inputTokens: 0,
+        outputTokens: 0,
+        providerStateJson: null,
+        stepIndex: 0,
+      }),
+    () =>
+      database.beginAgentToolCall({
+        ...runner,
+        inputJson: {},
+        personalData: "none",
+        providerCallId: "call",
+        tier: "read",
+        toolCallId: change.conversationId,
+        toolName: "find_people",
+        toolVersion: 1,
+      }),
+    () =>
+      database.settleAgentToolCall({
+        ...runner,
+        modelResultJson: null,
+        outcomeReason: null,
+        resultJson: null,
+        resultKind: null,
+        status: "refused",
+        subjectPersonIds: [],
+        toolCallId: change.conversationId,
+      }),
+    () => database.completeAgentTurn(runner),
+    () => database.failAgentTurn({ ...runner, errorCode: "provider_timeout" }),
+    () => database.loadAgentTurnControl(runner),
+    () =>
+      database.loadAgentTurnContext({ ...runner, fullTurns: 6, maxTurns: 20 }),
+    () =>
+      database.stopAgentTurn({
+        ...actor,
+        correlationId: change.correlationId,
+        turnId: runner.turnId,
+      }),
+    () =>
+      database.loadAgentConversation({
+        ...actor,
+        beforeOrdinal: null,
+        conversationId: change.conversationId,
+        limit: 10,
+      }),
+    () =>
+      database.loadAgentConversationHead({
+        ...actor,
+        conversationId: change.conversationId,
+      }),
+    () => database.loadChatPilotEnrollment(actor),
+    () =>
+      database.listAgentConversations({
+        ...actor,
+        before: null,
+        limit: 10,
+        query: null,
+        view: "recent",
+      }),
+    () =>
+      database.renameAgentConversation({
+        ...change,
+        source: "member",
+        title: "Title",
+      }),
+    () => database.archiveAgentConversation(change),
+    () => database.restoreAgentConversation(change),
+    () =>
+      database.setAgentConversationFocus({
+        ...change,
+        companyId: null,
+        roleId: null,
+        source: null,
+      }),
+    () =>
+      database.markAgentConversationViewed({
+        ...actor,
+        conversationId: change.conversationId,
+      }),
+    () =>
+      database.setAgentConversationVisibility({
+        ...change,
+        visibility: "link",
+      }),
+  ];
+
+  for (const call of calls(worker))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { outcome: "not_found", turnStatus: null },
+  ]);
+  await expect(
+    web.stopAgentTurn({
+      ...actor,
+      correlationId: change.correlationId,
+      turnId: runner.turnId,
+    }),
+  ).resolves.toEqual({ outcome: "not_found" });
+  expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+
+  await web.close();
+  prismaClient.queryRaw.mockClear();
+  for (const call of calls(web))
+    await expect(call()).rejects.toThrow(RuntimeDatabaseError);
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  await worker.close();
+});
+
+it("serves the agent transcript redaction door only to an open worker handle", async () => {
+  prismaClient.queryRaw.mockReset();
+  const web = createDatabase(connectionString, { runtime: "web" });
+  const worker = createDatabase(connectionString, { runtime: "worker" });
+  const request = {
+    batchSize: 250,
+    now: new Date("2026-11-13T10:00:00.000Z"),
+  };
+
+  await expect(web.redactExpiredAgentTranscripts(request)).rejects.toThrow(
+    RuntimeDatabaseError,
+  );
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+
+  prismaClient.queryRaw.mockResolvedValueOnce([
+    { clearedProviderStates: 1, redactedToolCalls: 2 },
+  ]);
+  await expect(worker.redactExpiredAgentTranscripts(request)).resolves.toEqual({
+    providerStatesCleared: 1,
+    toolCallsRedacted: 2,
+  });
+  expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+
+  await worker.close();
+  prismaClient.queryRaw.mockClear();
+  await expect(worker.redactExpiredAgentTranscripts(request)).rejects.toThrow(
+    RuntimeDatabaseError,
+  );
+  expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+  await web.close();
+});
+
+describe("agent audit context", () => {
+  const actor = {
+    actorAuthUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorMemberId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  };
+  const conversationId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const turnContext = {
+    kind: "turn",
+    runnerToken: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    toolCallId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    turnId: "99999999-9999-4999-8999-999999999999",
+  } as const;
+  const proposalContext = {
+    confirmKey: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+    kind: "proposal",
+    proposedActionId: "12121212-1212-4212-8212-121212121212",
+  } as const;
+  const headRows = [{ outcome: "not_found", conversationJson: null }];
+  const head = (database: ReturnType<typeof createDatabase>) =>
+    database.loadAgentConversationHead({ ...actor, conversationId });
+
+  beforeEach(async () => {
+    await resetSharedDatabaseRuntimes();
+    prismaClient.disconnect.mockReset().mockResolvedValue(undefined);
+    prismaClient.executeRaw.mockReset().mockResolvedValue(1);
+    prismaClient.queryRaw.mockReset().mockResolvedValue(headRows);
+    prismaClient.transaction
+      .mockReset()
+      .mockImplementation((operations: readonly Promise<unknown>[]) =>
+        Promise.all(operations),
+      );
+  });
+
+  it("sends a plain query and no setting when no context is open", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(head(web)).resolves.toEqual({ outcome: "not_found" });
+
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+    expect(prismaClient.transaction).not.toHaveBeenCalled();
+    expect(prismaClient.executeRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
+  it("sends the setting and the query in one batch transaction under a context", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+
+    await expect(
+      web.withAgentContext(turnContext, () => head(web)),
+    ).resolves.toEqual({ outcome: "not_found" });
+
+    expect(prismaClient.transaction).toHaveBeenCalledTimes(1);
+    expect(prismaClient.transaction.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(prismaClient.executeRaw).toHaveBeenCalledTimes(1);
+    const [strings, serialized] = prismaClient.executeRaw.mock.calls[0] as [
+      readonly string[],
+      string,
+    ];
+    expect(strings.join("?")).toBe(
+      "select pg_catalog.set_config('provena.agent_context', ?, true)",
+    );
+    expect(JSON.parse(serialized)).toEqual({
+      kind: "turn",
+      runnerToken: turnContext.runnerToken,
+      toolCallId: turnContext.toolCallId,
+      turnId: turnContext.turnId,
+      v: 1,
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
+    await web.close();
+  });
+
+  it("serializes a proposal context with exactly its own keys", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+
+    await web.withAgentContext(proposalContext, () => head(web));
+
+    const serialized = prismaClient.executeRaw.mock.calls[0]?.[1] as string;
+    expect(JSON.parse(serialized)).toEqual({
+      confirmKey: proposalContext.confirmKey,
+      kind: "proposal",
+      proposedActionId: proposalContext.proposedActionId,
+      v: 1,
+    });
+    await web.close();
+  });
+
+  it("carries the context to every repository's query and to nothing after the run", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+    prismaClient.queryRaw.mockResolvedValue([
+      { outcome: "not_found", proposalJson: null },
+    ]);
+
+    await web.withAgentContext(turnContext, async () => {
+      await Promise.all([
+        web.loadAgentProposedAction({
+          ...actor,
+          proposalId: proposalContext.proposedActionId,
+        }),
+        web
+          .loadAgentTurnAudit({ ...actor, turnId: turnContext.turnId })
+          .catch(() => undefined),
+        web.loadChatPilotEnrollment(actor).catch(() => undefined),
+      ]);
+      await head(web).catch(() => undefined);
+    });
+
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(4);
+    expect(prismaClient.transaction).toHaveBeenCalledTimes(4);
+
+    prismaClient.transaction.mockClear();
+    prismaClient.queryRaw.mockResolvedValue(headRows);
+    await head(web);
+    expect(prismaClient.transaction).not.toHaveBeenCalled();
+    await web.close();
+  });
+
+  it("keeps a context out of calls that started outside it", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inside = web.withAgentContext(turnContext, async () => {
+      await gate;
+      return head(web);
+    });
+
+    await head(web);
+    expect(prismaClient.transaction).not.toHaveBeenCalled();
+
+    release();
+    await inside;
+    expect(prismaClient.transaction).toHaveBeenCalledTimes(1);
+    await web.close();
+  });
+
+  it("keeps a context out of another handle that shares the pool", async () => {
+    const first = createDatabase(connectionString, { runtime: "web" });
+    const second = createDatabase(connectionString, { runtime: "web" });
+
+    await first.withAgentContext(turnContext, async () => {
+      await head(second);
+    });
+
+    expect(prismaClient.transaction).not.toHaveBeenCalled();
+    await Promise.all([first.close(), second.close()]);
+  });
+
+  it("refuses a nested context before it runs", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+    const inner = vi.fn(() => Promise.resolve("ran"));
+
+    await expect(
+      web.withAgentContext(turnContext, () =>
+        web.withAgentContext(proposalContext, inner),
+      ),
+    ).rejects.toThrow(RuntimeDatabaseError);
+
+    expect(inner).not.toHaveBeenCalled();
+    expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+    await web.close();
+  });
+
+  it.each([
+    [
+      "an uppercase id",
+      { ...turnContext, runnerToken: turnContext.runnerToken.toUpperCase() },
+    ],
+    ["an id that is not a uuid", { ...turnContext, toolCallId: "not-a-uuid" }],
+    ["an extra key", { ...turnContext, extra: "x" }],
+    [
+      "a missing key",
+      {
+        kind: "turn",
+        toolCallId: turnContext.toolCallId,
+        turnId: turnContext.turnId,
+      },
+    ],
+    ["proposal keys on a turn", { ...proposalContext, kind: "turn" }],
+    ["turn keys on a proposal", { ...turnContext, kind: "proposal" }],
+    ["an unknown kind", { ...turnContext, kind: "stop" }],
+    ["nothing", null],
+  ])("refuses %s without running", async (_name, context) => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+    const run = vi.fn(() => Promise.resolve("ran"));
+
+    await expect(web.withAgentContext(context as never, run)).rejects.toThrow(
+      RuntimeDatabaseError,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    await web.close();
+  });
+
+  it("refuses a worker handle and a closed handle", async () => {
+    const worker = createDatabase(connectionString, { runtime: "worker" });
+    const web = createDatabase(connectionString, { runtime: "web" });
+    const run = vi.fn(() => Promise.resolve("ran"));
+
+    await expect(worker.withAgentContext(turnContext, run)).rejects.toThrow(
+      RuntimeDatabaseError,
+    );
+    await web.close();
+    await expect(web.withAgentContext(turnContext, run)).rejects.toThrow(
+      RuntimeDatabaseError,
+    );
+
+    expect(run).not.toHaveBeenCalled();
+    await worker.close();
+  });
+
+  it("surfaces a door the database rejected as a runtime error that leaks nothing", async () => {
+    const web = createDatabase(connectionString, { runtime: "web" });
+    prismaClient.transaction.mockRejectedValue(
+      new Error(
+        `agent_context_rejected ${turnContext.runnerToken} ${turnContext.turnId}`,
+      ),
+    );
+
+    const failure = await web
+      .withAgentContext(turnContext, () => head(web))
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(RuntimeDatabaseError);
+    expect((failure as Error).message).toBe(
+      "The runtime database is unavailable.",
+    );
+    await web.close();
+  });
+
+  it("opens a context in one place only", async () => {
+    // A query that did not go through the executor would write unattributed
+    // audit rows, so the client may reach the pool directly only for the
+    // schema probe and the read-only campaign members transaction.
+    const source = await readFile(
+      new URL("../src/client.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source.match(/\bclient\s*\.\$queryRaw\b/gu)).toHaveLength(3);
+    expect(source.match(/\bclient\s*\.\$transaction\b/gu)).toHaveLength(2);
+    expect(source.match(/\bclient\s*\.\$executeRaw\b/gu)).toHaveLength(1);
+  });
 });

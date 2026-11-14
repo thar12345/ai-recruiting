@@ -92,14 +92,24 @@ function port(overrides: Partial<RoleBrainDiffPort> = {}): RoleBrainDiffPort {
   };
 }
 
+const usage = (inputTokens: number, outputTokens: number) =>
+  Object.freeze({
+    cachedInputTokens: 0,
+    inputTokens,
+    outputTokens,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  });
+const clock = { now: () => new Date("2026-11-13T12:00:00.000Z") };
+
 function extractor(output: unknown): RoleBrainDiffExtractorPort {
   return {
     extractDiff: vi.fn().mockResolvedValue({
-      costMinor: 0,
       inputTokenCount: 10,
       outcome: "succeeded",
       output,
       outputTokenCount: 5,
+      usage: usage(10, 5),
     }),
   };
 }
@@ -150,6 +160,7 @@ describe("runRoleBrainDiff", () => {
         }),
         ids.jobId,
         ids.claimToken,
+        clock,
       ),
     ).resolves.toEqual({
       changeSetId: ids.changeSetId,
@@ -161,6 +172,8 @@ describe("runRoleBrainDiff", () => {
       expect.objectContaining({
         changeSetId: ids.changeSetId,
         claimToken: ids.claimToken,
+        // The fixture's model has no dated price, so there is no amount.
+        cost: { status: "unpriced" },
         proposals: [
           expect.objectContaining({
             targetStableKey: "must_have:1",
@@ -168,6 +181,52 @@ describe("runRoleBrainDiff", () => {
           }),
         ],
       }),
+    );
+  });
+
+  it("prices a priced model's reported usage and never records a zero for missing usage", async () => {
+    const completeRoleBrainDiff = vi
+      .fn()
+      .mockResolvedValue({ outcome: "completed", proposalCount: 0 });
+    const database = port({
+      claimRoleBrainDiff: vi.fn().mockResolvedValue({
+        claim: { ...claim, model: "gpt-5.6-luna" },
+        outcome: "claimed",
+      }),
+      completeRoleBrainDiff,
+    });
+    await runRoleBrainDiff(
+      database,
+      extractor({ proposals: [] }),
+      ids.jobId,
+      ids.claimToken,
+      clock,
+    );
+    // gpt-5.6-luna: 10 input at 200 and 5 output at 1,200 nano-USD a token.
+    expect(completeRoleBrainDiff).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        cost: { costMicroUsd: 8, status: "calculated" },
+      }),
+    );
+
+    const unreported = {
+      extractDiff: vi.fn().mockResolvedValue({
+        inputTokenCount: 0,
+        outcome: "succeeded",
+        output: { proposals: [] },
+        outputTokenCount: 0,
+        usage: null,
+      }),
+    } satisfies RoleBrainDiffExtractorPort;
+    await runRoleBrainDiff(
+      database,
+      unreported,
+      ids.jobId,
+      ids.claimToken,
+      clock,
+    );
+    expect(completeRoleBrainDiff).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cost: { status: "unknown" } }),
     );
   });
 

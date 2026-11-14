@@ -38,6 +38,15 @@ import type {
   EnrollmentControlStore,
   InboundObservationStorePort,
   RetryEnrichmentBatchPort,
+  AgentAuditContext,
+  AgentAuditContextPort,
+  AgentConversationPort,
+  AgentJobWatchPort,
+  AgentProposalCardPort,
+  AgentProposalCreationPort,
+  AgentTurnAuditPort,
+  AgentTurnRunnerPort,
+  ChatPilotPort,
   CampaignCopyDraftPort,
   CandidateReviewPort,
   LinkedInImportReadPort,
@@ -47,6 +56,8 @@ import type {
   SourcingCardProfilesPort,
   SourcingDuplicateDecisionRowsPort,
   SourcingVersionRequirementLabelsPort,
+  SourcingPacksPort,
+  AgentRoleBriefPort,
   SourcingStatusPort,
   CandidateStagePort,
   RoleCandidatesPort,
@@ -68,6 +79,7 @@ import type {
   SourcingChatTurnPort,
   SourcingChecklistRescorePort,
   SourcingRunPort,
+  RequestedSourcingRunLookupPort,
   SourcingRunScanPort,
   SourcingRunEvaluationPort,
   CandidatePipelinePort,
@@ -80,6 +92,7 @@ import type {
   CompanyCreationPort,
   CompanyDataUsePolicyPort,
   CompanyLogoPort,
+  ActingMemberPort,
   MemberAccessPort,
   MemberAdministrationPort,
   CompanyOverviewPort,
@@ -144,6 +157,7 @@ import type {
   SendingWebhookRecoveryStore,
   SendingWebhookSubscriptionStore,
 } from "@provena/application";
+import type { AgentProposalConfirmationPort } from "@provena/application/agent-proposal-confirmation";
 import type { PoolConfig } from "pg";
 
 import { Prisma, PrismaClient } from "./generated/prisma/client.ts";
@@ -202,6 +216,11 @@ import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-r
 import { createSourcingCardProfilesRepository } from "./sourcing-card-profiles-repository.ts";
 import { createSourcingDuplicateDecisionRowsRepository } from "./sourcing-duplicate-decision-rows-repository.ts";
 import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-version-requirement-labels-repository.ts";
+import {
+  createAgentRoleBriefRepository,
+  createAgentSourcingPacksRepository,
+  createAgentSourcingResultsRepository,
+} from "./agent-sourcing-read-repository.ts";
 import { type SourcingExaRunStore } from "./sourcing-exa-run-repository.ts";
 import { createSourcingStatusRepository } from "./sourcing-status-repository.ts";
 import { createCandidateStageRepository } from "./candidate-stage-repository.ts";
@@ -323,6 +342,14 @@ import { verifiedPostgresConnection } from "./transport-security.ts";
 import { createHeyReachExportRepository } from "./heyreach-export-repository.ts";
 
 import { createCampaignPublicationRepository } from "./campaign-publication-repository.ts";
+import {
+  createAgentConversationRepository,
+  type AgentTranscriptRedactionStore,
+} from "./agent-conversation-repository.ts";
+import { createAgentJobWatchRepository } from "./agent-job-watch-repository.ts";
+import { createAgentAuditScope } from "./agent-audit-context.ts";
+import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
+import { createChatPilotRepository } from "./chat-pilot-repository.ts";
 import { createCampaignBounceAcknowledgementRepository } from "./campaign-bounce-acknowledgement-repository.ts";
 import {
   createCampaignMembersRepository,
@@ -353,6 +380,16 @@ export interface CreateDatabaseOptions {
 export interface Database
   extends
     SendingDayControlRecoveryStore,
+    AgentAuditContextPort,
+    AgentTurnAuditPort,
+    AgentTurnRunnerPort,
+    AgentConversationPort,
+    AgentJobWatchPort,
+    AgentProposalCreationPort,
+    AgentProposalConfirmationPort,
+    AgentProposalCardPort,
+    ChatPilotPort,
+    AgentTranscriptRedactionStore,
     Pick<
       HeyReachExportPorts,
       "loadExportReplay" | "loadExportCandidates" | "commitExport"
@@ -386,6 +423,7 @@ export interface Database
     SourcingChatTurnPort,
     SourcingChecklistRescorePort,
     SourcingRunPort,
+    RequestedSourcingRunLookupPort,
     SourcingRunScanPort,
     Pick<
       SourcingExaRunStore,
@@ -404,6 +442,8 @@ export interface Database
     SourcingCardProfilesPort,
     SourcingDuplicateDecisionRowsPort,
     SourcingVersionRequirementLabelsPort,
+    SourcingPacksPort,
+    AgentRoleBriefPort,
     SourcingStatusPort,
     CandidateStagePort,
     RoleCandidatesPort,
@@ -420,6 +460,7 @@ export interface Database
     CompanyDataUsePolicyPort,
     CompanyLogoPort,
     MemberAccessPort,
+    ActingMemberPort,
     CompanyOverviewPort,
     CompanySuppressionPort,
     MemberAdministrationPort,
@@ -717,12 +758,32 @@ export function createDatabase(
   });
   let closed = false;
   let closing: Promise<void> | undefined;
+  const agentAuditScope = createAgentAuditScope(
+    () => new RuntimeDatabaseError(),
+  );
+  // Every repository's SQL goes through here, so one place carries the agent
+  // context to the doors. Under a context the setting and the query share one
+  // batch transaction: the setting is local to it, so it cannot outlive the
+  // query or reach another connection of the pool.
+  const runQuery = (
+    query: TemplateStringsArray,
+    values: readonly unknown[],
+  ): Promise<unknown> => {
+    const agentContext = agentAuditScope.current();
+    if (agentContext === undefined) return client.$queryRaw(query, ...values);
+    return client
+      .$transaction([
+        client.$executeRaw`select pg_catalog.set_config('provena.agent_context', ${agentContext}, true)`,
+        client.$queryRaw(query, ...values),
+      ])
+      .then((results) => results[1]);
+  };
   const executeMemberAccessQuery: MemberAccessQueryExecutor = (
     query,
     ...values
   ) => {
     if (options.readDiagnostics === undefined || observedPool === undefined)
-      return client.$queryRaw(query, ...values);
+      return runQuery(query, values);
     // SQL identifiers are compiled source; values and raw query text never cross.
     const name = query[0]?.match(
       /^\s*select\s+private\.([a-z][a-z0-9_]*)\s*\(/u,
@@ -735,7 +796,7 @@ export function createDatabase(
           options.readDiagnostics,
           name ?? "database_query",
           "sql",
-          () => client.$queryRaw(query, ...values),
+          () => runQuery(query, values),
         ),
     );
   };
@@ -744,6 +805,22 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const bounceAcknowledgement = createCampaignBounceAcknowledgementRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentConversations = createAgentConversationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentProposedActions = createAgentProposedActionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentJobWatches = createAgentJobWatchRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const chatPilot = createChatPilotRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -883,6 +960,18 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const agentSourcingPacks = createAgentSourcingPacksRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentSourcingResults = createAgentSourcingResultsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentRoleBrief = createAgentRoleBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const sourcingStatus = createSourcingStatusRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -1325,6 +1414,12 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return companyBrainRead.loadCompanyIdentity(...arguments_);
+    },
+    loadCompanyIdentityById: async (
+      ...arguments_: Parameters<CompanyBrainReadPort["loadCompanyIdentityById"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return companyBrainRead.loadCompanyIdentityById(...arguments_);
     },
     loadCompanyDataUsePolicies: async (
       ...arguments_: Parameters<
@@ -2597,6 +2692,14 @@ export function createDatabase(
       }
       return memberAccess.findActiveMember(...arguments_);
     },
+    loadActingMember: async (
+      ...arguments_: Parameters<ActingMemberPort["loadActingMember"]>
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return memberAccess.loadActingMember(...arguments_);
+    },
     launchCampaign: async (
       ...arguments_: Parameters<OutreachSendingPort["launchCampaign"]>
     ) => {
@@ -3383,6 +3486,209 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return bounceAcknowledgement.acknowledgeCampaignBounces(...arguments_);
     },
+    requestAgentTurn: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["requestAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.requestAgentTurn(...arguments_);
+    },
+    recordAgentTurnStep: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["recordAgentTurnStep"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.recordAgentTurnStep(...arguments_);
+    },
+    beginAgentToolCall: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["beginAgentToolCall"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.beginAgentToolCall(...arguments_);
+    },
+    settleAgentToolCall: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["settleAgentToolCall"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.settleAgentToolCall(...arguments_);
+    },
+    completeAgentTurn: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["completeAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.completeAgentTurn(...arguments_);
+    },
+    failAgentTurn: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["failAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.failAgentTurn(...arguments_);
+    },
+    loadAgentTurnControl: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["loadAgentTurnControl"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentTurnControl(...arguments_);
+    },
+    loadAgentTurnContext: async (
+      ...arguments_: Parameters<AgentTurnRunnerPort["loadAgentTurnContext"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentTurnContext(...arguments_);
+    },
+    stopAgentTurn: async (
+      ...arguments_: Parameters<AgentConversationPort["stopAgentTurn"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.stopAgentTurn(...arguments_);
+    },
+    loadAgentConversation: async (
+      ...arguments_: Parameters<AgentConversationPort["loadAgentConversation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentConversation(...arguments_);
+    },
+    loadAgentConversationHead: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["loadAgentConversationHead"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentConversationHead(...arguments_);
+    },
+    loadAgentTurnAudit: async (
+      ...arguments_: Parameters<AgentTurnAuditPort["loadAgentTurnAudit"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.loadAgentTurnAudit(...arguments_);
+    },
+    withAgentContext: async <T>(
+      context: AgentAuditContext,
+      run: () => Promise<T>,
+    ): Promise<T> => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentAuditScope.run(context, run);
+    },
+    createAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalCreationPort["createAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.createAgentProposedAction(...arguments_);
+    },
+    beginAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalConfirmationPort["beginAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.beginAgentProposedAction(...arguments_);
+    },
+    settleAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalConfirmationPort["settleAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.settleAgentProposedAction(...arguments_);
+    },
+    loadAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalCardPort["loadAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.loadAgentProposedAction(...arguments_);
+    },
+    dismissAgentProposedAction: async (
+      ...arguments_: Parameters<
+        AgentProposalCardPort["dismissAgentProposedAction"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.dismissAgentProposedAction(...arguments_);
+    },
+    loadAgentJobWatches: async (
+      ...arguments_: Parameters<AgentJobWatchPort["loadAgentJobWatches"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentJobWatches.loadAgentJobWatches(...arguments_);
+    },
+    listAgentWaitingJobs: async (
+      ...arguments_: Parameters<AgentJobWatchPort["listAgentWaitingJobs"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentJobWatches.listAgentWaitingJobs(...arguments_);
+    },
+    loadChatPilotEnrollment: async (
+      ...arguments_: Parameters<ChatPilotPort["loadChatPilotEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return chatPilot.loadChatPilotEnrollment(...arguments_);
+    },
+    listAgentConversations: async (
+      ...arguments_: Parameters<AgentConversationPort["listAgentConversations"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.listAgentConversations(...arguments_);
+    },
+    renameAgentConversation: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["renameAgentConversation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.renameAgentConversation(...arguments_);
+    },
+    archiveAgentConversation: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["archiveAgentConversation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.archiveAgentConversation(...arguments_);
+    },
+    restoreAgentConversation: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["restoreAgentConversation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.restoreAgentConversation(...arguments_);
+    },
+    setAgentConversationFocus: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["setAgentConversationFocus"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.setAgentConversationFocus(...arguments_);
+    },
+    markAgentConversationViewed: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["markAgentConversationViewed"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.markAgentConversationViewed(...arguments_);
+    },
+    setAgentConversationVisibility: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["setAgentConversationVisibility"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.setAgentConversationVisibility(...arguments_);
+    },
+    redactExpiredAgentTranscripts: async (
+      ...arguments_: Parameters<
+        AgentTranscriptRedactionStore["redactExpiredAgentTranscripts"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return agentConversations.redactExpiredAgentTranscripts(...arguments_);
+    },
     loadExportReplay: async (
       ...arguments_: Parameters<HeyReachExportPorts["loadExportReplay"]>
     ) => {
@@ -3709,6 +4015,16 @@ export function createDatabase(
       }
       return sourcingRun.requestSourcingRun(...arguments_);
     },
+    findRequestedSourcingRun: async (
+      ...arguments_: Parameters<
+        RequestedSourcingRunLookupPort["findRequestedSourcingRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.findRequestedSourcingRun(...arguments_);
+    },
     stopSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["stopSourcingRun"]>
     ) => {
@@ -3768,6 +4084,24 @@ export function createDatabase(
       return sourcingVersionRequirementLabels.loadSourcingVersionRequirementLabels(
         ...arguments_,
       );
+    },
+    loadAgentSourcingPacks: async (
+      ...arguments_: Parameters<SourcingPacksPort["loadAgentSourcingPacks"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingPacks.loadAgentSourcingPacks(...arguments_);
+    },
+    loadAgentSourcingResults: async (
+      ...arguments_: Parameters<SourcingPacksPort["loadAgentSourcingResults"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingResults.loadAgentSourcingResults(...arguments_);
+    },
+    loadAgentRoleBrief: async (
+      ...arguments_: Parameters<AgentRoleBriefPort["loadAgentRoleBrief"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentRoleBrief.loadAgentRoleBrief(...arguments_);
     },
     loadSourcingStatus: async (
       ...arguments_: Parameters<SourcingStatusPort["loadSourcingStatus"]>

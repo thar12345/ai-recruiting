@@ -121,4 +121,87 @@ describe("Member access database repository", () => {
     expect(String(thrown)).not.toContain(secretDetail);
     expect(String(thrown)).not.toContain(identity.email);
   });
+
+  describe("acting Member read", () => {
+    const actor = Object.freeze({
+      actorAuthUserId: identity.authUserId,
+      actorMemberId: memberRow.memberId,
+    });
+    const loadedRow = Object.freeze({
+      displayName: "Provena Operator",
+      memberId: memberRow.memberId,
+      outcome: "loaded",
+    });
+
+    it("reads the acting Member through only the protected function", async () => {
+      execute.mockResolvedValue([loadedRow]);
+
+      await expect(repository().loadActingMember(actor)).resolves.toEqual({
+        member: {
+          displayName: "Provena Operator",
+          memberId: memberRow.memberId,
+        },
+        outcome: "loaded",
+      });
+      const [query, ...values] = execute.mock.calls[0] ?? [];
+      expect(query?.join("?")).toContain("private.load_acting_member(");
+      expect(query?.join("?")).not.toContain("app.members");
+      expect(values).toEqual([actor.actorMemberId, actor.actorAuthUserId]);
+    });
+
+    it("keeps a null display name", async () => {
+      execute.mockResolvedValue([{ ...loadedRow, displayName: null }]);
+
+      await expect(repository().loadActingMember(actor)).resolves.toEqual({
+        member: { displayName: null, memberId: memberRow.memberId },
+        outcome: "loaded",
+      });
+    });
+
+    it("maps the forbidden outcome", async () => {
+      execute.mockResolvedValue([
+        { displayName: null, memberId: null, outcome: "actor_forbidden" },
+      ]);
+
+      await expect(repository().loadActingMember(actor)).resolves.toEqual({
+        outcome: "actor_forbidden",
+      });
+    });
+
+    it.each([
+      [[]],
+      [[loadedRow, loadedRow]],
+      [[{ ...loadedRow, memberId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }]],
+      [[{ ...loadedRow, displayName: "   " }]],
+      [[{ ...loadedRow, displayName: 7 }]],
+      [[{ ...loadedRow, outcome: "unknown" }]],
+      [[{ ...loadedRow, email: "extra@example.com" }]],
+      [[{ displayName: "Name", memberId: null, outcome: "actor_forbidden" }]],
+      [
+        [
+          {
+            displayName: null,
+            memberId: memberRow.memberId,
+            outcome: "actor_forbidden",
+          },
+        ],
+      ],
+    ])("fails closed on malformed or ambiguous rows", async (rows) => {
+      execute.mockResolvedValue(rows);
+
+      await expect(repository().loadActingMember(actor)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    });
+
+    it("sanitizes query failures", async () => {
+      execute.mockRejectedValue(
+        new Error(`driver failed for ${identity.email}`),
+      );
+
+      await expect(repository().loadActingMember(actor)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    });
+  });
 });

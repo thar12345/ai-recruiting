@@ -73,6 +73,18 @@ Schedules are in each function definition.
 | `sync-slack-threads-v1`            | cron                                     | Catch up Slack thread replies.                            |
 | `raise-pending-client-chases-v1`   | cron                                     | Raise client chase tasks past the business-day threshold. |
 
+## Agent chat
+
+| Id                            | Trigger | Purpose                                                                                      |
+| ----------------------------- | ------- | -------------------------------------------------------------------------------------------- |
+| `redact-agent-transcripts-v1` | cron    | Redact personal data in tool calls 12 months after they finish and clear old provider state. |
+
+`redact-agent-transcripts-v1` calls `private.redact_expired_agent_transcripts`
+in batches of 250, for at most 120 batches and 120 seconds a run. The door
+redacts the proposals of the calls it redacts in the same statement, so a batch
+counts calls only. Its result and its log line carry counts only. See
+[data-model.md](data-model.md).
+
 ## Helper modules
 
 The files `enrichment-connection-probe.ts`, `enrichment-delivery.ts`,

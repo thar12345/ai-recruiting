@@ -76,7 +76,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       session.state === "authenticated"
         ? fixedRedirect(
             request,
-            "/roles",
+            "/",
             request.method === "GET" || request.method === "HEAD" ? 307 : 303,
           )
         : NextResponse.next({ request }),

@@ -1,5 +1,67 @@
 // Deterministic test fakes and fixtures are exported from this boundary.
 export { TestClock, testUuid } from "./clock.ts";
+export { syntheticModelUsage } from "./model-usage.ts";
+export {
+  FakeAgentModel,
+  type FakeAgentCall,
+  type FakeAgentStep,
+  type FakeAgentToolCall,
+} from "./agent-model-fake.ts";
+export {
+  agentModelScenarios,
+  type AgentModelScenarioName,
+} from "./agent-model-scenarios.ts";
+export {
+  agentEvalId,
+  agentEvalRuntimeGates,
+  runAgentEvalTurn,
+  scoreAgentEvalCase,
+  tapAgentModel,
+  type AgentEvalCheck,
+  type AgentEvalExpect,
+  type AgentEvalFocus,
+  type AgentEvalIdKey,
+  type AgentEvalModelStep,
+  type AgentEvalObservation,
+  type AgentEvalScore,
+  type AgentEvalToolCall,
+  type AgentEvalWorld,
+} from "./agent-chat-eval.ts";
+export {
+  FakeAgentTurnStore,
+  type FakeAgentTurnStoreOptions,
+  type FakeStoredMessage,
+  type FakeStoredToolCall,
+  type FakeStoredTurn,
+} from "./agent-turn-store-fake.ts";
+export {
+  agentSourcingFakeIds,
+  defaultAgentToolFakeBriefs,
+  defaultAgentToolFakeRuns,
+  type AgentToolFakeBrief,
+  type AgentToolFakeCandidate,
+  type AgentToolFakeJudgement,
+  type AgentToolFakePosition,
+  type AgentToolFakeRequirementStatus,
+  type AgentToolFakeRun,
+} from "./agent-sourcing-fakes.ts";
+export {
+  FakeAgentToolPorts,
+  FakeToolProposals,
+  RecordingAgentAuditContext,
+  agentToolContext,
+  agentToolFakeCompanies,
+  agentToolFakeIds,
+  agentToolFakeRoles,
+  type AgentToolFakeCompany,
+  type AgentToolFakeMember,
+  type AgentToolFakeOptions,
+  type AgentToolFakeProposalScenario,
+  type AgentToolFakeRole,
+  type AgentToolFakeScenario,
+  type AgentToolFakeWorkspace,
+  type AgentToolPortMethod,
+} from "./agent-tool-fakes.ts";
 export {
   FakeCampaignCopyDrafter,
   type CampaignCopyFakeScenario,

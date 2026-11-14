@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ComponentType,
-} from "react";
+import { useEffect, useRef, useState, type ComponentType } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
@@ -14,21 +8,11 @@ import {
   BriefcaseBusinessIcon,
   Building2Icon,
   ListTodoIcon,
-  ChevronUpIcon,
   InboxIcon,
-  LogOutIcon,
+  MessageSquareIcon,
   SettingsIcon,
 } from "lucide-react";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Sidebar,
   SidebarContent,
@@ -45,24 +29,24 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { AccountMenu } from "@/components/product/account-menu";
 import { ProvenaMark } from "@/components/product/provena-mark";
 import {
   shellBadgesPath,
   shellBadgesResponseSchema,
 } from "@/components/product/shell-badges-contract";
-import { ThemeMenuGroup } from "@/components/product/theme-menu-group";
-import { useSequenceDraftStore } from "@/features/outreach/sequence-drafts";
-import { signOut } from "@/lib/auth/actions";
 
-type ShellRoute = "/roles" | "/triage" | "/companies" | "/settings" | "/tasks";
+type ShellRoute =
+  "/chat" | "/roles" | "/triage" | "/companies" | "/settings" | "/tasks";
 
 type NavigationItem = {
   href: ShellRoute;
   icon: ComponentType;
-  labelKey: "roles" | "triage" | "companies" | "settings" | "tasks";
+  labelKey: "chat" | "roles" | "triage" | "companies" | "settings" | "tasks";
 };
 
 const navigationItems: readonly NavigationItem[] = [
+  { href: "/chat", icon: MessageSquareIcon, labelKey: "chat" },
   {
     href: "/roles",
     icon: BriefcaseBusinessIcon,
@@ -86,10 +70,6 @@ const navigationItems: readonly NavigationItem[] = [
   { href: "/tasks", icon: ListTodoIcon, labelKey: "tasks" },
 ] as const;
 
-const subscribe = () => () => undefined;
-const getClientSnapshot = () => true;
-const getServerSnapshot = () => false;
-
 type AppShellMember = Readonly<{
   avatarUrl: string | null;
   displayName: string | null;
@@ -104,6 +84,7 @@ export function AppShell({
   tasksEnabled = false,
   tasksOpen = null,
   tasksReadAt = 0,
+  chatEnabled = false,
 }: {
   children: React.ReactNode;
   member: AppShellMember;
@@ -123,15 +104,10 @@ export function AppShell({
   tasksOpen?: number | null;
   /** Identifies a new server read even when its count matches an older read. */
   tasksReadAt?: number;
+  /** Whether the Member is enrolled in the chat pilot. */
+  chatEnabled?: boolean;
 }) {
   const t = useTranslations("Product.Shell");
-  const draftStore = useSequenceDraftStore();
-  const memberLabel = member.displayName ?? t("memberFallback");
-  const mounted = useSyncExternalStore(
-    subscribe,
-    getClientSnapshot,
-    getServerSnapshot,
-  );
 
   return (
     <SidebarProvider>
@@ -155,6 +131,7 @@ export function AppShell({
             <SidebarGroupContent>
               <nav aria-label={t("navigationLabel")}>
                 <PrimaryNavigation
+                  chatEnabled={chatEnabled}
                   triageEnabled={triageEnabled}
                   triageUnread={triageUnread}
                   tasksEnabled={tasksEnabled}
@@ -166,50 +143,7 @@ export function AppShell({
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter className="p-2">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<SidebarMenuButton size="lg" />}
-                  disabled={!mounted}
-                >
-                  <Avatar size="sm" aria-hidden="true">
-                    {member.avatarUrl === null ? null : (
-                      <AvatarImage
-                        src={member.avatarUrl}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                      />
-                    )}
-                    <AvatarFallback>{member.initials}</AvatarFallback>
-                  </Avatar>
-                  <span className="truncate">{memberLabel}</span>
-                  <ChevronUpIcon className="ml-auto" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  side="top"
-                  align="start"
-                  landmarkLabel={t("accountMenuLabel")}
-                >
-                  <DropdownMenuGroup>
-                    <ThemeMenuGroup />
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <form action={signOut} onSubmit={() => draftStore?.clear()}>
-                    <DropdownMenuGroup>
-                      <DropdownMenuItem
-                        render={<button type="submit" />}
-                        nativeButton
-                      >
-                        <LogOutIcon />
-                        {t("signOut")}
-                      </DropdownMenuItem>
-                    </DropdownMenuGroup>
-                  </form>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarMenuItem>
-          </SidebarMenu>
+          <AccountMenu member={member} />
         </SidebarFooter>
       </Sidebar>
       <SidebarInset className="min-w-0 overflow-clip lg:has-data-[slot=role-sourcing-page]:h-svh">
@@ -331,12 +265,14 @@ function useNavigationBadges(
 }
 
 function PrimaryNavigation({
+  chatEnabled,
   triageEnabled,
   triageUnread: triageUnreadFromLayout,
   tasksEnabled,
   tasksOpen: tasksOpenFromLayout,
   tasksReadAt,
 }: {
+  chatEnabled: boolean;
   triageEnabled: boolean;
   triageUnread: number | null;
   tasksEnabled: boolean;
@@ -367,6 +303,7 @@ function PrimaryNavigation({
     <SidebarMenu>
       {navigationItems.map((item) => {
         if (item.href === "/tasks" && !tasksEnabled) return null;
+        if (item.href === "/chat" && !chatEnabled) return null;
         const Icon = item.icon;
         const isActive =
           pathname === item.href || pathname.startsWith(`${item.href}/`);

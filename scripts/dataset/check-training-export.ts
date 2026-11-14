@@ -226,11 +226,20 @@ export function assertSeededBundle(
     contexts.every(
       (context) =>
         !isRecord(context) ||
-        context.schemaVersion !== 3 ||
+        (context.schemaVersion !== 3 && context.schemaVersion !== 4) ||
         (/^[0-9a-f]{32}$/u.test(String(context.turnId)) &&
           /^[0-9a-f]{32}$/u.test(String(context.promptVersionId))),
     ),
-    "a version 3 context carries an unpseudonymised id",
+    "a version 3 or 4 context carries an unpseudonymised id",
+  );
+  check(
+    contexts.every(
+      (context) =>
+        !isRecord(context) ||
+        context.schemaVersion !== 4 ||
+        (!("source" in context) && !("proposedActionId" in context)),
+    ),
+    "a version 4 context carries its source or its proposal",
   );
 
   const profiles = readJsonl(root, "tables/profiles.jsonl");

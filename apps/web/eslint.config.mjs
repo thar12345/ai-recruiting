@@ -16,6 +16,78 @@ const integrationReexportRestrictions = [
       "Integration adapters cannot be re-exported from the web deployable.",
   },
 ];
+// The web app streams a turn that `@provena/integrations/agent-chat/ai-sdk`
+// runs, so it imports `ai` for stream helpers and types only. Every call that
+// reaches a model stays in the one designated adapter file, and `@ai-sdk/*`
+// provider packages never enter the web deployable.
+const aiAllowedValueImports = [
+  "createUIMessageStreamResponse",
+  "parseJsonEventStream",
+  "readUIMessageStream",
+  "uiMessageChunkSchema",
+];
+const aiModelCallMessage =
+  "The web app may import `ai` only for stream helpers and types; model calls belong to the designated agent chat adapter.";
+// An allowlist, not a denylist: a new `ai` export is refused until reviewed.
+// The TypeScript rule is used because it can allow type-only imports.
+const aiImportRule = [
+  "error",
+  {
+    paths: [
+      {
+        name: "ai",
+        allowImportNames: aiAllowedValueImports,
+        allowTypeImports: true,
+        message: aiModelCallMessage,
+      },
+    ],
+    patterns: [
+      {
+        group: ["ai/**"],
+        message:
+          "The web app cannot import `ai` subpaths: `ai/internal` and `ai/test` are not stream helpers.",
+      },
+    ],
+  },
+];
+const aiSdkRestrictions = [
+  {
+    selector:
+      ":matches(ExportAllDeclaration, ExportNamedDeclaration)[source.value=/^(?:ai|@ai-sdk\\/.+)$/]",
+    message: "AI SDK exports cannot be re-exported from the web deployable.",
+  },
+  {
+    selector: "ImportExpression[source.value=/^(?:ai|@ai-sdk\\/.+)$/]",
+    message: aiModelCallMessage,
+  },
+  {
+    selector:
+      "ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=/^(?:ai|@ai-sdk\\/.+)$/]",
+    message: aiModelCallMessage,
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) > ImportDeclaration[source.value="@provena/integrations/agent-chat/ai-sdk"]',
+    message:
+      "Client Components cannot import the server-only agent chat model adapter.",
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) ImportExpression[source.value="@provena/integrations/agent-chat/ai-sdk"]',
+    message:
+      "Client Components cannot dynamically import the server-only agent chat model adapter.",
+  },
+  {
+    selector: 'ImportDeclaration[source.value="ai"][specifiers.length=0]',
+    message: aiModelCallMessage,
+  },
+  {
+    selector:
+      'Program:has(> ExpressionStatement[directive="use client"]) > ImportDeclaration[source.value="ai"][importKind!="type"]',
+    message:
+      "Client Components can import only types from `ai`; the stream helpers are server-side.",
+  },
+];
 const clientJdAdapterRestrictions = [
   {
     selector:
@@ -54,9 +126,62 @@ const designatedServerAdapters = Object.freeze({
     plain: "slack/image-check",
     selector: "slack\\/image-check",
   },
+  agentChatModel: {
+    plain: "agent-chat/ai-sdk",
+    selector: "agent-chat\\/ai-sdk",
+  },
 });
 
-function webRestrictedDynamicImports(designated) {
+// Confirming a proposed action is reachable from exactly one module, the web
+// confirm Server Action, so no tool, route or other module can reach the confirm
+// door. Two import paths lead to it and both are named here: the tool package's
+// confirmation subpath (only the confirm action may import it) and the
+// application's confirmation subpath (nothing in the web app may import it; the
+// tool package's confirmation subpath imports it for the action). The action
+// module itself is imported only by the chat components that render the card.
+const confirmationModule = "@provena/agent-tools/confirmation";
+const applicationConfirmationModule =
+  "@provena/application/agent-proposal-confirmation";
+const confirmationMessage =
+  "Only the web confirm action may import the confirmation subpath, so nothing the model can call reaches the confirm door.";
+const applicationConfirmationMessage =
+  "The application's confirmation subpath is the confirm door itself; the web app reaches it only through the tool package's confirmation subpath.";
+const confirmationActionMessage =
+  "Only the chat components that render the proposed action card may import the confirm action, so no route, server module or turn runtime has a path to the confirm door.";
+const confirmationDynamicRestrictions = (modules) => [
+  ...modules.flatMap(([module, message]) => [
+    {
+      selector: `ImportExpression[source.value="${module}"]`,
+      message,
+    },
+    {
+      selector: `ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked="${module}"]`,
+      message,
+    },
+  ]),
+  {
+    selector: "ImportExpression[source.value=/proposal-actions(?:\\.ts)?$/]",
+    message: confirmationActionMessage,
+  },
+  {
+    selector:
+      "ImportExpression > TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked=/proposal-actions(?:\\.ts)?$/]",
+    message: confirmationActionMessage,
+  },
+];
+const confirmationActionPatterns = [
+  {
+    group: [
+      "@/features/chat/proposal-actions",
+      "@/features/chat/proposal-actions.ts",
+      "**/proposal-actions",
+      "**/proposal-actions.ts",
+    ],
+    message: confirmationActionMessage,
+  },
+];
+
+function webRestrictedDynamicImports(designated, options = {}) {
   const integrationModulePattern = designated
     ? `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector}|${designated.selector})$))/`
     : `/^@provena\\/integrations(?:$|\\/(?!(?:${webIntegrationSubpathsSelector})$))/`;
@@ -64,6 +189,13 @@ function webRestrictedDynamicImports(designated) {
     "Dynamic integration imports must use a reviewed web subpath and server-only composition boundary.";
 
   return [
+    ...aiSdkRestrictions,
+    ...confirmationDynamicRestrictions([
+      [applicationConfirmationModule, applicationConfirmationMessage],
+      ...(options.allowConfirmation
+        ? []
+        : [[confirmationModule, confirmationMessage]]),
+    ]),
     {
       selector: 'ImportExpression[source.type!="Literal"]',
       message:
@@ -85,7 +217,7 @@ function webRestrictedDynamicImports(designated) {
   ];
 }
 
-function webRestrictedImports(designated) {
+function webRestrictedImports(designated, options = {}) {
   const integrationSubpaths = designated
     ? `^@provena/integrations/(?!(?:${webIntegrationSubpaths}|${designated.plain})$)`
     : `^@provena/integrations/(?!(?:${webIntegrationSubpaths})$)`;
@@ -108,8 +240,20 @@ function webRestrictedImports(designated) {
           name: "@provena/testkit",
           message: "The web production boundary cannot import test-only code.",
         },
+        {
+          name: applicationConfirmationModule,
+          message: applicationConfirmationMessage,
+        },
+        ...(options.allowConfirmation
+          ? []
+          : [{ name: confirmationModule, message: confirmationMessage }]),
       ],
       patterns: [
+        {
+          group: ["@ai-sdk/**"],
+          message:
+            "AI SDK provider packages belong to the integrations adapter, not the web deployable.",
+        },
         {
           group: [
             "@provena/*/src",
@@ -139,6 +283,7 @@ function webRestrictedImports(designated) {
           message:
             "The web production boundary cannot import worker or test code.",
         },
+        ...(options.allowConfirmationAction ? [] : confirmationActionPatterns),
       ],
     },
   ];
@@ -214,10 +359,38 @@ const eslintConfig = defineConfig([
     ],
     rules: {
       "no-restricted-imports": webRestrictedImports(null),
+      "@typescript-eslint/no-restricted-imports": aiImportRule,
       "no-restricted-syntax": [
         "error",
         ...webRestrictedDynamicImports(null),
         ...integrationReexportRestrictions,
+      ],
+    },
+  },
+  {
+    files: ["src/features/chat/components/**/*.{ts,tsx}"],
+    ignores: [
+      "src/**/*.test.{ts,tsx}",
+      "src/**/*.spec.{ts,tsx}",
+      "src/test/**",
+    ],
+    rules: {
+      "no-restricted-imports": webRestrictedImports(null, {
+        allowConfirmationAction: true,
+      }),
+    },
+  },
+  {
+    files: ["src/features/chat/proposal-actions.ts"],
+    rules: {
+      "no-restricted-imports": webRestrictedImports(null, {
+        allowConfirmation: true,
+      }),
+      "no-restricted-syntax": [
+        "error",
+        ...webRestrictedDynamicImports(null, { allowConfirmation: true }),
+        ...integrationReexportRestrictions,
+        ...catalogBackedCopyRestrictions,
       ],
     },
   },
@@ -227,6 +400,7 @@ const eslintConfig = defineConfig([
       "src/**/*.test.{ts,tsx}",
       "src/**/*.spec.{ts,tsx}",
       "src/app/api/**",
+      "src/features/chat/proposal-actions.ts",
       "src/test/**",
     ],
     rules: {
@@ -254,11 +428,13 @@ const eslintConfig = defineConfig([
       "src/server/slack-card-image-check.ts",
       designatedServerAdapters.slackImageCheck,
     ],
+    ["src/server/agent-chat-model.ts", designatedServerAdapters.agentChatModel],
   ].map(([file, designated]) => ({
     files: [file],
     ignores: ["src/**/*.test.{ts,tsx}", "src/**/*.spec.{ts,tsx}"],
     rules: {
       "no-restricted-imports": webRestrictedImports(designated),
+      "@typescript-eslint/no-restricted-imports": aiImportRule,
       "no-restricted-syntax": [
         "error",
         ...webRestrictedDynamicImports(designated),

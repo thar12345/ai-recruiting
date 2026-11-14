@@ -78,6 +78,10 @@ export function createBrowserSuite({
       env: {
         APP_ORIGIN: baseURL,
         ...PROVIDER_FREE_TEST_OVERRIDES,
+        // The chat's paid search can be confirmed in a browser story. This is
+        // only the web's statement that workers could run it: `EXA_API_KEY` is
+        // blank above and web never sees it, so no worker can spend.
+        EXA_SEARCH_AVAILABLE: "1",
         ...environment,
       },
       url: `${baseURL}${readinessPath}`,

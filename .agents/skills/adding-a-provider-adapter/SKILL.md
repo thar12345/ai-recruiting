@@ -37,7 +37,7 @@ A provider is an adapter behind an application port. PostgreSQL stays the source
 
 - `packages/integrations/package.json` has no `.` export. Every public path is a reviewed `exports` subpath. `scripts/architecture/verify-boundaries.ts` asserts the root is absent.
 - The package may import only `application`, `contracts` and `domain` (`dependency-cruiser.config.mjs`). It may not import config, database, observability or testkit (`eslint.config.mjs`).
-- `apps/web` may import only `<provider>/ingress`, `slack/interactive` and `slack/compose`. `jd-extraction` is allowed in exactly one file, `apps/web/src/server/job-description-resolver.ts` (`apps/web/eslint.config.mjs`). Execution subpaths stay workers-only.
+- `apps/web` may import only `<provider>/ingress`, `slack/interactive` and `slack/compose`. `jd-extraction` is allowed in exactly one file, `apps/web/src/server/job-description-resolver.ts`, and `agent-chat/ai-sdk` in exactly one, `apps/web/src/server/agent-chat-model.ts` (`apps/web/eslint.config.mjs`). Web may import `ai` for stream helpers and types only; ESLint bans its model-calling exports and the `@ai-sdk/*` packages there. Execution subpaths stay workers-only.
 - A new web-facing subpath must match the pattern in `webIntegrationSubpaths` in `apps/web/eslint.config.mjs`, with allowed and forbidden cases added to `scripts/architecture/verify-boundaries.ts`. A workers-only subpath needs a forbidden case there, like `slack/execution`.
 - Run `pnpm lint:architecture`. Use `changing-package-boundaries` for any other boundary change.
 

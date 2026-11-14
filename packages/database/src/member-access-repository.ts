@@ -1,4 +1,9 @@
-import type { MemberAccessPort } from "@provena/application";
+import type {
+  ActingMember,
+  ActingMemberPort,
+  ActingMemberPortResult,
+  MemberAccessPort,
+} from "@provena/application";
 import {
   normalizeMemberEmail,
   type ActiveMember,
@@ -73,10 +78,55 @@ function mapOptionalMember(
   return row === undefined ? null : mapMemberRow(row, identity);
 }
 
+const actingMemberKeys = Object.freeze(["displayName", "memberId", "outcome"]);
+
+function hasExactKeys(
+  row: Readonly<Record<string, unknown>>,
+  expected: readonly string[],
+): boolean {
+  const actual = Object.keys(row).sort();
+  const sorted = [...expected].sort();
+  return (
+    actual.length === sorted.length &&
+    actual.every((key, index) => key === sorted[index])
+  );
+}
+
+function mapActingMember(
+  rows: unknown,
+  expectedMemberId: string,
+): ActingMemberPortResult {
+  const row = Array.isArray(rows) && rows.length === 1 ? rows[0] : undefined;
+  if (!isRecord(row) || !hasExactKeys(row, actingMemberKeys)) {
+    throw new Error("Invalid acting Member result.");
+  }
+  if (row.outcome === "actor_forbidden") {
+    if (row.memberId !== null || row.displayName !== null) {
+      throw new Error("Invalid acting Member result.");
+    }
+    return Object.freeze({ outcome: "actor_forbidden" });
+  }
+  if (
+    row.outcome !== "loaded" ||
+    typeof row.memberId !== "string" ||
+    row.memberId !== expectedMemberId ||
+    !isNullableString(row.displayName) ||
+    (row.displayName !== null &&
+      (row.displayName.trim() === "" || row.displayName.length > 500))
+  ) {
+    throw new Error("Invalid acting Member result.");
+  }
+  const member: ActingMember = Object.freeze({
+    displayName: row.displayName,
+    memberId: row.memberId,
+  });
+  return Object.freeze({ member, outcome: "loaded" });
+}
+
 export function createMemberAccessRepository(
   execute: MemberAccessQueryExecutor,
   createError: MemberAccessErrorFactory,
-): MemberAccessPort {
+): MemberAccessPort & ActingMemberPort {
   return Object.freeze({
     bindAuthenticatedMember: async (identity) => {
       try {
@@ -120,5 +170,22 @@ export function createMemberAccessRepository(
         throw createError();
       }
     },
-  } satisfies MemberAccessPort);
+    loadActingMember: async (actor) => {
+      try {
+        const rows = await execute`
+          select
+            acting.outcome,
+            acting.member_id as "memberId",
+            acting.display_name as "displayName"
+          from private.load_acting_member(
+            ${actor.actorMemberId}::pg_catalog.uuid,
+            ${actor.actorAuthUserId}::pg_catalog.uuid
+          ) as acting
+        `;
+        return mapActingMember(rows, actor.actorMemberId.toLowerCase());
+      } catch {
+        throw createError();
+      }
+    },
+  } satisfies MemberAccessPort & ActingMemberPort);
 }

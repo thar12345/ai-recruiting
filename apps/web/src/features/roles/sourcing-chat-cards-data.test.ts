@@ -13,13 +13,19 @@ const mocks = vi.hoisted(() => ({
   requireActiveMember: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@provena/application", () => ({
+vi.mock("@provena/application", async () => ({
   loadSourcingCardProfiles: mocks.loadSourcingCardProfiles,
   loadSourcingDuplicateDecisionRows: mocks.loadSourcingDuplicateDecisionRows,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
   loadSourcingVersionRequirementLabels:
     mocks.loadSourcingVersionRequirementLabels,
+  // The real query builder, so the tab and the agent tool stay one query.
+  sourcingCardsBandQuery: (
+    await vi.importActual<typeof import("@provena/application")>(
+      "@provena/application",
+    )
+  ).sourcingCardsBandQuery,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@provena/config/web-server", () => ({

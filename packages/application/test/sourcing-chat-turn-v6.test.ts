@@ -46,6 +46,15 @@ const clock = Object.freeze({
   now: () => new Date("2026-10-31T00:00:00.000Z"),
 });
 
+const usage = (inputTokens: number, outputTokens: number) =>
+  Object.freeze({
+    cachedInputTokens: 0,
+    inputTokens,
+    outputTokens,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  });
+
 function claim(
   overrides: Partial<SourcingChatTurnClaim> = {},
 ): SourcingChatTurnClaim {
@@ -154,11 +163,11 @@ function answered(
   extra: Record<string, unknown> = {},
 ): SourcingChatAgentOutcome {
   return Object.freeze({
-    costMinor: 0,
     envelope: envelopeValue,
     inputTokenCount: 11,
     outcome: "answered" as const,
     outputTokenCount: 22,
+    usage: usage(11, 22),
     ...extra,
   });
 }
@@ -232,6 +241,8 @@ describe("running a search-provider turn: answer", () => {
     const completion =
       database.completeSourcingChatTurnEnvelope.mock.calls[0]![0];
     expect(completion).toMatchObject({
+      // gpt-6-sol: 11 input at 2,000 and 22 output at 10,000 nano-USD a token.
+      aiCost: { costMicroUsd: 242, status: "calculated" },
       costMicroUsd: 7_000,
       envelopeVersion: 6,
       filtersDisplayText: null,
@@ -644,12 +655,25 @@ describe("running a search-provider turn: locked and mismatched", () => {
     expect(
       database.completeSourcingChatTurnEnvelope.mock.calls[0]![0],
     ).toMatchObject({
+      aiCost: { costMicroUsd: 0, status: "calculated" },
       components: [{ kind: "locked_notice", reason: "crust_era" }],
       costMicroUsd: 0,
       envelopeVersion: 6,
       spec: null,
       turnIntent: "acknowledge",
     });
+  });
+
+  it("records a turn whose round reported no usage as unknown, never a calculated zero", async () => {
+    const database = port();
+    await run(
+      database,
+      agent(() => answered(envelope(), { usage: null })).port,
+      tools(lookupPort()),
+    );
+    expect(
+      database.completeSourcingChatTurnEnvelope.mock.calls[0]![0],
+    ).toMatchObject({ aiCost: { status: "unknown" } });
   });
 
   it("keeps a turn requested under the previous envelope on the previous branch", async () => {
@@ -666,10 +690,10 @@ describe("running a search-provider turn: locked and mismatched", () => {
       agent(() =>
         Object.freeze({
           assumptions: [],
-          costMinor: 0,
           inputTokenCount: 1,
           outcome: "drafted" as const,
           outputTokenCount: 1,
+          usage: usage(1, 1),
           questions: null,
           reply: "A question.",
           spec: null,
@@ -688,10 +712,10 @@ describe("running a search-provider turn: locked and mismatched", () => {
       agent(() =>
         Object.freeze({
           assumptions: [],
-          costMinor: 0,
           inputTokenCount: 1,
           outcome: "drafted" as const,
           outputTokenCount: 1,
+          usage: usage(1, 1),
           questions: null,
           reply: "A question.",
           spec: null,

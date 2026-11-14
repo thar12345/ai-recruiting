@@ -865,7 +865,7 @@ describe("completing a sourcing chat turn", () => {
     analysis: null,
     assumptions: Object.freeze(["Assumed Ramp means the company Ramp."]),
     claimToken: ids.claim,
-    costMinor: 0,
+    aiCost: { costMicroUsd: 240, status: "calculated" as const },
     criteriaDisplayText: "No ranking criteria yet.",
     estimate: null,
     filtersDisplayText: "Current title includes Founding Account Executive",
@@ -931,8 +931,9 @@ describe("completing a sourcing chat turn", () => {
     const callArguments = execute.mock.calls[0]!;
     // Positional tagged-template arguments continue past criteriaDisplayText
     // (index 7): assumptions (8), output (9), inputTokenCount (10),
-    // outputTokenCount (11), costMinor (12), preview (13), webSources (14).
-    expect(callArguments[14]).toBe(
+    // outputTokenCount (11), cost amount (12), cost status (13), preview (14),
+    // webSources (15).
+    expect(callArguments[15]).toBe(
       JSON.stringify([
         { title: "YC W21 batch", url: "https://ycombinator.com/w21" },
       ]),
@@ -952,7 +953,7 @@ describe("completing a sourcing chat turn", () => {
     await port.completeSourcingChatTurn(completeCommand);
     // After the estimate (16) the seventeenth positional argument is the
     // analysis payload.
-    expect(execute.mock.calls[0]![17]).toBeNull();
+    expect(execute.mock.calls[0]![18]).toBeNull();
 
     const analysis = Object.freeze({
       facts: Object.freeze({
@@ -977,7 +978,7 @@ describe("completing a sourcing chat turn", () => {
         spec: null,
       }),
     );
-    expect(execute.mock.calls[1]![17]).toBe(JSON.stringify(analysis));
+    expect(execute.mock.calls[1]![18]).toBe(JSON.stringify(analysis));
   });
 
   it("maps a completed result", async () => {
@@ -1464,7 +1465,7 @@ describe("the envelope doors (PRO-481)", () => {
     claimToken: ids.claim,
     components: Object.freeze([{ kind: "proposal" }]),
     costMicroUsd: 1500,
-    costMinor: 0,
+    aiCost: { costMicroUsd: 240, status: "calculated" as const },
     criteriaDisplayText: "Criteria",
     envelopeVersion: 6,
     estimate: null,
@@ -1496,8 +1497,9 @@ describe("the envelope doors (PRO-481)", () => {
       await store.completeSourcingChatTurnEnvelope(envelopeCommand);
     expect(result).toMatchObject({ outcome: "completed" });
     const values = execute.mock.calls[0]!.slice(1);
-    expect(values).toHaveLength(23);
-    expect(values.slice(17)).toEqual([
+    expect(values).toHaveLength(24);
+    expect(values.slice(11, 13)).toEqual([240, "calculated"]);
+    expect(values.slice(18)).toEqual([
       "proposal",
       6,
       JSON.stringify([{ kind: "proposal" }]),
@@ -1525,7 +1527,7 @@ describe("the envelope doors (PRO-481)", () => {
       queryPlan: null,
       turnIntent: null,
     });
-    expect(execute.mock.calls[0]!.slice(18)).toEqual([
+    expect(execute.mock.calls[0]!.slice(19)).toEqual([
       null,
       null,
       null,
@@ -1539,6 +1541,8 @@ describe("the envelope doors (PRO-481)", () => {
     ["a negative dollar cost", { costMicroUsd: -1 }],
     ["a fractional dollar cost", { costMicroUsd: 0.5 }],
     ["an envelope version of zero", { envelopeVersion: 0 }],
+    ["a calculated cost with no amount", { aiCost: { status: "calculated" } }],
+    ["a negative cost", { aiCost: { costMicroUsd: -1, status: "calculated" } }],
     ["a bad job id", { jobId: "nope" }],
   ])("refuses %s before sending anything", async (_label, override) => {
     const { execute, store } = envelopeRepository([]);
@@ -1546,7 +1550,7 @@ describe("the envelope doors (PRO-481)", () => {
       await store.completeSourcingChatTurnEnvelope({
         ...envelopeCommand,
         ...override,
-      }),
+      } as never),
     ).toEqual({ outcome: "stale" });
     expect(execute).not.toHaveBeenCalled();
   });

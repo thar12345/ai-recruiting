@@ -7,6 +7,7 @@ import type {
   RegisterCompanyBrainWorkflowResult,
 } from "@provena/application";
 import { companyBrainSections } from "@provena/domain";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 export type CompanyBrainGenerationQueryExecutor = (
   query: TemplateStringsArray,
@@ -359,7 +360,7 @@ function mapCompletion(value: unknown): CompleteCompanyBrainGenerationResult {
 }
 
 function validInvocation(
-  input: CompleteCompanyBrainGenerationCommand,
+  input: Omit<CompleteCompanyBrainGenerationCommand, "cost">,
 ): boolean {
   return (
     uuid(input.jobId) !== null &&
@@ -509,7 +510,8 @@ export function createCompanyBrainGenerationRepository(
       >[0],
     ) {
       try {
-        if (!validInvocation(command)) {
+        const cost = aiRunCostArguments(command.cost);
+        if (!validInvocation(command) || cost === null) {
           throw new Error("Invalid Company Brain completion input.");
         }
         const draft = {
@@ -535,7 +537,9 @@ export function createCompanyBrainGenerationRepository(
             ${command.outputTokenCount}::pg_catalog.int4,
             ${command.usageMeasurementStatus}::pg_catalog.text,
             ${command.providerResponseId}::pg_catalog.text,
-            ${command.toolCallCount}::pg_catalog.int4
+            ${command.toolCallCount}::pg_catalog.int4,
+            ${cost.costMicroUsd}::pg_catalog.int8,
+            ${cost.status}::pg_catalog.text
           ) as completed
         `;
         return mapCompletion(rows);

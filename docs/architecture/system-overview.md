@@ -8,21 +8,52 @@ database and integrations, then the apps. Two rule sets enforce it:
 `eslint.config.mjs`. `scripts/architecture/verify-boundaries.ts` proves the
 rules reject forbidden imports. All of them run in `pnpm check`.
 
-| Unit                     | Responsibility                                                        | May depend on                                                      |
-| ------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `packages/domain`        | Framework-free invariants and state rules.                            | Nothing. No npm, core or `@provena/*` imports.                     |
-| `packages/contracts`     | Zod schemas for events, wire formats and AI output.                   | `domain`, `zod`.                                                   |
-| `packages/application`   | Use cases and the ports they need.                                    | `contracts`, `domain`.                                             |
-| `packages/database`      | Implements application ports over Postgres through `private.*` doors. | `application`, `domain`, Prisma, `pg`.                             |
-| `packages/integrations`  | Provider adapters. No root export, only reviewed `exports` subpaths.  | `application`, `contracts`, `domain`, provider SDKs.               |
-| `packages/config`        | Zod-validated environment loading per runtime. No root export.        | Itself, `zod`, `server-only`.                                      |
-| `packages/observability` | Logging, OpenTelemetry context, Sentry scrubbers and trace redaction. | Itself.                                                            |
-| `packages/testkit`       | Fakes, conformance suites and the personal-data canary.               | `application`, `contracts`, `domain`, `integrations`.              |
-| `apps/web`               | Product UI, server actions, Slack ingress, probes.                    | Every package except `testkit`. Narrow subpaths of `integrations`. |
-| `apps/workflows`         | Next.js app with no UI. Serves Inngest functions, webhooks, probes.   | `application`, `config`, `contracts`, `database`, `integrations`.  |
-| `supabase/`              | The only DDL authority: migrations, seeds, pgTAP tests, config.       | Not applicable.                                                    |
-| `scripts/`               | Tooling run with tsx: verifiers, local stack, backup, operators.      | No package boundary rule.                                          |
-| `infrastructure/`        | Runbook text, a CloudFormation template, backup classification.       | Not applicable.                                                    |
+| Unit                     | Responsibility                                                             | May depend on                                                        |
+| ------------------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `packages/domain`        | Framework-free invariants and state rules.                                 | Nothing. No npm, core or `@provena/*` imports.                       |
+| `packages/contracts`     | Zod schemas for events, wire formats and AI output.                        | `domain`, `zod`.                                                     |
+| `packages/application`   | Use cases and the ports they need.                                         | `contracts`, `domain`.                                               |
+| `packages/agent-tools`   | Framework-free chat tool layer. `apps/web` runs it in the chat turn route. | `application`, `contracts`, `domain`, `zod`.                         |
+| `packages/database`      | Implements application ports over Postgres through `private.*` doors.      | `application`, `domain`, Prisma, `pg`.                               |
+| `packages/integrations`  | Provider adapters. No root export, only reviewed `exports` subpaths.       | `application`, `contracts`, `domain`, provider SDKs.                 |
+| `packages/config`        | Zod-validated environment loading per runtime. No root export.             | Itself, `zod`, `server-only`.                                        |
+| `packages/observability` | Logging, OpenTelemetry context, Sentry scrubbers and trace redaction.      | Itself.                                                              |
+| `packages/testkit`       | Fakes, conformance suites and the personal-data canary.                    | `agent-tools`, `application`, `contracts`, `domain`, `integrations`. |
+| `apps/web`               | Product UI, server actions, Slack ingress, probes.                         | Every package except `testkit`. Narrow subpaths of `integrations`.   |
+| `apps/workflows`         | Next.js app with no UI. Serves Inngest functions, webhooks, probes.        | `application`, `config`, `contracts`, `database`, `integrations`.    |
+| `supabase/`              | The only DDL authority: migrations, seeds, pgTAP tests, config.            | Not applicable.                                                      |
+| `scripts/`               | Tooling run with tsx: verifiers, local stack, backup, operators.           | No package boundary rule.                                            |
+| `infrastructure/`        | Runbook text, a CloudFormation template, backup classification.            | Not applicable.                                                      |
+
+`packages/agent-tools` adapts application commands into model-callable tools. Its
+runner, result shapes and catalogue are in [agent-chat.md](agent-chat.md#tools).
+A tool can propose an action but not confirm one. `ToolContext.proposals` writes a
+proposal for the tool's own call, bound by the turn route to the turn's fence so
+the runner token never reaches tool code. Confirming lives in the
+`@provena/agent-tools/confirmation` subpath
+(`packages/agent-tools/src/confirmation/`), which the package root does not
+re-export. It holds `executeProposedAction` and one executor per confirm-tier
+tool. Only `apps/web/src/features/chat/proposal-actions.ts` may import it; every
+other module in the web app and in the workflows deployable is banned by ESLint.
+The begin and settle commands and their port are not in the
+`@provena/application` root either: they are the
+`@provena/application/agent-proposal-confirmation` subpath, which only
+`packages/agent-tools/src/confirmation/` and the database adapter import, and
+which the web app and workflows may not import at all. Tool code outside
+`src/confirmation/` also may not import the commands that start a sourcing run
+from an approved proposal (`approveAndRunSourcingProposal`,
+`requestExaSourcingRun`, `requestSourcingRun`). The confirm action module is
+imported only by the chat components under `apps/web/src/features/chat/components/`
+that render the card; no route, server module or runtime may.
+`apps/web` imports `packages/agent-tools` only on the server, in
+`apps/web/src/app/api/chat/turns/handler.ts`,
+`apps/web/src/features/chat/stored-tool-call.ts`,
+`apps/web/src/features/chat/proposal-actions.ts` and
+`apps/web/src/server/agent-runtime-gates.ts`. ESLint bans
+the member-administration, sending-authority and client Slack decision exports by
+name (`agentToolNeverCapabilities`, cross-checked by `verify-boundaries.ts`), and
+bans `config`, `database`, `integrations`, `observability`, `testkit`, model SDKs,
+`next`, `react` and `inngest`.
 
 Cross-cutting rules in `dependency-cruiser.config.mjs`:
 
@@ -39,14 +70,14 @@ rules are in `apps/web/eslint.config.mjs`.
 
 ## Runtime topology
 
-| Process         | Role                                                               |
-| --------------- | ------------------------------------------------------------------ |
-| Web app         | Product UI, server actions, `POST /api/slack/events`, probes.      |
-| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders API. |
-| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.   |
-| Inngest         | Durable function runtime. Holds no business state.                 |
-| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                     |
-| AWS             | Backup storage only. No runtime receives AWS credentials.          |
+| Process         | Role                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------- |
+| Web app         | Product UI, server actions, `POST /api/chat/turns`, `POST /api/slack/events`, probes. |
+| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders API.                    |
+| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.                      |
+| Inngest         | Durable function runtime. Holds no business state.                                    |
+| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                                        |
+| AWS             | Backup storage only. No runtime receives AWS credentials.                             |
 
 How the parts talk:
 
@@ -61,6 +92,7 @@ How the parts talk:
   `apps/web/src/server/a2-outbox-wake.ts`.
 - Inngest to workflows: signed callbacks to `/api/inngest`, served by
   `apps/workflows/src/app/api/inngest/route.ts`.
+- Web to OpenAI: the agent chat turn only. See [agent-chat.md](agent-chat.md).
 - Web to workflows: one synchronous internal call,
   `apps/web/src/lib/workflows/sending-orders-client.ts`. It reaches
   `apps/workflows/src/app/api/internal/sending-orders/route.ts` with a bearer
@@ -95,14 +127,15 @@ Loaders are `packages/config/src/web-server.ts` and
 | Browser public            | `NEXT_PUBLIC_APP_ENV`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_SENTRY_DSN`                                       |
 | Inngest                   | `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `INNGEST_SIGNING_KEY_FALLBACK`, `INNGEST_DEV`, `INNGEST_BASE_URL`                                             |
 | Service tokens            | `HEALTHCHECK_TOKEN`, `INTERNAL_SERVICE_TOKEN`                                                                                                             |
-| Provider credentials      | `OPENAI_API_KEY`, `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, `CRUSTDATA_API_KEY` (workflows); `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` (both apps) |
+| Provider credentials      | `INSTANTLY_API_KEY`, `INSTANTLY_WEBHOOK_SECRET`, `CRUSTDATA_API_KEY` (workflows); `OPENAI_API_KEY`, `SLACK_BOT_TOKEN`, `SLACK_SIGNING_SECRET` (both apps) |
 | Release gates             | Exact `"1"` enables, anything else fails closed. See [Gates](#gates).                                                                                     |
 | Telemetry                 | `SENTRY_DSN`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`                                                     |
 | Release-only, backup-only | Listed in `packages/config/src/internal/environment-boundary.ts`. Forbidden in every runtime.                                                             |
 
 `packages/config/src/internal/environment-boundary.ts` also rejects a hosted
 runtime that holds the other runtime's names. A missing `OPENAI_API_KEY` wires
-`unavailable*` adapters instead of failing the app, in the Inngest route. See
+`unavailable*` adapters instead of failing the app, in the Inngest route, and
+makes the chat turn route refuse before it writes anything. See
 [providers-and-integrations.md](providers-and-integrations.md) for credentials
 and [operations-and-infrastructure.md](operations-and-infrastructure.md) for the
 hosted classes.
@@ -118,6 +151,11 @@ Gate names, all parsed as the exact string `1` in
   `TRIAGE_REPLY_SEND_ENABLED`.
 - `SLACK_CLIENT_APPROVAL_ENABLED`.
 - `SENDING_AUTHORITY_POLICY` with `SENDING_SCOPED_GRANT_ID`.
+- `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
+  flag opens the `exa_search` runtime gate in
+  `apps/web/src/server/agent-runtime-gates.ts`: the agent is offered
+  `sourcing_run_search` and the confirm action runs only while it is open. The
+  workers still need the key, so the flag alone spends nothing.
 
 ## Readiness probes
 
@@ -179,6 +217,9 @@ HEALTHCHECK_TOKEN`, compared by SHA-256 digest with `timingSafeEqual`.
 | Outreach          | `apps/web/src/features/outreach`                            | `release-sends-v1`, `process-webhook-inbox-v1`         | [outreach-and-sending.md](outreach-and-sending.md)             |
 | Triage            | `apps/web/src/features/triage`                              | `accept-reply-v1`, `classify-reply-v1`                 | [triage.md](triage.md)                                         |
 | Client approval   | `apps/web/src/features/companies`, `tasks`                  | `post-submission-card-v1`, `process-slack-inbox-v1`    | [slack-client-approval.md](slack-client-approval.md)           |
+
+The agent chat at `/chat` reads Companies, Roles and sourcing results through
+tools and proposes a paid search. See [agent-chat.md](agent-chat.md).
 
 ## Enforced principles
 

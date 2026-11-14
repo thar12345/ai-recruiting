@@ -146,10 +146,16 @@ describe("OpenAI sourcing chat adapter", () => {
 
     expect(result).toEqual({
       assumptions: ['Read "senior" as the Senior seniority level.'],
-      costMinor: 0,
       inputTokenCount: 42,
       outcome: "drafted",
       outputTokenCount: 24,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 42,
+        outputTokens: 24,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
       questions: null,
       reply: "I set up a search for senior engineers.",
       spec: validSpec,
@@ -341,10 +347,16 @@ describe("OpenAI sourcing chat adapter", () => {
 
       expect(result).toEqual({
         analysis: analysisOutput,
-        costMinor: 0,
         inputTokenCount: 42,
         outcome: "analyzed",
         outputTokenCount: 24,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 42,
+          outputTokens: 24,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       });
       const body = sender.create.mock.calls[0]![0];
       expect(body.text.format.name).toBe("sourcing_strategy_analysis_v1");
@@ -548,6 +560,72 @@ describe("OpenAI sourcing chat adapter", () => {
       expect(repairInput).toContain("Your previous answer:");
     });
 
+    it("keeps the repair call's tokens and usage beside the original answer when the repair is unusable", async () => {
+      const sender = {
+        create: vi
+          .fn()
+          .mockResolvedValueOnce(analysisResponse())
+          .mockResolvedValueOnce(
+            response({
+              incomplete_details: { reason: "max_output_tokens" },
+              usage: {
+                input_tokens: 50,
+                input_tokens_details: { cached_tokens: 10 },
+                output_tokens: 6,
+                total_tokens: 56,
+              },
+            }),
+          ),
+      };
+
+      const result = await createOpenAISourcingChatAgentFromSender(
+        sender,
+      ).respond({
+        ...analysisRequest,
+        validateAnalysis: () => [
+          { code: "x", message: "Fix it.", path: "suggestions.0" },
+        ],
+      });
+
+      expect(result).toMatchObject({
+        analysis: analysisOutput,
+        inputTokenCount: 92,
+        outcome: "analyzed",
+        outputTokenCount: 30,
+        repairRoundUsed: true,
+        usage: {
+          cachedInputTokens: 10,
+          inputTokens: 92,
+          outputTokens: 30,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
+      });
+    });
+
+    it("reports no usage when a response carried none", async () => {
+      const sender = {
+        create: vi.fn().mockResolvedValue(
+          response({
+            output_text: JSON.stringify(analysisOutput),
+            usage: undefined,
+          }),
+        ),
+      };
+
+      const result =
+        await createOpenAISourcingChatAgentFromSender(sender).respond(
+          analysisRequest,
+        );
+
+      expect(result).toMatchObject({
+        inputTokenCount: 0,
+        outcome: "analyzed",
+        outputTokenCount: 0,
+        usage: null,
+      });
+    });
+
     it("keeps the original answer when the repair fails", async () => {
       const sender = {
         create: vi
@@ -569,6 +647,7 @@ describe("OpenAI sourcing chat adapter", () => {
         analysis: analysisOutput,
         outcome: "analyzed",
         repairRoundUsed: true,
+        usage: null,
       });
     });
 
@@ -614,10 +693,16 @@ describe("OpenAI sourcing chat adapter", () => {
 
     expect(result).toEqual({
       assumptions: [],
-      costMinor: 0,
       inputTokenCount: 42,
       outcome: "drafted",
       outputTokenCount: 24,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 42,
+        outputTokens: 24,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
       questions: null,
       reply: "Should this include contractors, or full-time only?",
       spec: null,
@@ -2048,6 +2133,13 @@ describe("the bounded repair round (S7, PRO-306)", () => {
       outputTokenCount: 5 + 50 + 50,
       repairRoundUsed: true,
       spec: validSpec,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 210,
+        outputTokens: 105,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
     });
   });
 
@@ -2170,7 +2262,54 @@ describe("the bounded repair round (S7, PRO-306)", () => {
       outputTokenCount: 50,
       repairRoundUsed: true,
       spec: badSpec,
+      usage: null,
     });
+  });
+
+  it("reports no usage when the repair request of a tool-free turn throws, because that round may have been billed", async () => {
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(envelope(badSpec))
+        .mockRejectedValueOnce(new Error("aborted mid-generation")),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond({ ...request, validateEnvelope: rejectBad as never });
+
+    expect(sender.create).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({
+      outcome: "drafted",
+      repairRoundUsed: true,
+      spec: badSpec,
+      usage: null,
+    });
+  });
+
+  it("keeps no usage on a failed answer whose repair request throws", async () => {
+    const sender = {
+      create: vi
+        .fn()
+        .mockResolvedValueOnce(
+          response({
+            output_text: "not json",
+            usage: { input_tokens: 100, output_tokens: 50, total_tokens: 150 },
+          }),
+        )
+        .mockRejectedValueOnce(apiError(500)),
+    };
+
+    const result = await createOpenAISourcingChatAgentFromSender(
+      sender,
+    ).respond(withTools(rejectBad));
+
+    expect(result).toMatchObject({
+      errorCode: "sourcing_chat_output_invalid",
+      outcome: "failed",
+      repairRoundUsed: true,
+    });
+    expect(result).not.toHaveProperty("usage");
   });
 
   it("falls back to the original answer when the repair is refused or unparseable", async () => {

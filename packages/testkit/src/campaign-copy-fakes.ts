@@ -3,6 +3,7 @@ import type {
   CampaignCopyDraftOutcome,
   CampaignCopyDrafterPort,
 } from "@provena/application";
+import { syntheticModelUsage } from "./model-usage.ts";
 
 /**
  * What the fake drafter returns, named by what the copy does rather than by
@@ -163,11 +164,11 @@ export class FakeCampaignCopyDrafter implements CampaignCopyDrafterPort {
     }
 
     return Object.freeze({
-      costMinor: 4,
       inputTokenCount: 24,
       outcome: "succeeded" as const,
       output: output(scenario),
       outputTokenCount: 61,
+      usage: syntheticModelUsage(24, 61),
     }) satisfies CampaignCopyDraftOutcome;
   };
 }

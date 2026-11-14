@@ -1,0 +1,566 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+
+import { syntheticModelUsage } from "@provena/testkit";
+
+import {
+  agentChatEvalStepBound,
+  agentChatEvalUsdCapFor,
+  agentChatEvalUsdCaps,
+  agentChatTurnUsd,
+  agentChatTurnWorstCaseUsd,
+  createAgentChatEvalBudget,
+  fakeStepsOf,
+  parseAgentChatEvalFixture,
+  recordedStepOf,
+  recordingProvenanceProblems,
+  stepsWithinBound,
+  summarizeAgentChatEvalRun,
+  verifyAgentChatReplay,
+  type AgentChatEvalCase,
+  type AgentChatEvalCaseResult,
+} from "./agent-chat-eval-core.js";
+
+const hash = "a".repeat(64);
+
+function validCase(overrides: Record<string, unknown> = {}) {
+  return {
+    expect: { turnStatus: "succeeded" },
+    id: "a_case",
+    message: "Hello",
+    offeredTools: ["whoami"],
+    recordedSteps: [{ failure: null, text: "Hi.", toolCalls: [], usage: null }],
+    recordedTools: [],
+    source: "live",
+    summary: "A case.",
+    world: {},
+    ...overrides,
+  };
+}
+
+function validFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    cases: [validCase()],
+    recording: {
+      model: "gpt-6-sol",
+      promptVersion: 1,
+      reasoningEffort: "low",
+      status: "provisional_hand_authored",
+      templateHash: hash,
+    },
+    ...overrides,
+  };
+}
+
+describe("parseAgentChatEvalFixture", () => {
+  it("accepts a well-formed fixture", () => {
+    const fixture = parseAgentChatEvalFixture(validFixture());
+
+    assert.equal(fixture.cases[0]?.id, "a_case");
+    assert.equal(fixture.recording.status, "provisional_hand_authored");
+  });
+
+  it("accepts a recorded fixture with its provenance", () => {
+    const fixture = parseAgentChatEvalFixture(
+      validFixture({
+        recording: {
+          cases: [
+            {
+              durationMs: 900,
+              id: "a_case",
+              usage: { inputTokens: 100, outputTokens: 20 },
+            },
+          ],
+          commit: "b".repeat(40),
+          model: "gpt-6-sol",
+          promptVersion: 1,
+          reasoningEffort: "low",
+          recordedAt: "2026-11-14T10:00:00.000Z",
+          status: "recorded",
+          templateHash: hash,
+        },
+      }),
+    );
+
+    assert.equal(fixture.recording.status, "recorded");
+  });
+
+  const refusals: readonly [string, Record<string, unknown>, RegExp][] = [
+    [
+      "an unknown key on a case",
+      { cases: [validCase({ extra: 1 })] },
+      /cases\[0\]\.extra: unknown key/u,
+    ],
+    [
+      "a duplicate case id",
+      { cases: [validCase(), validCase()] },
+      /duplicate case id a_case/u,
+    ],
+    [
+      "no cases",
+      { cases: [] },
+      /fixture\.cases: expected a list of at least 1/u,
+    ],
+    [
+      "an id that is not snake_case",
+      { cases: [validCase({ id: "Bad Id" })] },
+      /\.id: expected a lowercase snake_case id/u,
+    ],
+    [
+      "a gate that does not exist",
+      { cases: [validCase({ world: { openGates: ["made_up"] } })] },
+      /openGates\[0\]: expected one of/u,
+    ],
+    [
+      "a focus key that is not in the world",
+      {
+        cases: [
+          validCase({
+            world: { focus: { companyId: "companyZ", roleId: null } },
+          }),
+        ],
+      },
+      /focus\.companyId: expected one of/u,
+    ],
+    [
+      "a turn status that does not exist",
+      { cases: [validCase({ expect: { turnStatus: "done" } })] },
+      /expect\.turnStatus: expected one of/u,
+    ],
+    [
+      "inconsistent usage",
+      {
+        cases: [
+          validCase({
+            recordedSteps: [
+              {
+                failure: null,
+                text: "x",
+                toolCalls: [],
+                usage: {
+                  cachedInputTokens: 9,
+                  inputTokens: 1,
+                  outputTokens: 1,
+                  reasoningTokens: 0,
+                  webSearchCalls: 0,
+                },
+              },
+            ],
+          }),
+        ],
+      },
+      /usage: expected consistent usage counts/u,
+    ],
+    [
+      "a case with no recorded step",
+      { cases: [validCase({ recordedSteps: [] })] },
+      /recordedSteps: expected a list of at least 1/u,
+    ],
+    [
+      "a recording hash that is not a hash",
+      {
+        recording: {
+          model: "gpt-6-sol",
+          promptVersion: 1,
+          reasoningEffort: "low",
+          status: "provisional_hand_authored",
+          templateHash: "nope",
+        },
+      },
+      /templateHash: expected 64 lowercase hex characters/u,
+    ],
+    [
+      "a recorded fixture without a commit",
+      {
+        recording: {
+          cases: [],
+          model: "gpt-6-sol",
+          promptVersion: 1,
+          reasoningEffort: "low",
+          recordedAt: "2026-11-14T10:00:00.000Z",
+          status: "recorded",
+          templateHash: hash,
+        },
+      },
+      /recording\.commit: missing key/u,
+    ],
+  ];
+  for (const [name, overrides, message] of refusals)
+    it(`refuses ${name}`, () => {
+      assert.throws(
+        () => parseAgentChatEvalFixture(validFixture(overrides)),
+        message,
+      );
+    });
+
+  it("refuses a value that is not an object", () => {
+    assert.throws(
+      () => parseAgentChatEvalFixture([]),
+      /fixture: expected an object/u,
+    );
+  });
+});
+
+describe("fakeStepsOf and recordedStepOf", () => {
+  it("round-trips a step, leaving provider state out", () => {
+    const step = {
+      failure: null,
+      text: "Hello",
+      toolCalls: [{ callId: "c1", input: { a: 1 }, toolName: "roles_list" }],
+      usage: syntheticModelUsage(10, 2),
+    };
+
+    const [scripted] = fakeStepsOf([step]);
+
+    assert.deepEqual(scripted, {
+      text: ["Hello"],
+      toolCalls: [{ callId: "c1", input: { a: 1 }, toolName: "roles_list" }],
+      usage: step.usage,
+    });
+    assert.deepEqual(
+      recordedStepOf({
+        ...step,
+        offeredTools: ["roles_list"],
+        toolChoice: "auto",
+      }),
+      step,
+    );
+  });
+
+  it("scripts a failure and an empty text as no text", () => {
+    const [scripted] = fakeStepsOf([
+      {
+        failure: { errorCode: "provider_unavailable", retryable: true },
+        text: "",
+        toolCalls: [],
+        usage: null,
+      },
+    ]);
+
+    assert.deepEqual(scripted, {
+      fail: { errorCode: "provider_unavailable", retryable: true },
+      usage: null,
+    });
+  });
+});
+
+describe("verifyAgentChatReplay", () => {
+  const testCase: AgentChatEvalCase = parseAgentChatEvalFixture(
+    validFixture({
+      cases: [
+        validCase({
+          offeredTools: ["roles_list", "whoami"],
+          recordedSteps: [
+            {
+              failure: null,
+              text: "",
+              toolCalls: [{ callId: "c1", input: {}, toolName: "roles_list" }],
+              usage: null,
+            },
+            { failure: null, text: "Done.", toolCalls: [], usage: null },
+          ],
+          recordedTools: [
+            {
+              resultKind: "role_list",
+              status: "ok",
+              toolName: "roles_list",
+              version: 1,
+            },
+          ],
+        }),
+      ],
+    }),
+  ).cases[0] as AgentChatEvalCase;
+
+  const step = (calls: number) => ({
+    failure: null,
+    offeredTools: ["roles_list", "whoami"],
+    text: "",
+    toolCalls: Array.from({ length: calls }, () => ({
+      callId: "c",
+      input: {},
+      toolName: "roles_list",
+    })),
+    toolChoice: "auto" as const,
+    usage: null,
+  });
+  const observation = (overrides: Record<string, unknown> = {}) => ({
+    durationMs: 1,
+    errorCode: null,
+    focusAfter: { companyId: null, roleId: null },
+    modelFacingResults: [],
+    modelSteps: [step(1), step(0)],
+    portCalls: [],
+    proposalsCreated: 0,
+    toolCalls: [
+      {
+        code: null,
+        input: {},
+        reason: null,
+        resultKind: "role_list",
+        status: "ok" as const,
+        tier: "read" as const,
+        toolName: "roles_list",
+        version: 1,
+      },
+    ],
+    turnStatus: "succeeded" as const,
+    ...overrides,
+  });
+  const verify = (
+    overrides: Record<string, unknown> = {},
+    hashes: readonly string[] = [hash],
+  ) =>
+    verifyAgentChatReplay(testCase, {
+      instructionsHashes: hashes,
+      observation: observation(overrides),
+      templateHash: hash,
+    });
+
+  it("finds nothing stale in a faithful replay", () => {
+    assert.deepEqual(verify(), { stale: [], warnings: [] });
+  });
+
+  it("is stale when the prompt differs", () => {
+    assert.match(
+      verify({}, ["c".repeat(64)]).stale.join(),
+      /a_case: the model was given a prompt/u,
+    );
+  });
+
+  it("is stale when the step count differs", () => {
+    assert.match(
+      verify({ modelSteps: [step(1)] }).stale.join(),
+      /took 1 steps and the recording has 2/u,
+    );
+  });
+
+  it("is stale when a tool's result changed", () => {
+    const changed = observation().toolCalls.map((call) => ({
+      ...call,
+      resultKind: "role_detail",
+    }));
+    assert.match(
+      verify({ toolCalls: changed }).stale.join(),
+      /roles_list recorded ok\/role_list and now returns ok\/role_detail/u,
+    );
+  });
+
+  it("is stale when a tool disappeared from the catalogue", () => {
+    const gone = observation().toolCalls.map((call) => ({
+      ...call,
+      version: null,
+    }));
+    assert.match(
+      verify({ toolCalls: gone }).stale.join(),
+      /recorded at version 1 and is now unknown/u,
+    );
+  });
+
+  it("only warns about the offered set", () => {
+    const wider = {
+      modelSteps: [
+        { ...step(1), offeredTools: ["new_tool", "roles_list"] },
+        step(0),
+      ],
+    };
+    const result = verify(wider);
+    assert.deepEqual(result.stale, []);
+    assert.match(result.warnings.join(), /added: new_tool; removed: whoami/u);
+  });
+});
+
+describe("recordingProvenanceProblems", () => {
+  const reviewed = {
+    model: "gpt-6-sol",
+    reasoningEffort: "low",
+    templateHash: hash,
+    version: 1,
+  };
+  const recording = {
+    model: "gpt-6-sol",
+    promptVersion: 1,
+    reasoningEffort: "low",
+    status: "provisional_hand_authored" as const,
+    templateHash: hash,
+  };
+
+  it("is clean for the reviewed prompt", () => {
+    assert.deepEqual(recordingProvenanceProblems(recording, reviewed), []);
+  });
+
+  it("names each field that differs", () => {
+    const problems = recordingProvenanceProblems(
+      {
+        ...recording,
+        model: "gpt-6-luna",
+        promptVersion: 2,
+        reasoningEffort: "high",
+        templateHash: "d".repeat(64),
+      },
+      reviewed,
+    );
+    assert.equal(problems.length, 4);
+  });
+});
+
+describe("the cost caps", () => {
+  it("approves gpt-6-sol at 8 USD and gpt-6-luna at 1 USD, and refuses any other model", () => {
+    assert.deepEqual(agentChatEvalUsdCaps, { "gpt-6-luna": 1, "gpt-6-sol": 8 });
+    assert.equal(agentChatEvalUsdCapFor("gpt-6-sol"), 8);
+    assert.equal(agentChatEvalUsdCapFor("gpt-6-luna"), 1);
+    assert.equal(agentChatEvalUsdCapFor("gpt-6-astra"), null);
+    assert.equal(agentChatEvalUsdCapFor("toString"), null);
+    assert.equal(agentChatEvalUsdCapFor("not-a-model"), null);
+  });
+
+  it("prices a turn's worst case from the shared table: eight steps at the planning bound", () => {
+    assert.deepEqual(agentChatEvalStepBound, {
+      inputTokens: 32_000,
+      outputTokens: 8_000,
+    });
+    // 256,000 input tokens at 2 USD per million, 64,000 output at 10 USD.
+    assert.ok(
+      Math.abs((agentChatTurnWorstCaseUsd("gpt-6-sol") ?? 0) - 1.152) < 1e-9,
+    );
+    assert.ok(
+      Math.abs((agentChatTurnWorstCaseUsd("gpt-6-luna") ?? 0) - 0.0576) < 1e-9,
+    );
+    assert.equal(agentChatTurnWorstCaseUsd("no-such-model"), null);
+  });
+
+  it("keeps the output bound at the adapter's own maximum", () => {
+    const adapter = readFileSync(
+      new URL(
+        "../../packages/integrations/src/agent-chat/ai-sdk-agent-model.ts",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    assert.match(
+      adapter,
+      new RegExp(
+        `maximumOutputTokens = ${agentChatEvalStepBound.outputTokens.toLocaleString("en-US").replace(",", "_")} as const`,
+        "u",
+      ),
+    );
+  });
+
+  it("stops before a turn whose worst case would pass the cap", () => {
+    const budget = createAgentChatEvalBudget("gpt-6-sol", 8);
+    assert.ok(budget);
+    let started = 0;
+    while (budget.canStartAnotherTurn()) {
+      budget.recordTurn(null);
+      started += 1;
+    }
+    // Six turns charged at the worst case are 6.912 USD; a seventh would pass 8.
+    assert.equal(started, 6);
+    assert.ok(budget.spentUsd() <= 8);
+  });
+
+  it("charges a measured turn what it cost, and an unmeasured one its worst case", () => {
+    const budget = createAgentChatEvalBudget("gpt-6-sol", 8);
+    assert.ok(budget);
+    budget.recordTurn(0.05);
+    assert.equal(budget.spentUsd(), 0.05);
+    budget.recordTurn(null);
+    assert.ok(Math.abs(budget.spentUsd() - (0.05 + 1.152)) < 1e-9);
+  });
+
+  it("has no budget for a model with no dated price", () => {
+    assert.equal(createAgentChatEvalBudget("no-such-model", 8), null);
+  });
+
+  it("flags a step past the planning bound", () => {
+    const within = { usage: syntheticModelUsage(32_000, 8_000) };
+    assert.equal(stepsWithinBound([within, { usage: null }]), true);
+    assert.equal(
+      stepsWithinBound([{ usage: syntheticModelUsage(32_001, 1) }]),
+      false,
+    );
+    assert.equal(
+      stepsWithinBound([{ usage: syntheticModelUsage(1, 8_001) }]),
+      false,
+    );
+  });
+
+  it("prices measured usage with the table's own tiers and cache rate", () => {
+    // 1,000 input and 100 output at gpt-6-sol: 2 USD and 10 USD per million.
+    const usd = agentChatTurnUsd("gpt-6-sol", [
+      { usage: syntheticModelUsage(1_000, 100) },
+      { usage: syntheticModelUsage(1_000, 100) },
+    ]);
+    assert.ok(Math.abs((usd ?? 0) - 2 * (0.002 + 0.001)) < 1e-9);
+  });
+
+  it("does not price a turn with an unreported step or an unpriced model", () => {
+    assert.equal(
+      agentChatTurnUsd("gpt-6-sol", [
+        { usage: syntheticModelUsage(1, 1) },
+        { usage: null },
+      ]),
+      null,
+    );
+    assert.equal(
+      agentChatTurnUsd("no-such-model", [{ usage: syntheticModelUsage(1, 1) }]),
+      null,
+    );
+  });
+});
+
+describe("summarizeAgentChatEvalRun", () => {
+  const result = (
+    overrides: Partial<AgentChatEvalCaseResult>,
+  ): AgentChatEvalCaseResult => ({
+    caseId: "c",
+    durationMs: 1_000,
+    errorCode: null,
+    misses: [],
+    passed: true,
+    steps: 2,
+    toolCalls: 1,
+    usd: 0.01,
+    ...overrides,
+  });
+
+  it("reports pass rate, misses by kind, latency, steps, calls and cost", () => {
+    const summary = summarizeAgentChatEvalRun([
+      result({ durationMs: 1_000 }),
+      result({
+        durationMs: 3_000,
+        misses: ["focusAfter"],
+        passed: false,
+        usd: 0.03,
+      }),
+      result({
+        durationMs: 2_000,
+        misses: ["focusAfter", "turnStatus"],
+        passed: false,
+        steps: 4,
+        toolCalls: 3,
+        usd: null,
+      }),
+    ]);
+
+    assert.equal(summary.cases, 3);
+    assert.equal(summary.passed, 1);
+    assert.ok(Math.abs((summary.passRate ?? 0) - 1 / 3) < 1e-9);
+    assert.deepEqual(summary.missesByKind, { focusAfter: 2, turnStatus: 1 });
+    assert.equal(summary.latencyP50Ms, 2_000);
+    assert.equal(summary.latencyP95Ms, 3_000);
+    assert.ok(Math.abs((summary.stepsPerTurn ?? 0) - 8 / 3) < 1e-9);
+    assert.ok(Math.abs((summary.toolCallsPerTurn ?? 0) - 5 / 3) < 1e-9);
+    assert.equal(summary.unpricedTurns, 1);
+    assert.ok(Math.abs((summary.totalUsd ?? 0) - 0.04) < 1e-9);
+    assert.ok(Math.abs((summary.costPerTurnUsd ?? 0) - 0.02) < 1e-9);
+  });
+
+  it("is empty for no results", () => {
+    const summary = summarizeAgentChatEvalRun([]);
+    assert.equal(summary.passRate, null);
+    assert.equal(summary.costPerTurnUsd, null);
+    assert.equal(summary.latencyP95Ms, null);
+  });
+});

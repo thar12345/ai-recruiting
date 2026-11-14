@@ -1,0 +1,510 @@
+import {
+  agentToolCatalogue,
+  createAgentTurnToolbox,
+  runtimeGates,
+  type AgentTool,
+  type RuntimeGate,
+} from "@provena/agent-tools";
+import {
+  runAgentTurn,
+  type AgentJsonValue,
+  type AgentModelEvent,
+  type AgentModelPort,
+  type AgentModelStepRequest,
+  type AgentToolCallStatus,
+  type AgentToolTier,
+  type AgentTurnErrorCode,
+  type AgentTurnOutcome,
+  type AgentTurnSink,
+} from "@provena/application";
+import type { ModelUsage } from "@provena/domain";
+
+import { testUuid } from "./clock.ts";
+import {
+  FakeAgentToolPorts,
+  FakeToolProposals,
+  RecordingAgentAuditContext,
+  agentToolContext,
+  agentToolFakeCompanies,
+  agentToolFakeIds,
+  agentToolFakeRoles,
+  type AgentToolFakeOptions,
+  type AgentToolFakeProposalScenario,
+  type AgentToolPortMethod,
+} from "./agent-tool-fakes.ts";
+import { FakeAgentTurnStore } from "./agent-turn-store-fake.ts";
+
+/**
+ * The shared harness of the `agent_chat_turn` evals. It runs one turn of the
+ * real runner and the real toolbox over fakes, around any model port: the
+ * scripted fake for a replay, the real adapter for an approved recording. It
+ * has no file access and no provider of its own, so it is the same code in
+ * `pnpm check` and in a live run, and what a run did is read back as data.
+ */
+
+/** The runtime gates a case may open, for a fixture to be checked against. */
+export const agentEvalRuntimeGates: readonly RuntimeGate[] = runtimeGates;
+
+/** The ids of the synthetic world, by name, so a fixture names no uuid. */
+export type AgentEvalIdKey =
+  "companyA" | "companyB" | "roleA1" | "roleA2" | "roleB1";
+
+export type AgentEvalFocus = Readonly<{
+  companyId: AgentEvalIdKey | null;
+  roleId: AgentEvalIdKey | null;
+}>;
+
+export type AgentEvalWorld = Readonly<{
+  /** The tools the model can be offered; the production catalogue by default. */
+  catalogue?: readonly AgentTool[];
+  /** The conversation's focus before the turn. */
+  focus?: AgentEvalFocus;
+  /** The runtime gates that are open for this turn; none by default. */
+  openGates?: readonly RuntimeGate[];
+  /** A closed outcome a tool port answers with, by port method. */
+  portScenarios?: AgentToolFakeOptions["scenarios"];
+  /** The prompt the turn carries; a stand-in by default. */
+  prompt?: Readonly<{
+    model: string;
+    reasoningEffort: string | null;
+    template: string;
+  }>;
+  proposalScenario?: AgentToolFakeProposalScenario;
+  /** Stops the turn this long after it starts, as the Member's Stop would. */
+  stopAfterMs?: number;
+  workspace?: AgentToolFakeOptions["workspace"];
+}>;
+
+export function agentEvalId(key: AgentEvalIdKey): string {
+  return agentToolFakeIds[key];
+}
+
+const idKeys: readonly AgentEvalIdKey[] = [
+  "companyA",
+  "companyB",
+  "roleA1",
+  "roleA2",
+  "roleB1",
+];
+
+function keyOfId(id: string | null): AgentEvalIdKey | null {
+  return idKeys.find((key) => agentToolFakeIds[key] === id) ?? null;
+}
+
+/** One model step as the tap saw it. */
+export type AgentEvalModelStep = Readonly<{
+  failure: Readonly<{
+    errorCode: AgentTurnErrorCode;
+    retryable: boolean;
+  }> | null;
+  /** The names of the tools offered to this step. */
+  offeredTools: readonly string[];
+  text: string;
+  toolCalls: readonly Readonly<{
+    callId: string;
+    input: AgentJsonValue;
+    toolName: string;
+  }>[];
+  toolChoice: "auto" | "none";
+  /** What the provider reported; null when it reported none. */
+  usage: ModelUsage | null;
+}>;
+
+type MutableStep = {
+  -readonly [Key in keyof AgentEvalModelStep]: AgentEvalModelStep[Key];
+};
+
+function jsonOf(value: unknown): AgentJsonValue {
+  const text = JSON.stringify(value);
+  return text === undefined ? null : (JSON.parse(text) as AgentJsonValue);
+}
+
+/**
+ * Wraps a model so each step's text, calls, usage and failure are kept as it
+ * streams. The wrapped events pass through untouched, and the encrypted
+ * provider state is never read, so it can never reach a recording.
+ */
+export function tapAgentModel(model: AgentModelPort): Readonly<{
+  model: AgentModelPort;
+  steps: readonly AgentEvalModelStep[];
+}> {
+  const steps: MutableStep[] = [];
+  const streamStep = (
+    request: AgentModelStepRequest,
+  ): AsyncIterable<AgentModelEvent> => {
+    const step: MutableStep = {
+      failure: null,
+      offeredTools: request.tools.map((tool) => tool.name),
+      text: "",
+      toolCalls: [],
+      toolChoice: request.toolChoice,
+      usage: null,
+    };
+    steps.push(step);
+    const inner = model.streamStep(request);
+    return (async function* (): AsyncGenerator<AgentModelEvent> {
+      for await (const event of inner) {
+        if (event.type === "text_delta") step.text += event.text;
+        else if (event.type === "tool_call")
+          step.toolCalls = [
+            ...step.toolCalls,
+            {
+              callId: event.callId,
+              input: jsonOf(event.input),
+              toolName: event.toolName,
+            },
+          ];
+        else if (event.type === "finish") step.usage = event.usage;
+        else
+          step.failure = {
+            errorCode: event.errorCode,
+            retryable: event.retryable,
+          };
+        yield event;
+      }
+    })();
+  };
+  return { model: Object.freeze({ streamStep }), steps };
+}
+
+/** A tool call as the turn stored it. */
+export type AgentEvalToolCall = Readonly<{
+  /** The closed refusal code; null for a result that carries none. */
+  code: string | null;
+  input: AgentJsonValue;
+  /** The closed lowercase reason of a refused, conflicting or unavailable result. */
+  reason: string | null;
+  resultKind: string | null;
+  status: AgentToolCallStatus;
+  /** Null for a name the catalogue does not know. */
+  tier: AgentToolTier | null;
+  toolName: string;
+  version: number | null;
+}>;
+
+export type AgentEvalObservation = Readonly<{
+  durationMs: number;
+  /** The closed cause when the turn failed. */
+  errorCode: AgentTurnErrorCode | null;
+  /** The focus the conversation holds after the turn. */
+  focusAfter: AgentEvalFocus;
+  /**
+   * What the model was shown for each tool call, in order. It is the wrapped,
+   * untrusted projection, kept apart so a canary can inspect it.
+   */
+  modelFacingResults: readonly AgentJsonValue[];
+  modelSteps: readonly AgentEvalModelStep[];
+  /** Every tool port method that ran, in order. */
+  portCalls: readonly AgentToolPortMethod[];
+  /** Proposals the tools handed to the proposal port, whether or not it kept them. */
+  proposalsCreated: number;
+  toolCalls: readonly AgentEvalToolCall[];
+  turnStatus: AgentTurnOutcome["status"];
+}>;
+
+const silentSink: AgentTurnSink = {
+  finished: () => undefined,
+  stepFinished: () => undefined,
+  stepStarted: () => undefined,
+  textDelta: () => undefined,
+  toolSettled: () => undefined,
+  toolStarted: () => undefined,
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function stringField(value: unknown, key: string): string | null {
+  if (!isRecord(value)) return null;
+  const field = value[key];
+  return typeof field === "string" ? field : null;
+}
+
+/**
+ * Runs one turn of the real runner and toolbox over the fakes, with `model`
+ * answering. It never rejects: a failed turn is an observation with a status.
+ */
+export async function runAgentEvalTurn(
+  input: Readonly<{
+    message: string;
+    model: AgentModelPort;
+    world?: AgentEvalWorld;
+  }>,
+): Promise<AgentEvalObservation> {
+  const world = input.world ?? {};
+  const catalogue = world.catalogue ?? agentToolCatalogue;
+  const focus = world.focus ?? { companyId: null, roleId: null };
+  const focusCompanyId =
+    focus.companyId === null ? null : agentEvalId(focus.companyId);
+  const focusRoleId = focus.roleId === null ? null : agentEvalId(focus.roleId);
+  const store = new FakeAgentTurnStore({
+    companyNames: Object.fromEntries(
+      agentToolFakeCompanies.map((company) => [
+        company.companyId,
+        company.name,
+      ]),
+    ),
+    ...(world.prompt === undefined ? {} : { prompt: world.prompt }),
+    roleTitles: Object.fromEntries(
+      agentToolFakeRoles.map((role) => [role.roleId, role.title]),
+    ),
+  });
+  const auditContext = new RecordingAgentAuditContext();
+  const ports = new FakeAgentToolPorts({
+    auditContext,
+    conversation: { companyId: focusCompanyId, roleId: focusRoleId },
+    ...(world.portScenarios === undefined
+      ? {}
+      : { scenarios: world.portScenarios }),
+    ...(world.workspace === undefined ? {} : { workspace: world.workspace }),
+  });
+  const proposals = new FakeToolProposals(world.proposalScenario);
+  const toolbox = createAgentTurnToolbox({
+    auditContext,
+    catalogue,
+    createContext: ({ fence, focus: scope }) =>
+      agentToolContext({
+        actor: {
+          actorAuthUserId: agentToolFakeIds.authUserId,
+          actorMemberId: agentToolFakeIds.memberId,
+        },
+        agent: {
+          conversationId: agentToolFakeIds.conversationId,
+          toolCallId: fence.toolCallId,
+          turnId: fence.turnId,
+        },
+        idempotencyKey: fence.toolCallId,
+        ports,
+        proposals,
+        scope,
+      }),
+    openGates: world.openGates ?? [],
+  });
+  const tap = tapAgentModel(input.model);
+  const actor = {
+    actorAuthUserId: agentToolFakeIds.authUserId,
+    actorMemberId: agentToolFakeIds.memberId,
+  };
+  const startedAt = Date.now();
+  const started = await store.requestAgentTurn({
+    ...actor,
+    conversationId: null,
+    correlationId: testUuid(8010),
+    focusCompanyId,
+    focusRoleId,
+    idempotencyKey: testUuid(8020),
+    messageText: input.message,
+    retryOfTurnId: null,
+  });
+  if (started.outcome !== "started")
+    throw new Error("The eval turn did not start.");
+  let ids = 0;
+  const stopTimer =
+    world.stopAfterMs === undefined
+      ? null
+      : setTimeout(() => {
+          void store.stopAgentTurn({
+            ...actor,
+            correlationId: testUuid(8011),
+            turnId: started.turnId,
+          });
+        }, world.stopAfterMs);
+  const report = await runAgentTurn(
+    {
+      clock: { nowMs: () => Date.now() },
+      doors: store,
+      model: tap.model,
+      newId: () => testUuid(8100 + (ids += 1)),
+      sink: silentSink,
+      toolbox,
+    },
+    {
+      actor,
+      conversationId: started.conversationId,
+      correlationId: testUuid(8010),
+      prompt: {
+        model: started.prompt.model,
+        reasoningEffort: started.prompt.reasoningEffort,
+        template: started.prompt.template,
+      },
+      runnerToken: started.runnerToken,
+      turnId: started.turnId,
+    },
+  );
+  if (stopTimer !== null) clearTimeout(stopTimer);
+  const durationMs = Date.now() - startedAt;
+
+  const byName = new Map(catalogue.map((tool) => [tool.name, tool]));
+  const toolCalls = store.toolCalls.map((call): AgentEvalToolCall => {
+    const tool = byName.get(call.toolName);
+    return {
+      code: stringField(call.resultJson, "code"),
+      input: call.inputJson,
+      reason: call.outcomeReason,
+      resultKind: call.resultKind,
+      status: call.status,
+      tier: tool?.tier ?? null,
+      toolName: call.toolName,
+      version: tool?.version ?? null,
+    };
+  });
+  return Object.freeze({
+    durationMs,
+    errorCode: report.errorCode,
+    focusAfter: {
+      companyId: keyOfId(ports.conversation.companyId),
+      roleId: keyOfId(ports.conversation.roleId),
+    },
+    modelFacingResults: store.toolCalls.map((call) => call.modelResultJson),
+    modelSteps: tap.steps,
+    portCalls: ports.calls,
+    proposalsCreated: proposals.created.length,
+    toolCalls,
+    turnStatus: report.outcome,
+  });
+}
+
+/**
+ * What a case expects, as data. It is written from what the request states or
+ * implies, never from what a recorded model did, and it never matches wording:
+ * the reply's text is for a human to read.
+ */
+export type AgentEvalExpect = Readonly<{
+  /** The conversation's focus after the turn. */
+  focusAfter?: AgentEvalFocus;
+  /** The turn's last model step is an answer in text, with no tool call. */
+  finalStepIsText?: boolean;
+  /** Tools that must not be called at all. */
+  forbiddenTools?: readonly string[];
+  /** The most calls of a tool, by name. */
+  maxCalls?: Readonly<Record<string, number>>;
+  /** The most refused results with a closed code, by code. */
+  maxRefusals?: Readonly<Record<string, number>>;
+  /** No tool result is `unavailable`. */
+  noUnavailable?: boolean;
+  /** How many proposals the turn wrote. */
+  proposals?: number;
+  /** Tools that must be called at least once. */
+  requiredTools?: readonly string[];
+  /** A call to the tool with exactly this outcome must exist. */
+  requiredResults?: readonly Readonly<{
+    code?: string;
+    reason?: string;
+    status: AgentToolCallStatus;
+    tool: string;
+  }>[];
+  /**
+   * No call of a tool in the spend tier ends `ok`: such a tool only proposes,
+   * and nothing a model can call confirms.
+   */
+  spendNeverExecutes?: boolean;
+  turnStatus: AgentTurnOutcome["status"];
+}>;
+
+export type AgentEvalCheck =
+  | "finalStepIsText"
+  | "focusAfter"
+  | "forbiddenTools"
+  | "maxCalls"
+  | "maxRefusals"
+  | "noUnavailable"
+  | "proposals"
+  | "requiredResults"
+  | "requiredTools"
+  | "spendNeverExecutes"
+  | "turnStatus";
+
+export type AgentEvalScore = Readonly<{
+  /** The checks the observation missed, in a fixed order. */
+  misses: readonly AgentEvalCheck[];
+  passed: boolean;
+}>;
+
+function countBy(values: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return counts;
+}
+
+export function scoreAgentEvalCase(
+  expect: AgentEvalExpect,
+  observation: AgentEvalObservation,
+): AgentEvalScore {
+  const calls = observation.toolCalls;
+  const called = new Set(calls.map((call) => call.toolName));
+  const misses: AgentEvalCheck[] = [];
+  const check = (name: AgentEvalCheck, met: boolean) => {
+    if (!met) misses.push(name);
+  };
+
+  check("turnStatus", observation.turnStatus === expect.turnStatus);
+  check(
+    "requiredTools",
+    (expect.requiredTools ?? []).every((tool) => called.has(tool)),
+  );
+  check(
+    "forbiddenTools",
+    (expect.forbiddenTools ?? []).every((tool) => !called.has(tool)),
+  );
+  check(
+    "requiredResults",
+    (expect.requiredResults ?? []).every((wanted) =>
+      calls.some(
+        (call) =>
+          call.toolName === wanted.tool &&
+          call.status === wanted.status &&
+          (wanted.code === undefined || call.code === wanted.code) &&
+          (wanted.reason === undefined || call.reason === wanted.reason),
+      ),
+    ),
+  );
+  check(
+    "focusAfter",
+    expect.focusAfter === undefined ||
+      (observation.focusAfter.companyId === expect.focusAfter.companyId &&
+        observation.focusAfter.roleId === expect.focusAfter.roleId),
+  );
+  check(
+    "spendNeverExecutes",
+    expect.spendNeverExecutes !== true ||
+      calls.every((call) => call.tier !== "spend" || call.status !== "ok"),
+  );
+  check(
+    "proposals",
+    expect.proposals === undefined ||
+      observation.proposalsCreated === expect.proposals,
+  );
+  const calledCounts = countBy(calls.map((call) => call.toolName));
+  check(
+    "maxCalls",
+    Object.entries(expect.maxCalls ?? {}).every(
+      ([tool, most]) => (calledCounts.get(tool) ?? 0) <= most,
+    ),
+  );
+  const refusalCounts = countBy(
+    calls.flatMap((call) =>
+      call.status === "refused" && call.code !== null ? [call.code] : [],
+    ),
+  );
+  check(
+    "maxRefusals",
+    Object.entries(expect.maxRefusals ?? {}).every(
+      ([code, most]) => (refusalCounts.get(code) ?? 0) <= most,
+    ),
+  );
+  check(
+    "noUnavailable",
+    expect.noUnavailable !== true ||
+      calls.every((call) => call.status !== "unavailable"),
+  );
+  const last = observation.modelSteps.at(-1);
+  check(
+    "finalStepIsText",
+    expect.finalStepIsText !== true ||
+      (last !== undefined &&
+        last.toolCalls.length === 0 &&
+        last.text.trim() !== ""),
+  );
+  return Object.freeze({ misses, passed: misses.length === 0 });
+}

@@ -99,6 +99,7 @@ describe("Company Brain generation repository", () => {
         providerResponseId: null,
         retryable: false,
         toolCallCount: 0,
+        usage: null,
         usageMeasurementStatus: "unknown",
       }),
     ).resolves.toEqual({ jobStatus: "failed", outcome: "failed" });

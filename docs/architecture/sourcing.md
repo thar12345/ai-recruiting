@@ -51,27 +51,33 @@ describes the removed engine.
 7. **Edit, tune, approve.** See [Strategy versions](#strategy-versions-and-approval).
    Analysis turns are retired. See
    [sourcing-chat.md](sourcing-chat.md#analysis-turns-retired).
-8. **Approve.** The proposal card posts `approveSourcingProposalAction`, one
-   action with three doors in the one order they accept. It approves the card's
-   exact version (`setSourcingStrategyApproval`, fenced by the version id and the
-   strategy lock). For a draft Role it then activates the Role once, with the
-   reviewed time zone and the approved Role Brain
-   (`activateRoleForSourcing`, `packages/application/src/role-sourcing-activation.ts`).
-   Last it requests the search. Everything the action can see that a door would
-   refuse is refused before any write: a stale version or lock, the Role's status
-   and lock, its Company, the Role Brain, a search running anywhere on the Role, an
-   answer in flight on the chat, and a missing plan or time zone. A refusal a door
-   gives after an earlier step landed leaves that step stored. An approved version
-   whose search never started, or was stopped, shows Start search on its card,
-   which posts the same action and skips the approval it already has.
-9. **Run.** The same action calls `request_sourcing_run` for the source
+8. **Approve.** The proposal card posts `approveSourcingProposalAction`, which
+   parses the form, calls `approveAndRunSourcingProposal`
+   (`packages/application/src/sourcing-proposal-approval.ts`) and maps its outcome
+   to the card's codes. The command runs three doors in the one order they
+   accept, with no shared transaction. It approves the card's exact version
+   (`setSourcingStrategyApproval`, fenced by the version id and the strategy
+   lock). For a draft Role it then activates the Role once, with the reviewed time
+   zone and the approved Role Brain (`activateRoleForSourcing`,
+   `packages/application/src/role-sourcing-activation.ts`). Last it requests the
+   search. Everything the command can read that a door would refuse is refused
+   before any write: a stale version or lock, the Role's status and lock, its
+   Company, the Role Brain, a search running anywhere on the Role, an answer in
+   flight on the chat, and a missing plan or time zone. A refusal a door gives
+   after an earlier step landed leaves that step stored, and the outcome's
+   `landed` field names it. A retry with the same key and inputs finishes the
+   rest: a version that is current and already approved is not approved again, and
+   its strategy lock, which the approval moved, is not compared. An approved
+   version whose search never started, or was stopped, shows Start search on its
+   card, which posts the same action.
+9. **Run.** The command's last step calls `request_sourcing_run` for the source
    `exa_search`, with the default dollar cap, a requested match count of 50 and the
-   plan's own variants (`requestExaRun` in `sourcing-actions.ts`). The browser
-   chooses none of them. Try again (`runSourcingSearchAction`) requests the same
-   approved version again, and Find more (`findMoreSourcingMatchesAction`)
-   continues the newest run. A search emits `provena/sourcing-scan.requested.v1`. A
-   Member can stop the run before it finishes. See
-   [sourcing-runs.md](sourcing-runs.md#stopping-a-run).
+   plan's own variants (`requestExaSourcingRun`, the owner of those settings). The
+   browser chooses none of them. Try again (`runSourcingSearchAction`) requests the
+   same approved version again, and Find more (`findMoreSourcingMatchesAction`)
+   continues the newest run; both use `requestExaSourcingRun`. A search emits
+   `provena/sourcing-scan.requested.v1`. A Member can stop the run before it
+   finishes. See [sourcing-runs.md](sourcing-runs.md#stopping-a-run).
 10. **Scan, judge, continue, review.** See [sourcing-runs.md](sourcing-runs.md).
     An approved Candidacy joins the Role's Ready pool. The publish gate then hands
     it to [outreach-and-sending.md](outreach-and-sending.md).
@@ -149,7 +155,7 @@ The stored prompt states the same split. Prompt versioning is in
   analysis. The application commands behind them (`removeSourcingStrategyFilter`,
   `saveSourcingChecklistTuning` and the analysis commands) and their doors remain
   in `packages/application/src/` and `supabase/migrations/`, with no web caller.
-- Approval is the first door of `approveSourcingProposalAction`. It writes
+- Approval is the first door of `approveAndRunSourcingProposal`. It writes
   `strategies.latest_approved_version_id` and an immutable `strategy_approvals`
   row. Any newer version withdraws approval, because the two pointers no longer
   match.
@@ -222,14 +228,14 @@ pending or processing analysis left from before the Exa chat is not in the
 transcript, but `activeTurn` carries it, so the closed composer, the status row,
 Stop and the poller all read the same turn.
 
-The generative parts live in `components/sourcing/components/`:
+The generative parts live in `components/sourcing/components/`, except the answer parts, which are shared with the chat kit:
 
-| Part             | File                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Answer parts     | `text-component.tsx`, `company-list-component.tsx`, `fact-list-component.tsx`, `suggested-actions.tsx`                |
-| Question options | `question-options.tsx`: a radio group per question, optional own words, one Send answers                              |
-| Proposal         | `proposal-card.tsx`: underlined additions, time zone for a draft Role, Approve, `request-changes-input.tsx` for edits |
-| Search progress  | `run-status.tsx`: step rows, outcome in words, cost line, Stop search, Try again and Find more                        |
+| Part             | File                                                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Answer parts     | `apps/web/src/features/chat/components/display/`: `text-component.tsx`, `company-list-component.tsx`, `fact-list-component.tsx`, `suggested-actions.tsx` |
+| Question options | `question-options.tsx`: a radio group per question, optional own words, one Send answers                                                                 |
+| Proposal         | `proposal-card.tsx`: underlined additions, time zone for a draft Role, Approve, `request-changes-input.tsx` for edits                                    |
+| Search progress  | `run-status.tsx`: step rows, outcome in words, cost line, Stop search, Try again and Find more                                                           |
 
 The view model derives what these draw. A proposal turn is `pending`, `approved`,
 `superseded` or `stale` from its result version, the thread's current version, the
@@ -404,6 +410,17 @@ continuation superseded has no group, because the door refuses its decisions. A
 failed newest run draws no cards, since the results door shows a failed run only
 when it failed on `sourcing_scoring_incomplete`, so the completed run before it is
 what stays reachable.
+
+The agent reads a candidate pack, which is one checklist search run of the Role
+and never a cancelled run or an import, through `private.load_agent_sourcing_packs`
+and `private.load_agent_sourcing_results`. `loadSourcingPack` in
+`packages/application/src/sourcing-packs.ts` reads the pack's Matches and Near
+misses with `sourcingCardsBandQuery`, the query `readSourcingCardsPage` sends too,
+and maps each requirement to Met, Not confirmed or Short. It holds at most the
+first fifty of each band, beside the band's full total, so the model's pack view
+counts Met, Not confirmed and Short over those candidates only and carries
+`countedCandidates`, with `countsAreSample` when that is fewer than the band
+totals; the pack card's "+N" is the band total less the initials shown.
 
 A card names a requirement by the label in the spec its run was pinned to, never
 the chat's current version's: a refinement keeps a requirement's id and can change

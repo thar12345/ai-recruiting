@@ -477,6 +477,7 @@ describe("RunStatus failure", () => {
     "sourcing_run_spec_invalid",
     "sourcing_scoring_incomplete",
     "role_inactive",
+    "requester_inactive",
     "workflow_retries_exhausted",
   ])("has words for the failure code %s", (code) => {
     renderStatus(failed(code));

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { modelPriceAt } from "@provena/domain";
 import {
   companyBrainResearchJsonSchema,
   companyBrainResearchSectionNames,
@@ -26,8 +27,17 @@ const row = {
   template: "Reviewed template stays inside the repository boundary",
 };
 
+test("every reviewed pin runs on a model the shared price table prices", () => {
+  for (const pin of reviewedLocalPrompts)
+    assert.notEqual(
+      modelPriceAt(pin.provider, pin.model, new Date()),
+      null,
+      `${pin.capability} runs on ${pin.model}, which has no dated price`,
+    );
+});
+
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 3);
+  assert.equal(reviewedLocalPrompts.length, 4);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -49,6 +59,40 @@ test("local reply-draft inventory pins the checked TRI-14 template and schema", 
     '{"type": "object", "required": ["text"], "properties": {"text": {"type": "string", "maxLength": 4000, "minLength": 1}}, "additionalProperties": false}';
   assert.deepEqual(JSON.parse(schema), JSON.parse(schemaText));
   assert.equal(hash(schemaText), expected.schemaHash);
+});
+
+test("agent chat turn v1 is pinned to the reviewed inactive seed", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "agent_chat_turn",
+  )!;
+  assert.equal(reviewed.id, "d1000000-0000-4000-8000-000000000001");
+  assert.equal(reviewed.version, 1);
+  assert.equal(reviewed.provider, "openai");
+  assert.equal(reviewed.model, "gpt-6-sol");
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261113230300_agent_turn_runtime.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const template = migration.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = migration.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), reviewed.templateHash);
+  // The hash the lifecycle command compares is over PostgreSQL's jsonb text.
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.equal(
+    postgresJsonText(JSON.parse(schema)),
+    '{"type": "string", "maxLength": 20000}',
+  );
+  // Seeded inactive: the insert names no activation column.
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+  assert.match(migration, /activated_at is null/u);
+  assert.doesNotMatch(
+    migration.slice(migration.indexOf("insert into app.ai_prompt_versions")),
+    /activated_at\s*\)/u,
+  );
 });
 
 test("campaign v2 inventory pins the new inactive prompt and unchanged response schema", () => {

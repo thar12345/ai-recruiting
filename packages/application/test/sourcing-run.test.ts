@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  findRequestedSourcingRun,
   loadSourcingRunResultsPage,
   requestSourcingRun,
   runSourcingRun,
   stopSourcingRun,
   type ClaimSourcingRunPortResult,
+  type FindRequestedSourcingRunCommand,
   type LoadSourcingRunResultsPagePortResult,
   type RequestSourcingRunCommand,
   type RequestSourcingRunPortResult,
@@ -618,5 +620,64 @@ describe("loadSourcingRunResultsPage", () => {
       error: { code: "sourcing_run_results_no_completed_run" },
       ok: false,
     });
+  });
+});
+
+describe("findRequestedSourcingRun", () => {
+  const find: FindRequestedSourcingRunCommand = {
+    ...actor,
+    idempotencyKey: "44444444-4444-4444-8444-444444444444",
+    roleId: "55555555-5555-4555-8555-555555555555",
+    strategyId: "77777777-7777-4777-8777-777777777777",
+  };
+  const found = {
+    outcome: "found",
+    run: {
+      companyId: "88888888-8888-4888-8888-888888888888",
+      jobId: "99999999-9999-4999-8999-999999999999",
+      outboxEventId: null,
+      roleId: find.roleId,
+      runId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      runNumber: 2,
+      wasReplayed: true,
+    },
+  } as const;
+
+  it("passes a valid lookup to the port and returns its answer", async () => {
+    const port = { findRequestedSourcingRun: vi.fn().mockResolvedValue(found) };
+
+    await expect(findRequestedSourcingRun(port, find)).resolves.toEqual(found);
+    expect(port.findRequestedSourcingRun).toHaveBeenCalledWith(find);
+  });
+
+  it("passes the port's refusals through", async () => {
+    for (const outcome of ["actor_forbidden", "not_found"] as const) {
+      const port = {
+        findRequestedSourcingRun: vi.fn().mockResolvedValue({ outcome }),
+      };
+
+      await expect(findRequestedSourcingRun(port, find)).resolves.toEqual({
+        outcome,
+      });
+    }
+  });
+
+  it("refuses a malformed lookup before the port", async () => {
+    const port = { findRequestedSourcingRun: vi.fn() };
+
+    for (const bad of [
+      { actorMemberId: "member" },
+      { actorAuthUserId: "user" },
+      { roleId: "role" },
+      { strategyId: "strategy" },
+      { idempotencyKey: "" },
+      { idempotencyKey: "  " },
+      { idempotencyKey: "k".repeat(201) },
+    ]) {
+      await expect(
+        findRequestedSourcingRun(port, { ...find, ...bad }),
+      ).resolves.toEqual({ outcome: "invalid_request" });
+    }
+    expect(port.findRequestedSourcingRun).not.toHaveBeenCalled();
   });
 });

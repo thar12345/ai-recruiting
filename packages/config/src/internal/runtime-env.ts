@@ -50,12 +50,14 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "HEALTHCHECK_TOKEN",
   "INTERNAL_SERVICE_TOKEN",
   "SENDING_RELEASE_ENABLED",
+  "EXA_SEARCH_AVAILABLE",
   "TRIAGE_INBOX_ENABLED",
   "TRIAGE_CLASSIFIER_ENABLED",
   "TRIAGE_REPLY_SEND_ENABLED",
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_SIGNING_SECRET",
   "SLACK_BOT_TOKEN",
+  "OPENAI_API_KEY",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
   "OTEL_EXPORTER_OTLP_HEADERS",
@@ -120,12 +122,14 @@ const webServerSchema = z.object({
   HEALTHCHECK_TOKEN: nonEmptyStringSchema,
   INTERNAL_SERVICE_TOKEN: nonEmptyStringSchema,
   SENDING_RELEASE_ENABLED: optionalEnabledSchema,
+  EXA_SEARCH_AVAILABLE: optionalEnabledSchema,
   TRIAGE_INBOX_ENABLED: optionalEnabledSchema,
   TRIAGE_CLASSIFIER_ENABLED: optionalEnabledSchema,
   TRIAGE_REPLY_SEND_ENABLED: optionalEnabledSchema,
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
+  OPENAI_API_KEY: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
   OTEL_EXPORTER_OTLP_HEADERS: optionalStringSchema,
@@ -190,6 +194,13 @@ export interface WebServerConfig {
   readonly healthcheckToken: string;
   readonly internalServiceToken: string;
   readonly sendingReleaseEnabled: boolean;
+  /**
+   * Exact-`1` `EXA_SEARCH_AVAILABLE` opens the `exa_search` runtime gate for the
+   * agent's paid search proposals. The web cannot see `EXA_API_KEY`, so this
+   * non-secret flag states that the workers can run a search; the confirm action
+   * still refuses when it is off, and a worker without the key cannot spend.
+   */
+  readonly exaSearchAvailable: boolean;
   /** Exact-`1` `TRIAGE_INBOX_ENABLED` opens the Triage tab, badge and actions. */
   readonly triageInboxEnabled: boolean;
   /**
@@ -211,6 +222,12 @@ export interface WebServerConfig {
   readonly slackClientApprovalEnabled: boolean;
   readonly slackSigningSecret?: string;
   readonly slackBotToken?: string;
+  /**
+   * The key for the agent chat turn, the only model call web makes. Unset, the
+   * chat route refuses before it writes anything. Spend stays blocked until an
+   * environment activates the `agent_chat_turn` prompt.
+   */
+  readonly openAiApiKey?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
   readonly otelExporterOtlpHeaders?: string;
@@ -407,12 +424,14 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     HEALTHCHECK_TOKEN: environment.HEALTHCHECK_TOKEN,
     INTERNAL_SERVICE_TOKEN: environment.INTERNAL_SERVICE_TOKEN,
     SENDING_RELEASE_ENABLED: environment.SENDING_RELEASE_ENABLED,
+    EXA_SEARCH_AVAILABLE: environment.EXA_SEARCH_AVAILABLE,
     TRIAGE_INBOX_ENABLED: environment.TRIAGE_INBOX_ENABLED,
     TRIAGE_CLASSIFIER_ENABLED: environment.TRIAGE_CLASSIFIER_ENABLED,
     TRIAGE_REPLY_SEND_ENABLED: environment.TRIAGE_REPLY_SEND_ENABLED,
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
+    OPENAI_API_KEY: environment.OPENAI_API_KEY,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
       environment.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT,
@@ -499,6 +518,16 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     },
     issues,
   );
+  if (parsed.OPENAI_API_KEY !== undefined) {
+    pushIssue(
+      issues,
+      rejectPlaceholder(
+        parsed.APP_ENV,
+        "OPENAI_API_KEY",
+        parsed.OPENAI_API_KEY,
+      ),
+    );
+  }
   validateLocalInngest(
     parsed.APP_ENV,
     parsed.INNGEST_DEV,
@@ -525,6 +554,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     healthcheckToken: parsed.HEALTHCHECK_TOKEN,
     internalServiceToken: parsed.INTERNAL_SERVICE_TOKEN,
     sendingReleaseEnabled: parsed.SENDING_RELEASE_ENABLED === "1",
+    exaSearchAvailable: parsed.EXA_SEARCH_AVAILABLE === "1",
     triageInboxEnabled: parsed.TRIAGE_INBOX_ENABLED === "1",
     triageClassifierEnabled: parsed.TRIAGE_CLASSIFIER_ENABLED === "1",
     triageReplySendEnabled: parsed.TRIAGE_REPLY_SEND_ENABLED === "1",
@@ -535,6 +565,9 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     ...(parsed.SLACK_BOT_TOKEN === undefined
       ? {}
       : { slackBotToken: parsed.SLACK_BOT_TOKEN }),
+    ...(parsed.OPENAI_API_KEY === undefined
+      ? {}
+      : { openAiApiKey: parsed.OPENAI_API_KEY }),
     ...(parsed.SENTRY_DSN === undefined
       ? {}
       : { sentryDsn: parsed.SENTRY_DSN }),

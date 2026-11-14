@@ -85,11 +85,17 @@ describe("Role Brain generation workflow", () => {
     };
     const extractor: RoleBrainExtractorPort = {
       extract: vi.fn().mockResolvedValue({
-        costMinor: 0,
         inputTokenCount: 10,
         outcome: "succeeded",
         output: output(),
         outputTokenCount: 5,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 10,
+          outputTokens: 5,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       }),
     };
     const fn = createGenerateRoleBrain(

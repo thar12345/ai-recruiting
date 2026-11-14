@@ -105,6 +105,9 @@ export interface CompanyBrainReadPort {
   readonly loadCompanyIdentity: (
     query: CompanyReadActor & Readonly<{ slug: string }>,
   ) => Promise<CompanyReadPortResult<CompanyIdentity>>;
+  readonly loadCompanyIdentityById: (
+    query: CompanyReadActor & Readonly<{ companyId: string }>,
+  ) => Promise<CompanyReadPortResult<CompanyIdentity>>;
   readonly loadCompanyRoles: (
     query: CompanyReadActor & Readonly<{ companyId: string }>,
   ) => Promise<CompanyReadPortResult<readonly CompanyRoleSnapshot[]>>;
@@ -413,6 +416,20 @@ export async function loadCompanyIdentity(
     : Object.freeze({ error: error ?? notFound, ok: false });
 }
 
+export async function loadCompanyIdentityById(
+  companies: Pick<CompanyBrainReadPort, "loadCompanyIdentityById">,
+  query: CompanyReadActor & Readonly<{ companyId: string }>,
+): Promise<LoadCompanyIdentityResult> {
+  if (!validActor(query) || !canonicalUuidPattern.test(query.companyId)) {
+    return Object.freeze({ error: notFound, ok: false });
+  }
+  const result = await companies.loadCompanyIdentityById(query);
+  const error = mapOutcome(result);
+  return error === null && result.outcome === "loaded"
+    ? Object.freeze({ identity: result.value, ok: true })
+    : Object.freeze({ error: error ?? notFound, ok: false });
+}
+
 export async function loadCompanyBrainState(
   companies: CompanyBrainReadPort,
   query: CompanyReadActor & Readonly<{ asOf: Date; companyId: string }>,
@@ -446,7 +463,7 @@ export async function loadCompanyBrainState(
 }
 
 export async function loadCompanyRoles(
-  companies: CompanyBrainReadPort,
+  companies: Pick<CompanyBrainReadPort, "loadCompanyRoles">,
   query: CompanyReadActor & Readonly<{ companyId: string }>,
 ): Promise<LoadCompanyRolesResult> {
   if (!validActor(query) || !canonicalUuidPattern.test(query.companyId)) {

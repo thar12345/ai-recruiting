@@ -419,11 +419,17 @@ function providers(
       }
       for (const exchange of exchanges) onWire?.(exchange);
       return {
-        costMinor: 0,
         envelope: source.recordedOutput,
         inputTokenCount: 1_000,
         outcome: "answered",
         outputTokenCount: 200,
+        usage: {
+          cachedInputTokens: 0,
+          inputTokens: 1,
+          outputTokens: 200,
+          reasoningTokens: 0,
+          webSearchCalls: 0,
+        },
       };
     },
   });

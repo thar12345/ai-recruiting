@@ -1,0 +1,1098 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+
+import { useTranslations } from "next-intl";
+
+import type { ToolResultKind } from "@provena/contracts";
+
+import { Button } from "@/components/ui/button";
+import {
+  candidateProfileBareFixture,
+  candidateProfileFixture,
+  chatFixtureIds,
+  companyDetailBareFixture,
+  companyDetailFixture,
+  companyListEmptyFixture,
+  companyListFixture,
+  conflictFixture,
+  conversationFocusClearedFixture,
+  conversationFocusCompanyFixture,
+  conversationFocusFixture,
+  displayCompanyListFixture,
+  displayFactListFixture,
+  displaySuggestedActionsFixture,
+  displayTextFixture,
+  memberIdentityFixture,
+  memberIdentityUnnamedFixture,
+  okCall,
+  roleBriefBareFixture,
+  roleBriefFixture,
+  roleDetailCompleteFixture,
+  roleDetailIncompleteFixture,
+  roleListCompanyFixture,
+  roleListDashboardFixture,
+  roleListEmptyFixture,
+  sourcingRunProposalFixture,
+  sourcingPackEmptyFixture,
+  sourcingPackFixture,
+  sourcingPackListEmptyFixture,
+  sourcingPackListFixture,
+  sourcingPackMatchesOnlyFixture,
+  stateCall,
+} from "@/features/chat/chat-fixtures";
+import type { ChatPart } from "@/features/chat/chat-part-contract";
+import { ChatSidePanel } from "@/features/chat/components/chat-side-panel";
+import {
+  ChatSidePanelEmpty,
+  ChatSidePanelError,
+  ChatSidePanelLoading,
+} from "@/features/chat/components/chat-side-panel-states";
+import { JobStatusCardView } from "@/features/chat/components/job-status-card-view";
+import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
+import {
+  ProposedActionCardView,
+  type ProposedActionCardLoad,
+  type ProposedActionNotice,
+} from "@/features/chat/components/proposed-action-card-view";
+import { RoleCard } from "@/features/chat/components/role-card";
+import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
+import { SuppressionGate } from "@/features/chat/components/suppression-gate";
+import {
+  ChatPartView,
+  ToolResultView as ChatToolResultView,
+} from "@/features/chat/components/tool-result";
+import { TurnNotice } from "@/features/chat/components/turn-notice";
+import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
+import { toJobStatusModel } from "@/features/chat/job-watch-view-model";
+import type { ProposedActionView } from "@/features/chat/proposal-action-state";
+import {
+  toToolCallView,
+  toolResultViews,
+} from "@/features/chat/tool-result-view-model";
+
+type GroupId =
+  | "candidateProfile"
+  | "cancelled"
+  | "companyCard"
+  | "companyList"
+  | "conflict"
+  | "conversationFocus"
+  | "conversationTitle"
+  | "detailsExpired"
+  | "factList"
+  | "interrupted"
+  | "jobStatusCard"
+  | "memberIdentity"
+  | "proposalCard"
+  | "proposalShell"
+  | "providerCompanies"
+  | "refusal"
+  | "roleBrief"
+  | "roleCard"
+  | "roleList"
+  | "sidePanel"
+  | "sourcingPack"
+  | "sourcingPackList"
+  | "sourcingRunProposal"
+  | "stopped"
+  | "suggestedActions"
+  | "suppressed"
+  | "suppressionGate"
+  | "text"
+  | "unavailable"
+  | "unsupported";
+
+type StateId =
+  | "allowedPerson"
+  | "attachedActions"
+  | "cancelled"
+  | "cleared"
+  | "companyOnly"
+  | "companyRows"
+  | "confirming"
+  | "confirmingTakeover"
+  | "dashboardRows"
+  | "default"
+  | "disabled"
+  | "dismissed"
+  | "done"
+  | "empty"
+  | "enabled"
+  | "ended"
+  | "error"
+  | "executed"
+  | "expired"
+  | "failedKnown"
+  | "failedUnknown"
+  | "halted"
+  | "idle"
+  | "judging"
+  | "loadFailed"
+  | "loading"
+  | "matchesAndNearMisses"
+  | "matchesOnly"
+  | "nameUnknown"
+  | "partiallyExecuted"
+  | "pending"
+  | "pendingBatch"
+  | "pendingBatchRemoved"
+  | "pendingConfirming"
+  | "pendingNotice"
+  | "pendingViewer"
+  | "queued"
+  | "reading"
+  | "ready"
+  | "redacted"
+  | "refusedNotFound"
+  | "refusedSuppressed"
+  | "retrying"
+  | "searching"
+  | "setupComplete"
+  | "setupIncomplete"
+  | "stale"
+  | "stopped"
+  | "suppressedCandidate"
+  | "suppressedPerson"
+  | "suppressedProfile"
+  | "unavailableFinal"
+  | "unavailableRetryable"
+  | "uncheckedPerson"
+  | "withLogoAndDomain"
+  | "withSpend"
+  | "withoutBrains"
+  | "withoutDetails"
+  | "withoutDomain";
+
+const noop = () => undefined;
+
+/** A result drawn with no chat to send to: a proposal's Propose again goes nowhere. */
+function ToolResultView({
+  call,
+}: Readonly<{ call: Parameters<typeof ChatToolResultView>[0]["call"] }>) {
+  return <ChatToolResultView call={call} onSend={noop} sendDisabled={false} />;
+}
+
+const nobodySuppressed = {
+  checkedPersonIds: [],
+  suppressedPersonIds: [],
+} as const;
+
+const suppressedPersonId = "00000000-0000-4000-8000-0000000000a1";
+const allowedPersonId = "00000000-0000-4000-8000-0000000000a2";
+const uncheckedPersonId = "00000000-0000-4000-8000-0000000000a3";
+
+/** A person row the way a candidate component will draw it: the name, then the gate. */
+function PersonRow({
+  checkedPersonIds,
+  name,
+  personId,
+  suppressedPersonIds,
+}: Readonly<{
+  checkedPersonIds: readonly string[] | undefined;
+  name: string;
+  personId: string;
+  suppressedPersonIds: readonly string[] | undefined;
+}>) {
+  const t = useTranslations("DesignSystem.chatKit.suppressionGate");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <span className="type-body font-semibold">{name}</span>
+      <SuppressionGate
+        checkedPersonIds={checkedPersonIds}
+        personId={personId}
+        suppressedPersonIds={suppressedPersonIds}
+      >
+        <Button onClick={noop} size="sm" type="button" variant="outline">
+          {t("contact")}
+        </Button>
+      </SuppressionGate>
+    </div>
+  );
+}
+
+function SuppressionGateSamples() {
+  const t = useTranslations("DesignSystem.chatKit.suppressionGate");
+  const checked = [suppressedPersonId, allowedPersonId];
+  const suppressed = [suppressedPersonId];
+  return (
+    <Group group="suppressionGate">
+      <Sample state="suppressedPerson">
+        <PersonRow
+          checkedPersonIds={checked}
+          name={t("personSuppressed")}
+          personId={suppressedPersonId}
+          suppressedPersonIds={suppressed}
+        />
+      </Sample>
+      <Sample state="allowedPerson">
+        <PersonRow
+          checkedPersonIds={checked}
+          name={t("personAllowed")}
+          personId={allowedPersonId}
+          suppressedPersonIds={suppressed}
+        />
+      </Sample>
+      <Sample state="uncheckedPerson">
+        <PersonRow
+          checkedPersonIds={checked}
+          name={t("personUnchecked")}
+          personId={uncheckedPersonId}
+          suppressedPersonIds={suppressed}
+        />
+      </Sample>
+    </Group>
+  );
+}
+
+function Group({
+  children,
+  group,
+}: Readonly<{ children: ReactNode; group: GroupId }>) {
+  const t = useTranslations("DesignSystem.chatKit");
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <h3 className="font-heading type-card-title font-semibold">
+        {t(`groups.${group}`)}
+      </h3>
+      <div className="grid min-w-0 gap-4 md:grid-cols-2">{children}</div>
+    </div>
+  );
+}
+
+function Sample({
+  children,
+  state,
+}: Readonly<{ children: ReactNode; state: StateId }>) {
+  const t = useTranslations("DesignSystem.chatKit");
+  return (
+    <figure className="flex min-w-0 flex-col gap-2 rounded-xl border bg-background p-3">
+      <figcaption className="type-caption text-muted-foreground">
+        {t(`states.${state}`)}
+      </figcaption>
+      {children}
+    </figure>
+  );
+}
+
+function Section({
+  children,
+  section,
+}: Readonly<{
+  children: ReactNode;
+  section: "display" | "notices" | "panel" | "proposal" | "toolResults";
+}>) {
+  const t = useTranslations("DesignSystem.chatKit.sections");
+  return (
+    <section
+      aria-label={t(`${section}.title`)}
+      className="flex min-w-0 flex-col gap-6"
+    >
+      <div className="max-w-2xl">
+        <h2 className="font-heading type-section-title font-semibold">
+          {t(`${section}.title`)}
+        </h2>
+        <p className="type-body text-muted-foreground">
+          {t(`${section}.description`)}
+        </p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const running = { status: "running" } as const;
+
+function loading(kind: ToolResultKind) {
+  return <ToolResultView call={stateCall(kind, running)} />;
+}
+
+function refused(kind: ToolResultKind, code: "not_found" | "suppressed") {
+  return (
+    <ToolResultView
+      call={stateCall(kind, { code, reason: code, status: "refused" })}
+    />
+  );
+}
+
+type PanelBody = "empty" | "error" | "loading" | "ready";
+
+function ToolResults() {
+  return (
+    <Section section="toolResults">
+      <Group group="memberIdentity">
+        <Sample state="loading">{loading("member_identity")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("member_identity", memberIdentityFixture)}
+          />
+        </Sample>
+        <Sample state="nameUnknown">
+          <ToolResultView
+            call={okCall("member_identity", memberIdentityUnnamedFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("member_identity", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="conversationFocus">
+        <Sample state="loading">{loading("conversation_focus")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("conversation_focus", conversationFocusFixture)}
+          />
+        </Sample>
+        <Sample state="companyOnly">
+          <ToolResultView
+            call={okCall("conversation_focus", conversationFocusCompanyFixture)}
+          />
+        </Sample>
+        <Sample state="cleared">
+          <ToolResultView
+            call={okCall("conversation_focus", conversationFocusClearedFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("conversation_focus", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="conversationTitle">
+        <Sample state="loading">{loading("conversation_title")}</Sample>
+        <Sample state="unavailableFinal">
+          <ToolResultView
+            call={stateCall("conversation_title", {
+              reason: "tool_failed",
+              retryable: false,
+              status: "unavailable",
+            })}
+          />
+        </Sample>
+      </Group>
+      <Group group="companyList">
+        <Sample state="loading">{loading("company_list")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("company_list", companyListFixture)} />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("company_list", companyListEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedSuppressed">
+          {refused("company_list", "suppressed")}
+        </Sample>
+        <Sample state="unavailableRetryable">
+          <ToolResultView
+            call={stateCall("company_list", {
+              reason: "provider_unavailable",
+              retryable: true,
+              status: "unavailable",
+            })}
+          />
+        </Sample>
+      </Group>
+      <Group group="companyCard">
+        <Sample state="loading">{loading("company_detail")}</Sample>
+        <Sample state="withLogoAndDomain">
+          <ToolResultView
+            call={okCall("company_detail", companyDetailFixture)}
+          />
+        </Sample>
+        <Sample state="withoutDomain">
+          <ToolResultView
+            call={okCall("company_detail", companyDetailBareFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("company_detail", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="roleList">
+        <Sample state="loading">{loading("role_list")}</Sample>
+        <Sample state="dashboardRows">
+          <ToolResultView
+            call={okCall("role_list", roleListDashboardFixture)}
+          />
+        </Sample>
+        <Sample state="companyRows">
+          <ToolResultView call={okCall("role_list", roleListCompanyFixture)} />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView call={okCall("role_list", roleListEmptyFixture)} />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("role_list", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="sourcingRunProposal">
+        <Sample state="loading">{loading("sourcing_run_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_run_proposal", sourcingRunProposalFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_run_proposal", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="roleCard">
+        <Sample state="loading">{loading("role_detail")}</Sample>
+        <Sample state="setupComplete">
+          <ToolResultView
+            call={okCall("role_detail", roleDetailCompleteFixture)}
+          />
+        </Sample>
+        <Sample state="setupIncomplete">
+          <ToolResultView
+            call={okCall("role_detail", roleDetailIncompleteFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("role_detail", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="roleBrief">
+        <Sample state="loading">{loading("role_brief")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("role_brief", roleBriefFixture)} />
+        </Sample>
+        <Sample state="withoutBrains">
+          <ToolResultView call={okCall("role_brief", roleBriefBareFixture)} />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("role_brief", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="sourcingPackList">
+        <Sample state="loading">{loading("sourcing_pack_list")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_pack_list", sourcingPackListFixture)}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_pack_list", sourcingPackListEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_pack_list", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="sourcingPack">
+        <Sample state="loading">{loading("sourcing_pack")}</Sample>
+        <Sample state="matchesAndNearMisses">
+          <ToolResultView
+            call={okCall(
+              "sourcing_pack",
+              sourcingPackFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="matchesOnly">
+          <ToolResultView
+            call={okCall(
+              "sourcing_pack",
+              sourcingPackMatchesOnlyFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="suppressedCandidate">
+          <ToolResultView
+            call={okCall("sourcing_pack", sourcingPackFixture, {
+              checkedPersonIds: [chatFixtureIds.person(3)],
+              suppressedPersonIds: [chatFixtureIds.person(3)],
+            })}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_pack", sourcingPackEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_pack", "not_found")}
+        </Sample>
+        <Sample state="unavailableRetryable">
+          <ToolResultView
+            call={stateCall("sourcing_pack", {
+              reason: "tool_failed",
+              retryable: true,
+              status: "unavailable",
+            })}
+          />
+        </Sample>
+        <Sample state="cancelled">
+          <ToolResultView
+            call={stateCall("sourcing_pack", { status: "cancelled" })}
+          />
+        </Sample>
+        <Sample state="redacted">
+          <ToolResultView
+            call={stateCall("sourcing_pack", { status: "redacted" })}
+          />
+        </Sample>
+      </Group>
+      <Group group="candidateProfile">
+        <Sample state="loading">{loading("candidate_profile")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "candidate_profile",
+              candidateProfileFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="withoutDetails">
+          <ToolResultView
+            call={okCall(
+              "candidate_profile",
+              candidateProfileBareFixture,
+              nobodySuppressed,
+            )}
+          />
+        </Sample>
+        <Sample state="suppressedProfile">
+          <ToolResultView
+            call={okCall("candidate_profile", candidateProfileFixture, {
+              checkedPersonIds: [chatFixtureIds.person(8)],
+              suppressedPersonIds: [chatFixtureIds.person(8)],
+            })}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("candidate_profile", "not_found")}
+        </Sample>
+      </Group>
+    </Section>
+  );
+}
+
+const textPart: ChatPart = { component: displayTextFixture, type: "display" };
+const factListPart: ChatPart = {
+  component: displayFactListFixture,
+  type: "display",
+};
+const providerCompaniesPart: ChatPart = {
+  component: displayCompanyListFixture,
+  type: "display",
+};
+const suggestedActionsPart: ChatPart = {
+  component: displaySuggestedActionsFixture,
+  type: "display",
+};
+
+function DisplayParts() {
+  return (
+    <Section section="display">
+      <Group group="text">
+        <Sample state="default">
+          <ChatPartView onSend={noop} part={textPart} sendDisabled={false} />
+        </Sample>
+      </Group>
+      <Group group="factList">
+        <Sample state="default">
+          <ChatPartView
+            onSend={noop}
+            part={factListPart}
+            sendDisabled={false}
+          />
+        </Sample>
+      </Group>
+      <Group group="providerCompanies">
+        <Sample state="attachedActions">
+          <ChatPartView
+            attachedActions={displaySuggestedActionsFixture}
+            onSend={noop}
+            part={providerCompaniesPart}
+            sendDisabled={false}
+          />
+        </Sample>
+      </Group>
+      <Group group="suggestedActions">
+        <Sample state="enabled">
+          <ChatPartView
+            onSend={noop}
+            part={suggestedActionsPart}
+            sendDisabled={false}
+          />
+        </Sample>
+        <Sample state="disabled">
+          <ChatPartView
+            onSend={noop}
+            part={suggestedActionsPart}
+            sendDisabled
+          />
+        </Sample>
+      </Group>
+    </Section>
+  );
+}
+
+function Notices() {
+  return (
+    <Section section="notices">
+      <Group group="conflict">
+        <Sample state="default">
+          <ToolResultView
+            call={stateCall("role_detail", {
+              reason: "stale_version",
+              resource: conflictFixture,
+              status: "conflict",
+            })}
+          />
+        </Sample>
+      </Group>
+      <Group group="refusal">
+        <Sample state="refusedNotFound">
+          {refused("role_detail", "not_found")}
+        </Sample>
+        <Sample state="refusedSuppressed">
+          {refused("role_detail", "suppressed")}
+        </Sample>
+      </Group>
+      <Group group="unavailable">
+        <Sample state="unavailableRetryable">
+          <ToolResultView
+            call={stateCall("role_list", {
+              reason: "database_unavailable",
+              retryable: true,
+              status: "unavailable",
+            })}
+          />
+        </Sample>
+        <Sample state="unavailableFinal">
+          <ToolResultView
+            call={stateCall("role_list", {
+              reason: "gate_closed",
+              retryable: false,
+              status: "unavailable",
+            })}
+          />
+        </Sample>
+      </Group>
+      <Group group="cancelled">
+        <Sample state="default">
+          <ToolResultView
+            call={stateCall("company_list", { status: "cancelled" })}
+          />
+        </Sample>
+      </Group>
+      <Group group="stopped">
+        <Sample state="default">
+          <TurnNotice kind="stopped" />
+        </Sample>
+      </Group>
+      <Group group="interrupted">
+        <Sample state="idle">
+          <TurnNotice kind="interrupted" onRetry={noop} retrying={false} />
+        </Sample>
+        <Sample state="retrying">
+          <TurnNotice kind="interrupted" onRetry={noop} retrying />
+        </Sample>
+      </Group>
+      <Group group="detailsExpired">
+        <Sample state="default">
+          <ToolResultView
+            call={stateCall("role_detail", { status: "redacted" })}
+          />
+        </Sample>
+      </Group>
+      <Group group="suppressed">
+        <Sample state="default">
+          <div>
+            <SuppressedLabel />
+          </div>
+        </Sample>
+      </Group>
+      <SuppressionGateSamples />
+      <Group group="unsupported">
+        <Sample state="default">
+          <ChatPartView
+            onSend={noop}
+            part={{ type: "unsupported" }}
+            sendDisabled={false}
+          />
+        </Sample>
+      </Group>
+    </Section>
+  );
+}
+
+function Proposals() {
+  const detail = toToolCallView(
+    okCall("role_detail", roleDetailIncompleteFixture),
+  );
+  return (
+    <Section section="proposal">
+      <Group group="proposalShell">
+        <Sample state="loading">
+          <ProposalCardShell state="loading" />
+        </Sample>
+        <Sample state="pending">
+          <ProposalCardShell state="pending">
+            {detail.kind === "role_detail" && detail.view.state === "ready" ? (
+              <RoleCard model={detail.view.model} />
+            ) : null}
+          </ProposalCardShell>
+        </Sample>
+        <Sample state="error">
+          <ProposalCardShell state="error" />
+        </Sample>
+        <Sample state="ended">
+          <ProposalCardShell state="ended">
+            {detail.kind === "role_detail" && detail.view.state === "ready" ? (
+              <RoleCard model={detail.view.model} />
+            ) : null}
+          </ProposalCardShell>
+        </Sample>
+      </Group>
+      <Group group="proposalCard">
+        <CardSample state="loading" load={{ kind: "loading" }} />
+        <CardSample state="loadFailed" load={{ kind: "failed" }} />
+        <CardSample state="pending" view={{}} />
+        <CardSample
+          excluded={[]}
+          state="pendingBatch"
+          view={{ items: batchItems }}
+        />
+        <CardSample
+          excluded={["ada-synthetic"]}
+          state="pendingBatchRemoved"
+          view={{ items: batchItems }}
+        />
+        <CardSample state="pendingViewer" view={{ canConfirm: false }} />
+        <CardSample state="pendingConfirming" submitting="confirm" view={{}} />
+        <CardSample notice="gate_closed" state="pendingNotice" view={{}} />
+        <CardSample
+          state="confirming"
+          view={{ canConfirm: false, status: "confirming" }}
+        />
+        <CardSample
+          state="confirmingTakeover"
+          view={{ canConfirm: true, status: "confirming" }}
+        />
+        <CardSample
+          state="executed"
+          view={{
+            canConfirm: false,
+            outcomeCode: "run_requested",
+            result: { runNumber: 3 },
+            status: "executed",
+          }}
+        />
+        <CardSample
+          state="partiallyExecuted"
+          view={{
+            canConfirm: false,
+            excludedItemKeys: ["bo-synthetic"],
+            items: batchItems,
+            outcomeCode: "items_partly_done",
+            status: "partially_executed",
+          }}
+        />
+        <CardSample
+          state="failedKnown"
+          view={{
+            canConfirm: false,
+            outcomeCode: "run_active",
+            status: "failed",
+          }}
+        />
+        <CardSample
+          state="failedUnknown"
+          view={{
+            canConfirm: false,
+            outcomeCode: "something_new",
+            status: "failed",
+          }}
+        />
+        <CardSample
+          state="stale"
+          view={{
+            canConfirm: false,
+            outcomeCode: "not_current_version",
+            status: "stale",
+          }}
+        />
+        <CardSample
+          state="expired"
+          view={{ canConfirm: false, remainingMs: 0, status: "expired" }}
+        />
+        <CardSample
+          state="dismissed"
+          view={{ canConfirm: false, status: "dismissed" }}
+        />
+        <CardSample
+          state="cancelled"
+          view={{
+            canConfirm: false,
+            outcomeCode: "turn_interrupted",
+            status: "cancelled",
+          }}
+        />
+      </Group>
+      <Group group="jobStatusCard">
+        <JobSample state="queued" watch={null} />
+        <JobSample state="searching" watch={{ state: "searching" }} />
+        <JobSample
+          state="reading"
+          watch={{ scannedCount: 40, state: "searching" }}
+        />
+        <JobSample
+          state="judging"
+          watch={{ scannedCount: 120, state: "judging" }}
+        />
+        <JobSample
+          state="withSpend"
+          watch={{
+            costCapMicroUsd: 500_000,
+            costMicroUsd: 21_000,
+            scannedCount: 40,
+            state: "searching",
+          }}
+        />
+        <JobSample
+          state="done"
+          watch={{
+            matchCount: 7,
+            nearMissCount: 3,
+            settledAt: specimenSettledAt,
+            state: "done",
+          }}
+        />
+        <JobSample
+          state="failedKnown"
+          watch={{
+            failureCode: "provider_timeout",
+            settledAt: specimenSettledAt,
+            state: "failed",
+          }}
+        />
+        <JobSample
+          state="failedUnknown"
+          watch={{
+            settledAt: specimenSettledAt,
+            state: "failed",
+          }}
+        />
+        <JobSample
+          state="stopped"
+          watch={{
+            settledAt: specimenSettledAt,
+            state: "stopped",
+          }}
+        />
+        <JobSample
+          halted
+          state="halted"
+          watch={{ scannedCount: 40, state: "searching" }}
+        />
+      </Group>
+    </Section>
+  );
+}
+
+const specimenSettledAt = "2026-11-13T10:05:00.000Z";
+const specimenWatch: ChatJobWatch = {
+  costCapMicroUsd: null,
+  costMicroUsd: 0,
+  failureCode: null,
+  matchCount: null,
+  nearMissCount: null,
+  roleId: "00000000-0000-4000-8000-0000000000a1",
+  runId: "00000000-0000-4000-8000-0000000000a2",
+  runNumber: 3,
+  scannedCount: null,
+  settledAt: null,
+  state: "searching",
+  toolCallId: "00000000-0000-4000-8000-0000000000a3",
+  watchId: "00000000-0000-4000-8000-0000000000a4",
+};
+
+/** One search status card in one state, drawn by the view the live card uses. */
+function JobSample({
+  halted = false,
+  state,
+  watch,
+}: Readonly<{
+  halted?: boolean;
+  state: StateId;
+  /** Null is a search just confirmed, before its watch is read. */
+  watch: Partial<ChatJobWatch> | null;
+}>) {
+  return (
+    <Sample state={state}>
+      <JobStatusCardView
+        halted={halted}
+        model={toJobStatusModel(
+          watch === null ? null : { ...specimenWatch, ...watch },
+        )}
+      />
+    </Sample>
+  );
+}
+
+const batchItems = [
+  { key: "ada-synthetic" },
+  { key: "bo-synthetic" },
+  { key: "cy-synthetic" },
+];
+const batchLabels = {
+  "ada-synthetic": "Ada Synthetic",
+  "bo-synthetic": "Bo Synthetic",
+  "cy-synthetic": "Cy Synthetic",
+} as const;
+
+const specimenView: ProposedActionView = {
+  canConfirm: true,
+  excludedItemKeys: [],
+  items: [],
+  lockVersion: "0",
+  outcomeCode: null,
+  payloadSha256: "0".repeat(64),
+  remainingMs: 24 * 60_000 + 31_000,
+  result: null,
+  status: "pending",
+};
+
+/** One card in one state, drawn by the same view the live card uses. */
+function CardSample({
+  excluded = [],
+  load,
+  notice = null,
+  state,
+  submitting = null,
+  view,
+}: Readonly<{
+  excluded?: readonly string[];
+  load?: ProposedActionCardLoad;
+  notice?: ProposedActionNotice | null;
+  state: StateId;
+  submitting?: "confirm" | "dismiss" | null;
+  view?: Partial<ProposedActionView>;
+}>) {
+  return (
+    <Sample state={state}>
+      <ProposedActionCardView
+        excludedItemKeys={excluded}
+        itemLabels={batchLabels}
+        load={load ?? { kind: "loaded", view: { ...specimenView, ...view } }}
+        notice={notice}
+        onConfirm={noop}
+        onDismiss={noop}
+        onProposeAgain={noop}
+        onRetry={noop}
+        onToggleItem={noop}
+        remainingMs={view?.remainingMs ?? specimenView.remainingMs}
+        sendDisabled={false}
+        submitting={submitting}
+      >
+        <SourcingRunProposalSummary
+          model={toolResultViews.sourcing_run_proposal.toModel(
+            sourcingRunProposalFixture,
+          )}
+        />
+      </ProposedActionCardView>
+    </Sample>
+  );
+}
+
+function SidePanelDemo() {
+  const t = useTranslations("DesignSystem.chatKit");
+  const [body, setBody] = useState<PanelBody | null>(null);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+
+  function open(next: PanelBody, trigger: HTMLElement) {
+    setOpener(trigger);
+    setBody(next);
+  }
+
+  return (
+    <Section section="panel">
+      <Group group="sidePanel">
+        <div className="flex flex-wrap gap-2 md:col-span-2">
+          <Button
+            onClick={(event) => {
+              open("ready", event.currentTarget);
+            }}
+            type="button"
+            variant="outline"
+          >
+            {t("panel.openReady")}
+          </Button>
+          <Button
+            onClick={(event) => {
+              open("loading", event.currentTarget);
+            }}
+            type="button"
+            variant="outline"
+          >
+            {t("panel.openLoading")}
+          </Button>
+          <Button
+            onClick={(event) => {
+              open("empty", event.currentTarget);
+            }}
+            type="button"
+            variant="outline"
+          >
+            {t("panel.openEmpty")}
+          </Button>
+          <Button
+            onClick={(event) => {
+              open("error", event.currentTarget);
+            }}
+            type="button"
+            variant="outline"
+          >
+            {t("panel.openError")}
+          </Button>
+        </div>
+      </Group>
+      <ChatSidePanel
+        description={t("panel.description")}
+        finalFocus={() => opener ?? true}
+        onOpenChange={(next) => {
+          if (!next) setBody(null);
+        }}
+        open={body !== null}
+        title={t("panel.title")}
+      >
+        {body === "ready" ? (
+          <>
+            <ToolResultView
+              call={okCall("role_detail", roleDetailIncompleteFixture)}
+            />
+            <ChatPartView
+              onSend={noop}
+              part={factListPart}
+              sendDisabled={false}
+            />
+          </>
+        ) : null}
+        {body === "loading" ? <ChatSidePanelLoading /> : null}
+        {body === "empty" ? <ChatSidePanelEmpty /> : null}
+        {body === "error" ? <ChatSidePanelError /> : null}
+      </ChatSidePanel>
+    </Section>
+  );
+}
+
+/** Every chat component in every state, drawn through the real renderer. */
+export function ChatSpecimens() {
+  return (
+    <div className="flex min-w-0 flex-col gap-14">
+      <ToolResults />
+      <DisplayParts />
+      <Notices />
+      <Proposals />
+      <SidePanelDemo />
+    </div>
+  );
+}

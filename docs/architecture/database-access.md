@@ -10,14 +10,14 @@ Group roles are `NOLOGIN`, `NOINHERIT` and `NOBYPASSRLS`, with no passwords.
 `supabase/migrations/20260827114317_create_database_foundations.sql` creates
 them.
 
-| Group role                 | Purpose                                                                                                                                                                                                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                                                |
-| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                                    |
-| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                                          |
-| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                                              |
-| `provena_release_operator` | Non-login. May execute granted sending-authority, send-history-correction and Company Brain regeneration doors. Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`. |
-| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`.                    |
+| Group role                 | Purpose                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provena_migrator`         | Owns schemas `app` and `private` and every object in them. Every migration runs `set role provena_migrator`.                                                                                                                                                                                                                                                   |
+| `provena_web`              | `usage` on schemas, `execute` on the Member and web doors it is granted.                                                                                                                                                                                                                                                                                       |
+| `provena_worker`           | Same shape, with the worker doors.                                                                                                                                                                                                                                                                                                                             |
+| `provena_backup`           | `select` on exported tables through RLS policies and `app.current_backup_schema_state()`. No `private` access.                                                                                                                                                                                                                                                 |
+| `provena_release_operator` | Non-login. May execute granted sending-authority, send-history-correction, Company Brain regeneration and AI spend read doors (`read_ai_spend_by_member_day`, read-only, read by `scripts/operators/ai-spend.ts`). Operator scripts assume it with `set local role`. Created in `supabase/migrations/20260913160100_sending_release_capability_authority.sql`. |
+| `provena_dataset_reader`   | Non-login. Column-level `select` on the columns the training dataset export reads, and `execute` on exactly three functions. Only `postgres` may assume it. Created in `supabase/migrations/20261012220000_training_dataset_reader.sql`.                                                                                                                       |
 
 Each runtime connects through its own login role that inherits one group:
 `provena_web_login`, `provena_worker_login`, their `_blue` and `_green` slot
@@ -123,6 +123,25 @@ revision other than the current head. The reader may also execute
 never calls it. A production export connects only while
 `scripts/dataset/export-sign-off.ts` names the legal sign-off.
 
+Agent attribution is not a door argument. A web host that runs a tool call or a
+confirmed proposal's executor sets the transaction-local setting
+`provena.agent_context` for the doors it calls. The before-insert trigger
+`private.stamp_audit_agent_context` on `app.audit_events` reads it and fills the
+agent columns of each audit row a Member acted:
+
+- Unset or empty: the row is untouched, so every other door writes what it
+  always wrote.
+- Malformed: it raises `22023`. A turn context must name a running turn with an
+  unexpired lease that holds that runner token and was requested by the row's Member, and a running
+  tool call of that turn. A proposal context must name a `confirming` proposal
+  that holds that confirm key and was confirmed by the row's Member. Anything
+  else raises `42501`. The raise aborts the door's transaction, so the write
+  rolls back with it.
+- A row whose actor is not a Member stays unstamped.
+- The trigger reads the turn and the proposal without locks, so a write that
+  commits within milliseconds of a Stop keeps its attribution. Taking a lock
+  here would reverse the runner doors' lock order.
+
 Door rules:
 
 - Functions are owned by `provena_migrator`, set `search_path = ''`, are revoked
@@ -195,6 +214,20 @@ connections in `scripts/local/verify-*-concurrency.ts`. See
   pool open. Other facades keep working. The `worker`, readiness and
   `slack-interaction` runtimes build a private pool and client per facade, and
   `close()` disconnects them. Only those runtimes honour `onError`.
+- `Database.withAgentContext(context, run)` sets that context for the queries
+  `run` causes, through an `AsyncLocalStorage` scope that belongs to one facade.
+  `executeMemberAccessQuery` in `packages/database/src/client.ts` is the one
+  executor every repository's SQL passes through. Inside a scope it sends
+  `pg_catalog.set_config('provena.agent_context', ..., true)` and the query as
+  one batch `$transaction`, so a context lasts for one door call and never
+  reaches another handle on the shared pool. The context has exactly the keys
+  of its kind and lowercase uuids. A malformed one, a nested one, a worker
+  handle and a closed handle are refused with `RuntimeDatabaseError` before
+  `run` starts. `createAgentTurnToolbox` in `packages/agent-tools/src/turn-toolbox.ts`
+  wraps every tool call, and `executeProposedAction` in
+  `packages/agent-tools/src/confirmation/execute-proposed-action.ts` wraps the
+  executor only. A write that bypasses the executor would be unattributed, so
+  `packages/database/test/client.test.ts` pins the direct uses of the client.
 - Each method checks the handle's runtime and throws a content-free
   `RuntimeDatabaseError` otherwise. A web handle cannot call worker doors, and
   the reverse. This mirrors the SQL grants.
@@ -214,8 +247,8 @@ private.<door>(${x}::pg_catalog.uuid, ...)` with every parameter cast. No
   The reporter travels with the query through `AsyncLocalStorage`, so concurrent
   requests on the shared pool each report to their own sink. A checkout outside
   a reported query reports nothing.
-- The only `$transaction` is a read-only repeatable-read snapshot used by the
-  campaign members reader.
+- Apart from the agent context batch, the only `$transaction` is a read-only
+  repeatable-read snapshot used by the campaign members reader.
 
 ## Schema revisions and runtime compatibility
 

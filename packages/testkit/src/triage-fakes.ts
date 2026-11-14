@@ -10,6 +10,7 @@ import type {
   SentReplyListOutcome,
   SentReplyObservation,
 } from "@provena/application";
+import { syntheticModelUsage } from "./model-usage.ts";
 
 /**
  * The provider-facing failures an agent fake can reach by name. Each maps to
@@ -98,9 +99,9 @@ function isContentScenario(
 }
 
 const usage = Object.freeze({
-  costMinor: 1,
   inputTokenCount: 18,
   outputTokenCount: 12,
+  usage: syntheticModelUsage(18, 12),
 });
 
 /** Deterministic fake used only through explicit test composition. */

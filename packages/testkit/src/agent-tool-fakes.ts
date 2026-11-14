@@ -1,0 +1,1008 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import type {
+  AgentToolPorts,
+  ToolContext,
+  ToolProposal,
+  ToolProposalPort,
+} from "@provena/agent-tools";
+import {
+  agentRoleBriefReadItemLength,
+  agentRoleBriefReadJobDescriptionLength,
+  type AgentAuditContext,
+  type AgentAuditContextPort,
+  type AgentRoleBrief,
+  type CandidateReviewPosition,
+  type CreateAgentProposedActionResult,
+  type LoadSourcingWorkspacePortResult,
+  type RoleIdentity,
+  type StoredRoleDashboardRow,
+  type CompanyRoleSnapshot,
+} from "@provena/application";
+import { sourcingSearchSpecSchema } from "@provena/contracts";
+import {
+  roleStatusMatchesDashboardFilter,
+  type RoleLifecycleStatus,
+} from "@provena/domain";
+
+import {
+  defaultAgentToolFakeBriefs,
+  defaultAgentToolFakeRuns,
+  fakePackRow,
+  fakeResultRows,
+  fakeResultsPage,
+  type AgentToolFakeBrief,
+  type AgentToolFakeRun,
+} from "./agent-sourcing-fakes.ts";
+import { testUuid } from "./clock.ts";
+
+export type AgentToolPortMethod = keyof AgentToolPorts;
+
+export type AgentToolFakeScenario =
+  | "actor_forbidden"
+  | "conflict"
+  | "invalid_request"
+  | "not_found"
+  | "ok"
+  | "throws";
+
+/** The one conversation the fake ports serve, as the head door reports it. */
+export type AgentToolFakeConversation = Readonly<{
+  companyId: string | null;
+  lockVersion: number;
+  roleId: string | null;
+  title: string | null;
+  titleSource: "agent" | "member" | null;
+}>;
+
+export type AgentToolFakeCompany = Readonly<{
+  companyId: string;
+  logoVersion: string | null;
+  name: string;
+  primaryDomain: string | null;
+  slug: string;
+}>;
+
+export type AgentToolFakeRole = Readonly<{
+  assignee: StoredRoleDashboardRow["assignee"];
+  companyId: string;
+  createdAt: Date;
+  roleId: string;
+  setup: RoleIdentity["setup"];
+  status: RoleLifecycleStatus;
+  title: string;
+}>;
+
+export type AgentToolFakeMember = Readonly<{
+  displayName: string | null;
+  memberId: string;
+}>;
+
+/** The sourcing workspace the fake serves for an active Role's default thread. */
+export type AgentToolFakeWorkspace = Readonly<{
+  activeRun: boolean;
+  approved: boolean;
+  archived: boolean;
+  lockVersion: number;
+  /** False serves a version without the Exa query plan. */
+  planned: boolean;
+  roleBrainApproved: boolean;
+  threadNumber: number;
+  threadTitle: string | null;
+  versionNumber: number;
+}>;
+
+/**
+ * An audit-context port that records what it was opened for and, inside a
+ * callback's async chain, which context is active, so a test can prove a write
+ * happened inside the right one and never outside it. Like the database it
+ * scopes by async chain, so parallel tool calls each see their own, and it
+ * refuses a nested context. `failWith` rehearses a database that rejects one.
+ */
+export class RecordingAgentAuditContext implements AgentAuditContextPort {
+  /** Every context opened, in order. */
+  readonly opened: AgentAuditContext[] = [];
+  /** Set to make the next opening fail before its callback runs. */
+  failWith: Error | null = null;
+  readonly #storage = new AsyncLocalStorage<AgentAuditContext>();
+
+  /** The context of the async chain that is running now, if any. */
+  get active(): AgentAuditContext | null {
+    return this.#storage.getStore() ?? null;
+  }
+
+  readonly withAgentContext: AgentAuditContextPort["withAgentContext"] = async (
+    context,
+    run,
+  ) => {
+    if (this.#storage.getStore() !== undefined)
+      throw new Error("nested agent context");
+    if (this.failWith !== null) throw this.failWith;
+    this.opened.push(context);
+    return this.#storage.run(context, run);
+  };
+}
+
+export type AgentToolFakeOptions = Readonly<{
+  /** Brain and job description text by Role; a Role without one reads as empty. */
+  briefs?: readonly AgentToolFakeBrief[];
+  /** When set, each port call records the context that was active for it. */
+  auditContext?: RecordingAgentAuditContext;
+  companies?: readonly AgentToolFakeCompany[];
+  conversation?: Partial<AgentToolFakeConversation>;
+  members?: readonly AgentToolFakeMember[];
+  roles?: readonly AgentToolFakeRole[];
+  /** Sourcing runs, as packs, with their candidates. */
+  runs?: readonly AgentToolFakeRun[];
+  scenarios?: Readonly<
+    Partial<Record<AgentToolPortMethod, AgentToolFakeScenario>>
+  >;
+  /** The message a `throws` scenario raises, so a test can seed it. */
+  thrownMessage?: string;
+  workspace?: Partial<AgentToolFakeWorkspace>;
+}>;
+
+export const agentToolFakeIds = Object.freeze({
+  authUserId: testUuid(9001),
+  companyA: testUuid(9101),
+  companyB: testUuid(9102),
+  conversationId: testUuid(9301),
+  memberId: testUuid(9002),
+  roleA1: testUuid(9201),
+  strategyId: testUuid(9501),
+  strategyVersionId: testUuid(9502),
+  roleA2: testUuid(9202),
+  roleB1: testUuid(9203),
+  toolCallId: testUuid(9303),
+  turnId: testUuid(9302),
+});
+
+const defaultSetup: RoleIdentity["setup"] = Object.freeze({
+  hiringManagerEmail: "hiring.manager@example.test",
+  hiringManagerName: "Synthetic Manager",
+  jobDescription: Object.freeze({
+    sourceKind: "url" as const,
+    sourceUrl: "https://jobs.example.test/synthetic-role",
+    versionId: testUuid(9401),
+  }),
+  schedulingUrl: "https://scheduling.example.test/synthetic",
+  slackChannelConfigured: true,
+  weeklyApprovalTarget: 5,
+});
+
+const createdAt = new Date("2026-11-01T00:00:00.000Z");
+
+/** The Companies the fake serves unless a test brings its own. */
+export const agentToolFakeCompanies: readonly AgentToolFakeCompany[] =
+  Object.freeze([
+    Object.freeze({
+      companyId: agentToolFakeIds.companyA,
+      logoVersion: null,
+      name: "Northwind Synthetic",
+      primaryDomain: "northwind.example.test",
+      slug: "northwind-synthetic",
+    }),
+    Object.freeze({
+      companyId: agentToolFakeIds.companyB,
+      logoVersion: "3",
+      name: "Contoso Synthetic",
+      primaryDomain: null,
+      slug: "contoso-synthetic",
+    }),
+  ]);
+
+/** The Roles the fake serves unless a test brings its own. */
+export const agentToolFakeRoles: readonly AgentToolFakeRole[] = Object.freeze([
+  Object.freeze({
+    assignee: Object.freeze({
+      displayName: "Synthetic Owner",
+      email: "owner@example.test",
+      memberId: agentToolFakeIds.memberId,
+    }),
+    companyId: agentToolFakeIds.companyA,
+    createdAt,
+    roleId: agentToolFakeIds.roleA1,
+    setup: defaultSetup,
+    status: "active" as const,
+    title: "Staff Engineer",
+  }),
+  Object.freeze({
+    assignee: null,
+    companyId: agentToolFakeIds.companyA,
+    createdAt,
+    roleId: agentToolFakeIds.roleA2,
+    setup: Object.freeze({
+      ...defaultSetup,
+      hiringManagerEmail: null,
+      hiringManagerName: null,
+      jobDescription: null,
+      schedulingUrl: null,
+    }),
+    status: "draft" as const,
+    title: "Design Lead",
+  }),
+  Object.freeze({
+    assignee: null,
+    companyId: agentToolFakeIds.companyB,
+    createdAt,
+    roleId: agentToolFakeIds.roleB1,
+    setup: defaultSetup,
+    status: "paused" as const,
+    title: "Data Scientist",
+  }),
+]);
+
+const defaultConversation: AgentToolFakeConversation = Object.freeze({
+  companyId: null,
+  lockVersion: 4,
+  roleId: null,
+  title: null,
+  titleSource: null,
+});
+
+const defaultWorkspace: AgentToolFakeWorkspace = Object.freeze({
+  activeRun: false,
+  approved: true,
+  archived: false,
+  lockVersion: 3,
+  planned: true,
+  roleBrainApproved: true,
+  threadNumber: 2,
+  threadTitle: "Synthetic search",
+  versionNumber: 4,
+});
+
+const checklistSpec = sourcingSearchSpecSchema.parse({
+  kind: "checklist",
+  schemaVersion: 2,
+  queryPlan: {
+    schemaVersion: 1,
+    variants: [{ query: "Synthetic engineers", numResults: 10 }],
+  },
+  ranking: [],
+  requirements: [],
+  definitions: [],
+  notes: { assumptions: [], answers: [] },
+});
+
+const unplannedSpec = sourcingSearchSpecSchema.parse({
+  filters: [
+    {
+      companyIds: null,
+      field: "current_title",
+      max: null,
+      min: null,
+      mode: "include",
+      radiusKm: null,
+      values: ["Synthetic Engineer"],
+    },
+  ],
+  ranking: [],
+  sort: "stable",
+});
+
+const defaultMembers: readonly AgentToolFakeMember[] = Object.freeze([
+  Object.freeze({
+    displayName: "Synthetic Owner",
+    memberId: agentToolFakeIds.memberId,
+  }),
+]);
+
+/**
+ * The agent tool ports over a few synthetic Members, Companies and Roles. A
+ * per-method scenario forces a closed outcome or a thrown error, and `calls`
+ * records every port method that ran, so a test can prove none did.
+ */
+export class FakeAgentToolPorts implements AgentToolPorts {
+  readonly calls: AgentToolPortMethod[] = [];
+  /** The audit context active for each call, parallel to `calls`; null when none. */
+  readonly contextsAtCall: (AgentAuditContext | null)[] = [];
+  /** Every focus write that reached the fake, in order. */
+  readonly focusWrites: {
+    companyId: string | null;
+    roleId: string | null;
+    source: string | null;
+  }[] = [];
+  /** Every rename that reached the fake, in order. */
+  readonly renames: { source: string; title: string }[] = [];
+  #conversation: AgentToolFakeConversation;
+  readonly #briefs: readonly AgentToolFakeBrief[];
+  readonly #auditContext: RecordingAgentAuditContext | undefined;
+  readonly #companies: readonly AgentToolFakeCompany[];
+  readonly #members: readonly AgentToolFakeMember[];
+  readonly #roles: readonly AgentToolFakeRole[];
+  readonly #runs: readonly AgentToolFakeRun[];
+  readonly #scenarios: NonNullable<AgentToolFakeOptions["scenarios"]>;
+  readonly #thrownMessage: string;
+  readonly #workspace: AgentToolFakeWorkspace;
+
+  constructor(options: AgentToolFakeOptions = {}) {
+    this.#briefs = options.briefs ?? defaultAgentToolFakeBriefs;
+    this.#runs = options.runs ?? defaultAgentToolFakeRuns;
+    this.#auditContext = options.auditContext;
+    this.#companies = options.companies ?? agentToolFakeCompanies;
+    this.#conversation = Object.freeze({
+      ...defaultConversation,
+      ...options.conversation,
+    });
+    this.#members = options.members ?? defaultMembers;
+    this.#roles = options.roles ?? agentToolFakeRoles;
+    this.#scenarios = options.scenarios ?? {};
+    this.#thrownMessage = options.thrownMessage ?? "synthetic port failure";
+    this.#workspace = Object.freeze({
+      ...defaultWorkspace,
+      ...options.workspace,
+    });
+  }
+
+  #enter(method: AgentToolPortMethod): AgentToolFakeScenario {
+    this.calls.push(method);
+    this.contextsAtCall.push(this.#auditContext?.active ?? null);
+    const scenario = this.#scenarios[method] ?? "ok";
+    if (scenario === "throws") throw new Error(this.#thrownMessage);
+    return scenario;
+  }
+
+  /** The conversation as the fake holds it now. */
+  get conversation(): AgentToolFakeConversation {
+    return this.#conversation;
+  }
+
+  readonly loadAgentConversationHead: AgentToolPorts["loadAgentConversationHead"] =
+    (command) => {
+      const scenario = this.#enter("loadAgentConversationHead");
+      if (scenario === "actor_forbidden" || scenario === "invalid_request") {
+        return Promise.resolve({ outcome: scenario });
+      }
+      if (
+        scenario === "not_found" ||
+        command.conversationId !== agentToolFakeIds.conversationId
+      ) {
+        return Promise.resolve({ outcome: "not_found" as const });
+      }
+      const conversation = this.#conversation;
+      return Promise.resolve({
+        head: {
+          archivedAt: null,
+          companyId: conversation.companyId,
+          focusSource: conversation.companyId === null ? null : "agent",
+          id: agentToolFakeIds.conversationId,
+          lockVersion: String(conversation.lockVersion),
+          roleId: conversation.roleId,
+          title: conversation.title,
+          titleSource: conversation.titleSource,
+          visibility: "private" as const,
+        },
+        outcome: "loaded" as const,
+      });
+    };
+
+  readonly setAgentConversationFocus: AgentToolPorts["setAgentConversationFocus"] =
+    (command) => {
+      const scenario = this.#enter("setAgentConversationFocus");
+      if (scenario === "actor_forbidden" || scenario === "invalid_request") {
+        return Promise.resolve({ outcome: scenario });
+      }
+      if (scenario === "not_found") {
+        return Promise.resolve({ outcome: "not_found" as const });
+      }
+      const current = this.#conversation;
+      const company = this.#companies.find(
+        (candidate) => candidate.companyId === command.companyId,
+      );
+      const role = this.#roles.find(
+        (candidate) =>
+          candidate.roleId === command.roleId &&
+          candidate.companyId === command.companyId,
+      );
+      if (
+        (command.companyId !== null && company === undefined) ||
+        (command.roleId !== null && role === undefined)
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "focus_not_found" as const,
+        });
+      }
+      if (
+        current.companyId === command.companyId &&
+        current.roleId === command.roleId
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "unchanged" as const,
+        });
+      }
+      if (
+        scenario === "conflict" ||
+        command.expectedLockVersion !== String(current.lockVersion)
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion + 1),
+          outcome: "conflict" as const,
+        });
+      }
+      this.focusWrites.push({
+        companyId: command.companyId,
+        roleId: command.roleId,
+        source: command.source,
+      });
+      this.#conversation = Object.freeze({
+        ...current,
+        companyId: command.companyId,
+        lockVersion: current.lockVersion + 1,
+        roleId: command.roleId,
+      });
+      return Promise.resolve({
+        lockVersion: String(this.#conversation.lockVersion),
+        outcome: "focused" as const,
+      });
+    };
+
+  readonly renameAgentConversation: AgentToolPorts["renameAgentConversation"] =
+    (command) => {
+      const scenario = this.#enter("renameAgentConversation");
+      if (scenario === "actor_forbidden" || scenario === "invalid_request") {
+        return Promise.resolve({ outcome: scenario });
+      }
+      if (scenario === "not_found") {
+        return Promise.resolve({ outcome: "not_found" as const });
+      }
+      const current = this.#conversation;
+      const title = command.title.trim();
+      if (current.titleSource === "member" && command.source === "agent") {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "title_locked" as const,
+          title: current.title,
+          titleSource: current.titleSource,
+        });
+      }
+      if (current.title === title && current.titleSource === command.source) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion),
+          outcome: "unchanged" as const,
+          title: current.title,
+          titleSource: current.titleSource,
+        });
+      }
+      if (
+        scenario === "conflict" ||
+        command.expectedLockVersion !== String(current.lockVersion)
+      ) {
+        return Promise.resolve({
+          lockVersion: String(current.lockVersion + 1),
+          outcome: "conflict" as const,
+          title: current.title,
+          titleSource: current.titleSource,
+        });
+      }
+      this.renames.push({ source: command.source, title });
+      this.#conversation = Object.freeze({
+        ...current,
+        lockVersion: current.lockVersion + 1,
+        title,
+        titleSource: command.source,
+      });
+      return Promise.resolve({
+        lockVersion: String(this.#conversation.lockVersion),
+        outcome: "renamed" as const,
+        title,
+        titleSource: command.source,
+      });
+    };
+
+  readonly loadActingMember: AgentToolPorts["loadActingMember"] = (actor) => {
+    const scenario = this.#enter("loadActingMember");
+    const member = this.#members.find(
+      (candidate) => candidate.memberId === actor.actorMemberId,
+    );
+    return Promise.resolve(
+      scenario === "ok" && member !== undefined
+        ? { member: { ...member }, outcome: "loaded" as const }
+        : { outcome: "actor_forbidden" as const },
+    );
+  };
+
+  readonly searchActiveRoleCompanies: AgentToolPorts["searchActiveRoleCompanies"] =
+    (query) => {
+      const scenario = this.#enter("searchActiveRoleCompanies");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const needle = query.query.toLowerCase();
+      return Promise.resolve({
+        companies: this.#companies
+          .filter((company) => company.name.toLowerCase().includes(needle))
+          .sort((left, right) => left.name.localeCompare(right.name))
+          .slice(0, query.limit)
+          .map((company) => ({ ...company })),
+        outcome: "loaded" as const,
+      });
+    };
+
+  readonly loadCompanyIdentityById: AgentToolPorts["loadCompanyIdentityById"] =
+    (query) => {
+      const scenario = this.#enter("loadCompanyIdentityById");
+      const company = this.#companies.find(
+        (candidate) => candidate.companyId === query.companyId.toLowerCase(),
+      );
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      return Promise.resolve(
+        scenario === "not_found" || company === undefined
+          ? { outcome: "not_found" as const }
+          : {
+              outcome: "loaded" as const,
+              value: { ...company, status: "active" as const },
+            },
+      );
+    };
+
+  readonly loadCompanyRoles: AgentToolPorts["loadCompanyRoles"] = (query) => {
+    const scenario = this.#enter("loadCompanyRoles");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const known = this.#companies.some(
+      (company) => company.companyId === query.companyId.toLowerCase(),
+    );
+    if (scenario === "not_found" || !known) {
+      return Promise.resolve({ outcome: "not_found" as const });
+    }
+    const roles: readonly CompanyRoleSnapshot[] = this.#roles
+      .filter((role) => role.companyId === query.companyId.toLowerCase())
+      .map((role) => ({
+        createdAt: role.createdAt,
+        roleId: role.roleId,
+        status: role.status,
+        title: role.title,
+      }));
+    return Promise.resolve({ outcome: "loaded" as const, value: roles });
+  };
+
+  readonly loadRoleDashboard: AgentToolPorts["loadRoleDashboard"] = (query) => {
+    const scenario = this.#enter("loadRoleDashboard");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const countFor = (filter: "active" | "archived" | "draft") =>
+      this.#roles.filter((role) =>
+        roleStatusMatchesDashboardFilter(role.status, filter),
+      ).length;
+    const rows: readonly StoredRoleDashboardRow[] = this.#roles
+      .filter((role) =>
+        roleStatusMatchesDashboardFilter(role.status, query.filter),
+      )
+      .map((role) => {
+        const company = this.#companies.find(
+          (candidate) => candidate.companyId === role.companyId,
+        );
+        return {
+          assignee: role.assignee,
+          company: {
+            companyId: role.companyId,
+            name: company?.name ?? "Unknown",
+            slug: company?.slug ?? "unknown",
+          },
+          health: {
+            approvedThisWeek: 1,
+            oldestPendingBusinessDays: null,
+            pendingCount: 0,
+            totalSubmitted: 4,
+            weeklyTarget: role.setup.weeklyApprovalTarget,
+          },
+          roleId: role.roleId,
+          status: role.status,
+          title: role.title,
+        };
+      });
+    return Promise.resolve({
+      counts: {
+        active: countFor("active"),
+        archived: countFor("archived"),
+        draft: countFor("draft"),
+      },
+      outcome: "loaded" as const,
+      rows,
+    });
+  };
+
+  readonly loadSourcingWorkspace: AgentToolPorts["loadSourcingWorkspace"] = (
+    _actor,
+    roleId,
+    strategyId,
+  ) => {
+    const scenario = this.#enter("loadSourcingWorkspace");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const known = this.#roles.some(
+      (role) => role.roleId === roleId.toLowerCase(),
+    );
+    if (scenario === "not_found" || !known) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    if (
+      scenario === "invalid_request" ||
+      (strategyId !== null && strategyId !== agentToolFakeIds.strategyId)
+    ) {
+      return Promise.resolve({ outcome: "thread_not_found" as const });
+    }
+    const workspace = this.#workspace;
+    const at = createdAt;
+    const result: LoadSourcingWorkspacePortResult = {
+      activeRun: workspace.activeRun
+        ? {
+            runId: testUuid(9503),
+            runNumber: 1,
+            status: "running",
+            strategyId: agentToolFakeIds.strategyId,
+            threadNumber: workspace.threadNumber,
+            threadTitle: workspace.threadTitle,
+          }
+        : null,
+      approval: null,
+      currentVersion: {
+        changeReason: null,
+        createdAt: at,
+        createdByName: "Synthetic Owner",
+        criteriaDisplayText: "No ranking criteria yet.",
+        filtersDisplayText: "Synthetic engineers",
+        id: agentToolFakeIds.strategyVersionId,
+        promptText: null,
+        queryPlan: null,
+        source: "human_edit",
+        spec: workspace.planned ? checklistSpec : unplannedSpec,
+        versionNumber: workspace.versionNumber,
+      },
+      currentVersionId: agentToolFakeIds.strategyVersionId,
+      latestApprovedVersionId: workspace.approved
+        ? agentToolFakeIds.strategyVersionId
+        : null,
+      latestEstimate: null,
+      latestRun: null,
+      lockVersion: BigInt(workspace.lockVersion),
+      outcome: "loaded",
+      roleBrainApproved: workspace.roleBrainApproved,
+      runActive: workspace.activeRun,
+      strategyId: agentToolFakeIds.strategyId,
+      threads: [
+        {
+          approved: workspace.approved,
+          archivedAt: workspace.archived ? at : null,
+          archivedByName: workspace.archived ? "Synthetic Owner" : null,
+          createdAt: at,
+          hasActiveTurn: false,
+          id: agentToolFakeIds.strategyId,
+          lastActivityAt: at,
+          lockVersion: BigInt(workspace.lockVersion),
+          newestRunSource: null,
+          threadNumber: workspace.threadNumber,
+          title: workspace.threadTitle,
+        },
+      ],
+      turns: [],
+    };
+    return Promise.resolve(result);
+  };
+
+  readonly loadRoleIdentity: AgentToolPorts["loadRoleIdentity"] = (query) => {
+    const scenario = this.#enter("loadRoleIdentity");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const role = this.#roles.find(
+      (candidate) => candidate.roleId === query.roleId.toLowerCase(),
+    );
+    const company = this.#companies.find(
+      (candidate) => candidate.companyId === role?.companyId,
+    );
+    if (
+      scenario === "not_found" ||
+      role === undefined ||
+      company === undefined
+    ) {
+      return Promise.resolve({ outcome: "not_found" as const });
+    }
+    return Promise.resolve({
+      identity: {
+        company: {
+          companyId: company.companyId,
+          name: company.name,
+          slug: company.slug,
+        },
+        roleId: role.roleId,
+        setup: role.setup,
+        status: role.status,
+        title: role.title,
+      },
+      outcome: "loaded" as const,
+    });
+  };
+
+  #run(
+    roleId: string,
+    runId: string | null | undefined,
+  ): AgentToolFakeRun | undefined {
+    return this.#runs.find(
+      (run) =>
+        run.roleId === roleId.toLowerCase() &&
+        run.runId === runId?.toLowerCase(),
+    );
+  }
+
+  readonly loadSourcingRunResultsPage: AgentToolPorts["loadSourcingRunResultsPage"] =
+    (command) => {
+      const scenario = this.#enter("loadSourcingRunResultsPage");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (
+        scenario === "not_found" ||
+        run === undefined ||
+        !fakePackRow(run, false).readable
+      ) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      return Promise.resolve(fakeResultsPage(run, command));
+    };
+
+  readonly loadSourcingCardProfiles: AgentToolPorts["loadSourcingCardProfiles"] =
+    (command) => {
+      const scenario = this.#enter("loadSourcingCardProfiles");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (scenario === "not_found" || run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      const wanted = new Set(command.resultIds.map((id) => id.toLowerCase()));
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        rows: run.candidates
+          .filter((row) => wanted.has(row.resultId.toLowerCase()))
+          .map((row) => {
+            const positionOf = (
+              position: (typeof row.positions)[number],
+            ): CandidateReviewPosition => ({
+              employerDomain: null,
+              employerName: position.employerName,
+              endDate: position.endDate,
+              startDate: position.startDate,
+              title: position.title,
+            });
+            const none = {
+              invalidWithinLimitCount: null,
+              omittedByLimitCount: null,
+              receivedCount: null,
+            };
+            return {
+              location: row.location,
+              photoUrl: null,
+              profile: command.includeProfile
+                ? {
+                    profile: {
+                      collectionEvidence: {
+                        currentEmployment: none,
+                        pastEmployment: none,
+                        schools: none,
+                      },
+                      currentCompanyName: row.currentCompanyName,
+                      currentEmployment: row.positions
+                        .filter((position) => position.current)
+                        .map(positionOf),
+                      currentTitle: row.currentTitle,
+                      fullName: row.fullName,
+                      headline: row.headline,
+                      linkedinUrl: row.linkedinUrl,
+                      location: row.location,
+                      pastEmployment: row.positions
+                        .filter((position) => !position.current)
+                        .map(positionOf),
+                      photoUrl: null,
+                      richerDetailsSaved: false,
+                      schools: [],
+                    },
+                    schemaVersion: 2,
+                    status: "loaded" as const,
+                  }
+                : null,
+              resultId: row.resultId,
+            };
+          }),
+      });
+    };
+
+  readonly loadAgentSourcingPacks: AgentToolPorts["loadAgentSourcingPacks"] = (
+    command,
+  ) => {
+    const scenario = this.#enter("loadAgentSourcingPacks");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const roleKnown = this.#roles.some(
+      (role) => role.roleId === command.roleId.toLowerCase(),
+    );
+    if (!roleKnown) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    const roleRuns = this.#runs
+      .filter((run) => run.roleId === command.roleId.toLowerCase())
+      .toSorted((left, right) => right.runNumber - left.runNumber);
+    if (command.runId !== null) {
+      const run = this.#run(command.roleId, command.runId);
+      if (scenario === "not_found" || run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        packs: [fakePackRow(run, true)],
+        totalCount: 1,
+      });
+    }
+    return Promise.resolve(
+      scenario === "not_found"
+        ? { outcome: "role_not_found" as const }
+        : {
+            outcome: "loaded" as const,
+            packs: roleRuns
+              .slice(0, command.limit)
+              .map((run) => fakePackRow(run, false)),
+            totalCount: roleRuns.length,
+          },
+    );
+  };
+
+  readonly loadAgentSourcingResults: AgentToolPorts["loadAgentSourcingResults"] =
+    (command) => {
+      const scenario = this.#enter("loadAgentSourcingResults");
+      if (scenario === "actor_forbidden") {
+        return Promise.resolve({ outcome: "actor_forbidden" as const });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (scenario === "not_found" || run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        rows: fakeResultRows(run, command.resultIds),
+      });
+    };
+
+  readonly loadAgentRoleBrief: AgentToolPorts["loadAgentRoleBrief"] = (
+    command,
+  ) => {
+    const scenario = this.#enter("loadAgentRoleBrief");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const role = this.#roles.find(
+      (candidate) => candidate.roleId === command.roleId.toLowerCase(),
+    );
+    const company = this.#companies.find(
+      (candidate) => candidate.companyId === role?.companyId,
+    );
+    if (
+      scenario === "not_found" ||
+      role === undefined ||
+      company === undefined
+    ) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    const brief = this.#briefs.find(
+      (candidate) => candidate.roleId === role.roleId,
+    );
+    // Like the door: at most 80 items read to 856 characters and a job
+    // description to 8,256, counted in code points.
+    const codePoints = (text: string) => Array.from(text);
+    const readOf = (text: string, maximum: number) => {
+      const points = codePoints(text);
+      return {
+        text: points.slice(0, maximum).join(""),
+        truncated: points.length > maximum,
+      };
+    };
+    const itemsOf = (items: readonly { section: string; text: string }[]) =>
+      items.slice(0, 80).map((item, ordinal) => ({
+        ordinal,
+        section: item.section,
+        ...readOf(item.text, agentRoleBriefReadItemLength),
+      }));
+    const roleItems = brief?.roleBrainItems ?? [];
+    const companyItems = brief?.companyBrainItems ?? [];
+    const jobText = brief?.jobDescriptionText ?? null;
+    const result: AgentRoleBrief = {
+      companyBrain: {
+        itemCount: companyItems.length,
+        items: itemsOf(companyItems),
+        versionId: companyItems.length === 0 ? null : testUuid(9411),
+        versionNumber: companyItems.length === 0 ? null : 1,
+      },
+      companyId: company.companyId,
+      companyName: company.name,
+      companySlug: company.slug,
+      jobDescription:
+        jobText === null
+          ? null
+          : {
+              characterCount: codePoints(jobText).length,
+              fetchStatus: "succeeded",
+              sourceKind: "pasted_text",
+              ...readOf(jobText, agentRoleBriefReadJobDescriptionLength),
+              versionId: testUuid(9402),
+            },
+      roleBrain: {
+        itemCount: roleItems.length,
+        items: itemsOf(roleItems),
+        state: brief?.roleBrainState ?? "absent",
+        versionId: roleItems.length === 0 ? null : testUuid(9412),
+        versionNumber: roleItems.length === 0 ? null : 1,
+      },
+      roleId: role.roleId,
+      roleStatus: role.status,
+      roleTitle: role.title,
+    };
+    return Promise.resolve({ brief: result, outcome: "loaded" as const });
+  };
+}
+
+export type AgentToolFakeProposalScenario =
+  CreateAgentProposedActionResult["outcome"] | "throws";
+
+/**
+ * The proposal port a tool gets. It records what was proposed and answers with a
+ * synthetic proposal, or with the closed outcome a scenario asks for.
+ */
+export class FakeToolProposals implements ToolProposalPort {
+  readonly created: ToolProposal[] = [];
+  readonly #proposalId = testUuid(9601);
+  readonly #scenario: AgentToolFakeProposalScenario;
+
+  constructor(scenario: AgentToolFakeProposalScenario = "created") {
+    this.#scenario = scenario;
+  }
+
+  readonly create: ToolProposalPort["create"] = (proposal) => {
+    this.created.push(proposal);
+    if (this.#scenario === "throws") {
+      return Promise.reject(new Error("synthetic proposal failure"));
+    }
+    if (this.#scenario !== "created" && this.#scenario !== "replayed") {
+      return Promise.resolve({ outcome: this.#scenario });
+    }
+    return Promise.resolve({
+      expiresAt: new Date("2026-11-13T12:30:00.000Z"),
+      outcome: this.#scenario,
+      payloadSha256: "c".repeat(64),
+      proposalId: this.#proposalId,
+    });
+  };
+}
+
+/** A tool context for the synthetic Member, with a fixed clock and ids. */
+export function agentToolContext(
+  overrides: Partial<ToolContext> = {},
+): ToolContext {
+  return Object.freeze({
+    actor: Object.freeze({
+      actorAuthUserId: agentToolFakeIds.authUserId,
+      actorMemberId: agentToolFakeIds.memberId,
+    }),
+    agent: Object.freeze({
+      conversationId: agentToolFakeIds.conversationId,
+      toolCallId: agentToolFakeIds.toolCallId,
+      turnId: agentToolFakeIds.turnId,
+    }),
+    correlationId: testUuid(9304),
+    idempotencyKey: agentToolFakeIds.toolCallId,
+    now: () => new Date("2026-11-13T12:00:00.000Z"),
+    ports: new FakeAgentToolPorts(),
+    proposals: new FakeToolProposals(),
+    scope: Object.freeze({ companyId: null, roleId: null }),
+    ...overrides,
+  });
+}

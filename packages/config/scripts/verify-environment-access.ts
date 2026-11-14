@@ -160,6 +160,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
   [
+    "scripts/operators/ai-spend.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/operators/company-brain-regeneration.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
@@ -177,6 +181,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/agent-session.ts", new Set(["argv", "exitCode"])],
   ["apps/web/e2e/authenticated-test.ts", new Set(["cwd"])],
   ["apps/web/e2e/campaign-control-worker-fixture.ts", new Set(["cwd"])],
+  ["apps/web/e2e/chat-worker-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/chat-worker.ts", new Set(["exit", "on", "send"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
   [
@@ -284,6 +290,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/local/ai-status.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/ai-account-canary-system.ts", new Set(["getuid"])],
   ["scripts/local/ai-account-canary.ts", new Set(["argv", "exitCode", "pid"])],
+  ["scripts/local/agent-chat-eval-record.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/sourcing-chat-eval-record.ts", new Set(["argv", "exitCode"])],
   ["scripts/local/sourcing-canary.ts", new Set(["argv", "exitCode"])],
   [
@@ -364,6 +371,22 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-agent-turn-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-agent-proposal-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-agent-job-watch-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
+    "scripts/local/verify-agent-turn-runtime.ts",
+    new Set(["argv", "exitCode", "stderr", "stdout"]),
+  ],
+  [
     "scripts/local/verify-company-domain-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -393,6 +416,7 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode", "platform"]),
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
+  ["scripts/members/chat-pilot.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/outreach/admit-staging-ready-pool.ts",
     new Set(["argv", "exitCode"]),
@@ -568,6 +592,7 @@ const expectedDirectReads = new Map<string, ReadonlySet<string>>([
     new Set(["NEXT_PUBLIC_APP_ENV"]),
   ],
   ["apps/web/src/app/dev/design-system/page.tsx", new Set(["NODE_ENV"])],
+  ["apps/web/src/app/dev/design-system/chat/page.tsx", new Set(["NODE_ENV"])],
   ["apps/web/src/proxy.ts", new Set(["NODE_ENV"])],
   [
     "scripts/members/bootstrap.ts",

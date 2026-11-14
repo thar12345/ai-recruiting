@@ -15,6 +15,7 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+import { readResponsesUsage } from "../openai-usage.ts";
 
 /**
  * The Triage drafting agent's provider adapter, built as the reply classifier
@@ -205,13 +206,11 @@ export function createOpenAIMessageDrafterFromSender(
         return failure("message_draft_output_invalid", false);
       }
       return Object.freeze({
-        // Cost is priced from usage by the operations lane, as every OpenAI
-        // adapter leaves it.
-        costMinor: 0,
         inputTokenCount: response.usage?.input_tokens ?? 0,
         outcome: "succeeded",
         output,
         outputTokenCount: response.usage?.output_tokens ?? 0,
+        usage: readResponsesUsage(response),
       });
     },
   });

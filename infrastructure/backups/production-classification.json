@@ -2,6 +2,30 @@
   "formatVersion": 1,
   "databaseTables": [
     {
+      "name": "app.agent_conversations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_job_watches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_messages",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_proposed_actions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_tool_calls",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.agent_turns",
+      "disposition": "exported"
+    },
+    {
       "name": "app.ai_prompt_versions",
       "disposition": "migration-recreated"
     },
@@ -59,6 +83,10 @@
     },
     {
       "name": "app.candidate_state_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.chat_pilot_members",
       "disposition": "exported"
     },
     {

@@ -218,6 +218,9 @@ async function replay(testCase: EvaluationCase, output: unknown) {
     createOpenAISourcingProfileJudgeFromSender(sender),
     jobId,
     0,
+    undefined,
+    undefined,
+    { now: () => new Date("2026-11-13T12:00:00.000Z") },
   );
   return { port, result, sender };
 }
@@ -255,6 +258,8 @@ describe("sourcing profile judgement evaluation corpus", () => {
       .calls[0]?.[0] as SettleSourcingJudgementBatchCommand;
     expect(command.inputTokenCount).toBe(900);
     expect(command.outputTokenCount).toBe(120);
+    // gpt-5.6-luna: 900 input at 200 and 120 output at 1,200 nano-USD a token.
+    expect(command.cost).toEqual({ costMicroUsd: 324, status: "calculated" });
     expect(command).toMatchObject({
       aiRunId,
       batchIndex: 0,

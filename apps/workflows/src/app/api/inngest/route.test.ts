@@ -242,7 +242,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 62,
+      function_count: 63,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -514,6 +514,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-reconcile-provider-v1", 2],
         ["provena-workflows-reconcile-sending-v1", 2],
         ["provena-workflows-recover-scoped-sending-stops-v1", 1],
+        ["provena-workflows-redact-agent-transcripts-v1", 1],
         ["provena-workflows-redact-filtered-profile-snapshots-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
         ["provena-workflows-release-sends-v1", 1],

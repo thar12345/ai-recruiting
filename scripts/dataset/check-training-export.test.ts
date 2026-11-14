@@ -250,6 +250,24 @@ test("accepts a bundle that shows both eras and nothing from the denied Company"
   });
 });
 
+test("accepts a version 4 context that kept only the version 3 keys", () => {
+  const bundle = validBundle();
+  const row = bundle["tables/decisions.jsonl"]?.[3];
+  if (row !== undefined) {
+    row.decision_context_json = {
+      promptVersionId: "a".repeat(32),
+      schemaVersion: 4,
+      turnId: "b".repeat(32),
+      view: "chat",
+    };
+  }
+  withBundle(bundle, (root) => {
+    assert.doesNotThrow(() =>
+      assertSeededBundle(root, seed as never, rowCounts as never, pseudonymize),
+    );
+  });
+});
+
 test("fails on every way the export can lose an era, a context or the consent rule", () => {
   const cases: [string, (bundle: Bundle) => void, Row | undefined, RegExp][] = [
     [
@@ -313,6 +331,56 @@ test("fails on every way the export can lose an era, a context or the consent ru
       },
       undefined,
       /unpseudonymised id/u,
+    ],
+    [
+      "an unpseudonymised version 4 turn",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[3];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            promptVersionId: "a".repeat(32),
+            schemaVersion: 4,
+            turnId: uuid(1),
+            view: "chat",
+          };
+        }
+      },
+      undefined,
+      /unpseudonymised id/u,
+    ],
+    [
+      "a version 4 context that kept its source",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[3];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            promptVersionId: "a".repeat(32),
+            schemaVersion: 4,
+            source: "member",
+            turnId: "b".repeat(32),
+            view: "chat",
+          };
+        }
+      },
+      undefined,
+      /its source or its proposal/u,
+    ],
+    [
+      "a version 4 context that kept its proposal",
+      (bundle) => {
+        const row = bundle["tables/decisions.jsonl"]?.[3];
+        if (row !== undefined) {
+          row.decision_context_json = {
+            promptVersionId: "a".repeat(32),
+            proposedActionId: "c".repeat(32),
+            schemaVersion: 4,
+            turnId: "b".repeat(32),
+            view: "chat",
+          };
+        }
+      },
+      undefined,
+      /its source or its proposal/u,
     ],
     [
       "a profile without a provider",

@@ -1,0 +1,387 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { toolResultKinds } from "@provena/contracts";
+
+vi.mock("next/link", () => import("@/test/next-link-stub"));
+vi.mock("@/features/chat/conversation-actions", () => ({
+  markConversationViewedAction: vi.fn(),
+}));
+vi.mock("@/features/chat/proposal-actions", () => ({
+  confirmProposedActionAction: vi.fn(),
+  dismissProposedActionAction: vi.fn(),
+  loadProposedActionAction: vi.fn(),
+}));
+
+import type { ChatPart } from "@/features/chat/chat-part-contract";
+import {
+  chatFixtureIds as ids,
+  companyDetailFixture,
+  companyListEmptyFixture,
+  companyListFixture,
+  conflictFixture,
+  conversationFocusFixture,
+  conversationTitleFixture,
+  memberIdentityFixture,
+  okCall,
+  proposedCall,
+  candidateProfileFixture,
+  roleBriefFixture,
+  roleDetailIncompleteFixture,
+  roleListDashboardFixture,
+  roleListEmptyFixture,
+  sourcingPackEmptyFixture,
+  sourcingPackFixture,
+  sourcingPackListEmptyFixture,
+  sourcingPackListFixture,
+  sourcingRunProposalFixture,
+  stateCall,
+} from "@/features/chat/chat-fixtures";
+import { loadProposedActionAction } from "@/features/chat/proposal-actions";
+import { toolResultViews } from "@/features/chat/tool-result-view-model";
+import { renderWithIntl } from "@/test/render-with-intl";
+
+import {
+  ChatDisplayView,
+  ChatPartView,
+  ToolResultView as ChatToolResultView,
+  toolResultComponents,
+} from "./tool-result";
+
+const readyCalls = [
+  okCall("conversation_focus", conversationFocusFixture),
+  okCall("member_identity", memberIdentityFixture),
+  okCall("company_list", companyListFixture),
+  okCall("company_detail", companyDetailFixture),
+  okCall("role_list", roleListDashboardFixture),
+  okCall("role_detail", roleDetailIncompleteFixture),
+  okCall("role_brief", roleBriefFixture),
+  okCall("sourcing_pack_list", sourcingPackListFixture),
+  okCall("sourcing_pack", sourcingPackFixture),
+  okCall("candidate_profile", candidateProfileFixture),
+  okCall("sourcing_run_proposal", sourcingRunProposalFixture),
+] as const;
+
+/** A rename draws nothing: the header shows the title. */
+const readyText: Record<
+  Exclude<(typeof toolResultKinds)[number], "conversation_title">,
+  string
+> = {
+  candidate_profile: "Ada Synthetic",
+  conversation_focus: "Focus set to Northwind Synthetic, Staff Engineer",
+  company_detail: "northwind.example.test",
+  company_list: "Contoso Synthetic",
+  member_identity: "Signed in as Synthetic Owner",
+  role_brief: "Role context",
+  role_detail: "Weekly approval target: 3",
+  role_list: "Data Scientist",
+  sourcing_pack: "12 matches · 2 near misses",
+  sourcing_pack_list: "Candidate packs",
+  sourcing_run_proposal: "Costs up to $2.50",
+};
+
+const noop = () => undefined;
+
+function ToolResultView({
+  call,
+}: Readonly<{ call: Parameters<typeof ChatToolResultView>[0]["call"] }>) {
+  return <ChatToolResultView call={call} onSend={noop} sendDisabled={false} />;
+}
+
+describe("tool result components", () => {
+  it("has one component for every result kind", () => {
+    expect(Object.keys(toolResultComponents).toSorted()).toEqual(
+      [...toolResultKinds].toSorted(),
+    );
+    expect(Object.keys(toolResultViews).toSorted()).toEqual(
+      [...toolResultKinds].toSorted(),
+    );
+  });
+
+  it.each(readyCalls)("draws a finished $kind result", (call) => {
+    renderWithIntl(<ToolResultView call={call} />);
+
+    expect(screen.getByText(readyText[call.kind])).toBeVisible();
+  });
+
+  it.each(toolResultKinds)("draws %s loading as a busy status", (kind) => {
+    renderWithIntl(
+      <ToolResultView call={stateCall(kind, { status: "running" })} />,
+    );
+
+    expect(screen.getByRole("status")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+  });
+
+  it.each(toolResultKinds)(
+    "draws %s cancelled and redacted without data",
+    (kind) => {
+      const cancelled = renderWithIntl(
+        <ToolResultView call={stateCall(kind, { status: "cancelled" })} />,
+      );
+      expect(screen.getByText("Stopped before it finished.")).toBeVisible();
+      cancelled.unmount();
+
+      renderWithIntl(
+        <ToolResultView call={stateCall(kind, { status: "redacted" })} />,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("Details expired");
+    },
+  );
+
+  it("draws a finished rename as nothing at all", () => {
+    const { container } = renderWithIntl(
+      <ToolResultView
+        call={okCall("conversation_title", conversationTitleFixture)}
+      />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("draws an empty pack list and an empty pack", () => {
+    const list = renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_pack_list", sourcingPackListEmptyFixture)}
+      />,
+    );
+    expect(screen.getByText("No candidate packs yet")).toBeVisible();
+    list.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_pack", sourcingPackEmptyFixture)}
+      />,
+    );
+    expect(screen.getByText("No candidates in this pack")).toBeVisible();
+  });
+
+  it("draws an empty Company list and an empty Role list", () => {
+    const companies = renderWithIntl(
+      <ToolResultView call={okCall("company_list", companyListEmptyFixture)} />,
+    );
+    expect(screen.getByText("No companies found")).toBeVisible();
+    companies.unmount();
+
+    renderWithIntl(
+      <ToolResultView call={okCall("role_list", roleListEmptyFixture)} />,
+    );
+    expect(screen.getByText("No roles to show")).toBeVisible();
+  });
+
+  it("draws a proposed result as a proposal card that reads its own live state", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall("sourcing_run_proposal", sourcingRunProposalFixture)}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(within(region).getByRole("status")).toHaveTextContent("Loading");
+    expect(
+      await within(region).findByRole("button", { name: "Confirm" }),
+    ).toBeVisible();
+    expect(within(region).getByText("Staff Engineer")).toBeVisible();
+    expect(within(region).getByText("Waiting for confirmation")).toBeVisible();
+    expect(loadProposedActionAction).toHaveBeenCalledOnce();
+  });
+
+  it("explains a refusal from its code and never draws the reason", () => {
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("role_detail", {
+          code: "scope_mismatch",
+          reason: "role_outside_company_focus",
+          status: "refused",
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("That is outside what this chat is focused on."),
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent("role_outside_company_focus");
+  });
+
+  it("names a conflicting resource by type and never draws its id or an unknown type", () => {
+    const known = renderWithIntl(
+      <ToolResultView
+        call={stateCall("role_detail", {
+          reason: "lock_conflict",
+          resource: conflictFixture,
+          status: "conflict",
+        })}
+      />,
+    );
+    expect(screen.getByText("Changed since I read it")).toBeVisible();
+    expect(screen.getByText(/This role was updated/u)).toBeVisible();
+    expect(document.body).not.toHaveTextContent(ids.roleA1);
+    known.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("role_detail", {
+          reason: "stale_version",
+          resource: {
+            ...conflictFixture,
+            resourceType: "internal_secret_type",
+          },
+          status: "conflict",
+        })}
+      />,
+    );
+    expect(screen.getByText(/This was updated after I read it/u)).toBeVisible();
+    expect(document.body).not.toHaveTextContent("internal_secret_type");
+  });
+
+  it("says a tool is unavailable", () => {
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("company_list", {
+          reason: "provider_down_raw",
+          retryable: true,
+          status: "unavailable",
+        })}
+      />,
+    );
+
+    expect(screen.getByText("Temporarily unavailable")).toBeVisible();
+    expect(document.body).not.toHaveTextContent("provider_down_raw");
+  });
+});
+
+describe("ChatPartView", () => {
+  const send = vi.fn();
+
+  function renderPart(part: ChatPart, sendDisabled = false) {
+    return renderWithIntl(
+      <ChatPartView onSend={send} part={part} sendDisabled={sendDisabled} />,
+    );
+  }
+
+  it("says an unsupported part is unsupported and draws nothing from it", () => {
+    const { container } = renderPart({ type: "unsupported" });
+
+    expect(
+      screen.getByText("This result can't be shown in this version."),
+    ).toBeVisible();
+    expect(container).not.toHaveTextContent("{");
+  });
+
+  it("draws a tool part through the result view", () => {
+    renderPart({
+      call: okCall("member_identity", memberIdentityFixture),
+      type: "tool",
+    });
+
+    expect(screen.getByText("Signed in as Synthetic Owner")).toBeVisible();
+  });
+
+  it("draws a display text part as paragraphs", () => {
+    renderPart({
+      component: { kind: "text", paragraphs: ["First.", "Second."] },
+      type: "display",
+    });
+
+    expect(screen.getByText("First.")).toBeVisible();
+    expect(screen.getByText("Second.")).toBeVisible();
+  });
+
+  it("draws a fact list under its default label", () => {
+    renderPart({
+      component: {
+        facts: [{ label: "Stage", value: "Series B" }],
+        kind: "fact_list",
+        title: null,
+      },
+      type: "display",
+    });
+
+    expect(screen.getByText("Details")).toBeVisible();
+    expect(screen.getByText("Series B")).toBeVisible();
+  });
+
+  it("draws the display company list, which is not the Company tool result", () => {
+    renderPart({
+      component: {
+        companies: [
+          {
+            headcount: 120,
+            name: "Provider Company",
+            note: "Spend management.",
+            providerCompanyId: "p-1",
+          },
+        ],
+        kind: "company_list",
+        title: null,
+      },
+      type: "display",
+    });
+
+    expect(screen.getByRole("list", { name: "Companies" })).toBeVisible();
+    expect(screen.getByText("120 people")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("sends a suggested reply, and not while sending is disabled", () => {
+    const part: ChatPart = {
+      component: {
+        actions: [{ id: "a1", label: "Show more", message: "Show me more" }],
+        kind: "suggested_actions",
+      },
+      type: "display",
+    };
+    send.mockReset();
+    const enabled = renderPart(part);
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(send).toHaveBeenCalledWith("Show me more");
+    enabled.unmount();
+
+    renderPart(part, true);
+    expect(screen.getByRole("button", { name: "Show more" })).toBeDisabled();
+  });
+
+  it("draws suggested replies attached to a display company list", () => {
+    renderWithIntl(
+      <ChatDisplayView
+        attachedActions={{
+          actions: [
+            { id: "a1", label: "Narrow it", message: "Narrow it down" },
+          ],
+          kind: "suggested_actions",
+        }}
+        component={{
+          companies: [
+            {
+              headcount: null,
+              name: "Provider Company",
+              note: null,
+              providerCompanyId: "p-1",
+            },
+          ],
+          kind: "company_list",
+          title: "Matches",
+        }}
+        onSend={send}
+        sendDisabled={false}
+      />,
+    );
+
+    expect(screen.getByText("Matches")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Narrow it" })).toBeVisible();
+  });
+});

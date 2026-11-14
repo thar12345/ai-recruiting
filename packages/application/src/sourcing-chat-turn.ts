@@ -37,7 +37,9 @@ import {
   type SourcingStrategyAnalysisStoredSuggestion,
   type SourcingStrategyAnalysisVerdict,
 } from "@provena/contracts";
+import type { AiRunCost, ModelUsage } from "@provena/domain";
 
+import { priceOpenAiRun } from "./ai-run-cost.ts";
 import {
   createSourcingChatToolExecutor,
   type SourcingChatExaAdmission,
@@ -467,7 +469,8 @@ export type CompleteSourcingChatTurnCommand = Readonly<{
   /** At most eight, as the agent stated them and the column bounds them. */
   assumptions: readonly string[];
   claimToken: string;
-  costMinor: number;
+  /** The OpenAI cost of the run. `costMicroUsd` is the turn's Exa spend. */
+  aiCost: AiRunCost;
   /** Null exactly when `spec` is null: a clarifying question changes nothing. */
   criteriaDisplayText: string | null;
   filtersDisplayText: string | null;
@@ -1009,11 +1012,13 @@ export type SourcingChatAgentOutcome =
       /** PRO-484. A search-provider turn's answer, its fixed keys read
        * against `sourcingChatTurnOutputLenientSchemaV6`; its questions and
        * proposal are judged by `runSourcingChatTurn`, never trusted here. */
-      costMinor: number;
       envelope: SourcingChatTurnOutputLenientV6;
       inputTokenCount: number;
       outcome: "answered";
       outputTokenCount: number;
+      /** What the provider reported across every round; the command prices it.
+       * Null when any round reported none. */
+      usage: ModelUsage | null;
       repairRoundUsed?: boolean;
     }>
   | Readonly<{
@@ -1021,19 +1026,23 @@ export type SourcingChatAgentOutcome =
        * `sourcingStrategyAnalysisOutputSchema`; its suggestions are checked
        * against the analyzed spec by `runSourcingChatTurn`. */
       analysis: SourcingStrategyAnalysisRawOutput;
-      costMinor: number;
       inputTokenCount: number;
       outcome: "analyzed";
       outputTokenCount: number;
+      /** What the provider reported across every round; the command prices it.
+       * Null when any round reported none. */
+      usage: ModelUsage | null;
       repairRoundUsed?: boolean;
     }>
   | Readonly<{
       /** At most eight, as the agent stated them. */
       assumptions: readonly string[];
-      costMinor: number;
       inputTokenCount: number;
       outcome: "drafted";
       outputTokenCount: number;
+      /** What the provider reported across every round; the command prices it.
+       * Null when any round reported none. */
+      usage: ModelUsage | null;
       /** S4 (PRO-304). The model's raw `questions` value, validated by
        * `runSourcingChatTurn` against `sourcingChatQuestionsSchema` once
        * `spec` is confirmed null -- never trusted at this layer. */
@@ -1299,7 +1308,7 @@ async function runSearchProviderTurn(
       claimToken: claim.claimToken,
       components: lockedSourcingChatTurnComponents,
       costMicroUsd: 0,
-      costMinor: 0,
+      aiCost: Object.freeze({ costMicroUsd: 0, status: "calculated" as const }),
       criteriaDisplayText: null,
       envelopeVersion: 6,
       estimate: null,
@@ -1507,7 +1516,7 @@ async function runSearchProviderTurn(
     claimToken: claim.claimToken,
     components: accepted.components,
     costMicroUsd: executor?.costMicroUsd() ?? 0,
-    costMinor: answered.costMinor,
+    aiCost: priceOpenAiRun(claim.model, answered.usage, clock),
     criteriaDisplayText: texts?.criteriaDisplayText ?? null,
     envelopeVersion: 6,
     estimate: null,
@@ -1857,7 +1866,7 @@ export async function runSourcingChatTurn(
       }),
       assumptions: [],
       claimToken: claim.claimToken,
-      costMinor: answered.costMinor,
+      aiCost: priceOpenAiRun(claim.model, answered.usage, clock),
       criteriaDisplayText: null,
       estimate: persistedEstimate,
       filtersDisplayText: null,
@@ -1917,7 +1926,7 @@ export async function runSourcingChatTurn(
       analysis: null,
       assumptions: answered.assumptions,
       claimToken: claim.claimToken,
-      costMinor: answered.costMinor,
+      aiCost: priceOpenAiRun(claim.model, answered.usage, clock),
       criteriaDisplayText: null,
       estimate: null,
       filtersDisplayText: null,
@@ -2001,7 +2010,7 @@ export async function runSourcingChatTurn(
     analysis: null,
     assumptions: answered.assumptions,
     claimToken: claim.claimToken,
-    costMinor: answered.costMinor,
+    aiCost: priceOpenAiRun(claim.model, answered.usage, clock),
     criteriaDisplayText: texts.criteriaDisplayText,
     filtersDisplayText: texts.filtersDisplayText,
     inputTokenCount: answered.inputTokenCount,

@@ -342,11 +342,17 @@ const questions = Object.freeze([
 
 function answered(envelope: unknown): SourcingChatAgentOutcome {
   return Object.freeze({
-    costMinor: 0,
     envelope: envelope as SourcingChatTurnOutputLenientV6,
     inputTokenCount: 0,
     outcome: "answered" as const,
     outputTokenCount: 0,
+    usage: {
+      cachedInputTokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      reasoningTokens: 0,
+      webSearchCalls: 0,
+    },
   });
 }
 

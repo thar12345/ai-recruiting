@@ -1,9 +1,10 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { DocumentTitle } from "@/components/document-title";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -60,6 +61,7 @@ export default async function DesignSystemPage() {
 
   await requireMember();
   const t = await getTranslations("DesignSystem");
+  const c = await getTranslations("DesignSystem.chatKit");
   const selectItems = [
     { label: t("controls.selectActive"), value: "active" },
     { label: t("controls.selectDraft"), value: "draft" },
@@ -79,10 +81,18 @@ export default async function DesignSystemPage() {
               {t("description")}
             </p>
           </div>
-          <ThemeToggle
-            useLightLabel={t("theme.useLight")}
-            useDarkLabel={t("theme.useDark")}
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href="/dev/design-system/chat"
+            >
+              {c("link")}
+            </Link>
+            <ThemeToggle
+              useLightLabel={t("theme.useLight")}
+              useDarkLabel={t("theme.useDark")}
+            />
+          </div>
         </header>
 
         <section

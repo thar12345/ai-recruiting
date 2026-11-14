@@ -100,7 +100,7 @@ it("the offline judgement port retains valid partial rows and retries only missi
     aiRunId: first.aiRunId,
     batchIndex: 0,
     claimToken: first.claimToken,
-    costMinor: 0,
+    cost: { costMicroUsd: 0, status: "calculated" as const },
     diagnostics: {
       expectedCount: 2,
       validCount: 1,
@@ -191,7 +191,7 @@ it("the offline judgement port fences stale claims and caps paid attempts at thr
       aiRunId: claim.aiRunId,
       batchIndex: 0,
       claimToken: claim.claimToken,
-      costMinor: 0,
+      cost: { status: "unknown" as const },
       diagnostics: {
         expectedCount: 2,
         validCount: 0,

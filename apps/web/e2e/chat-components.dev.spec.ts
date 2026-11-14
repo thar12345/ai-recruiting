@@ -1,0 +1,404 @@
+import { expect, type Page, type TestInfo } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test } from "./authenticated-test";
+import { waitForLandmark } from "./landmarks";
+
+const kit = englishMessages.DesignSystem.chatKit;
+const chat = englishMessages.Product.Chat;
+
+const viewports = [
+  { height: 844, name: "phone", width: 390 },
+  { height: 800, name: "desktop", width: 1280 },
+] as const;
+const themes = ["light", "dark"] as const;
+type Theme = (typeof themes)[number];
+
+async function openKit(page: Page, theme: Theme): Promise<void> {
+  await page.emulateMedia({ colorScheme: theme });
+  const response = await page.goto("/dev/design-system/chat");
+
+  expect(response?.status()).toBe(200);
+  await waitForLandmark(page.getByRole("main"));
+  await expect(
+    page.getByRole("heading", { level: 1, name: kit.title }),
+  ).toBeVisible();
+}
+
+async function attachScreenshot(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<void> {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ fullPage: true, path });
+  await testInfo.attach(name, { contentType: "image/png", path });
+}
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function focusIsInside(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => (document.activeElement?.closest('[role="dialog"]') ?? null) !== null,
+  );
+}
+
+// Past the first or last control the dialog's focus guard holds focus for a
+// moment before it hands focus back to the dialog, so a trapped Tab settles
+// inside the dialog rather than lands there at once.
+async function expectFocusInsideDialog(page: Page): Promise<void> {
+  await expect.poll(() => focusIsInside(page)).toBe(true);
+}
+
+test.describe("chat component kit", () => {
+  for (const viewport of viewports) {
+    for (const theme of themes) {
+      test(`shows every component and state at ${String(viewport.width)} px in ${theme} mode`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize(viewport);
+        await openKit(page, theme);
+
+        for (const name of Object.values(kit.groups)) {
+          await expect(
+            page.getByRole("heading", { exact: true, level: 3, name }),
+          ).toBeVisible();
+        }
+        await expect(
+          page.getByText(chat.labels.suppressed, { exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("status")
+            .filter({ hasText: chat.notices.conflict.title }),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("heading", {
+              exact: true,
+              level: 3,
+              name: kit.groups.detailsExpired,
+            })
+            .locator("xpath=following-sibling::div[1]")
+            .getByRole("status")
+            .filter({ hasText: chat.notices.expired.title }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("button", {
+            exact: true,
+            name: chat.notices.interrupted.retrying,
+          }),
+        ).toBeDisabled();
+        await expect(
+          page.getByRole("status").filter({ hasText: chat.toolResult.loading }),
+        ).not.toHaveCount(0);
+
+        // The search status card in every state: steps in flight, and how an
+        // ended search ended, each in words.
+        const jobCards = page.getByRole("group", {
+          exact: true,
+          name: chat.job.headingNumbered.replace("{number, number}", "3"),
+        });
+        await expect(jobCards).toHaveCount(9);
+        await expect(
+          jobCards.getByRole("list", { name: chat.job.stepsLabel }),
+        ).toHaveCount(5);
+        await expect(
+          jobCards.filter({
+            hasText: chat.job.end.done.replace(
+              "{count, plural, one {# match} other {# matches}}",
+              "7 matches",
+            ),
+          }),
+        ).toHaveCount(1);
+        // The halted note says "stopped updating", so the ended line is matched
+        // whole rather than by a word it shares.
+        await expect(
+          jobCards.filter({
+            has: page.locator('[data-slot="alert-description"]', {
+              hasText: new RegExp(`^${chat.job.end.stopped}$`, "u"),
+            }),
+          }),
+        ).toHaveCount(1);
+        await expect(jobCards.filter({ hasText: /^.*Failed: /u })).toHaveCount(
+          2,
+        );
+        // The halted note is drawn and said once through the card's live region.
+        await expect(jobCards.getByText(chat.job.halted)).toHaveCount(2);
+
+        await expectNoHorizontalOverflow(page);
+        await expectNoAccessibilityViolations({
+          attachmentName: `chat-components-${viewport.name}-${theme}-axe-results`,
+          include: "main",
+          page,
+          testInfo,
+        });
+        await attachScreenshot(
+          page,
+          testInfo,
+          `chat-components-${viewport.name}-${theme}`,
+        );
+      });
+    }
+
+    test(`side panel traps focus, closes on Escape and docks correctly at ${String(viewport.width)} px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await openKit(page, "light");
+
+      const trigger = page.getByRole("button", {
+        exact: true,
+        name: kit.panel.openReady,
+      });
+      await trigger.click();
+      const dialog = page.getByRole("dialog", {
+        name: kit.panel.title,
+      });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(
+        chat.toolResult.role.weeklyTarget.replace("{count, number}", "3"),
+      );
+
+      // The panel slides in, so wait for its right edge to reach the viewport's.
+      await expect
+        .poll(async () => {
+          const box = await dialog.boundingBox();
+          return box === null ? null : Math.round(box.x + box.width);
+        })
+        .toBe(viewport.width);
+      const box = await dialog.boundingBox();
+      if (box === null) throw new Error("The side panel has no box.");
+      expect(Math.round(box.y)).toBe(0);
+      expect(Math.round(box.height)).toBe(viewport.height);
+      if (viewport.name === "phone") {
+        expect(Math.round(box.x)).toBe(0);
+        expect(Math.round(box.width)).toBe(viewport.width);
+      } else {
+        expect(box.x).toBeGreaterThan(0);
+        expect(box.width).toBeLessThan(viewport.width);
+      }
+
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-side-panel-${viewport.name}-axe-results`,
+        include: '[role="dialog"]',
+        page,
+        testInfo,
+      });
+      await attachScreenshot(
+        page,
+        testInfo,
+        `chat-side-panel-${viewport.name}`,
+      );
+
+      for (let press = 0; press < 8; press += 1) {
+        await page.keyboard.press("Tab");
+        await expectFocusInsideDialog(page);
+      }
+      for (let press = 0; press < 8; press += 1) {
+        await page.keyboard.press("Shift+Tab");
+        await expectFocusInsideDialog(page);
+      }
+
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+    });
+  }
+
+  for (const viewport of viewports) {
+    test(`suppression gate labels a suppressed person and withholds the contact action at ${String(viewport.width)} px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await openKit(page, "light");
+
+      const sample = (state: string) =>
+        page
+          .getByRole("figure")
+          .filter({ has: page.getByText(state, { exact: true }) });
+      const suppressed = sample(kit.states.suppressedPerson);
+      const allowed = sample(kit.states.allowedPerson);
+      const unchecked = sample(kit.states.uncheckedPerson);
+      await suppressed.scrollIntoViewIfNeeded();
+
+      await expect(suppressed).toContainText(
+        kit.suppressionGate.personSuppressed,
+      );
+      await expect(
+        suppressed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        suppressed.getByRole("button", { name: kit.suppressionGate.contact }),
+      ).toHaveCount(0);
+
+      await expect(allowed).toContainText(kit.suppressionGate.personAllowed);
+      await expect(
+        allowed.getByRole("button", {
+          exact: true,
+          name: kit.suppressionGate.contact,
+        }),
+      ).toBeVisible();
+      await expect(
+        allowed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(0);
+
+      await expect(unchecked).toContainText(
+        kit.suppressionGate.personUnchecked,
+      );
+      await expect(
+        unchecked.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        unchecked.getByRole("button", { name: kit.suppressionGate.contact }),
+      ).toHaveCount(0);
+
+      await expectNoHorizontalOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-suppression-gate-${viewport.name}-axe-results`,
+        include: "main",
+        page,
+        testInfo,
+      });
+    });
+  }
+
+  for (const viewport of viewports) {
+    test(`pack card shows initials, counts and an Open link, and labels a suppressed candidate at ${String(viewport.width)} px`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      await openKit(page, "light");
+
+      const sample = (state: string) =>
+        page
+          .getByRole("figure")
+          .filter({ has: page.getByText(state, { exact: true }) });
+      const full = sample(kit.states.matchesAndNearMisses);
+      await full.scrollIntoViewIfNeeded();
+
+      await expect(full).toContainText("12 matches · 2 near misses");
+      await expect(
+        full.getByRole("list", { name: chat.toolResult.pack.matches }),
+      ).toContainText("AL");
+      await expect(
+        full.getByRole("list", { name: chat.toolResult.pack.nearMisses }),
+      ).toContainText("DR");
+      const open = full.getByRole("link", {
+        name: /^Open run 2 in Sourcing$/u,
+      });
+      await expect(open).toBeVisible();
+      await expect(open).toHaveAttribute("href", /\/sourcing\?thread=/u);
+      await expect(
+        full.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(0);
+      await expect(full.getByRole("button")).toHaveCount(0);
+
+      const suppressed = sample(kit.states.suppressedCandidate);
+      await expect(
+        suppressed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(1);
+      await expect(suppressed.getByRole("button")).toHaveCount(0);
+
+      const matchesOnly = sample(kit.states.matchesOnly);
+      await expect(
+        matchesOnly.getByRole("list", {
+          name: chat.toolResult.pack.nearMisses,
+        }),
+      ).toHaveCount(0);
+
+      const redacted = sample(kit.states.redacted);
+      await expect(
+        redacted
+          .getByRole("status")
+          .filter({ hasText: chat.notices.expired.title }),
+      ).toBeVisible();
+      await expect(redacted.getByRole("link")).toHaveCount(0);
+
+      const profileSuppressed = sample(kit.states.suppressedProfile);
+      await expect(
+        profileSuppressed.getByText(chat.labels.suppressed, { exact: true }),
+      ).toHaveCount(1);
+
+      await expect(
+        page.getByText(chat.toolResult.empty.sourcingPack.title, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(chat.toolResult.empty.sourcingPackList.title, {
+          exact: true,
+        }),
+      ).toBeVisible();
+
+      await expectNoHorizontalOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-pack-card-${viewport.name}-axe-results`,
+        include: "main",
+        page,
+        testInfo,
+      });
+    });
+  }
+
+  test("side panel closes from its close button and shows each body state", async ({
+    page,
+  }) => {
+    await openKit(page, "light");
+
+    for (const [open, text] of [
+      [kit.panel.openLoading, chat.panel.loading],
+      [kit.panel.openEmpty, chat.panel.empty.title],
+      [kit.panel.openError, chat.panel.error.title],
+    ] as const) {
+      const trigger = page.getByRole("button", { exact: true, name: open });
+      await trigger.click();
+      const dialog = page.getByRole("dialog", { name: kit.panel.title });
+      await expect(dialog).toContainText(text);
+      await dialog
+        .getByRole("button", {
+          exact: true,
+          name: englishMessages.Product.Common.close,
+        })
+        .click();
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+    }
+  });
+
+  test("side panel does not animate when reduced motion is requested", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openKit(page, "light");
+
+    await page
+      .getByRole("button", { exact: true, name: kit.panel.openReady })
+      .click();
+
+    await expect(page.getByRole("dialog", { name: kit.panel.title })).toHaveCSS(
+      "transition-property",
+      "none",
+    );
+  });
+
+  test("the colour book links to the chat components", async ({ page }) => {
+    await page.goto("/dev/design-system");
+    await waitForLandmark(page.getByRole("main"));
+
+    await page.getByRole("link", { exact: true, name: kit.link }).click();
+
+    await expect(page).toHaveURL(/\/dev\/design-system\/chat$/u);
+    await expect(
+      page.getByRole("heading", { level: 1, name: kit.title }),
+    ).toBeVisible();
+  });
+});

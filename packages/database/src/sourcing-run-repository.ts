@@ -5,10 +5,13 @@ import type {
   ClaimSourcingScanPagePortResult,
   CompleteSourcingChecklistRescorePortResult,
   CompleteSourcingRunPortResult,
+  FindRequestedSourcingRunCommand,
+  FindRequestedSourcingRunResult,
   LoadSourcingRunResultsPagePortResult,
   MarkSourcingScanPageDispatchedPortResult,
   PersistSourcingChecklistRescoreChunkPortResult,
   PersistSourcingRunChunkPortResult,
+  RequestedSourcingRunLookupPort,
   RequestSourcingRunCommand,
   RequestSourcingRunPortResult,
   RequestSourcingRunRescoreCommand,
@@ -233,6 +236,59 @@ function mapRequest(value: unknown): RequestSourcingRunPortResult {
     runId,
     runNumber: row.runNumber,
     wasReplayed: row.wasReplayed,
+  });
+}
+
+const findKeys = [
+  "companyId",
+  "jobId",
+  "outcome",
+  "roleId",
+  "runId",
+  "runNumber",
+] as const;
+
+function mapFind(value: unknown): FindRequestedSourcingRunResult {
+  const rows = exactRows(value, findKeys);
+  if (rows === null || rows.length !== 1) {
+    throw new Error("Invalid requested sourcing run result.");
+  }
+  const row = rows[0]!;
+  if (
+    row.outcome === "actor_forbidden" ||
+    row.outcome === "invalid_request" ||
+    row.outcome === "not_found"
+  ) {
+    return Object.freeze({ outcome: row.outcome });
+  }
+  const runId = readUuid(row.runId);
+  const jobId = readUuid(row.jobId);
+  const roleId = readUuid(row.roleId);
+  const companyId = readUuid(row.companyId);
+  if (
+    row.outcome !== "found" ||
+    runId === null ||
+    jobId === null ||
+    roleId === null ||
+    companyId === null ||
+    typeof row.runNumber !== "number" ||
+    !Number.isSafeInteger(row.runNumber)
+  ) {
+    throw new Error("Invalid requested sourcing run result.");
+  }
+  // A run found by its key is a run an earlier request made: reported as the
+  // door reports a replay, with no new outbox row to wake.
+  return Object.freeze({
+    outcome: "found" as const,
+    run: Object.freeze({
+      companyId,
+      jobId,
+      outboxEventId: null,
+      roleId,
+      runId,
+      runNumber: row.runNumber,
+      wasReplayed: true,
+    }),
   });
 }
 
@@ -617,7 +673,9 @@ const checklistJudgementStates: ReadonlySet<string> = new Set([
  * "none" -- because `SourcingChecklistEvidence` denotes v6 everywhere else in
  * this codebase, so every other reader sees v6 only.
  */
-function readChecklistEvidence(value: unknown): SourcingChecklistEvidence {
+export function readChecklistEvidence(
+  value: unknown,
+): SourcingChecklistEvidence {
   if (
     !isRecord(value) ||
     (value.schemaVersion !== 1 &&
@@ -1152,6 +1210,7 @@ const scanClaimBareOutcomes: ReadonlySet<string> = new Set([
   "not_found",
   "already_settled",
   "role_inactive",
+  "requester_inactive",
   "already_persisted",
   "ambiguous",
 ]);
@@ -1173,6 +1232,7 @@ function mapScanClaim(value: unknown): ClaimSourcingScanPagePortResult {
           | "already_settled"
           | "ambiguous"
           | "not_found"
+          | "requester_inactive"
           | "role_inactive"
         ),
     });
@@ -1550,6 +1610,7 @@ export function createSourcingRunRepository(
   createError: ErrorFactory = () =>
     new Error("Sourcing run database unavailable."),
 ): SourcingRunPort &
+  RequestedSourcingRunLookupPort &
   SourcingProfileRedactionStore &
   SourcingLabelSampleStore &
   // `recordCompanyCreditsUsed` (S3, PRO-302) is implemented by
@@ -1771,6 +1832,38 @@ export function createSourcingRunRepository(
           )
         `;
         return mapRequest(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async findRequestedSourcingRun(command: FindRequestedSourcingRunCommand) {
+      try {
+        const identifiers = [
+          command.actorMemberId,
+          command.actorAuthUserId,
+          command.roleId,
+          command.strategyId,
+        ].map(normalizeUuid);
+        if (
+          identifiers.some((value) => value === null) ||
+          command.idempotencyKey.trim() === "" ||
+          command.idempotencyKey.length > 200
+        ) {
+          return Object.freeze({ outcome: "invalid_request" as const });
+        }
+        const rows = await execute`
+          select outcome, run_id as "runId", job_id as "jobId",
+            run_number as "runNumber", role_id as "roleId",
+            company_id as "companyId"
+          from private.find_requested_sourcing_run(
+            ${identifiers[0]}::pg_catalog.uuid,
+            ${identifiers[1]}::pg_catalog.uuid,
+            ${identifiers[2]}::pg_catalog.uuid,
+            ${identifiers[3]}::pg_catalog.uuid,
+            ${command.idempotencyKey}::pg_catalog.text
+          )
+        `;
+        return mapFind(rows);
       } catch {
         throw createError();
       }

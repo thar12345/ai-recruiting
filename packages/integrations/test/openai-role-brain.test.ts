@@ -50,11 +50,17 @@ describe("OpenAI Role Brain adapter", () => {
     });
 
     expect(result).toEqual({
-      costMinor: 0,
       inputTokenCount: 12,
       outcome: "succeeded",
       output: { ok: true },
       outputTokenCount: 8,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 12,
+        outputTokens: 8,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
     });
     expect(sender.create).toHaveBeenCalledWith(
       expect.objectContaining({

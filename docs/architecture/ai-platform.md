@@ -1,8 +1,9 @@
 # AI platform
 
 Every live model call goes to OpenAI through the Responses API from
-`apps/workflows` only. The web app never calls a model. `OPENAI_API_KEY` exists
-only in the workflows runtime names in `packages/config/src/internal/runtime-env.ts`.
+`apps/workflows`, except the agent chat turn, which `apps/web` runs. The web app
+makes no other model call. `OPENAI_API_KEY` is in both runtimes' names in
+`packages/config/src/internal/runtime-env.ts`.
 
 ## Capability inventory
 
@@ -12,6 +13,7 @@ effort. See each adapter for its limits.
 
 | Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                       | Output contract (`packages/contracts/src/`)            | Function (event)                                                    | Gate                                                   |
 | ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------ |
+| `agent_chat_turn`            | `agent-chat/ai-sdk-agent-model.ts`                    | `runAgentTurn` in `agent-turn-runner.ts`                     | `agent-chat-turn.ts`                                   | `POST /api/chat/turns` (no event)                                   | Key, active prompt row, chat pilot. Seeded inactive.   |
 | `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-chat-components.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `EXA_API_KEY`.                    |
 | `sourcing_strategy_analysis` | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-strategy-analysis.ts`                        | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Retired: no new request. Key.                          |
 | `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`  | `sourcing-profile-judgement.ts`                        | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
@@ -22,6 +24,11 @@ effort. See each adapter for its limits.
 | `reply_classification`       | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`       | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)      | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
 | `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                    | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
 | `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
+
+The agent chat turn is the only capability that streams to a person and the only
+one the web app runs. Its runner, limits, replay window, tools, approvals and
+audit trail are in [agent-chat.md](agent-chat.md). The adapter is the one file
+`apps/web/src/server/agent-chat-model.ts` reaches.
 
 Company Brain returns source-cited items across product, customers and business
 model, competitors, technology and engineering, funding, growth, founders,
@@ -123,11 +130,12 @@ All adapters start with `import "server-only"` and share a shape.
 
 ## Tool use
 
-- Sourcing chat is the only function-tool user. Its only function tool is
-  `company_lookup`, beside hosted `web_search`. See
-  [sourcing-chat.md](sourcing-chat.md). The executor owns schema validation,
-  caps, pacing admission, the grounded company set and the dollar cost. The
-  adapter sends each tool's description.
+- The agent chat turn and the sourcing chat use function tools. The agent offers
+  no hosted tool, and its catalogue is in [agent-chat.md](agent-chat.md#tools).
+  Sourcing chat's only function tool is `company_lookup`, beside hosted
+  `web_search`. See [sourcing-chat.md](sourcing-chat.md). The executor owns
+  schema validation, caps, pacing admission, the grounded company set and the
+  dollar cost. The adapter sends each tool's description.
 - Company Brain requires hosted `web_search` with a call cap. For nine-section
   strict JSON, source authority includes completed search/open/find action URLs and
   validated native `url_citation` annotations on completed output messages.
@@ -156,15 +164,63 @@ All adapters start with `import "server-only"` and share a shape.
 `app.ai_runs` has one row per attempt: capability, prompt version, provider,
 model, status, a unique idempotency key per capability, an ids-only
 `input_manifest_json`, `output_json`, error code, token counts (total enforced as
-the sum), `cost_minor`, `currency`, `job_run_id`, `provider_response_id`,
-`tool_call_count`, `usage_measurement_status` and `cost_calculation_status`.
-`app.ai_run_sources` records each input source id and content checksum.
+the sum), `cost_minor`, `cost_micro_usd`, `currency`, `job_run_id`,
+`provider_response_id`, `tool_call_count`, `usage_measurement_status` and
+`cost_calculation_status`. `app.ai_run_sources` records each input source id
+and content checksum.
 
-Tokens come from `response.usage`. Adapters write `costMinor: 0`.
-`scripts/local/openai-model-prices.ts` holds list prices used only by local
-canaries and the eval recorder. Local caps are in
-`scripts/local/sourcing-chat-eval-core.ts`, `sourcing-canary-core.ts` and
-`ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
+Adapters report the usage a call returned and never a price. Tokens, cached and
+reasoning tokens and each `web_search_call` item come from the response
+(`readResponsesUsage` in `packages/integrations/src/openai-usage.ts`), summed
+across the rounds of one run. A response with no usable usage reports none, and
+so does a sourcing chat answer whose one repair round threw, because that round
+may have been billed before it failed.
+The agent chat adapter maps each AI SDK step's usage the same way
+(`packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`), and a step that
+reports no input or output count reports none rather than zero.
+
+The command that settles the run prices that usage with `priceOpenAiRun`
+(`packages/application/src/ai-run-cost.ts`) from the one dated price table in
+`packages/domain/src/ai-model-prices.ts`: nano-USD per token, selected by the
+day of the call, with a long-context tier, a rate per web search call and cached
+tokens charged at the full input rate until a dated cached rate exists. Each
+call is rounded up to micro-USD. The same table is read by the local canaries
+and the eval recorder. The status is `calculated` (an exact `cost_micro_usd`),
+`unpriced` (the model has no price in force: no amount, never a nearest match)
+or `unknown` (no usable usage, a failed call, a call cut short). `cost_minor` is
+whole cents rounded up and stays 0 without an amount.
+
+The completion doors take the amount and status in place of `cost_minor`
+(`complete_reply_classification`, `complete_message_draft`,
+`complete_campaign_copy_draft`, `complete_role_brain_generation`,
+`complete_role_brain_diff`, `settle_sourcing_judgement_batch`,
+`complete_company_brain_generation`, and the 23-argument
+`complete_sourcing_chat_turn`). A door refuses an inconsistent cost (a status it
+does not know, an amount unless the status is `calculated`, or an amount over one
+million dollars), runs the existing door, which settles the run, and then writes
+the cost itself with `private.record_ai_run_cost`. That write prices a run only
+when this very call settled it: the run was open before the door ran
+(`private.ai_run_is_open`), it is settled now with no status or `unknown`, and its
+row was written by the current transaction, so a run another transaction settled,
+one that is already priced and one the door replayed or left alone are never
+touched. Nothing is read from session state, and the helpers have no grant.
+Settlement through any other path, as every failure and dead-letter door and every
+older door signature leaves it, gets `unknown` from the update-only trigger
+`ai_runs_default_cost_status`, which fires when the status changes into a settled
+state with no cost status. It never fires on insert, so a data-only restore keeps
+the statuses it restores. Failure doors take no cost. An agent turn is priced per
+step through `record_agent_turn_step`, and `close_agent_turn` records a turn that
+is failed, stopped, interrupted or has no recorded step as `unknown`.
+
+`private.read_ai_spend_by_member_day` reads spend per UTC day, Member,
+capability and model for at most 93 days, for `provena_release_operator` only.
+The Member is the one who requested an agent turn, sourcing chat turn, campaign
+copy draft, message draft job or reply classification job; every other
+capability reports under a null Member.
+
+Local caps are in
+`scripts/local/sourcing-chat-eval-core.ts`, `agent-chat-eval-core.ts`,
+`sourcing-canary-core.ts` and `ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
 `scripts/local/exa-spend-ledger.ts`, see Evaluation below. Crust spend has its
 own milli-credit budgets, see [sourcing-runs.md](sourcing-runs.md).
 
@@ -179,6 +235,17 @@ Provider-free, run by `pnpm --filter @provena/integrations test` inside
   version, questions only for missing slots, no ungrounded id, no age word in a
   query, injected instructions not obeyed. The fixture's `recording.status`
   says whether its cases are hand-authored or recorded.
+- `scripts/local/agent-chat-evaluation.test.ts`, run by `pnpm test:scripts`,
+  replays the agent chat turn from `scripts/local/agent-chat-evaluation.json`.
+  The fixture holds each case's model steps, and the real turn runner and tool
+  catalogue run them over the testkit fakes
+  (`packages/testkit/src/agent-chat-eval.ts`). A case scores the turn's status,
+  the tools called, the conversation's focus afterwards, tool results by closed
+  code, and that a spend-tier tool only proposes. It never scores reply wording.
+  The replay fails and names the case when the prompt template in the seeding
+  migration is not the reviewed pin, when a called tool's name, version, result
+  status or result kind changed, or when the turn takes a different number of
+  steps. A change only in the tools offered warns.
 - Judgement, Company Brain, Role Brain and diff have recorded or hand-authored
   fixtures in `packages/integrations/test/`.
 - `local-ai-evaluation.ts` scores cases and returns the first failure among
@@ -196,6 +263,16 @@ Live and local, owner-approved only, never in CI. The procedure is the
   rounds enter a fixture, with company names and ids kept and no people
   (`sanitizeCompanyLookupResult`); `web_search` rounds stay in the scratch run
   file. A case's kind is read from the completed turn's intent.
+- Recorder `pnpm local:ai:agent-chat:record` runs the live cases of the agent
+  chat fixture through the real AI SDK adapter, the reviewed prompt and the
+  same fakes as the replay. It reaches no Exa and no database: the paid-search
+  tool only writes a fake proposal. A USD cap per model, sized from the shared
+  price table at the runner's step limit and a per-step planning bound, is in
+  `scripts/local/agent-chat-eval-core.ts`. The run stops before a turn that
+  could pass the cap, ends on a step past the bound, never retries, and keeps
+  provider state out of every file. Only a run on the prompt's own model and
+  effort over every live case rewrites the fixture. Other runs write under
+  `.provena-local-agent-eval/`.
 - Comparer `pnpm local:ai:sourcing-chat:compare` is provider-free. It scores kind
   agreement, question count and proposal presence, and reports Exa dollars per
   turn.
@@ -242,6 +319,14 @@ is set everywhere. Events carry ids only and tool results never enter events,
 step outputs or logs. `packages/testkit/src/personal-data-canary.ts` guards
 events and logs generally.
 
+The agent chat turn sends the Member's messages, replayed turns and the 4 KiB
+projections of tool results. The sourcing tools project counts, ids, labels and
+verdict indexes only: never a candidate's name, initials, profile text, URL or
+a judge's sentence, and a requirement that tests a protected attribute is counted
+and never named or scored. The brief tool masks Brain and job description text
+with `redactPersonalData` before the model reads it. `FakeAgentModel` in the
+testkit replaces the model in web and application tests.
+
 Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` and
 `TRIAGE_CLASSIFIER_ENABLED` through `packages/config/src/provider-free-test.ts`.
 `runtime-env.ts` rejects placeholder OpenAI keys outside local.
@@ -258,6 +343,10 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   `web_search` only when `EXA_API_KEY` is set. A turn still pinned to an earlier
   envelope offers the previous provider's tools only with `CRUSTDATA_API_KEY`,
   and hosted web search there only when `resolve` exists.
+- The agent chat turn needs the key and an active `agent_chat_turn` prompt row.
+  Its web routes need the chat pilot, and `exa_search` decides whether
+  `sourcing_run_search` is offered. See
+  [agent-chat.md](agent-chat.md#gates-and-authority).
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.
@@ -266,7 +355,19 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
 
 ## Known gaps
 
-- `cost_minor` is always zero. No code prices OpenAI usage. No hosted OpenAI
-  spend cap exists in code.
+- No hosted OpenAI spend cap exists in code. Spend is recorded and readable per
+  Member per day, never limited.
+- A failed call is recorded `unknown`, because the failure doors take no usage,
+  and an agent step cut short by a stop, a failure or an interruption is never
+  recorded on its own: its turn is `unknown`. Spend on those calls is not in
+  `cost_micro_usd`. This holds even for the steps of such a turn that were
+  already priced: a stopped, failed or interrupted turn records `unknown` and no
+  amount, so the spend read understates known spend for every turn a Member
+  stops, and shows it as an `unknown` run, never as spend.
+- Runs that settled before the cost columns carry a null `cost_micro_usd` and
+  no cost status, and are not backfilled. Prices are list prices, not billing
+  records; the table prices a cached token at the full input rate.
+- Profile judgement, Company Brain, scheduled triage and the other system
+  capabilities report under a null Member in the spend read.
 - The `reasoning_effort` column comment says only the sourcing chat adapter reads
   it. The judgement and Company Brain adapters read it too.

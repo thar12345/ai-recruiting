@@ -62,7 +62,11 @@ vi.mock("@/lib/supabase/server", () => ({
   createSupabaseServerClient: mocks.createSupabaseServerClient,
 }));
 
-import { requireActiveMember, requireMember } from "./require-member";
+import {
+  readActiveMember,
+  requireActiveMember,
+  requireMember,
+} from "./require-member";
 
 const authUserId = "00000000-0000-4000-8000-000000000101";
 function testMemberEmail() {
@@ -483,5 +487,102 @@ describe("requireMember", () => {
         mocks.headers.mock.invocationCallOrder[0] ?? 0,
       );
     });
+  });
+});
+
+describe("readActiveMember", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    // A fresh request store per call, so each read is a new request.
+    mocks.headers.mockImplementation(async () => ({}));
+    mocks.redirect.mockImplementation((destination: string) => {
+      throw new Error(`redirect:${destination}`);
+    });
+    mocks.getClaims.mockResolvedValue(verified());
+    mocks.createSupabaseServerClient.mockResolvedValue({
+      auth: { getClaims: mocks.getClaims, getUser: mocks.getUser },
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.createDatabase.mockReturnValue({ close: mocks.close });
+    mocks.authorizeActiveMember.mockResolvedValue({
+      member: activeMember(),
+      ok: true,
+    });
+  });
+
+  it("answers with the active Member and never redirects", async () => {
+    await expect(readActiveMember()).resolves.toEqual({
+      member: activeMember(),
+      status: "active",
+    });
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no session", { data: null, error: new AuthSessionMissingError() }],
+    ["no claims and no error", { data: null, error: null }],
+    ["an expired token", { data: null, error: new AuthInvalidJwtError("old") }],
+  ])(
+    "answers unauthenticated for %s without a database",
+    async (_name, result) => {
+      mocks.getClaims.mockResolvedValue(result);
+      await expect(readActiveMember()).resolves.toEqual({
+        status: "unauthenticated",
+      });
+      expect(mocks.redirect).not.toHaveBeenCalled();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers forbidden for a server-rejected token and for a Member who is not active", async () => {
+    mocks.getClaims.mockResolvedValue({
+      data: null,
+      error: new AuthApiError("gone", 403, "session_not_found"),
+    });
+    await expect(readActiveMember()).resolves.toEqual({ status: "forbidden" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+
+    mocks.getClaims.mockResolvedValue(verified());
+    mocks.authorizeActiveMember.mockResolvedValue({
+      error: { code: "member_access_denied" },
+      ok: false,
+    });
+    await expect(readActiveMember()).resolves.toEqual({ status: "forbidden" });
+    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
+  it("answers forbidden for claims that are not a verified Google identity", async () => {
+    mocks.getClaims.mockResolvedValue(verified({ email: undefined }));
+    await expect(readActiveMember()).resolves.toEqual({ status: "forbidden" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("answers unavailable, without the cause's message, when Auth cannot be reached", async () => {
+    mocks.getClaims.mockResolvedValue({
+      data: null,
+      error: new AuthRetryableFetchError("provider detail", 503),
+    });
+    const read = await readActiveMember();
+    expect(read.status).toBe("unavailable");
+    expect(JSON.stringify(read)).not.toContain("provider detail");
+    mocks.createSupabaseServerClient.mockRejectedValue(new Error("down"));
+    expect((await readActiveMember()).status).toBe("unavailable");
+  });
+
+  it("answers unavailable when the database check fails, and still closes it", async () => {
+    mocks.authorizeActiveMember.mockRejectedValue(new Error("db down"));
+    const read = await readActiveMember();
+    expect(read.status).toBe("unavailable");
+    expect(mocks.close).toHaveBeenCalledOnce();
+    await expect(requireActiveMember()).rejects.toThrow("db down");
+  });
+
+  it("shares the check with requireActiveMember within one request", async () => {
+    const request = {};
+    mocks.headers.mockResolvedValue(request);
+    await readActiveMember();
+    await requireActiveMember();
+    expect(mocks.getClaims).toHaveBeenCalledOnce();
   });
 });

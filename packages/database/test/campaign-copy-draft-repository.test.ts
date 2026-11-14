@@ -298,7 +298,7 @@ describe("campaign copy draft repository", () => {
         port.completeCampaignCopyDraft({
           aiRunId: ids.aiRun,
           claimToken: ids.claim,
-          costMinor: 4,
+          cost: { costMicroUsd: 3_200, status: "calculated" },
           inputTokenCount: 10,
           jobId: ids.job,
           output: { steps: [] },
@@ -334,7 +334,7 @@ describe("campaign copy draft repository", () => {
         ]).port.completeCampaignCopyDraft({
           aiRunId: ids.aiRun,
           claimToken: ids.claim,
-          costMinor: 4,
+          cost: { costMicroUsd: 3_200, status: "calculated" },
           inputTokenCount: 10,
           jobId: ids.job,
           output: { steps: [] },
@@ -533,7 +533,7 @@ describe("campaign copy draft SQL casts", () => {
         port.completeCampaignCopyDraft({
           aiRunId: ids.aiRun,
           claimToken: ids.claim,
-          costMinor: 4,
+          cost: { costMicroUsd: 3_200, status: "calculated" },
           inputTokenCount: 10,
           jobId: ids.job,
           output: { steps: [] },

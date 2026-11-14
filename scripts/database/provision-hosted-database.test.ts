@@ -2605,6 +2605,72 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 385"]),
     version: "20261113220401",
   }),
+  Object.freeze({
+    filename: "20261113230000_agent_conversation_storage.sql",
+    name: "agent_conversation_storage",
+    statements: Object.freeze(["select 386"]),
+    version: "20261113230000",
+  }),
+  Object.freeze({
+    filename: "20261113230100_agent_tool_reads.sql",
+    name: "agent_tool_reads",
+    statements: Object.freeze(["select 387"]),
+    version: "20261113230100",
+  }),
+  Object.freeze({
+    filename: "20261113230200_stop_sourcing_runs_of_inactive_requesters.sql",
+    name: "stop_sourcing_runs_of_inactive_requesters",
+    statements: Object.freeze(["select 388"]),
+    version: "20261113230200",
+  }),
+  Object.freeze({
+    filename: "20261113230300_agent_turn_runtime.sql",
+    name: "agent_turn_runtime",
+    statements: Object.freeze(["select 389"]),
+    version: "20261113230300",
+  }),
+  Object.freeze({
+    filename: "20261113230400_chat_pilot_enrollment.sql",
+    name: "chat_pilot_enrollment",
+    statements: Object.freeze(["select 390"]),
+    version: "20261113230400",
+  }),
+  Object.freeze({
+    filename: "20261113230500_agent_proposed_actions.sql",
+    name: "agent_proposed_actions",
+    statements: Object.freeze(["select 391"]),
+    version: "20261113230500",
+  }),
+  Object.freeze({
+    filename: "20261113230600_agent_transcript_retention.sql",
+    name: "agent_transcript_retention",
+    statements: Object.freeze(["select 392"]),
+    version: "20261113230600",
+  }),
+  Object.freeze({
+    filename: "20261113230700_agent_sourcing_reads.sql",
+    name: "agent_sourcing_reads",
+    statements: Object.freeze(["select 393"]),
+    version: "20261113230700",
+  }),
+  Object.freeze({
+    filename: "20261113230800_record_ai_run_cost.sql",
+    name: "record_ai_run_cost",
+    statements: Object.freeze(["select 394"]),
+    version: "20261113230800",
+  }),
+  Object.freeze({
+    filename: "20261113230900_agent_job_watches.sql",
+    name: "agent_job_watches",
+    statements: Object.freeze(["select 395"]),
+    version: "20261113230900",
+  }),
+  Object.freeze({
+    filename: "20261113231000_agent_audit_context.sql",
+    name: "agent_audit_context",
+    statements: Object.freeze(["select 396"]),
+    version: "20261113231000",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4451,7 +4517,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261113220401");
+    assert.equal(MAX_SCHEMA_REVISION, "20261113231000");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

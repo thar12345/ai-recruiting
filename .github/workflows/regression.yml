@@ -87,6 +87,18 @@ jobs:
       - name: Verify standalone Company creation concurrency
         run: pnpm test:company-creation-concurrency
 
+      - name: Verify agent turn concurrency
+        run: pnpm test:agent-turn-concurrency
+
+      - name: Verify agent turn runtime
+        run: pnpm test:agent-turn-runtime
+
+      - name: Verify agent proposal concurrency
+        run: pnpm test:agent-proposal-concurrency
+
+      - name: Verify agent job watch concurrency
+        run: pnpm test:agent-job-watch-concurrency
+
       - name: Verify full Company Brain regeneration concurrency
         run: pnpm test:company-brain-regeneration-concurrency
 

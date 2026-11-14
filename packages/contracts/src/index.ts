@@ -5,9 +5,12 @@ export {
   candidateDecisionContextV1Schema,
   candidateDecisionContextV2Schema,
   candidateDecisionContextV3Schema,
+  candidateDecisionContextV4Schema,
   candidateDecisionDialogOpenMaximumMs,
   candidateDecisionDwellMaximumMs,
   candidateDecisionPageMaximum,
+  candidateDecisionSourceSchema,
+  candidateDecisionSources,
   candidateDecisionViewModeSchema,
   candidateDecisionViewModes,
   type CandidateDecisionContext,
@@ -673,3 +676,23 @@ export {
   type LinkedInImportRowFailureCode,
   type LinkedInImportRowOutcome,
 } from "./linkedin-import.ts";
+
+export {
+  isToolResultKind,
+  sourcingRequirementVerdicts,
+  toolRefusalCodes,
+  toolResultDataSchemas,
+  toolResultKinds,
+  toolResultSchemas,
+  type ConflictRef,
+  type SourcingRequirementVerdict,
+  type ToolRefusalCode,
+  type ToolResult,
+  type ToolResultData,
+  type ToolResultKind,
+} from "./agent-tool-results.ts";
+export {
+  agentChatTurnOutputJsonSchema,
+  agentChatTurnOutputMaximumCharacters,
+  agentChatTurnOutputSchema,
+} from "./agent-chat-turn.ts";

@@ -73,11 +73,17 @@ describe("OpenAI reply classifier adapter", () => {
       await createOpenAIReplyClassifierFromSender(sender).classify(request);
 
     expect(result).toEqual({
-      costMinor: 0,
       inputTokenCount: 42,
       outcome: "succeeded",
       output: { label: "interested", rationale: "Asks to talk." },
       outputTokenCount: 24,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 42,
+        outputTokens: 24,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
     });
     expect(sender.create).toHaveBeenCalledTimes(1);
     const [body, options] = sender.create.mock.calls[0]!;

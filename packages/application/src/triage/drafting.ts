@@ -3,11 +3,18 @@ import {
   groundTriageCandidateReply,
   groundTriageSubmissionNote,
   sanitizeTriageReplyBody,
+  type AiRunCost,
+  type ModelUsage,
   type ReplyClassificationInputMessage,
   type TriageDraftComplaintStructuredFeedback,
   type TriageMessageDraftKind,
 } from "@provena/domain";
 
+import {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "../ai-run-cost.ts";
 import type { TriageActor } from "./ports.ts";
 
 /** `app.work_status`, the lifecycle of a message draft job. */
@@ -124,11 +131,12 @@ export type MessageDraftRequest = Readonly<{
 
 export type MessageDrafterOutcome =
   | Readonly<{
-      costMinor: number;
       inputTokenCount: number;
       outcome: "succeeded";
       output: unknown;
       outputTokenCount: number;
+      /** What the provider reported; the command prices it. Null when none. */
+      usage: ModelUsage | null;
     }>
   | Readonly<{
       errorCode: MessageDraftFailureCode;
@@ -167,7 +175,7 @@ export type ClaimMessageDraftPortResult =
 export type CompleteMessageDraftCommand = Readonly<{
   aiRunId: string;
   claimToken: string;
-  costMinor: number;
+  cost: AiRunCost;
   inputTokenCount: number;
   jobId: string;
   outputTokenCount: number;
@@ -515,6 +523,7 @@ export async function runMessageDraft(
   >,
   drafter: MessageDrafterPort,
   jobId: string,
+  clock: AiRunClock = systemAiRunClock,
 ): Promise<RunMessageDraftResult> {
   if (!uuidPattern.test(jobId)) return draftRunResult(jobId, "not_found");
   const claimed = await port.claimMessageDraft({ jobId });
@@ -587,7 +596,7 @@ export async function runMessageDraft(
   const completed = await port.completeMessageDraft({
     aiRunId: claim.aiRunId,
     claimToken: claim.claimToken,
-    costMinor: drafted.costMinor,
+    cost: priceOpenAiRun(claim.model, drafted.usage, clock),
     inputTokenCount: drafted.inputTokenCount,
     jobId,
     outputTokenCount: drafted.outputTokenCount,

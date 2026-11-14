@@ -1,0 +1,248 @@
+# Agent chat
+
+One agent answers a Member in a streamed turn that `apps/web` runs. It calls
+tools that act with the Member's own permissions, and it only proposes an action
+that spends money until the Member confirms it on a card. It is a different
+system from the per-Role chat in [sourcing-chat.md](sourcing-chat.md), which
+runs in `apps/workflows`.
+
+## Flow
+
+1. The browser posts to `POST /api/chat/turns`. The route file is
+   `apps/web/src/app/api/chat/turns/route.ts`. It runs on the Node runtime, is
+   dynamic and sets `maxDuration` to 300 seconds.
+2. The handler `apps/web/src/app/api/chat/turns/handler.ts` checks, in order, the
+   active Member, the chat pilot, the configuration, the origin, the content
+   type, the body and then `OPENAI_API_KEY`. A missing key is refused with
+   `configuration_unavailable` before anything is written. Every refusal is a
+   closed code with a fixed HTTP status.
+3. `requestAgentTurn` calls `private.request_agent_turn`. In one transaction the
+   door replays a repeated idempotency key, creates the conversation when the
+   turn starts one, inserts the `app.ai_runs` row for the active `agent_chat_turn`
+   prompt, inserts the running turn with a runner token and a lease of 330
+   seconds, and inserts the Member message and the `agent.turn_requested` audit
+   row. A retry adds no second message. The door refuses when another turn is
+   running in the conversation, when the Member has three turns running or
+   started 30 in ten minutes, when the chat is archived, or when no prompt is
+   active (`prompt_unavailable`).
+4. The handler builds the toolbox and starts `runAgentTurn` in
+   `packages/application/src/agent-turn-runner.ts`. `after()` keeps the run alive,
+   and the turn is saved even when the browser disconnects. The response is an AI
+   SDK UI message stream from `apps/web/src/features/chat/runtime/turn-stream.ts`.
+   See [web-application.md](web-application.md#app-router-structure) for how the
+   shell draws it.
+5. The runner reads its context once through `private.load_agent_turn_context`.
+   Each step, tool call and settle goes through a door fenced on the runner token.
+   A Stop, an expired lease or a revoked Member loses the fence and ends the writes.
+6. The turn ends `succeeded`, `failed`, `cancelled` (a Stop) or `interrupted`.
+   The Stop is `apps/web/src/features/chat/runtime/stop-agent-turn-actions.ts`. A
+   turn whose lease has passed becomes `interrupted` the next time its
+   conversation is touched, through `private.interrupt_expired_agent_turns`. No
+   sweep does it.
+
+## Runtime and limits
+
+The runner owns every rule and imports no SDK. The tools carry no `execute`, so
+the model never runs one. The limits are `agentTurnRuntimeLimits` in
+`packages/application/src/agent-model-port.ts` and `agentContextLimits` in
+`packages/application/src/agent-context.ts`.
+
+| Limit               | Value                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Steps per turn      | 8. The last step must answer in text.                                                                                         |
+| Forced final step   | Fewer than 45 seconds before the soft deadline, or 16 tool calls made.                                                        |
+| Soft deadline       | 240 seconds, then the turn fails with `turn_deadline_exceeded`.                                                               |
+| Stop check          | Every 1.5 seconds, through `private.load_agent_turn_control`.                                                                 |
+| One tool call       | 30 seconds, then the call settles `unavailable` with `tool_timeout`.                                                          |
+| Tool calls per turn | 16. The database holds the same cap on `app.ai_runs` and `app.agent_turns`.                                                   |
+| Concurrency         | Up to 4 `read` and `ai_work` calls at once. Every other tier runs alone, in order.                                            |
+| Replay window       | 6 earlier turns in full and 20 read. Older ones replay as stubs.                                                              |
+| Replay budget       | An estimate of 48,000 tokens. Over it the oldest stubs go, then the oldest full turns down to 2, then `context_too_large`.    |
+| Member message      | 1 to 8,000 characters, checked by `private.request_agent_turn` and `app.agent_messages`.                                      |
+| Stored tool payload | Input at most 16 KiB. Result at most 256 KiB for the screen and 4 KiB for the model. `app.agent_tool_calls` checks all three. |
+
+What the model sees:
+
+- `buildAgentTurnInput` builds the messages. Only the prompt and the Member's
+  words are unwrapped. A tool result is wrapped as `untrustedToolResult`, and
+  replay keeps only its 4 KiB projection.
+- What settled while the Member was away is one `untrustedContext.systemNotes`
+  message before the Member's words: the newest ten database-written lines of ids
+  and state words for a settled proposal or job.
+- Encrypted reasoning is replayed only inside the turn that produced it.
+
+The model adapter is `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`.
+It makes one `streamText` call per step with `store: false` and offers no hosted
+tool. `apps/web/src/server/agent-chat-model.ts` is the only web file that reaches
+it, and it fails closed without the key.
+
+`private.record_agent_turn_step` prices each step, and `private.close_agent_turn`
+copies the turn's result to `app.ai_runs`. `scripts/operators/ai-spend.ts`, run as
+`pnpm ai:spend`, reads `private.read_ai_spend_by_member_day`. See
+[ai-platform.md](ai-platform.md#cost-and-usage-accounting).
+
+## Components
+
+| Layer       | Files                                                                                                                                                                                                                       |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application | `packages/application/src/agent-turn-runner.ts`, `agent-context.ts`, `agent-conversation.ts`, `agent-proposed-action.ts`, `agent-proposal-confirmation.ts`, `agent-job-watch.ts`, `agent-audit-context.ts`                  |
+| Tools       | `packages/agent-tools/src/`                                                                                                                                                                                                 |
+| Contracts   | `packages/contracts/src/agent-tool-results.ts`, `agent-chat-turn.ts`                                                                                                                                                        |
+| Adapter     | `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`                                                                                                                                                                |
+| Database    | `packages/database/src/agent-conversation-repository.ts`, `agent-proposed-action-repository.ts`, `agent-job-watch-repository.ts`, `agent-sourcing-read-repository.ts`, `agent-audit-context.ts`, `chat-pilot-repository.ts` |
+| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/`                                                                                                                                       |
+| Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                    |
+
+## Storage and retention
+
+PostgreSQL holds every part of a chat. Each table is written only through its
+`private.*` doors and is `exported` in
+`infrastructure/backups/production-classification.json`. Columns, states and
+doors are in [data-model.md](data-model.md#agent-chat) and
+[data-model.md](data-model.md#state-machines-and-their-doors).
+
+| Table                        | Holds                                                                       |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `app.agent_conversations`    | A Member's chat: title, optional focus, visibility, archive state, version. |
+| `app.agent_turns`            | One request and its answer. Its runner token and lease are the fence.       |
+| `app.agent_messages`         | Member, assistant and system lines.                                         |
+| `app.agent_tool_calls`       | Each call's input, full result and model projection.                        |
+| `app.agent_proposed_actions` | One action the agent proposed, with its payload hash and status.            |
+| `app.agent_job_watches`      | A chat's watch on a background job it started.                              |
+| `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                     |
+
+- Focus is an optional Company and Role pair. The Member sets it through
+  `private.set_agent_conversation_focus`, and the agent sets it with `focus_set`.
+  An archive is refused while a turn runs.
+- Visibility is `private` or `link`. The doors let any active Member read a `link`
+  chat, and the web shows it only to a Member in the chat pilot.
+- No door deletes a conversation, a turn, a message or a tool call.
+- `private.redact_expired_agent_transcripts` redacts a tool call that touched
+  personal data 12 months after it finished, and refuses a worker clock more than
+  five minutes ahead. [data-model.md](data-model.md#personal-data-classification)
+  lists what it replaces and keeps.
+- `redact-agent-transcripts-v1` runs it daily at 04:37 UTC with `concurrency` 1 and
+  5 retries, in batches of 250 up to 120 batches or 120 seconds. It is
+  `apps/workflows/src/inngest/redact-agent-transcripts.ts`.
+- Suppression is looked up when a conversation loads and is never stored on a
+  call. `private.load_agent_conversation` returns `checkedPersonIds` and
+  `suppressedPersonIds`. `apps/web/src/features/chat/components/suppression-gate.tsx`
+  offers a contact action only for a person who was checked and is not suppressed.
+
+## Tools
+
+The catalogue is `packages/agent-tools/src/catalogue.ts`. The tier and scope
+lists are in `packages/agent-tools/src/contract.ts`.
+
+| Tool                                                                              | Tier            | Scope | Personal data | Gate         |
+| --------------------------------------------------------------------------------- | --------------- | ----- | ------------- | ------------ |
+| `whoami`                                                                          | `read`          | none  | none          | None.        |
+| `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none  | none          | None.        |
+| `sourcing_list_packs`                                                             | `read`          | role  | none          | None.        |
+| `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role  | candidate     | None.        |
+| `focus_set`, `conversation_rename`                                                | `internal_edit` | none  | none          | None.        |
+| `sourcing_run_search`                                                             | `spend`         | role  | none          | `exa_search` |
+
+- `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
+  drops a tool whose gate is closed, and a `role` tool while the chat has no Role
+  in focus.
+- `defineAgentTool` in `packages/agent-tools/src/runner.ts` fixes the order of one
+  call: the gate, the input schema, the focus and target check, `run`, the output
+  schema, and a model projection of at most 4 KiB. A refusal reason is a token.
+  A tool that returns candidate or contact data declares `personalData` and a
+  `subjects` function, and the runner keeps the lowercase person ids, at most 500.
+- `focus_set` and `conversation_rename` change the conversation itself. Both read
+  the lock version through `private.load_agent_conversation_head` and write
+  through the compare-and-set doors. `conversation_rename` never replaces a title
+  the Member chose. `focus_set` names no target, so the focus check does not
+  apply to it, and the runner applies the focus it returns once the call is saved.
+- Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
+  the result kinds and schemas. The web validates and draws each kind in
+  `apps/web/src/features/chat/components/tool-result.tsx`.
+- Tools act as the Member. The context carries the Member's ids, and the tool call
+  id is the idempotency key. `createAgentTurnToolbox` in
+  `packages/agent-tools/src/turn-toolbox.ts` runs every call inside
+  `withAgentContext`. `agentToolNeverCapabilities` in
+  `packages/agent-tools/src/never-capabilities.ts` lists what a tool may never
+  import. The import bans are in
+  [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
+
+## Approvals
+
+The tiers `spend`, `reach_people`, `hard_to_undo` and `candidate_decision` only
+propose. The tool calls `ToolContext.proposals`, which the handler binds to the
+turn's fence, so the runner token never reaches tool code.
+
+- `private.create_agent_proposed_action` hashes the payload with SHA-256 in SQL
+  and sets an expiry of 30 minutes. The call then settles `proposed`.
+- The card's actions are load, confirm and dismiss, in
+  `apps/web/src/features/chat/proposal-actions.ts`. Each rechecks the active
+  Member and the chat pilot.
+- Confirm runs `executeProposedAction` in
+  `packages/agent-tools/src/confirmation/execute-proposed-action.ts`:
+  1. The gate is checked before the begin door, so a closed gate leaves the
+     proposal pending.
+  2. `private.begin_agent_proposed_action` takes the proposal once, with a lease
+     of 60 seconds. A payload hash other than the one the card showed is stale.
+  3. The executor runs inside a proposal audit context.
+  4. `private.settle_agent_proposed_action` records the outcome. When the
+     executor cannot tell whether it acted, nothing is settled and the proposal
+     stays held.
+- The only executor is `sourcing_run_search`, in
+  `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
+  executor never runs.
+- The model cannot reach the confirm path. ESLint bans the confirmation subpath
+  for every web and workflow module except the confirm action. See
+  [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
+
+Live job status follows a confirmed search. The settle door opens an
+`app.agent_job_watches` row, and the trigger `sourcing_runs_notify_agent_job_watch`
+adds a system note of ids and a state word when the run settles. The page polls
+`/api/chat/conversations/[conversationId]/jobs`. See
+[web-application.md](web-application.md) and [sourcing-runs.md](sourcing-runs.md).
+
+## Audit trail
+
+- The chat doors write `agent.turn_requested`, `agent.turn_stopped` and
+  `agent.conversation_renamed`, `_archived`, `_restored`, `_focus_set` and
+  `_visibility_set`. A proposal writes `agent.proposed_action_settled` and
+  `agent.proposed_action_dismissed`. Creating a proposal and the confirm click
+  write no row of their own.
+- An audit row that a tool call causes carries `agent_turn_id` and
+  `agent_tool_call_id`. One that a confirmed executor causes carries
+  `agent_proposed_action_id`. The actor stays the Member, and
+  `audit_events_agent_shape_check` enforces it.
+- The before-insert trigger `private.stamp_audit_agent_context` fills those
+  columns from `provena.agent_context`, which `withAgentContext` in
+  `packages/database/src/client.ts` sets for one transaction. A forged or stale
+  context aborts the write. See
+  [database-access.md](database-access.md#the-doors-pattern).
+- `private.load_agent_turn_audit` lists a turn's audit actions, at most 200, to
+  the Member the turn answered. It returns no before or after content.
+- The log line `agent_chat_turn` holds ids, the outcome, a closed code, counts and
+  the elapsed time, and no content.
+
+## Gates and authority
+
+| Gate                                  | Where it is checked                                                                                                                                              |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Active Member                         | The route and every door.                                                                                                                                        |
+| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.       |
+| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                 |
+| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it. |
+| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_run_search`.       |
+
+## Evaluation
+
+The runner and the catalogue replay over testkit fakes with no provider. See
+[ai-platform.md](ai-platform.md#evaluation) and
+[testing-and-quality-gates.md](testing-and-quality-gates.md#testkit).
+
+## Known gaps
+
+- `private.load_agent_turn_audit` has no caller in either app. Only
+  `loadAgentTurnAudit` in `packages/application/src/agent-conversation.ts`, the
+  repository and tests reference it.
+- Spend is recorded and never capped. Redaction and erasure leave Member and
+  assistant text in place. See [ai-platform.md](ai-platform.md#known-gaps) and
+  [data-model.md](data-model.md#known-gaps).

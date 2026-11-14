@@ -14,6 +14,10 @@ import {
 import { useRouter } from "next/navigation";
 
 import {
+  pollIntervalMilliseconds,
+  pollingCeilingMilliseconds,
+} from "@/lib/poll-schedule";
+import {
   sourcingStatusCountsSignature,
   sourcingStatusLive,
   sourcingStatusLiveSignature,
@@ -23,34 +27,11 @@ import {
   type SourcingStatusResponse,
 } from "@/features/roles/sourcing-status-contract";
 
-/**
- * How often the loop asks, by how long it has been asking without a new watched
- * fact: every two seconds for the first eight minutes (what a search usually
- * takes), then it backs off, so a long Exa run keeps updating without a request
- * every two seconds for an hour.
- */
-const pollSchedule: readonly Readonly<{
-  everyMilliseconds: number;
-  untilMilliseconds: number;
-}>[] = [
-  { everyMilliseconds: 2_000, untilMilliseconds: 8 * 60_000 },
-  { everyMilliseconds: 5_000, untilMilliseconds: 20 * 60_000 },
-];
-const slowestPollIntervalMilliseconds = 10_000;
-/** A run that polled this long with no new watched fact is stuck, not slow. */
-const pollingCeilingMilliseconds = 2 * 60 * 60_000;
 /** Counts that only moved (a scan page, a judge batch) refresh the route at
  * most this often; a transition refreshes at once. */
 const countRefreshSpacingMilliseconds = 10_000;
 const maximumStaleRefreshes = 3;
 const memberLostStatuses: ReadonlySet<number> = new Set([401, 403, 404]);
-
-function pollIntervalMilliseconds(polledMilliseconds: number): number {
-  const stage = pollSchedule.find(
-    ({ untilMilliseconds }) => polledMilliseconds < untilMilliseconds,
-  );
-  return stage?.everyMilliseconds ?? slowestPollIntervalMilliseconds;
-}
 
 /** The run the results show, as the render that registered it saw it. */
 export type SourcingStatusRunRegistration = Readonly<{

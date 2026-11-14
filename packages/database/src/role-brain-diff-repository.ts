@@ -19,6 +19,7 @@ import {
   type RoleBrainDiffDecision,
   type RoleBrainSection,
 } from "@provena/domain";
+import { aiRunCostArguments } from "./ai-run-cost.ts";
 
 export type RoleBrainDiffQueryExecutor = (
   query: TemplateStringsArray,
@@ -771,6 +772,7 @@ export function createRoleBrainDiffRepository(
     },
     async completeRoleBrainDiff(command: CompleteRoleBrainDiffCommand) {
       try {
+        const cost = aiRunCostArguments(command.cost);
         const values = [
           command.jobId,
           command.aiRunId,
@@ -784,8 +786,7 @@ export function createRoleBrainDiffRepository(
           command.inputTokenCount < 0 ||
           !Number.isSafeInteger(command.outputTokenCount) ||
           command.outputTokenCount < 0 ||
-          !Number.isSafeInteger(command.costMinor) ||
-          command.costMinor < 0
+          cost === null
         ) {
           return Object.freeze({ outcome: "stale" as const });
         }
@@ -797,7 +798,8 @@ export function createRoleBrainDiffRepository(
             ${JSON.stringify(command.output)}::jsonb,
             ${JSON.stringify(command.proposals)}::jsonb,
             ${command.inputTokenCount}::integer,
-            ${command.outputTokenCount}::integer, ${command.costMinor}::bigint
+            ${command.outputTokenCount}::integer,
+            ${cost.costMicroUsd}::bigint, ${cost.status}::text
           )
         `;
         return mapComplete(rows);

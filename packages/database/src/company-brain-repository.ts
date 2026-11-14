@@ -208,7 +208,10 @@ function terminal<T>(
   return Object.freeze({ outcome: row.outcome });
 }
 
-function mapIdentity(value: unknown): CompanyReadPortResult<CompanyIdentity> {
+function mapIdentity(
+  value: unknown,
+  expectedCompanyId?: string,
+): CompanyReadPortResult<CompanyIdentity> {
   const rows = exactRows(value, identityKeys);
   if (rows === null || rows.length !== 1) {
     throw new Error("Invalid Company identity result.");
@@ -232,6 +235,9 @@ function mapIdentity(value: unknown): CompanyReadPortResult<CompanyIdentity> {
     slug === null ||
     row.companyStatus !== "active"
   ) {
+    throw new Error("Invalid Company identity result.");
+  }
+  if (expectedCompanyId !== undefined && companyId !== expectedCompanyId) {
     throw new Error("Invalid Company identity result.");
   }
   return Object.freeze({
@@ -659,6 +665,30 @@ export function createCompanyBrainReadRepository(
           ) as loaded
         `;
         return mapIdentity(result);
+      } catch {
+        throw createError();
+      }
+    },
+    loadCompanyIdentityById: async (
+      query: Parameters<CompanyBrainReadPort["loadCompanyIdentityById"]>[0],
+    ) => {
+      try {
+        const result = await execute`
+          select
+            loaded.outcome,
+            loaded.company_id as "companyId",
+            loaded.company_name as "companyName",
+            loaded.primary_domain as "primaryDomain",
+            loaded.company_slug as "companySlug",
+            loaded.company_status as "companyStatus",
+            loaded.logo_version::pg_catalog.text as "logoVersion"
+          from private.load_company_identity_by_id(
+            ${query.actorMemberId}::pg_catalog.uuid,
+            ${query.actorAuthUserId}::pg_catalog.uuid,
+            ${query.companyId}::pg_catalog.uuid
+          ) as loaded
+        `;
+        return mapIdentity(result, query.companyId.toLowerCase());
       } catch {
         throw createError();
       }

@@ -106,11 +106,17 @@ describe("OpenAI message drafter adapter", () => {
       await createOpenAIMessageDrafterFromSender(sender).draft(noteRequest);
 
     expect(result).toEqual({
-      costMinor: 0,
       inputTokenCount: 42,
       outcome: "succeeded",
       output: { text: "Leads platform work at Example." },
       outputTokenCount: 24,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 42,
+        outputTokens: 24,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
     });
     expect(sender.create).toHaveBeenCalledTimes(1);
     const [body, options] = sender.create.mock.calls[0]!;

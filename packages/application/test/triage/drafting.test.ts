@@ -86,13 +86,23 @@ function replyClaim(): MessageDraftClaim {
   });
 }
 
+const usage = (inputTokens: number, outputTokens: number) =>
+  Object.freeze({
+    cachedInputTokens: 0,
+    inputTokens,
+    outputTokens,
+    reasoningTokens: 0,
+    webSearchCalls: 0,
+  });
+const clock = { now: () => new Date("2026-11-13T12:00:00.000Z") };
+
 function succeeded(text: unknown): MessageDrafterOutcome {
   return Object.freeze({
-    costMinor: 0,
     inputTokenCount: 30,
     outcome: "succeeded",
     output: Object.freeze({ text }),
     outputTokenCount: 12,
+    usage: usage(30, 12),
   });
 }
 
@@ -120,11 +130,33 @@ function storeFor(
 }
 
 describe("runMessageDraft", () => {
+  it("records an unpriced model with no amount and a missing usage as unknown", async () => {
+    const unpriced = storeFor(noteClaim({ model: "gpt-7-unlisted" }));
+    await runMessageDraft(unpriced, drafter(), ids.job, clock);
+    expect(unpriced.completeMessageDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ cost: { status: "unpriced" } }),
+    );
+
+    const unreported = storeFor();
+    await runMessageDraft(
+      unreported,
+      drafter({
+        ...succeeded(groundedNote),
+        usage: null,
+      } as MessageDrafterOutcome),
+      ids.job,
+      clock,
+    );
+    expect(unreported.completeMessageDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ cost: { status: "unknown" } }),
+    );
+  });
+
   it("completes a grounded note with sanitised text and returns identifiers only", async () => {
     const store = storeFor();
     const port = drafter();
 
-    const result = await runMessageDraft(store, port, ids.job);
+    const result = await runMessageDraft(store, port, ids.job, clock);
 
     expect(result).toEqual({
       draftId: ids.draft,
@@ -141,7 +173,8 @@ describe("runMessageDraft", () => {
     expect(store.completeMessageDraft).toHaveBeenCalledWith({
       aiRunId: ids.aiRun,
       claimToken: ids.claim,
-      costMinor: 0,
+      // gpt-5.6-luna: 30 input at 200 and 12 output at 1,200 nano-USD a token.
+      cost: { costMicroUsd: 21, status: "calculated" },
       inputTokenCount: 30,
       jobId: ids.job,
       outputTokenCount: 12,

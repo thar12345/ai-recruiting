@@ -589,7 +589,7 @@ describe("claimMessageDraft", () => {
 const complete: CompleteMessageDraftCommand = Object.freeze({
   aiRunId: ids.aiRun,
   claimToken: ids.claimToken,
-  costMinor: 12,
+  cost: { costMicroUsd: 11_500, status: "calculated" as const },
   inputTokenCount: 900,
   jobId: ids.job,
   outputTokenCount: 80,
@@ -616,7 +616,8 @@ describe("completeMessageDraft", () => {
       JSON.stringify(["Northwind"]),
       900,
       80,
-      12,
+      11_500,
+      "calculated",
     ]);
   });
 
@@ -638,7 +639,8 @@ describe("completeMessageDraft", () => {
     ["blank text", { text: "  " }],
     ["text past the bound", { text: "x".repeat(4001) }],
     ["a noun that is not text", { unverifiedProperNouns: [1] }],
-    ["a negative cost", { costMinor: -1 }],
+    ["a negative cost", { cost: { costMicroUsd: -1, status: "calculated" } }],
+    ["a calculated cost with no amount", { cost: { status: "calculated" } }],
     ["a malformed token", { claimToken: "x" }],
   ])("answers stale for %s without querying", async (_name, overrides) => {
     const { execute, port } = repository([]);

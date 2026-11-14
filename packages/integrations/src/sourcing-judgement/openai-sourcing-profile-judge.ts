@@ -6,6 +6,7 @@ import type {
   SourcingProfileJudgeRequest,
   SourcingProfileJudgementFailureCode,
 } from "@provena/application";
+import type { ModelUsage } from "@provena/domain";
 import OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
 
@@ -13,6 +14,7 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+import { readResponsesUsage } from "../openai-usage.ts";
 
 /**
  * F13 (PRO-263). The profile judge's provider adapter, cloned from
@@ -68,14 +70,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function failure(
   errorCode: SourcingProfileJudgementFailureCode,
   retryable: boolean,
-  usage?: Readonly<{ inputTokenCount: number; outputTokenCount: number }>,
+  measured?: Readonly<{
+    inputTokenCount: number;
+    outputTokenCount: number;
+    usage: ModelUsage | null;
+  }>,
   reason?: "malformed_json" | "response_incomplete",
 ): SourcingProfileJudgeOutcome {
   return Object.freeze({
     errorCode,
     outcome: "failed",
     retryable,
-    ...(usage ?? {}),
+    ...(measured ?? {}),
     ...(reason === undefined
       ? {}
       : {
@@ -184,6 +190,7 @@ export function createOpenAISourcingProfileJudgeFromSender(
       const usage = {
         inputTokenCount: response.usage?.input_tokens ?? 0,
         outputTokenCount: response.usage?.output_tokens ?? 0,
+        usage: readResponsesUsage(response),
       };
       if (containsRefusal(response)) {
         return failure("provider_refused", false, usage);
@@ -216,13 +223,9 @@ export function createOpenAISourcingProfileJudgeFromSender(
         );
       }
       return Object.freeze({
-        // Cost is priced from usage by the operations lane, as every OpenAI
-        // adapter here leaves it.
-        costMinor: 0,
-        inputTokenCount: response.usage?.input_tokens ?? 0,
+        ...usage,
         outcome: "succeeded",
         output,
-        outputTokenCount: response.usage?.output_tokens ?? 0,
       });
     },
   });

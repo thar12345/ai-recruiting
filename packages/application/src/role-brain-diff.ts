@@ -1,12 +1,19 @@
 import { roleBrainDiffOutputSchema } from "@provena/contracts";
 import {
   groundRoleBrainDiff,
+  type AiRunCost,
   type GroundedRoleBrainDiffProposal,
   type RoleBrainDiffBaseItem,
+  type ModelUsage,
   type RoleBrainDiffDecision,
   type RoleBrainSection,
 } from "@provena/domain";
 
+import {
+  priceOpenAiRun,
+  systemAiRunClock,
+  type AiRunClock,
+} from "./ai-run-cost.ts";
 import type { RoleBrainActor } from "./role-brain.ts";
 
 export const roleBrainDiffErrorCodes = [
@@ -124,7 +131,7 @@ export type CompleteRoleBrainDiffCommand = Readonly<{
   aiRunId: string;
   changeSetId: string;
   claimToken: string;
-  costMinor: number;
+  cost: AiRunCost;
   inputTokenCount: number;
   jobId: string;
   output: unknown;
@@ -140,11 +147,12 @@ export type CompleteRoleBrainDiffPortResult = Readonly<{
 
 export type RoleBrainDiffExtractorOutcome =
   | Readonly<{
-      costMinor: number;
       inputTokenCount: number;
       outcome: "succeeded";
       output: unknown;
       outputTokenCount: number;
+      /** What the provider reported; the command prices it. Null when none. */
+      usage: ModelUsage | null;
     }>
   | Readonly<{
       errorCode: RoleBrainDiffErrorCode;
@@ -353,6 +361,7 @@ export async function runRoleBrainDiff(
   extractor: RoleBrainDiffExtractorPort,
   jobId: string,
   claimToken: string,
+  clock: AiRunClock = systemAiRunClock,
 ): Promise<RunRoleBrainDiffResult> {
   if (!uuidPattern.test(jobId) || !uuidPattern.test(claimToken)) {
     return safeRunResult(jobId, "not_found");
@@ -450,7 +459,7 @@ export async function runRoleBrainDiff(
     aiRunId: claim.aiRunId,
     changeSetId: claim.changeSetId,
     claimToken: claim.claimToken,
-    costMinor: extracted.costMinor,
+    cost: priceOpenAiRun(claim.model, extracted.usage, clock),
     inputTokenCount: extracted.inputTokenCount,
     jobId,
     output: parsed.data,

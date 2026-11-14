@@ -39,7 +39,7 @@ const exaQueryPlan = Object.freeze({
 export const cardsRequirementId = "held-the-role";
 export const cardsRequirementLabel = "Held the current role for two years";
 
-const exaChecklistSpec = sourcingSearchSpecSchema.parse({
+export const exaChecklistSpec = sourcingSearchSpecSchema.parse({
   kind: "checklist",
   schemaVersion: 2,
   queryPlan: exaQueryPlan,

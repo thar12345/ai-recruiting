@@ -35,9 +35,455 @@
       "opening": "Opening {target}",
       "remove": "Remove"
     },
+    "Chat": {
+      "shell": {
+        "documentTitle": "Chat – Provena OS",
+        "conversationDocumentTitle": "{title} – Provena OS",
+        "newChatTitle": "New chat",
+        "sidebar": {
+          "chatsLabel": "Chats",
+          "untitled": "Untitled chat",
+          "newChat": "New chat",
+          "searchLabel": "Search chats",
+          "searchPlaceholder": "Search chats",
+          "searchHint": "Searches titles and your own messages.",
+          "searching": "Searching",
+          "searchEmpty": "No chats match that search.",
+          "listFailed": "Chats couldn't be loaded. Try again in a moment.",
+          "recent": "Recent",
+          "archived": "Archived",
+          "viewLabel": "Show chats",
+          "recentEmpty": "Your chats will appear here.",
+          "archivedEmpty": "You have no archived chats.",
+          "unread": "Unread",
+          "answering": "Answering",
+          "loadMore": "Show more",
+          "loadingMore": "Loading",
+          "recentUnavailable": "Recent chats couldn't be loaded.",
+          "moreLabel": "More",
+          "moreNavigationLabel": "More pages"
+        },
+        "home": {
+          "heading": "Who are we hiring for today?",
+          "suggestionsLabel": "Suggestions",
+          "suggestions": {
+            "attention": "Which of my roles need attention?",
+            "drafts": "Show me my draft roles",
+            "company": "Tell me about a company"
+          },
+          "activeRoles": {
+            "heading": "Your active roles",
+            "empty": "You have no active roles yet.",
+            "unavailable": "Your roles couldn't be loaded.",
+            "atCompany": " · {company}",
+            "allRoles": "All roles"
+          },
+          "waiting": {
+            "heading": "Waiting on you",
+            "empty": "Nothing is waiting on you right now.",
+            "unavailable": "Some of what is waiting on you couldn't be loaded.",
+            "listLabel": "What is waiting on you",
+            "pack": {
+              "link": "{role} at {company}",
+              "summary": "Search {number, number} finished with {count, plural, one {# match} other {# matches}}. Open the chat to review them.",
+              "summaryUnknown": "Search {number, number} finished. Open the chat to review the candidates."
+            },
+            "triage": {
+              "link": "{count, plural, one {# new reply} other {# new replies}} to review",
+              "summary": "Open triage to read and answer them."
+            },
+            "tasks": {
+              "link": "{count, plural, one {# open task} other {# open tasks}}",
+              "summary": "Open tasks, including client decisions from Slack."
+            }
+          }
+        },
+        "composer": {
+          "label": "Message",
+          "placeholder": "Ask about a role or a company",
+          "send": "Send",
+          "stop": "Stop",
+          "starting": "Starting",
+          "hint": "Enter sends. Shift and Enter adds a line.",
+          "notice": {
+            "busy": "An answer is already on its way in this chat. Wait for it, or stop it.",
+            "rateLimited": "You're sending messages quickly. Wait a moment and try again.",
+            "turnLimit": "Several of your chats are answering at once. Wait for one to finish.",
+            "archived": "This chat is archived. Restore it to continue.",
+            "notSetUp": "Chat isn't available on this server yet.",
+            "notFound": "That chat or focus couldn't be found.",
+            "retryNotAllowed": "That answer can't be retried.",
+            "tooLong": "That message is too long.",
+            "stopFailed": "That answer couldn't be stopped. Try again.",
+            "unavailable": "Something went wrong. Try again."
+          }
+        },
+        "focus": {
+          "groupLabel": "Focus",
+          "company": "Company",
+          "role": "Role",
+          "anyCompany": "Any company",
+          "anyRole": "Any role",
+          "roleWithCompany": "{role} at {company}",
+          "companyLabel": "Company: {name}",
+          "roleLabel": "Role: {name}",
+          "companyUnnamed": "Company",
+          "roleUnnamed": "Role",
+          "unavailable": "Companies and roles couldn't be loaded, so the focus can't be changed."
+        },
+        "conversation": {
+          "logLabel": "Conversation",
+          "you": "You",
+          "working": "Working",
+          "sending": "Sending",
+          "olderNotice": "Showing the newest {count, number} items. Earlier ones aren't shown.",
+          "readOnly": "A teammate shared this chat with you. You can read it but not reply.",
+          "readOnlyInterrupted": "This answer was interrupted.",
+          "archivedBanner": "This chat is archived.",
+          "restore": "Restore",
+          "restoring": "Restoring",
+          "details": "Chat details",
+          "failedRetry": "Retry",
+          "failedRetrying": "Retrying",
+          "failedTitle": "That answer didn't finish",
+          "failed": {
+            "rateLimited": "The model is busy right now. Try again in a moment.",
+            "tooSlow": "That took too long, so it was stopped.",
+            "tooLong": "This chat is too long to continue. Start a new chat.",
+            "notSetUp": "Chat isn't set up on this server.",
+            "generic": "I couldn't finish that answer."
+          }
+        },
+        "details": {
+          "description": "Change what this chat is about, its name, who can read it, and whether it is archived.",
+          "saved": "Saved.",
+          "error": {
+            "busy": "Wait for the answer to finish, or stop it, then try again.",
+            "conflict": "This chat changed in the meantime. The latest version is showing; try again.",
+            "forbidden": "You can't change this chat.",
+            "invalid": "That change wasn't valid.",
+            "not_found": "That chat or focus couldn't be found.",
+            "unavailable": "That change couldn't be saved. Try again."
+          },
+          "focus": {
+            "heading": "Focus",
+            "save": "Save focus",
+            "saving": "Saving"
+          },
+          "rename": {
+            "heading": "Name",
+            "label": "Chat name",
+            "save": "Save name",
+            "saving": "Saving"
+          },
+          "share": {
+            "heading": "Sharing",
+            "legend": "Who can read this chat",
+            "private": "Only me",
+            "link": "Teammates with the link",
+            "linkHint": "A teammate with chat access who opens the link can read the chat. They can't reply.",
+            "save": "Save sharing",
+            "saving": "Saving",
+            "copy": "Copy link",
+            "copied": "Link copied."
+          },
+          "archive": {
+            "heading": "Archive",
+            "description": "An archived chat leaves your recent chats. You can restore it later.",
+            "archive": "Archive chat",
+            "archiving": "Archiving",
+            "restore": "Restore chat",
+            "restoring": "Restoring"
+          }
+        }
+      },
+      "display": {
+        "factList": {
+          "label": "Details"
+        },
+        "companyList": {
+          "label": "Companies",
+          "headcount": "{count, plural, one {# person} other {# people}}"
+        },
+        "suggestedActions": {
+          "label": "Suggested replies"
+        },
+        "sourceLinkLabel": "Opens {title} in a new tab"
+      },
+      "toolResult": {
+        "loading": "Loading",
+        "unsupported": "This result can't be shown in this version.",
+        "memberIdentity": {
+          "signedInAs": "Signed in as {name}",
+          "signedIn": "Signed in"
+        },
+        "companyList": {
+          "label": "Companies"
+        },
+        "conversationFocus": {
+          "set": "Focus set to {focus}",
+          "cleared": "Focus cleared"
+        },
+        "roleList": {
+          "company": "At {company}",
+          "labels": {
+            "active": "Active roles",
+            "draft": "Draft roles",
+            "archived": "Archived roles"
+          }
+        },
+        "counts": "{active, number} active, {draft, number} draft, {archived, number} archived",
+        "role": {
+          "unassigned": "Unassigned",
+          "assignedUnnamed": "Assigned",
+          "assignedTo": "Assigned to {name}",
+          "weeklyTarget": "Weekly approval target: {count, number}",
+          "setupComplete": "Setup complete",
+          "setupIncomplete": "{count, plural, one {# setup item left} other {# setup items left}}",
+          "setupLabel": "Setup",
+          "setupDone": "Set up",
+          "setupNotDone": "Not set up",
+          "setupItems": {
+            "jobDescription": "Job description",
+            "slackChannel": "Slack channel",
+            "scheduling": "Scheduling link",
+            "hiringManager": "Hiring manager"
+          }
+        },
+        "empty": {
+          "companyList": {
+            "title": "No companies found",
+            "description": "No company matches that search."
+          },
+          "roleList": {
+            "title": "No roles to show",
+            "description": "There are no roles in this view."
+          },
+          "sourcingPackList": {
+            "title": "No candidate packs yet",
+            "description": "This role has no search runs yet."
+          },
+          "sourcingPack": {
+            "title": "No candidates in this pack",
+            "description": "This run found no matches or near misses."
+          }
+        },
+        "roleBrief": {
+          "label": "Role context",
+          "roleBrain": "Role Brain",
+          "companyBrain": "Company Brain",
+          "jobDescription": "Job description",
+          "items": "{count, plural, one {# item} other {# items}}",
+          "noItems": "Nothing saved yet",
+          "noJobDescription": "No job description yet",
+          "characters": "{count, number} characters",
+          "brainState": {
+            "absent": "Not started",
+            "notApproved": "Not approved",
+            "approved": "Approved",
+            "changedSinceApproval": "Changed since approval"
+          },
+          "source": {
+            "pastedText": "Pasted text",
+            "uploadedFile": "Uploaded file",
+            "url": "From a link"
+          }
+        },
+        "packList": {
+          "label": "Candidate packs",
+          "showing": "Showing {shown, number} of {total, number}",
+          "meta": "Search {thread, number} · Started {date}"
+        },
+        "pack": {
+          "heading": "Run {run, number}",
+          "thread": "Search {thread, number}",
+          "counts": "{matches, plural, one {# match} other {# matches}} · {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "matches": "Matches",
+          "nearMisses": "Near misses",
+          "moreCandidates": "+{count, number}",
+          "requirements": "Requirements",
+          "moreRequirements": "+{count, number} more",
+          "open": "Open",
+          "openLabel": "Open run {run, number} in Sourcing",
+          "status": {
+            "queued": "Queued",
+            "running": "Searching",
+            "evaluating": "Scoring candidates",
+            "partiallyCompleted": "Partly finished",
+            "completed": "Finished",
+            "failed": "Failed"
+          }
+        },
+        "candidate": {
+          "at": "{title} at {company}",
+          "experience": "{count, plural, one {# year} other {# years}} of experience",
+          "inRole": "{count, plural, one {# month} other {# months}} in the current role",
+          "requirements": "Requirements",
+          "noRequirements": "This search has no requirements.",
+          "open": "Open in Sourcing",
+          "band": {
+            "match": "Match",
+            "nearMiss": "Near miss"
+          },
+          "verdict": {
+            "met": "Met",
+            "notConfirmed": "Not confirmed",
+            "short": "Short"
+          }
+        }
+      },
+      "notices": {
+        "cancelled": "Stopped before it finished.",
+        "refused": {
+          "title": "I couldn't do that",
+          "invalidInput": "That request wasn't valid, so I didn't run it.",
+          "actorForbidden": "You don't have access to that.",
+          "notFound": "I couldn't find that.",
+          "scopeMismatch": "That is outside what this chat is focused on.",
+          "gateClosed": "That isn't switched on yet.",
+          "stateConflict": "That can't be done in its current state.",
+          "suppressed": "That is blocked because the person is suppressed.",
+          "idempotencyConflict": "That request was already used for something different.",
+          "limitReached": "A limit was reached, so I stopped.",
+          "notAllowed": "That isn't allowed."
+        },
+        "unavailable": {
+          "title": "Temporarily unavailable",
+          "retryable": "I couldn't reach this just now. Ask me again in a moment.",
+          "notRetryable": "This can't be read right now."
+        },
+        "conflict": {
+          "title": "Changed since I read it",
+          "company": "This company was updated after I read it. Ask me to read it again before acting on it.",
+          "role": "This role was updated after I read it. Ask me to read it again before acting on it.",
+          "generic": "This was updated after I read it. Ask me to read it again before acting on it."
+        },
+        "stopped": "You stopped this answer.",
+        "interrupted": {
+          "message": "This answer was interrupted.",
+          "retry": "Retry",
+          "retrying": "Retrying"
+        },
+        "expired": {
+          "title": "Details expired",
+          "description": "The details in this result were removed and can't be shown."
+        }
+      },
+      "proposal": {
+        "heading": "Proposed action",
+        "waiting": "Waiting for confirmation",
+        "errorTitle": "This proposal couldn't be loaded",
+        "errorDescription": "Ask me to prepare it again.",
+        "retry": "Try again",
+        "confirm": "Confirm",
+        "confirming": "Confirming",
+        "dismiss": "Dismiss",
+        "dismissing": "Dismissing",
+        "proposeAgain": "Propose again",
+        "proposeAgainMessage": "Please propose that again.",
+        "expiresIn": "Expires in {time}",
+        "viewerOnly": "Only the person who started this chat can confirm this.",
+        "items": {
+          "label": "Items",
+          "included": "{included, number} of {total, number} included",
+          "remove": "Remove {item}",
+          "restore": "Restore {item}",
+          "removed": "Removed",
+          "keepOne": "Keep at least one item to confirm."
+        },
+        "state": {
+          "confirming": "Confirming now. This updates when it finishes.",
+          "executed": "Done. Search {number, number} started.",
+          "executedUnnumbered": "Done. The search started.",
+          "partiallyExecuted": "Partly done. Some items were not applied.",
+          "failed": "This didn't go through, and nothing was started.",
+          "stale": "What this was based on changed after I proposed it, so nothing was started.",
+          "expired": "This expired after 30 minutes, and nothing was started.",
+          "dismissed": "You dismissed this. Nothing was started.",
+          "cancelled": "This was withdrawn before you could confirm it."
+        },
+        "failure": {
+          "actor_forbidden": "You don't have access to start this search.",
+          "company_inactive": "The company isn't active.",
+          "other_thread_run_active": "A search is already running for this Role in another chat.",
+          "plan_missing": "The saved search has no plan to run.",
+          "role_brain_not_approved": "The Role Brain isn't approved yet.",
+          "role_locked": "The Role isn't active.",
+          "run_active": "A search is already running for this Role.",
+          "turn_in_flight": "The search chat is busy. Try again in a moment."
+        },
+        "error": {
+          "archived": "This chat is archived. Restore it to confirm.",
+          "conflict": "This proposal changed. Reload the chat and try again.",
+          "gate_closed": "Searching isn't switched on yet, so this can't run.",
+          "invalid": "That request wasn't valid. Reload the chat and try again.",
+          "not_found": "I couldn't find this proposal.",
+          "stale": "This proposal is out of date. Ask me to propose it again.",
+          "unavailable": "That didn't go through. Try again."
+        },
+        "sourcingRun": {
+          "title": "Run the saved search",
+          "company": "At {company}",
+          "search": "Search chat {number, number}: {title}",
+          "searchUntitled": "Search chat {number, number}",
+          "version": "Saved version {version, number}",
+          "spend": "Costs up to {cap, number, usd}",
+          "matches": "Looks for up to {count, number} matches",
+          "factsLabel": "What will run"
+        }
+      },
+      "job": {
+        "heading": "Search status",
+        "headingNumbered": "Search {number, number} status",
+        "stepsLabel": "Progress",
+        "stepState": {
+          "done": "Done",
+          "current": "In progress",
+          "waiting": "Waiting"
+        },
+        "steps": {
+          "queued": "Starting",
+          "searching": "Searching",
+          "reading": "Reading {count, plural, one {# profile} other {# profiles}}",
+          "judging": "Judging the profiles"
+        },
+        "end": {
+          "done": "Done: {count, plural, one {# match} other {# matches}}",
+          "doneWithNearMisses": "Done: {matches, plural, one {# match} other {# matches}} and {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "doneUnknown": "Done",
+          "stopped": "Stopped",
+          "failed": "Failed: {reason}"
+        },
+        "spend": "Spent {spent, number, usd} of {cap, number, usd}",
+        "spendUncapped": "Spent {spent, number, usd}",
+        "openSourcing": "Open the Sourcing tab",
+        "halted": "This status stopped updating. Reload the page to see where the search is."
+      },
+      "labels": {
+        "suppressed": "Suppressed"
+      },
+      "panel": {
+        "loading": "Loading details",
+        "empty": {
+          "title": "Nothing to show",
+          "description": "There are no details to show here yet."
+        },
+        "error": {
+          "title": "Couldn't load these details",
+          "description": "Try again in a moment."
+        }
+      },
+      "roleStatus": {
+        "active": "Active",
+        "draft": "Draft",
+        "paused": "Paused",
+        "archived": "Archived"
+      }
+    },
     "Shell": {
       "appName": "Provena OS",
       "navigationLabel": "Primary navigation",
+      "chat": "Chat",
       "roles": "Roles",
       "triage": "Triage",
       "triageUnread": "Triage, {count, number} unread",
@@ -1084,16 +1530,6 @@
           "locked": {
             "crustEra": "This chat was made with the previous search. Start a new persona to search again."
           },
-          "companyList": {
-            "label": "Companies",
-            "headcount": "{count, plural, one {# person} other {# people}}"
-          },
-          "factList": {
-            "label": "Details"
-          },
-          "suggestedActions": {
-            "label": "Suggested replies"
-          },
           "questionOptions": {
             "submit": "Send answers",
             "submitting": "Sending",
@@ -1206,6 +1642,7 @@
               "sourcingRunSpecInvalid": "This search can't be run as written.",
               "sourcingScoringIncomplete": "Some profiles weren't judged. Try again to judge only those.",
               "roleInactive": "The Role isn't active, so the search stopped.",
+              "requesterInactive": "The person who started this search no longer has access, so the search stopped.",
               "workflowRetriesExhausted": "The search kept failing and was given up.",
               "unknown": "Something went wrong."
             },
@@ -4433,6 +4870,142 @@
       "selectActive": "Active",
       "selectDraft": "Draft",
       "loading": "Loading placeholder"
+    },
+    "chatKit": {
+      "documentTitle": "Chat components – Provena OS",
+      "title": "Chat components",
+      "description": "Every component the chat is built from, in each state it can show.",
+      "link": "Chat components",
+      "backLink": "Colour book",
+      "sections": {
+        "toolResults": {
+          "title": "Tool results",
+          "description": "What the agent's tools return, drawn by the renderer in every state a call can be in."
+        },
+        "display": {
+          "title": "Parts the model chooses",
+          "description": "Text, facts, companies from a data provider, and suggested replies."
+        },
+        "notices": {
+          "title": "Notices",
+          "description": "Conflicts, refusals, outages and turns that did not finish."
+        },
+        "proposal": {
+          "title": "Proposal card",
+          "description": "The frame a proposed change sits in until the Member confirms it, the card in every state it can be in, and the status card of the search a confirmation started."
+        },
+        "panel": {
+          "title": "Side panel",
+          "description": "Docks to the right on a wide screen and fills the screen on a phone."
+        }
+      },
+      "groups": {
+        "memberIdentity": "Member identity",
+        "conversationFocus": "Focus set",
+        "conversationTitle": "Chat renamed",
+        "companyList": "Company list",
+        "companyCard": "Company card",
+        "roleList": "Role list",
+        "roleCard": "Role card",
+        "sourcingRunProposal": "Search proposal summary",
+        "roleBrief": "Role context card",
+        "sourcingPackList": "Pack list",
+        "sourcingPack": "Pack card",
+        "candidateProfile": "Candidate profile card",
+        "text": "Text",
+        "factList": "Fact list",
+        "providerCompanies": "Companies from a data provider",
+        "suggestedActions": "Suggested actions",
+        "conflict": "Conflict notice",
+        "refusal": "Refusal notice",
+        "unavailable": "Unavailable notice",
+        "cancelled": "Cancelled call",
+        "stopped": "Stopped turn",
+        "interrupted": "Interrupted turn",
+        "detailsExpired": "Details expired notice",
+        "suppressed": "Suppressed label",
+        "suppressionGate": "Suppression gate",
+        "unsupported": "Unsupported part",
+        "proposalShell": "Proposal card shell",
+        "proposalCard": "Proposed action card",
+        "jobStatusCard": "Search status card",
+        "sidePanel": "Side panel"
+      },
+      "states": {
+        "loading": "Loading",
+        "ready": "Ready",
+        "empty": "Empty",
+        "nameUnknown": "Name unknown",
+        "companyOnly": "Company only",
+        "cleared": "Cleared",
+        "withLogoAndDomain": "With logo and domain",
+        "withoutDomain": "Without domain",
+        "dashboardRows": "Dashboard rows with health",
+        "companyRows": "Company rows without health",
+        "setupComplete": "Setup complete",
+        "setupIncomplete": "Setup incomplete",
+        "refusedNotFound": "Refused: not found",
+        "refusedSuppressed": "Refused: suppressed",
+        "unavailableRetryable": "Unavailable, can retry",
+        "unavailableFinal": "Unavailable, cannot retry",
+        "default": "Default",
+        "attachedActions": "With suggested replies attached",
+        "enabled": "Enabled",
+        "disabled": "Disabled",
+        "idle": "Idle",
+        "retrying": "Retrying",
+        "pending": "Waiting for confirmation",
+        "error": "Error",
+        "ended": "Ended",
+        "pendingBatch": "Pending, with items to remove",
+        "pendingBatchRemoved": "Pending, with an item removed",
+        "pendingViewer": "Pending, for someone who cannot confirm",
+        "pendingConfirming": "Pending, confirm in flight",
+        "pendingNotice": "Pending, after a click that did not go through",
+        "confirming": "Being confirmed",
+        "confirmingTakeover": "Confirm click gone quiet",
+        "executed": "Executed",
+        "partiallyExecuted": "Partly executed",
+        "failedKnown": "Failed, reason known",
+        "failedUnknown": "Failed, reason unknown",
+        "stale": "Stale",
+        "expired": "Expired",
+        "dismissed": "Dismissed",
+        "cancelled": "Cancelled",
+        "loadFailed": "Could not be read",
+        "suppressedPerson": "Suppressed person",
+        "allowedPerson": "Person who can be contacted",
+        "uncheckedPerson": "Not checked yet",
+        "matchesAndNearMisses": "Matches and near misses",
+        "matchesOnly": "Matches only, still scoring",
+        "suppressedCandidate": "With a suppressed candidate in the pack",
+        "redacted": "Redacted",
+        "withoutBrains": "Nothing saved yet",
+        "withoutDetails": "Without career details",
+        "suppressedProfile": "With a suppressed person",
+        "queued": "Queued",
+        "searching": "Searching",
+        "reading": "Reading profiles",
+        "judging": "Judging",
+        "done": "Done",
+        "stopped": "Stopped",
+        "halted": "No longer updating",
+        "withSpend": "With spend so far"
+      },
+      "panel": {
+        "openReady": "Open panel with details",
+        "openLoading": "Open panel while loading",
+        "openEmpty": "Open panel with nothing to show",
+        "openError": "Open panel with an error",
+        "title": "Role details",
+        "description": "Opens beside the chat on a wide screen and fills the screen on a phone."
+      },
+      "suppressionGate": {
+        "contact": "Contact",
+        "personSuppressed": "Synthetic person A",
+        "personAllowed": "Synthetic person B",
+        "personUnchecked": "Synthetic person C"
+      }
     }
   }
 }

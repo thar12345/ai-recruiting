@@ -330,6 +330,12 @@ export async function removeSyntheticMember(
       try {
         await owner.query("set local session_replication_role = replica");
         await owner.query("set local role provena_migrator");
+        // A chat pilot enrollment keeps the Member row from being deleted.
+        await owner.query(
+          `delete from app.chat_pilot_members as pilot
+           where pilot.member_id = $1::uuid`,
+          [ids.memberId],
+        );
         await owner.query(
           `delete from app.audit_events as audit_event
            where audit_event.member_id = $1::uuid

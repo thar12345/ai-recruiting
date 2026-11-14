@@ -12,7 +12,7 @@ Local only. Never aim these scripts at a hosted database or account.
 ## Never
 
 - Never start a live recording, comparison, canary or rehearsal without approval that names the command, the exact commit and the caps.
-- Never raise a cap, edit a price, or skip a guard so a run can finish. Caps live in `scripts/local/sourcing-chat-eval-core.ts`, `scripts/local/sourcing-canary-core.ts`, `scripts/local/exa-spend-ledger.ts` (the $5 Exa session cap), `scripts/local/ai-account-canary-core.ts` and `scripts/local/openai-model-prices.ts`. The Exa cap moves only with an explicit `--exa-cap-usd <dollars>` flag the user typed or approved by value.
+- Never raise a cap, edit a price, or skip a guard so a run can finish. Caps live in `scripts/local/sourcing-chat-eval-core.ts`, `scripts/local/agent-chat-eval-core.ts`, `scripts/local/sourcing-canary-core.ts`, `scripts/local/exa-spend-ledger.ts` (the $5 Exa session cap), `scripts/local/ai-account-canary-core.ts`. Dated prices live in `packages/domain/src/ai-model-prices.ts`. The Exa cap moves only with an explicit `--exa-cap-usd <dollars>` flag the user typed or approved by value.
 - Never retry past the built-in retry. A provider, credit or rate failure is a blocker: report it.
 - Never print, paste, log or pass a credential on a command line. Never read `apps/workflows/.env.local`, and never look for `EXA_API_KEY`: the user exports it. Never run `pnpm local:ai:configure` yourself: it needs the user at a terminal.
 - Never paste raw provider responses or candidate data into the conversation or a PR.
@@ -26,7 +26,7 @@ Local only. Never aim these scripts at a hosted database or account.
 1. **Run the provider-free evals first.** They need no credential and cost nothing.
    - `pnpm --filter @provena/integrations test` runs the whole integrations package.
    - To run one file, add a name filter: `pnpm --filter @provena/integrations test sourcing-chat-evaluation`.
-   - If you touched a `scripts/local/` eval or canary script, run `pnpm test:scripts`.
+   - If you touched a `scripts/local/` eval or canary script, run `pnpm test:scripts`. That run includes the agent chat replay, `scripts/local/agent-chat-evaluation.test.ts`.
    - Fix real failures at the cause. Read `references/evaluation-fixtures.md` for case fields, scoring and which test reads which fixture.
 
 2. **Decide whether a live run is needed.**
@@ -37,6 +37,7 @@ Local only. Never aim these scripts at a hosted database or account.
    | Fixture `expect` revised                           | None. Rescore stored runs (step 5) |
    | New fixture cases                                  | Optional named-case run (step 4)   |
    | `sourcing_chat_turn` prompt text or schema         | Re-record the fixture (step 4)     |
+   | `agent_chat_turn` prompt, tool or model change     | Agent chat recorder (step 4)       |
    | Model or reasoning effort                          | Comparison run (step 4)            |
    | Role or Company Brain prompt, or account behaviour | AI account canary (step 6)         |
    | Sourcing run, scan or judgement behaviour          | Sourcing canary (step 6)           |
@@ -45,6 +46,7 @@ Local only. Never aim these scripts at a hosted database or account.
 
 3. **Obtain approval, then preview.** Ask for approval that states the commands, the commit, and the Exa and OpenAI USD caps. Read the current caps from preview output, not memory. Preview is the default mode and makes no network or database call:
    - `pnpm local:ai:sourcing-chat:record`
+   - `pnpm local:ai:agent-chat:record`
    - `pnpm local:sourcing:canary -- preview` and `pnpm local:ai:canary -- preview`
 
    Check the preview lists the cases you expect. Read `references/live-recording.md` before any live command.
@@ -54,7 +56,9 @@ Local only. Never aim these scripts at a hosted database or account.
    - Compare a model or effort, written to a scratch file only: add `--model <id> --effort <level> --out .provena-local-sourcing-eval/<name>.json`.
    - Try named cases on their own ledger: add `--cases <id,id,...> --out ...`.
 
-   The prompt row comes from the local database. To change the prompt first, hand off to `shipping-a-prompt-version`. A recording that stops writes nothing to the fixture. Do not resume it: report it.
+   - Re-record the agent chat fixture: `pnpm local:ai:agent-chat:record -- --confirm-record-agent-chat <sha>`. Its flags and guards are in `references/live-recording.md`.
+
+   The sourcing prompt row comes from the local database; the agent chat prompt comes from its seeding migration, checked against the reviewed pin, so that recorder needs no database. To change the prompt first, hand off to `shipping-a-prompt-version`. A recording that stops writes nothing to the fixture. Do not resume it: report it.
 
 5. **Compare and rescore.** This is provider-free and read-only:
    - `pnpm local:ai:sourcing-chat:compare -- .provena-local-sourcing-eval/*.json`

@@ -1,0 +1,344 @@
+import type { ReactNode } from "react";
+
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  InfoIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { useTranslations } from "next-intl";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
+import type {
+  ConfirmProposedActionCode,
+  DismissProposedActionCode,
+  ProposedActionView,
+} from "@/features/chat/proposal-action-state";
+
+/** What the card tells the Member about a click that did not go through. */
+export type ProposedActionNotice =
+  ConfirmProposedActionCode | DismissProposedActionCode;
+
+export type ProposedActionCardLoad =
+  | Readonly<{ kind: "failed" }>
+  | Readonly<{ kind: "loading" }>
+  | Readonly<{ kind: "loaded"; view: ProposedActionView }>;
+
+export type ProposedActionCardViewProps = Readonly<{
+  /** The proposed change, drawn by the kind that proposed it. */
+  children: ReactNode;
+  /** Item keys the Member has left out while the proposal is pending. */
+  excludedItemKeys: readonly string[];
+  /** Names for batch items; an item without one is named by its key. */
+  itemLabels?: Readonly<Record<string, string>> | undefined;
+  load: ProposedActionCardLoad;
+  notice: ProposedActionNotice | null;
+  onConfirm: () => void;
+  onDismiss: () => void;
+  onProposeAgain: () => void;
+  onRetry: () => void;
+  onToggleItem: (key: string) => void;
+  /** Milliseconds left, counted down by the caller from the database clock. */
+  remainingMs: number;
+  sendDisabled: boolean;
+  submitting: "confirm" | "dismiss" | null;
+}>;
+
+const knownFailures = [
+  "actor_forbidden",
+  "company_inactive",
+  "other_thread_run_active",
+  "plan_missing",
+  "role_brain_not_approved",
+  "role_locked",
+  "run_active",
+  "turn_in_flight",
+] as const;
+type KnownFailure = (typeof knownFailures)[number];
+
+/** A removed item is struck through and also says "Removed", never colour alone. */
+const removedItemStyle = "text-muted-foreground line-through";
+
+function isKnownFailure(code: string | null): code is KnownFailure {
+  return knownFailures.some((known) => known === code);
+}
+
+/** "24:31". The minutes are not capped: a proposal lives for thirty. */
+export function formatRemaining(milliseconds: number): string {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return `${String(minutes)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** The same time left as a machine-readable duration, "PT24M31S". */
+function isoDuration(milliseconds: number): string {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  return `PT${String(Math.floor(seconds / 60))}M${String(seconds % 60)}S`;
+}
+
+function Items({
+  excludedItemKeys,
+  itemLabels,
+  items,
+  onToggleItem,
+  submitting,
+  toggleable,
+}: Readonly<{
+  excludedItemKeys: readonly string[];
+  itemLabels: Readonly<Record<string, string>> | undefined;
+  items: ProposedActionView["items"];
+  onToggleItem: (key: string) => void;
+  submitting: boolean;
+  toggleable: boolean;
+}>) {
+  const t = useTranslations("Product.Chat.proposal.items");
+  if (items.length === 0) return null;
+  const included = items.length - excludedItemKeys.length;
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <p className="type-label text-muted-foreground">
+        {t("included", { included, total: items.length })}
+      </p>
+      <ul aria-label={t("label")} className="flex flex-col gap-1">
+        {items.map((item) => {
+          const removed = excludedItemKeys.includes(item.key);
+          const name = itemLabels?.[item.key] ?? item.key;
+          return (
+            <li
+              className="flex min-w-0 items-center gap-2 type-body"
+              key={item.key}
+            >
+              <span
+                className={cn(
+                  "min-w-0 break-words",
+                  removed && removedItemStyle,
+                )}
+              >
+                {name}
+              </span>
+              {removed ? (
+                <span className="type-caption text-muted-foreground">
+                  {t("removed")}
+                </span>
+              ) : null}
+              {toggleable ? (
+                <Button
+                  className="ml-auto shrink-0"
+                  disabled={submitting}
+                  onClick={() => {
+                    onToggleItem(item.key);
+                  }}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  {removed
+                    ? t("restore", { item: name })
+                    : t("remove", { item: name })}
+                </Button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {toggleable && included === 0 ? (
+        <p className="type-caption text-muted-foreground" role="status">
+          {t("keepOne")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function NoticeAlert({ notice }: Readonly<{ notice: ProposedActionNotice }>) {
+  const t = useTranslations("Product.Chat.proposal.error");
+  return (
+    <Alert role="alert" variant="destructive">
+      <CircleAlertIcon aria-hidden="true" />
+      <AlertDescription>{t(notice)}</AlertDescription>
+    </Alert>
+  );
+}
+
+function Outcome({ view }: Readonly<{ view: ProposedActionView }>) {
+  const t = useTranslations("Product.Chat.proposal.state");
+  const failure = useTranslations("Product.Chat.proposal.failure");
+  switch (view.status) {
+    case "confirming":
+      return (
+        <p
+          aria-busy="true"
+          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          role="status"
+        >
+          <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          {t("confirming")}
+        </p>
+      );
+    case "executed": {
+      const number = view.result?.runNumber;
+      return (
+        <Alert role="status" variant="success">
+          <CircleCheckIcon aria-hidden="true" />
+          <AlertDescription>
+            {typeof number === "number"
+              ? t("executed", { number })
+              : t("executedUnnumbered")}
+          </AlertDescription>
+        </Alert>
+      );
+    }
+    case "partially_executed":
+      return (
+        <Alert role="status" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{t("partiallyExecuted")}</AlertDescription>
+        </Alert>
+      );
+    case "failed":
+      return (
+        <Alert role="status" variant="destructive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertDescription>
+            {isKnownFailure(view.outcomeCode)
+              ? failure(view.outcomeCode)
+              : t("failed")}
+          </AlertDescription>
+        </Alert>
+      );
+    case "stale":
+    case "expired":
+      return (
+        <Alert role="status" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{t(view.status)}</AlertDescription>
+        </Alert>
+      );
+    case "dismissed":
+    case "cancelled":
+      return (
+        <Alert role="status" variant="info">
+          <InfoIcon aria-hidden="true" />
+          <AlertDescription>{t(view.status)}</AlertDescription>
+        </Alert>
+      );
+    case "pending":
+      return null;
+  }
+}
+
+/** Ended in a way another proposal can answer: the content moved on or time ran out. */
+function offersProposeAgain(status: ProposedActionView["status"]): boolean {
+  return status === "stale" || status === "expired" || status === "cancelled";
+}
+
+/**
+ * The proposal card as the Member sees it, drawn from what the database said
+ * last. It owns no state and calls no action: the container passes both in, so
+ * the same view draws every state on the specimen page.
+ */
+export function ProposedActionCardView({
+  children,
+  excludedItemKeys,
+  itemLabels,
+  load,
+  notice,
+  onConfirm,
+  onDismiss,
+  onProposeAgain,
+  onRetry,
+  onToggleItem,
+  remainingMs,
+  sendDisabled,
+  submitting,
+}: ProposedActionCardViewProps) {
+  const t = useTranslations("Product.Chat.proposal");
+
+  if (load.kind === "loading") return <ProposalCardShell state="loading" />;
+  if (load.kind === "failed") {
+    return (
+      <ProposalCardShell
+        actions={
+          <Button onClick={onRetry} size="sm" type="button" variant="outline">
+            {t("retry")}
+          </Button>
+        }
+        state="error"
+      />
+    );
+  }
+
+  const { view } = load;
+  const busy = submitting !== null;
+  const pending = view.status === "pending";
+  const allRemoved =
+    view.items.length > 0 && excludedItemKeys.length >= view.items.length;
+  const canAct = view.canConfirm && (pending || view.status === "confirming");
+
+  const actions = canAct ? (
+    <>
+      <Button
+        aria-busy={submitting === "confirm"}
+        disabled={busy || allRemoved}
+        onClick={onConfirm}
+        size="sm"
+        type="button"
+      >
+        {submitting === "confirm" ? t("confirming") : t("confirm")}
+      </Button>
+      {pending ? (
+        <Button
+          aria-busy={submitting === "dismiss"}
+          disabled={busy}
+          onClick={onDismiss}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          {submitting === "dismiss" ? t("dismissing") : t("dismiss")}
+        </Button>
+      ) : null}
+    </>
+  ) : offersProposeAgain(view.status) ? (
+    <Button
+      disabled={sendDisabled}
+      onClick={onProposeAgain}
+      size="sm"
+      type="button"
+      variant="outline"
+    >
+      {t("proposeAgain")}
+    </Button>
+  ) : undefined;
+
+  return (
+    <ProposalCardShell actions={actions} state={pending ? "pending" : "ended"}>
+      {children}
+      <Items
+        excludedItemKeys={pending ? excludedItemKeys : view.excludedItemKeys}
+        itemLabels={itemLabels}
+        items={view.items}
+        onToggleItem={onToggleItem}
+        submitting={busy}
+        toggleable={pending && view.canConfirm}
+      />
+      {pending ? (
+        <p className="type-caption text-muted-foreground">
+          <time dateTime={isoDuration(remainingMs)}>
+            {t("expiresIn", { time: formatRemaining(remainingMs) })}
+          </time>
+        </p>
+      ) : (
+        <Outcome view={view} />
+      )}
+      {pending && !view.canConfirm ? (
+        <p className="type-caption text-muted-foreground">{t("viewerOnly")}</p>
+      ) : null}
+      {notice === null ? null : <NoticeAlert notice={notice} />}
+    </ProposalCardShell>
+  );
+}

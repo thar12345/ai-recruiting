@@ -19,7 +19,7 @@
 | Workflow integration        | `scripts/local/verify-workflow-runtime.ts`, `apps/workflows/testkit/verify-*-integration.ts`                                                                          | `pnpm test:integration`                                                            | The production workflows build serves the exact function registry to the Dev Server. Canary, outbox dispatch, provider reconcile and per-capability journeys run for real. | `local:setup` right before, zero Members, free ports. |
 | Browser (Playwright)        | `apps/web/e2e/*.spec.ts`, `apps/web/playwright*.config.ts`                                                                                                            | `pnpm test:e2e`, `pnpm test:e2e:ci`                                                | User journeys, gate-on and gate-off server states, axe checks.                                                                                                             | `local:setup`, zero Members, Chromium, free ports.    |
 | Backup recovery smoke       | `scripts/backup/verify-production-backup-recovery.smoke.ts`                                                                                                           | `pnpm backup:recovery:smoke`                                                       | Backup login, dump, restore into an isolated database, row counts.                                                                                                         | Fresh `local:setup` stack.                            |
-| Provider-free AI evals      | `packages/integrations/test/*-evaluation.test.ts` and fixtures                                                                                                        | `pnpm --filter @provena/integrations test`                                         | Recorded model output replays and scores with no key.                                                                                                                      | None.                                                 |
+| Provider-free AI evals      | `packages/integrations/test/*-evaluation.test.ts`, `scripts/local/agent-chat-evaluation.test.ts` and fixtures                                                         | `pnpm --filter @provena/integrations test`, `pnpm test:scripts`                    | Recorded model output replays and scores with no key.                                                                                                                      | None.                                                 |
 | Live canaries               | `scripts/local/{ai-account,sourcing}-canary*.ts`, `scripts/local/exa-spend-ledger.ts`, `scripts/local/canary-evidence/LOCAL_*_EVIDENCE.json`                          | `pnpm local:ai:canary`, `local:sourcing:canary`                                    | Real account, pipeline and model behavior with spending caps and chained evidence.                                                                                         | Real keys, explicit approval. Never in CI.            |
 
 ## Testkit
@@ -31,12 +31,30 @@
   campaign copy, outbox (`InMemoryOutbox`, `RecordingEventPublisher`,
   `RecordingOperatorAlerts`), provisioning, sending, webhooks and contact
   enrichment. A fake imports a pure contract subpath so it uses the real parser.
+- Agent tools: `FakeAgentToolPorts` and `agentToolContext` in
+  `packages/testkit/src/agent-tool-fakes.ts` implement `AgentToolPorts` over
+  synthetic Members, Companies and Roles, and over the sourcing runs, results,
+  profiles and Brain text in `packages/testkit/src/agent-sourcing-fakes.ts`. A
+  per-method scenario forces `actor_forbidden`, `not_found` or a throw, and
+  `calls` records every port that ran. The tool tests live in `packages/testkit/test/agent-tools.test.ts` because
+  `agent-tools` cannot depend on the testkit.
+- Agent model and evals: `FakeAgentModel` in
+  `packages/testkit/src/agent-model-fake.ts` plays scripted steps and
+  `FakeAgentTurnStore` in `agent-turn-store-fake.ts` stands in for the runner's
+  doors. `agentModelScenarios` in `agent-model-scenarios.ts` names whole turns.
+  `runAgentEvalTurn` and `scoreAgentEvalCase` in `agent-chat-eval.ts` run one
+  turn of the real runner and toolbox around any model port and score it against
+  a data-only expectation.
 - Clock: `TestClock` and `testUuid` in `packages/testkit/src/clock.ts`. Leases,
   backoff and outbox jitter depend on time and row UUIDs.
 - Personal-data canary: `packages/testkit/src/personal-data-canary.ts` holds
   synthetic emails, phones, LinkedIn URLs, bodies and credentials.
   `assertNoPersonalData` runs the domain's event allowlist and free-text detectors
   and names path and kind, never the value.
+  `packages/testkit/test/personal-data-canary.test.ts` holds the positive
+  controls that make it fail on injected data, and the chat route test reads the
+  lines the real logger factory writes
+  (`apps/web/src/app/api/chat/turns/handler.test.ts`).
 - Conformance: `packages/testkit/src/provider-effect-conformance.ts` defines
   scenarios without a runner, so the in-memory fake and the worker database adapter
   answer the same questions. `src/sending-sync-cases.ts` is shared the same way.

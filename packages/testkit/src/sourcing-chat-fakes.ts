@@ -4,6 +4,7 @@ import type {
   SourcingChatAgentRequest,
   SourcingChatTurnFailureCode,
 } from "@provena/application";
+import { syntheticModelUsage } from "./model-usage.ts";
 
 /**
  * What the fake sourcing chat agent returns, named by what it decided rather
@@ -265,10 +266,10 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
     if (scenario === "analyzes") {
       return Object.freeze({
         analysis: cannedAnalysis(),
-        costMinor: 0,
         inputTokenCount: 0,
         outcome: "analyzed" as const,
         outputTokenCount: 0,
+        usage: syntheticModelUsage(0, 0),
       }) satisfies SourcingChatAgentOutcome;
     }
 
@@ -309,10 +310,10 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         parsed.untrustedToolResult?.results?.[0]?.matches?.[0] ?? null;
       return Object.freeze({
         assumptions: Object.freeze([]),
-        costMinor: 0,
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        usage: syntheticModelUsage(0, 0),
         questions: null,
         reply:
           match === null
@@ -352,10 +353,10 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
       const matchCount = parsed.untrustedToolResult?.matchCount ?? null;
       return Object.freeze({
         assumptions: Object.freeze([]),
-        costMinor: 0,
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        usage: syntheticModelUsage(0, 0),
         questions: null,
         reply:
           matchCount === null
@@ -398,10 +399,10 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
       const values = parsed.untrustedToolResult?.values ?? [];
       return Object.freeze({
         assumptions: Object.freeze([]),
-        costMinor: 0,
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        usage: syntheticModelUsage(0, 0),
         questions: null,
         reply:
           values.length === 0
@@ -457,10 +458,10 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         assumptions: Object.freeze([
           "Defined high-growth as at least 100% year-over-year headcount growth.",
         ]),
-        costMinor: 0,
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        usage: syntheticModelUsage(0, 0),
         questions: null,
         reply:
           companies.length === 0
@@ -528,10 +529,10 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         assumptions: Object.freeze([
           "Searched the web for the YC W21 batch, then resolved the named company.",
         ]),
-        costMinor: 0,
         inputTokenCount: 0,
         outcome: "drafted" as const,
         outputTokenCount: 0,
+        usage: syntheticModelUsage(0, 0),
         questions: null,
         reply:
           match === null
@@ -546,10 +547,10 @@ export class FakeSourcingChatAgent implements SourcingChatAgentPort {
         scenario === "question"
           ? Object.freeze(["The request did not say full-time or contract."])
           : Object.freeze([]),
-      costMinor: 0,
       inputTokenCount: 0,
       outcome: "drafted" as const,
       outputTokenCount: 0,
+      usage: syntheticModelUsage(0, 0),
       questions: null,
       reply:
         scenario === "question"

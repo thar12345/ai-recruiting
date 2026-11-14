@@ -14,6 +14,7 @@ import {
   classifyOpenAIResponseError,
   classifyOpenAIThrownError,
 } from "../openai-provider-failure.ts";
+import { readResponsesUsage } from "../openai-usage.ts";
 
 type OpenAIResponseSender = Readonly<{
   create: (
@@ -160,11 +161,11 @@ export function createOpenAIRoleBrainExtractorFromSender(
         return failure("role_brain_output_invalid", false);
       }
       return Object.freeze({
-        costMinor: 0,
         inputTokenCount: response.usage?.input_tokens ?? 0,
         outcome: "succeeded",
         output,
         outputTokenCount: response.usage?.output_tokens ?? 0,
+        usage: readResponsesUsage(response),
       });
     },
   });

@@ -70,11 +70,17 @@ describe("OpenAI Role Brain weekly diff adapter", () => {
         outputSchema: roleBrainDiffJsonSchema,
       }),
     ).resolves.toEqual({
-      costMinor: 0,
       inputTokenCount: 20,
       outcome: "succeeded",
       output: { proposals: [] },
       outputTokenCount: 10,
+      usage: {
+        cachedInputTokens: 0,
+        inputTokens: 20,
+        outputTokens: 10,
+        reasoningTokens: 0,
+        webSearchCalls: 0,
+      },
     });
     expect(sender.create).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -1,0 +1,495 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  isToolResultKind,
+  toolRefusalCodes,
+  toolResultDataSchemas,
+  toolResultKinds,
+  toolResultSchemas,
+} from "../src/index.js";
+
+const guid = "00000000-0000-4000-8000-000000000001";
+const company = { companyId: guid, name: "Northwind", slug: "northwind" };
+
+const samples = {
+  conversation_focus: {
+    companyId: guid,
+    companyName: "Northwind",
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+  },
+  conversation_title: { applied: true, title: "Northwind staff engineer" },
+  company_detail: {
+    companyId: guid,
+    logoVersion: null,
+    name: "Northwind",
+    primaryDomain: null,
+    roleCounts: { active: 1, archived: 0, draft: 2 },
+    slug: "northwind",
+  },
+  company_list: {
+    companies: [
+      {
+        companyId: guid,
+        logoVersion: "3",
+        name: "Northwind",
+        primaryDomain: "northwind.example.test",
+        slug: "northwind",
+      },
+    ],
+  },
+  member_identity: {
+    displayName: null,
+    focus: { companyId: null, roleId: null },
+    memberId: guid,
+  },
+  sourcing_run_proposal: {
+    companyName: "Northwind",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    proposalId: guid,
+    requestedMatchCount: 50,
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+    thread: { number: 2, title: null },
+    versionNumber: 3,
+  },
+  role_detail: {
+    company,
+    roleId: guid,
+    setup: {
+      hiringManagerConfigured: false,
+      jobDescription: null,
+      schedulingConfigured: false,
+      slackChannelConfigured: true,
+      weeklyApprovalTarget: 5,
+    },
+    status: "active",
+    title: "Staff Engineer",
+  },
+  candidate_profile: {
+    band: "near_miss",
+    candidateId: guid,
+    currentCompanyName: "Northwind",
+    currentTitle: "Staff Engineer",
+    fullName: "Ada Lovelace",
+    headline: null,
+    location: null,
+    monthsInCurrentRole: 19,
+    packId: guid,
+    personId: guid,
+    requirements: [
+      {
+        explanation: "Built the ledger.",
+        id: "payments",
+        label: "Payments depth",
+        protected: false,
+        verdict: "short",
+      },
+    ],
+    roleId: guid,
+    threadId: guid,
+    yearsOfExperience: 11,
+  },
+  role_brief: {
+    company,
+    companyBrain: {
+      itemCount: 1,
+      items: [{ section: "what_they_do", text: "Builds payments tools" }],
+      truncated: false,
+      versionNumber: 1,
+    },
+    jobDescription: {
+      characterCount: 11,
+      sourceKind: "url",
+      text: "Staff role.",
+      truncated: false,
+    },
+    part: null,
+    roleBrain: {
+      itemCount: 1,
+      items: [{ section: "must_have", text: "Owns payments" }],
+      state: "approved",
+      truncated: false,
+      versionNumber: 2,
+    },
+    roleId: guid,
+    status: "active",
+    title: "Staff Engineer",
+  },
+  sourcing_pack: {
+    createdAt: "2026-11-01T10:00:00.000Z",
+    matchCandidates: [
+      {
+        band: "match",
+        candidateId: guid,
+        initials: "AL",
+        personId: guid,
+        verdicts: ["met", "not_confirmed"],
+      },
+    ],
+    matches: 1,
+    nearMissCandidates: [],
+    nearMisses: 0,
+    packId: guid,
+    requirements: [
+      { id: "held-the-role", label: "Held the role", protected: false },
+      { id: "early-career", label: "Early career", protected: true },
+    ],
+    roleId: guid,
+    runNumber: 3,
+    status: "completed",
+    threadId: guid,
+    threadNumber: 2,
+  },
+  sourcing_pack_list: {
+    packs: [
+      {
+        createdAt: "2026-11-01T10:00:00.000Z",
+        matches: 2,
+        nearMisses: 1,
+        packId: guid,
+        readable: true,
+        runNumber: 3,
+        source: "exa_search",
+        status: "evaluating",
+        threadId: guid,
+        threadNumber: 2,
+      },
+    ],
+    roleId: guid,
+    total: 1,
+  },
+  role_list: {
+    company: null,
+    counts: { active: 1, archived: 0, draft: 0 },
+    roles: [
+      {
+        assignee: null,
+        company,
+        health: null,
+        roleId: guid,
+        status: "paused",
+        title: "Staff Engineer",
+      },
+    ],
+    status: "active",
+  },
+} as const satisfies Record<(typeof toolResultKinds)[number], unknown>;
+
+describe("tool result kinds", () => {
+  it("is a frozen list of unique lowercase tokens", () => {
+    expect(Object.isFrozen(toolResultKinds)).toBe(true);
+    expect(new Set(toolResultKinds).size).toBe(toolResultKinds.length);
+    for (const kind of toolResultKinds) {
+      expect(kind).toMatch(/^[a-z][a-z0-9_]*$/u);
+    }
+  });
+
+  it("narrows a string to a kind only when it is registered", () => {
+    expect(isToolResultKind("role_list")).toBe(true);
+    expect(isToolResultKind("sourcing_run")).toBe(false);
+    expect(isToolResultKind("toString")).toBe(false);
+  });
+});
+
+describe("tool refusal codes", () => {
+  it("is a frozen list of unique lowercase tokens", () => {
+    expect(Object.isFrozen(toolRefusalCodes)).toBe(true);
+    expect(new Set(toolRefusalCodes).size).toBe(toolRefusalCodes.length);
+    for (const code of toolRefusalCodes) {
+      expect(code).toMatch(/^[a-z][a-z0-9_]*$/u);
+    }
+  });
+});
+
+describe("tool result data schemas", () => {
+  it("has exactly one frozen schema for every kind", () => {
+    expect(Object.isFrozen(toolResultDataSchemas)).toBe(true);
+    expect(Object.keys(toolResultDataSchemas).toSorted()).toEqual(
+      [...toolResultKinds].toSorted(),
+    );
+  });
+
+  it.each(toolResultKinds)(
+    "parses a sample %s and refuses an extra key",
+    (kind) => {
+      const sample = samples[kind];
+
+      expect(toolResultDataSchemas[kind].safeParse(sample).success).toBe(true);
+      expect(
+        toolResultDataSchemas[kind].safeParse({ ...sample, extra: true })
+          .success,
+      ).toBe(false);
+    },
+  );
+
+  it("accepts a focus that names a Company only, and one that names nothing", () => {
+    for (const focus of [
+      { ...samples.conversation_focus, roleId: null, roleTitle: null },
+      {
+        companyId: null,
+        companyName: null,
+        roleId: null,
+        roleTitle: null,
+      },
+    ]) {
+      expect(
+        toolResultDataSchemas.conversation_focus.safeParse(focus).success,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses a focus with a malformed id and a title that is empty or missing", () => {
+    expect(
+      toolResultDataSchemas.conversation_focus.safeParse({
+        ...samples.conversation_focus,
+        roleId: "not-an-id",
+      }).success,
+    ).toBe(false);
+    expect(
+      toolResultDataSchemas.conversation_title.safeParse({
+        applied: false,
+        title: "",
+      }).success,
+    ).toBe(false);
+    expect(
+      toolResultDataSchemas.conversation_title.safeParse({ applied: true })
+        .success,
+    ).toBe(false);
+  });
+
+  it("refuses a sourcing proposal with an unreadable expiry, an unknown key or a bad number", () => {
+    const proposal = toolResultDataSchemas.sourcing_run_proposal;
+    expect(proposal.safeParse(samples.sourcing_run_proposal).success).toBe(
+      true,
+    );
+    for (const changed of [
+      { expiresAt: "tomorrow" },
+      { versionNumber: 0 },
+      { requestedMatchCount: 0 },
+      { costCapMicroUsd: -1 },
+      { roleId: "not-an-id" },
+      { thread: { number: 0, title: null } },
+      { thread: { number: 1 } },
+      { cost: "free" },
+    ])
+      expect(
+        proposal.safeParse({ ...samples.sourcing_run_proposal, ...changed })
+          .success,
+      ).toBe(false);
+  });
+
+  it("holds a pack to one verdict per requirement for every candidate", () => {
+    const pack = samples.sourcing_pack;
+    const [candidate] = pack.matchCandidates;
+
+    expect(
+      toolResultDataSchemas.sourcing_pack.safeParse({
+        ...pack,
+        matchCandidates: [{ ...candidate, verdicts: ["met"] }],
+      }).success,
+    ).toBe(false);
+    expect(
+      toolResultDataSchemas.sourcing_pack.safeParse({
+        ...pack,
+        nearMissCandidates: [
+          {
+            ...candidate,
+            band: "near_miss",
+            verdicts: ["short", "short", "met"],
+          },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("bounds a pack, its candidates and every text", () => {
+    const pack = samples.sourcing_pack;
+    const [candidate] = pack.matchCandidates;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.sourcing_pack.safeParse(value).success;
+
+    expect(
+      parse({
+        ...pack,
+        matchCandidates: Array.from({ length: 50 }, () => candidate),
+      }),
+    ).toBe(true);
+    expect(
+      parse({
+        ...pack,
+        matchCandidates: Array.from({ length: 51 }, () => candidate),
+      }),
+    ).toBe(false);
+    expect(parse({ ...pack, status: "cancelled" })).toBe(false);
+    expect(parse({ ...pack, createdAt: "yesterday" })).toBe(false);
+    expect(
+      parse({
+        ...pack,
+        matchCandidates: [{ ...candidate, verdicts: ["met", "maybe"] }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...pack,
+        matchCandidates: [{ ...candidate, initials: "ABCDEFGHI" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...pack,
+        matchCandidates: [{ ...candidate, fullName: "Ada Lovelace" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...pack,
+        requirements: Array.from({ length: 13 }, (_, index) => ({
+          id: `r-${String(index)}`,
+          label: "R",
+          protected: false,
+        })),
+      }),
+    ).toBe(false);
+  });
+
+  it("bounds the Role brief's items and job description", () => {
+    const brief = samples.role_brief;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.role_brief.safeParse(value).success;
+    const items = (count: number, text = "x") =>
+      Array.from({ length: count }, () => ({ section: "must_have", text }));
+
+    expect(
+      parse({ ...brief, roleBrain: { ...brief.roleBrain, items: items(80) } }),
+    ).toBe(true);
+    expect(
+      parse({ ...brief, roleBrain: { ...brief.roleBrain, items: items(81) } }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...brief,
+        companyBrain: {
+          ...brief.companyBrain,
+          items: items(1, "x".repeat(601)),
+        },
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...brief,
+        jobDescription: { ...brief.jobDescription, text: "x".repeat(8_000) },
+      }),
+    ).toBe(true);
+    expect(
+      parse({
+        ...brief,
+        jobDescription: { ...brief.jobDescription, text: "x".repeat(8_001) },
+      }),
+    ).toBe(false);
+    expect(parse({ ...brief, part: "transcript" })).toBe(false);
+    expect(
+      parse({ ...brief, roleBrain: { ...brief.roleBrain, state: "stale" } }),
+    ).toBe(false);
+  });
+
+  it("holds a profile to the words and numbers the card draws", () => {
+    const profile = samples.candidate_profile;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.candidate_profile.safeParse(value).success;
+
+    expect(parse({ ...profile, estimatedAge: 34 })).toBe(false);
+    expect(parse({ ...profile, yearsOfExperience: -1 })).toBe(false);
+    expect(parse({ ...profile, fullName: "" })).toBe(false);
+    expect(
+      parse({
+        ...profile,
+        requirements: [{ ...profile.requirements[0], verdict: "pass" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...profile,
+        requirements: [
+          { ...profile.requirements[0], explanation: "x".repeat(401) },
+        ],
+      }),
+    ).toBe(false);
+  });
+
+  it("refuses a status outside the Role lifecycle", () => {
+    expect(
+      toolResultDataSchemas.role_detail.safeParse({
+        ...samples.role_detail,
+        status: "deleted",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("tool result envelope schemas", () => {
+  const resource = {
+    currentLockVersion: null,
+    expectedLockVersion: "6",
+    resourceId: guid,
+    resourceType: "candidate",
+  };
+
+  it("has exactly one frozen schema for every kind", () => {
+    expect(Object.isFrozen(toolResultSchemas)).toBe(true);
+    expect(Object.keys(toolResultSchemas).toSorted()).toEqual(
+      [...toolResultKinds].toSorted(),
+    );
+  });
+
+  it.each(toolResultKinds)("parses every status of a %s result", (kind) => {
+    const schema = toolResultSchemas[kind];
+    const data = samples[kind];
+
+    for (const result of [
+      { data, replayed: false, status: "ok" },
+      { data, proposalId: guid, status: "proposed" },
+      { reason: "stale_version", resource, status: "conflict" },
+      { code: "not_found", reason: "role_not_found", status: "refused" },
+      { reason: "database_down", retryable: true, status: "unavailable" },
+    ]) {
+      expect(schema.safeParse(result).success, result.status).toBe(true);
+    }
+  });
+
+  it.each(toolResultKinds)("refuses a %s result it does not know", (kind) => {
+    const schema = toolResultSchemas[kind];
+    const data = samples[kind];
+
+    for (const result of [
+      { data, replayed: false, status: "queued" },
+      { data, replayed: false },
+      { code: "teapot", reason: "x", status: "refused" },
+      { code: "not_found", reason: 1, status: "refused" },
+      {
+        reason: "lock_conflict",
+        resource: { ...resource, resourceId: 1 },
+        status: "conflict",
+      },
+      { reason: "other", resource, status: "conflict" },
+      { reason: "x", retryable: "yes", status: "unavailable" },
+      { data, extra: true, replayed: false, status: "ok" },
+      { data: { ...data, extra: true }, replayed: false, status: "ok" },
+      null,
+      "ok",
+    ]) {
+      expect(schema.safeParse(result).success).toBe(false);
+    }
+  });
+
+  it("keeps an unknown conflict resource type, which readers word generically", () => {
+    expect(
+      toolResultSchemas.role_detail.safeParse({
+        reason: "lock_conflict",
+        resource: { ...resource, resourceType: "something_new" },
+        status: "conflict",
+      }).success,
+    ).toBe(true);
+  });
+});

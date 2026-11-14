@@ -14,6 +14,7 @@ const webServerConfigKeys = [
   "appVersion",
   "browserSentryDsn",
   "databaseUrl",
+  "exaSearchAvailable",
   "healthcheckToken",
   "inngestDev",
   "inngestEventKey",
@@ -45,6 +46,7 @@ describe("web server environment", () => {
       appVersion: "0123456789abcdef0123456789abcdef01234567",
       browserSentryDsn: "https://public@example.invalid/1",
       databaseUrl: hostedWebEnv.DATABASE_URL,
+      exaSearchAvailable: false,
       inngestDev: false,
       logLevel: "info",
       otelServiceName: "provena-web",
@@ -59,6 +61,31 @@ describe("web server environment", () => {
       workflowsOrigin: "https://workflows-staging.provena.example",
     });
     expect(Object.isFrozen(config)).toBe(true);
+  });
+
+  it("reads the optional OpenAI key for the agent chat turn", () => {
+    const config = parseWebServerEnv({
+      ...hostedWebEnv,
+      OPENAI_API_KEY: "test-only-openai-key",
+    });
+    expect(config.openAiApiKey).toBe("test-only-openai-key");
+    expect(Object.keys(parseWebServerEnv(hostedWebEnv))).not.toContain(
+      "openAiApiKey",
+    );
+    expect(
+      Object.keys(parseWebServerEnv({ ...hostedWebEnv, OPENAI_API_KEY: "" })),
+    ).not.toContain("openAiApiKey");
+  });
+
+  it("rejects a placeholder OpenAI key on hosted web without echoing it", () => {
+    const thrown = renderThrownValue(() =>
+      parseWebServerEnv({ ...hostedWebEnv, OPENAI_API_KEY: "fake-local-only" }),
+    );
+    expect(thrown).toMatch(/OPENAI_API_KEY/u);
+    expect(thrown).not.toContain("fake-local-only");
+    expect(() =>
+      parseWebServerEnv({ ...localWebEnv, OPENAI_API_KEY: "fake-local-only" }),
+    ).not.toThrow();
   });
 
   it("parses exact local Inngest development settings", () => {
@@ -97,6 +124,7 @@ describe("web server environment", () => {
   );
 
   it.each([
+    ["EXA_SEARCH_AVAILABLE", "exaSearchAvailable"],
     ["TRIAGE_INBOX_ENABLED", "triageInboxEnabled"],
     ["TRIAGE_CLASSIFIER_ENABLED", "triageClassifierEnabled"],
     ["TRIAGE_REPLY_SEND_ENABLED", "triageReplySendEnabled"],
@@ -199,13 +227,14 @@ describe("web server environment", () => {
 
   it.each(
     [
+      "EXA_SEARCH_AVAILABLE",
       "TRIAGE_INBOX_ENABLED",
       "TRIAGE_CLASSIFIER_ENABLED",
       "TRIAGE_REPLY_SEND_ENABLED",
     ].flatMap((name) =>
       ["0", "true", "TRUE", " 1", "1 "].map((value) => [name, value] as const),
     ),
-  )("rejects non-exact Triage gate %s=%j", (name, value) => {
+  )("rejects non-exact gate %s=%j", (name, value) => {
     expect(() => parseWebServerEnv({ ...hostedWebEnv, [name]: value })).toThrow(
       new RegExp(name, "u"),
     );
