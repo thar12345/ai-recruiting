@@ -200,6 +200,7 @@ export {
   normalizeRoleSchedulingUrl,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
+  roleWeeklyApprovalTargetDefault,
   roleWeeklyApprovalTargetMaximum,
   roleWeeklyApprovalTargetMinimum,
   type NormalizedRoleCompanySelection,

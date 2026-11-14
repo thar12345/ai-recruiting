@@ -98,6 +98,8 @@ export type RoleIntakeValidationResult =
 
 export const roleWeeklyApprovalTargetMinimum = 1 as const;
 export const roleWeeklyApprovalTargetMaximum = 50 as const;
+/** What a Role starts with when the Member names no weekly approval target. */
+export const roleWeeklyApprovalTargetDefault = 3 as const;
 export const rolePastedJobDescriptionMaximumCharacters = 250_000 as const;
 export const roleJobDescriptionUrlMaximumCharacters = 2_048 as const;
 
