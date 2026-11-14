@@ -70,8 +70,18 @@ type Refusal = Extract<
 
 export type FakeAgentTurnStoreOptions = Readonly<{
   clock?: TestClock;
+  /** Company names by id for the context the model sees; others read "Fake Company". */
+  companyNames?: Readonly<Record<string, string>>;
   /** The Member's display name, as the context door returns it. */
   displayName?: string | null;
+  /** The prompt a started turn carries; the default is a stand-in. */
+  prompt?: Readonly<{
+    model: string;
+    reasoningEffort: string | null;
+    template: string;
+  }>;
+  /** Role titles by id for the context the model sees; others read "Fake Role". */
+  roleTitles?: Readonly<Record<string, string>>;
   /** Answers every request with this refusal and writes nothing. */
   refuseWith?: Exclude<Refusal, "replayed" | "started">;
 }>;
@@ -99,14 +109,24 @@ export class FakeAgentTurnStore
     string,
     { companyId: string | null; ownerMemberId: string; roleId: string | null }
   >();
+  readonly #companyNames: Readonly<Record<string, string>>;
   readonly #displayName: string | null;
+  readonly #prompt: NonNullable<FakeAgentTurnStoreOptions["prompt"]>;
   readonly #refuseWith: FakeAgentTurnStoreOptions["refuseWith"];
+  readonly #roleTitles: Readonly<Record<string, string>>;
   #sequence = 100;
 
   constructor(options: FakeAgentTurnStoreOptions = {}) {
     this.clock =
       options.clock ?? new TestClock(new Date("2026-11-13T09:00:00Z"));
+    this.#companyNames = options.companyNames ?? {};
     this.#displayName = options.displayName ?? "Fake Member";
+    this.#prompt = options.prompt ?? {
+      model: "fake-model",
+      reasoningEffort: "low",
+      template: "FAKE PROMPT",
+    };
+    this.#roleTitles = options.roleTitles ?? {};
     this.#refuseWith = options.refuseWith;
   }
 
@@ -260,10 +280,10 @@ export class FakeAgentTurnStore
       leaseExpiresAt: new Date(turn.leaseExpiresAt ?? 0),
       outcome: "started",
       prompt: {
-        model: "fake-model",
+        model: this.#prompt.model,
         provider: "fake",
-        reasoningEffort: "low",
-        template: "FAKE PROMPT",
+        reasoningEffort: this.#prompt.reasoningEffort,
+        template: this.#prompt.template,
         versionId: testUuid(9),
       },
       runnerToken: turn.runnerToken ?? "",
@@ -457,10 +477,16 @@ export class FakeAgentTurnStore
     const context: AgentTurnContext = {
       conversation: {
         companyId: conversation.companyId,
-        companyName: conversation.companyId === null ? null : "Fake Company",
+        companyName:
+          conversation.companyId === null
+            ? null
+            : (this.#companyNames[conversation.companyId] ?? "Fake Company"),
         id: turn.conversationId,
         roleId: conversation.roleId,
-        roleTitle: conversation.roleId === null ? null : "Fake Role",
+        roleTitle:
+          conversation.roleId === null
+            ? null
+            : (this.#roleTitles[conversation.roleId] ?? "Fake Role"),
       },
       history,
       member: { displayName: this.#displayName },

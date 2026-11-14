@@ -8,6 +8,25 @@ export {
   type FakeAgentToolCall,
 } from "./agent-model-fake.ts";
 export {
+  agentModelScenarios,
+  type AgentModelScenarioName,
+} from "./agent-model-scenarios.ts";
+export {
+  agentEvalId,
+  runAgentEvalTurn,
+  scoreAgentEvalCase,
+  tapAgentModel,
+  type AgentEvalCheck,
+  type AgentEvalExpect,
+  type AgentEvalFocus,
+  type AgentEvalIdKey,
+  type AgentEvalModelStep,
+  type AgentEvalObservation,
+  type AgentEvalScore,
+  type AgentEvalToolCall,
+  type AgentEvalWorld,
+} from "./agent-chat-eval.ts";
+export {
   FakeAgentTurnStore,
   type FakeAgentTurnStoreOptions,
   type FakeStoredMessage,
@@ -30,7 +49,9 @@ export {
   FakeToolProposals,
   RecordingAgentAuditContext,
   agentToolContext,
+  agentToolFakeCompanies,
   agentToolFakeIds,
+  agentToolFakeRoles,
   type AgentToolFakeCompany,
   type AgentToolFakeMember,
   type AgentToolFakeOptions,

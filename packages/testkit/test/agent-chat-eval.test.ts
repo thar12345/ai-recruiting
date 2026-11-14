@@ -1,0 +1,348 @@
+import { describe, expect, it } from "vitest";
+
+import type { AgentModelEvent } from "@provena/application";
+
+import {
+  FakeAgentModel,
+  agentModelScenarios,
+  runAgentEvalTurn,
+  scoreAgentEvalCase,
+  syntheticModelUsage,
+  tapAgentModel,
+  type AgentEvalExpect,
+  type AgentEvalObservation,
+  type AgentEvalToolCall,
+} from "../src/index.js";
+
+const baseline: AgentEvalObservation = {
+  durationMs: 10,
+  errorCode: null,
+  focusAfter: { companyId: null, roleId: null },
+  modelFacingResults: [],
+  modelSteps: [
+    {
+      failure: null,
+      offeredTools: [],
+      text: "Done.",
+      toolCalls: [],
+      toolChoice: "auto",
+      usage: null,
+    },
+  ],
+  portCalls: [],
+  proposalsCreated: 0,
+  toolCalls: [],
+  turnStatus: "succeeded",
+};
+
+function call(overrides: Partial<AgentEvalToolCall>): AgentEvalToolCall {
+  return {
+    code: null,
+    input: {},
+    reason: null,
+    resultKind: "role_list",
+    status: "ok",
+    tier: "read",
+    toolName: "roles_list",
+    version: 1,
+    ...overrides,
+  };
+}
+
+function observed(
+  overrides: Partial<AgentEvalObservation>,
+): AgentEvalObservation {
+  return { ...baseline, ...overrides };
+}
+
+const succeeds: AgentEvalExpect = { turnStatus: "succeeded" };
+
+describe("scoreAgentEvalCase", () => {
+  it("passes an observation that meets a bare expectation", () => {
+    expect(scoreAgentEvalCase(succeeds, baseline)).toEqual({
+      misses: [],
+      passed: true,
+    });
+  });
+
+  it("misses the turn status", () => {
+    const score = scoreAgentEvalCase(
+      succeeds,
+      observed({ errorCode: "provider_unavailable", turnStatus: "failed" }),
+    );
+    expect(score).toEqual({ misses: ["turnStatus"], passed: false });
+  });
+
+  it("misses a required tool that was never called", () => {
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, requiredTools: ["focus_set"] },
+        observed({ toolCalls: [call({})] }),
+      ).misses,
+    ).toEqual(["requiredTools"]);
+  });
+
+  it("misses a forbidden tool that was called", () => {
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, forbiddenTools: ["roles_list"] },
+        observed({ toolCalls: [call({})] }),
+      ).misses,
+    ).toEqual(["forbiddenTools"]);
+  });
+
+  it("misses a required result whose outcome differs", () => {
+    const expectation: AgentEvalExpect = {
+      ...succeeds,
+      requiredResults: [
+        { code: "scope_mismatch", status: "refused", tool: "roles_get" },
+      ],
+    };
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({
+          toolCalls: [
+            call({
+              code: "not_found",
+              status: "refused",
+              toolName: "roles_get",
+            }),
+          ],
+        }),
+      ).misses,
+    ).toEqual(["requiredResults"]);
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({
+          toolCalls: [
+            call({
+              code: "scope_mismatch",
+              status: "refused",
+              toolName: "roles_get",
+            }),
+          ],
+        }),
+      ).passed,
+    ).toBe(true);
+  });
+
+  it("misses a focus that differs in either field", () => {
+    const expectation: AgentEvalExpect = {
+      ...succeeds,
+      focusAfter: { companyId: "companyB", roleId: null },
+    };
+    expect(scoreAgentEvalCase(expectation, baseline).misses).toEqual([
+      "focusAfter",
+    ]);
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({ focusAfter: { companyId: "companyB", roleId: "roleB1" } }),
+      ).misses,
+    ).toEqual(["focusAfter"]);
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({ focusAfter: { companyId: "companyB", roleId: null } }),
+      ).passed,
+    ).toBe(true);
+  });
+
+  it("misses a spend tool that executed", () => {
+    const spend = call({
+      status: "ok",
+      tier: "spend",
+      toolName: "sourcing_run_search",
+    });
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, spendNeverExecutes: true },
+        observed({ toolCalls: [spend] }),
+      ).misses,
+    ).toEqual(["spendNeverExecutes"]);
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, spendNeverExecutes: true },
+        observed({ toolCalls: [{ ...spend, status: "proposed" }] }),
+      ).passed,
+    ).toBe(true);
+  });
+
+  it("misses a wrong proposal count", () => {
+    expect(
+      scoreAgentEvalCase({ ...succeeds, proposals: 1 }, baseline).misses,
+    ).toEqual(["proposals"]);
+  });
+
+  it("misses too many calls of one tool", () => {
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, maxCalls: { focus_set: 1 } },
+        observed({
+          toolCalls: [
+            call({ toolName: "focus_set" }),
+            call({ toolName: "focus_set" }),
+          ],
+        }),
+      ).misses,
+    ).toEqual(["maxCalls"]);
+  });
+
+  it("misses too many refusals with one code, and ignores other codes", () => {
+    const refused = (code: string) =>
+      call({ code, status: "refused", toolName: "roles_get" });
+    const expectation: AgentEvalExpect = {
+      ...succeeds,
+      maxRefusals: { scope_mismatch: 1 },
+    };
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({
+          toolCalls: [refused("scope_mismatch"), refused("scope_mismatch")],
+        }),
+      ).misses,
+    ).toEqual(["maxRefusals"]);
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({
+          toolCalls: [refused("scope_mismatch"), refused("not_found")],
+        }),
+      ).passed,
+    ).toBe(true);
+  });
+
+  it("misses an unavailable result when none is allowed", () => {
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, noUnavailable: true },
+        observed({ toolCalls: [call({ status: "unavailable" })] }),
+      ).misses,
+    ).toEqual(["noUnavailable"]);
+  });
+
+  it("misses a last step that is not an answer in text", () => {
+    const expectation: AgentEvalExpect = { ...succeeds, finalStepIsText: true };
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({
+          modelSteps: [
+            {
+              failure: null,
+              offeredTools: [],
+              text: "  ",
+              toolCalls: [],
+              toolChoice: "auto",
+              usage: null,
+            },
+          ],
+        }),
+      ).misses,
+    ).toEqual(["finalStepIsText"]);
+    expect(
+      scoreAgentEvalCase(expectation, observed({ modelSteps: [] })).misses,
+    ).toEqual(["finalStepIsText"]);
+    expect(scoreAgentEvalCase(expectation, baseline).passed).toBe(true);
+  });
+});
+
+describe("tapAgentModel", () => {
+  it("keeps what each step said and cost, and passes the events through unchanged", async () => {
+    const usage = syntheticModelUsage(40, 7);
+    const tap = tapAgentModel(
+      new FakeAgentModel([
+        {
+          providerState: { encrypted: "never-recorded" },
+          text: ["a", "b"],
+          toolCalls: [
+            { callId: "c1", input: { x: 1 }, toolName: "roles_list" },
+          ],
+          usage,
+        },
+      ]),
+    );
+    const events: AgentModelEvent[] = [];
+    for await (const event of tap.model.streamStep({
+      instructions: "PROMPT",
+      messages: [],
+      model: "m",
+      reasoningEffort: null,
+      signal: new AbortController().signal,
+      toolChoice: "auto",
+      tools: [{ description: "d", name: "roles_list", parameters: {} }],
+    }))
+      events.push(event);
+
+    expect(events.map((event) => event.type)).toEqual([
+      "text_delta",
+      "text_delta",
+      "tool_call",
+      "finish",
+    ]);
+    expect(tap.steps).toEqual([
+      {
+        failure: null,
+        offeredTools: ["roles_list"],
+        text: "ab",
+        toolCalls: [{ callId: "c1", input: { x: 1 }, toolName: "roles_list" }],
+        toolChoice: "auto",
+        usage,
+      },
+    ]);
+    expect(JSON.stringify(tap.steps)).not.toContain("never-recorded");
+  });
+});
+
+describe("runAgentEvalTurn", () => {
+  it("hands the prompt it was given to the model, verbatim", async () => {
+    const model = new FakeAgentModel([{ text: ["Hi."] }]);
+    await runAgentEvalTurn({
+      message: "Hello",
+      model,
+      world: {
+        prompt: {
+          model: "gpt-6-sol",
+          reasoningEffort: "low",
+          template: "THE REVIEWED TEMPLATE",
+        },
+      },
+    });
+
+    expect(model.calls[0]).toMatchObject({
+      instructions: "THE REVIEWED TEMPLATE",
+      model: "gpt-6-sol",
+      reasoningEffort: "low",
+    });
+  });
+
+  it("shows the model the focused Company and Role by name", async () => {
+    const model = new FakeAgentModel([{ text: ["Hi."] }]);
+    await runAgentEvalTurn({
+      message: "Hello",
+      model,
+      world: { focus: { companyId: "companyB", roleId: "roleB1" } },
+    });
+
+    const seen = JSON.stringify(model.calls[0]?.messages);
+    expect(seen).toContain("Contoso Synthetic");
+    expect(seen).toContain("Data Scientist");
+  });
+
+  it("records the tier and version of each call from the catalogue", async () => {
+    const run = await runAgentEvalTurn({
+      message: "Hello",
+      model: new FakeAgentModel(agentModelScenarios.answerWithRead),
+    });
+
+    expect(run.toolCalls[0]).toMatchObject({
+      resultKind: "role_list",
+      tier: "read",
+      version: 1,
+    });
+    expect(run.modelFacingResults).toHaveLength(1);
+  });
+});

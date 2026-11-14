@@ -4,6 +4,7 @@ import type {
   AgentModelMessage,
   AgentModelPort,
   AgentModelStepRequest,
+  AgentModelToolSpec,
   AgentTurnErrorCode,
 } from "@provena/application";
 import type { ModelUsage } from "@provena/domain";
@@ -41,6 +42,8 @@ export type FakeAgentCall = Readonly<{
   reasoningEffort: string | null;
   toolChoice: "auto" | "none";
   toolNames: readonly string[];
+  /** The tool specs offered, so a test can hash exactly what the model saw. */
+  tools: readonly AgentModelToolSpec[];
 }>;
 
 function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
@@ -90,6 +93,7 @@ export class FakeAgentModel implements AgentModelPort {
         reasoningEffort: request.reasoningEffort,
         toolChoice: request.toolChoice,
         toolNames: request.tools.map((tool) => tool.name),
+        tools: request.tools,
       }),
     );
     const stepIndex = this.#index;

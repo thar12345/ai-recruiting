@@ -172,24 +172,27 @@ const defaultSetup: RoleIdentity["setup"] = Object.freeze({
 
 const createdAt = new Date("2026-11-01T00:00:00.000Z");
 
-const defaultCompanies: readonly AgentToolFakeCompany[] = Object.freeze([
-  Object.freeze({
-    companyId: agentToolFakeIds.companyA,
-    logoVersion: null,
-    name: "Northwind Synthetic",
-    primaryDomain: "northwind.example.test",
-    slug: "northwind-synthetic",
-  }),
-  Object.freeze({
-    companyId: agentToolFakeIds.companyB,
-    logoVersion: "3",
-    name: "Contoso Synthetic",
-    primaryDomain: null,
-    slug: "contoso-synthetic",
-  }),
-]);
+/** The Companies the fake serves unless a test brings its own. */
+export const agentToolFakeCompanies: readonly AgentToolFakeCompany[] =
+  Object.freeze([
+    Object.freeze({
+      companyId: agentToolFakeIds.companyA,
+      logoVersion: null,
+      name: "Northwind Synthetic",
+      primaryDomain: "northwind.example.test",
+      slug: "northwind-synthetic",
+    }),
+    Object.freeze({
+      companyId: agentToolFakeIds.companyB,
+      logoVersion: "3",
+      name: "Contoso Synthetic",
+      primaryDomain: null,
+      slug: "contoso-synthetic",
+    }),
+  ]);
 
-const defaultRoles: readonly AgentToolFakeRole[] = Object.freeze([
+/** The Roles the fake serves unless a test brings its own. */
+export const agentToolFakeRoles: readonly AgentToolFakeRole[] = Object.freeze([
   Object.freeze({
     assignee: Object.freeze({
       displayName: "Synthetic Owner",
@@ -317,13 +320,13 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     this.#briefs = options.briefs ?? defaultAgentToolFakeBriefs;
     this.#runs = options.runs ?? defaultAgentToolFakeRuns;
     this.#auditContext = options.auditContext;
-    this.#companies = options.companies ?? defaultCompanies;
+    this.#companies = options.companies ?? agentToolFakeCompanies;
     this.#conversation = Object.freeze({
       ...defaultConversation,
       ...options.conversation,
     });
     this.#members = options.members ?? defaultMembers;
-    this.#roles = options.roles ?? defaultRoles;
+    this.#roles = options.roles ?? agentToolFakeRoles;
     this.#scenarios = options.scenarios ?? {};
     this.#thrownMessage = options.thrownMessage ?? "synthetic port failure";
     this.#workspace = Object.freeze({
