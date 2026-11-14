@@ -48,9 +48,11 @@ export {
 export {
   FakeAgentToolPorts,
   FakeJobDescriptionResolver,
+  FakeToolCompanyLookup,
   FakeToolProposals,
   RecordingAgentAuditContext,
   agentToolContext,
+  fakeLookedUpCompany,
   agentToolFakeCompanies,
   agentToolFakeIds,
   agentToolFakeRoles,

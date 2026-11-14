@@ -15,7 +15,11 @@ import type {
   SourcingPacksPort,
   SourcingRunPort,
 } from "@provena/application";
-import type { ToolResult, ToolResultKind } from "@provena/contracts";
+import type {
+  AgentCompanyLookupResponse,
+  ToolResult,
+  ToolResultKind,
+} from "@provena/contracts";
 import type { z } from "zod";
 
 export { toolRefusalCodes } from "@provena/contracts";
@@ -101,6 +105,23 @@ export type ToolProposalPort = Readonly<{
   create: (proposal: ToolProposal) => Promise<CreateAgentProposedActionResult>;
 }>;
 
+/**
+ * Searches companies on the web for the agent. The host binds it to the turn and
+ * the tool call it runs for and sends it to the workflows app, which holds the
+ * provider key, so a tool never reaches the provider or the turn's cap itself.
+ * It never throws: a fault is an `unavailable` answer.
+ */
+export type ToolCompanyLookupPort = Readonly<{
+  lookup: (
+    request: Readonly<{ numResults: number; query: string }>,
+  ) => Promise<AgentCompanyLookupResponse>;
+}>;
+
+/** The providers a tool may call, each bound by the host to its own call. */
+export type ToolProviders = Readonly<{
+  companyLookup: ToolCompanyLookupPort;
+}>;
+
 export type ToolContext = Readonly<{
   /** The conversation owner, rechecked by every door. */
   actor: ToolActor;
@@ -127,6 +148,7 @@ export type ToolContext = Readonly<{
   now: () => Date;
   ports: AgentToolPorts;
   proposals: ToolProposalPort;
+  providers: ToolProviders;
   scope: ToolFocus;
 }>;
 

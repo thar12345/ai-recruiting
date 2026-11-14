@@ -38,6 +38,8 @@ import {
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  companyLookupEmptyFixture,
+  companyLookupFixture,
   sourcingBriefEmptyFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
@@ -85,6 +87,7 @@ type GroupId =
   | "cancelled"
   | "companyCard"
   | "companyList"
+  | "companyLookup"
   | "conflict"
   | "conversationFocus"
   | "conversationTitle"
@@ -487,6 +490,19 @@ function ToolResults() {
         <Sample state="focusKept">
           <ToolResultView
             call={okCall("role_draft", roleDraftFocusKeptFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="companyLookup">
+        <Sample state="loading">{loading("company_lookup_results")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("company_lookup_results", companyLookupFixture)}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("company_lookup_results", companyLookupEmptyFixture)}
           />
         </Sample>
       </Group>

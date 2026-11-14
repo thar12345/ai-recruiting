@@ -467,6 +467,10 @@ function databaseHandle(
     listAgentWaitingJobs: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    beginAgentCompanyLookup: vi.fn().mockResolvedValue({ outcome: "stale" }),
+    recordAgentCompanyLookupCost: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
     loadAgentSourcingBrief: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

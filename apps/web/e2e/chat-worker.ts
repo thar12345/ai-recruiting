@@ -16,6 +16,7 @@ import { createDatabase, type Database } from "@provena/database";
 import {
   FakeAgentModel,
   FakeJobDescriptionResolver,
+  FakeToolCompanyLookup,
   type FakeAgentStep,
 } from "@provena/testkit";
 import { createUIMessageStreamResponse } from "ai";
@@ -103,6 +104,9 @@ async function runStarted(
       memberMessage,
       now: () => new Date(),
       ports: database,
+      // The browser stories never reach the search provider: a lookup answers
+      // the synthetic companies the fake holds.
+      providers: { companyLookup: new FakeToolCompanyLookup() },
       proposals: {
         create: (proposal) =>
           createAgentProposedAction(database, {

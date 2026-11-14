@@ -1,6 +1,7 @@
 import type { AgentTool } from "./contract.ts";
 import { companiesGet } from "./companies/companies-get.ts";
 import { companiesSearch } from "./companies/companies-search.ts";
+import { companyLookup } from "./companies/company-lookup.ts";
 import { conversationRename } from "./conversations/conversation-rename.ts";
 import { focusSet } from "./conversations/focus-set.ts";
 import { candidateGetProfile } from "./candidates/candidate-get-profile.ts";
@@ -20,6 +21,7 @@ export const agentToolCatalogue: readonly AgentTool[] = Object.freeze([
   whoami,
   companiesSearch,
   companiesGet,
+  companyLookup,
   rolesList,
   rolesListOpen,
   rolesGet,

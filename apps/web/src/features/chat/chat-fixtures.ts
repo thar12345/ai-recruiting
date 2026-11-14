@@ -351,6 +351,40 @@ export const sourcingBriefReadyFixture: ToolResultData<"sourcing_brief"> = {
   versionNumber: 7,
 };
 
+export const companyLookupFixture: ToolResultData<"company_lookup_results"> = {
+  companies: [
+    {
+      description: "Builds payments tools for finance teams.",
+      foundedYear: 2018,
+      fundingTotalUsd: 4_700_000_000,
+      headcount: 1_200,
+      headquarters: { city: "Austin", country: "United States" },
+      latestRound: {
+        amountUsd: 300_000_000,
+        date: "2025-03",
+        name: "Series D",
+      },
+      name: "Ramp",
+      providerCompanyId: "ramp-com",
+    },
+    {
+      description: null,
+      foundedYear: null,
+      fundingTotalUsd: null,
+      headcount: null,
+      headquarters: null,
+      latestRound: null,
+      name: "Brex",
+      providerCompanyId: "brex-com",
+    },
+  ],
+  droppedCount: 1,
+  query: "corporate card and spend management companies",
+};
+
+export const companyLookupEmptyFixture: ToolResultData<"company_lookup_results"> =
+  { companies: [], droppedCount: 0, query: "no such kind of company" };
+
 export const roleDetailCompleteFixture: ToolResultData<"role_detail"> = {
   company: northwind,
   roleId: chatFixtureIds.roleA1,

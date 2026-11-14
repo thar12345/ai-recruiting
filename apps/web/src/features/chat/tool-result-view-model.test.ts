@@ -10,6 +10,8 @@ import {
   companyDetailFixture,
   companyListEmptyFixture,
   companyListFixture,
+  companyLookupEmptyFixture,
+  companyLookupFixture,
   conflictFixture,
   conversationFocusClearedFixture,
   conversationFocusCompanyFixture,
@@ -383,6 +385,50 @@ describe("role results", () => {
         model: { focusMoved: false, jobDescriptionSource: "pasted_text" },
       },
     });
+  });
+
+  it("maps a company lookup to rows with a place, and an empty one to the empty notice", () => {
+    expect(
+      toToolCallView(okCall("company_lookup_results", companyLookupFixture)),
+    ).toEqual({
+      kind: "company_lookup_results",
+      view: {
+        model: {
+          droppedCount: 1,
+          query: "corporate card and spend management companies",
+          rows: [
+            {
+              description: "Builds payments tools for finance teams.",
+              foundedYear: 2018,
+              headcount: 1_200,
+              name: "Ramp",
+              place: "Austin, United States",
+              providerCompanyId: "ramp-com",
+              roundName: "Series D",
+            },
+            {
+              description: null,
+              foundedYear: null,
+              headcount: null,
+              name: "Brex",
+              place: null,
+              providerCompanyId: "brex-com",
+              roundName: null,
+            },
+          ],
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("company_lookup_results", companyLookupEmptyFixture),
+      ),
+    ).toMatchObject({
+      view: { messageKey: "toolResult.empty.companyLookup", state: "empty" },
+    });
+    expect(keyExists("toolResult.empty.companyLookup.title")).toBe(true);
+    expect(keyExists("toolResult.empty.companyLookup.description")).toBe(true);
   });
 
   it("maps a search brief to its items in order and which of them code requires", () => {

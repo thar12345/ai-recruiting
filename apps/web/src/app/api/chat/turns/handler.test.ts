@@ -20,6 +20,7 @@ const sentry = vi.hoisted(() => ({
 vi.mock("@sentry/nextjs", () => sentry);
 
 import type { AgentProposalCreationPort } from "@provena/application";
+import type { AgentCompanyLookupRequest } from "@provena/contracts";
 import type { ActiveMember } from "@provena/domain";
 import { createLogger } from "@provena/observability";
 import {
@@ -85,11 +86,34 @@ function setup(
     AgentProposalCreationPort["createAgentProposedAction"]
   >[0][] = [];
   const runnerTokens: string[] = [];
+  const lookups: {
+    correlationId: string;
+    request: AgentCompanyLookupRequest;
+  }[] = [];
   let closed = 0;
   let nextId = 0;
   const dependencies: ChatTurnsHandlerDependencies = {
     agentModel: () => model,
     clock: { nowMs: () => Date.now() },
+    companyLookup: async (request, correlationId) => {
+      lookups.push({ correlationId, request });
+      return {
+        companies: [
+          {
+            description: null,
+            foundedYear: null,
+            fundingTotalUsd: null,
+            headcount: null,
+            headquarters: null,
+            latestRound: null,
+            name: "Northwind Synthetic",
+            providerCompanyId: "northwind",
+          },
+        ],
+        droppedCount: 0,
+        outcome: "found",
+      };
+    },
     jobDescriptions: resolver,
     loadConfig: () => ({
       appOrigin: origin,
@@ -137,6 +161,7 @@ function setup(
     handle: createChatTurnsHandler(dependencies),
     tools,
     logs,
+    lookups,
     model,
     opened,
     proposals,
@@ -388,6 +413,51 @@ describe("a normal turn", () => {
     for (const stored of [call?.resultJson, call?.modelResultJson]) {
       expect(JSON.stringify(stored)).not.toContain(String(runnerTokens[0]));
     }
+  });
+
+  it("binds a company lookup to its own turn and call, and closes the tool when the gate is closed", async () => {
+    const script = [
+      {
+        toolCalls: [
+          {
+            input: {
+              numResults: 5,
+              query: "payments infrastructure startups",
+            },
+            toolName: "company_lookup",
+          },
+        ],
+      },
+      { text: ["I found one."] },
+    ];
+    const open = setup(script, {
+      overrides: { openGates: () => ["exa_search"] },
+    });
+    const response = await open.handle(post());
+    await response.text();
+    await open.settled();
+
+    expect(open.lookups).toEqual([
+      {
+        correlationId: testUuid(7001),
+        request: {
+          numResults: 5,
+          query: "payments infrastructure startups",
+          toolCallId: open.store.toolCalls[0]?.toolCallId,
+          turnId: open.store.turns[0]?.id,
+        },
+      },
+    ]);
+    expect(open.store.toolCalls[0]?.resultJson).toMatchObject({
+      data: { companies: [{ providerCompanyId: "northwind" }] },
+      status: "ok",
+    });
+
+    const closed = setup(script);
+    await (await closed.handle(post())).text();
+    await closed.settled();
+    expect(closed.lookups).toEqual([]);
+    expect(closed.store.toolCalls).toEqual([]);
   });
 
   it("offers and runs the paid search tool only while the gate is open", async () => {

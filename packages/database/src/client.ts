@@ -40,6 +40,7 @@ import type {
   RetryEnrichmentBatchPort,
   AgentAuditContext,
   AgentAuditContextPort,
+  AgentCompanyLookupPort,
   AgentConversationPort,
   AgentJobWatchPort,
   AgentProposalCardPort,
@@ -347,6 +348,7 @@ import {
   createAgentConversationRepository,
   type AgentTranscriptRedactionStore,
 } from "./agent-conversation-repository.ts";
+import { createAgentCompanyLookupRepository } from "./agent-company-lookup-repository.ts";
 import { createAgentJobWatchRepository } from "./agent-job-watch-repository.ts";
 import { createAgentSourcingBriefRepository } from "./agent-sourcing-brief-repository.ts";
 import { createAgentAuditScope } from "./agent-audit-context.ts";
@@ -386,6 +388,7 @@ export interface Database
     AgentTurnAuditPort,
     AgentTurnRunnerPort,
     AgentConversationPort,
+    AgentCompanyLookupPort,
     AgentJobWatchPort,
     SourcingBriefPort,
     AgentProposalCreationPort,
@@ -820,6 +823,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentJobWatches = createAgentJobWatchRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentCompanyLookups = createAgentCompanyLookupRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3625,6 +3632,26 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentJobWatches.listAgentWaitingJobs(...arguments_);
+    },
+    beginAgentCompanyLookup: async (
+      ...arguments_: Parameters<
+        AgentCompanyLookupPort["beginAgentCompanyLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return agentCompanyLookups.beginAgentCompanyLookup(...arguments_);
+    },
+    recordAgentCompanyLookupCost: async (
+      ...arguments_: Parameters<
+        AgentCompanyLookupPort["recordAgentCompanyLookupCost"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return agentCompanyLookups.recordAgentCompanyLookupCost(...arguments_);
     },
     loadAgentSourcingBrief: async (
       ...arguments_: Parameters<SourcingBriefPort["loadAgentSourcingBrief"]>

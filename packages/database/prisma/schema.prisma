@@ -172,6 +172,8 @@ model agent_tool_calls {
   completed_at                                                                       DateTime?               @db.Timestamptz(6)
   proposed_action_id                                                                 String?                 @unique(map: "agent_tool_calls_proposed_action_key") @db.Uuid
   redacted_at                                                                        DateTime?               @db.Timestamptz(6)
+  provider_dispatched_at                                                             DateTime?               @db.Timestamptz(6)
+  provider_cost_micro_usd                                                            BigInt?
   agent_job_watches                                                                  agent_job_watches[]
   agent_proposed_actions_agent_proposed_actions_tool_call_idToagent_tool_calls       agent_proposed_actions? @relation("agent_proposed_actions_tool_call_idToagent_tool_calls")
   agent_sourcing_briefs                                                              agent_sourcing_briefs[]

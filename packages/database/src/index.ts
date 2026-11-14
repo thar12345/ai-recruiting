@@ -318,6 +318,10 @@ export {
   type AgentJobWatchQueryExecutor,
 } from "./agent-job-watch-repository.ts";
 export {
+  createAgentCompanyLookupRepository,
+  type AgentCompanyLookupQueryExecutor,
+} from "./agent-company-lookup-repository.ts";
+export {
   createAgentSourcingBriefRepository,
   type AgentSourcingBriefQueryExecutor,
 } from "./agent-sourcing-brief-repository.ts";

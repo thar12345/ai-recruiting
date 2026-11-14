@@ -25,6 +25,7 @@ import {
 import {
   FakeAgentModel,
   FakeJobDescriptionResolver,
+  FakeToolCompanyLookup,
   syntheticModelUsage,
   assertNoPersonalData,
   syntheticPersonalData,
@@ -167,6 +168,13 @@ export async function verifyAgentTurnRuntime(
         memberMessage: null,
         now: () => new Date(),
         ports: db,
+        // No gate is open in this lane, so no lookup is offered or reaches a provider.
+        providers: {
+          companyLookup: new FakeToolCompanyLookup({
+            code: "unavailable",
+            outcome: "failed",
+          }),
+        },
         proposals: {
           create: (proposal) =>
             createAgentProposedAction(db, {

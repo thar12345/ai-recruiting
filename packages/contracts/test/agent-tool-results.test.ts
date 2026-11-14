@@ -178,6 +178,26 @@ const samples = {
     status: "draft",
     title: "Payments Engineer",
   },
+  company_lookup_results: {
+    companies: [
+      {
+        description: "Builds payments tools for finance teams.",
+        foundedYear: 2018,
+        fundingTotalUsd: 4_700_000_000,
+        headcount: 1_200,
+        headquarters: { city: "Austin", country: "United States" },
+        latestRound: {
+          amountUsd: 300_000_000,
+          date: "2025-03",
+          name: "Series D",
+        },
+        name: "Northwind Synthetic",
+        providerCompanyId: "northwind-synthetic",
+      },
+    ],
+    droppedCount: 1,
+    query: "payments infrastructure startups in Austin",
+  },
   sourcing_brief: {
     brief: emptySourcingBrief(null),
     briefId: null,

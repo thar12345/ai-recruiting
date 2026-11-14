@@ -61,6 +61,11 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "company_lookup",
+    sha256: "12469d7961049ddcec4c112bb502c263fa04c056e7cced642ad1026dcd375fc1",
+    version: 1,
+  },
+  {
     name: "roles_list",
     sha256: "871af73baf7025bb2079958f66e1342788c206b6ffb734778ebbd633ff95d9a9",
     version: 1,
@@ -154,6 +159,14 @@ const declarations = [
     resultKind: "company_detail",
     scope: "none",
     tier: "read",
+  },
+  {
+    gates: ["exa_search"],
+    name: "company_lookup",
+    personalData: "none",
+    resultKind: "company_lookup_results",
+    scope: "none",
+    tier: "ai_work",
   },
   {
     name: "roles_list",
@@ -264,7 +277,7 @@ describe("the agent tool catalogue", () => {
     expect(Object.isFrozen(agentToolCatalogue)).toBe(true);
   });
 
-  it("declares every other tool as a gate-free tool with its scope, kind and personal data", () => {
+  it("declares every other tool with its gates, scope, kind and personal data, gate-free unless it names one", () => {
     expect(
       agentToolCatalogue
         .filter((tool) => !confirmTierTools.includes(tool.name))
@@ -277,7 +290,7 @@ describe("the agent tool catalogue", () => {
           tier: tool.tier,
         })),
     ).toEqual(
-      declarations.map((declaration) => ({ ...declaration, gates: [] })),
+      declarations.map((declaration) => ({ gates: [], ...declaration })),
     );
   });
 

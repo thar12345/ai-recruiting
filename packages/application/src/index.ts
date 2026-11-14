@@ -2925,3 +2925,11 @@ export {
   type SourcingBriefWriter,
   type StoredSourcingBriefRecord,
 } from "./sourcing-brief.ts";
+export {
+  runAgentCompanyLookup,
+  type AgentCompanyLookupDependencies,
+  type AgentCompanyLookupPort,
+  type AgentCompanyLookupResult,
+  type BeginAgentCompanyLookupOutcome,
+  type RecordAgentCompanyLookupCostOutcome,
+} from "./agent-company-lookup.ts";

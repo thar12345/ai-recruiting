@@ -5,6 +5,10 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
+import {
+  agentCompanyLookupCompanySchema,
+  agentCompanyLookupMaximumResults,
+} from "./agent-company-lookup.ts";
 import { sourcingBriefV1Schema } from "./sourcing-brief.ts";
 
 /**
@@ -27,6 +31,7 @@ export const toolResultKinds = Object.freeze([
   "sourcing_pack_list",
   "sourcing_pack",
   "sourcing_brief",
+  "company_lookup_results",
   "candidate_profile",
 ] as const);
 
@@ -333,6 +338,18 @@ export const toolResultDataSchemas = Object.freeze({
     source: z.enum(["agent", "member"]).nullable(),
     versionNumber: z.int().min(0),
   }),
+  /**
+   * The companies a web search found for the agent's query, as the search
+   * provider names them. `droppedCount` is what the tool left out because a row
+   * had no usable id or name. Only these ids can go into a search brief.
+   */
+  company_lookup_results: z.strictObject({
+    companies: z
+      .array(agentCompanyLookupCompanySchema)
+      .max(agentCompanyLookupMaximumResults),
+    droppedCount: z.int().min(0).max(agentCompanyLookupMaximumResults),
+    query: z.string().min(1).max(200),
+  }),
   role_draft: z.strictObject({
     company,
     focus: z.strictObject({
@@ -504,6 +521,9 @@ export const toolResultSchemas = Object.freeze({
   ),
   sourcing_brief: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_brief,
+  ),
+  company_lookup_results: toolResultEnvelopeSchema(
+    toolResultDataSchemas.company_lookup_results,
   ),
 }) satisfies {
   readonly [K in ToolResultKind]: z.ZodType<ToolResult<ToolResultData<K>>>;

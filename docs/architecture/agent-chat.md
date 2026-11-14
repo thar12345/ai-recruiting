@@ -101,16 +101,16 @@ PostgreSQL holds every part of a chat. Each table is written only through its
 doors are in [data-model.md](data-model.md#agent-chat) and
 [data-model.md](data-model.md#state-machines-and-their-doors).
 
-| Table                        | Holds                                                                       |
-| ---------------------------- | --------------------------------------------------------------------------- |
-| `app.agent_conversations`    | A Member's chat: title, optional focus, visibility, archive state, version. |
-| `app.agent_turns`            | One request and its answer. Its runner token and lease are the fence.       |
-| `app.agent_messages`         | Member, assistant and system lines.                                         |
-| `app.agent_tool_calls`       | Each call's input, full result and model projection.                        |
-| `app.agent_proposed_actions` | One action the agent proposed, with its payload hash and status.            |
-| `app.agent_job_watches`      | A chat's watch on a background job it started.                              |
-| `app.agent_sourcing_briefs`  | Append-only versions of one Role's search brief in one chat.                |
-| `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                     |
+| Table                        | Holds                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `app.agent_conversations`    | A Member's chat: title, optional focus, visibility, archive state, version.                                        |
+| `app.agent_turns`            | One request and its answer. Its runner token and lease are the fence.                                              |
+| `app.agent_messages`         | Member, assistant and system lines.                                                                                |
+| `app.agent_tool_calls`       | Each call's input, full result, model projection and, for a company lookup, when it was sent and what Exa charged. |
+| `app.agent_proposed_actions` | One action the agent proposed, with its payload hash and status.                                                   |
+| `app.agent_job_watches`      | A chat's watch on a background job it started.                                                                     |
+| `app.agent_sourcing_briefs`  | Append-only versions of one Role's search brief in one chat.                                                       |
+| `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                                                            |
 
 - Focus is an optional Company and Role pair. The Member sets it through
   `private.set_agent_conversation_focus`, and the agent sets it with `focus_set`.
@@ -139,6 +139,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | --------------------------------------------------------------------------------- | --------------- | ------- | ------------- | ------------ |
 | `whoami`                                                                          | `read`          | none    | none          | None.        |
 | `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none    | none          | None.        |
+| `company_lookup`                                                                  | `ai_work`       | none    | none          | `exa_search` |
 | `roles_list_open`                                                                 | `read`          | company | none          | None.        |
 | `sourcing_list_packs`, `sourcing_get_brief`                                       | `read`          | role    | none          | None.        |
 | `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role    | candidate     | None.        |
@@ -174,6 +175,20 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `focusAfter` only changes the runner's copy. A lost lock leaves the focus and
   reports it. No door discards a Role, so undoing it is archiving it from the Role
   page.
+- `company_lookup` searches companies on the web, unlike `companies_search`,
+  which finds the client Companies in Provena. The web holds no Exa key, so the
+  handler binds `ToolContext.providers.companyLookup` to the turn and tool call and
+  sends it to the workflows app's internal company-lookup route. The route runs
+  `runAgentCompanyLookup` (`packages/application/src/agent-company-lookup.ts`): it
+  refuses a query that asks for an age or gender, waits at most three short
+  intervals for the shared Exa gate, calls `private.begin_agent_company_lookup`
+  (which takes the turn lock, marks the call dispatched and refuses an eleventh
+  lookup in a turn), makes one Exa call, records the cost with
+  `private.record_agent_company_lookup_cost`, and on a 429 records the cooldown
+  from Retry-After. A call is never retried, and a call already marked dispatched
+  is never sent again. A row with no id, an id over 64 characters or a name that
+  is not a plain label is dropped. The result lists each company's
+  `providerCompanyId` and name, which are the only companies a brief may name.
 - The search brief is the answers a search needs before one is proposed: target
   and excluded companies, location, seniority, education, compensation and
   must-haves (`packages/domain/src/sourcing-brief.ts`,
@@ -263,13 +278,13 @@ adds a system note of ids and a state word when the run settles. The page polls
 
 ## Gates and authority
 
-| Gate                                  | Where it is checked                                                                                                                                              |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Active Member                         | The route and every door.                                                                                                                                        |
-| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.       |
-| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                 |
-| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it. |
-| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_run_search`.       |
+| Gate                                  | Where it is checked                                                                                                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Active Member                         | The route and every door.                                                                                                                                                       |
+| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.                      |
+| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                                |
+| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                |
+| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_run_search` and `company_lookup`. |
 
 ## Evaluation
 
@@ -282,6 +297,9 @@ The runner and the catalogue replay over testkit fakes with no provider. See
 - `private.load_agent_turn_audit` has no caller in either app. Only
   `loadAgentTurnAudit` in `packages/application/src/agent-conversation.ts`, the
   repository and tests reference it.
+- What Exa charges for a company lookup is stored on the tool call
+  (`provider_cost_micro_usd`) and is not in `ai_runs`, so `pnpm ai:spend` does not
+  count it.
 - Spend is recorded and never capped. Redaction and erasure leave Member and
   assistant text in place. See [ai-platform.md](ai-platform.md#known-gaps) and
   [data-model.md](data-model.md#known-gaps).

@@ -733,3 +733,18 @@ export {
   type SourcingBriefSeniorityAnswer,
   type SourcingBriefV1,
 } from "./sourcing-brief.ts";
+export {
+  agentCompanyLookupBudgetMilliseconds,
+  agentCompanyLookupCompanySchema,
+  agentCompanyLookupFailureCodes,
+  agentCompanyLookupMaximumPerTurn,
+  agentCompanyLookupMaxDurationSeconds,
+  agentCompanyLookupMaximumResults,
+  agentCompanyLookupRequestSchema,
+  agentCompanyLookupResponseSchema,
+  agentCompanyLookupWebTimeoutMilliseconds,
+  type AgentCompanyLookupCompany,
+  type AgentCompanyLookupFailureCode,
+  type AgentCompanyLookupRequest,
+  type AgentCompanyLookupResponse,
+} from "./agent-company-lookup.ts";

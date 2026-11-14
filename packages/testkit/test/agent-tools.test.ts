@@ -363,6 +363,11 @@ describe("agent read tool results against the contract schemas", () => {
       ["whoami", none, noFocus],
       ["companies_search", search, noFocus],
       ["companies_get", forCompany(ids.companyA), noFocus],
+      [
+        "company_lookup",
+        { numResults: 5, query: "payments infrastructure startups" },
+        noFocus,
+      ],
       ["roles_list", rolesIn(null), noFocus],
       ["roles_list", rolesIn(ids.companyA), noFocus],
       ["roles_list", rolesIn(ids.companyA, "draft"), noFocus],

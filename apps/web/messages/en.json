@@ -291,6 +291,10 @@
           "sourcingPack": {
             "title": "No candidates in this pack",
             "description": "This run found no matches or near misses."
+          },
+          "companyLookup": {
+            "title": "No companies found",
+            "description": "The web search found nothing for that description, so nothing can be added to the brief from it."
           }
         },
         "roleBrief": {
@@ -355,6 +359,15 @@
             "notConfirmed": "Not confirmed",
             "short": "Short"
           }
+        },
+        "companyLookup": {
+          "label": "Companies found on the web",
+          "query": "Searched for: {query}",
+          "listLabel": "Companies found",
+          "headcount": "{count, number} people",
+          "founded": "Founded {year}",
+          "round": "Latest round: {round}",
+          "dropped": "{count, plural, one {# result} other {# results}} left out because the provider gave no usable id or name."
         }
       },
       "notices": {
@@ -5052,7 +5065,8 @@
         "proposalCard": "Proposed action card",
         "jobStatusCard": "Search status card",
         "sidePanel": "Side panel",
-        "sourcingBrief": "Search brief card"
+        "sourcingBrief": "Search brief card",
+        "companyLookup": "Company lookup results"
       },
       "states": {
         "loading": "Loading",

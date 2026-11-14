@@ -633,9 +633,16 @@ describe("schema compatibility", () => {
     // calls them, and an older schema would fail a card answer at the click
     // instead of at readiness, so the web minimum moves to it. The worker
     // minimum and the ledger floor stay put: no worker reads or writes a brief.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100000");
+    // The agent company lookup revision adds two nullable columns to the tool
+    // call log and the two worker doors that admit a lookup to the search
+    // provider and record its cost. The workflows build is what calls them, and
+    // an older worker would answer a lookup route without the cap and the
+    // dispatch record, so the worker minimum moves to it. The web minimum and
+    // the ledger floor stay put: the web build reaches the doors only through the
+    // workflows route, and an older web build never calls that route.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100100");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100000");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

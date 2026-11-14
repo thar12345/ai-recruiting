@@ -70,6 +70,7 @@ export function testContext(overrides: Partial<ToolContext> = {}): ToolContext {
     now: () => new Date("2026-11-13T12:00:00.000Z"),
     ports: unusedPorts(),
     proposals: unusedProposals(),
+    providers: { companyLookup: { lookup: vi.fn() } },
     scope: { companyId: null, roleId: null },
     ...overrides,
   };

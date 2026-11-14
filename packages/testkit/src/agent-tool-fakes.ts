@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import type {
   AgentToolPorts,
+  ToolCompanyLookupPort,
   ToolContext,
   ToolProposal,
   ToolProposalPort,
@@ -28,6 +29,8 @@ import {
 } from "@provena/application";
 import {
   sourcingSearchSpecSchema,
+  type AgentCompanyLookupCompany,
+  type AgentCompanyLookupResponse,
   type SourcingBriefV1,
 } from "@provena/contracts";
 import {
@@ -1278,6 +1281,51 @@ export class FakeToolProposals implements ToolProposalPort {
   };
 }
 
+/** A synthetic company a lookup finds; every field the contract allows is filled. */
+export function fakeLookedUpCompany(
+  overrides: Partial<AgentCompanyLookupCompany> = {},
+): AgentCompanyLookupCompany {
+  return {
+    description: "Builds payments tools for finance teams.",
+    foundedYear: 2018,
+    fundingTotalUsd: 4_000_000,
+    headcount: 120,
+    headquarters: { city: "Austin", country: "United States" },
+    latestRound: { amountUsd: 1_000_000, date: "2025-03", name: "Series B" },
+    name: "Northwind Synthetic",
+    providerCompanyId: "northwind-synthetic",
+    ...overrides,
+  };
+}
+
+/**
+ * The company search a tool reaches through its context. It records each request
+ * and answers what it was given: a response, or `throws`, which rehearses a port
+ * that breaks its promise never to throw.
+ */
+export class FakeToolCompanyLookup implements ToolCompanyLookupPort {
+  readonly requests: { numResults: number; query: string }[] = [];
+  readonly #response: AgentCompanyLookupResponse | "throws";
+
+  constructor(
+    response: AgentCompanyLookupResponse | "throws" = {
+      companies: [fakeLookedUpCompany()],
+      droppedCount: 0,
+      outcome: "found",
+    },
+  ) {
+    this.#response = response;
+  }
+
+  readonly lookup: ToolCompanyLookupPort["lookup"] = (request) => {
+    this.requests.push({ ...request });
+    if (this.#response === "throws") {
+      return Promise.reject(new Error("synthetic lookup failure"));
+    }
+    return Promise.resolve(this.#response);
+  };
+}
+
 /** A tool context for the synthetic Member, with a fixed clock and ids. */
 export function agentToolContext(
   overrides: Partial<ToolContext> = {},
@@ -1299,6 +1347,7 @@ export function agentToolContext(
     now: () => new Date("2026-11-13T12:00:00.000Z"),
     ports: new FakeAgentToolPorts(),
     proposals: new FakeToolProposals(),
+    providers: { companyLookup: new FakeToolCompanyLookup() },
     scope: Object.freeze({ companyId: null, roleId: null }),
     ...overrides,
   });

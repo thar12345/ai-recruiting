@@ -99,6 +99,24 @@ export type RoleDraftModel = Readonly<{
   title: string;
 }>;
 
+export type CompanyLookupRowModel = Readonly<{
+  description: string | null;
+  foundedYear: number | null;
+  headcount: number | null;
+  name: string;
+  /** The headquarters as "City, Country"; null when the provider named none. */
+  place: string | null;
+  providerCompanyId: string;
+  roundName: string | null;
+}>;
+
+/** The companies a web search found for the agent, as the Member can check them. */
+export type CompanyLookupModel = Readonly<{
+  droppedCount: number;
+  query: string;
+  rows: readonly CompanyLookupRowModel[];
+}>;
+
 /**
  * The focused Role's search brief as a card draws it: every item the brief asks
  * about, in the order it asks, with whether code requires it. The answers
@@ -245,6 +263,7 @@ export type ToolResultModels = {
   conversation_title: ConversationTitleModel;
   company_detail: CompanyDetailModel;
   company_list: CompanyListModel;
+  company_lookup_results: CompanyLookupModel;
   member_identity: MemberIdentityModel;
   role_brief: RoleBriefModel;
   role_choice: RoleChoiceModel;
@@ -262,6 +281,7 @@ export type ToolResultShape = "card" | "line" | "list";
 
 export type EmptyMessageKey =
   | "toolResult.empty.companyList"
+  | "toolResult.empty.companyLookup"
   | "toolResult.empty.roleChoice"
   | "toolResult.empty.roleList"
   | "toolResult.empty.sourcingPack"
@@ -392,6 +412,29 @@ function toRoleDraftModel(data: ToolResultData<"role_draft">): RoleDraftModel {
     href: roleHref(data.roleId),
     jobDescriptionSource: data.jobDescription.sourceKind,
     title: data.title,
+  };
+}
+
+function toCompanyLookupModel(
+  data: ToolResultData<"company_lookup_results">,
+): CompanyLookupModel {
+  return {
+    droppedCount: data.droppedCount,
+    query: data.query,
+    rows: data.companies.map((company) => {
+      const place = [company.headquarters?.city, company.headquarters?.country]
+        .filter((part): part is string => part !== null && part !== undefined)
+        .join(", ");
+      return {
+        description: company.description,
+        foundedYear: company.foundedYear,
+        headcount: company.headcount,
+        name: company.name,
+        place: place === "" ? null : place,
+        providerCompanyId: company.providerCompanyId,
+        roundName: company.latestRound?.name ?? null,
+      };
+    }),
   };
 }
 
@@ -602,6 +645,12 @@ export const toolResultViews = {
     shape: "list",
     toModel: toCompanyListModel,
   },
+  company_lookup_results: {
+    empty: (data) =>
+      data.companies.length === 0 ? "toolResult.empty.companyLookup" : null,
+    shape: "list",
+    toModel: toCompanyLookupModel,
+  },
   member_identity: {
     empty: neverEmpty,
     shape: "line",
@@ -801,6 +850,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.company_list),
+      };
+    case "company_lookup_results":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.company_lookup_results),
       };
     case "member_identity":
       return {
