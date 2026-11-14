@@ -141,8 +141,10 @@ Rate and credit handling in code:
   every workflows variable as `blank` or `preserve` and throws at import if one is
   unclassified. Builds, Playwright and the workflow runtime check apply it. See
   [testing-and-quality-gates.md](testing-and-quality-gates.md).
-- Cloud agent sessions blank provider credentials through
-  `scripts/claude-cloud/session-start.sh`.
+- Cloud agent sessions pass the environment's provider credentials through.
+  `scripts/claude-cloud/session-start.sh` forces
+  `INSTANTLY_PROVIDER_EXECUTION_ENABLED`, `TRIAGE_REPLY_SEND_ENABLED` and
+  `SLACK_CLIENT_APPROVAL_ENABLED` off.
 - Local `.env.example` leaves every provider key blank. Manual paid probes use
   `scripts/providers/crustdata-probe.ts` and need separate authorization. That
   probe reads the Crustdata key through `@provena/config/crust-probe`; the local

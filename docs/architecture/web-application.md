@@ -31,6 +31,7 @@ and `OPENAI_API_KEY`.
 | `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).                                                                                                                                                   |
 | `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md).                                                                                                                                     |
 | `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                                                                                                                                                    |
+| `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                 | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md).                                                      |
 | `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                                                                                                                                                      |
 | `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                                                                                                                                          |
 
@@ -157,12 +158,13 @@ check runs on the server.
 - `apps/web/src/lib/auth/route-authorization-policy.test.ts` pins the rules: every
   page except the two auth pages calls `requireMember`, the `route.ts` inventory is
   exact, `requireActiveMember` runs before params, query and database in the
-  status, candidate detail, badges and Company logo routes, the Slack handler
-  checks gate, bounded body, signature, parse and store in that order, the chat
-  turn handler checks Member, origin, content type, body, model key and database
-  in that order, and the
-  `"use server"` module inventory is exact with a `requireActiveMember` call in
-  each listed exported action.
+  status, candidate detail, badges and Company logo routes, the domain
+  suggestions route calls `requireActiveMember` before it reads the body or calls
+  workflows, the Slack handler checks gate, bounded body, signature, parse and
+  store in that order, the chat turn handler checks Member, origin, content type,
+  body, model key and database in that order, and the `"use server"` module
+  inventory is exact with a `requireActiveMember` call in each listed exported
+  action.
 - Test users are synthetic. No Google account is involved.
 - `apps/web/e2e/synthetic-member-session.ts` inserts a Google identity, an
   active Member and a password, then turns a password grant into session

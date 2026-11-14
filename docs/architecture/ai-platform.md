@@ -327,7 +327,7 @@ and never named or scored. The brief tool masks Brain and job description text
 with `redactPersonalData` before the model reads it. `FakeAgentModel` in the
 testkit replaces the model in web and application tests.
 
-Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
+Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` and
 `TRIAGE_CLASSIFIER_ENABLED` through `packages/config/src/provider-free-test.ts`.
 `runtime-env.ts` rejects placeholder OpenAI keys outside local.
 
@@ -339,8 +339,10 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY` and
   and drafter available only when `TRIAGE_CLASSIFIER_ENABLED` is on and a key
   exists. Intake uses the same predicate so a doomed job is never created.
   `TRIAGE_REPLY_SEND_ENABLED` gates sending, not AI.
-- Sourcing tools exist only with `CRUSTDATA_API_KEY`. Hosted web search exists
-  only when `resolve` exists.
+- A search-provider sourcing chat turn offers `company_lookup` and hosted
+  `web_search` only when `EXA_API_KEY` is set. A turn still pinned to an earlier
+  envelope offers the previous provider's tools only with `CRUSTDATA_API_KEY`,
+  and hosted web search there only when `resolve` exists.
 - The agent chat turn needs the key and an active `agent_chat_turn` prompt row.
   Its web routes need the chat pilot, and `exa_search` decides whether
   `sourcing_run_search` is offered. See
