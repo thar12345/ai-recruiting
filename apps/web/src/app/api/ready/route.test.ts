@@ -439,6 +439,9 @@ function databaseHandle(
     loadAgentConversationHead: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    findAgentConversationForRole: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadAgentTurnAudit: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

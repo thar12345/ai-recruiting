@@ -31,6 +31,7 @@ values
   ('candidate_evaluations'),
   ('candidate_state_events'),
   ('chat_pilot_members'),
+  ('chat_rollout_policy'),
   ('companies'),
   ('company_brain_items'),
   ('company_brain_sources'),

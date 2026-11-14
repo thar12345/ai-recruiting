@@ -94,6 +94,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.chat_rollout_policy",
+      "disposition": "migration-recreated"
+    },
+    {
       "name": "app.companies",
       "disposition": "exported"
     },

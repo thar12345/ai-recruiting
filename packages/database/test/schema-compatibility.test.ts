@@ -675,8 +675,13 @@ describe("schema compatibility", () => {
     // decision.
     // The agent chat prompt v5 revision seeds an inactive prompt row and nothing
     // else, so neither runtime minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114101000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100900");
+    // The chat rollout revision adds a one-row table, replaces the pilot read
+    // with the same signature and columns, and adds the operator switch and the
+    // web's read of a Role's chat. The web build calls the new read, so the web
+    // minimum moves to it. The worker minimum and the ledger floor stay put: no
+    // worker reads any of it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114101100");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114101100");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

@@ -1461,6 +1461,11 @@ it("serves the agent conversation doors only to an open web handle", async () =>
         ...actor,
         conversationId: change.conversationId,
       }),
+    () =>
+      database.findAgentConversationForRole({
+        ...actor,
+        roleId: change.conversationId,
+      }),
     () => database.loadChatPilotEnrollment(actor),
     () =>
       database.listAgentConversations({

@@ -3603,6 +3603,14 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentConversations.loadAgentConversationHead(...arguments_);
     },
+    findAgentConversationForRole: async (
+      ...arguments_: Parameters<
+        AgentConversationPort["findAgentConversationForRole"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentConversations.findAgentConversationForRole(...arguments_);
+    },
     loadAgentTurnAudit: async (
       ...arguments_: Parameters<AgentTurnAuditPort["loadAgentTurnAudit"]>
     ) => {

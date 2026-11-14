@@ -48,6 +48,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.chat_rollout_policy",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.enrichment_policy",
     },
     {
