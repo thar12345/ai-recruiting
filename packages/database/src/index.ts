@@ -330,6 +330,10 @@ export {
   type AgentSourcingBriefQueryExecutor,
 } from "./agent-sourcing-brief-repository.ts";
 export {
+  createAgentSourcingSearchRepository,
+  type AgentSourcingSearchQueryExecutor,
+} from "./agent-sourcing-search-repository.ts";
+export {
   createAgentProposedActionRepository,
   type AgentProposedActionQueryExecutor,
 } from "./agent-proposed-action-repository.ts";

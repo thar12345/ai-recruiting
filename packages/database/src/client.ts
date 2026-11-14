@@ -59,6 +59,7 @@ import type {
   SourcingVersionRequirementLabelsPort,
   SourcingPacksPort,
   SourcingBriefPort,
+  AgentSourcingSearchPort,
   SourcingHiddenVerdictsPort,
   AgentRoleBriefPort,
   SourcingStatusPort,
@@ -352,6 +353,7 @@ import {
 import { createAgentCompanyLookupRepository } from "./agent-company-lookup-repository.ts";
 import { createAgentJobWatchRepository } from "./agent-job-watch-repository.ts";
 import { createAgentSourcingBriefRepository } from "./agent-sourcing-brief-repository.ts";
+import { createAgentSourcingSearchRepository } from "./agent-sourcing-search-repository.ts";
 import { createSourcingHiddenVerdictsRepository } from "./sourcing-hidden-verdicts-repository.ts";
 import { createAgentAuditScope } from "./agent-audit-context.ts";
 import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
@@ -393,6 +395,7 @@ export interface Database
     AgentCompanyLookupPort,
     AgentJobWatchPort,
     SourcingBriefPort,
+    AgentSourcingSearchPort,
     SourcingHiddenVerdictsPort,
     AgentProposalCreationPort,
     AgentProposalConfirmationPort,
@@ -834,6 +837,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentSourcingBriefs = createAgentSourcingBriefRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentSourcingSearches = createAgentSourcingSearchRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3681,6 +3688,14 @@ export function createDatabase(
       return agentSourcingBriefs.loadAgentConversationGroundedCompanies(
         ...arguments_,
       );
+    },
+    saveAgentSourcingSearch: async (
+      ...arguments_: Parameters<
+        AgentSourcingSearchPort["saveAgentSourcingSearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingSearches.saveAgentSourcingSearch(...arguments_);
     },
     loadSourcingRunHiddenVerdicts: async (
       ...arguments_: Parameters<

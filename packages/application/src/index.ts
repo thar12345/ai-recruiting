@@ -2955,6 +2955,18 @@ export {
   type SourcingBriefSearchRefusal,
 } from "./sourcing-brief-search.ts";
 export {
+  agentSourcingSearchMaximumPromptTextLength,
+  agentSourcingSearchRefusals,
+  saveAgentSourcingSearch,
+  type AgentSourcingSearchActor,
+  type AgentSourcingSearchPort,
+  type AgentSourcingSearchRefusal,
+  type SaveAgentSourcingSearchCommand,
+  type SaveAgentSourcingSearchPortCommand,
+  type SaveAgentSourcingSearchPortOutcome,
+  type SaveAgentSourcingSearchResult,
+} from "./agent-sourcing-search.ts";
+export {
   runAgentCompanyLookup,
   type AgentCompanyLookupDependencies,
   type AgentCompanyLookupPort,

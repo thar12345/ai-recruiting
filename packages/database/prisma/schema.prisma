@@ -38,6 +38,7 @@ model agent_conversations {
   agent_job_watches                                          agent_job_watches[]
   agent_sourcing_briefs                                      agent_sourcing_briefs[]
   agent_turns                                                agent_turns[]
+  strategies                                                 strategies[]
 
   @@index([company_id, role_id], map: "agent_conversations_focus_idx")
   @@index([owner_member_id, archived_at, last_activity_at(sort: Desc), id(sort: Desc)], map: "agent_conversations_owner_activity_idx")
@@ -146,6 +147,7 @@ model agent_sourcing_briefs {
   members              members             @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "agent_sourcing_briefs_member_fkey")
   roles                roles               @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "agent_sourcing_briefs_role_fkey")
   agent_tool_calls     agent_tool_calls?   @relation(fields: [agent_tool_call_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "agent_sourcing_briefs_tool_call_fkey")
+  strategy_versions    strategy_versions[]
 
   @@unique([conversation_id, role_id, version_number], map: "agent_sourcing_briefs_version_key")
   @@schema("app")
@@ -3688,8 +3690,10 @@ model strategies {
   created_by_member_id                                                          String?                                  @db.Uuid
   archived_at                                                                   DateTime?                                @db.Timestamptz(6)
   archived_by_member_id                                                         String?                                  @db.Uuid
+  agent_conversation_id                                                         String?                                  @db.Uuid
   sourcing_chat_turns                                                           sourcing_chat_turns[]
   sourcing_strategy_analysis_suggestions                                        sourcing_strategy_analysis_suggestions[]
+  agent_conversations                                                           agent_conversations?                     @relation(fields: [agent_conversation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "strategies_agent_conversation_fkey")
   members_strategies_archived_by_member_idTomembers                             members?                                 @relation("strategies_archived_by_member_idTomembers", fields: [archived_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "strategies_archived_by_member_fkey")
   members_strategies_created_by_member_idTomembers                              members?                                 @relation("strategies_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "strategies_created_by_member_fkey")
   strategy_versions_strategies_current_version_id_idTostrategy_versions         strategy_versions?                       @relation("strategies_current_version_id_idTostrategy_versions", fields: [current_version_id, id], references: [id, strategy_id], onUpdate: NoAction, map: "strategies_current_version_fkey")
@@ -3697,6 +3701,7 @@ model strategies {
   roles                                                                         roles                                    @relation(fields: [role_id], references: [id], onUpdate: NoAction)
   strategy_versions_strategy_versions_strategy_idTostrategies                   strategy_versions[]                      @relation("strategy_versions_strategy_idTostrategies")
 
+  @@unique([agent_conversation_id, role_id], map: "strategies_agent_conversation_role_open_key", where: raw("((agent_conversation_id IS NOT NULL) AND (archived_at IS NULL))"))
   @@unique([role_id, thread_number], map: "strategies_role_thread_number_key")
   @@schema("app")
 }
@@ -3818,6 +3823,7 @@ model strategy_versions {
   created_at                                                                                              DateTime                                 @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   prompt_text                                                                                             String?
   query_plan_json                                                                                         Json?
+  agent_sourcing_brief_id                                                                                 String?                                  @db.Uuid
   candidate_evaluations                                                                                   candidate_evaluations[]
   criterion_verdict_corrections                                                                           criterion_verdict_corrections[]
   feedback_events                                                                                         feedback_events[]
@@ -3833,6 +3839,7 @@ model strategy_versions {
   strategy_expansion_proposals_strategy_expansion_proposals_result_strategy_version_idTostrategy_versions strategy_expansion_proposals[]           @relation("strategy_expansion_proposals_result_strategy_version_idTostrategy_versions")
   strategy_feedback_reviews_strategy_feedback_reviews_base_strategy_version_idTostrategy_versions         strategy_feedback_reviews[]              @relation("strategy_feedback_reviews_base_strategy_version_idTostrategy_versions")
   strategy_feedback_reviews_strategy_feedback_reviews_result_strategy_version_idTostrategy_versions       strategy_feedback_reviews[]              @relation("strategy_feedback_reviews_result_strategy_version_idTostrategy_versions")
+  agent_sourcing_briefs                                                                                   agent_sourcing_briefs?                   @relation(fields: [agent_sourcing_brief_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "strategy_versions_agent_sourcing_brief_fkey")
   ai_runs                                                                                                 ai_runs?                                 @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   company_brain_versions                                                                                  company_brain_versions?                  @relation(fields: [company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   members                                                                                                 members?                                 @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)

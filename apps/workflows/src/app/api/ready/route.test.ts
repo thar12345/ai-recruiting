@@ -488,6 +488,9 @@ function databaseHandle(
     loadAgentConversationGroundedCompanies: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    saveAgentSourcingSearch: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadSourcingRunHiddenVerdicts: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

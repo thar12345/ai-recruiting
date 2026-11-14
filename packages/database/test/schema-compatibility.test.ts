@@ -649,8 +649,13 @@ describe("schema compatibility", () => {
     // calls the new read, so the web minimum moves to it. The worker minimum and
     // the ledger floor stay put: an older worker settles through the same
     // signature and simply keeps nothing extra.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100300");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100300");
+    // The agent sourcing search revision adds two nullable columns, the web's door
+    // that saves a search version from a brief and a wider tool-name check in the
+    // settle door. The web build calls the door, so the web minimum moves to it.
+    // The worker minimum and the ledger floor stay put: a worker never reads or
+    // writes either column.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100400");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100400");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
