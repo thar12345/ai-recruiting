@@ -351,6 +351,52 @@ export const sourcingBriefReadyFixture: ToolResultData<"sourcing_brief"> = {
   versionNumber: 7,
 };
 
+const questionToolCallId = "00000000-0000-4000-8000-000000000e91";
+
+/** A required question about location, as the agent asks it with two suggestions. */
+export const sourcingQuestionLocationFixture: ToolResultData<"sourcing_question"> =
+  {
+    itemKey: "location",
+    progress: { aboutTotal: 6, questionNumber: 3 },
+    required: true,
+    roleId: chatFixtureIds.roleA1,
+    skippable: false,
+    suggestions: [
+      { label: "United States", providerCompanyId: null },
+      { label: "Remote", providerCompanyId: null },
+    ],
+    toolCallId: questionToolCallId,
+    versionNumber: 2,
+    whyAsking: "Where the person lives decides who can be found.",
+  };
+
+/** A required question about target companies with two companies a lookup returned. */
+export const sourcingQuestionCompaniesFixture: ToolResultData<"sourcing_question"> =
+  {
+    ...sourcingQuestionLocationFixture,
+    itemKey: "target_companies",
+    progress: { aboutTotal: 6, questionNumber: 1 },
+    suggestions: [
+      { label: "Ramp", providerCompanyId: "ramp-com" },
+      { label: "Brex", providerCompanyId: "brex-com" },
+    ],
+    whyAsking: "Your search needs named employers to look at first.",
+  };
+
+/** An optional question, which can be skipped. */
+export const sourcingQuestionOptionalFixture: ToolResultData<"sourcing_question"> =
+  {
+    ...sourcingQuestionLocationFixture,
+    itemKey: "compensation",
+    progress: { aboutTotal: 6, questionNumber: 5 },
+    required: false,
+    skippable: true,
+    suggestions: [],
+    whyAsking: "A pay range keeps the search to roles that can say yes.",
+  };
+
+export const sourcingQuestionToolCallId = questionToolCallId;
+
 export const companyLookupFixture: ToolResultData<"company_lookup_results"> = {
   companies: [
     {

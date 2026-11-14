@@ -99,6 +99,25 @@ export type RoleDraftModel = Readonly<{
   title: string;
 }>;
 
+export type SourcingQuestionSuggestionModel = Readonly<{
+  label: string;
+  /** Set for a company item: the provider id of a company a lookup returned. */
+  providerCompanyId: string | null;
+}>;
+
+/** One question about one brief item, and what the card needs to ask it. */
+export type SourcingQuestionModel = Readonly<{
+  itemKey: SourcingBriefItemKey;
+  progress: ToolResultData<"sourcing_question">["progress"];
+  required: boolean;
+  roleId: string;
+  skippable: boolean;
+  suggestions: readonly SourcingQuestionSuggestionModel[];
+  toolCallId: string;
+  versionNumber: number;
+  whyAsking: string;
+}>;
+
 export type CompanyLookupRowModel = Readonly<{
   description: string | null;
   foundedYear: number | null;
@@ -271,6 +290,7 @@ export type ToolResultModels = {
   role_draft: RoleDraftModel;
   role_list: RoleListModel;
   sourcing_brief: SourcingBriefModel;
+  sourcing_question: SourcingQuestionModel;
   sourcing_run_proposal: SourcingRunProposalModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
@@ -435,6 +455,25 @@ function toCompanyLookupModel(
         roundName: company.latestRound?.name ?? null,
       };
     }),
+  };
+}
+
+function toSourcingQuestionModel(
+  data: ToolResultData<"sourcing_question">,
+): SourcingQuestionModel {
+  return {
+    itemKey: data.itemKey,
+    progress: data.progress,
+    required: data.required,
+    roleId: data.roleId,
+    skippable: data.skippable,
+    suggestions: data.suggestions.map((suggestion) => ({
+      label: suggestion.label,
+      providerCompanyId: suggestion.providerCompanyId,
+    })),
+    toolCallId: data.toolCallId,
+    versionNumber: data.versionNumber,
+    whyAsking: data.whyAsking,
   };
 }
 
@@ -676,6 +715,11 @@ export const toolResultViews = {
     shape: "card",
     toModel: toSourcingBriefModel,
   },
+  sourcing_question: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toSourcingQuestionModel,
+  },
   sourcing_run_proposal: {
     empty: neverEmpty,
     shape: "card",
@@ -890,6 +934,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.sourcing_brief),
+      };
+    case "sourcing_question":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_question),
       };
     case "sourcing_run_proposal":
       return {

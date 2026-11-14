@@ -133,6 +133,7 @@
         },
         "conversation": {
           "logLabel": "Conversation",
+          "scrollLabel": "Scrollable conversation",
           "you": "You",
           "working": "Working",
           "sending": "Sending",
@@ -609,6 +610,40 @@
           "mustHaves": {
             "count": "{count, plural, one {# must-have} other {# must-haves}}",
             "list": "{count, plural, one {# must-have: {first}} other {# must-haves, including {first}}}"
+          }
+        },
+        "question": {
+          "progress": "Question {number, number} of about {total, number}",
+          "required": "Required",
+          "optional": "Optional",
+          "suggestionsLabel": "Suggestions for {item}",
+          "freeTextLabel": "Or answer in your own words",
+          "freeTextHint": "Press Ctrl+Enter to send.",
+          "quantifierLabel": "Where did they work?",
+          "quantifier": {
+            "current": "They work there now",
+            "any": "They work or worked there"
+          },
+          "submit": "Send answer",
+          "any": "Any",
+          "skip": "Skip",
+          "cancel": "Cancel",
+          "edit": "Edit {item}",
+          "editLabel": "Edit",
+          "waiting": "Waiting for your answer",
+          "notWaiting": "Not answered in this chat",
+          "sent": "Sent: {answer}",
+          "answerMessage": "{item}: {answer}",
+          "anyMessage": "{item}: any is fine.",
+          "skipMessage": "Skip {item}.",
+          "editMessage": "Change {item} to: {answer}",
+          "turnRunning": "Wait for the reply to finish before answering.",
+          "error": {
+            "conflict": "The brief changed while this question was open. Reload the chat and answer again.",
+            "invalid": "That answer could not be saved. Try again, or answer in your own words.",
+            "notFound": "This brief is no longer available to answer here.",
+            "turnRunning": "A reply is still running. Answer when it has finished.",
+            "unavailable": "That answer could not be saved right now. Try again in a moment."
           }
         }
       }
@@ -5066,7 +5101,8 @@
         "jobStatusCard": "Search status card",
         "sidePanel": "Side panel",
         "sourcingBrief": "Search brief card",
-        "companyLookup": "Company lookup results"
+        "companyLookup": "Company lookup results",
+        "sourcingQuestion": "Search brief question card"
       },
       "states": {
         "loading": "Loading",
@@ -5132,7 +5168,10 @@
         "halted": "No longer updating",
         "withSpend": "With spend so far",
         "partlyAnswered": "Partly answered",
-        "complete": "Ready to propose"
+        "complete": "Ready to propose",
+        "required": "Required question",
+        "companyChoices": "With company choices",
+        "optional": "Optional question"
       },
       "panel": {
         "openReady": "Open panel with details",

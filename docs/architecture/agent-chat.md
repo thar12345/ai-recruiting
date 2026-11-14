@@ -145,7 +145,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role    | candidate     | None.        |
 | `focus_set`, `conversation_rename`                                                | `internal_edit` | none    | none          | None.        |
 | `roles_create_draft`                                                              | `internal_edit` | company | none          | None.        |
-| `sourcing_update_brief`                                                           | `internal_edit` | role    | none          | None.        |
+| `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit` | role    | none          | None.        |
 | `sourcing_run_search`                                                             | `spend`         | role    | none          | `exa_search` |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
@@ -209,6 +209,26 @@ lists are in `packages/agent-tools/src/contract.ts`.
   and source only. An agent write must come from a running call of the update
   tool, and a Member's write is refused while a turn runs. Every call runs inside
   `withAgentContext`, so the audit row names the turn and the call.
+- `sourcing_ask_question` asks one question about one open brief item and writes
+  it as the brief's `pendingQuestion` (the item, the turn and the call). It
+  refuses an item already answered (`item_answered`), a second question in the
+  same turn (`question_already_asked`), a brief with nothing open
+  (`brief_ready_no_open_items`), an item an approved Role Brain already answers
+  while it is still open (`brain_answers_item`: target company, location rule,
+  seniority and salary band sections cover the matching item), age or gender
+  wording in the reason or a suggestion, and a company suggestion that no lookup
+  of the chat returned. It returns the progress code computes ("Question n of
+  about N") and whether the item can be skipped.
+- The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
+  is a form while the brief's `pendingQuestion` names its call and the item is
+  open, and a one-line summary with an Edit button after that. The conversation
+  page reads the newest brief (`sourcing-brief-data.ts`) into
+  `SourcingBriefProvider`. An answer code can build exactly (any, a skip of an
+  optional item, companies a lookup returned) is saved by
+  `saveSourcingBriefAnswerAction` as the Member's own against the version the
+  card showed, and the card then sends a short message so the agent continues. Any
+  other answer is sent as the Member's message and the agent records it. Only the
+  owner answers, and the door refuses a save while a turn runs.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.

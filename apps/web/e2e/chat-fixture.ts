@@ -144,6 +144,10 @@ export async function createChatFixture(
             [member.memberId],
           );
           await owner.query(
+            `delete from app.agent_sourcing_briefs where conversation_id in ${owned}`,
+            [member.memberId],
+          );
+          await owner.query(
             `delete from app.agent_tool_calls where conversation_id in ${owned}`,
             [member.memberId],
           );

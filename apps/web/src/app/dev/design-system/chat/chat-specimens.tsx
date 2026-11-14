@@ -41,6 +41,9 @@ import {
   companyLookupEmptyFixture,
   companyLookupFixture,
   sourcingBriefEmptyFixture,
+  sourcingQuestionCompaniesFixture,
+  sourcingQuestionLocationFixture,
+  sourcingQuestionOptionalFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
   sourcingRunProposalFixture,
@@ -77,6 +80,7 @@ import { TurnNotice } from "@/features/chat/components/turn-notice";
 import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
 import { toJobStatusModel } from "@/features/chat/job-watch-view-model";
 import type { ProposedActionView } from "@/features/chat/proposal-action-state";
+import { SourcingBriefPreviewProvider } from "@/features/chat/sourcing-brief-context";
 import {
   toToolCallView,
   toolResultViews,
@@ -107,6 +111,7 @@ type GroupId =
   | "roleList"
   | "sidePanel"
   | "sourcingBrief"
+  | "sourcingQuestion"
   | "sourcingPack"
   | "sourcingPackList"
   | "sourcingRunProposal"
@@ -124,6 +129,7 @@ type StateId =
   | "cancelled"
   | "cleared"
   | "complete"
+  | "companyChoices"
   | "companyOnly"
   | "companyRows"
   | "confirming"
@@ -153,6 +159,7 @@ type StateId =
   | "nameUnknown"
   | "partiallyExecuted"
   | "partlyAnswered"
+  | "optional"
   | "pending"
   | "pendingBatch"
   | "pendingBatchRemoved"
@@ -162,6 +169,7 @@ type StateId =
   | "queued"
   | "reading"
   | "ready"
+  | "required"
   | "redacted"
   | "refusedNotFound"
   | "refusedSuppressed"
@@ -503,6 +511,24 @@ function ToolResults() {
         <Sample state="empty">
           <ToolResultView
             call={okCall("company_lookup_results", companyLookupEmptyFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingQuestion">
+        <Sample state="loading">{loading("sourcing_question")}</Sample>
+        <Sample state="required">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionLocationFixture)}
+          />
+        </Sample>
+        <Sample state="companyChoices">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionCompaniesFixture)}
+          />
+        </Sample>
+        <Sample state="optional">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionOptionalFixture)}
           />
         </Sample>
       </Group>
@@ -1186,12 +1212,14 @@ function SidePanelDemo() {
 /** Every chat component in every state, drawn through the real renderer. */
 export function ChatSpecimens() {
   return (
-    <div className="flex min-w-0 flex-col gap-14">
-      <ToolResults />
-      <DisplayParts />
-      <Notices />
-      <Proposals />
-      <SidePanelDemo />
-    </div>
+    <SourcingBriefPreviewProvider>
+      <div className="flex min-w-0 flex-col gap-14">
+        <ToolResults />
+        <DisplayParts />
+        <Notices />
+        <Proposals />
+        <SidePanelDemo />
+      </div>
+    </SourcingBriefPreviewProvider>
   );
 }

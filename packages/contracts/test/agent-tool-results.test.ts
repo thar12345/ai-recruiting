@@ -198,6 +198,19 @@ const samples = {
     droppedCount: 1,
     query: "payments infrastructure startups in Austin",
   },
+  sourcing_question: {
+    itemKey: "target_companies",
+    progress: { aboutTotal: 6, questionNumber: 1 },
+    required: true,
+    roleId: guid,
+    skippable: false,
+    suggestions: [
+      { label: "Northwind Synthetic", providerCompanyId: "northwind" },
+    ],
+    toolCallId: guid,
+    versionNumber: 1,
+    whyAsking: "Your search needs named employers to look at first.",
+  },
   sourcing_brief: {
     brief: emptySourcingBrief(null),
     briefId: null,

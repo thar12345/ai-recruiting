@@ -399,6 +399,16 @@ describe("agent read tool results against the contract schemas", () => {
         },
         inRole,
       ],
+      [
+        "sourcing_ask_question",
+        {
+          itemKey: "location",
+          roleId: ids.roleA1,
+          suggestions: null,
+          whyAsking: "Where the person lives decides who can be found.",
+        },
+        inRole,
+      ],
       ["sourcing_run_search", { roleId: ids.roleA1, threadId: null }, inRole],
     ];
 

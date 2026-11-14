@@ -126,6 +126,11 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "sourcing_ask_question",
+    sha256: "e2e9d6581584f4e80a72b6c723336dc83c39d7b31b22dbb3a3c64cbaaf6c912c",
+    version: 1,
+  },
+  {
     name: "sourcing_run_search",
     sha256: "82ff9c26a8ebe6e37b618f92729fa350a8951a324c335397f29780a0a6faac33",
     version: 1,
@@ -252,6 +257,13 @@ const declarations = [
     scope: "role",
     tier: "internal_edit",
   },
+  {
+    name: "sourcing_ask_question",
+    personalData: "none",
+    resultKind: "sourcing_question",
+    scope: "role",
+    tier: "internal_edit",
+  },
 ] as const;
 
 /** The tools that propose a paid or irreversible action for a Member to confirm. */
@@ -306,6 +318,7 @@ describe("the agent tool catalogue", () => {
       "sourcing_get_pack",
       "sourcing_get_brief",
       "sourcing_update_brief",
+      "sourcing_ask_question",
       "candidate_get_profile",
     ];
 

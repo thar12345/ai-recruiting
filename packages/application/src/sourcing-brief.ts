@@ -13,6 +13,7 @@ import {
 } from "@provena/contracts";
 import {
   sourcingBriefReadiness,
+  sourcingBriefSkipRefusal,
   type SourcingBriefItemKey,
   type SourcingBriefReadiness,
 } from "@provena/domain";
@@ -749,4 +750,119 @@ export async function saveSourcingBrief(
     default:
       return saveFailure({ code: saveRefusalCodes[saved.outcome] });
   }
+}
+
+// ---------------------------------------------------------------------------
+// The answers a card can save without the agent
+// ---------------------------------------------------------------------------
+
+/**
+ * What a question card can save itself, because code can build the whole answer
+ * exactly: "any" for an item that has one, a skip for an optional item, and a
+ * list of companies a lookup in this chat returned. Anything the Member types or
+ * picks as text goes to the agent in a message instead, which records it.
+ */
+export type MemberBriefAnswer =
+  | Readonly<{ itemKey: SourcingBriefItemKey; mode: "any" | "skip" }>
+  | Readonly<{
+      companyIds: readonly string[];
+      itemKey: CompanyAnswerKey;
+      mode: "companies";
+      quantifier: "any" | "current";
+    }>;
+
+export type MemberBriefAnswerRefusal =
+  | "any_not_supported"
+  | "no_companies"
+  | "required_item_cannot_be_skipped"
+  | "companies_not_supported";
+
+/**
+ * The name the brief holds a company under until `saveSourcingBrief` replaces it
+ * with the lookup's own, which it does for every company it grounds.
+ */
+const groundedNamePlaceholder = "Company";
+
+/** The brief with one item answered by the Member; the given brief is not changed. */
+export function applyMemberBriefAnswer(
+  brief: SourcingBriefV1,
+  answer: MemberBriefAnswer,
+):
+  | Readonly<{ brief: SourcingBriefV1; ok: true }>
+  | Readonly<{ ok: false; reason: MemberBriefAnswerRefusal }> {
+  const { itemKey } = answer;
+  let stored: unknown;
+  if (answer.mode === "skip") {
+    if (sourcingBriefSkipRefusal(brief, itemKey) !== null) {
+      return { ok: false, reason: "required_item_cannot_be_skipped" };
+    }
+    stored = { answer: null, source: "member", status: "skipped" };
+  } else if (answer.mode === "companies") {
+    if (answer.companyIds.length === 0)
+      return { ok: false, reason: "no_companies" };
+    if (itemKey !== "target_companies" && itemKey !== "excluded_companies") {
+      return { ok: false, reason: "companies_not_supported" };
+    }
+    stored = {
+      answer: {
+        any: false,
+        companies: answer.companyIds.map((providerCompanyId) => ({
+          name: groundedNamePlaceholder,
+          providerCompanyId,
+        })),
+        description: null,
+        quantifier: answer.quantifier,
+      },
+      source: "member",
+      status: "answered",
+    };
+  } else {
+    const anyAnswers: Partial<Record<SourcingBriefItemKey, unknown>> = {
+      excluded_companies: {
+        any: true,
+        companies: [],
+        description: null,
+        quantifier: "any",
+      },
+      location: {
+        any: true,
+        countryCodes: [],
+        places: [],
+        relocationOk: null,
+        workMode: "any",
+      },
+      seniority: {
+        any: true,
+        leadsTeam: null,
+        levels: [],
+        maxYears: null,
+        minYears: null,
+      },
+      target_companies: {
+        any: true,
+        companies: [],
+        description: null,
+        quantifier: "any",
+      },
+    };
+    const built = anyAnswers[itemKey];
+    if (built === undefined) return { ok: false, reason: "any_not_supported" };
+    stored = { answer: built, source: "member", status: "answered" };
+  }
+  const next = {
+    ...brief,
+    items: {
+      ...brief.items,
+      [itemKey]:
+        itemKey === "education"
+          ? {
+              ...(stored as object),
+              requiredBecause: brief.items.education.requiredBecause,
+            }
+          : stored,
+    },
+    pendingQuestion:
+      brief.pendingQuestion?.itemKey === itemKey ? null : brief.pendingQuestion,
+  } as SourcingBriefV1;
+  return { brief: next, ok: true };
 }

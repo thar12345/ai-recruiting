@@ -101,6 +101,30 @@ test.describe("chat component kit", () => {
           page.getByRole("status").filter({ hasText: chat.toolResult.loading }),
         ).not.toHaveCount(0);
 
+        // The search brief in each state, and its question as a preview that
+        // can be answered but never saves.
+        await expect(
+          page.getByText(chat.sourcingBrief.notReady, { exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(chat.sourcingBrief.ready, { exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("button", {
+              exact: true,
+              name: chat.sourcingBrief.question.submit,
+            })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("list", {
+              name: chat.toolResult.companyLookup.listLabel,
+            })
+            .first(),
+        ).toBeVisible();
+
         // The search status card in every state: steps in flight, and how an
         // ended search ended, each in words.
         const jobCards = page.getByRole("group", {

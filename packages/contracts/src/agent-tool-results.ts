@@ -31,6 +31,7 @@ export const toolResultKinds = Object.freeze([
   "sourcing_pack_list",
   "sourcing_pack",
   "sourcing_brief",
+  "sourcing_question",
   "company_lookup_results",
   "candidate_profile",
 ] as const);
@@ -350,6 +351,34 @@ export const toolResultDataSchemas = Object.freeze({
     droppedCount: z.int().min(0).max(agentCompanyLookupMaximumResults),
     query: z.string().min(1).max(200),
   }),
+  /**
+   * One question about one brief item, which the chat draws as a card the
+   * Member answers. `toolCallId` names the call that asked it, so the card knows
+   * whether it is the question the brief is waiting on. `suggestions` are labels
+   * the agent proposes; one that names a company carries the provider id of a
+   * company a lookup in this chat returned.
+   */
+  sourcing_question: z.strictObject({
+    itemKey: z.enum(sourcingBriefItemKeys),
+    progress: z.strictObject({
+      aboutTotal: z.int().min(0),
+      questionNumber: z.int().min(0),
+    }),
+    required: z.boolean(),
+    roleId: z.guid(),
+    skippable: z.boolean(),
+    suggestions: z
+      .array(
+        z.strictObject({
+          label: z.string().min(1).max(100),
+          providerCompanyId: z.string().min(1).max(64).nullable(),
+        }),
+      )
+      .max(6),
+    toolCallId: z.guid(),
+    versionNumber: z.int().min(1),
+    whyAsking: z.string().min(1).max(160),
+  }),
   role_draft: z.strictObject({
     company,
     focus: z.strictObject({
@@ -521,6 +550,9 @@ export const toolResultSchemas = Object.freeze({
   ),
   sourcing_brief: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_brief,
+  ),
+  sourcing_question: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_question,
   ),
   company_lookup_results: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_lookup_results,

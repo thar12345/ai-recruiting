@@ -235,7 +235,12 @@ export function ConversationView({
           </Button>
         ) : null}
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        aria-label={t("conversation.scrollLabel")}
+        className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        role="group"
+        tabIndex={0}
+      >
         <div
           aria-label={t("conversation.logLabel")}
           className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6"

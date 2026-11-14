@@ -41,6 +41,8 @@ import {
   sourcingBriefEmptyFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
+  sourcingQuestionCompaniesFixture,
+  sourcingQuestionLocationFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
@@ -429,6 +431,47 @@ describe("role results", () => {
     });
     expect(keyExists("toolResult.empty.companyLookup.title")).toBe(true);
     expect(keyExists("toolResult.empty.companyLookup.description")).toBe(true);
+  });
+
+  it("maps a question to what its card asks and whether it can be skipped", () => {
+    expect(
+      toToolCallView(
+        okCall("sourcing_question", sourcingQuestionLocationFixture),
+      ),
+    ).toEqual({
+      kind: "sourcing_question",
+      view: {
+        model: {
+          itemKey: "location",
+          progress: { aboutTotal: 6, questionNumber: 3 },
+          required: true,
+          roleId: ids.roleA1,
+          skippable: false,
+          suggestions: [
+            { label: "United States", providerCompanyId: null },
+            { label: "Remote", providerCompanyId: null },
+          ],
+          toolCallId: "00000000-0000-4000-8000-000000000e91",
+          versionNumber: 2,
+          whyAsking: "Where the person lives decides who can be found.",
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("sourcing_question", sourcingQuestionCompaniesFixture),
+      ),
+    ).toMatchObject({
+      view: {
+        model: {
+          suggestions: [
+            { label: "Ramp", providerCompanyId: "ramp-com" },
+            { label: "Brex", providerCompanyId: "brex-com" },
+          ],
+        },
+      },
+    });
   });
 
   it("maps a search brief to its items in order and which of them code requires", () => {

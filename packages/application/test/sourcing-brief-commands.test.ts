@@ -1,7 +1,12 @@
-import { emptySourcingBrief, type SourcingBriefV1 } from "@provena/contracts";
+import {
+  emptySourcingBrief,
+  sourcingBriefV1Schema,
+  type SourcingBriefV1,
+} from "@provena/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  applyMemberBriefAnswer,
   loadSourcingBrief,
   saveSourcingBrief,
   type AgentRoleBriefOutcome,
@@ -574,5 +579,90 @@ describe("saveSourcingBrief", () => {
       ).toEqual({ error: { code }, ok: false });
       expect(port.saveAgentSourcingBrief).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("applyMemberBriefAnswer", () => {
+  const pending = {
+    itemKey: "location" as const,
+    toolCallId: id(8),
+    turnId: id(9),
+  };
+  const base = { ...emptySourcingBrief(null), pendingQuestion: pending };
+
+  it('answers an item "any" as the Member and clears the question it answers', () => {
+    for (const itemKey of [
+      "target_companies",
+      "excluded_companies",
+      "location",
+      "seniority",
+    ] as const) {
+      const result = applyMemberBriefAnswer(base, { itemKey, mode: "any" });
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      expect(
+        sourcingBriefV1Schema.safeParse(result.brief).success,
+        itemKey,
+      ).toBe(true);
+      expect(result.brief.items[itemKey]).toMatchObject({
+        source: "member",
+        status: "answered",
+      });
+      expect(result.brief.pendingQuestion).toEqual(
+        itemKey === "location" ? null : pending,
+      );
+    }
+    expect(
+      applyMemberBriefAnswer(base, { itemKey: "compensation", mode: "any" }),
+    ).toEqual({
+      ok: false,
+      reason: "any_not_supported",
+    });
+  });
+
+  it("skips an optional item and refuses to skip a required one", () => {
+    const skipped = applyMemberBriefAnswer(base, {
+      itemKey: "compensation",
+      mode: "skip",
+    });
+    expect(skipped.ok && skipped.brief.items.compensation).toEqual({
+      answer: null,
+      source: "member",
+      status: "skipped",
+    });
+    expect(
+      applyMemberBriefAnswer(base, { itemKey: "location", mode: "skip" }),
+    ).toEqual({
+      ok: false,
+      reason: "required_item_cannot_be_skipped",
+    });
+  });
+
+  it("names the chosen companies by id for the save to ground, and keeps the brief it was given", () => {
+    const result = applyMemberBriefAnswer(base, {
+      companyIds: ["exa-1", "exa-2"],
+      itemKey: "target_companies",
+      mode: "companies",
+      quantifier: "current",
+    });
+    expect(
+      result.ok && result.brief.items.target_companies.answer,
+    ).toMatchObject({
+      any: false,
+      companies: [
+        { providerCompanyId: "exa-1" },
+        { providerCompanyId: "exa-2" },
+      ],
+      quantifier: "current",
+    });
+    expect(base.items.target_companies.status).toBe("open");
+    expect(
+      applyMemberBriefAnswer(base, {
+        companyIds: [],
+        itemKey: "target_companies",
+        mode: "companies",
+        quantifier: "any",
+      }),
+    ).toEqual({ ok: false, reason: "no_companies" });
   });
 });

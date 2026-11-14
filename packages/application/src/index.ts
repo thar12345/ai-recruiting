@@ -2894,6 +2894,7 @@ export {
   type CreateCompanyResult,
 } from "./company-creation.ts";
 export {
+  applyMemberBriefAnswer,
   everySourcingBriefCompanyIdKnown,
   loadSourcingBrief,
   saveSourcingBrief,
@@ -2911,6 +2912,8 @@ export {
   type LoadAgentSourcingBriefOutcome,
   type LoadSourcingBriefQuery,
   type LoadSourcingBriefResult,
+  type MemberBriefAnswer,
+  type MemberBriefAnswerRefusal,
   type SaveAgentSourcingBriefCommand,
   type SaveAgentSourcingBriefOutcome,
   type SaveSourcingBriefCommand,

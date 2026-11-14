@@ -7,6 +7,9 @@ vi.mock("next/link", () => import("@/test/next-link-stub"));
 vi.mock("@/features/chat/conversation-actions", () => ({
   markConversationViewedAction: vi.fn(),
 }));
+vi.mock("@/features/chat/sourcing-brief-actions", () => ({
+  saveSourcingBriefAnswerAction: vi.fn(),
+}));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
   dismissProposedActionAction: vi.fn(),
@@ -36,6 +39,7 @@ import {
   sourcingPackEmptyFixture,
   sourcingBriefFixture,
   companyLookupFixture,
+  sourcingQuestionLocationFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
   sourcingPackListFixture,
@@ -67,6 +71,7 @@ const readyCalls = [
   okCall("sourcing_pack", sourcingPackFixture),
   okCall("sourcing_brief", sourcingBriefFixture),
   okCall("company_lookup_results", companyLookupFixture),
+  okCall("sourcing_question", sourcingQuestionLocationFixture),
   okCall("candidate_profile", candidateProfileFixture),
   okCall("sourcing_run_proposal", sourcingRunProposalFixture),
 ] as const;
@@ -89,6 +94,8 @@ const readyText: Record<
   sourcing_pack: "12 matches · 2 near misses",
   sourcing_brief: "Search brief",
   company_lookup_results: "Companies found on the web",
+  // Drawn with no brief to answer into, so only its title and a plain status.
+  sourcing_question: "Not answered in this chat",
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
 };
