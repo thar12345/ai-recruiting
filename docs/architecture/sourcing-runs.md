@@ -633,7 +633,14 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   in `review_actions.decision_context_json` and refuse a malformed one with
   `invalid_request`. Version 3 names a turn by shape only: no foreign key checks
   that it exists, and the web action checks only that `promptVersionId` equals
-  the form's strategy version. A run's status turn leaves the transcript window
+  the form's strategy version. A decision made in the chat's pack side panel is
+  version 5: `view: "pack_panel"`, the conversation, the agent turn and the tool
+  call whose card opened the panel, the row's 1-based place in the tab's list,
+  how many rows the list showed, its band and the strategy version, with
+  `source: "member"`. The panel's own actions
+  (`apps/web/src/features/chat/pack-decision-actions.ts`) write it and the
+  Sourcing tab's actions refuse it, as the panel's refuse version 2 and 3. The
+  panel's Skip writes nothing, because no door stores a skip. A run's status turn leaves the transcript window
   the chat loads (about 20 messages) after enough later messages, and a decision
   on its cards then stores version 2; both shapes are valid and export. Version 2 adds `firstReasonCode`, the reason the Member
   picked first even if they unpicked it, and `dialogOpenMs`, how long the

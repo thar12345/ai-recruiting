@@ -24,6 +24,7 @@ and `OPENAI_API_KEY`.
 | `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                                                                                                                                             |
 | `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [agent-chat.md](agent-chat.md).                                                                                                                    |
 | `/api/chat/conversations`                            | `api/chat/conversations/`                                 | POST only: the Member's own chats, recent or archived, optionally searched. The query is in the body and never logged.                                                                                            |
+| `/api/chat/conversations/[id]/packs/[packId]`        | `api/chat/conversations/[conversationId]/packs/[packId]/` | GET only: one tab of a candidate pack for the pack side panel, owner only. See [agent-chat.md](agent-chat.md#pack-panel).                                                                                         |
 | `/api/chat/conversations/[id]/jobs`                  | `api/chat/conversations/[conversationId]/jobs/`           | GET only: where the background searches a chat started are, for the status card's poll. Ids, tokens, counts and times.                                                                                            |
 | `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                                                                       |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                                                                                                                                             |
@@ -67,6 +68,13 @@ The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
   ended search as Done, Stopped or Failed with its reason, says each change
   once through one live region that stays mounted, and links only to the Role's
   Sourcing tab.
+- The pack panel keeps its place in the conversation URL. `pack`, `role` and
+  `call` name the run, its Role and the tool call whose card opened it, `tab` is
+  `matches`, `near_misses`, `approved` or `rejected`, and `candidate` is a result
+  id. Opening and closing push a history entry, so Back closes the panel, and a
+  tab or candidate change replaces the entry, so a reload reopens in place
+  (`apps/web/src/features/chat/pack-panel-url.ts`). An invalid `pack`, `role` or
+  `call` leaves the panel closed.
 - The chat home's "Waiting on you" (`chat-waiting-data.ts`) lists the Member's
   finished candidate packs from `private.list_agent_waiting_jobs`, the unread
   triage replies and the open operator tasks (where Slack client decisions
