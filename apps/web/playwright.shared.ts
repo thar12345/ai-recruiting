@@ -9,6 +9,8 @@ type BrowserSuiteOptions = {
   baseURL: string;
   command: string;
   environment?: Readonly<Record<string, string>>;
+  globalSetup?: string;
+  globalTeardown?: string;
   readinessPath: string;
   reportName: string;
   testIgnore?: PlaywrightTestConfig["testIgnore"];
@@ -19,6 +21,8 @@ export function createBrowserSuite({
   baseURL,
   command,
   environment,
+  globalSetup,
+  globalTeardown,
   readinessPath,
   reportName,
   testIgnore,
@@ -28,6 +32,8 @@ export function createBrowserSuite({
 
   return defineConfig({
     testDir: "./e2e",
+    ...(globalSetup === undefined ? {} : { globalSetup }),
+    ...(globalTeardown === undefined ? {} : { globalTeardown }),
     ...(testIgnore === undefined ? {} : { testIgnore }),
     ...(testMatch === undefined ? {} : { testMatch }),
     fullyParallel: false,
