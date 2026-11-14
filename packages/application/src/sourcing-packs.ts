@@ -17,13 +17,9 @@ import {
   type SourcingResultsBandFilter,
   type SourcingResultsPageSize,
 } from "@provena/contracts";
-import {
-  partialDateMonthSpan,
-  type PartialCalendarDate,
-} from "@provena/domain";
+import { candidateCareerFigures } from "@provena/domain";
 
 import type { SourcingCardProfilesPort } from "./sourcing-card-profiles.ts";
-import type { SourcingReviewFacetsProfile } from "./sourcing-review-facets.ts";
 import {
   loadSourcingRunResultsPage,
   type SourcingChecklistEvidence,
@@ -493,58 +489,6 @@ export type LoadSourcingCandidateResult =
   | Readonly<{ candidate: SourcingCandidate; ok: true }>
   | Readonly<{ error: PackError; ok: false }>;
 
-function today(now: Date): PartialCalendarDate {
-  return { precision: "day", value: now.toISOString().slice(0, 10) };
-}
-
-/**
- * The longest career, in months, a figure may state: a hundred years. A start
- * date further back than that is a provider's bad date, not a career, and
- * would fail the tool's output schema, so it counts as no date.
- */
-const maximumCareerMonths = 1_200;
-
-function monthsSince(
-  start: PartialCalendarDate | null,
-  now: Date,
-): number | null {
-  if (start === null) return null;
-  const months = partialDateMonthSpan(start, today(now))?.minimumMonths;
-  return months === undefined ||
-    !Number.isSafeInteger(months) ||
-    months < 0 ||
-    months > maximumCareerMonths
-    ? null
-    : months;
-}
-
-/**
- * The two figures about a career a model may read: how long ago the earliest
- * known job started and how long the current one has run. Both are floors from
- * the dates the profile holds, null when it holds none that is plausible.
- */
-function careerNumbers(
-  profile: Extract<SourcingReviewFacetsProfile, { status: "loaded" }>,
-  now: Date,
-): Readonly<{
-  monthsInCurrentRole: number | null;
-  yearsOfExperience: number | null;
-}> {
-  const { currentEmployment, pastEmployment } = profile.profile;
-  const starts = [...currentEmployment, ...pastEmployment].map((position) =>
-    monthsSince(position.startDate, now),
-  );
-  const known = starts.filter((months): months is number => months !== null);
-  const current = currentEmployment
-    .map((position) => monthsSince(position.startDate, now))
-    .filter((months): months is number => months !== null);
-  return Object.freeze({
-    monthsInCurrentRole: current.length === 0 ? null : Math.max(...current),
-    yearsOfExperience:
-      known.length === 0 ? null : Math.floor(Math.max(...known) / 12),
-  });
-}
-
 /**
  * One candidate of a pack: the band and verdicts the pack shows, and the saved
  * profile's face and career figures. The candidate must be one the results page
@@ -637,7 +581,7 @@ export async function loadSourcingCandidate(
       requirements: Object.freeze(requirements),
       roleId: query.roleId,
       threadId: pack.strategyId,
-      ...careerNumbers(saved, query.now),
+      ...candidateCareerFigures(saved.profile, query.now),
     }),
     ok: true as const,
   });

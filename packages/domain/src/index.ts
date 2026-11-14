@@ -891,6 +891,10 @@ export {
 } from "./slack/transcript.ts";
 export { resolveCandidateNames } from "./candidate-names.ts";
 export {
+  candidateCareerFigures,
+  type CandidateCareerFigures,
+} from "./candidate-career.ts";
+export {
   sourcingBriefAlwaysRequiredItemKeys,
   sourcingBriefItemKeys,
   sourcingBriefItemRequired,

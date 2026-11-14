@@ -15,7 +15,7 @@ import {
  * open. Results and `match_rank` are immutable per run, so this is enough to
  * reconstruct the list later and estimate position bias.
  *
- * `private.review_decision_context_v1_valid` to `_v4_valid` are the database's
+ * `private.review_decision_context_v1_valid` to `_v5_valid` are the database's
  * mirrors of the schemas below; change both together. A new shape is
  * a new `schemaVersion`, a new schema in the union and a new database
  * validator.
@@ -37,6 +37,12 @@ import {
  * action the agent proposed (`source: "agent_proposal"`, naming the proposal).
  * No writer produces it yet; the training export drops both new keys, so the
  * export a version 3 context gives is the export a version 4 one gives.
+ *
+ * Version 5 (PRO-587) is a decision made in the pack side panel of a chat. It
+ * is version 4 with `view: "pack_panel"` and the two ids version 4 cannot
+ * hold: the conversation and the `sourcing_get_pack` tool call whose pack the
+ * Member was reviewing. Its `turnId` is the agent turn that made that call, not
+ * the sourcing chat's status turn.
  */
 export const candidateDecisionViewModes = ["table", "cards", "focus"] as const;
 export const candidateDecisionViewModeSchema = z.enum(
@@ -192,6 +198,42 @@ export const candidateDecisionContextV4Schema = z
     },
   );
 
+/** Where a version 5 decision was made: the pack side panel of a chat. */
+export const candidateDecisionViewPackPanel = "pack_panel";
+
+export const candidateDecisionContextV5Schema = z
+  .object({
+    schemaVersion: z.literal(5),
+    view: z.literal(candidateDecisionViewPackPanel),
+    /** The chat the panel was opened from. */
+    conversationId: z.string().uuid(),
+    /** The agent turn that called `sourcing_get_pack` for the pack. */
+    turnId: z.string().uuid(),
+    /** The `sourcing_get_pack` tool call the panel was opened from. */
+    toolCallId: z.string().uuid(),
+    /** The card's place among the rows of the tab's list, from one. */
+    cardOrdinal: candidateDecisionChatShape.cardOrdinal,
+    /** How many rows the tab's list showed, never fewer than the place. */
+    cardsShown: candidateDecisionChatShape.cardsShown,
+    band: candidateDecisionChatShape.band,
+    promptVersionId: candidateDecisionChatShape.promptVersionId,
+    dwellMs: candidateDecisionChatShape.dwellMs,
+    dialogOpenMs: candidateDecisionChatShape.dialogOpenMs,
+    firstReasonCode: candidateDecisionChatShape.firstReasonCode,
+    source: candidateDecisionSourceSchema,
+    proposedActionId: z.string().uuid().nullable(),
+  })
+  .strict()
+  .refine(cardWithinCardsShown, cardWithinCardsShownIssue)
+  .refine(
+    (value) =>
+      (value.source === "agent_proposal") === (value.proposedActionId !== null),
+    {
+      message: "A proposal is named exactly when the source is a proposal.",
+      path: ["proposedActionId"],
+    },
+  );
+
 export const candidateDecisionContextSchema = z.discriminatedUnion(
   "schemaVersion",
   [
@@ -199,6 +241,7 @@ export const candidateDecisionContextSchema = z.discriminatedUnion(
     candidateDecisionContextV2Schema,
     candidateDecisionContextV3Schema,
     candidateDecisionContextV4Schema,
+    candidateDecisionContextV5Schema,
   ],
 );
 

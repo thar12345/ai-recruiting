@@ -1148,9 +1148,105 @@ describe("closed-key projections", () => {
       const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
       expect(() =>
         filterTrainingDatasetDecisionContext(
-          v4({ schemaVersion: 5 }),
+          v4({ schemaVersion: 6 }),
           pseudonymize,
         ),
+      ).toThrow("unrecognized_decision_context");
+    });
+  });
+
+  describe("a v5 decision context (the pack panel)", () => {
+    const proposalId = "00000000-0000-4000-8000-000000000403";
+    const conversationId = "00000000-0000-4000-8000-000000000404";
+    const toolCallId = "00000000-0000-4000-8000-000000000405";
+    const v5 = (patch: Record<string, unknown> = {}) => ({
+      ...(fixtureInput.decisionContexts[2] as Record<string, unknown>),
+      conversationId,
+      proposedActionId: null,
+      schemaVersion: 5,
+      source: "member",
+      toolCallId,
+      view: "pack_panel",
+      ...patch,
+    });
+
+    it("exports the v3 keys with the panel view kept, pseudonymises the turn and prompt version, and drops the conversation, tool call, source and proposal", () => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      const [, , v3] = fixtureInput.decisionContexts;
+      for (const input of [
+        v5(),
+        v5({ proposedActionId: proposalId, source: "agent_proposal" }),
+      ]) {
+        const filtered = filterTrainingDatasetDecisionContext(
+          input,
+          pseudonymize,
+        );
+        expect(Object.keys(filtered ?? {})).toEqual([
+          "schemaVersion",
+          "view",
+          "turnId",
+          "cardOrdinal",
+          "cardsShown",
+          "band",
+          "promptVersionId",
+          "dwellMs",
+          "dialogOpenMs",
+          "firstReasonCode",
+        ]);
+        expect(filtered).toEqual({
+          ...filterTrainingDatasetDecisionContext(v3, pseudonymize),
+          schemaVersion: 5,
+          view: "pack_panel",
+        });
+        expect(filtered).toMatchObject({
+          promptVersionId: pseudonymize(
+            "prompt_version",
+            "00000000-0000-4000-8000-000000000402",
+          ),
+          turnId: pseudonymize("turn", "00000000-0000-4000-8000-000000000401"),
+        });
+        const text = JSON.stringify(filtered);
+        for (const dropped of [
+          "conversationId",
+          "toolCallId",
+          "proposedActionId",
+          "source",
+          "agent_proposal",
+          proposalId,
+          conversationId,
+          toolCallId,
+          "00000000-0000",
+        ]) {
+          expect(text).not.toContain(dropped);
+        }
+      }
+    });
+
+    it.each([
+      ["a missing conversation", { conversationId: undefined }],
+      ["a missing tool call", { toolCallId: undefined }],
+      ["a conversation that is not a uuid", { conversationId: "chat" }],
+      ["a tool call that is not a uuid", { toolCallId: "call" }],
+      ["a null tool call", { toolCallId: null }],
+      ["a missing source", { source: undefined }],
+      ["an unknown source", { source: "agent" }],
+      [
+        "a Member decision that names a proposal",
+        { proposedActionId: proposalId },
+      ],
+      [
+        "a proposal decision without its proposal",
+        { source: "agent_proposal" },
+      ],
+      ["a turn that is not a uuid", { turnId: "not-a-uuid" }],
+    ])("refuses %s", (_label, patch) => {
+      const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+      const input = v5(patch);
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined) delete (input as Record<string, unknown>)[key];
+      }
+      expect(() =>
+        filterTrainingDatasetDecisionContext(input, pseudonymize),
       ).toThrow("unrecognized_decision_context");
     });
   });

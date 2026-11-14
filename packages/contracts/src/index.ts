@@ -6,6 +6,7 @@ export {
   candidateDecisionContextV2Schema,
   candidateDecisionContextV3Schema,
   candidateDecisionContextV4Schema,
+  candidateDecisionContextV5Schema,
   candidateDecisionDialogOpenMaximumMs,
   candidateDecisionDwellMaximumMs,
   candidateDecisionPageMaximum,
@@ -13,6 +14,7 @@ export {
   candidateDecisionSources,
   candidateDecisionViewModeSchema,
   candidateDecisionViewModes,
+  candidateDecisionViewPackPanel,
   type CandidateDecisionContext,
 } from "./candidate-decision-context.ts";
 export {
