@@ -1,5 +1,6 @@
 import {
   loadRoleIdentity,
+  loadSourcingBrief,
   loadSourcingWorkspace,
   sourcingProposalRunSettings,
   type CreateAgentProposedActionResult,
@@ -10,6 +11,7 @@ import {
   isSourcingChecklistV2Spec,
   toolResultDataSchemas,
 } from "@provena/contracts";
+import { sourcingBriefReadiness } from "@provena/domain";
 import { z } from "zod";
 
 import {
@@ -18,6 +20,7 @@ import {
   type ToolFailure,
 } from "../outcome-map.ts";
 import { defineAgentTool } from "../runner.ts";
+import { briefReadFailure } from "./brief-tool-data.ts";
 
 const roleFailures = {
   role_not_found: { code: "not_found", status: "refused" },
@@ -95,6 +98,22 @@ export const sourcingRunSearch = defineAgentTool({
     if (!role.ok) return failureResult(roleFailures, role.error.code);
     const { identity } = role;
     if (identity.status !== "active") return conflict("role_not_active");
+
+    // A brief this chat started and has not finished is not a search to propose.
+    // A chat that never started one is not held back: its search was saved and
+    // approved on the Role's own screen.
+    const brief = await loadSourcingBrief(ctx.ports, {
+      ...ctx.actor,
+      conversationId: ctx.agent.conversationId,
+      roleId: request.roleId,
+    });
+    if (!brief.ok) return briefReadFailure(brief.error.code);
+    if (
+      brief.state === "loaded" &&
+      !sourcingBriefReadiness(brief.brief).ready
+    ) {
+      return conflict("brief_not_ready");
+    }
 
     const workspace = await loadSourcingWorkspace(
       ctx.ports,

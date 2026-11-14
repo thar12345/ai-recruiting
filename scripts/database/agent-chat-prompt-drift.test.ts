@@ -116,12 +116,73 @@ test("the template carries the untrusted-data and no-claim rules", () => {
   assert.match(template!, /Answer in plain text/u);
 });
 
+test("the template builds the search brief before any search and no longer says the agent can only read", () => {
+  assert.doesNotMatch(template!, /You can only read today/u);
+  assert.doesNotMatch(template!, /cannot[^.]*start searches/u);
+  assert.match(
+    template!,
+    /Before any search, build the search brief of the focused Role/u,
+  );
+  assert.match(
+    template!,
+    /read the brief again after the Member answers a card/u,
+  );
+  assert.match(
+    template!,
+    /Record what a Brain already answers with the brief update tool/u,
+  );
+  assert.match(template!, /ask exactly one question per turn/u);
+  assert.match(
+    template!,
+    /any is an answer, not a gap, and a required item cannot be skipped/u,
+  );
+  assert.match(
+    template!,
+    /must come from the company lookup tool in this chat/u,
+  );
+  assert.match(
+    template!,
+    /never put an age, a generation or a gender in a lookup/u,
+  );
+  assert.match(
+    template!,
+    /only when the Member asked for it in their message of this turn: copy their words exactly into the brief and set the origin to member/u,
+  );
+  assert.match(
+    template!,
+    /While any required item is open, do not propose a search and do not describe one as ready/u,
+  );
+  assert.match(
+    template!,
+    /Education is required only when the Member says so in this turn or a must-have in the Role Brain asks for a degree/u,
+  );
+  assert.match(
+    template!,
+    /Code refuses that wording, and any other claim that the Member said something, unless their message of this turn contains it/u,
+  );
+});
+
+test("the template names the Role picker, the draft Role tool and the proposal that is not a start", () => {
+  assert.match(
+    template!,
+    /show the Company's open Roles with the picker tool/u,
+  );
+  assert.match(
+    template!,
+    /create the draft once, with the title the Member gave/u,
+  );
+  assert.match(
+    template!,
+    /you must say that you proposed it and never that it started/u,
+  );
+});
+
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000001'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000002'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000001");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000002");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -132,15 +193,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 1, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 2, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 1);
+  assert.equal(pinned!.version, 2);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261113230300', '20261101021046', null\)/u,
+    /values \('20261114100200', '20261101021046', null\)/u,
   );
 });
 

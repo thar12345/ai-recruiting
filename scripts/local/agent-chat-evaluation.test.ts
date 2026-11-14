@@ -60,14 +60,28 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      6,
+      10,
     );
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      2,
+      5,
     );
+  });
+
+  it("covers the search brief behaviours", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "brief_vague_prompt_asks_one_question",
+      "brief_open_required_refuses_search",
+      "brief_brain_answers_not_asked",
+      "brief_company_grounded",
+      "brief_ungrounded_company_refused",
+      "brief_protected_lookup_refused",
+      "brief_member_origin_without_words_refused",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
   });
 
   it("holds no personal data", () => {

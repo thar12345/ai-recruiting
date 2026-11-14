@@ -8,7 +8,7 @@ import {
   type ToolContext,
   type ToolRun,
 } from "@provena/agent-tools";
-import { toolResultDataSchemas } from "@provena/contracts";
+import { emptySourcingBrief, toolResultDataSchemas } from "@provena/contracts";
 import { findPersonalDataMatches } from "@provena/domain";
 
 import {
@@ -1234,6 +1234,76 @@ describe("sourcing_run_search over the fake ports", () => {
     });
     expect((await outcome).result.status).toBe("proposed");
     expect(proposals.created).toHaveLength(1);
+  });
+
+  describe("with a search brief started in the chat", () => {
+    const empty = emptySourcingBrief(null);
+    const answeredAny = {
+      answer: {
+        any: true,
+        companies: [],
+        description: null,
+        quantifier: "any" as const,
+      },
+      source: "member" as const,
+      status: "answered" as const,
+    };
+    const briefWith = (locationAnswered: boolean) => ({
+      sourcingBriefVersions: [
+        {
+          briefJson: {
+            ...empty,
+            items: {
+              ...empty.items,
+              excluded_companies: answeredAny,
+              location: locationAnswered
+                ? {
+                    answer: {
+                      any: true,
+                      countryCodes: [],
+                      places: [],
+                      relocationOk: null,
+                      workMode: "any" as const,
+                    },
+                    source: "member" as const,
+                    status: "answered" as const,
+                  }
+                : empty.items.location,
+              seniority: {
+                answer: {
+                  any: true,
+                  leadsTeam: null,
+                  levels: [],
+                  maxYears: null,
+                  minYears: null,
+                },
+                source: "member" as const,
+                status: "answered" as const,
+              },
+              target_companies: answeredAny,
+            },
+          },
+          source: "member" as const,
+        },
+      ],
+    });
+
+    it("refuses brief_not_ready while a required item is open, and proposes nothing", async () => {
+      const { outcome, proposals } = propose(briefWith(false));
+      const run = await outcome;
+      expect(run.result).toEqual({
+        code: "state_conflict",
+        reason: "brief_not_ready",
+        status: "refused",
+      });
+      expect(proposals.created).toEqual([]);
+    });
+
+    it("proposes once every required item is answered", async () => {
+      const { outcome, proposals } = propose(briefWith(true));
+      expect((await outcome).result.status).toBe("proposed");
+      expect(proposals.created).toHaveLength(1);
+    });
   });
 
   it("is refused with gate_closed, and proposes nothing, while the exa_search gate is closed", async () => {

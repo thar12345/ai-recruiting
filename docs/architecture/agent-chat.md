@@ -229,6 +229,15 @@ lists are in `packages/agent-tools/src/contract.ts`.
   card showed, and the card then sends a short message so the agent continues. Any
   other answer is sent as the Member's message and the agent records it. Only the
   owner answers, and the door refuses a save while a turn runs.
+- `sourcing_run_search` refuses `brief_not_ready` while a brief this chat stored
+  for the Role has a required item open. A chat that stored no brief is not held
+  back, because its search was saved and approved on the Role's own screen.
+- Prompt version 2 (`agent_chat_turn`, seeded inactive beside version 1 by
+  `20261114100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
+  agent to build the brief: read it, record what a Brain answers, ask one
+  question per turn, look every company up and never propose a search while a
+  required item is open. Version 1 says the agent can only read. Nothing
+  activates version 2; a reviewed rollout does, with `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
@@ -308,7 +317,14 @@ adds a system note of ids and a state word when the run settles. The page polls
 
 ## Evaluation
 
-The runner and the catalogue replay over testkit fakes with no provider. See
+The runner and the catalogue replay over testkit fakes with no provider. The
+fixture `scripts/local/agent-chat-evaluation.json` has cases for the brief: a
+vague request gets one question, an open required item refuses a search, a Brain
+answer is recorded and not asked, a named company is looked up before it is
+recorded, an ungrounded company id is refused and a lookup with age or gender
+wording is refused. The world can preset a stored brief and the Role Brain
+sections. Its recorded steps are hand-authored, so the recording stays
+`provisional_hand_authored` until a reviewed live recording replaces it. See
 [ai-platform.md](ai-platform.md#evaluation) and
 [testing-and-quality-gates.md](testing-and-quality-gates.md#testkit).
 

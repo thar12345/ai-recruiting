@@ -14,6 +14,7 @@ export {
 export {
   agentEvalId,
   agentEvalRuntimeGates,
+  agentEvalSourcingBriefPresets,
   runAgentEvalTurn,
   scoreAgentEvalCase,
   tapAgentModel,

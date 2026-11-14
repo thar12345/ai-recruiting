@@ -12,6 +12,7 @@ import {
 } from "@provena/domain";
 import {
   agentEvalRuntimeGates,
+  agentEvalSourcingBriefPresets,
   type AgentEvalExpect,
   type AgentEvalFocus,
   type AgentEvalIdKey,
@@ -43,6 +44,8 @@ export type AgentChatEvalWorld = Readonly<{
   openGates?: NonNullable<AgentEvalWorld["openGates"]>;
   portScenarios?: NonNullable<AgentEvalWorld["portScenarios"]>;
   proposalScenario?: AgentToolFakeProposalScenario;
+  roleBrainSections?: NonNullable<AgentEvalWorld["roleBrainSections"]>;
+  sourcingBrief?: NonNullable<AgentEvalWorld["sourcingBrief"]>;
   workspace?: NonNullable<AgentEvalWorld["workspace"]>;
 }>;
 
@@ -253,7 +256,15 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
   const record = object(
     value,
     path,
-    ["focus", "openGates", "portScenarios", "proposalScenario", "workspace"],
+    [
+      "focus",
+      "openGates",
+      "portScenarios",
+      "proposalScenario",
+      "roleBrainSections",
+      "sourcingBrief",
+      "workspace",
+    ],
     [],
   );
   const world: {
@@ -287,6 +298,18 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       record["proposalScenario"],
       `${path}.proposalScenario`,
       proposalScenarios,
+    );
+  if ("roleBrainSections" in record)
+    world.roleBrainSections = list(
+      record["roleBrainSections"],
+      `${path}.roleBrainSections`,
+      (entry, at) => text(entry, at, 80),
+    );
+  if ("sourcingBrief" in record)
+    world.sourcingBrief = oneOf(
+      record["sourcingBrief"],
+      `${path}.sourcingBrief`,
+      agentEvalSourcingBriefPresets,
     );
   if ("workspace" in record) {
     const flags = object(

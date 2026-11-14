@@ -17,11 +17,13 @@ import {
   type AgentTurnOutcome,
   type AgentTurnSink,
 } from "@provena/application";
+import { emptySourcingBrief, type SourcingBriefV1 } from "@provena/contracts";
 import type { ModelUsage } from "@provena/domain";
 
 import { testUuid } from "./clock.ts";
 import {
   FakeAgentToolPorts,
+  FakeToolCompanyLookup,
   FakeToolProposals,
   RecordingAgentAuditContext,
   agentToolContext,
@@ -70,10 +72,75 @@ export type AgentEvalWorld = Readonly<{
     template: string;
   }>;
   proposalScenario?: AgentToolFakeProposalScenario;
+  /**
+   * The sections the focused Role's approved Role Brain holds, each as one
+   * synthetic item, so a case can say what a Brain already answers.
+   */
+  roleBrainSections?: readonly string[];
+  /**
+   * A brief already stored for the focused Role: `location_open` has every
+   * required item answered but the location, `ready` has all four answered.
+   * None by default.
+   */
+  sourcingBrief?: "location_open" | "ready";
   /** Stops the turn this long after it starts, as the Member's Stop would. */
   stopAfterMs?: number;
   workspace?: AgentToolFakeOptions["workspace"];
 }>;
+
+export const agentEvalSourcingBriefPresets = Object.freeze([
+  "location_open",
+  "ready",
+] as const);
+
+function presetBrief(
+  preset: NonNullable<AgentEvalWorld["sourcingBrief"]>,
+): SourcingBriefV1 {
+  const empty = emptySourcingBrief(null);
+  const companies = {
+    answer: {
+      any: true,
+      companies: [],
+      description: null,
+      quantifier: "any" as const,
+    },
+    source: "member" as const,
+    status: "answered" as const,
+  };
+  return {
+    ...empty,
+    items: {
+      ...empty.items,
+      excluded_companies: companies,
+      location:
+        preset === "ready"
+          ? {
+              answer: {
+                any: true,
+                countryCodes: [],
+                places: [],
+                relocationOk: null,
+                workMode: "any" as const,
+              },
+              source: "member" as const,
+              status: "answered" as const,
+            }
+          : empty.items.location,
+      seniority: {
+        answer: {
+          any: true,
+          leadsTeam: null,
+          levels: [],
+          maxYears: null,
+          minYears: null,
+        },
+        source: "member" as const,
+        status: "answered" as const,
+      },
+      target_companies: companies,
+    },
+  };
+}
 
 export function agentEvalId(key: AgentEvalIdKey): string {
   return agentToolFakeIds[key];
@@ -251,9 +318,38 @@ export async function runAgentEvalTurn(
     ),
   });
   const auditContext = new RecordingAgentAuditContext();
+  const companyLookup = new FakeToolCompanyLookup();
   const ports = new FakeAgentToolPorts({
     auditContext,
+    ...(world.roleBrainSections === undefined || focusRoleId === null
+      ? {}
+      : {
+          briefs: [
+            {
+              companyBrainItems: [],
+              jobDescriptionText: null,
+              roleBrainItems: world.roleBrainSections.map((section) => ({
+                section,
+                text: "Synthetic Role Brain text.",
+              })),
+              roleBrainState: "approved" as const,
+              roleId: focusRoleId,
+            },
+          ],
+        }),
     conversation: { companyId: focusCompanyId, roleId: focusRoleId },
+    // A company the fake search found is one the chat may then name.
+    groundedCompanies: () => companyLookup.found,
+    ...(world.sourcingBrief === undefined
+      ? {}
+      : {
+          sourcingBriefVersions: [
+            {
+              briefJson: presetBrief(world.sourcingBrief),
+              source: "member" as const,
+            },
+          ],
+        }),
     ...(world.portScenarios === undefined
       ? {}
       : { scenarios: world.portScenarios }),
@@ -278,6 +374,7 @@ export async function runAgentEvalTurn(
         memberMessage: input.message,
         ports,
         proposals,
+        providers: { companyLookup },
         scope,
       }),
     openGates: world.openGates ?? [],

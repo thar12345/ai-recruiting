@@ -151,8 +151,13 @@ export type AgentToolFakeOptions = Readonly<{
   auditContext?: RecordingAgentAuditContext;
   companies?: readonly AgentToolFakeCompany[];
   conversation?: Partial<AgentToolFakeConversation>;
-  /** The companies this chat's lookups returned, as the grounded read reports them. */
-  groundedCompanies?: readonly GroundedCompany[];
+  /**
+   * The companies this chat's lookups returned, as the grounded read reports
+   * them: a list, or a function read at each call so a test can follow a fake
+   * company lookup.
+   */
+  groundedCompanies?:
+    readonly GroundedCompany[] | (() => readonly GroundedCompany[]);
   /** Brief versions already stored for the focused Role, oldest first. */
   sourcingBriefVersions?: readonly AgentToolFakeBriefVersion[];
   members?: readonly AgentToolFakeMember[];
@@ -342,7 +347,8 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   /** Every brief save that reached the fake, in order, even a refused one. */
   readonly briefSaves: SaveAgentSourcingBriefCommand[] = [];
   readonly #briefVersions: AgentToolFakeBriefVersion[];
-  readonly #groundedCompanies: readonly GroundedCompany[];
+  readonly #groundedCompanies:
+    readonly GroundedCompany[] | (() => readonly GroundedCompany[]);
   readonly #draftsByKey = new Map<string, DraftRoleCreation>();
   #conversation: AgentToolFakeConversation;
   readonly #briefs: readonly AgentToolFakeBrief[];
@@ -1178,7 +1184,10 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         return Promise.resolve({ outcome: scenario });
       }
       return Promise.resolve({
-        companies: this.#groundedCompanies,
+        companies:
+          typeof this.#groundedCompanies === "function"
+            ? this.#groundedCompanies()
+            : this.#groundedCompanies,
         outcome: "loaded" as const,
       });
     };
@@ -1305,6 +1314,8 @@ export function fakeLookedUpCompany(
  */
 export class FakeToolCompanyLookup implements ToolCompanyLookupPort {
   readonly requests: { numResults: number; query: string }[] = [];
+  /** Every company a found answer returned, in order, as a chat would ground them. */
+  readonly found: GroundedCompany[] = [];
   readonly #response: AgentCompanyLookupResponse | "throws";
 
   constructor(
@@ -1321,6 +1332,14 @@ export class FakeToolCompanyLookup implements ToolCompanyLookupPort {
     this.requests.push({ ...request });
     if (this.#response === "throws") {
       return Promise.reject(new Error("synthetic lookup failure"));
+    }
+    if (this.#response.outcome === "found") {
+      for (const company of this.#response.companies) {
+        this.found.push({
+          name: company.name,
+          providerCompanyId: company.providerCompanyId,
+        });
+      }
     }
     return Promise.resolve(this.#response);
   };

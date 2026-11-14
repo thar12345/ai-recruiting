@@ -124,6 +124,16 @@ describe("parseAgentChatEvalFixture", () => {
       /focus\.companyId: expected one of/u,
     ],
     [
+      "a brief preset that does not exist",
+      { cases: [validCase({ world: { sourcingBrief: "half_done" } })] },
+      /world\.sourcingBrief: expected one of/u,
+    ],
+    [
+      "a Role Brain section that is not text",
+      { cases: [validCase({ world: { roleBrainSections: [3] } })] },
+      /roleBrainSections\[0\]: expected a non-empty string/u,
+    ],
+    [
       "a turn status that does not exist",
       { cases: [validCase({ expect: { turnStatus: "done" } })] },
       /expect\.turnStatus: expected one of/u,

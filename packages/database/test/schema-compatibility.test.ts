@@ -640,7 +640,10 @@ describe("schema compatibility", () => {
     // dispatch record, so the worker minimum moves to it. The web minimum and
     // the ledger floor stay put: the web build reaches the doors only through the
     // workflows route, and an older web build never calls that route.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100100");
+    // The agent chat prompt v2 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves: no build reads the row until a
+    // reviewed rollout activates it.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100200");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
