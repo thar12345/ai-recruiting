@@ -142,7 +142,7 @@ async function moveFocus(
 
 export const rolesCreateDraft = defineAgentTool({
   description:
-    "Create a draft Role in the focused Company from a job description: a public link, or pasted text. Use the title the Member gave or the pasted text states; never guess one from a link, and ask for it when only a link was given. Call it once per Role, after roles_list_open shows no match. It focuses the new Role. Then tell the Member it is a draft they can open, and can archive from the Role page to undo.",
+    "Create a draft Role in the focused Company from a job description (public link or pasted text). Use the title the Member gave or the text states; never guess one from a link, ask when only a link was given. Once per Role, after roles_list_open shows no match. Tell the Member it is a draft they can open and archive to undo.",
   focusAfter: (data) => data.focus,
   gates: [],
   input,

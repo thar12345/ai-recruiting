@@ -70,7 +70,7 @@ const modelOutput = z.strictObject({
 
 export const rolesList = defineAgentTool({
   description:
-    "List Roles with their id, title, status and Company. `status` is active (paused included), draft or archived and defaults to active. Give a companyId, or leave it null to use the focused Company, or all Companies when none is focused. `counts` is how many Roles are active, draft and archived.",
+    "List Roles with id, title, status and Company. `status` is active (paused included), draft or archived, default active. Give a companyId, or null for the focused Company, or all when none is focused. `counts` is the active, draft and archived totals.",
   gates: [],
   input,
   modelOutput,

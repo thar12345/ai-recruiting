@@ -628,8 +628,13 @@ describe("schema compatibility", () => {
     // the web minimum moves to it and readiness fails closed there. The worker
     // minimum and the ledger floor stay put: no worker opens a context or calls
     // the settle door, and an older web build never opens one.
-    expect(MAX_SCHEMA_REVISION).toBe("20261113231000");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113231000");
+    // The agent sourcing briefs revision adds the table that holds a Role's
+    // search brief and the three doors that save and read it. Only the web build
+    // calls them, and an older schema would fail a card answer at the click
+    // instead of at readiness, so the web minimum moves to it. The worker
+    // minimum and the ledger floor stay put: no worker reads or writes a brief.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100000");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261113230800");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

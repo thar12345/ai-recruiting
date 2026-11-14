@@ -325,6 +325,37 @@ const candidateOf = (candidateId: string) => ({
 const firstCandidate = defaultAgentToolFakeRuns[0]?.candidates[0];
 const nearMissCandidate = defaultAgentToolFakeRuns[0]?.candidates[2];
 
+/** A brief change that answers location "any", as the model sends it: every other field null. */
+const anyLocationChange = Object.freeze({
+  answer: {
+    any: true,
+    companies: null,
+    countryCodes: null,
+    currency: null,
+    degreeLevels: null,
+    description: null,
+    fields: null,
+    leadsTeam: null,
+    levels: null,
+    max: null,
+    maxYears: null,
+    min: null,
+    minYears: null,
+    mustHaves: null,
+    note: null,
+    places: null,
+    quantifier: null,
+    relocationOk: null,
+    schools: null,
+    workMode: null,
+  },
+  educationRequiredBy: null,
+  item: "location",
+  origin: "member",
+  roleBrainOrdinal: null,
+  status: "answered",
+});
+
 describe("agent read tool results against the contract schemas", () => {
   const noFocus = { companyId: null, roleId: null } as const;
   const okCalls: readonly (readonly [string, unknown, ToolContext["scope"]])[] =
@@ -343,6 +374,7 @@ describe("agent read tool results against the contract schemas", () => {
       ["roles_get_brief", { part: null, roleId: ids.roleA2 }, noFocus],
       ["sourcing_list_packs", none, inRole],
       ["sourcing_get_pack", packOf(agentSourcingFakeIds.packCompleted), inRole],
+      ["sourcing_get_brief", forRole(ids.roleA1), inRole],
       [
         "candidate_get_profile",
         candidateOf(firstCandidate?.resultId ?? ""),
@@ -353,6 +385,15 @@ describe("agent read tool results against the contract schemas", () => {
       ["focus_set", { companyId: ids.companyA, roleId: ids.roleA1 }, noFocus],
       ["focus_set", { companyId: null, roleId: null }, noFocus],
       ["conversation_rename", { title: "Northwind staff engineer" }, noFocus],
+      [
+        "sourcing_update_brief",
+        {
+          changes: [anyLocationChange],
+          expectedVersion: 0,
+          roleId: ids.roleA1,
+        },
+        inRole,
+      ],
       ["sourcing_run_search", { roleId: ids.roleA1, threadId: null }, inRole],
     ];
 

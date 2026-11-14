@@ -15,7 +15,9 @@ import {
   type AgentRoleBrief,
   type CandidateReviewPosition,
   type CreateAgentProposedActionResult,
+  type GroundedCompany,
   type LoadSourcingWorkspacePortResult,
+  type SaveAgentSourcingBriefCommand,
   type RoleIdentity,
   type StoredRoleDashboardRow,
   type CompanyRoleSnapshot,
@@ -24,7 +26,10 @@ import {
   type PreparedRoleJobDescription,
   type PublicJobDescriptionResolverPort,
 } from "@provena/application";
-import { sourcingSearchSpecSchema } from "@provena/contracts";
+import {
+  sourcingSearchSpecSchema,
+  type SourcingBriefV1,
+} from "@provena/contracts";
 import {
   roleStatusMatchesDashboardFilter,
   type RoleLifecycleStatus,
@@ -60,6 +65,12 @@ export type AgentToolFakeConversation = Readonly<{
   roleId: string | null;
   title: string | null;
   titleSource: "agent" | "member" | null;
+}>;
+
+/** One stored version of the focused Role's search brief. */
+export type AgentToolFakeBriefVersion = Readonly<{
+  briefJson: SourcingBriefV1;
+  source: "agent" | "member";
 }>;
 
 export type AgentToolFakeCompany = Readonly<{
@@ -137,6 +148,10 @@ export type AgentToolFakeOptions = Readonly<{
   auditContext?: RecordingAgentAuditContext;
   companies?: readonly AgentToolFakeCompany[];
   conversation?: Partial<AgentToolFakeConversation>;
+  /** The companies this chat's lookups returned, as the grounded read reports them. */
+  groundedCompanies?: readonly GroundedCompany[];
+  /** Brief versions already stored for the focused Role, oldest first. */
+  sourcingBriefVersions?: readonly AgentToolFakeBriefVersion[];
   members?: readonly AgentToolFakeMember[];
   roles?: readonly AgentToolFakeRole[];
   /** Sourcing runs, as packs, with their candidates. */
@@ -321,6 +336,10 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     title: string;
     weeklyApprovalTarget: number;
   }[] = [];
+  /** Every brief save that reached the fake, in order, even a refused one. */
+  readonly briefSaves: SaveAgentSourcingBriefCommand[] = [];
+  readonly #briefVersions: AgentToolFakeBriefVersion[];
+  readonly #groundedCompanies: readonly GroundedCompany[];
   readonly #draftsByKey = new Map<string, DraftRoleCreation>();
   #conversation: AgentToolFakeConversation;
   readonly #briefs: readonly AgentToolFakeBrief[];
@@ -335,6 +354,8 @@ export class FakeAgentToolPorts implements AgentToolPorts {
 
   constructor(options: AgentToolFakeOptions = {}) {
     this.#briefs = options.briefs ?? defaultAgentToolFakeBriefs;
+    this.#briefVersions = [...(options.sourcingBriefVersions ?? [])];
+    this.#groundedCompanies = options.groundedCompanies ?? [];
     this.#runs = options.runs ?? defaultAgentToolFakeRuns;
     this.#auditContext = options.auditContext;
     this.#companies = options.companies ?? agentToolFakeCompanies;
@@ -1066,6 +1087,98 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     };
     return Promise.resolve({ brief: result, outcome: "loaded" as const });
   };
+
+  /** The brief versions the fake holds now, oldest first. */
+  get sourcingBriefVersions(): readonly AgentToolFakeBriefVersion[] {
+    return this.#briefVersions;
+  }
+
+  readonly loadAgentSourcingBrief: AgentToolPorts["loadAgentSourcingBrief"] = (
+    command,
+  ) => {
+    const scenario = this.#enter("loadAgentSourcingBrief");
+    if (
+      scenario === "actor_forbidden" ||
+      scenario === "invalid_request" ||
+      scenario === "not_found"
+    ) {
+      return Promise.resolve({ outcome: scenario });
+    }
+    const latest = this.#briefVersions.at(-1);
+    if (
+      latest === undefined ||
+      command.conversationId !== agentToolFakeIds.conversationId
+    ) {
+      return Promise.resolve({ outcome: "none" as const });
+    }
+    return Promise.resolve({
+      outcome: "loaded" as const,
+      record: {
+        briefId: testUuid(9600 + this.#briefVersions.length),
+        briefJson: latest.briefJson,
+        createdAt: createdAt,
+        source: latest.source,
+        versionNumber: this.#briefVersions.length,
+      },
+    });
+  };
+
+  readonly saveAgentSourcingBrief: AgentToolPorts["saveAgentSourcingBrief"] = (
+    command,
+  ) => {
+    const scenario = this.#enter("saveAgentSourcingBrief");
+    this.briefSaves.push(command);
+    if (
+      scenario === "actor_forbidden" ||
+      scenario === "invalid_request" ||
+      scenario === "not_found"
+    ) {
+      return Promise.resolve({ outcome: scenario });
+    }
+    const current = this.#briefVersions.length;
+    const latest = this.#briefVersions.at(-1);
+    if (
+      latest !== undefined &&
+      JSON.stringify(latest.briefJson) === JSON.stringify(command.briefJson)
+    ) {
+      return Promise.resolve({
+        briefId: testUuid(9600 + current),
+        outcome: "unchanged" as const,
+        versionNumber: current,
+      });
+    }
+    if (scenario === "conflict" || command.expectedVersion !== current) {
+      return Promise.resolve({
+        currentVersion: scenario === "conflict" ? current + 1 : current,
+        outcome: "conflict" as const,
+      });
+    }
+    this.#briefVersions.push({
+      briefJson: command.briefJson,
+      source: command.source,
+    });
+    return Promise.resolve({
+      briefId: testUuid(9600 + this.#briefVersions.length),
+      outcome: "saved" as const,
+      versionNumber: this.#briefVersions.length,
+    });
+  };
+
+  readonly loadAgentConversationGroundedCompanies: AgentToolPorts["loadAgentConversationGroundedCompanies"] =
+    () => {
+      const scenario = this.#enter("loadAgentConversationGroundedCompanies");
+      if (
+        scenario === "actor_forbidden" ||
+        scenario === "invalid_request" ||
+        scenario === "not_found"
+      ) {
+        return Promise.resolve({ outcome: scenario });
+      }
+      return Promise.resolve({
+        companies: this.#groundedCompanies,
+        outcome: "loaded" as const,
+      });
+    };
 }
 
 export type AgentToolFakeJobDescriptionPage =
@@ -1182,6 +1295,7 @@ export function agentToolContext(
     correlationId: testUuid(9304),
     idempotencyKey: agentToolFakeIds.toolCallId,
     jobDescriptions: new FakeJobDescriptionResolver(),
+    memberMessage: null,
     now: () => new Date("2026-11-13T12:00:00.000Z"),
     ports: new FakeAgentToolPorts(),
     proposals: new FakeToolProposals(),

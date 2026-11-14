@@ -85,6 +85,7 @@ async function runStarted(
   script: readonly FakeAgentStep[],
   sink: AgentTurnSink,
   openGates: readonly RuntimeGate[] = [],
+  memberMessage: string | null = null,
 ): Promise<boolean> {
   const toolbox = createAgentTurnToolbox({
     auditContext: database,
@@ -99,6 +100,7 @@ async function runStarted(
       correlationId: randomUUID(),
       idempotencyKey: fence.toolCallId,
       jobDescriptions,
+      memberMessage,
       now: () => new Date(),
       ports: database,
       proposals: {
@@ -164,6 +166,7 @@ async function scriptedTurn(
       payload.script,
       silentSink,
       payload.openGates,
+      payload.message,
     ))
   ) {
     throw new Error("not succeeded");
@@ -255,7 +258,14 @@ async function routeTurn(
     sequence: started.turnSequence,
     turnId: started.turnId,
   });
-  await runStarted(payload.actor, started, payload.script, stream.sink);
+  await runStarted(
+    payload.actor,
+    started,
+    payload.script,
+    stream.sink,
+    [],
+    request.message,
+  );
   const response = createUIMessageStreamResponse({ stream: stream.stream });
   return {
     body: await response.text(),

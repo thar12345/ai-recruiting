@@ -9,6 +9,7 @@ import type {
   PublicJobDescriptionResolverPort,
   RoleDashboardPort,
   RoleIntakePort,
+  SourcingBriefPort,
   SourcingWorkspacePort,
   SourcingCardProfilesPort,
   SourcingPacksPort,
@@ -76,6 +77,7 @@ export type AgentToolPorts = Pick<
   Pick<SourcingRunPort, "loadSourcingRunResultsPage"> &
   SourcingCardProfilesPort &
   SourcingPacksPort &
+  SourcingBriefPort &
   AgentRoleBriefPort &
   ActingMemberPort;
 
@@ -115,6 +117,13 @@ export type ToolContext = Readonly<{
    * adapter, so the host passes the resolver and a test passes a fake.
    */
   jobDescriptions: PublicJobDescriptionResolverPort;
+  /**
+   * The Member's own words this turn answers, as the host read them, or null
+   * when it has none (a retried turn). A tool that records what the Member
+   * said, such as a protected requirement or an education requirement, accepts
+   * a claim of the Member's authorship only for wording that appears here.
+   */
+  memberMessage: string | null;
   now: () => Date;
   ports: AgentToolPorts;
   proposals: ToolProposalPort;

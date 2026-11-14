@@ -36,6 +36,9 @@ import {
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingBriefEmptyFixture,
+  sourcingBriefFixture,
+  sourcingBriefReadyFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
@@ -379,6 +382,77 @@ describe("role results", () => {
       view: {
         model: { focusMoved: false, jobDescriptionSource: "pasted_text" },
       },
+    });
+  });
+
+  it("maps a search brief to its items in order and which of them code requires", () => {
+    const itemsOf = (data: Parameters<typeof okCall<"sourcing_brief">>[1]) => {
+      const { view } = toToolCallView(okCall("sourcing_brief", data));
+      if (view.state !== "ready" || !("brief" in view.model)) {
+        throw new Error("expected a ready brief");
+      }
+      return { model: view.model, items: view.model.items };
+    };
+
+    const empty = itemsOf(sourcingBriefEmptyFixture);
+    expect(empty.items).toEqual([
+      { key: "target_companies", required: true },
+      { key: "excluded_companies", required: true },
+      { key: "location", required: true },
+      { key: "seniority", required: true },
+      { key: "compensation", required: false },
+      { key: "must_haves", required: false },
+    ]);
+    expect(empty.model).toMatchObject({
+      ready: false,
+      roleId: ids.roleA1,
+      versionNumber: 0,
+    });
+
+    const ready = itemsOf(sourcingBriefReadyFixture);
+    expect(ready.items.map((item) => item.key)).toEqual([
+      "target_companies",
+      "excluded_companies",
+      "location",
+      "seniority",
+      "education",
+      "compensation",
+      "must_haves",
+    ]);
+    expect(ready.items.find((item) => item.key === "education")).toEqual({
+      key: "education",
+      required: true,
+    });
+    expect(ready.model.ready).toBe(true);
+
+    expect(itemsOf(sourcingBriefFixture).model).toMatchObject({
+      progress: { aboutTotal: 6, questionNumber: 4 },
+      ready: false,
+      versionNumber: 3,
+    });
+  });
+
+  it("shows education once it is answered even when it is not required", () => {
+    const optional = {
+      ...sourcingBriefReadyFixture,
+      brief: {
+        ...sourcingBriefReadyFixture.brief,
+        items: {
+          ...sourcingBriefReadyFixture.brief.items,
+          education: {
+            ...sourcingBriefReadyFixture.brief.items.education,
+            requiredBecause: null,
+          },
+        },
+      },
+    };
+    const { view } = toToolCallView(okCall("sourcing_brief", optional));
+    if (view.state !== "ready" || !("brief" in view.model)) {
+      throw new Error("expected a ready brief");
+    }
+    expect(view.model.items.find((item) => item.key === "education")).toEqual({
+      key: "education",
+      required: false,
     });
   });
 

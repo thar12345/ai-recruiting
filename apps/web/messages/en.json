@@ -504,6 +504,100 @@
         "draft": "Draft",
         "paused": "Paused",
         "archived": "Archived"
+      },
+      "sourcingBrief": {
+        "label": "Search brief",
+        "version": "Version {version, number}",
+        "unsaved": "Nothing saved yet",
+        "ready": "Ready",
+        "notReady": "Not ready",
+        "readyLine": "Every required item is answered.",
+        "openLine": "{count, plural, one {# required item is still open} other {# required items are still open}}",
+        "itemsLabel": "Brief items",
+        "required": "Required",
+        "optional": "Optional",
+        "status": {
+          "answered": "Answered",
+          "open": "Open",
+          "skipped": "Skipped"
+        },
+        "source": {
+          "member": "From you",
+          "agent": "Agent's reading",
+          "roleBrain": "From the Role Brain",
+          "companyBrain": "From the Company Brain"
+        },
+        "item": {
+          "targetCompanies": "Target companies",
+          "excludedCompanies": "Companies to exclude",
+          "location": "Location",
+          "seniority": "Seniority",
+          "education": "Education",
+          "compensation": "Compensation",
+          "mustHaves": "Must-haves"
+        },
+        "summary": {
+          "companies": {
+            "anyTarget": "Any company",
+            "anyExcluded": "No companies to exclude",
+            "currentTarget": "Currently at {names}",
+            "pastTarget": "Has worked at {names}",
+            "currentExcluded": "Not currently at {names}",
+            "pastExcluded": "Has never worked at {names}",
+            "moreNames": "{names} and {count, number} more",
+            "kind": "{description}",
+            "kindWithNames": "{description}; {names}"
+          },
+          "location": {
+            "any": "Anywhere",
+            "in": "In {where}",
+            "workMode": {
+              "onsite": "On site",
+              "hybrid": "Hybrid",
+              "remote": "Remote",
+              "any": "Any work mode"
+            },
+            "relocation": "open to relocation",
+            "withMode": "{where}; {mode}"
+          },
+          "seniority": {
+            "any": "Any seniority",
+            "levels": {
+              "junior": "Junior",
+              "mid": "Mid-level",
+              "senior": "Senior",
+              "lead": "Lead",
+              "manager": "Manager",
+              "director": "Director",
+              "executive": "Executive"
+            },
+            "years": "{min, number} to {max, number} years",
+            "yearsAtLeast": "At least {min, number} years",
+            "yearsAtMost": "Up to {max, number} years",
+            "leadsTeam": "leads a team"
+          },
+          "education": {
+            "none": "No preference",
+            "degreeLevels": {
+              "bachelor": "Bachelor's",
+              "master": "Master's",
+              "doctorate": "Doctorate",
+              "other": "Other degree"
+            },
+            "fields": "in {fields}",
+            "schools": "from {schools}"
+          },
+          "compensation": {
+            "range": "{min} to {max}",
+            "atLeast": "At least {min}",
+            "atMost": "Up to {max}",
+            "withNote": "{amount}; {note}"
+          },
+          "mustHaves": {
+            "count": "{count, plural, one {# must-have} other {# must-haves}}",
+            "list": "{count, plural, one {# must-have: {first}} other {# must-haves, including {first}}}"
+          }
+        }
       }
     },
     "Shell": {
@@ -4957,7 +5051,8 @@
         "proposalShell": "Proposal card shell",
         "proposalCard": "Proposed action card",
         "jobStatusCard": "Search status card",
-        "sidePanel": "Side panel"
+        "sidePanel": "Side panel",
+        "sourcingBrief": "Search brief card"
       },
       "states": {
         "loading": "Loading",
@@ -5021,7 +5116,9 @@
         "done": "Done",
         "stopped": "Stopped",
         "halted": "No longer updating",
-        "withSpend": "With spend so far"
+        "withSpend": "With spend so far",
+        "partlyAnswered": "Partly answered",
+        "complete": "Ready to propose"
       },
       "panel": {
         "openReady": "Open panel with details",

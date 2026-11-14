@@ -35,7 +35,7 @@ const modelOutput = z.strictObject({
 
 export const candidateGetProfile = defineAgentTool({
   description:
-    "Read one candidate of a pack by candidate id and pack id: whether they are a match or near miss, a verdict (met, not confirmed or short) for each requirement by the index sourcing_get_pack gave it, whole years of experience and whole months in the current role. It returns numbers only, never the candidate's name or profile text. The candidate must be in the pack.",
+    "Read one candidate of a pack by candidate id and pack id: match or near miss, a verdict (met, not confirmed, short) per requirement by the index sourcing_get_pack gave, whole years of experience and months in the current role. Numbers only. The candidate must be in the pack.",
   gates: [],
   input,
   modelOutput,

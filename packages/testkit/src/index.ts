@@ -61,6 +61,7 @@ export {
   type AgentToolFakeProposalScenario,
   type AgentToolFakeRole,
   type AgentToolFakeScenario,
+  type AgentToolFakeBriefVersion,
   type AgentToolFakeWorkspace,
   type AgentToolPortMethod,
 } from "./agent-tool-fakes.ts";

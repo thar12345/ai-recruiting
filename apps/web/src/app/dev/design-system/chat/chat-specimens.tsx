@@ -38,6 +38,9 @@ import {
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingBriefEmptyFixture,
+  sourcingBriefFixture,
+  sourcingBriefReadyFixture,
   sourcingRunProposalFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
@@ -100,6 +103,7 @@ type GroupId =
   | "roleDraft"
   | "roleList"
   | "sidePanel"
+  | "sourcingBrief"
   | "sourcingPack"
   | "sourcingPackList"
   | "sourcingRunProposal"
@@ -116,6 +120,7 @@ type StateId =
   | "attachedActions"
   | "cancelled"
   | "cleared"
+  | "complete"
   | "companyOnly"
   | "companyRows"
   | "confirming"
@@ -144,6 +149,7 @@ type StateId =
   | "matchesOnly"
   | "nameUnknown"
   | "partiallyExecuted"
+  | "partlyAnswered"
   | "pending"
   | "pendingBatch"
   | "pendingBatchRemoved"
@@ -481,6 +487,24 @@ function ToolResults() {
         <Sample state="focusKept">
           <ToolResultView
             call={okCall("role_draft", roleDraftFocusKeptFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingBrief">
+        <Sample state="loading">{loading("sourcing_brief")}</Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="partlyAnswered">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefFixture)}
+          />
+        </Sample>
+        <Sample state="complete">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefReadyFixture)}
           />
         </Sample>
       </Group>

@@ -57,6 +57,7 @@ import type {
   SourcingDuplicateDecisionRowsPort,
   SourcingVersionRequirementLabelsPort,
   SourcingPacksPort,
+  SourcingBriefPort,
   AgentRoleBriefPort,
   SourcingStatusPort,
   CandidateStagePort,
@@ -347,6 +348,7 @@ import {
   type AgentTranscriptRedactionStore,
 } from "./agent-conversation-repository.ts";
 import { createAgentJobWatchRepository } from "./agent-job-watch-repository.ts";
+import { createAgentSourcingBriefRepository } from "./agent-sourcing-brief-repository.ts";
 import { createAgentAuditScope } from "./agent-audit-context.ts";
 import { createAgentProposedActionRepository } from "./agent-proposed-action-repository.ts";
 import { createChatPilotRepository } from "./chat-pilot-repository.ts";
@@ -385,6 +387,7 @@ export interface Database
     AgentTurnRunnerPort,
     AgentConversationPort,
     AgentJobWatchPort,
+    SourcingBriefPort,
     AgentProposalCreationPort,
     AgentProposalConfirmationPort,
     AgentProposalCardPort,
@@ -817,6 +820,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentJobWatches = createAgentJobWatchRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentSourcingBriefs = createAgentSourcingBriefRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3618,6 +3625,28 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentJobWatches.listAgentWaitingJobs(...arguments_);
+    },
+    loadAgentSourcingBrief: async (
+      ...arguments_: Parameters<SourcingBriefPort["loadAgentSourcingBrief"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingBriefs.loadAgentSourcingBrief(...arguments_);
+    },
+    saveAgentSourcingBrief: async (
+      ...arguments_: Parameters<SourcingBriefPort["saveAgentSourcingBrief"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingBriefs.saveAgentSourcingBrief(...arguments_);
+    },
+    loadAgentConversationGroundedCompanies: async (
+      ...arguments_: Parameters<
+        SourcingBriefPort["loadAgentConversationGroundedCompanies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingBriefs.loadAgentConversationGroundedCompanies(
+        ...arguments_,
+      );
     },
     loadChatPilotEnrollment: async (
       ...arguments_: Parameters<ChatPilotPort["loadChatPilotEnrollment"]>

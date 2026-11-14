@@ -186,7 +186,7 @@ function project(data: Data, budgets: Budgets): ModelOutput {
 
 export const rolesGetBrief = defineAgentTool({
   description:
-    "Read a Role's context by Role id: its Role Brain (must-haves, nice-to-haves, anti-patterns and so on, with whether it is approved), its Company's Brain and its job description, as short masked text. By default you get a summary of all three; set `part` to role_brain, company_brain or job_description to read one in more depth, or null for the summary. Each source says if it was cut. Works before a Role is in focus.",
+    "Read a Role's context by Role id: its Role Brain (and whether it is approved), its Company's Brain and its job description, as short masked text. Default is a summary of all three; set `part` to role_brain, company_brain or job_description for one in depth. Each source says if it was cut. Works before a Role is in focus.",
   gates: [],
   input,
   modelOutput,

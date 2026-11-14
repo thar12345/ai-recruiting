@@ -280,6 +280,8 @@ export function createChatTurnsHandler(
           correlationId,
           idempotencyKey: fence.toolCallId,
           jobDescriptions: dependencies.jobDescriptions,
+          // The words this turn answers; a retried turn carries none here.
+          memberMessage: body.request.message,
           now: () => new Date(dependencies.clock.nowMs()),
           ports: database,
           // A tool can propose for its own call and nothing more: the runner

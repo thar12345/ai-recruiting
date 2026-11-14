@@ -164,6 +164,7 @@ export async function verifyAgentTurnRuntime(
         idempotencyKey: fence.toolCallId,
         // This lane only pastes text, so no link is ever read.
         jobDescriptions: new FakeJobDescriptionResolver(),
+        memberMessage: null,
         now: () => new Date(),
         ports: db,
         proposals: {

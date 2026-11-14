@@ -43,7 +43,7 @@ const modelOutput = z.strictObject({
  */
 export const rolesListOpen = defineAgentTool({
   description:
-    "Show the focused Company's open Roles (draft, active or paused) as a picker, so the Member can choose which Role a search belongs to. Call it when the Member asks to source or search and no Role is in focus, then ask which Role. Once the Member picks one, call focus_set with its id.",
+    "Show the focused Company's open Roles (draft, active or paused) as a picker. Call it when the Member asks to source or search and no Role is in focus, then ask which Role. After they pick, call focus_set with its id.",
   gates: [],
   input,
   modelOutput,

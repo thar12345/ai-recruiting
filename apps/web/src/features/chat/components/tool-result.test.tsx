@@ -34,6 +34,7 @@ import {
   roleListDashboardFixture,
   roleListEmptyFixture,
   sourcingPackEmptyFixture,
+  sourcingBriefFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
   sourcingPackListFixture,
@@ -63,6 +64,7 @@ const readyCalls = [
   okCall("role_brief", roleBriefFixture),
   okCall("sourcing_pack_list", sourcingPackListFixture),
   okCall("sourcing_pack", sourcingPackFixture),
+  okCall("sourcing_brief", sourcingBriefFixture),
   okCall("candidate_profile", candidateProfileFixture),
   okCall("sourcing_run_proposal", sourcingRunProposalFixture),
 ] as const;
@@ -83,6 +85,7 @@ const readyText: Record<
   role_draft: "Draft Role created",
   role_list: "Data Scientist",
   sourcing_pack: "12 matches · 2 near misses",
+  sourcing_brief: "Search brief",
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
 };

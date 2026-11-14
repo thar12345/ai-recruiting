@@ -79,7 +79,7 @@ function conflict(reason: string) {
  */
 export const sourcingRunSearch = defineAgentTool({
   description:
-    "Propose running the paid search for a Role whose search is already saved and approved: it finds candidates on the web and costs money, up to a stated limit. Nothing runs until the Member confirms on the card you cause to be shown, so say that you proposed it and never that it started. Use the Role id from roles_list or roles_get; leave threadId null to use the Role's newest open sourcing chat.",
+    "Propose the paid search for a Role whose search is saved and approved: it finds candidates on the web and costs up to a stated limit. Nothing runs until the Member confirms the card shown, so say you proposed it, never that it started. Role id from roles_list or roles_get; threadId null means the newest open sourcing chat.",
   gates: ["exa_search"],
   input,
   modelOutput,

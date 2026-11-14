@@ -275,6 +275,7 @@ export async function runAgentEvalTurn(
           turnId: fence.turnId,
         },
         idempotencyKey: fence.toolCallId,
+        memberMessage: input.message,
         ports,
         proposals,
         scope,

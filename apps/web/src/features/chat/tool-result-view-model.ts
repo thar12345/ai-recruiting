@@ -10,7 +10,13 @@ import {
   type ToolResultData,
   type ToolResultKind,
 } from "@provena/contracts";
-import type { RoleDashboardFilter, RoleLifecycleStatus } from "@provena/domain";
+import {
+  sourcingBriefItemKeys,
+  sourcingBriefItemRequired,
+  type RoleDashboardFilter,
+  type RoleLifecycleStatus,
+  type SourcingBriefItemKey,
+} from "@provena/domain";
 
 import type { CompanyAvatarProps } from "@/features/companies/components/company-avatar";
 
@@ -91,6 +97,20 @@ export type RoleDraftModel = Readonly<{
   href: Route;
   jobDescriptionSource: "pasted_text" | "url";
   title: string;
+}>;
+
+/**
+ * The focused Role's search brief as a card draws it: every item the brief asks
+ * about, in the order it asks, with whether code requires it. The answers
+ * themselves are the brief's own data, summarised in words at render time.
+ */
+export type SourcingBriefModel = Readonly<{
+  brief: ToolResultData<"sourcing_brief">["brief"];
+  items: readonly Readonly<{ key: SourcingBriefItemKey; required: boolean }>[];
+  progress: ToolResultData<"sourcing_brief">["progress"];
+  ready: boolean;
+  roleId: string;
+  versionNumber: number;
 }>;
 
 export type RoleSetupItemKey =
@@ -231,6 +251,7 @@ export type ToolResultModels = {
   role_detail: RoleDetailModel;
   role_draft: RoleDraftModel;
   role_list: RoleListModel;
+  sourcing_brief: SourcingBriefModel;
   sourcing_run_proposal: SourcingRunProposalModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
@@ -371,6 +392,30 @@ function toRoleDraftModel(data: ToolResultData<"role_draft">): RoleDraftModel {
     href: roleHref(data.roleId),
     jobDescriptionSource: data.jobDescription.sourceKind,
     title: data.title,
+  };
+}
+
+function toSourcingBriefModel(
+  data: ToolResultData<"sourcing_brief">,
+): SourcingBriefModel {
+  return {
+    brief: data.brief,
+    items: sourcingBriefItemKeys
+      // Education is shown once it matters: required, or already answered.
+      .filter(
+        (key) =>
+          key !== "education" ||
+          sourcingBriefItemRequired(data.brief, key) ||
+          data.brief.items.education.status !== "open",
+      )
+      .map((key) => ({
+        key,
+        required: sourcingBriefItemRequired(data.brief, key),
+      })),
+    progress: data.progress,
+    ready: data.readiness.ready,
+    roleId: data.roleId,
+    versionNumber: data.versionNumber,
   };
 }
 
@@ -577,6 +622,11 @@ export const toolResultViews = {
     shape: "list",
     toModel: toRoleListModel,
   },
+  sourcing_brief: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toSourcingBriefModel,
+  },
   sourcing_run_proposal: {
     empty: neverEmpty,
     shape: "card",
@@ -781,6 +831,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.role_list),
+      };
+    case "sourcing_brief":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_brief),
       };
     case "sourcing_run_proposal":
       return {

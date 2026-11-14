@@ -22,7 +22,7 @@ const modelOutput = z.strictObject({
 
 export const rolesGet = defineAgentTool({
   description:
-    "Get one Role by id: its title, status, Company and whether its setup is complete (job description, Slack channel, weekly approval target, scheduling link, hiring manager). It reports whether each is set, never the contact details themselves.",
+    "Get one Role by id: title, status, Company and whether its setup is complete (job description, Slack channel, weekly approval target, scheduling link, hiring manager), reporting whether each is set, never the contact details.",
   gates: [],
   input,
   modelOutput,

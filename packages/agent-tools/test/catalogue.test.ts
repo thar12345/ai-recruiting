@@ -91,6 +91,11 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "sourcing_get_brief",
+    sha256: "7df7fd5737c0ad1286b7565677f96c8b251be76ff7fbcc98bb6714e910716883",
+    version: 1,
+  },
+  {
     name: "candidate_get_profile",
     sha256: "c5b41ef1969f62011f9ea8f761c366c08d3db2b4dd6ceffd1287035d5337ebc7",
     version: 1,
@@ -108,6 +113,11 @@ const schemaPins = [
   {
     name: "roles_create_draft",
     sha256: "a2599556dc19009fc353dcc3dddd0e5bbac835c6d2347dbe8a013df49e5e54aa",
+    version: 1,
+  },
+  {
+    name: "sourcing_update_brief",
+    sha256: "96470d47d4ab5213bad028769abfe10d0290323f7036bd80d0650480f0d5ce88",
     version: 1,
   },
   {
@@ -188,6 +198,13 @@ const declarations = [
     tier: "read",
   },
   {
+    name: "sourcing_get_brief",
+    personalData: "none",
+    resultKind: "sourcing_brief",
+    scope: "role",
+    tier: "read",
+  },
+  {
     name: "candidate_get_profile",
     personalData: "candidate",
     resultKind: "candidate_profile",
@@ -213,6 +230,13 @@ const declarations = [
     personalData: "none",
     resultKind: "role_draft",
     scope: "company",
+    tier: "internal_edit",
+  },
+  {
+    name: "sourcing_update_brief",
+    personalData: "none",
+    resultKind: "sourcing_brief",
+    scope: "role",
     tier: "internal_edit",
   },
 ] as const;
@@ -267,6 +291,8 @@ describe("the agent tool catalogue", () => {
     const sourcing = [
       "sourcing_list_packs",
       "sourcing_get_pack",
+      "sourcing_get_brief",
+      "sourcing_update_brief",
       "candidate_get_profile",
     ];
 
@@ -548,7 +574,8 @@ describe("the agent tool catalogue", () => {
         const specs = JSON.stringify(offered.map(modelToolSpec));
 
         expect(offered.length).toBeLessThanOrEqual(24);
-        expect(specs.length).toBeLessThanOrEqual(12_000);
+        // 16,000: the sourcing brief tools added in milestone 3, with headroom for the remaining milestone 3 tools.
+        expect(specs.length).toBeLessThanOrEqual(16_000);
         combinations += 1;
       }
     }

@@ -1,5 +1,11 @@
-import { roleDashboardFilters, roleLifecycleStatuses } from "@provena/domain";
+import {
+  roleDashboardFilters,
+  roleLifecycleStatuses,
+  sourcingBriefItemKeys,
+} from "@provena/domain";
 import { z } from "zod";
+
+import { sourcingBriefV1Schema } from "./sourcing-brief.ts";
 
 /**
  * The closed set of result kinds an agent tool can declare. The chat renderer
@@ -20,6 +26,7 @@ export const toolResultKinds = Object.freeze([
   "role_brief",
   "sourcing_pack_list",
   "sourcing_pack",
+  "sourcing_brief",
   "candidate_profile",
 ] as const);
 
@@ -305,6 +312,27 @@ export const toolResultDataSchemas = Object.freeze({
    * when the Member changed the conversation first, so `focus` is then what the
    * chat is still focused on.
    */
+  /**
+   * The newest version of the focused Role's search brief in this chat, as a
+   * tool read or wrote it. `versionNumber` 0 means no version is stored yet and
+   * `brief` is the empty one. Code, not the model, works out `readiness` and
+   * `progress`.
+   */
+  sourcing_brief: z.strictObject({
+    brief: sourcingBriefV1Schema,
+    briefId: z.guid().nullable(),
+    progress: z.strictObject({
+      aboutTotal: z.int().min(0),
+      questionNumber: z.int().min(0),
+    }),
+    readiness: z.strictObject({
+      openRequiredItems: z.array(z.enum(sourcingBriefItemKeys)).max(7),
+      ready: z.boolean(),
+    }),
+    roleId: z.guid(),
+    source: z.enum(["agent", "member"]).nullable(),
+    versionNumber: z.int().min(0),
+  }),
   role_draft: z.strictObject({
     company,
     focus: z.strictObject({
@@ -473,6 +501,9 @@ export const toolResultSchemas = Object.freeze({
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_pack_list,
+  ),
+  sourcing_brief: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_brief,
   ),
 }) satisfies {
   readonly [K in ToolResultKind]: z.ZodType<ToolResult<ToolResultData<K>>>;

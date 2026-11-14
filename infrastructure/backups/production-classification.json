@@ -18,6 +18,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.agent_sourcing_briefs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.agent_tool_calls",
       "disposition": "exported"
     },

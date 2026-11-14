@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  emptySourcingBrief,
   isToolResultKind,
   toolRefusalCodes,
   toolResultDataSchemas,
@@ -176,6 +177,23 @@ const samples = {
     roleId: guid,
     status: "draft",
     title: "Payments Engineer",
+  },
+  sourcing_brief: {
+    brief: emptySourcingBrief(null),
+    briefId: null,
+    progress: { aboutTotal: 6, questionNumber: 1 },
+    readiness: {
+      openRequiredItems: [
+        "target_companies",
+        "excluded_companies",
+        "location",
+        "seniority",
+      ],
+      ready: false,
+    },
+    roleId: guid,
+    source: null,
+    versionNumber: 0,
   },
   role_list: {
     company: null,
@@ -559,5 +577,27 @@ describe("tool result envelope schemas", () => {
         status: "conflict",
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("the sourcing_brief result", () => {
+  const schema = toolResultDataSchemas.sourcing_brief;
+
+  it("refuses a brief that is not a version 1 brief and a readiness that names no item", () => {
+    expect(
+      schema.safeParse({
+        ...samples.sourcing_brief,
+        brief: { ...samples.sourcing_brief.brief, schemaVersion: 2 },
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...samples.sourcing_brief,
+        readiness: { openRequiredItems: ["salary"], ready: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, source: "system" }).success,
+    ).toBe(false);
   });
 });

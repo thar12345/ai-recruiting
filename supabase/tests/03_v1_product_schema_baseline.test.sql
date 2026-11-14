@@ -12,6 +12,7 @@ values
   ('agent_job_watches'),
   ('agent_messages'),
   ('agent_proposed_actions'),
+  ('agent_sourcing_briefs'),
   ('agent_tool_calls'),
   ('agent_turns'),
   ('ai_prompt_versions'),

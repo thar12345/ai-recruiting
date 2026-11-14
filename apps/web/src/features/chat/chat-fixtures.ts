@@ -1,7 +1,9 @@
-import type {
-  ConflictRef,
-  ToolResultData,
-  ToolResultKind,
+import {
+  emptySourcingBrief,
+  type ConflictRef,
+  type SourcingBriefV1,
+  type ToolResultData,
+  type ToolResultKind,
 } from "@provena/contracts";
 
 import type {
@@ -221,6 +223,132 @@ export const roleDraftFocusKeptFixture: ToolResultData<"role_draft"> = {
   focus: { companyId: chatFixtureIds.companyA, roleId: null },
   focusMoved: false,
   jobDescription: { sourceKind: "pasted_text", versionId: null },
+};
+
+const briefAnswer = <A>(
+  answer: A,
+  source: "agent" | "member" | "role_brain" = "member",
+) => ({ answer, source, status: "answered" as const });
+
+const briefWith = (
+  items: Partial<SourcingBriefV1["items"]>,
+): SourcingBriefV1 => {
+  const empty = emptySourcingBrief(null);
+  return { ...empty, items: { ...empty.items, ...items } };
+};
+
+const briefLocation = {
+  any: false,
+  countryCodes: ["US"],
+  places: ["Austin, TX"],
+  relocationOk: null,
+  workMode: "hybrid" as const,
+};
+
+/** A brief with nothing answered: all four required items are open. */
+export const sourcingBriefEmptyFixture: ToolResultData<"sourcing_brief"> = {
+  brief: emptySourcingBrief(null),
+  briefId: null,
+  progress: { aboutTotal: 6, questionNumber: 1 },
+  readiness: {
+    openRequiredItems: [
+      "target_companies",
+      "excluded_companies",
+      "location",
+      "seniority",
+    ],
+    ready: false,
+  },
+  roleId: chatFixtureIds.roleA1,
+  source: null,
+  versionNumber: 0,
+};
+
+/** Half answered: companies and location are in, seniority and the exclusions are open. */
+export const sourcingBriefFixture: ToolResultData<"sourcing_brief"> = {
+  brief: briefWith({
+    compensation: { answer: null, source: "member", status: "skipped" },
+    location: briefAnswer(briefLocation),
+    target_companies: briefAnswer({
+      any: false,
+      companies: [
+        { name: "Ramp", providerCompanyId: "ramp-com" },
+        { name: "Brex", providerCompanyId: "brex-com" },
+        { name: "Mercury", providerCompanyId: "mercury-com" },
+        { name: "Plaid", providerCompanyId: "plaid-com" },
+      ],
+      description: null,
+      quantifier: "current",
+    }),
+  }),
+  briefId: chatFixtureIds.versionA1,
+  progress: { aboutTotal: 6, questionNumber: 4 },
+  readiness: {
+    openRequiredItems: ["excluded_companies", "seniority"],
+    ready: false,
+  },
+  roleId: chatFixtureIds.roleA1,
+  source: "agent",
+  versionNumber: 3,
+};
+
+/** Every required item answered, education required and answered, and a Brain's answer among them. */
+export const sourcingBriefReadyFixture: ToolResultData<"sourcing_brief"> = {
+  brief: briefWith({
+    compensation: briefAnswer({
+      currency: "USD",
+      max: 220_000,
+      min: 180_000,
+      note: "Plus equity",
+    }),
+    education: {
+      ...briefAnswer({
+        degreeLevels: ["master" as const],
+        fields: ["finance"],
+        schools: [],
+      }),
+      requiredBecause: { kind: "member" },
+    },
+    excluded_companies: briefAnswer({
+      any: true,
+      companies: [],
+      description: null,
+      quantifier: "any",
+    }),
+    location: briefAnswer({
+      ...briefLocation,
+      workMode: "any",
+      relocationOk: true,
+    }),
+    must_haves: briefAnswer({
+      mustHaves: [
+        { origin: "member", text: "Led a payments team" },
+        { origin: "role_brain", text: "Ledger depth" },
+      ],
+    }),
+    seniority: briefAnswer(
+      {
+        any: false,
+        leadsTeam: true,
+        levels: ["senior", "lead"],
+        maxYears: 12,
+        minYears: 6,
+      },
+      "role_brain",
+    ),
+    target_companies: briefAnswer({
+      any: false,
+      companies: [{ name: "Ramp", providerCompanyId: "ramp-com" }],
+      description: "Series B fintechs",
+      quantifier: "any",
+    }),
+  }),
+  briefId: chatFixtureIds.versionA1,
+  progress: { aboutTotal: 6, questionNumber: 6 },
+  readiness: { openRequiredItems: [], ready: true },
+  roleId: chatFixtureIds.roleA1,
+  source: "member",
+  versionNumber: 7,
 };
 
 export const roleDetailCompleteFixture: ToolResultData<"role_detail"> = {

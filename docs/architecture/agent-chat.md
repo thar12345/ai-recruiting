@@ -83,15 +83,15 @@ copies the turn's result to `app.ai_runs`. `scripts/operators/ai-spend.ts`, run 
 
 ## Components
 
-| Layer       | Files                                                                                                                                                                                                                       |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application | `packages/application/src/agent-turn-runner.ts`, `agent-context.ts`, `agent-conversation.ts`, `agent-proposed-action.ts`, `agent-proposal-confirmation.ts`, `agent-job-watch.ts`, `agent-audit-context.ts`                  |
-| Tools       | `packages/agent-tools/src/`                                                                                                                                                                                                 |
-| Contracts   | `packages/contracts/src/agent-tool-results.ts`, `agent-chat-turn.ts`                                                                                                                                                        |
-| Adapter     | `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`                                                                                                                                                                |
-| Database    | `packages/database/src/agent-conversation-repository.ts`, `agent-proposed-action-repository.ts`, `agent-job-watch-repository.ts`, `agent-sourcing-read-repository.ts`, `agent-audit-context.ts`, `chat-pilot-repository.ts` |
-| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/`                                                                                                                                       |
-| Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                    |
+| Layer       | Files                                                                                                                                                                                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application | `packages/application/src/agent-turn-runner.ts`, `agent-context.ts`, `agent-conversation.ts`, `agent-proposed-action.ts`, `agent-proposal-confirmation.ts`, `agent-job-watch.ts`, `agent-audit-context.ts`, `sourcing-brief.ts`                                   |
+| Tools       | `packages/agent-tools/src/`                                                                                                                                                                                                                                       |
+| Contracts   | `packages/contracts/src/agent-tool-results.ts`, `agent-chat-turn.ts`                                                                                                                                                                                              |
+| Adapter     | `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`                                                                                                                                                                                                      |
+| Database    | `packages/database/src/agent-conversation-repository.ts`, `agent-proposed-action-repository.ts`, `agent-job-watch-repository.ts`, `agent-sourcing-read-repository.ts`, `agent-sourcing-brief-repository.ts`, `agent-audit-context.ts`, `chat-pilot-repository.ts` |
+| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/`                                                                                                                                                                             |
+| Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                                                          |
 
 ## Storage and retention
 
@@ -109,6 +109,7 @@ doors are in [data-model.md](data-model.md#agent-chat) and
 | `app.agent_tool_calls`       | Each call's input, full result and model projection.                        |
 | `app.agent_proposed_actions` | One action the agent proposed, with its payload hash and status.            |
 | `app.agent_job_watches`      | A chat's watch on a background job it started.                              |
+| `app.agent_sourcing_briefs`  | Append-only versions of one Role's search brief in one chat.                |
 | `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                     |
 
 - Focus is an optional Company and Role pair. The Member sets it through
@@ -139,10 +140,11 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `whoami`                                                                          | `read`          | none    | none          | None.        |
 | `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none    | none          | None.        |
 | `roles_list_open`                                                                 | `read`          | company | none          | None.        |
-| `sourcing_list_packs`                                                             | `read`          | role    | none          | None.        |
+| `sourcing_list_packs`, `sourcing_get_brief`                                       | `read`          | role    | none          | None.        |
 | `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role    | candidate     | None.        |
 | `focus_set`, `conversation_rename`                                                | `internal_edit` | none    | none          | None.        |
 | `roles_create_draft`                                                              | `internal_edit` | company | none          | None.        |
+| `sourcing_update_brief`                                                           | `internal_edit` | role    | none          | None.        |
 | `sourcing_run_search`                                                             | `spend`         | role    | none          | `exa_search` |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
@@ -172,6 +174,26 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `focusAfter` only changes the runner's copy. A lost lock leaves the focus and
   reports it. No door discards a Role, so undoing it is archiving it from the Role
   page.
+- The search brief is the answers a search needs before one is proposed: target
+  and excluded companies, location, seniority, education, compensation and
+  must-haves (`packages/domain/src/sourcing-brief.ts`,
+  `packages/contracts/src/sourcing-brief.ts`). Code, not the model, decides which
+  items are required (the first four, and education only when a Role Brain
+  must-have it cites is about education or the Member says so), that a required
+  item cannot be skipped, that "any" is an answer and when the brief is ready.
+  Only the Role in the chat's focus has a brief, and an archived Role has none.
+- `sourcing_get_brief` and `sourcing_update_brief` read and write it through
+  `loadSourcingBrief` and `saveSourcingBrief` in
+  `packages/application/src/sourcing-brief.ts`. A save builds the whole next
+  version from the stored one, parses it, refuses age or gender wording the
+  Member did not write, checks an education citation against the Role Brain,
+  holds every company to the ids an ok `company_lookup` of this chat returned
+  (and replaces its name with the lookup's), and calls
+  `private.save_agent_sourcing_brief`, which repeats the grounding, compares the
+  version the writer read and writes `agent.sourcing_brief_saved` with the version
+  and source only. An agent write must come from a running call of the update
+  tool, and a Member's write is refused while a turn runs. Every call runs inside
+  `withAgentContext`, so the audit row names the turn and the call.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.

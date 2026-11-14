@@ -116,16 +116,22 @@ describe("sourcing brief protected attributes", () => {
 
   it("refuses age or gender wording from the agent or a Brain", () => {
     for (const origin of ["agent", "role_brain"] as const) {
-      expect(sourcingBriefProtectedAttributeFindings(mustHave(origin))).toEqual(
-        [{ itemKey: "must_haves", path: "mustHaves[0]" }],
-      );
+      expect(
+        sourcingBriefProtectedAttributeFindings(mustHave(origin), () => true),
+      ).toEqual([{ itemKey: "must_haves", path: "mustHaves[0]" }]);
     }
   });
 
-  it("allows the same wording when the Member wrote it", () => {
-    expect(sourcingBriefProtectedAttributeFindings(mustHave("member"))).toEqual(
-      [],
-    );
+  it("allows the same wording when the Member wrote it and the writer shows it", () => {
+    expect(
+      sourcingBriefProtectedAttributeFindings(mustHave("member"), () => true),
+    ).toEqual([]);
+  });
+
+  it("screens wording claimed as the Member's when the Member's words do not hold it", () => {
+    expect(
+      sourcingBriefProtectedAttributeFindings(mustHave("member"), () => false),
+    ).toEqual([{ itemKey: "must_haves", path: "mustHaves[0]" }]);
   });
 
   it("judges each must-have by its own origin", () => {
@@ -142,7 +148,7 @@ describe("sourcing brief protected attributes", () => {
         status: "answered",
       },
     });
-    expect(sourcingBriefProtectedAttributeFindings(mixed)).toEqual([
+    expect(sourcingBriefProtectedAttributeFindings(mixed, () => true)).toEqual([
       { itemKey: "must_haves", path: "mustHaves[1]" },
     ]);
   });
@@ -182,7 +188,7 @@ describe("sourcing brief protected attributes", () => {
       },
     });
     expect(
-      sourcingBriefProtectedAttributeFindings(brief).map(
+      sourcingBriefProtectedAttributeFindings(brief, () => true).map(
         (finding) => `${finding.itemKey}:${finding.path}`,
       ),
     ).toEqual([
@@ -203,7 +209,9 @@ describe("sourcing brief protected attributes", () => {
         status: "answered",
       },
     });
-    expect(sourcingBriefProtectedAttributeFindings(brief)).toEqual([]);
+    expect(sourcingBriefProtectedAttributeFindings(brief, () => true)).toEqual(
+      [],
+    );
   });
 
   it("does not screen company names, which come from a lookup", () => {
@@ -214,7 +222,9 @@ describe("sourcing brief protected attributes", () => {
         status: "answered",
       },
     });
-    expect(sourcingBriefProtectedAttributeFindings(brief)).toEqual([]);
+    expect(sourcingBriefProtectedAttributeFindings(brief, () => true)).toEqual(
+      [],
+    );
   });
 });
 
