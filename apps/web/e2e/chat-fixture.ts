@@ -180,6 +180,24 @@ export async function createChatFixture(
       await owner.query("begin");
       await owner.query("set local session_replication_role = replica");
       await owner.query("set local role provena_migrator");
+      // A draft Role the agent created leaves rows a seeded Role does not.
+      const companyRoles =
+        "(select id from app.roles where company_id = $1::uuid)";
+      await owner.query(
+        `delete from app.idempotency_records
+         where scope = 'role.create_draft' and resource_id in ${companyRoles}`,
+        [companyId],
+      );
+      for (const table of [
+        "job_description_versions",
+        "role_brains",
+        "role_target_events",
+      ]) {
+        await owner.query(
+          `delete from app.${table} where role_id in ${companyRoles}`,
+          [companyId],
+        );
+      }
       await owner.query("delete from app.roles where company_id = $1::uuid", [
         companyId,
       ]);

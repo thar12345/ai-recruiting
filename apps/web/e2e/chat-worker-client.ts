@@ -37,8 +37,8 @@ export type ChatWorkerRequest = Readonly<{ id: number }> &
         payload: {
           actor: ChatActor;
           conversationId: string | null;
-          /** The Company and Role a new chat is focused on, for a Role-scoped tool. */
-          focus?: Readonly<{ companyId: string; roleId: string }>;
+          /** The Company, and optionally Role, a new chat is focused on. */
+          focus?: Readonly<{ companyId: string; roleId: string | null }>;
           message: string | null;
           /** The runtime gates the turn's tools see as open; none by default. */
           openGates?: readonly RuntimeGate[];
