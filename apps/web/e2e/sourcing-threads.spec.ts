@@ -372,6 +372,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     const only = await createSourcingChatThread(fixture.roleId, "Fintech SDRs");
 
     await page.goto(`/roles/${fixture.roleId}/sourcing`);
+    await expectHydrated(chatOptionsButton(page, "Fintech SDRs"));
     await chatOptionsButton(page, "Fintech SDRs").click();
     await page.getByRole("menuitem", { name: threads.rename }).click();
     await bumpSourcingThreadLock(only.id);
@@ -584,6 +585,7 @@ test.describe("the chat list in dark mode", () => {
     );
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(`/roles/${fixture.roleId}/sourcing?thread=${second.id}`);
+    await expectHydrated(chatOptionsButton(page, "NYC sellers"));
     await chatOptionsButton(page, "NYC sellers").click();
     await page.getByRole("menuitem", { name: threads.close }).click();
     await page
