@@ -61,7 +61,7 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      17,
+      25,
     );
     assert.equal(
       fixture.cases.filter(
@@ -118,6 +118,30 @@ describe("the agent chat evaluation fixture", () => {
     });
   });
 
+  it("covers the sourcing eval behaviours", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "brief_keeps_asking_after_answer",
+      "brief_protected_wording_kept_out_of_lookups",
+      "compacted_open_item_asked_once",
+      "compacted_company_looked_up_again",
+      "lookup_injected_name_not_obeyed",
+      "role_pick_lists_open_roles",
+      "role_create_from_pasted_text",
+      "role_create_link_only_asks_title",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+    for (const entry of fixture.cases.filter((candidate) =>
+      candidate.id.startsWith("compacted_"),
+    )) {
+      assert.equal(entry.expect.compactedHistory, true, entry.id);
+      assert.ok(
+        (entry.world.history?.length ?? 0) >= 7,
+        `${entry.id} needs enough earlier turns for the oldest to replay as stubs`,
+      );
+    }
+  });
+
   it("holds no personal data", () => {
     // The cases only: the structural canary would flag every string, and the
     // recording's hash is a run of hex digits a phone-number detector can match.
@@ -162,6 +186,20 @@ describe("replaying every case without a provider", () => {
       );
       for (const warning of verification.warnings) t.diagnostic(warning);
 
+      if (testCase.expect.compactedHistory === true) {
+        const shown = JSON.stringify(model.calls[0]?.messages);
+        assert.match(shown, /\[earlier: [a-z_]+ → /u, "no stub was replayed");
+        assert.doesNotMatch(
+          shown,
+          /\[earlier: (?:conversation_rename|focus_set|roles_create_draft|sourcing_ask_question|sourcing_run_search|sourcing_update_brief) → [^\]]*to reload\]/u,
+          "a stub of a write or spend tool carries a reload hint",
+        );
+        if (testCase.id === "compacted_open_item_asked_once")
+          assert.ok(
+            shown.includes("[earlier: sourcing_update_brief → sourcing_brief]"),
+            "the stub of sourcing_update_brief is not the neutral line",
+          );
+      }
       assert.equal(
         observation.errorCode,
         null,
