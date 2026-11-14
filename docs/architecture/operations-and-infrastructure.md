@@ -255,8 +255,9 @@ every release.
 - `pnpm dev` runs web, workflows and the Inngest Dev Server and resyncs local
   Members.
 - Cloud agent sessions: the `SessionStart` hook in `.claude/settings.json` runs
-  `scripts/claude-cloud/session-start.sh`. It installs tools, blanks provider
-  credentials and gates, and starts Docker. Codex VM scripts are in
+  `scripts/claude-cloud/session-start.sh`. It installs the pinned Node, the
+  frozen dependencies and Chromium, passes provider credentials through, forces
+  the three send switches off and starts Docker. Codex VM scripts are in
   `scripts/codex/`.
 
 ## Configuration classes

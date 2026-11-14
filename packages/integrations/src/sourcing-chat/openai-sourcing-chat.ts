@@ -369,10 +369,9 @@ function textFormat(name: string, schema: Record<string, unknown>) {
  * inside it. It is included once per turn, only when the `find_companies`
  * tool is offered this round (the same test every other per-tool prompt
  * paragraph reads), because the tool's own JSON schema names every valid
- * `field` key but never its role, bounds or vocabulary source -- this
- * adapter never sends a tool's `description` on the wire (a known
- * limitation, not fixed here), so the prompt alone cannot teach it and this
- * per-turn catalog text is what does.
+ * `field` key but not its role, bounds or vocabulary source, and the short
+ * `description` this adapter sends does not carry the catalog either, so
+ * this per-turn catalog text is what teaches it.
  */
 /** S1 (PRO-300): the active prompt row's own stored reasoning effort; an
  * older prompt row that predates the column falls back to the effort every
