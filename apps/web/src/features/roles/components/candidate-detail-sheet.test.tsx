@@ -94,6 +94,7 @@ async function renderSheet(
   renderWithIntl(
     <CandidateDetailSheet
       candidacyId={candidacyId}
+      linkFoundBy
       onOpenChange={onOpenChange}
       open
       roleId={roleId}
@@ -176,6 +177,17 @@ describe("CandidateDetailSheet", () => {
       `/roles/${roleId}/sourcing?thread=${threadId}`,
     );
     expect(within(dialog).getByText(copy.foundBy.column)).toBeVisible();
+  });
+
+  it("names the chat as text, with no link, when found-by is not linked", async () => {
+    const { dialog } = await renderSheet({ linkFoundBy: false });
+
+    expect(within(dialog).getByText("SDRs from competitors")).toBeVisible();
+    expect(
+      within(dialog)
+        .queryAllByRole("link")
+        .filter((link) => link.getAttribute("href")?.includes("/sourcing")),
+    ).toHaveLength(0);
   });
 
   it("keeps the found-by line once the detail has loaded", async () => {
@@ -597,6 +609,7 @@ describe("CandidateDetailSheet", () => {
     renderWithIntl(
       <CandidateDetailSheet
         candidacyId={candidacyId}
+        linkFoundBy
         onOpenChange={vi.fn()}
         open={false}
         roleId={roleId}

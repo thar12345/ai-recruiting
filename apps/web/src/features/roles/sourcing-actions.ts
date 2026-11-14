@@ -44,6 +44,10 @@ import type {
   SourcingRunStopActionState,
   SourcingThreadActionState,
 } from "@/features/roles/sourcing-action-state";
+import {
+  oldSourcingWriteRefusal,
+  refusesOldSourcingWrite,
+} from "@/features/roles/old-sourcing-write-guard";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
@@ -156,6 +160,7 @@ export async function approveSourcingProposalAction(
   formData: FormData,
 ): Promise<SourcingProposalApproveActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = approveProposalInputSchema.safeParse(
     exactFormData(
       formData,
@@ -490,6 +495,7 @@ export async function sendSourcingMessageAction(
   formData: FormData,
 ): Promise<SourcingChatActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = sendMessageInputSchema.safeParse(
     exactFormData(
       formData,
@@ -685,6 +691,7 @@ export async function answerSourcingChatQuestionsAction(
   formData: FormData,
 ): Promise<SourcingChatAnswerActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = answerQuestionsInputSchema.safeParse(
     exactFormData(
       formData,
@@ -893,6 +900,7 @@ export async function runSourcingSearchAction(
   formData: FormData,
 ): Promise<SourcingRunActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = retrySearchInputSchema.safeParse(
     exactFormData(
       formData,
@@ -980,6 +988,7 @@ export async function findMoreSourcingMatchesAction(
   formData: FormData,
 ): Promise<SourcingRunActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = retrySearchInputSchema.safeParse(
     exactFormData(
       formData,
@@ -1040,6 +1049,7 @@ export async function requestSourcingRunRescoreAction(
   formData: FormData,
 ): Promise<SourcingRescoreActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = rescoreInputSchema.safeParse(
     exactFormData(
       formData,
@@ -1241,6 +1251,7 @@ export async function createSourcingChatThreadAction(
   formData: FormData,
 ): Promise<SourcingThreadActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = createThreadInputSchema.safeParse(
     exactFormData(formData, new Set(["idempotencyKey", "roleId"])),
   );
@@ -1363,6 +1374,7 @@ export async function restoreSourcingChatThreadAction(
   formData: FormData,
 ): Promise<SourcingThreadActionState> {
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const input = restoreThreadInputSchema.safeParse(
     exactFormData(formData, new Set(["roleId", "threadId"])),
   );

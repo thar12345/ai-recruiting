@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import type { CandidatePipelineState } from "@provena/domain";
 
+import { readCurrentMemberChatPilot } from "@/features/chat/chat-pilot.server";
 import { parseCandidateSelection } from "@/features/roles/candidate-detail-view-model";
 import { loadCandidateStagesData } from "@/features/roles/candidate-stages-data";
 import {
@@ -39,12 +40,18 @@ async function RoleCandidates({
   roleId: string;
   state: CandidatePipelineState | null;
 }) {
-  const data = await loadRoleCandidatesData(roleId, state, page);
+  const [data, pilot] = await Promise.all([
+    loadRoleCandidatesData(roleId, state, page),
+    readCurrentMemberChatPilot(),
+  ]);
   if (data.status === "not_found") notFound();
   return (
     <CandidatesTable
       data={data}
       initialCandidacyId={candidacyId}
+      // The old Sourcing tab is only for a Member who is not in the chat. An
+      // unreadable pilot state links nowhere, as the tab would not open a chat.
+      linkFoundBy={pilot === "not_enrolled"}
       roleId={roleId}
     />
   );

@@ -19,6 +19,10 @@ import type {
   LinkedInImportActionErrorCode,
   LinkedInImportActionState,
 } from "@/features/roles/linkedin-import-action-state";
+import {
+  oldSourcingWriteRefusal,
+  refusesOldSourcingWrite,
+} from "@/features/roles/old-sourcing-write-guard";
 import { isSourcingThreadLocked } from "@/features/roles/sourcing-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
@@ -95,6 +99,7 @@ export async function importLinkedInProfilesAction(
   // Outside any try: an unauthenticated caller is redirected by a thrown
   // control-flow error that must not be swallowed.
   const actor = await requireActiveMember();
+  if (await refusesOldSourcingWrite(actor)) return oldSourcingWriteRefusal;
   const posted = exactFormData(formData);
   const input = posted === null ? null : inputSchema.safeParse(posted);
   if (input === null || !input.success) return failed("invalid");

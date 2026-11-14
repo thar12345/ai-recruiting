@@ -1888,6 +1888,14 @@
             "close": "Close calibration"
           }
         },
+        "landing": {
+          "title": "Search for candidates in chat",
+          "description": "Find candidates for this Role by talking to the agent. People you approve show up on the Candidates tab.",
+          "continue": "Continue the chat about this Role",
+          "start": "Start a chat about this Role",
+          "archived": "This Role is archived, so there is nothing to search for.",
+          "unavailable": "We couldn't check for an earlier chat about this Role. You can still start a new one."
+        },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
         "threads": {

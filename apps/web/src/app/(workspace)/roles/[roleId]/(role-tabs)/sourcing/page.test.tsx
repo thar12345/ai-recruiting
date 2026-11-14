@@ -8,7 +8,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoleWorkspaceDataState } from "@/features/roles/role-workspace-data";
 import type { SourcingActivationData } from "@/features/roles/sourcing-activation-data";
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
@@ -87,13 +87,35 @@ const mocks = vi.hoisted(() => ({
         threadId: string | null,
       ) => Promise<SourcingWorkspaceData>
     >(),
+  loadRoleChatConversation: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
+  readCurrentMemberChatPilot: vi.fn(),
   requireMember: vi.fn(async () => undefined),
   unknownThreadId: "00000000-0000-0000-0000-000000000000",
 }));
 
+vi.mock("@/features/chat/chat-pilot.server", () => ({
+  readCurrentMemberChatPilot: mocks.readCurrentMemberChatPilot,
+}));
+vi.mock("@/features/roles/role-chat-conversation-data", () => ({
+  loadRoleChatConversation: mocks.loadRoleChatConversation,
+}));
+vi.mock("@/features/roles/components/sourcing-chat-landing", () => ({
+  SourcingChatLanding: (props: unknown) => ({
+    $$typeof: Symbol.for("react.transitional.element"),
+    props,
+    type: "sourcing-chat-landing-stub",
+  }),
+  SourcingChatLandingSkeleton: () => null,
+}));
+vi.mock(
+  "@/features/roles/components/sourcing/sourcing-unavailable-card",
+  () => ({
+    SourcingUnavailableCard: () => null,
+  }),
+);
 vi.mock("@/features/roles/linkedin-import-data", () => ({
   loadLinkedInImportsData: mocks.loadLinkedInImportsData,
   loadLinkedInImportStatusData: mocks.loadLinkedInImportStatusData,
@@ -159,6 +181,10 @@ async function renderSection(
 }
 
 describe("Role Sourcing route", () => {
+  beforeEach(() => {
+    mocks.readCurrentMemberChatPilot.mockResolvedValue("not_enrolled");
+  });
+
   it("requires an active Member before reading anything", async () => {
     mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
     mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
@@ -855,5 +881,122 @@ describe("Role Sourcing route", () => {
 
       await expect(renderSection()).rejects.toThrow("NEXT_REDIRECT");
     });
+  });
+
+  describe("for a Member who gets the chat", () => {
+    const conversationId = "30000000-0000-4000-8000-000000000001";
+
+    function startedReads() {
+      return [
+        mocks.loadSourcingWorkspaceData,
+        mocks.loadSourcingActivationData,
+        mocks.loadLinkedInImportStatusData,
+        mocks.loadLinkedInImportsData,
+        mocks.loadSourcingChatCardsData,
+        mocks.loadSourcingReviewActor,
+      ];
+    }
+
+    async function renderLandingSection() {
+      const page = await renderPage();
+      const suspense = Children.toArray(page.props.children)[0];
+      const section = (suspense as ReactElement<{ children: ReactElement }>)
+        .props.children;
+      return (section.type as (props: unknown) => Promise<unknown>)(
+        section.props,
+      ) as Promise<ReactElement<{ view: unknown }>>;
+    }
+
+    beforeEach(() => {
+      mocks.readCurrentMemberChatPilot.mockResolvedValue("enrolled");
+      mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+      mocks.loadRoleChatConversation.mockResolvedValue({
+        conversationId,
+        status: "ready",
+      });
+      for (const read of startedReads()) read.mockClear();
+      mocks.loadSourcingCalibrationData.mockClear();
+    });
+
+    it("starts no read of the old tab, only Calibration", async () => {
+      await renderLandingSection();
+
+      for (const read of startedReads()) expect(read).not.toHaveBeenCalled();
+      expect(mocks.loadSourcingCalibrationData).toHaveBeenCalledExactlyOnceWith(
+        roleId,
+        null,
+      );
+    });
+
+    it("hands the landing the Member's chat about the Role", async () => {
+      const landing = await renderLandingSection();
+
+      expect(landing.props.view).toEqual({
+        href: `/chat/${conversationId}`,
+        kind: "continue",
+      });
+    });
+
+    it("offers to start a chat when there is none, and reads an archived Role as archived", async () => {
+      mocks.loadRoleChatConversation.mockResolvedValue({
+        conversationId: null,
+        status: "ready",
+      });
+      expect((await renderLandingSection()).props.view).toEqual({
+        href: `/chat?role=${roleId}`,
+        kind: "start",
+        lookupFailed: false,
+      });
+
+      mocks.loadRoleWorkspaceData.mockResolvedValue({
+        status: "ready",
+        view: { ...readyWorkspace.view, status: "archived" },
+      });
+      expect((await renderLandingSection()).props.view).toEqual({
+        kind: "archived",
+      });
+    });
+
+    it("404s for a Role that is not found, and throws for an unreadable one", async () => {
+      mocks.loadRoleWorkspaceData.mockResolvedValue({ status: "not_found" });
+      await expect(renderLandingSection()).rejects.toThrow("NEXT_NOT_FOUND");
+
+      mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
+      mocks.loadRoleChatConversation.mockResolvedValue({
+        status: "not_found",
+      });
+      await expect(renderLandingSection()).rejects.toThrow("NEXT_NOT_FOUND");
+
+      mocks.loadRoleChatConversation.mockResolvedValue({
+        conversationId: null,
+        status: "ready",
+      });
+      mocks.loadRoleWorkspaceData.mockResolvedValue({ status: "unavailable" });
+      await expect(renderLandingSection()).rejects.toThrow(
+        "Role workspace data is unavailable.",
+      );
+    });
+  });
+
+  describe("when the chat state cannot be read", () => {
+    it("shows the unavailable card and starts no read, never the old composer", async () => {
+      mocks.readCurrentMemberChatPilot.mockResolvedValue("unavailable");
+      mocks.loadSourcingWorkspaceData.mockClear();
+      mocks.loadRoleWorkspaceData.mockClear();
+
+      const page = await renderPage();
+
+      expect(Children.toArray(page.props.children)).toHaveLength(1);
+      expect(mocks.loadSourcingWorkspaceData).not.toHaveBeenCalled();
+      expect(mocks.loadRoleWorkspaceData).not.toHaveBeenCalled();
+    });
+  });
+
+  it("reads the chat state once, before anything else", async () => {
+    mocks.loadRoleWorkspaceData.mockResolvedValueOnce(readyWorkspace);
+    mocks.loadSourcingWorkspaceData.mockResolvedValueOnce(readySourcing);
+    mocks.readCurrentMemberChatPilot.mockClear();
+    await renderSection();
+    expect(mocks.readCurrentMemberChatPilot).toHaveBeenCalledOnce();
   });
 });

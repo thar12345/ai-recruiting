@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   loadSourcingWorkspace: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
+  refusesOldSourcingWrite: vi.fn(async () => false),
   renameSourcingChatThread: vi.fn(),
   requestSourcingChatTurn: vi.fn(),
   requestSourcingRun: vi.fn(),
@@ -53,6 +54,14 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
+}));
+
+vi.mock("@/features/roles/old-sourcing-write-guard", () => ({
+  oldSourcingWriteRefusal: Object.freeze({
+    code: "unavailable",
+    status: "error",
+  }),
+  refusesOldSourcingWrite: mocks.refusesOldSourcingWrite,
 }));
 
 vi.mock("@/server/a2-outbox-wake", () => ({
@@ -2541,4 +2550,124 @@ describe("the chat strip's commands (PRO-327)", () => {
       ),
     ).toEqual({ code: "unavailable", status: "error" });
   });
+});
+
+describe("the guard on the old tab's start-work actions", () => {
+  const refusal = { code: "unavailable", status: "error" };
+  const guarded = [
+    [
+      "approveSourcingProposalAction",
+      approveSourcingProposalAction,
+      idleSourcingProposalApproveActionState,
+    ],
+    [
+      "sendSourcingMessageAction",
+      sendSourcingMessageAction,
+      idleSourcingChatActionState,
+    ],
+    [
+      "answerSourcingChatQuestionsAction",
+      answerSourcingChatQuestionsAction,
+      idleSourcingChatAnswerActionState,
+    ],
+    [
+      "runSourcingSearchAction",
+      runSourcingSearchAction,
+      idleSourcingRunActionState,
+    ],
+    [
+      "findMoreSourcingMatchesAction",
+      findMoreSourcingMatchesAction,
+      idleSourcingRunActionState,
+    ],
+    [
+      "requestSourcingRunRescoreAction",
+      requestSourcingRunRescoreAction,
+      idleSourcingRescoreActionState,
+    ],
+    [
+      "createSourcingChatThreadAction",
+      createSourcingChatThreadAction,
+      idleSourcingThreadActionState,
+    ],
+    [
+      "restoreSourcingChatThreadAction",
+      restoreSourcingChatThreadAction,
+      idleSourcingThreadActionState,
+    ],
+  ] as const;
+  const open = [
+    [
+      "stopSourcingMessageAction",
+      stopSourcingMessageAction,
+      idleSourcingChatStopActionState,
+    ],
+    [
+      "stopSourcingRunAction",
+      stopSourcingRunAction,
+      idleSourcingRunStopActionState,
+    ],
+    [
+      "renameSourcingChatThreadAction",
+      renameSourcingChatThreadAction,
+      idleSourcingThreadActionState,
+    ],
+    [
+      "archiveSourcingChatThreadAction",
+      archiveSourcingChatThreadAction,
+      idleSourcingThreadActionState,
+    ],
+  ] as const;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setUpDatabase();
+    mocks.refusesOldSourcingWrite.mockResolvedValue(false);
+  });
+
+  it.each(guarded)(
+    "%s refuses a Member who is in the chat, or whose state is unreadable, and writes nothing",
+    async (_name, action, idle) => {
+      mocks.refusesOldSourcingWrite.mockResolvedValue(true);
+      await expect(
+        (action as (state: unknown, form: FormData) => Promise<unknown>)(
+          idle,
+          new FormData(),
+        ),
+      ).resolves.toEqual(refusal);
+      expect(mocks.refusesOldSourcingWrite).toHaveBeenCalledExactlyOnceWith({
+        authUserId: actorAuthUserId,
+        id: actorMemberId,
+      });
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+      expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+      expect(mocks.refresh).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(guarded)(
+    "%s goes on to read its form for a Member who is not in the chat",
+    async (_name, action, idle) => {
+      await expect(
+        (action as (state: unknown, form: FormData) => Promise<unknown>)(
+          idle,
+          new FormData(),
+        ),
+      ).resolves.toEqual({ code: "invalid-request", status: "error" });
+    },
+  );
+
+  it.each(open)(
+    "%s never asks the guard, so a Member can still stop, rename or archive",
+    async (_name, action, idle) => {
+      mocks.refusesOldSourcingWrite.mockResolvedValue(true);
+      await expect(
+        (action as (state: unknown, form: FormData) => Promise<unknown>)(
+          idle,
+          new FormData(),
+        ),
+      ).resolves.toEqual({ code: "invalid-request", status: "error" });
+      expect(mocks.refusesOldSourcingWrite).not.toHaveBeenCalled();
+    },
+  );
 });
