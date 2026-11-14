@@ -824,7 +824,10 @@ export type AgentEvalExpect = Readonly<{
   forbiddenTools?: readonly string[];
   /** The most calls of a tool, by name. */
   maxCalls?: Readonly<Record<string, number>>;
-  /** The most refused results with a closed code, by code. */
+  /**
+   * The most refused results, by closed code (`invalid_input`) or by closed
+   * reason (`query_protected_attribute`): a refusal counts under both.
+   */
   maxRefusals?: Readonly<Record<string, number>>;
   /** No tool result is `unavailable`. */
   noUnavailable?: boolean;
@@ -963,7 +966,14 @@ export function scoreAgentEvalCase(
   );
   const refusalCounts = countBy(
     calls.flatMap((call) =>
-      call.status === "refused" && call.code !== null ? [call.code] : [],
+      call.status === "refused"
+        ? [
+            ...(call.code === null ? [] : [call.code]),
+            ...(call.reason === null || call.reason === call.code
+              ? []
+              : [call.reason]),
+          ]
+        : [],
     ),
   );
   check(

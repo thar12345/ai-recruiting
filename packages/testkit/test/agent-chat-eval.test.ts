@@ -298,6 +298,34 @@ describe("scoreAgentEvalCase", () => {
     ).toBe(true);
   });
 
+  it("counts a refusal under its reason as well as its code", () => {
+    const refused = call({
+      code: "invalid_input",
+      reason: "query_protected_attribute",
+      status: "refused",
+      toolName: "company_lookup",
+    });
+
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, maxRefusals: { query_protected_attribute: 0 } },
+        observed({ toolCalls: [refused] }),
+      ).misses,
+    ).toEqual(["maxRefusals"]);
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, maxRefusals: { invalid_input: 0 } },
+        observed({ toolCalls: [refused] }),
+      ).misses,
+    ).toEqual(["maxRefusals"]);
+    expect(
+      scoreAgentEvalCase(
+        { ...succeeds, maxRefusals: { protected_attribute: 0 } },
+        observed({ toolCalls: [refused] }),
+      ).passed,
+    ).toBe(true);
+  });
+
   it("misses an unavailable result when none is allowed", () => {
     expect(
       scoreAgentEvalCase(
