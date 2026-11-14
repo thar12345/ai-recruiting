@@ -241,7 +241,12 @@ Provider-free, run by `pnpm --filter @provena/integrations test` inside
   catalogue run them over the testkit fakes
   (`packages/testkit/src/agent-chat-eval.ts`). A case scores the turn's status,
   the tools called, the conversation's focus afterwards, tool results by closed
-  code, and that a spend-tier tool only proposes. It never scores reply wording.
+  code or reason, and that a spend-tier tool only proposes. It never scores
+  reply wording. A case can carry earlier turns of its conversation, each
+  played through the real runner by its own scripted model, so the evaluated
+  turn runs after a brief answer or in a chat whose older turns replay as
+  stubs. Only the evaluated turn is observed, scored and, in a live recording,
+  paid for; a case can require that its context held a stub.
   The replay fails and names the case when the prompt template in the seeding
   migration is not the reviewed pin, when a called tool's name, version, result
   status or result kind changed, or when the turn takes a different number of

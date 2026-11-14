@@ -56,7 +56,7 @@ the model never runs one. The limits are `agentTurnRuntimeLimits` in
 | One tool call       | 30 seconds, then the call settles `unavailable` with `tool_timeout`.                                                          |
 | Tool calls per turn | 16. The database holds the same cap on `app.ai_runs` and `app.agent_turns`.                                                   |
 | Concurrency         | Up to 4 `read` and `ai_work` calls at once. Every other tier runs alone, in order.                                            |
-| Replay window       | 6 earlier turns in full and 20 read. Older ones replay as stubs.                                                              |
+| Replay window       | 6 earlier turns in full and 20 read. Older ones replay as stubs. A stub says to reload only a read tool the turn is offered.  |
 | Replay budget       | An estimate of 48,000 tokens. Over it the oldest stubs go, then the oldest full turns down to 2, then `context_too_large`.    |
 | Member message      | 1 to 8,000 characters, checked by `private.request_agent_turn` and `app.agent_messages`.                                      |
 | Stored tool payload | Input at most 16 KiB. Result at most 256 KiB for the screen and 4 KiB for the model. `app.agent_tool_calls` checks all three. |
@@ -70,6 +70,12 @@ What the model sees:
   message before the Member's words: the newest ten database-written lines of ids
   and state words for a settled proposal or job.
 - Encrypted reasoning is replayed only inside the turn that produced it.
+- An older turn replays as a stub: the Member's words, the answer text and one
+  line per tool call, `[earlier: <tool> → <result kind or status>]`. The line ends with
+  `; call <tool> to reload` only for a tool that is at the `read` tier and is
+  offered to this turn, which the runner reads from the toolbox for the
+  conversation's focus. A stub of a write or spend tool never invites a repeat,
+  and a read tool the turn is not offered is not hinted either.
 
 The model adapter is `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`.
 It makes one `streamText` call per step with `store: false` and offers no hosted
@@ -554,9 +560,16 @@ cover Find more and revising from the Member's rejections: Find more proposes
 once, a plan with no search left offers a new search, a brief edited since the
 search is refused, a closed gate offers no Find more, and five too-senior
 rejections lead to a lowered seniority (the expectation `briefChange`) and one
-revised proposal. The world can preset a stored brief, the Role Brain sections,
-the decisions the Member made (`feedback`) and a finished search (`findMore`). Its recorded steps are hand-authored, so the recording stays
-`provisional_hand_authored` until a reviewed live recording replaces it. See
+revised proposal. Further cases cover a brief answer followed by the next
+question, a long chat whose oldest turns replay as stubs, a company name that
+reads as an instruction and picking or creating a Role. The world can preset a
+stored brief, the Role Brain sections, the decisions the Member made
+(`feedback`) and a finished search (`findMore`), and can carry up to 24 earlier
+turns that run first through the real runner and the same fakes, each played by
+its own scripted model. Only the last turn is observed, and a case can require
+that the context held at least one stub. Its recorded steps are hand-authored,
+so the recording stays `provisional_hand_authored` until a reviewed live
+recording replaces it. See
 [ai-platform.md](ai-platform.md#evaluation) and
 [testing-and-quality-gates.md](testing-and-quality-gates.md#testkit).
 
