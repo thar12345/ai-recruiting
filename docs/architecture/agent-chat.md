@@ -12,7 +12,7 @@ runs in `apps/workflows`.
    `apps/web/src/app/api/chat/turns/route.ts`. It runs on the Node runtime, is
    dynamic and sets `maxDuration` to 300 seconds.
 2. The handler `apps/web/src/app/api/chat/turns/handler.ts` checks, in order, the
-   active Member, the chat pilot, the configuration, the origin, the content
+   active Member, the chat gate, the configuration, the origin, the content
    type, the body and then `OPENAI_API_KEY`. A missing key is refused with
    `configuration_unavailable` before anything is written. Every refusal is a
    closed code with a fixed HTTP status.
@@ -118,12 +118,20 @@ doors are in [data-model.md](data-model.md#agent-chat) and
 | `app.agent_job_watches`      | A chat's watch on a background job it started.                                                                     |
 | `app.agent_sourcing_briefs`  | Append-only versions of one Role's search brief in one chat.                                                       |
 | `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                                                            |
+| `app.chat_rollout_policy`    | The one row that turns the chat on for every active Member. Off by default.                                        |
 
 - Focus is an optional Company and Role pair. The Member sets it through
   `private.set_agent_conversation_focus`, and the agent sets it with `focus_set`.
   An archive is refused while a turn runs.
 - Visibility is `private` or `link`. The doors let any active Member read a `link`
-  chat, and the web shows it only to a Member in the chat pilot.
+  chat, and the web shows it only to a Member who gets the chat.
+- `private.find_agent_conversation_for_role` gives the web the owner's newest chat
+  about a Role that is not archived, by `last_activity_at`, or none. It reads only
+  the actor's own conversations, whatever their visibility, and refuses a Role of
+  an inactive or archived Company with `role_not_found`. The Role's Sourcing tab
+  uses it to offer Continue or Start. Start links to `/chat?role=<id>`, which
+  preselects the Company and Role in the home's pickers when the Role is a focus
+  option and stores nothing until the first message names the focus.
 - No door deletes a conversation, a turn, a message or a tool call.
 - `private.redact_expired_agent_transcripts` redacts a tool call that touched
   personal data 12 months after it finished, and refuses a worker clock more than
@@ -538,14 +546,14 @@ reading a shared chat keeps the link to the Sourcing tab.
 
 ## Gates and authority
 
-| Gate                                  | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Active Member                         | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                              |
-| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.                                                                                                                                                                                                                                                             |
-| Pack panel read and decisions         | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat pilot and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
-| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                       |
-| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                       |
-| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                              |
+| Gate                                                                         | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Active Member                                                                | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Chat pilot or everyone (`app.chat_pilot_members`, `app.chat_rollout_policy`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop, through `private.load_chat_pilot_enrollment`: a pilot row, or the switch to everyone, after the active-Member check. A missing policy row means pilot only. No conversation door reads it, and `private.request_agent_turn` does not check it.                                                                                                  |
+| Pack panel read and decisions                                                | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat (pilot or everyone) and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
+| `OPENAI_API_KEY`                                                             | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                     |
+| Active `agent_chat_turn` prompt                                              | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                     |
+| `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                                            |
 
 ## Evaluation
 
