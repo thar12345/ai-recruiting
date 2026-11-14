@@ -15,6 +15,7 @@ import {
   loadAgentPackSuppression,
   loadSourcingCandidate,
   loadSourcingPack,
+  loadSourcingPackFrame,
   sourcingCardsBandQuery,
   sourcingRequirementVerdict,
   sourcingRequirementVerdicts,
@@ -303,6 +304,22 @@ describe("sourcingCardsBandQuery", () => {
     expect(Object.isFrozen(sourcingCardsBandQuery("match", 2, 25))).toBe(true);
   });
 
+  it("adds the decision filter the pack panel reads a tab with, and leaves every other off", () => {
+    expect(sourcingCardsBandQuery("match", 1, 50, "undecided")).toEqual({
+      band: "match",
+      company: null,
+      page: 1,
+      pageSize: 50,
+      review: "undecided",
+      score: "all",
+      tier: "all",
+    });
+    expect(sourcingCardsBandQuery("all", 2, 50, "approved")).toMatchObject({
+      band: "all",
+      page: 2,
+      review: "approved",
+    });
+  });
 });
 
 describe("candidateInitials", () => {
@@ -966,5 +983,80 @@ describe("loadAgentPackSuppression", () => {
       command,
     );
     expect(result).toMatchObject({ error: { code }, ok: false });
+  });
+});
+
+describe("loadSourcingPackFrame", () => {
+  const query = { ...actor, packId: ids.packId, roleId: ids.roleId };
+
+  it("reads one pack's thread, counts, status and requirements, and no candidate", async () => {
+    const { loadAgentSourcingPacks, loadAgentSourcingResults, port } = ports();
+
+    const result = await loadSourcingPackFrame(port, query);
+
+    expect(loadAgentSourcingPacks).toHaveBeenCalledExactlyOnceWith({
+      ...actor,
+      limit: 1,
+      roleId: ids.roleId,
+      runId: ids.packId,
+    });
+    expect(loadAgentSourcingResults).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      ok: true,
+      pack: {
+        createdAt: new Date("2026-11-01T10:00:00.000Z"),
+        matches: 2,
+        nearMisses: 1,
+        packId: ids.packId,
+        readable: true,
+        requirements,
+        runNumber: 3,
+        source: "crust_search",
+        status: "completed",
+        threadId: ids.threadId,
+        threadNumber: 2,
+      },
+    });
+  });
+
+  it("refuses a pack that cannot be read yet as not ready", async () => {
+    const { port } = ports({
+      pack: {
+        outcome: "loaded",
+        packs: [packRow({ readable: false, status: "running" })],
+        totalCount: 1,
+      },
+    });
+    await expect(loadSourcingPackFrame(port, query)).resolves.toMatchObject({
+      error: { code: "sourcing_pack_not_ready" },
+      ok: false,
+    });
+  });
+
+  it("refuses an answer without the requirements it was asked for", async () => {
+    const { port } = ports({
+      pack: {
+        outcome: "loaded",
+        packs: [packRow({ requirements: null })],
+        totalCount: 1,
+      },
+    });
+    await expect(loadSourcingPackFrame(port, query)).resolves.toMatchObject({
+      error: { code: "sourcing_pack_unavailable" },
+      ok: false,
+    });
+  });
+
+  it.each([
+    ["actor_forbidden", "sourcing_pack_forbidden"],
+    ["role_not_found", "sourcing_pack_not_found"],
+    ["run_not_found", "sourcing_pack_not_found"],
+    ["invalid_request", "sourcing_pack_unavailable"],
+  ] as const)("maps %s to %s", async (outcome, code) => {
+    const { port } = ports({ pack: { outcome } });
+    await expect(loadSourcingPackFrame(port, query)).resolves.toMatchObject({
+      error: { code },
+      ok: false,
+    });
   });
 });

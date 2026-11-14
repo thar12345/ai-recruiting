@@ -16,6 +16,7 @@ import {
   type SourcingRequirementVerdict,
   type SourcingResultsBandFilter,
   type SourcingResultsPageSize,
+  type SourcingResultsReviewFilter,
 } from "@provena/contracts";
 import { candidateCareerFigures } from "@provena/domain";
 
@@ -69,19 +70,21 @@ export function sourcingRequirementVerdict(
 /**
  * The query the Sourcing tab's cards send for one band of a run, so the tab and
  * the agent read the same rows: every other filter is off and the page is the
- * first of the given size.
+ * one asked for, of the given size. The pack panel adds the decision filter to
+ * read the undecided, approved or rejected rows of a tab.
  */
 export function sourcingCardsBandQuery(
   band: SourcingResultsBandFilter,
   page: number,
   pageSize: SourcingResultsPageSize,
+  review: SourcingResultsReviewFilter = "all",
 ) {
   return Object.freeze({
     band,
     company: null,
     page,
     pageSize,
-    review: "all" as const,
+    review,
     score: "all" as const,
     tier: "all" as const,
   });
@@ -196,9 +199,6 @@ export interface SourcingPacksPort {
   ): Promise<AgentSourcingResultsOutcome>;
 }
 
-export type SourcingPackSummary = Readonly<{
-  createdAt: Date;
-  matches: number;
 export type AgentPackSuppressionCommand = AgentSourcingActor &
   Readonly<{
     resultIds: readonly string[];
@@ -236,6 +236,9 @@ export interface AgentPackSuppressionPort {
   ): Promise<AgentPackSuppressionOutcome>;
 }
 
+export type SourcingPackSummary = Readonly<{
+  createdAt: Date;
+  matches: number;
   nearMisses: number;
   packId: string;
   readable: boolean;
@@ -341,6 +344,43 @@ export async function listSourcingPacks(
     ok: true as const,
     packs: Object.freeze(result.packs.map(summaryOf)),
     total: result.totalCount,
+  });
+}
+
+export type SourcingPackFrame = SourcingPackSummary &
+  Readonly<{ requirements: readonly AgentSourcingPackRequirement[] }>;
+
+export type LoadSourcingPackFrameResult =
+  | Readonly<{ ok: true; pack: SourcingPackFrame }>
+  | Readonly<{ error: PackError; ok: false }>;
+
+/**
+ * One pack without its candidates: its thread, counts, status and requirements.
+ * The pack panel reads the candidates itself, a tab at a time, so it asks for
+ * the frame alone. A pack still running or failed is not ready, as for the
+ * agent.
+ */
+export async function loadSourcingPackFrame(
+  port: Pick<SourcingPacksPort, "loadAgentSourcingPacks">,
+  query: AgentSourcingActor & Readonly<{ packId: string; roleId: string }>,
+): Promise<LoadSourcingPackFrameResult> {
+  const result = await port.loadAgentSourcingPacks({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    limit: 1,
+    roleId: query.roleId,
+    runId: query.packId,
+  });
+  if (result.outcome !== "loaded") return failure(refusalOf(result.outcome));
+  const pack = result.packs[0];
+  if (pack?.requirements == null) return failure(unavailable);
+  if (!pack.readable) return failure(notReady);
+  return Object.freeze({
+    ok: true as const,
+    pack: Object.freeze({
+      ...summaryOf(pack),
+      requirements: pack.requirements,
+    }),
   });
 }
 

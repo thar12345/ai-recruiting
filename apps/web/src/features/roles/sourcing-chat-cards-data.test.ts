@@ -334,6 +334,34 @@ describe("readSourcingCardsPage", () => {
     ]);
   });
 
+  it("reads the decision filter and page size the pack panel asks for, and no other filter", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["a"], "match"));
+    mocks.loadSourcingRunReviewFacets.mockResolvedValue(facets(["a"]));
+
+    await readSourcingCardsPage(database as never, actor, {
+      band: "near_miss",
+      page: 1,
+      pageSize: 50,
+      review: "undecided",
+      roleId,
+      runId,
+      strategyId: threadId,
+    });
+
+    expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledExactlyOnceWith(
+      database,
+      expect.objectContaining({
+        band: "near_miss",
+        company: null,
+        page: 1,
+        pageSize: 50,
+        review: "undecided",
+        score: "all",
+        tier: "all",
+      }),
+    );
+  });
+
   it("reads the facets and the faces together, before either answers", async () => {
     mocks.loadSourcingRunResultsPage.mockResolvedValue(page(["a"], "match"));
     let release: (() => void) | undefined;

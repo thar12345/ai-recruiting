@@ -12,6 +12,10 @@ import type {
   SourcingCardFace,
   SourcingReviewFacetsRow,
 } from "@provena/application";
+import type {
+  SourcingResultsPageSize,
+  SourcingResultsReviewFilter,
+} from "@provena/contracts";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 
@@ -102,7 +106,9 @@ export type SourcingCardsPageRead =
  * opens the card's details. Judged criteria come only for a checklist run,
  * whose verdict chips a Member can correct. A page is at most 100 rows, which
  * is also the most either door takes. Provider calls never happen here: every
- * door reads stored state.
+ * door reads stored state. The chat's cards read every decision at the default
+ * page size; the pack panel narrows to one decision filter and asks for its own
+ * page size.
  */
 export async function readSourcingCardsPage(
   database: Database,
@@ -110,6 +116,8 @@ export async function readSourcingCardsPage(
   input: Readonly<{
     band: SourcingCardsBand;
     page: number;
+    pageSize?: SourcingResultsPageSize;
+    review?: SourcingResultsReviewFilter;
     roleId: string;
     runId: string;
     strategyId: string;
@@ -118,7 +126,12 @@ export async function readSourcingCardsPage(
   const result = await loadSourcingRunResultsPage(database, {
     actorAuthUserId: actor.authUserId,
     actorMemberId: actor.id,
-    ...sourcingCardsBandQuery(input.band, input.page, sourcingCardsPageSize),
+    ...sourcingCardsBandQuery(
+      input.band,
+      input.page,
+      input.pageSize ?? sourcingCardsPageSize,
+      input.review ?? "all",
+    ),
     roleId: input.roleId,
     runId: input.runId,
     strategyId: input.strategyId,
