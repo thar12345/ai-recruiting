@@ -74,6 +74,17 @@ async function settle() {
   });
 }
 
+/**
+ * The first read resolves outside act, so the card can be on screen before
+ * React runs the effect that starts its clock; moving the fake clock earlier
+ * would start that clock late.
+ */
+async function clockStarted() {
+  await waitFor(() => {
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
   load.mockReset();
@@ -150,6 +161,7 @@ describe("ProposedActionCard counting down", () => {
     load.mockResolvedValueOnce(loaded({ remainingMs: 3_000 }));
     setup();
     expect(await screen.findByText("Expires in 0:03")).toBeVisible();
+    await clockStarted();
 
     load.mockResolvedValueOnce(
       loaded({ canConfirm: false, remainingMs: 0, status: "expired" }),
@@ -352,6 +364,7 @@ describe("ProposedActionCard polling", () => {
     load.mockResolvedValue(confirming());
     setup();
     await screen.findByText("Confirming now. This updates when it finishes.");
+    await clockStarted();
     expect(load).toHaveBeenCalledTimes(1);
 
     await advance(2_000);
@@ -368,6 +381,7 @@ describe("ProposedActionCard polling", () => {
     load.mockResolvedValue(confirming());
     setup();
     await screen.findByText("Confirming now. This updates when it finishes.");
+    await clockStarted();
 
     await advance(100_000);
     const reads = load.mock.calls.length;
@@ -416,6 +430,7 @@ describe("ProposedActionCard polling", () => {
     load.mockResolvedValueOnce(loaded({ remainingMs: 1_000 }));
     setup();
     await screen.findByRole("button", { name: "Confirm" });
+    await clockStarted();
 
     load.mockResolvedValueOnce({ code: "unavailable", status: "error" });
     load.mockResolvedValueOnce(
@@ -437,6 +452,7 @@ describe("ProposedActionCard polling", () => {
     load.mockResolvedValueOnce(loaded({ remainingMs: 1_000 }));
     setup();
     await screen.findByRole("button", { name: "Confirm" });
+    await clockStarted();
 
     load.mockRejectedValueOnce(new Error("down"));
     await advance(1_000);
@@ -449,6 +465,7 @@ describe("ProposedActionCard polling", () => {
     load.mockResolvedValueOnce(loaded({ remainingMs: 1_000 }));
     setup();
     await screen.findByRole("button", { name: "Confirm" });
+    await clockStarted();
 
     load.mockResolvedValue({ code: "unavailable", status: "error" });
     await advance(100_000);
@@ -465,6 +482,7 @@ describe("ProposedActionCard polling", () => {
     load.mockResolvedValueOnce(loaded({ remainingMs: 1_000 }));
     setup();
     await screen.findByRole("button", { name: "Confirm" });
+    await clockStarted();
 
     load.mockResolvedValueOnce({ code: "not_found", status: "error" });
     await advance(1_000);
