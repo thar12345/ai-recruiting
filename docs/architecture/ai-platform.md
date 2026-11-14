@@ -229,8 +229,8 @@ copy draft, message draft job or reply classification job; every other
 capability reports under a null Member.
 
 Local caps are in
-`scripts/local/sourcing-chat-eval-core.ts`, `sourcing-canary-core.ts` and
-`ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
+`scripts/local/sourcing-chat-eval-core.ts`, `agent-chat-eval-core.ts`,
+`sourcing-canary-core.ts` and `ai-account-canary-core.ts`. Local Exa spend is capped in dollars by
 `scripts/local/exa-spend-ledger.ts`, see Evaluation below. Crust spend has its
 own milli-credit budgets, see [sourcing-runs.md](sourcing-runs.md).
 
@@ -245,6 +245,17 @@ Provider-free, run by `pnpm --filter @provena/integrations test` inside
   version, questions only for missing slots, no ungrounded id, no age word in a
   query, injected instructions not obeyed. The fixture's `recording.status`
   says whether its cases are hand-authored or recorded.
+- `scripts/local/agent-chat-evaluation.test.ts`, run by `pnpm test:scripts`,
+  replays the agent chat turn from `scripts/local/agent-chat-evaluation.json`.
+  The fixture holds each case's model steps, and the real turn runner and tool
+  catalogue run them over the testkit fakes
+  (`packages/testkit/src/agent-chat-eval.ts`). A case scores the turn's status,
+  the tools called, the conversation's focus afterwards, tool results by closed
+  code, and that a spend-tier tool only proposes. It never scores reply wording.
+  The replay fails and names the case when the prompt template in the seeding
+  migration is not the reviewed pin, when a called tool's name, version, result
+  status or result kind changed, or when the turn takes a different number of
+  steps. A change only in the tools offered warns.
 - Judgement, Company Brain, Role Brain and diff have recorded or hand-authored
   fixtures in `packages/integrations/test/`.
 - `local-ai-evaluation.ts` scores cases and returns the first failure among
@@ -262,6 +273,16 @@ Live and local, owner-approved only, never in CI. The procedure is the
   rounds enter a fixture, with company names and ids kept and no people
   (`sanitizeCompanyLookupResult`); `web_search` rounds stay in the scratch run
   file. A case's kind is read from the completed turn's intent.
+- Recorder `pnpm local:ai:agent-chat:record` runs the live cases of the agent
+  chat fixture through the real AI SDK adapter, the reviewed prompt and the
+  same fakes as the replay. It reaches no Exa and no database: the paid-search
+  tool only writes a fake proposal. A USD cap per model, sized from the shared
+  price table at the runner's step limit and a per-step planning bound, is in
+  `scripts/local/agent-chat-eval-core.ts`. The run stops before a turn that
+  could pass the cap, ends on a step past the bound, never retries, and keeps
+  provider state out of every file. Only a run on the prompt's own model and
+  effort over every live case rewrites the fixture. Other runs write under
+  `.provena-local-agent-eval/`.
 - Comparer `pnpm local:ai:sourcing-chat:compare` is provider-free. It scores kind
   agreement, question count and proposal presence, and reports Exa dollars per
   turn.
