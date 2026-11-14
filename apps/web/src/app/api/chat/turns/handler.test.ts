@@ -21,6 +21,7 @@ vi.mock("@sentry/nextjs", () => sentry);
 
 import type { AgentProposalCreationPort } from "@provena/application";
 import type { ActiveMember } from "@provena/domain";
+import { createLogger } from "@provena/observability";
 import {
   FakeAgentModel,
   FakeAgentToolPorts,
@@ -721,6 +722,35 @@ describe("a stopped turn", () => {
   }, 10_000);
 });
 
+/**
+ * The route's log goes through the same logger factory the web app builds its
+ * `webLogger` with, writing to a buffer instead of stdout, so a test reads what
+ * would have been serialized: the base fields, the redaction and the event name
+ * included, not only the object the handler passed.
+ */
+function serializedLogger() {
+  const lines: string[] = [];
+  const logger = createLogger(
+    {
+      appVersion: "test",
+      environment: "test",
+      level: "info",
+      service: "provena-web",
+    },
+    {
+      write: (line: string) => {
+        lines.push(line);
+      },
+    },
+  );
+  return {
+    lines,
+    log: (fields: ChatTurnLogFields) => logger.info(fields, "agent_chat_turn"),
+    logger,
+    records: () => lines.map((line) => JSON.parse(line) as unknown),
+  };
+}
+
 describe("personal data", () => {
   it("keeps the canary out of logs, error chunks and refusals", async () => {
     const canary = syntheticPersonalData;
@@ -845,5 +875,118 @@ describe("personal data", () => {
       "tool_calls",
       "turn_id",
     ]);
+  });
+  describe("in the lines the real logger writes", () => {
+    const canary = syntheticPersonalData;
+
+    it("are clean for a turn that carries the canary in the message, a tool result and a failure", async () => {
+      const captured = serializedLogger();
+      const { handle, settled } = setup(
+        [
+          {
+            toolCalls: [
+              { input: { query: "", limit: 5 }, toolName: "companies_search" },
+            ],
+          },
+          { fail: { errorCode: "provider_unavailable", retryable: true } },
+        ],
+        {
+          overrides: { log: captured.log },
+          tools: {
+            companies: [
+              {
+                companyId: ids.companyA,
+                logoVersion: null,
+                name: canary.messageBody,
+                primaryDomain: null,
+                slug: "canary-co",
+              },
+            ],
+          },
+        },
+      );
+      const response = await handle(
+        post(
+          body({
+            message: `Find ${canary.emailAddress} or ${canary.phoneNumber} at ${canary.linkedInUrl}`,
+          }),
+        ),
+      );
+      await response.text();
+      await settled();
+
+      expect(captured.lines).toHaveLength(1);
+      expect(captured.records()[0]).toMatchObject({
+        event: "agent_chat_turn",
+        outcome: "failed",
+        service: "provena-web",
+      });
+      assertNoPersonalData("serialized route log lines", captured.records());
+    });
+
+    it("are clean for a refusal whose cause carried the canary", async () => {
+      const captured = serializedLogger();
+      const refused = setup(undefined, {
+        overrides: {
+          log: captured.log,
+          readMember: async () => {
+            throw new Error(canary.emailAddress);
+          },
+        },
+      });
+
+      const denied = await refused.handle(post());
+      await denied.text();
+
+      expect(captured.lines).toHaveLength(1);
+      assertNoPersonalData("serialized refusal log lines", captured.records());
+    });
+
+    it("fail the canary when a line carries synthetic personal data in a field the logger does not redact", () => {
+      const captured = serializedLogger();
+      const line = {
+        code: null,
+        conversation_id: null,
+        correlation_id: null,
+        elapsed_ms: 1,
+        outcome: "succeeded",
+        steps: 1,
+        tool_calls: 0,
+        turn_id: null,
+      };
+      captured.log(line);
+      expect(() =>
+        assertNoPersonalData("serialized route log lines", captured.records()),
+      ).not.toThrow();
+
+      for (const value of Object.values(canary)) {
+        const leaking = serializedLogger();
+        leaking.log(line);
+        leaking.log({ ...line, code: value });
+        let message = "";
+        try {
+          assertNoPersonalData("serialized route log lines", leaking.records());
+        } catch (error) {
+          message = error instanceof Error ? error.message : "";
+        }
+        expect(message).toMatch(
+          /serialized route log lines carries personal data at/u,
+        );
+        expect(message).not.toContain(value);
+      }
+    });
+
+    it("show that the logger redacts a credential only under a field name it knows", () => {
+      const named = serializedLogger();
+      named.logger.info({ token: canary.credential }, "named");
+      const unnamed = serializedLogger();
+      unnamed.logger.info({ detail: canary.credential }, "unnamed");
+
+      expect(named.lines.join("")).not.toContain(canary.credential);
+      expect(unnamed.lines.join("")).toContain(canary.credential);
+      expect(() =>
+        assertNoPersonalData("serialized lines", unnamed.records()),
+      ).toThrow(/carries personal data/u);
+    });
   });
 });
