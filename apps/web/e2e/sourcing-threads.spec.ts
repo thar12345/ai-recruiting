@@ -184,6 +184,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     );
 
     // Closing the blank chat archives it and stays on the chat in view.
+    await expectHydrated(chatOptionsButton(page, threads.untitled));
     await chatOptionsButton(page, threads.untitled).click();
     await page.getByRole("menuitem", { name: threads.close }).click();
     const dialog = page.getByRole("dialog");
@@ -245,6 +246,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     expect((await readSourcingThreads(fixture.roleId))[1]?.title).toBe(message);
 
     // The agent has not answered: closing is refused, and nothing is cancelled.
+    await expectHydrated(chatOptionsButton(page, message));
     await chatOptionsButton(page, message).click();
     await page.getByRole("menuitem", { name: threads.close }).click();
     const dialog = page.getByRole("dialog");
@@ -310,6 +312,7 @@ test.describe("a Role's chats on the Sourcing tab", () => {
     await expect(composer(page)).toBeEnabled();
 
     // A search in flight keeps its chat from closing.
+    await expectHydrated(chatOptionsButton(page, "Fintech SDRs"));
     await chatOptionsButton(page, "Fintech SDRs").click();
     await page.getByRole("menuitem", { name: threads.close }).click();
     await page
