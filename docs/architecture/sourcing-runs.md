@@ -17,12 +17,13 @@ default dollar cap, a batch size of 100, 50 requested matches, no credit cap, no
 provider query and no variant cap, so the door clamps the variants to the plan.
 The pool date is the UTC day by the command's clock, or the lineage's pinned date
 for Find more. The browser posts identifiers only.
-A fourth caller is a confirmed agent proposal. The `sourcing_run_search`
-executor (`packages/agent-tools/src/confirmation/sourcing-run-search-executor.ts`)
-calls `approveAndRunSourcingProposal` with `requireApprovedVersion`, so the
-command never approves a strategy or activates a Role and refuses a version that
-is not the approved current one. That flag also leaves the run-in-progress checks
-to the door. The executor's clock is the first confirmation time, so a takeover
+A fourth caller is a confirmed agent proposal. The `sourcing_propose_search`
+executor (`packages/agent-tools/src/confirmation/sourcing-propose-search-executor.ts`)
+calls `approveAndRunSourcingProposal` without `requireApprovedVersion`: the
+Member's confirmation is the approval of the version the card showed, which the
+chat saved unapproved, and the command refuses a version that is no longer the
+thread's current one. It reads the chat's brief first and settles the proposal
+stale when the brief is not the one the card was drawn from. The executor's clock is the first confirmation time, so a takeover
 after a crash hashes the same pool date, and it settles the proposal stale when
 the cap, batch size or match count the card showed differs from
 `sourcingProposalRunSettings`.

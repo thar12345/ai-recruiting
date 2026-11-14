@@ -150,6 +150,12 @@ The stored prompt states the same split. Prompt versioning is in
 - `strategy_versions` are immutable. The chat writes `prompt_generated`
   versions and Member edits write `human_edit` versions. The enum
   `app.strategy_version_source` also keeps values from the removed engine.
+- The agent chat is a second producer of versions. `private.save_agent_sourcing_search`
+  appends an unapproved `prompt_generated` version to the one thread the chat
+  keeps for a Role (`strategies.agent_conversation_id`), compiled in code from the
+  chat's search brief (`strategy_versions.agent_sourcing_brief_id`); the
+  Member's confirmation on the proposal card approves it. See
+  [sourcing-chat.md](sourcing-chat.md) and [agent-chat.md](agent-chat.md).
 - The chat is the only web path that appends a version. The web has no control
   to remove a filter chip, tune an allowance, weight or definition, or ask for an
   analysis. The application commands behind them (`removeSourcingStrategyFilter`,

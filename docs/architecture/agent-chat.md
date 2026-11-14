@@ -146,7 +146,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `focus_set`, `conversation_rename`                                                | `internal_edit` | none    | none          | None.        |
 | `roles_create_draft`                                                              | `internal_edit` | company | none          | None.        |
 | `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit` | role    | none          | None.        |
-| `sourcing_run_search`                                                             | `spend`         | role    | none          | `exa_search` |
+| `sourcing_propose_search`                                                         | `spend`         | role    | none          | `exa_search` |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -244,9 +244,31 @@ lists are in `packages/agent-tools/src/contract.ts`.
   card showed, and the card then sends a short message so the agent continues. Any
   other answer is sent as the Member's message and the agent records it. Only the
   owner answers, and the door refuses a save while a turn runs.
-- `sourcing_run_search` refuses `brief_not_ready` while a brief this chat stored
-  for the Role has a required item open. A chat that stored no brief is not held
-  back, because its search was saved and approved on the Role's own screen.
+- `sourcing_propose_search` proposes the paid search of a ready brief. The agent
+  writes a summary (at most 1,500 characters), 1 to 25 web searches (a query of at
+  most 240 characters and 1 to 100 results each) and up to 5 preferences. Code
+  builds every requirement from the brief in
+  `packages/application/src/sourcing-brief-search.ts`: the employer, excluded
+  employer and country rules from the brief's code rules, `years_of_experience`,
+  one judgement for seniority level and team lead, schools and a degree
+  judgement when education is required (a ranking preference when it is only
+  answered), and one judgement per must-have, each with the origin of its
+  answer. Compensation is not compiled. The spec then passes
+  `checkSourcingProposalForSave` with `sourcingProposalRunSettings.costCapMicroUsd`
+  as its cost limit. The tool refuses a draft Role (`role_not_active`), a missing
+  or unready brief, an ungrounded company, protected wording in the summary, a
+  search or a requirement the agent wrote, more than 12 requirements or judgement
+  criteria, and a judgement over 300 characters, all before any write. It then
+  saves one unapproved version through `private.save_agent_sourcing_search` and
+  writes a `spend` proposal.
+- The save door keeps one open thread per chat and Role
+  (`strategies.agent_conversation_id`). Its version carries the brief it was
+  compiled from (`strategy_versions.agent_sourcing_brief_id`). Only chat-linked
+  open threads count toward the 10-thread limit (`thread_limit`), so threads of
+  the Sourcing tab do not hold a chat search back. The door refuses a brief that
+  is not the chat's newest, an unapproved Role Brain and a Role with a search that
+  has not finished, and it answers a repeat of the same tool call with the
+  version it wrote.
 - `sourcing_explain_run` takes a pack id and says how many people the judge hid
   and, for each requirement that does not test a protected attribute, how many it
   found met, partly met, not met or could not decide. It reads the verdicts kept
@@ -257,8 +279,11 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `20261114100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
   agent to build the brief: read it, record what a Brain answers, ask one
   question per turn, look every company up and never propose a search while a
-  required item is open. Version 1 says the agent can only read. Nothing
-  activates version 2; a reviewed rollout does, with `scripts/local/ai-prompts.ts`.
+  required item is open. Version 1 says the agent can only read. Version 3
+  (`20261114100500_agent_chat_turn_prompt_v3.sql`) is version 2 plus two
+  paragraphs: how to call `sourcing_propose_search`, and what to say after a
+  proposal or a refusal. Nothing activates version 2 or 3; a reviewed rollout
+  does, with `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
@@ -291,9 +316,13 @@ turn's fence, so the runner token never reaches tool code.
   4. `private.settle_agent_proposed_action` records the outcome. When the
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
-- The only executor is `sourcing_run_search`, in
+- The only executor is `sourcing_propose_search`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
-  executor never runs.
+  executor never runs. Its payload binds the brief id and version as well as the
+  strategy version. The payload hash covers what the tool wrote, not a brief
+  edited afterwards, so the executor reads the brief again and settles the
+  proposal stale (`brief_changed`) when the brief is not the one the card was
+  drawn from. The Member's confirmation is the approval of that version.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
@@ -328,13 +357,13 @@ adds a system note of ids and a state word when the run settles. The page polls
 
 ## Gates and authority
 
-| Gate                                  | Where it is checked                                                                                                                                                             |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Active Member                         | The route and every door.                                                                                                                                                       |
-| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.                      |
-| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                                |
-| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                |
-| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_run_search` and `company_lookup`. |
+| Gate                                  | Where it is checked                                                                                                                                                                 |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Active Member                         | The route and every door.                                                                                                                                                           |
+| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.                          |
+| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                                    |
+| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                    |
+| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `company_lookup`. |
 
 ## Evaluation
 
@@ -343,7 +372,9 @@ fixture `scripts/local/agent-chat-evaluation.json` has cases for the brief: a
 vague request gets one question, an open required item refuses a search, a Brain
 answer is recorded and not asked, a named company is looked up before it is
 recorded, an ungrounded company id is refused and a lookup with age or gender
-wording is refused. The world can preset a stored brief and the Role Brain
+wording is refused. It also has cases for the proposal: a ready brief ends in
+one proposal, an unready brief, a web search with age or gender wording and a
+brief naming an unlooked-up company are each refused before any write. The world can preset a stored brief and the Role Brain
 sections. Its recorded steps are hand-authored, so the recording stays
 `provisional_hand_authored` until a reviewed live recording replaces it. See
 [ai-platform.md](ai-platform.md#evaluation) and
