@@ -13,6 +13,7 @@ export {
 } from "./agent-model-scenarios.ts";
 export {
   agentEvalId,
+  agentEvalRuntimeGates,
   runAgentEvalTurn,
   scoreAgentEvalCase,
   tapAgentModel,

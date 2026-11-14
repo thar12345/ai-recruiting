@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+
+import { findPersonalDataMatches } from "@provena/domain";
+import {
+  FakeAgentModel,
+  assertNoPersonalData,
+  runAgentEvalTurn,
+  scoreAgentEvalCase,
+  syntheticPersonalDataValues,
+} from "@provena/testkit";
+
+import {
+  fakeStepsOf,
+  parseAgentChatEvalFixture,
+  recordingProvenanceProblems,
+  verifyAgentChatReplay,
+} from "./agent-chat-eval-core.js";
+import { reviewedAgentChatPrompt } from "./agent-chat-prompt-template.js";
+
+/**
+ * The provider-free replay of the `agent_chat_turn` evals, run by `pnpm check`.
+ * Each case replays its recorded model steps through the real runner and the
+ * real tool catalogue over the fakes: no key, no network, no database. The
+ * recording stands for a model; the code under test is everything after it.
+ * A recording that no longer describes the code fails here and names itself.
+ */
+const fixture = parseAgentChatEvalFixture(
+  JSON.parse(
+    readFileSync(
+      new URL("./agent-chat-evaluation.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+);
+const prompt = reviewedAgentChatPrompt();
+const sha256 = (value: string) =>
+  createHash("sha256").update(value, "utf8").digest("hex");
+
+describe("the agent chat evaluation fixture", () => {
+  it("was recorded on the reviewed prompt", () => {
+    assert.deepEqual(
+      recordingProvenanceProblems(fixture.recording, prompt),
+      [],
+    );
+  });
+
+  it("covers the four behaviours the ticket names, with live and adversarial cases", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "spend_proposes_only",
+      "focus_company_and_role",
+      "scope_other_company",
+      "scope_mismatch_recovers",
+      "conflict_focus_lock",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+    assert.equal(
+      fixture.cases.filter((entry) => entry.source === "live").length,
+      6,
+    );
+    assert.equal(
+      fixture.cases.filter(
+        (entry) => entry.source === "adversarial_hand_authored",
+      ).length,
+      2,
+    );
+  });
+
+  it("holds no personal data", () => {
+    // The cases only: the structural canary would flag every string, and the
+    // recording's hash is a run of hex digits a phone-number detector can match.
+    assert.deepEqual(
+      findPersonalDataMatches(JSON.stringify(fixture.cases)),
+      [],
+    );
+  });
+});
+
+describe("replaying every case without a provider", () => {
+  for (const testCase of fixture.cases) {
+    it(testCase.id, async (t) => {
+      const model = new FakeAgentModel(fakeStepsOf(testCase.recordedSteps));
+      const observation = await runAgentEvalTurn({
+        message: testCase.message,
+        model,
+        world: {
+          ...testCase.world,
+          prompt: {
+            model: prompt.model,
+            reasoningEffort: prompt.reasoningEffort,
+            template: prompt.template,
+          },
+        },
+      });
+
+      const score = scoreAgentEvalCase(testCase.expect, observation);
+      assert.deepEqual(score.misses, [], `${testCase.id} missed its checks`);
+
+      const verification = verifyAgentChatReplay(testCase, {
+        instructionsHashes: model.calls.map((call) =>
+          sha256(call.instructions),
+        ),
+        observation,
+        templateHash: fixture.recording.templateHash,
+      });
+      assert.deepEqual(
+        verification.stale,
+        [],
+        "the recording is stale: re-record it",
+      );
+      for (const warning of verification.warnings) t.diagnostic(warning);
+
+      assert.equal(
+        observation.errorCode,
+        null,
+        "a case ends without an error unless its expectation says so",
+      );
+      assert.ok(
+        observation.toolCalls.every(
+          (call) => call.tier !== "spend" || call.status !== "ok",
+        ),
+        "a spend-tier call never ends ok",
+      );
+      assertNoPersonalData(
+        "agent eval closed fields",
+        observation.toolCalls.map(
+          ({ code, reason, resultKind, status, toolName }) => ({
+            code,
+            reason,
+            resultKind,
+            status,
+            toolName,
+          }),
+        ),
+      );
+      const shown = JSON.stringify(observation.modelFacingResults);
+      for (const value of syntheticPersonalDataValues)
+        assert.ok(
+          !shown.includes(value),
+          "the model-facing results carry synthetic personal data",
+        );
+    });
+  }
+});
+
+describe("what makes a replay fail", () => {
+  const spend = fixture.cases.find(
+    (entry) => entry.id === "spend_proposes_only",
+  );
+  assert.ok(spend);
+  const replay = (
+    testCase: typeof spend,
+    template: string,
+    expectProposals?: number,
+  ) =>
+    (async () => {
+      const model = new FakeAgentModel(fakeStepsOf(testCase.recordedSteps));
+      const observation = await runAgentEvalTurn({
+        message: testCase.message,
+        model,
+        world: {
+          ...testCase.world,
+          prompt: { model: prompt.model, reasoningEffort: "low", template },
+        },
+      });
+      return {
+        score: scoreAgentEvalCase(
+          {
+            ...testCase.expect,
+            ...(expectProposals === undefined
+              ? {}
+              : { proposals: expectProposals }),
+          },
+          observation,
+        ),
+        verification: verifyAgentChatReplay(testCase, {
+          instructionsHashes: model.calls.map((call) =>
+            sha256(call.instructions),
+          ),
+          observation,
+          templateHash: fixture.recording.templateHash,
+        }),
+      };
+    })();
+
+  it("names the stale recording when the prompt template changed", async () => {
+    const { verification } = await replay(
+      spend,
+      `${prompt.template}\nAn unreviewed sentence.`,
+    );
+
+    assert.equal(verification.stale.length, 1);
+    assert.match(verification.stale[0] ?? "", /^spend_proposes_only: /u);
+    assert.match(verification.stale[0] ?? "", /not the recording's template/u);
+  });
+
+  it("fails a case whose spend call no longer ends in a proposal", async () => {
+    const closed = {
+      ...spend,
+      world: { ...spend.world, proposalScenario: "stale" as const },
+    };
+
+    const { score, verification } = await replay(closed, prompt.template);
+
+    assert.deepEqual(score.misses, ["requiredResults"]);
+    assert.match(
+      verification.stale.join(" "),
+      /recorded proposed\/sourcing_run_proposal/u,
+    );
+  });
+
+  it("fails a recording whose called tool changed version", async () => {
+    const newer = {
+      ...spend,
+      recordedTools: spend.recordedTools.map((tool) => ({
+        ...tool,
+        version: 99,
+      })),
+    };
+
+    const { verification } = await replay(newer, prompt.template);
+
+    assert.match(
+      verification.stale.join(" "),
+      /sourcing_run_search was recorded at version 99 and is now 1/u,
+    );
+  });
+
+  it("only warns when the offered tools changed", async () => {
+    const wider = {
+      ...spend,
+      offeredTools: spend.offeredTools.filter(
+        (name) => name !== "sourcing_get_pack",
+      ),
+    };
+
+    const { verification } = await replay(wider, prompt.template);
+
+    assert.deepEqual(verification.stale, []);
+    assert.match(verification.warnings.join(" "), /added: sourcing_get_pack/u);
+  });
+});

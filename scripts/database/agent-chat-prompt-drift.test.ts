@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { agentChatTurnOutputJsonSchema } from "@provena/contracts";
 import { findPersonalDataMatches, modelPriceAt } from "@provena/domain";
 
+import {
+  readAgentChatPromptSource,
+  reviewedAgentChatPrompt,
+  sha256Hex as sha256,
+} from "../local/agent-chat-prompt-template.ts";
 import { reviewedLocalPrompts } from "../local/ai-prompts.ts";
 
 /**
@@ -13,27 +16,11 @@ import { reviewedLocalPrompts } from "../local/ai-prompts.ts";
  * what that migration embeds, what the local activation pin expects and what
  * the contracts package says about the answer from drifting apart.
  */
-const migration = readFileSync(
-  new URL(
-    "../../supabase/migrations/20261113230300_agent_turn_runtime.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const template = /\$prompt\$(.*?)\$prompt\$;/su.exec(migration)?.[1];
-const schemaSource =
-  /new_schema constant jsonb := \$schema\$(.*?)\$schema\$::jsonb;/su.exec(
-    migration,
-  )?.[1];
-const promptBlock = migration.slice(
-  migration.indexOf("do $agent_chat_turn_v1$"),
-);
+const { migration, promptBlock, schemaSource, template } =
+  readAgentChatPromptSource();
 const pinned = reviewedLocalPrompts.find(
   (prompt) => prompt.capability === "agent_chat_turn",
 );
-
-const sha256 = (value: string) =>
-  createHash("sha256").update(value, "utf8").digest("hex");
 
 /** A flat jsonb value as PostgreSQL prints it: short keys first, `, ` and `: `. */
 function postgresJsonText(value: unknown): string {
@@ -56,6 +43,18 @@ test("the migration embeds a template and a schema in the tags the drift readers
   assert.ok(template, "the migration must hold a $prompt$ template");
   assert.ok(schemaSource, "the migration must hold a $schema$ schema");
   assert.ok(pinned, "the local pin list must carry agent_chat_turn");
+});
+
+test("the eval prompt reader accepts the reviewed template and reports its pin", () => {
+  const reviewed = reviewedAgentChatPrompt();
+  assert.deepEqual(
+    {
+      effort: reviewed.reasoningEffort,
+      hash: reviewed.templateHash,
+      template: reviewed.template,
+    },
+    { effort: "low", hash: pinned!.templateHash, template },
+  );
 });
 
 test("the embedded output schema equals the contracts constant", () => {

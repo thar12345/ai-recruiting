@@ -1,6 +1,7 @@
 import {
   agentToolCatalogue,
   createAgentTurnToolbox,
+  runtimeGates,
   type AgentTool,
   type RuntimeGate,
 } from "@provena/agent-tools";
@@ -40,6 +41,9 @@ import { FakeAgentTurnStore } from "./agent-turn-store-fake.ts";
  * has no file access and no provider of its own, so it is the same code in
  * `pnpm check` and in a live run, and what a run did is read back as data.
  */
+
+/** The runtime gates a case may open, for a fixture to be checked against. */
+export const agentEvalRuntimeGates: readonly RuntimeGate[] = runtimeGates;
 
 /** The ids of the synthetic world, by name, so a fixture names no uuid. */
 export type AgentEvalIdKey =
@@ -192,7 +196,7 @@ export type AgentEvalObservation = Readonly<{
   modelSteps: readonly AgentEvalModelStep[];
   /** Every tool port method that ran, in order. */
   portCalls: readonly AgentToolPortMethod[];
-  /** Proposals the spend tier wrote. */
+  /** Proposals the tools handed to the proposal port, whether or not it kept them. */
   proposalsCreated: number;
   toolCalls: readonly AgentEvalToolCall[];
   turnStatus: AgentTurnOutcome["status"];
