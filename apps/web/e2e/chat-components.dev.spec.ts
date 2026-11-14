@@ -138,6 +138,24 @@ test.describe("chat component kit", () => {
           page.getByText(chat.toolResult.sourcingRunVerdicts.label).first(),
         ).toBeVisible();
 
+        // The search proposal from a brief: its requirements, the web searches
+        // (a long run folded behind its count) and the cap, in four states.
+        const searchProposals = chat.proposal.sourcingSearch;
+        await expect(
+          page
+            .getByRole("list", { name: searchProposals.requirementsLabel })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText("12 web searches", { exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("list", { name: searchProposals.factsLabel })
+            .filter({ hasText: "Spends at most $2.50" })
+            .first(),
+        ).toBeVisible();
+
         // The search status card in every state: steps in flight, and how an
         // ended search ended, each in words.
         const jobCards = page.getByRole("group", {

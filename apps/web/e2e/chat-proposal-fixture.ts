@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto";
 
 import {
-  approveCurrentSourcingVersion,
+  appendConcurrentStrategyVersion,
   createSourcingFixture,
 } from "./sourcing-fixture";
-import { exaChecklistSpec, seedExaStrategy } from "./sourcing-cards-fixture";
+import { exaChecklistSpec } from "./sourcing-cards-fixture";
 import type { ChatFixture } from "./chat-fixture";
-import { appendConcurrentStrategyVersion } from "./sourcing-fixture";
 
 /**
  * A chat holding a real proposal for a paid search, made the way the agent
- * makes one: a scripted turn calls `sourcing_run_search` on an active Role
- * whose Exa search is saved and approved, and the tool writes the proposal
- * through its door under the turn's fence. Nothing here confirms it; the story
- * does that by clicking.
+ * makes one: a scripted turn answers the four required items of the search
+ * brief with the brief tool, then calls `sourcing_propose_search` on an active
+ * Role whose Role Brain is approved. The tool saves one unapproved version and
+ * writes the proposal through its door under the turn's fence. Nothing here
+ * confirms it; the story does that by clicking.
  */
 export type ProposalFixture = Readonly<{
   chatId: string;
@@ -26,37 +26,115 @@ export type ProposalFixture = Readonly<{
   versionId: string;
 }>;
 
+/** One flat brief answer with every field null, as the brief tool takes it. */
+const emptyAnswer = Object.freeze({
+  any: null,
+  companies: null,
+  countryCodes: null,
+  currency: null,
+  degreeLevels: null,
+  description: null,
+  fields: null,
+  leadsTeam: null,
+  levels: null,
+  max: null,
+  maxYears: null,
+  min: null,
+  minYears: null,
+  mustHaves: null,
+  note: null,
+  places: null,
+  quantifier: null,
+  relocationOk: null,
+  schools: null,
+  workMode: null,
+});
+
+const requiredItems = [
+  "target_companies",
+  "excluded_companies",
+  "location",
+  "seniority",
+] as const;
+
+/** The searches a seeded proposal asks for, and the words the card shows for them. */
+export const proposedSearches = Object.freeze([
+  {
+    numResults: 50,
+    query: "synthetic account executives who sell analytics software",
+  },
+  {
+    numResults: 30,
+    query: "synthetic sales leads at fast-growing analytics companies",
+  },
+]);
+
 export async function seedProposal(
   chat: ChatFixture,
   memberId: string,
 ): Promise<ProposalFixture> {
   const role = await createSourcingFixture(memberId);
-  const strategy = await seedExaStrategy(role.roleId);
-  await approveCurrentSourcingVersion(strategy.strategyId);
   const turn = await chat.worker.scriptedTurn({
     actor: chat.actor,
     conversationId: null,
     focus: { companyId: role.companyId, roleId: role.roleId },
-    message: "Run the saved search for this role",
+    message: "Run the search for this role",
     openGates: ["exa_search"],
     script: [
       {
         toolCalls: [
           {
-            input: { roleId: role.roleId, threadId: null },
-            toolName: "sourcing_run_search",
+            input: {
+              changes: requiredItems.map((item) => ({
+                answer: { ...emptyAnswer, any: true },
+                educationRequiredBy: null,
+                item,
+                origin: "member",
+                roleBrainOrdinal: null,
+                status: "answered",
+              })),
+              expectedVersion: 0,
+              roleId: role.roleId,
+            },
+            toolName: "sourcing_update_brief",
+          },
+        ],
+      },
+      {
+        toolCalls: [
+          {
+            input: {
+              preferences: [],
+              roleId: role.roleId,
+              summary: "Synthetic account executives for an analytics company.",
+              variants: proposedSearches,
+            },
+            toolName: "sourcing_propose_search",
           },
         ],
       },
       { text: ["I proposed the search. Confirm it when you are ready."] },
     ],
   });
+  const versions = await chat.queryOwner<{
+    strategyId: string;
+    versionId: string;
+  }>(
+    `select strategy_row.id as "strategyId", strategy_row.current_version_id as "versionId"
+     from app.strategies as strategy_row
+     where strategy_row.agent_conversation_id = $1::uuid`,
+    [turn.conversationId],
+  );
   const proposals = await chat.queryOwner<{ id: string }>(
     "select id from app.agent_proposed_actions where conversation_id = $1::uuid",
     [turn.conversationId],
   );
   const proposalId = proposals[0]?.id;
-  if (proposals.length !== 1 || proposalId === undefined) {
+  if (
+    proposals.length !== 1 ||
+    proposalId === undefined ||
+    versions.length !== 1
+  ) {
     throw new Error("Synthetic proposal fixture failed.");
   }
   return Object.freeze({
@@ -66,8 +144,8 @@ export async function seedProposal(
     proposalId,
     roleId: role.roleId,
     roleTitle: role.roleTitle,
-    strategyId: strategy.strategyId,
-    versionId: strategy.versionId,
+    strategyId: versions[0]?.strategyId ?? "",
+    versionId: versions[0]?.versionId ?? "",
   });
 }
 
@@ -151,6 +229,28 @@ export async function changeStrategyAfterProposal(
     "Held the current role for two years",
     `Narrowed ${randomUUID().slice(0, 8)}`,
     proposal.strategyId,
+  );
+}
+
+/** The brief changes behind the card, the way another tab or a later turn would save it. */
+export async function changeBriefAfterProposal(
+  chat: ChatFixture,
+  proposal: ProposalFixture,
+): Promise<void> {
+  await chat.queryOwner(
+    `insert into app.agent_sourcing_briefs (
+       conversation_id, company_id, role_id, version_number, brief_json, source,
+       created_by_member_id)
+     select brief_row.conversation_id, brief_row.company_id, brief_row.role_id,
+       brief_row.version_number + 1,
+       pg_catalog.jsonb_set(brief_row.brief_json,
+         '{items,must_haves}',
+         '{"answer": {"mustHaves": [{"origin": "member", "text": "Has sold to banks"}]}, "source": "member", "status": "answered"}'::pg_catalog.jsonb),
+       'member', brief_row.created_by_member_id
+     from app.agent_sourcing_briefs as brief_row
+     where brief_row.conversation_id = $1::uuid
+     order by brief_row.version_number desc limit 1`,
+    [proposal.chatId],
   );
 }
 
