@@ -40,8 +40,9 @@ import {
  *
  * Version 5 (PRO-587) is a decision made in the pack side panel of a chat. It
  * is version 4 with `view: "pack_panel"` and the two ids version 4 cannot
- * hold: the conversation and the `sourcing_get_pack` tool call whose pack the
- * Member was reviewing. Its `turnId` is the agent turn that made that call, not
+ * hold: the conversation and the tool call whose card opened the panel, which
+ * is a `sourcing_get_pack` or `sourcing_list_packs` call, or the proposal whose
+ * job watch is the run. Its `turnId` is the agent turn that made that call, not
  * the sourcing chat's status turn.
  */
 export const candidateDecisionViewModes = ["table", "cards", "focus"] as const;
@@ -207,9 +208,12 @@ export const candidateDecisionContextV5Schema = z
     view: z.literal(candidateDecisionViewPackPanel),
     /** The chat the panel was opened from. */
     conversationId: z.string().uuid(),
-    /** The agent turn that called `sourcing_get_pack` for the pack. */
+    /** The agent turn that made the tool call whose card opened the panel. */
     turnId: z.string().uuid(),
-    /** The `sourcing_get_pack` tool call the panel was opened from. */
+    /**
+     * The tool call whose card opened the panel: a `sourcing_get_pack` or
+     * `sourcing_list_packs` call, or the proposal whose job watch is the run.
+     */
     toolCallId: z.string().uuid(),
     /** The card's place among the rows of the tab's list, from one. */
     cardOrdinal: candidateDecisionChatShape.cardOrdinal,

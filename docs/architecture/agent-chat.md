@@ -369,7 +369,9 @@ reading a shared chat keeps the link to the Sourcing tab.
   `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts`.
   It checks the active Member, the chat pilot and then `private.load_agent_conversation_head`,
   which answers the owner alone, so a teammate's chat is not found. An archived
-  chat answers with `readOnly`. The pack is read through the Member- and
+  chat answers with `readOnly`. The URL names the tool call the panel was opened
+  from, and the answer says whether that call shows the pack (`bound`, below).
+  The pack is read through the Member- and
   Role-scoped doors by `apps/web/src/features/chat/pack-panel-data.ts`: the pack
   frame (`load_agent_sourcing_packs`), the tab's rows with the Sourcing tab's
   results, facets and card-face doors, the undecided total of the band the tab
@@ -383,29 +385,47 @@ reading a shared chat keeps the link to the Sourcing tab.
   `rejectCandidateFromPackAction` in
   `apps/web/src/features/chat/pack-decision-actions.ts`. Each checks the active
   Member, the pilot and that the conversation in the form is the Member's own and
-  not archived, then runs the same submission as the Sourcing tab
+  not archived, and that the chat shows the pack at the tool call the form names
+  (see "Provenance" below), then runs the same submission as the Sourcing tab
   (`apps/web/src/features/roles/candidate-decision-submission.ts`) with decision
   context version 5 only and no page refresh. The approve and reject doors are
   the ones the Sourcing tab calls, so the reasons, corrections and fences are the
   same. A panel click is the Member's own action: no proposal is involved and no
-  audit stamp names the agent. The context records where it came from instead.
+  audit stamp names the agent. The context records where it came from instead:
+  `conversationId`, the tool call whose card opened the panel (`toolCallId`) and
+  that call's agent turn (`turnId`). The call is a `sourcing_get_pack` or
+  `sourcing_list_packs` call, or the proposal whose job watch is the run, not
+  always a `sourcing_get_pack` call.
+- Provenance. The panel's place is a URL the Member can edit, so the database
+  validator checks the context's shape only and the web checks its truth.
+  `verifyAgentPackProvenance` (`packages/application/src/agent-pack-provenance.ts`)
+  reads the owner's newest conversation page and job watches, and binds a pack
+  only when the tool call is in that conversation, belongs to the named turn, and
+  its stored result names the pack and Role (a `sourcing_get_pack` result, or a
+  `sourcing_list_packs` result listing the pack) or it is the proposal whose
+  finished watch is that run. The actions refuse anything else as `forbidden`
+  before any write, and a read that fails is `unavailable`. The route runs the
+  same check without a turn and answers `bound`; a pack that is not bound opens to
+  read with the Sourcing tab link and no decision controls. A call older than the
+  newest page of the chat is not bound.
 - A suppressed person is labelled and offered no decision, and the outreach
   suggestion counts only the approved people who are not suppressed. Skip and the
   J and K keys move on and write nothing.
 - The panel docks beside the chat from `xl` and is a modal sheet below it, full
   screen on a phone. The shortcuts J, K, A and R and Esc are handled on the
-  panel's own root and ignore typing, modifier keys and dialogs.
+  panel's own root and ignore typing, modifier keys and any dialog other than the
+  modal sheet that holds the panel below `xl`.
 
 ## Gates and authority
 
-| Gate                                  | Where it is checked                                                                                                                                                                                                                                                                                           |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Active Member                         | The route and every door.                                                                                                                                                                                                                                                                                     |
-| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.                                                                                                                                                    |
-| Pack panel read and decisions         | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat pilot and the owner of a conversation that is not archived (reads only need the owner). The decision doors keep their own fences. |
-| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                              |
-| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                              |
-| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `company_lookup`.                                                                                                                           |
+| Gate                                  | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Active Member                         | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                              |
+| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.                                                                                                                                                                                                                                                             |
+| Pack panel read and decisions         | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat pilot and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
+| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                       |
+| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                       |
+| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `company_lookup`.                                                                                                                                                                                                                                    |
 
 ## Evaluation
 

@@ -28,8 +28,11 @@ $check$;
 -- ---------------------------------------------------------------------------
 -- Decision context version 5: a decision made in the pack side panel. It is
 -- version 4 with view pack_panel and the two ids version 4 cannot hold, the
--- conversation and the sourcing_get_pack tool call the panel was opened from.
--- The turn is the agent turn that made that call.
+-- conversation and the tool call whose card opened the panel (a
+-- sourcing_get_pack or sourcing_list_packs call, or the proposal whose job
+-- watch is the run). The turn is the agent turn that made that call. This
+-- validator checks shape only; the web action confirms the call, the turn and
+-- the pack against the chat's own record before it writes.
 -- ---------------------------------------------------------------------------
 
 create function private.review_decision_context_v5_valid(p_value jsonb)
@@ -105,7 +108,7 @@ end
 $function$;
 
 comment on function private.review_decision_context_v5_valid(jsonb) is
-  'PRO-587: the closed shape of a decision context written from the pack side panel of a chat: fourteen keys, schemaVersion 5, view pack_panel, conversationId, turnId (the agent turn that called sourcing_get_pack), toolCallId, promptVersionId, cardOrdinal not above cardsShown, band match or near_miss, dwellMs and dialogOpenMs null or 0 to 86400000, firstReasonCode null or lower-case letters and underscores, and source with proposedActionId, which is a uuid exactly when source is agent_proposal. It never admits a table, cards, focus or chat view.';
+  'PRO-587: the closed shape of a decision context written from the pack side panel of a chat: fourteen keys, schemaVersion 5, view pack_panel, conversationId, turnId (the agent turn that made the tool call whose card opened the panel), toolCallId (that tool call), promptVersionId, cardOrdinal not above cardsShown, band match or near_miss, dwellMs and dialogOpenMs null or 0 to 86400000, firstReasonCode null or lower-case letters and underscores, and source with proposedActionId, which is a uuid exactly when source is agent_proposal. It never admits a table, cards, focus or chat view.';
 
 revoke all privileges on function private.review_decision_context_v5_valid(jsonb)
 from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
