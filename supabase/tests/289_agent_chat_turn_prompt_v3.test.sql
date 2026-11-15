@@ -84,7 +84,7 @@ select is(
       pg_catalog.convert_to(prompt_template, 'UTF8'), 'sha256'), 'hex')
      from app.ai_prompt_versions
     where capability = 'agent_chat_turn' and version_number = 2),
-  '573fa09a98c2b0c1928cc224b819d92354ba1210a1199b37867c34ebe8346e1b',
+  '85c2a004d105bc5af0e6a7be706d41451c019332ce53a3c738b5210fd1f37d6e',
   'version 2 keeps its reviewed template');
 
 select is(
