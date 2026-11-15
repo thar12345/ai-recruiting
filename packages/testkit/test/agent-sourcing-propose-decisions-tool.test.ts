@@ -684,6 +684,58 @@ describe("sourcing_propose_decisions", () => {
     });
   });
 
+  describe("provider text longer than the card shows", () => {
+    // 118 letters and an emoji whose two UTF-16 units straddle the 120 limit.
+    const straddling = `${"a".repeat(118)}\u{1F600}tail`;
+
+    it("cuts a name, an employer and a title without splitting a surrogate pair", async () => {
+      const { data, proposals } = await proposed(
+        {
+          ...rejectBanks,
+          candidateIds: [testUuid(8702)],
+          employers: null,
+        },
+        {
+          runs: [
+            runOf([
+              person(2, {
+                currentCompanyName: straddling,
+                currentTitle: straddling,
+                fullName: straddling,
+              }),
+            ]),
+          ],
+        },
+      );
+
+      const [item] = data.items;
+      for (const text of [
+        item?.fullName,
+        item?.currentCompanyName,
+        item?.currentTitle,
+      ]) {
+        expect(text).toBe(`${"a".repeat(118)}\u2026`);
+        expect(text?.isWellFormed()).toBe(true);
+      }
+      const written = JSON.stringify(proposals.created);
+      expect(written).not.toContain("\\ud83d");
+      expect(JSON.parse(written)).toBeTruthy();
+    });
+
+    it("keeps a pair that fits whole", async () => {
+      const fits = `${"a".repeat(117)}\u{1F600}`;
+      const { data } = await proposed(
+        {
+          ...rejectBanks,
+          candidateIds: [testUuid(8702)],
+          employers: null,
+        },
+        { runs: [runOf([person(2, { fullName: fits })])] },
+      );
+      expect(data.items[0]?.fullName).toBe(fits);
+    });
+  });
+
   describe("people who cannot be decided", () => {
     it("counts a suppressed or already decided person as left out and never offers them", async () => {
       const { data, run } = await proposed(rejectBanks, {

@@ -25,6 +25,7 @@ import {
   type CommandErrorCode,
   type ToolFailure,
 } from "../outcome-map.ts";
+import { boundedText } from "../bounded-text.ts";
 import { defineAgentTool } from "../runner.ts";
 import { modelLabel, visibleRequirements } from "./pack-model.ts";
 import { packFailures } from "./pack-failures.ts";
@@ -161,10 +162,6 @@ function reasonOf(
     : null;
 }
 
-function cut(text: string, maximum: number): string {
-  return text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
-}
-
 /**
  * Proposes a batch of approvals or rejections for the people of a pack. The
  * agent says which pack, what to do, one catalogue reason and who, by band,
@@ -287,12 +284,12 @@ export const sourcingProposeDecisions = defineAgentTool({
         currentCompanyName:
           candidate.currentCompanyName === null
             ? null
-            : cut(candidate.currentCompanyName, maximumNameLength),
+            : boundedText(candidate.currentCompanyName, maximumNameLength),
         currentTitle:
           candidate.currentTitle === null
             ? null
-            : cut(candidate.currentTitle, maximumNameLength),
-        fullName: cut(candidate.fullName, maximumNameLength),
+            : boundedText(candidate.currentTitle, maximumNameLength),
+        fullName: boundedText(candidate.fullName, maximumNameLength),
         key,
         personId: candidate.personId,
         resultId: candidate.resultId,
