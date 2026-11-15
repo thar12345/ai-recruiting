@@ -988,3 +988,116 @@ describe("sourcing_update_brief", () => {
     ).toMatchObject({ reason: "tool_failed", status: "unavailable" });
   });
 });
+
+describe("sourcing_update_brief change", () => {
+  const seniorLead = answered({
+    any: false,
+    leadsTeam: null,
+    levels: ["senior" as const, "lead" as const],
+    maxYears: 15,
+    minYears: 8,
+  });
+
+  it("draws no change while the brief is still being answered", async () => {
+    const { context } = setup({
+      sourcingBriefVersions: [stored({ location: answered(anyLocation) })],
+    });
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([change("seniority", "answered", { levels: ["senior"] })], 1),
+      ),
+    );
+    expect(data.versionNumber).toBe(2);
+    expect("change" in data).toBe(false);
+  });
+
+  it("shows an answer the Member had already given, as it stood and as it stands, with the direction", async () => {
+    const { context } = setup({
+      sourcingBriefVersions: [
+        stored({ location: answered(anyLocation), seniority: seniorLead }),
+      ],
+    });
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update(
+          [
+            change("seniority", "answered", {
+              levels: ["mid", "senior"],
+              maxYears: 10,
+              minYears: 5,
+            }),
+          ],
+          1,
+        ),
+      ),
+    );
+    expect(data.change).toMatchObject({
+      fromVersion: 1,
+      items: [
+        {
+          after: {
+            answer: { levels: ["mid", "senior"], maxYears: 10, minYears: 5 },
+            status: "answered",
+          },
+          before: {
+            answer: { levels: ["senior", "lead"], maxYears: 15, minYears: 8 },
+            status: "answered",
+          },
+          direction: "lower",
+          item: "seniority",
+        },
+      ],
+      toVersion: 2,
+    });
+  });
+
+  it("lists only what changed, and draws no change for a save that stored nothing new", async () => {
+    const { context } = setup({
+      sourcingBriefVersions: [
+        stored({ location: answered(anyLocation), seniority: seniorLead }),
+      ],
+    });
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update(
+          [
+            change("location", "answered", {
+              countryCodes: ["US"],
+              workMode: "remote",
+            }),
+          ],
+          1,
+        ),
+      ),
+    );
+    expect(data.change?.items.map((item) => item.item)).toEqual(["location"]);
+
+    const same = setup({
+      sourcingBriefVersions: [
+        stored({ location: answered(anyLocation), seniority: seniorLead }),
+      ],
+    });
+    const replayed = dataOf(
+      await call(
+        "sourcing_update_brief",
+        same.context,
+        update([change("location", "answered", anyAnswer)], 1),
+      ),
+    );
+    expect("change" in replayed).toBe(false);
+  });
+});
+
+const anyLocation = {
+  any: true,
+  countryCodes: [],
+  places: [],
+  relocationOk: null,
+  workMode: "any" as const,
+};

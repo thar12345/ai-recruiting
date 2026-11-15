@@ -1,6 +1,7 @@
 import {
   memberMessageContains,
   saveSourcingBrief,
+  sourcingBriefChanges,
   textMentionsEducation,
 } from "@provena/application";
 import {
@@ -393,13 +394,23 @@ export const sourcingUpdateBrief = defineAgentTool({
         saved.error,
       );
     }
+    // An answer the Member had already given that this save changed, for the
+    // card to show before and after; null while the brief is still being
+    // answered, and for a save that stored nothing new.
+    const change = sourcingBriefChanges(stored.brief, saved.brief, {
+      fromVersion: stored.versionNumber,
+      toVersion: saved.versionNumber,
+    });
     return {
-      data: briefData(request.roleId, {
-        brief: saved.brief,
-        briefId: saved.briefId,
-        source: "agent",
-        versionNumber: saved.versionNumber,
-      }),
+      data: {
+        ...briefData(request.roleId, {
+          brief: saved.brief,
+          briefId: saved.briefId,
+          source: "agent",
+          versionNumber: saved.versionNumber,
+        }),
+        ...(change === null ? {} : { change }),
+      },
       replayed: saved.outcome === "unchanged",
       status: "ok",
     };

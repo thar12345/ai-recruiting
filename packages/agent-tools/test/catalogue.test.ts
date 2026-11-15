@@ -140,6 +140,16 @@ const schemaPins = [
     sha256: "849c3b89bfb888c967e363ea9d123e73697c5839803c523c3bd3f2e2c232a4b8",
     version: 1,
   },
+  {
+    name: "sourcing_get_feedback",
+    sha256: "24a16369777f337857f0759f7c13eadd1da51e8c0ca3500902a1278ca25e8d84",
+    version: 1,
+  },
+  {
+    name: "sourcing_find_more",
+    sha256: "24a16369777f337857f0759f7c13eadd1da51e8c0ca3500902a1278ca25e8d84",
+    version: 1,
+  },
 ] as const;
 
 /**
@@ -276,10 +286,17 @@ const declarations = [
     scope: "role",
     tier: "internal_edit",
   },
+  {
+    name: "sourcing_get_feedback",
+    personalData: "none",
+    resultKind: "sourcing_feedback",
+    scope: "role",
+    tier: "read",
+  },
 ] as const;
 
 /** The tools that propose a paid or irreversible action for a Member to confirm. */
-const confirmTierTools = ["sourcing_propose_search"];
+const confirmTierTools = ["sourcing_find_more", "sourcing_propose_search"];
 const confirmTiers = [
   "spend",
   "reach_people",
@@ -385,6 +402,20 @@ describe("the agent tool catalogue", () => {
     });
   });
 
+  it("declares sourcing_find_more as a Role-scoped spend tool behind the exa_search gate", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "sourcing_find_more",
+    );
+
+    expect(tool).toMatchObject({
+      gates: ["exa_search"],
+      personalData: "none",
+      resultKind: "sourcing_find_more_proposal",
+      scope: "role",
+      tier: "spend",
+    });
+  });
+
   it("gives every confirm-tier tool an executor of its name, version and gates, and every executor a tool", () => {
     const confirmTools = agentToolCatalogue.filter((tool) =>
       confirmTiers.includes(tool.tier),
@@ -415,6 +446,7 @@ describe("the agent tool catalogue", () => {
       "AgentProposalConfirmationPort",
       "agent-proposal-confirmation",
       "approveAndRunSourcingProposal",
+      "continueExaSourcingSearch",
       "requestExaSourcingRun",
       "requestSourcingRun",
       "executeProposedAction",
@@ -614,7 +646,9 @@ describe("the agent tool catalogue", () => {
 
         expect(offered.length).toBeLessThanOrEqual(24);
         // 20,000: the owner raised the cap from 16,000 for the rest of milestone 3 when
-        // sourcing_propose_search took the offered tools to 16,047 characters.
+        // sourcing_propose_search took the offered tools to 16,047 characters;
+        // sourcing_find_more and sourcing_get_feedback took the worst case (Company
+        // and Role in focus, only the exa_search gate open) to 17,698.
         expect(specs.length).toBeLessThanOrEqual(20_000);
         combinations += 1;
       }

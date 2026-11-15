@@ -17,6 +17,7 @@ import {
   type CandidateReviewPosition,
   type CreateAgentProposedActionResult,
   type GroundedCompany,
+  type AgentSourcingFeedback,
   type LoadSourcingWorkspacePortResult,
   agentSourcingSearchRefusals,
   type AgentSourcingSearchRefusal,
@@ -36,6 +37,7 @@ import {
   type AgentCompanyLookupCompany,
   type AgentCompanyLookupResponse,
   type SourcingBriefV1,
+  type SourcingRunFindMoreUnavailableReason,
 } from "@provena/contracts";
 import {
   roleStatusMatchesDashboardFilter,
@@ -62,8 +64,12 @@ export type AgentToolFakeScenario =
   | "conflict"
   | "idempotency_conflict"
   | "invalid_request"
+  | "no_search"
+  | "no_thread"
   | "not_found"
   | "ok"
+  | "role_not_found"
+  | "run_not_found"
   | "throws";
 
 /** The one conversation the fake ports serve, as the head door reports it. */
@@ -109,6 +115,18 @@ export type AgentToolFakeWorkspace = Readonly<{
   activeRun: boolean;
   approved: boolean;
   archived: boolean;
+  /**
+   * The thread's newest search, or null for a thread that has run none. A
+   * finished Exa search is what Find more continues; its pack must also be among
+   * the fake's runs for a pack read to find it.
+   */
+  latestRun: Readonly<{
+    findMoreReason: SourcingRunFindMoreUnavailableReason | "none";
+    runId: string;
+    runNumber: number;
+    source: "crust_search" | "exa_search";
+    status: "completed" | "failed" | "running";
+  }> | null;
   lockVersion: number;
   /** False serves a version without the Exa query plan. */
   planned: boolean;
@@ -167,8 +185,22 @@ export type AgentToolFakeOptions = Readonly<{
   hiddenVerdicts?: Readonly<
     Record<string, readonly SourcingHiddenVerdictRow[]>
   >;
+  /**
+   * What the feedback door reports for the chat's search, or null for a chat
+   * whose search has no decisions to read yet.
+   */
+  feedback?: AgentSourcingFeedback | null;
   /** Brief versions already stored for the focused Role, oldest first. */
   sourcingBriefVersions?: readonly AgentToolFakeBriefVersion[];
+  /**
+   * The chat's search thread: the brief row its current version was built from
+   * (the newest stored brief by default, a given id, or null for a version
+   * written without one) and whether it has a thread at all.
+   */
+  searchThread?: Readonly<{
+    briefId?: "newest" | string | null;
+    exists?: boolean;
+  }>;
   members?: readonly AgentToolFakeMember[];
   roles?: readonly AgentToolFakeRole[];
   /** Sourcing runs, as packs, with their candidates. */
@@ -283,6 +315,7 @@ const defaultWorkspace: AgentToolFakeWorkspace = Object.freeze({
   activeRun: false,
   approved: true,
   archived: false,
+  latestRun: null,
   lockVersion: 3,
   planned: true,
   roleBrainApproved: true,
@@ -358,6 +391,8 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   /** Every search save that reached the fake, in order, even a refused one. */
   readonly searchSaves: SaveAgentSourcingSearchPortCommand[] = [];
   readonly #briefVersions: AgentToolFakeBriefVersion[];
+  readonly #feedback: AgentSourcingFeedback | null;
+  readonly #searchThread: NonNullable<AgentToolFakeOptions["searchThread"]>;
   readonly #hiddenVerdicts: Readonly<
     Record<string, readonly SourcingHiddenVerdictRow[]>
   >;
@@ -378,6 +413,8 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   constructor(options: AgentToolFakeOptions = {}) {
     this.#briefs = options.briefs ?? defaultAgentToolFakeBriefs;
     this.#briefVersions = [...(options.sourcingBriefVersions ?? [])];
+    this.#feedback = options.feedback ?? null;
+    this.#searchThread = options.searchThread ?? {};
     this.#hiddenVerdicts = options.hiddenVerdicts ?? {};
     this.#groundedCompanies = options.groundedCompanies ?? [];
     this.#runs = options.runs ?? defaultAgentToolFakeRuns;
@@ -825,7 +862,51 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         ? agentToolFakeIds.strategyVersionId
         : null,
       latestEstimate: null,
-      latestRun: null,
+      latestRun:
+        workspace.latestRun === null
+          ? null
+          : {
+              batchSize: 100,
+              companyCreditsUsedMilli: 0,
+              completedAt: workspace.latestRun.status === "running" ? null : at,
+              costCapMicroUsd: 2_500_000,
+              costMicroUsd: 1_000_000,
+              createdAt: at,
+              creditCapMilli: null,
+              creditsKnown: false,
+              creditsUsedMilli: null,
+              failureCode: null,
+              findMore: {
+                available: workspace.latestRun.findMoreReason === "none",
+                reason: workspace.latestRun.findMoreReason,
+              },
+              hiddenCount: 0,
+              id: workspace.latestRun.runId,
+              lineageKind: null,
+              lineageScanPoolAsOfDate: "2026-11-10",
+              lineageScanVersionId: agentToolFakeIds.strategyVersionId,
+              matchCount: 10,
+              nearMissCount: 5,
+              netNewCount: 15,
+              notRecheckedCount: null,
+              pageCount: 3,
+              parentRunId: null,
+              pendingJudgementCount: 0,
+              poolTotalCount: 100,
+              queryVariantCap: 25,
+              recheckedCount: null,
+              requestedMatchCount: 50,
+              requirementPassCounts: [],
+              resultMatchCount: 10,
+              resultNearMissCount: 5,
+              returnedCount: 15,
+              runNumber: workspace.latestRun.runNumber,
+              scannedCount: 100,
+              source: workspace.latestRun.source,
+              status: workspace.latestRun.status,
+              stopReason: null,
+              strategyVersionId: agentToolFakeIds.strategyVersionId,
+            },
       lockVersion: BigInt(workspace.lockVersion),
       outcome: "loaded",
       roleBrainApproved: workspace.roleBrainApproved,
@@ -1235,6 +1316,58 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         versionId: agentToolFakeIds.strategyVersionId,
         versionNumber: this.#workspace.versionNumber,
       });
+    };
+
+  readonly loadAgentSourcingThread: AgentToolPorts["loadAgentSourcingThread"] =
+    () => {
+      const scenario = this.#enter("loadAgentSourcingThread");
+      if (
+        scenario === "actor_forbidden" ||
+        scenario === "invalid_request" ||
+        scenario === "no_thread" ||
+        scenario === "not_found" ||
+        scenario === "role_not_found"
+      ) {
+        return Promise.resolve({ outcome: scenario });
+      }
+      if (this.#searchThread.exists === false) {
+        return Promise.resolve({ outcome: "no_thread" as const });
+      }
+      const linked =
+        this.#searchThread.briefId === undefined
+          ? "newest"
+          : this.#searchThread.briefId;
+      return Promise.resolve({
+        currentVersionBriefId:
+          linked === "newest"
+            ? this.#briefVersions.length === 0
+              ? null
+              : testUuid(9600 + this.#briefVersions.length)
+            : linked,
+        currentVersionId: agentToolFakeIds.strategyVersionId,
+        outcome: "loaded" as const,
+        strategyId: agentToolFakeIds.strategyId,
+      });
+    };
+
+  readonly loadAgentSourcingFeedback: AgentToolPorts["loadAgentSourcingFeedback"] =
+    () => {
+      const scenario = this.#enter("loadAgentSourcingFeedback");
+      if (
+        scenario === "actor_forbidden" ||
+        scenario === "invalid_request" ||
+        scenario === "no_search" ||
+        scenario === "not_found" ||
+        scenario === "role_not_found" ||
+        scenario === "run_not_found"
+      ) {
+        return Promise.resolve({ outcome: scenario });
+      }
+      return Promise.resolve(
+        this.#feedback === null
+          ? { outcome: "no_search" as const }
+          : { feedback: this.#feedback, outcome: "loaded" as const },
+      );
     };
 
   readonly loadAgentConversationGroundedCompanies: AgentToolPorts["loadAgentConversationGroundedCompanies"] =

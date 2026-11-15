@@ -439,10 +439,16 @@ describe("agent read tool results against the contract schemas", () => {
   );
 
   it("covers every tool in the catalogue", () => {
-    // sourcing_propose_search needs a ready brief and its own refusals; its
-    // data is parsed against the contract in agent-sourcing-propose-search-tool.test.ts.
+    // sourcing_propose_search and sourcing_find_more need a ready brief and
+    // their own refusals, and sourcing_get_feedback a search with decisions;
+    // their data is parsed against the contract in their own test files.
     expect(
-      new Set([...okCalls.map(([name]) => name), "sourcing_propose_search"]),
+      new Set([
+        ...okCalls.map(([name]) => name),
+        "sourcing_find_more",
+        "sourcing_get_feedback",
+        "sourcing_propose_search",
+      ]),
     ).toEqual(new Set(agentToolCatalogue.map((tool) => tool.name)));
   });
 });

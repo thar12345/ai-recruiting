@@ -37,6 +37,7 @@ export {
 } from "./agent-turn-store-fake.ts";
 export {
   agentSourcingFakeIds,
+  agentToolFakeFindMoreRun,
   defaultAgentToolFakeBriefs,
   defaultAgentToolFakeRuns,
   type AgentToolFakeBrief,

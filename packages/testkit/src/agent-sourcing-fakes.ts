@@ -174,6 +174,25 @@ export const defaultAgentToolFakeRuns: readonly AgentToolFakeRun[] =
     }),
   ]);
 
+/**
+ * A finished Exa search of the Role in the fake workspace's thread: the newest
+ * pack Find more would continue. It is not among the default runs, so a test
+ * that wants it adds it beside them and names it in the workspace's latest run.
+ */
+export const agentToolFakeFindMoreRun: AgentToolFakeRun = Object.freeze({
+  candidates: defaultCandidates,
+  createdAt: new Date("2026-11-13T09:00:00.000Z"),
+  requirements,
+  roleId: testUuid(9201),
+  runId: testUuid(9504),
+  runNumber: 4,
+  source: "exa_search" as const,
+  status: "completed" as const,
+  threadId: testUuid(9501),
+  threadNumber: 2,
+  versionId: testUuid(9502),
+});
+
 export const defaultAgentToolFakeBriefs: readonly AgentToolFakeBrief[] =
   Object.freeze([
     Object.freeze({

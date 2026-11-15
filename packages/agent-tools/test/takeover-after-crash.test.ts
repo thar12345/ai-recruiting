@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   approveAndRunSourcingProposal,
+  continueExaSourcingSearch,
   sourcingProposalRunSettings,
   type AgentProposalCardPort,
   type AgentProposedActionState,
   type ApproveAndRunSourcingProposalOutcome,
+  type ContinueExaSourcingSearchResult,
   type FindRequestedSourcingRunResult,
   type RequestedSourcingRun,
 } from "@provena/application";
@@ -26,9 +28,11 @@ import { ids, recordingAuditContext } from "./support.ts";
 vi.mock("@provena/application", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@provena/application")>()),
   approveAndRunSourcingProposal: vi.fn(),
+  continueExaSourcingSearch: vi.fn(),
 }));
 
 const command = vi.mocked(approveAndRunSourcingProposal);
+const continuation = vi.mocked(continueExaSourcingSearch);
 
 const proposalId = "00000000-0000-4000-8000-0000000000f1";
 const strategyId = "00000000-0000-4000-8000-0000000000f2";
@@ -55,6 +59,11 @@ const payload = {
   versionId,
 } as const;
 
+const findMorePayload = {
+  ...payload,
+  parentRunId: "00000000-0000-4000-8000-0000000000fb",
+} as const;
+
 const state: AgentProposedActionState = {
   canConfirm: true,
   conversationId: "00000000-0000-4000-8000-0000000000f6",
@@ -73,7 +82,7 @@ const state: AgentProposedActionState = {
   toolVersion: 1,
 };
 
-const begun: BeginAgentProposedActionResult = {
+const begun: Extract<BeginAgentProposedActionResult, { outcome: "begun" }> = {
   confirmedAt,
   outcome: "begun",
   payload,
@@ -128,7 +137,17 @@ const drifts = {
 } as const satisfies Record<string, ApproveAndRunSourcingProposalOutcome>;
 
 /** A proposal and a database as far as a confirmation can tell them apart. */
-function world() {
+function world(
+  tool:
+    | "sourcing_find_more"
+    | "sourcing_propose_search" = "sourcing_propose_search",
+) {
+  const proposal: AgentProposedActionState = { ...state, toolName: tool };
+  const begin: Extract<BeginAgentProposedActionResult, { outcome: "begun" }> = {
+    ...begun,
+    payload: tool === "sourcing_find_more" ? findMorePayload : payload,
+    toolName: tool,
+  };
   let started: RequestedSourcingRun | null = null;
   const settles: SettleAgentProposedActionCommand[] = [];
   const settleFails = { next: false };
@@ -159,10 +178,10 @@ function world() {
     auditContext: recordingAuditContext().port,
     card: {
       loadAgentProposedAction: async () =>
-        ({ outcome: "loaded", proposal: state }) as const,
+        ({ outcome: "loaded", proposal }) as const,
     } as Pick<AgentProposalCardPort, "loadAgentProposedAction">,
     confirmation: {
-      beginAgentProposedAction: async () => begun,
+      beginAgentProposedAction: async () => begin,
       settleAgentProposedAction: async (settle) => {
         if (settleFails.next) throw new Error("connection lost");
         settles.push(settle);
@@ -191,11 +210,17 @@ function world() {
       started = run;
       return { landed, outcome: "run_requested", run } as const;
     },
+    /** The same, as the Find more continuation answers it. */
+    startContinuation: (): ContinueExaSourcingSearchResult => {
+      started = run;
+      return { ok: true, run };
+    },
   };
 }
 
 beforeEach(() => {
   command.mockReset();
+  continuation.mockReset();
 });
 
 describe("a takeover after a first confirmation that already started the search", () => {
@@ -324,4 +349,104 @@ describe("a takeover whose lookup cannot answer", () => {
     expect(fixture.settles).toEqual([]);
     expect(command).not.toHaveBeenCalled();
   });
+});
+
+/**
+ * What the world did between the first Find more attempt and the takeover, as
+ * the continuation command would answer it. Each refuses the repeat before the
+ * run door's own idempotency answer.
+ */
+const continuationDrifts = {
+  "a newer strategy version": {
+    error: { code: "sourcing_run_conflict", kind: "conflict" },
+    ok: false,
+  },
+  "a version that is no longer approved": {
+    error: { code: "sourcing_strategy_not_approved", kind: "conflict" },
+    ok: false,
+  },
+  "an archived thread": {
+    error: { code: "sourcing_run_thread_archived", kind: "conflict" },
+    ok: false,
+  },
+  "a plan with no search left": {
+    error: { code: "sourcing_run_plan_exhausted", kind: "conflict" },
+    ok: false,
+  },
+  "a pool that changed": {
+    error: { code: "sourcing_run_pool_changed", kind: "conflict" },
+    ok: false,
+  },
+} as const satisfies Record<string, ContinueExaSourcingSearchResult>;
+
+describe("a takeover after a first Find more confirmation", () => {
+  it.each(
+    Object.keys(continuationDrifts) as (keyof typeof continuationDrifts)[],
+  )(
+    "settles executed and replayed with the first attempt's run, though the world now has %s",
+    async (drift) => {
+      const fixture = world("sourcing_find_more");
+      continuation.mockImplementationOnce(async () =>
+        fixture.startContinuation(),
+      );
+      fixture.settleFails.next = true;
+      expect(await fixture.click(firstKey)).toEqual({ outcome: "unavailable" });
+      fixture.settleFails.next = false;
+
+      continuation.mockResolvedValue(continuationDrifts[drift]);
+      expect(await fixture.click(takeoverKey)).toEqual({
+        outboxEventId: null,
+        outcome: "executed",
+        outcomeCode: "run_requested",
+        result: {
+          jobId: run.jobId,
+          runId: run.runId,
+          runNumber: 4,
+          wasReplayed: true,
+        },
+      });
+      expect(fixture.settles.map(({ status }) => status)).toEqual(["executed"]);
+      expect(continuation).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("never settles it stale or failed while its run exists, even when the repeat is refused for another search", async () => {
+    const fixture = world("sourcing_find_more");
+    continuation.mockImplementationOnce(async () =>
+      fixture.startContinuation(),
+    );
+    fixture.settleFails.next = true;
+    await fixture.click(firstKey);
+    fixture.settleFails.next = false;
+    continuation.mockResolvedValue({
+      error: { code: "run_active", kind: "conflict" },
+      ok: false,
+    });
+
+    await fixture.click(takeoverKey);
+
+    expect(fixture.settles.map(({ status }) => status)).toEqual(["executed"]);
+  });
+
+  it.each([
+    ["a newer strategy version", "stale", "sourcing_run_conflict"],
+    ["an archived thread", "failed", "thread_archived"],
+    ["a plan with no search left", "failed", "plan_exhausted"],
+  ] as const)(
+    "still settles %s as %s, because no run exists",
+    async (drift, status, outcomeCode) => {
+      const fixture = world("sourcing_find_more");
+      continuation.mockRejectedValueOnce(new Error("connection lost"));
+      expect(await fixture.click(firstKey)).toEqual({ outcome: "unavailable" });
+
+      continuation.mockResolvedValue(continuationDrifts[drift]);
+      expect(await fixture.click(takeoverKey)).toEqual({
+        outboxEventId: null,
+        outcome: status,
+        outcomeCode,
+        result: null,
+      });
+      expect(fixture.settles.map((settle) => settle.status)).toEqual([status]);
+    },
+  );
 });

@@ -1,8 +1,10 @@
 import type { ProposalExecutor } from "./proposal-executor.ts";
+import { sourcingFindMoreExecutor } from "./sourcing-find-more-executor.ts";
 import { sourcingProposeSearchExecutor } from "./sourcing-propose-search-executor.ts";
 
 /** The tools whose proposals a confirmation can execute. */
-export type ConfirmTierToolName = "sourcing_propose_search";
+export type ConfirmTierToolName =
+  "sourcing_find_more" | "sourcing_propose_search";
 
 /**
  * One executor per confirm-tier tool, found by the name and version the
@@ -12,5 +14,6 @@ export type ConfirmTierToolName = "sourcing_propose_search";
 export const proposalExecutors: Readonly<
   Record<ConfirmTierToolName, ProposalExecutor>
 > = Object.freeze({
+  sourcing_find_more: sourcingFindMoreExecutor,
   sourcing_propose_search: sourcingProposeSearchExecutor,
 });

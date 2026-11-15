@@ -3,7 +3,9 @@ import type {
   AgentConversationPort,
   AgentJsonObject,
   AgentRoleBriefPort,
+  AgentSourcingFeedbackPort,
   AgentSourcingSearchPort,
+  AgentSourcingThreadPort,
   CompanyBrainReadPort,
   CreateAgentProposedActionResult,
   ProposalConfirmTier,
@@ -85,6 +87,8 @@ export type AgentToolPorts = Pick<
   SourcingPacksPort &
   SourcingBriefPort &
   AgentSourcingSearchPort &
+  AgentSourcingThreadPort &
+  AgentSourcingFeedbackPort &
   SourcingHiddenVerdictsPort &
   AgentRoleBriefPort &
   ActingMemberPort;
