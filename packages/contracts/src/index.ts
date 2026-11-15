@@ -705,6 +705,7 @@ export {
 } from "./agent-chat-turn.ts";
 export {
   emptySourcingBrief,
+  sourcingBriefChangeSchema,
   sourcingBriefCompaniesAnswerSchema,
   sourcingBriefCompanySchema,
   sourcingBriefCompensationAnswerSchema,
@@ -725,6 +726,7 @@ export {
   sourcingBriefSeniorityLevels,
   sourcingBriefV1Schema,
   sourcingBriefWorkModes,
+  type SourcingBriefChange,
   type SourcingBriefCompaniesAnswer,
   type SourcingBriefCompany,
   type SourcingBriefCompensationAnswer,

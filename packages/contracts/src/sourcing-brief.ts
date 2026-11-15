@@ -2,6 +2,7 @@ import {
   sourcingBriefItemKeys,
   sourcingBriefItemStatuses,
   sourcingBriefSources,
+  type SourcingBriefItemKey,
   type SourcingBriefItemStatus,
   type SourcingBriefSource,
 } from "@provena/domain";
@@ -410,3 +411,45 @@ export function emptySourcingBrief(
     schemaVersion: sourcingBriefSchemaVersion,
   };
 }
+
+const briefItemSchemas = sourcingBriefV1Schema.shape.items.shape;
+
+function changedItem<Key extends SourcingBriefItemKey>(key: Key) {
+  return z.strictObject({
+    after: briefItemSchemas[key],
+    before: briefItemSchemas[key],
+    /** Only a seniority change that moved one way has a direction. */
+    direction: z.enum(["higher", "lower"]).nullable(),
+    item: z.literal(key),
+  });
+}
+
+/**
+ * PRO-588. What a save of the brief changed in an answer the Member had already
+ * given: the item as it stood and as it stands now. Absent while the brief is
+ * still being answered, so a first answer never draws a change.
+ */
+export const sourcingBriefChangeSchema = z
+  .strictObject({
+    fromVersion: z.int().min(1),
+    items: z
+      .array(
+        z.discriminatedUnion("item", [
+          changedItem("target_companies"),
+          changedItem("excluded_companies"),
+          changedItem("location"),
+          changedItem("seniority"),
+          changedItem("education"),
+          changedItem("compensation"),
+          changedItem("must_haves"),
+        ]),
+      )
+      .min(1)
+      .max(sourcingBriefItemKeys.length),
+    toVersion: z.int().min(2),
+  })
+  .refine((change) => change.toVersion > change.fromVersion, {
+    message: "A change moves the brief to a newer version.",
+    path: ["toVersion"],
+  });
+export type SourcingBriefChange = z.infer<typeof sourcingBriefChangeSchema>;

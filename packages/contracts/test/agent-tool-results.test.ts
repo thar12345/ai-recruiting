@@ -779,3 +779,65 @@ describe("the sourcing_brief result", () => {
     ).toBe(false);
   });
 });
+
+describe("the sourcing_brief change", () => {
+  const schema = toolResultDataSchemas.sourcing_brief;
+  const answered = <A>(answer: A) => ({
+    answer,
+    source: "member" as const,
+    status: "answered" as const,
+  });
+  const levels = (levelNames: readonly string[]) =>
+    answered({
+      any: false,
+      leadsTeam: null,
+      levels: levelNames,
+      maxYears: null,
+      minYears: null,
+    });
+  const change = {
+    fromVersion: 3,
+    items: [
+      {
+        after: levels(["mid"]),
+        before: levels(["senior"]),
+        direction: "lower",
+        item: "seniority",
+      },
+    ],
+    toVersion: 4,
+  };
+
+  it("reads a result stored before the change existed, and one that carries it", () => {
+    expect(schema.safeParse(samples.sourcing_brief).success).toBe(true);
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, change }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a change that is empty, backwards, unknown or holds a different item's answer", () => {
+    const parse = (value: unknown) =>
+      schema.safeParse({ ...samples.sourcing_brief, change: value }).success;
+    expect(parse({ ...change, items: [] })).toBe(false);
+    expect(parse({ ...change, fromVersion: 4, toVersion: 4 })).toBe(false);
+    expect(parse({ ...change, extra: true })).toBe(false);
+    expect(
+      parse({
+        ...change,
+        items: [{ ...change.items[0], item: "location" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...change,
+        items: [{ ...change.items[0], direction: "sideways" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...change,
+        items: [{ ...change.items[0], extra: true }],
+      }),
+    ).toBe(false);
+  });
+});

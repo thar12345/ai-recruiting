@@ -912,4 +912,10 @@ export {
   type SourcingBriefSkipRefusal,
   type SourcingBriefSource,
 } from "./sourcing-brief.ts";
+export {
+  isSourcingRejectionStandardReason,
+  sourcingRejectionReasonBriefHints,
+  type SourcingRejectionReasonBriefHint,
+  type SourcingRejectionReasonKey,
+} from "./sourcing-brief-feedback.ts";
 export { personLocationCountry } from "./person-location.ts";

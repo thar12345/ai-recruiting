@@ -10,6 +10,7 @@ import {
   agentCompanyLookupMaximumResults,
 } from "./agent-company-lookup.ts";
 import {
+  sourcingBriefChangeSchema,
   sourcingBriefEducationAnswerSchema,
   sourcingBriefLocationAnswerSchema,
   sourcingBriefQuantifiers,
@@ -398,6 +399,11 @@ export const toolResultDataSchemas = Object.freeze({
   sourcing_brief: z.strictObject({
     brief: sourcingBriefV1Schema,
     briefId: z.guid().nullable(),
+    /**
+     * What this save changed in an answer that was already given. Left out when
+     * nothing was, and in results stored before it existed.
+     */
+    change: sourcingBriefChangeSchema.optional(),
     progress: z.strictObject({
       aboutTotal: z.int().min(0),
       questionNumber: z.int().min(0),

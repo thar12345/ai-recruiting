@@ -2959,6 +2959,11 @@ export {
   type StoredSourcingBriefRecord,
 } from "./sourcing-brief.ts";
 export {
+  sourcingBriefChanges,
+  sourcingBriefSeniorityDirection,
+  type SourcingBriefSeniorityDirection,
+} from "./sourcing-brief-change.ts";
+export {
   compileSourcingBriefSearch,
   sourcingBriefSearchMaximumJudgementCriteria,
   sourcingBriefSearchMaximumPreferences,
