@@ -1166,6 +1166,14 @@ export async function verifyAgentProposalConcurrency(
   }
 }
 
+/** The class of an unexpected failure and a database's SQLSTATE, never its message, which can quote data. */
+function failureKind(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown";
+  const code =
+    "code" in error && typeof error.code === "string" ? ` ${error.code}` : "";
+  return `${error.constructor.name}${code}`;
+}
+
 const invokedModule = process.argv[1];
 if (
   invokedModule !== undefined &&
@@ -1183,7 +1191,7 @@ if (
         error instanceof assert.AssertionError ||
           (error instanceof Error && error.message.startsWith("The "))
           ? `Agent proposal concurrency failed: ${error.message}`
-          : "Agent proposal concurrency failed.",
+          : `Agent proposal concurrency failed (${failureKind(error)}).`,
       );
       process.exitCode = 1;
     });
