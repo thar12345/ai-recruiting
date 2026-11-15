@@ -1,5 +1,5 @@
 begin;
-select plan(35);
+select plan(45);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -35,7 +35,7 @@ create temporary table ts(
   on commit drop;
 grant select on ts to provena_web, provena_worker;
 create function pg_temp.slot(p_slot integer, p_company uuid, p_person_slot integer default null,
-  p_enrol boolean default true)
+  p_enrol boolean default true, p_client boolean default false)
 returns void language plpgsql as $fn$
 declare
   person uuid := pg_temp.tid(9000 + coalesce(p_person_slot, p_slot));
@@ -104,11 +104,11 @@ begin
   insert into app.sending_inboxes(
     id, sending_domain_id, company_id, local_part, email, first_name, last_name,
     title, provider_connection_id, origin, warmup_enabled, client_connection_status)
-    values (iid, case when p_slot=1 then null else did end, p_company, local_part, local_part || '@' || domain_name,
+    values (iid, case when p_slot=1 or p_client then null else did end, p_company, local_part, local_part || '@' || domain_name,
       'Sender', 'Synthetic', 'Head of Talent', pg_temp.tid(30),
-      case when p_slot=1 then 'client_connected' else 'provisioned' end, p_slot<>1,
-      case when p_slot=1 then 'connected' end);
-  if p_slot=1 then
+      case when p_slot=1 or p_client then 'client_connected' else 'provisioned' end, not (p_slot=1 or p_client),
+      case when p_slot=1 or p_client then 'connected' end);
+  if p_slot=1 or p_client then
     insert into app.client_mailbox_assignments(sending_inbox_id,company_id,role_id,created_by_member_id)
     values(iid,p_company,rid,pg_temp.tid(11));
   end if;
@@ -298,6 +298,72 @@ select is((select outcome from private.recover_outbound_history_send(pg_temp.tid
 set local role provena_migrator;
 select is((select count(*) from app.sending_observations where provider_resource_id='private-outgoing'),0::bigint,
  'private outgoing mail creates no sending observation');
+
+select pg_temp.slot(3,pg_temp.tid(20),null,true,true);
+insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
+ values(pg_temp.tid(4001),pg_temp.tid(20),'Reassigned mailbox destination','active','UTC',pg_temp.tid(11));
+update app.sequence_enrollments set status='completed_no_response',completed_at=now()
+ where id=pg_temp.tid(3009);
+create temporary table reassigned_reply_observation(id uuid) on commit drop;
+create temporary table reassigned_reply_capture(outcome text,message_id uuid) on commit drop;
+grant select,insert on reassigned_reply_observation,reassigned_reply_capture to provena_worker;
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),
+ pg_catalog.jsonb_build_object('action','assign','companyId',pg_temp.tid(20),
+  'roleId',pg_temp.tid(4001),'resourceId',pg_temp.tid(3007),'expectedLockVersion',0,
+  'idempotencyKey',pg_temp.tid(4100),'correlationId',pg_temp.tid(900),'followupPolicy','finish'))->>'outcome',
+ 'accepted','the Member command reassigns an existing mailbox before a late reply arrives');
+set local role provena_migrator;
+select is((select role_id from app.client_mailbox_assignments
+ where sending_inbox_id=pg_temp.tid(3007) and ended_at is null),pg_temp.tid(4001),
+ 'the destination role owns new outreach before reply ingestion');
+select ok(exists(select 1 from app.client_mailbox_assignments
+ where sending_inbox_id=pg_temp.tid(3007) and role_id=pg_temp.tid(3001) and ended_at is not null),
+ 'reassignment retains the original role assignment as history');
+set local role provena_worker;
+select is((select outcome from private.find_enrollment_for_reply(pg_temp.tid(30),
+ 'mailbox-privacy-campaign-3','lead.u3@example.test',null,
+ 'linker3@mailbox-privacy-3.example.test')),'matched',
+ 'a late reply still matches its sole historical owner after the assignment changes');
+select is((select sequence_enrollment_id from private.find_enrollment_for_reply(pg_temp.tid(30),
+ 'mailbox-privacy-campaign-3','lead.u3@example.test',null,
+ 'linker3@mailbox-privacy-3.example.test')),pg_temp.tid(3009),
+ 'reply matching returns the original enrollment instead of the current assigned role');
+insert into reassigned_reply_observation
+ select observation_id from private.record_sending_observation(pg_temp.tid(30),
+  'reply','reconcile',null,'email','reassigned-late-reply',now(),now(),
+  pg_temp.sha('reassigned-late-reply'),pg_temp.tid(3009),null,pg_temp.tid(900),
+  p_observed_provider_campaign_external_id=>'mailbox-privacy-campaign-3',
+  p_observed_mailbox_address=>'linker3@mailbox-privacy-3.example.test',
+  p_observed_lead_email=>'lead.u3@example.test',
+  p_reply_external_message_id=>'reassigned-late-reply',
+  p_reply_body_text=>'Synthetic late reply after mailbox reassignment',
+  p_reply_content_unavailable=>false,p_reply_address_differs=>false);
+insert into reassigned_reply_capture
+ select outcome,message_id from private.record_reply(pg_temp.tid(3009),
+  (select id from reassigned_reply_observation),pg_temp.tid(30),pg_temp.tid(3008),
+  'lead.u3@example.test','linker3@mailbox-privacy-3.example.test',null,
+  'reassigned-late-reply',null,'Synthetic late reply after mailbox reassignment',
+  false,null,now(),false,null,pg_temp.tid(900));
+select is((select outcome from reassigned_reply_capture),'recorded',
+ 'the worker ingests the late reply after canonical reassignment');
+select is((select outcome from private.record_reply(pg_temp.tid(3009),
+ (select id from reassigned_reply_observation),pg_temp.tid(30),pg_temp.tid(3008),
+ 'lead.u3@example.test','linker3@mailbox-privacy-3.example.test',null,
+ 'reassigned-late-reply',null,'Synthetic late reply after mailbox reassignment',
+ false,null,now(),false,null,pg_temp.tid(900))),'duplicate',
+ 'replaying a post-reassignment late reply does not create another message');
+set local role provena_migrator;
+select results_eq($$select m.company_id,m.role_id,m.candidacy_id,r.campaign_id
+ from app.messages m join app.replies r on r.message_id=m.id
+ where m.id=(select message_id from reassigned_reply_capture)$$,
+ $$select company_id,role_id,candidacy_id,campaign_id from ts where slot=3$$,
+ 'the ingested reply retains the original company, role, candidacy and campaign');
+select is((select status::text from app.sequence_enrollments where id=pg_temp.tid(3009)),
+ 'completed_no_response','late ingestion preserves the original terminal enrollment disposition');
+select is((select role_id from app.client_mailbox_assignments
+ where sending_inbox_id=pg_temp.tid(3007) and ended_at is null),pg_temp.tid(4001),
+ 'historical reply ingestion does not move the mailbox back from its new role');
 reset role;
 select * from finish();
 rollback;

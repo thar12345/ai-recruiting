@@ -1,5 +1,5 @@
 begin;
-select plan(108);
+select plan(115);
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.tid(n integer) returns uuid language sql immutable as $fn$
  select ('27800000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
@@ -383,6 +383,35 @@ select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.
 set local role provena_migrator;
 select is((select count(*)::integer from app.client_mailbox_oauth_sessions where sending_inbox_id=pg_temp.tid(3000) and operation='disconnect'),
  0,'refused disconnects never create provider deletion work');
+
+set local role provena_web;
+insert into results values('unusedExpiredInvite',private.command_client_mailbox(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('invite',null,400)||
+ pg_catalog.jsonb_build_object('email','unused-expiry@example.test',
+  'tokenHash',repeat('7',64),'adminTokenHash',repeat('8',64))));
+select is((select value->>'outcome' from results where name='unusedExpiredInvite'),
+ 'accepted','an unused invitation starts through the Member command');
+select is(private.load_client_mailbox_invitation(repeat('7',64),'connect')->>'outcome',
+ 'loaded','the unused connect capability is valid before its expiry');
+set local role provena_migrator;
+-- Keep the seven-day invariant while advancing only this unused fixture's age.
+update app.client_mailbox_invitations
+ set created_at=now()-interval '8 days',expires_at=now()-interval '1 day'
+ where id=(select(value->>'resourceId')::uuid from results where name='unusedExpiredInvite');
+set local role provena_web;
+select is(private.load_client_mailbox_invitation(repeat('7',64),'connect')->>'outcome',
+ 'unavailable','an expired unused connect capability cannot read invitation details');
+select is(private.load_client_mailbox_invitation(repeat('8',64),'admin')->>'outcome',
+ 'unavailable','the administrator capability expires with the unused invitation');
+select is(private.request_client_mailbox_connection(repeat('7',64))->>'outcome',
+ 'unavailable','an expired unused invitation cannot start provider authorization');
+set local role provena_migrator;
+select is((select count(*)::integer from app.client_mailbox_oauth_sessions
+ where invitation_id=(select(value->>'resourceId')::uuid from results where name='unusedExpiredInvite')),
+ 0,'expired capability requests create no OAuth work');
+select ok((select status='pending' and lock_version=0 from app.client_mailbox_invitations
+ where id=(select(value->>'resourceId')::uuid from results where name='unusedExpiredInvite')),
+ 'expiry refusal does not move the unused invitation into a connection attempt');
 
 reset role;
 select * from finish();
