@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { CardsBanner } from "./cards-banner";
-import { reviewRun, roleId, threadId } from "./results-test-fixtures";
+import { reviewRun, roleId } from "./results-test-fixtures";
 
 describe("CardsBanner", () => {
   it("says nothing about a run that can be decided", () => {
     const { container } = renderWithIntl(
-      <CardsBanner review={reviewRun} roleId={roleId} threadId={threadId} />,
+      <CardsBanner review={reviewRun} roleId={roleId} />,
     );
 
     expect(container).toBeEmptyDOMElement();
@@ -20,7 +20,6 @@ describe("CardsBanner", () => {
       <CardsBanner
         review={{ ...reviewRun, roleActive: false }}
         roleId={roleId}
-        threadId={threadId}
       />,
     );
 
@@ -32,7 +31,6 @@ describe("CardsBanner", () => {
       <CardsBanner
         review={{ ...reviewRun, roleBrainApproved: false }}
         roleId={roleId}
-        threadId={threadId}
       />,
     );
 
@@ -42,29 +40,16 @@ describe("CardsBanner", () => {
     ).toHaveAttribute("href", `/roles/${roleId}`);
   });
 
-  it("sends a superseded run to the newest results of its thread, or of the tab when it has none", () => {
-    const { rerender } = renderWithIntl(
+  it("sends a superseded run to the Candidates tab", () => {
+    renderWithIntl(
       <CardsBanner
         review={{ ...reviewRun, runSuperseded: true }}
         roleId={roleId}
-        threadId={threadId}
       />,
     );
 
     expect(
-      screen.getByRole("link", { name: "Go to the newest results" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
-
-    rerender(
-      <CardsBanner
-        review={{ ...reviewRun, runSuperseded: true }}
-        roleId={roleId}
-        threadId={null}
-      />,
-    );
-
-    expect(
-      screen.getByRole("link", { name: "Go to the newest results" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing`);
+      screen.getByRole("link", { name: "Go to the Candidates tab" }),
+    ).toHaveAttribute("href", `/roles/${roleId}/candidates`);
   });
 });

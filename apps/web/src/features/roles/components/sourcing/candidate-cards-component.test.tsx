@@ -559,13 +559,13 @@ describe("CandidateCardsComponent", () => {
     expect(screen.getByText(title)).toBeInTheDocument();
   });
 
-  it("links a superseded run to the chat, which shows the newest results", () => {
+  it("links a superseded run to the Candidates tab", () => {
     renderCards(
       ready(matches6, [], { review: { ...reviewRun, runSuperseded: true } }),
     );
     expect(
-      screen.getByRole("link", { name: "Go to the newest results" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+      screen.getByRole("link", { name: "Go to the Candidates tab" }),
+    ).toHaveAttribute("href", `/roles/${roleId}/candidates`);
   });
 
   describe("with no candidates", () => {

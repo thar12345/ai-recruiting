@@ -188,7 +188,7 @@ export function JobStatusCardView({
           className="w-fit rounded-sm type-control text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
           href={model.roleHref}
         >
-          {t("openSourcing")}
+          {t("openCandidates")}
         </Link>
       )}
     </Card>

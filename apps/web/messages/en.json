@@ -347,7 +347,7 @@
           "requirements": "Requirements",
           "moreRequirements": "+{count, number} more",
           "open": "Open",
-          "openLabel": "Open run {run, number} in Sourcing",
+          "openLabel": "Open the Candidates tab for run {run, number}",
           "status": {
             "queued": "Queued",
             "running": "Searching",
@@ -365,7 +365,7 @@
           "inRole": "{count, plural, one {# month} other {# months}} in the current role",
           "requirements": "Requirements",
           "noRequirements": "This search has no requirements.",
-          "open": "Open in Sourcing",
+          "open": "Open on the Candidates tab",
           "band": {
             "match": "Match",
             "nearMiss": "Near miss"
@@ -654,7 +654,7 @@
         },
         "spend": "Spent {spent, number, usd} of {cap, number, usd}",
         "spendUncapped": "Spent {spent, number, usd}",
-        "openSourcing": "Open the Sourcing tab",
+        "openCandidates": "Open the Candidates tab",
         "halted": "This status stopped updating. Reload the page to see where the search is.",
         "openPack": "Open pack"
       },
@@ -726,8 +726,8 @@
         },
         "banner": {
           "readOnly": "This chat is archived. You can read these candidates, but not decide them here.",
-          "noTurn": "These candidates can't be decided from here. Review them on the Sourcing tab.",
-          "sourcingLink": "Open the Sourcing tab"
+          "noTurn": "These candidates can't be decided from here. The people approved from a search are on the Candidates tab.",
+          "candidatesLink": "Open the Candidates tab"
         },
         "notReady": {
           "title": "This search isn't finished",
@@ -1770,14 +1770,14 @@
               "existingApproved": "This candidate was already approved.",
               "existingRejected": "This candidate was already rejected: {reason}",
               "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept.",
-              "supersededLink": "Go to the newest run",
+              "supersededLink": "Go to the Candidates tab",
               "suppressed": "This person is on a do-not-contact list for this Company, so the decision was not recorded.",
               "unavailable": "We could not confirm whether the decision was recorded. Retry this same request to check without creating a duplicate."
             }
           },
           "alsoIn": {
-            "chat": "Also in <link>“{title}”</link> · {decision}",
-            "run": "Also in <link>Run {run, number}</link> · {decision}",
+            "chat": "Also in “{title}” · {decision}",
+            "run": "Also in Run {run, number} · {decision}",
             "unknown": "Also a candidacy on this Role",
             "decision": {
               "pending": "Pending",
@@ -2140,7 +2140,7 @@
               "roleBrainLink": "Open the Role overview",
               "supersededTitle": "This search has newer results",
               "superseded": "A newer search already carried these candidates forward with their decisions kept.",
-              "supersededLink": "Go to the newest results"
+              "supersededLink": "Go to the Candidates tab"
             },
             "earlier": "{count, plural, one {# undecided from an earlier search} other {# undecided from an earlier search}}",
             "earlierFailed": "This earlier search's candidates couldn't be loaded. Try again.",
@@ -2415,7 +2415,7 @@
         "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
         "existingApproved": "This candidate was already approved.",
         "existingRejected": "This candidate was already rejected: {reason}",
-        "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept. Go to Sourcing to review the newest run."
+        "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept. The Candidates tab shows where it stands."
       }
     },
     "Companies": {

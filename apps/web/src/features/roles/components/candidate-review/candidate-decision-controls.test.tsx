@@ -24,7 +24,6 @@ import { WithDecisionSaves } from "./results-test-harness";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const runId = "22222222-2222-4222-8222-222222222222";
-const threadId = "99999999-9999-4999-8999-999999999999";
 const brainItemId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const brainVersionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const reasons = Object.freeze({
@@ -134,7 +133,6 @@ function renderControls(
         roleId={roleId}
         row={row}
         runId={runId}
-        threadId={threadId}
         {...props}
       />
     </WithDecisionSaves>,
@@ -537,15 +535,15 @@ describe("CandidateDecisionControls", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("links a superseded run to the newest run of the chat", async () => {
+  it("links a superseded run to the Candidates tab", async () => {
     mocks.approve.mockResolvedValue({ status: "error", code: "superseded" });
     render();
     await clickApprove();
     expect(
       await within(await screen.findByRole("alert")).findByRole("link", {
-        name: "Go to the newest run",
+        name: "Go to the Candidates tab",
       }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+    ).toHaveAttribute("href", `/roles/${roleId}/candidates`);
   });
 
   it("tells a Member a suppressed person was not recorded, without offering a retry", async () => {

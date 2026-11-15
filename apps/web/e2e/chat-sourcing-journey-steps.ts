@@ -594,8 +594,8 @@ export async function followSearchToDone(
     card.getByRole("list", { name: jobCopy.stepsLabel }),
   ).toHaveCount(0);
   await expect(
-    card.getByRole("link", { name: jobCopy.openSourcing }),
-  ).toHaveAttribute("href", `/roles/${role.roleId}/sourcing`);
+    card.getByRole("link", { name: jobCopy.openCandidates }),
+  ).toHaveAttribute("href", `/roles/${role.roleId}/candidates`);
   expect(loads).toBe(0);
   await checkState(journey, "search-done");
 }

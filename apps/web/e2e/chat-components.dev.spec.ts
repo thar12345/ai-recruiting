@@ -461,10 +461,10 @@ test.describe("chat component kit", () => {
         full.getByRole("list", { name: chat.toolResult.pack.nearMisses }),
       ).toContainText("DR");
       const open = full.getByRole("link", {
-        name: /^Open run 2 in Sourcing$/u,
+        name: /^Open the Candidates tab for run 2$/u,
       });
       await expect(open).toBeVisible();
-      await expect(open).toHaveAttribute("href", /\/sourcing\?thread=/u);
+      await expect(open).toHaveAttribute("href", /\/candidates$/u);
       await expect(
         full.getByText(chat.labels.suppressed, { exact: true }),
       ).toHaveCount(0);

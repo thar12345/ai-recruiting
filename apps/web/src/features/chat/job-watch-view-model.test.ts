@@ -4,7 +4,7 @@ import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
 
 import {
   executedRunId,
-  sourcingTabHref,
+  candidatesTabHref,
   toJobStatusModel,
 } from "./job-watch-view-model";
 
@@ -151,9 +151,11 @@ describe("a job that ended", () => {
 });
 
 describe("the links and figures around it", () => {
-  it("links to the Role's Sourcing tab only", () => {
-    expect(toJobStatusModel(watch()).roleHref).toBe(`/roles/${id(8)}/sourcing`);
-    expect(sourcingTabHref("a b")).toBe("/roles/a%20b/sourcing");
+  it("links to the Role's Candidates tab only", () => {
+    expect(toJobStatusModel(watch()).roleHref).toBe(
+      `/roles/${id(8)}/candidates`,
+    );
+    expect(candidatesTabHref("a b")).toBe("/roles/a%20b/candidates");
   });
 
   it("has no link before the watch is read or when its run is gone", () => {

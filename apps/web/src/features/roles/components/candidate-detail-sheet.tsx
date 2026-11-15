@@ -69,12 +69,8 @@ function SheetBadges({ header }: Readonly<{ header: CandidateSheetHeader }>) {
 
 function SheetFoundBy({
   foundBy,
-  linkFoundBy,
-  roleId,
 }: Readonly<{
   foundBy: CandidateFoundByView;
-  linkFoundBy: boolean;
-  roleId: string;
 }>) {
   const t = useTranslations("Product.Role.candidates.foundBy");
 
@@ -82,11 +78,7 @@ function SheetFoundBy({
     <dl className="flex flex-wrap gap-x-1.5 pt-1 type-caption text-muted-foreground">
       <dt>{t("column")}</dt>
       <dd className="min-w-0 break-words">
-        <CandidateFoundBy
-          foundBy={foundBy}
-          linkFoundBy={linkFoundBy}
-          roleId={roleId}
-        />
+        <CandidateFoundBy foundBy={foundBy} />
       </dd>
     </dl>
   );
@@ -94,14 +86,10 @@ function SheetFoundBy({
 
 function SheetIdentity({
   header,
-  linkFoundBy,
   profile,
-  roleId,
 }: Readonly<{
   header: CandidateSheetHeader | null;
-  linkFoundBy: boolean;
   profile: CandidateReviewProfile | null;
-  roleId: string;
 }>) {
   const t = useTranslations("Product.Role.candidates");
   const detail = useTranslations("Product.Role.candidates.detail");
@@ -165,11 +153,7 @@ function SheetIdentity({
             </p>
           )}
           <SheetBadges header={header} />
-          <SheetFoundBy
-            foundBy={header.foundBy}
-            linkFoundBy={linkFoundBy}
-            roleId={roleId}
-          />
+          <SheetFoundBy foundBy={header.foundBy} />
         </div>
       </div>
     </SheetHeader>
@@ -289,8 +273,6 @@ export type CandidateDetailSheetProps = Readonly<{
   candidacyId: string | null;
   /** Where focus goes when the sheet closes. */
   finalFocus?: ComponentProps<typeof SheetContent>["finalFocus"];
-  /** Whether the chat that found the candidate is a link; see CandidateFoundBy. */
-  linkFoundBy: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   roleId: string;
@@ -307,7 +289,6 @@ export type CandidateDetailSheetProps = Readonly<{
 export function CandidateDetailSheet({
   candidacyId,
   finalFocus,
-  linkFoundBy,
   onOpenChange,
   open,
   roleId,
@@ -330,12 +311,7 @@ export function CandidateDetailSheet({
         closeLabel={t("close")}
         {...(finalFocus === undefined ? {} : { finalFocus })}
       >
-        <SheetIdentity
-          header={header}
-          linkFoundBy={linkFoundBy}
-          profile={view?.profile ?? null}
-          roleId={roleId}
-        />
+        <SheetIdentity header={header} profile={view?.profile ?? null} />
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-6 px-4 pb-4">
             {state.status === "loading" ? <LoadingBody /> : null}

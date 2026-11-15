@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import type { Route } from "next";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -164,16 +162,10 @@ export function statusIsScoring(
  */
 export function AlsoInStatus({
   alsoIn,
-  linked = true,
-  roleId,
   t,
   threadId,
 }: Readonly<{
   alsoIn: NonNullable<SourcingResultsRowView["alsoIn"]>;
-  /** False inside a control that is itself the link's target, such as a
-   * Focus list item: the words stay, the nested link goes. */
-  linked?: boolean;
-  roleId: string;
   t: Translate;
   threadId: string | null;
 }>) {
@@ -185,26 +177,12 @@ export function AlsoInStatus({
     return <>{t("results.alsoIn.unknown")}</>;
   }
   const decision = t(alsoInDecisionKeys[alsoIn.decision]);
-  const href = `/roles/${roleId}/sourcing?thread=${alsoIn.strategyId}` as Route;
-  const link = (chunks: React.ReactNode) =>
-    linked ? (
-      <Link className="underline underline-offset-2" href={href}>
-        {chunks}
-      </Link>
-    ) : (
-      chunks
-    );
   return (
     <>
       {alsoIn.strategyId === threadId
-        ? t.rich("results.alsoIn.run", {
+        ? t("results.alsoIn.run", { decision, run: alsoIn.runNumber ?? 0 })
+        : t("results.alsoIn.chat", {
             decision,
-            link,
-            run: alsoIn.runNumber ?? 0,
-          })
-        : t.rich("results.alsoIn.chat", {
-            decision,
-            link,
             title: alsoIn.threadTitle ?? t("threads.untitled"),
           })}
     </>
@@ -219,16 +197,12 @@ export function AlsoInStatus({
  */
 export function CandidateStatus({
   fullyScored,
-  linked = true,
-  roleId,
   runStatus,
   status,
   t,
   threadId,
 }: Readonly<{
   fullyScored: boolean;
-  linked?: boolean;
-  roleId: string;
   runStatus: string;
   status: SourcingCandidateStatusView;
   t: Translate;
@@ -256,15 +230,7 @@ export function CandidateStatus({
     case "undecided_eligible":
       return <>{t(candidateStatusKeys.undecidedEligible)}</>;
     case "also_in":
-      return (
-        <AlsoInStatus
-          alsoIn={status.alsoIn}
-          linked={linked}
-          roleId={roleId}
-          t={t}
-          threadId={threadId}
-        />
-      );
+      return <AlsoInStatus alsoIn={status.alsoIn} t={t} threadId={threadId} />;
     case "eligibility":
       return (
         <>{eligibilityText(t, status.eligibility, runStatus, fullyScored)}</>

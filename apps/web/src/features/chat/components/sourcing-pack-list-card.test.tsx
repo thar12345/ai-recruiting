@@ -52,14 +52,14 @@ describe("SourcingPackListCard", () => {
     ).toBeVisible();
   });
 
-  it("links each run to its search thread", () => {
+  it("links each run to the Role's Candidates tab", () => {
     renderWithIntl(
       <SourcingPackListCard model={modelOf(sourcingPackListFixture)} />,
     );
 
     expect(screen.getByRole("link", { name: "Run 2" })).toHaveAttribute(
       "href",
-      `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`,
+      `/roles/${ids.roleA1}/candidates`,
     );
   });
 
@@ -112,7 +112,7 @@ describe("SourcingPackListCard opener", () => {
     expect(open).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("links the Sourcing tab for every run where the chat offers no panel", () => {
+  it("links the Candidates tab for every run where the chat offers no panel", () => {
     renderWithIntl(
       <SourcingPackListCard model={modelOf(sourcingPackListFixture)} />,
     );

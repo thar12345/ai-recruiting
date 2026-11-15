@@ -12,7 +12,6 @@ import {
   candidatePipelineStateBadgeVariant,
   candidatePipelineStateCopyKey,
   candidatesHref,
-  foundByHref,
   moreFilterStates,
   parseCandidatesPage,
   parseCandidatesStateFilter,
@@ -207,12 +206,6 @@ describe("found-by", () => {
     source: RoleCandidateFoundBy["source"],
     title: string | null,
   ): RoleCandidateFoundBy => ({ source, threadId, threadNumber: 3, title });
-
-  it("links to the chat on the Sourcing tab with only a thread", () => {
-    expect(foundByHref(roleId, threadId)).toBe(
-      `/roles/${roleId}/sourcing?thread=${threadId}`,
-    );
-  });
 
   it.each([
     ["no search", null, { kind: "none" }],

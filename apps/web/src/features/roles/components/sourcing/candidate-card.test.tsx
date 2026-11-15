@@ -741,7 +741,7 @@ describe("CandidateCard", () => {
     expect(footer?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("links a duplicate row to the existing candidacy", () => {
+  it("says which chat a duplicate row was surfaced in", () => {
     renderWithIntl(
       <Harness
         row={{
@@ -759,9 +759,7 @@ describe("CandidateCard", () => {
         }}
       />,
     );
-    expect(
-      screen.getByRole("link", { name: "“Fintech SDRs”" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/“Fintech SDRs”/u)).toBeInTheDocument();
   });
 
   it("decides an undecided duplicate on the earlier row and still says where it was surfaced (PRO-501)", async () => {
@@ -791,7 +789,7 @@ describe("CandidateCard", () => {
     );
     const card = within(article());
     expect(card.getByText(/· Pending$/u)).toBeVisible();
-    expect(card.getByRole("link", { name: "“Fintech SDRs”" })).toBeVisible();
+    expect(card.getByText(/“Fintech SDRs”/u)).toBeVisible();
 
     await approveThroughDialog(card.getByRole("button", { name: "Approve" }));
 

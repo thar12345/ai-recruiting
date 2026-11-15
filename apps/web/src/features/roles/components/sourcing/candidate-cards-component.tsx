@@ -558,7 +558,7 @@ function CardsReady({
             {heading}
           </h2>
         )}
-        <CardsBanner review={review} roleId={roleId} threadId={threadId} />
+        <CardsBanner review={review} roleId={roleId} />
         {empty ? (
           <div className="flex flex-col items-start gap-2">
             <p className="type-body">{tc("empty")}</p>

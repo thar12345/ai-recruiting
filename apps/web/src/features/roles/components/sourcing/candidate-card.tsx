@@ -329,7 +329,6 @@ export function CandidateCard({
       <span className="min-w-0 break-words">
         <CandidateStatus
           fullyScored={row.fullyScored}
-          roleId={roleId}
           runStatus={run.status}
           status={status}
           t={t}
@@ -351,7 +350,6 @@ export function CandidateCard({
         roleId={roleId}
         row={row.review}
         runId={run.id}
-        threadId={threadId}
       />
     ) : null;
   const footer =

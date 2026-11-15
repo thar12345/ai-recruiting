@@ -208,8 +208,8 @@ test.describe("a search confirmed from a chat", () => {
         statusCard(page, 1).getByRole("list", { name: job.stepsLabel }),
       ).toHaveCount(0);
       await expect(
-        statusCard(page, 1).getByRole("link", { name: job.openSourcing }),
-      ).toHaveAttribute("href", `/roles/${seeded.roleId}/sourcing`);
+        statusCard(page, 1).getByRole("link", { name: job.openCandidates }),
+      ).toHaveAttribute("href", `/roles/${seeded.roleId}/candidates`);
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-job-done-${viewport.name}-axe`,

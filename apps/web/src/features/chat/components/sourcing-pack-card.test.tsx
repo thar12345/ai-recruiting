@@ -103,15 +103,14 @@ describe("SourcingPackCard", () => {
     ]);
   });
 
-  it("opens the Sourcing tab on the pack's thread", () => {
+  it("opens the Role's Candidates tab", () => {
     renderWithIntl(<SourcingPackCard model={modelOf(sourcingPackFixture)} />);
 
-    const open = screen.getByRole("link", { name: "Open run 2 in Sourcing" });
+    const open = screen.getByRole("link", {
+      name: "Open the Candidates tab for run 2",
+    });
     expect(open).toHaveTextContent("Open");
-    expect(open).toHaveAttribute(
-      "href",
-      `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`,
-    );
+    expect(open).toHaveAttribute("href", `/roles/${ids.roleA1}/candidates`);
   });
 
   it("offers no contact action at all", () => {
@@ -202,11 +201,11 @@ describe("SourcingPackCard opener", () => {
     restore();
   });
 
-  it("links the Sourcing tab where the chat offers no panel", () => {
+  it("links the Candidates tab where the chat offers no panel", () => {
     renderWithIntl(<SourcingPackCard model={modelOf(sourcingPackFixture)} />);
     expect(
-      screen.getByRole("link", { name: "Open run 2 in Sourcing" }),
-    ).toHaveAttribute("href", expect.stringContaining("/sourcing"));
+      screen.getByRole("link", { name: "Open the Candidates tab for run 2" }),
+    ).toHaveAttribute("href", expect.stringContaining("/candidates"));
     expect(screen.queryByRole("button", { name: /in the panel/u })).toBeNull();
   });
 
@@ -222,7 +221,7 @@ describe("SourcingPackCard opener", () => {
     expect(open).toHaveTextContent("Open in panel");
     expect(open).toHaveAttribute("aria-controls", "pack-panel");
     expect(open).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link", { name: /in Sourcing/u })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Candidates tab/u })).toBeNull();
 
     fireEvent.click(open);
     expect(new URLSearchParams(location.search).get("pack")).toBe(

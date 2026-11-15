@@ -7,7 +7,7 @@ import type {
   SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
-import { row, roleId, threadId } from "./results-test-fixtures";
+import { row, threadId } from "./results-test-fixtures";
 import {
   AlsoInStatus,
   CandidateStatus,
@@ -58,7 +58,6 @@ function AlsoIn({
     <p data-testid="also-in">
       <AlsoInStatus
         alsoIn={{ ...alsoIn(decision), strategyId }}
-        roleId={roleId}
         t={t}
         threadId={inThreadId}
       />
@@ -84,7 +83,7 @@ describe("AlsoInStatus", () => {
     ["an earlier run of the same chat", threadId, threadId],
     ["another chat", "33333333-3333-4333-8333-333333333333", threadId],
   ])(
-    "links %s to the chat only, with no run or step",
+    "words %s as text, with no link, run or step",
     (_name, strategyId, inThreadId) => {
       renderWithIntl(
         <AlsoIn
@@ -93,10 +92,7 @@ describe("AlsoInStatus", () => {
           strategyId={strategyId}
         />,
       );
-      expect(screen.getByRole("link")).toHaveAttribute(
-        "href",
-        `/roles/${roleId}/sourcing?thread=${strategyId}`,
-      );
+      expect(screen.queryByRole("link")).toBeNull();
     },
   );
 });
@@ -115,7 +111,6 @@ function Status({
     <p data-testid="status">
       <CandidateStatus
         fullyScored={fullyScored}
-        roleId={roleId}
         runStatus={runStatus}
         status={status}
         t={t}

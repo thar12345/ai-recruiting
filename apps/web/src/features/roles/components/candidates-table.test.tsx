@@ -83,13 +83,11 @@ function ready(overrides: Partial<RoleCandidatesView> = {}) {
 function tableElement(
   data: Exclude<RoleCandidatesData, { status: "not_found" }>,
   initialCandidacyId: string | null = null,
-  linkFoundBy = true,
 ) {
   return (
     <CandidatesTable
       data={data}
       initialCandidacyId={initialCandidacyId}
-      linkFoundBy={linkFoundBy}
       roleId={roleId}
     />
   );
@@ -98,9 +96,8 @@ function tableElement(
 function renderTable(
   data: Exclude<RoleCandidatesData, { status: "not_found" }>,
   initialCandidacyId: string | null = null,
-  linkFoundBy = true,
 ) {
-  return renderWithIntl(tableElement(data, initialCandidacyId, linkFoundBy));
+  return renderWithIntl(tableElement(data, initialCandidacyId));
 }
 
 describe("CandidatesTable", () => {
@@ -151,7 +148,7 @@ describe("CandidatesTable", () => {
     ]);
   });
 
-  it("links a candidate to the chat that found them, and words the rest", () => {
+  it("names the chat that found a candidate as text, and words the rest", () => {
     const threadId = "22222222-2222-4222-8222-222222222222";
     renderTable(
       ready({
@@ -168,40 +165,6 @@ describe("CandidatesTable", () => {
 
     const table = screen.getByRole("table");
     const first = within(table).getByRole("row", { name: /Candidate 1/u });
-    expect(
-      within(first).getByRole("link", { name: "SDRs from competitors" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
-    const second = within(table).getByRole("row", { name: /Candidate 2/u });
-    expect(
-      within(second).getByRole("link", {
-        name: englishMessages.Product.Role.sourcing.threads.untitled,
-      }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
-    const third = within(table).getByRole("row", { name: /Candidate 3/u });
-    expect(within(third).getByText(copy.foundBy.import)).toBeVisible();
-    expect(within(third).queryByRole("link")).toBeNull();
-    const fourth = within(table).getByRole("row", { name: /Candidate 4/u });
-    expect(within(fourth).getByText(copy.foundBy.none)).toBeVisible();
-    expect(within(fourth).queryByRole("link")).toBeNull();
-  });
-
-  it("names the chat that found a candidate as text, with no link, when found-by is not linked", () => {
-    const threadId = "22222222-2222-4222-8222-222222222222";
-    renderTable(
-      ready({
-        rows: [
-          row(1, {
-            foundBy: { kind: "chat", threadId, title: "SDRs from competitors" },
-          }),
-          row(2, { foundBy: { kind: "chat", threadId, title: null } }),
-        ],
-      }),
-      null,
-      false,
-    );
-
-    const table = screen.getByRole("table");
-    const first = within(table).getByRole("row", { name: /Candidate 1/u });
     expect(within(first).getByText("SDRs from competitors")).toBeVisible();
     expect(within(first).queryByRole("link")).toBeNull();
     const second = within(table).getByRole("row", { name: /Candidate 2/u });
@@ -211,6 +174,12 @@ describe("CandidatesTable", () => {
       ),
     ).toBeVisible();
     expect(within(second).queryByRole("link")).toBeNull();
+    const third = within(table).getByRole("row", { name: /Candidate 3/u });
+    expect(within(third).getByText(copy.foundBy.import)).toBeVisible();
+    expect(within(third).queryByRole("link")).toBeNull();
+    const fourth = within(table).getByRole("row", { name: /Candidate 4/u });
+    expect(within(fourth).getByText(copy.foundBy.none)).toBeVisible();
+    expect(within(fourth).queryByRole("link")).toBeNull();
   });
 
   it("shows no sample candidate or count it was not given", () => {

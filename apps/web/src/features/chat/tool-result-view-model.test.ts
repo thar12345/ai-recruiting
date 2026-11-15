@@ -66,7 +66,7 @@ import {
   parseToolCallPart,
   refusalMessageKey,
   roleHref,
-  sourcingThreadHref,
+  roleCandidatesHref,
   toToolCallView,
   toolResultViews,
 } from "./tool-result-view-model";
@@ -685,12 +685,10 @@ describe("role brief", () => {
 });
 
 describe("sourcing packs", () => {
-  const thread = `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`;
+  const thread = `/roles/${ids.roleA1}/candidates`;
 
-  it("encodes the thread link's parts", () => {
-    expect(sourcingThreadHref("a b", "c&d")).toBe(
-      "/roles/a%20b/sourcing?thread=c%26d",
-    );
+  it("encodes the Candidates link's Role", () => {
+    expect(roleCandidatesHref("a b")).toBe("/roles/a%20b/candidates");
   });
 
   it("maps a pack to chips, every requirement label and the open link", () => {
@@ -766,7 +764,7 @@ describe("sourcing packs", () => {
     ).toMatchObject({ view: { state: "ready" } });
   });
 
-  it("maps the list to rows with a thread link and the start as an instant", () => {
+  it("maps the list to rows with a Candidates link and the start as an instant", () => {
     expect(
       toToolCallView(okCall("sourcing_pack_list", sourcingPackListFixture)),
     ).toMatchObject({
@@ -825,7 +823,7 @@ describe("candidate profile", () => {
         model: {
           band: "near_miss",
           fullName: "Ada Synthetic",
-          href: `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`,
+          href: `/roles/${ids.roleA1}/candidates`,
           monthsInCurrentRole: 19,
           personId: ids.person(8),
           requirements: [
