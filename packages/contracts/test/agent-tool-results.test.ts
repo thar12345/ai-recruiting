@@ -358,6 +358,7 @@ const samples = {
     roleId: guid,
     roleTitle: "Staff Engineer",
     runNumber: 2,
+    truncated: false,
   },
   role_list: {
     company: null,
@@ -486,6 +487,15 @@ describe("tool result data schemas", () => {
     const [item] = sample.items;
     expect(parse(sample)).toBe(true);
     expect(parse({ ...sample, items: [] })).toBe(false);
+    expect(parse({ ...sample, truncated: true })).toBe(true);
+    expect(
+      parse(
+        Object.fromEntries(
+          Object.entries(sample).filter(([key]) => key !== "truncated"),
+        ),
+      ),
+    ).toBe(false);
+    expect(parse({ ...sample, truncated: "yes" })).toBe(false);
     expect(
       parse({
         ...sample,

@@ -980,6 +980,7 @@ export const candidateDecisionProposalFixture: ToolResultData<"candidate_decisio
     roleId: chatFixtureIds.roleA1,
     roleTitle: "Staff Engineer",
     runNumber: 2,
+    truncated: false,
   };
 
 /** Approving a few matches, with two catalogue reasons and nobody left out. */

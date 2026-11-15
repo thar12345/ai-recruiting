@@ -451,6 +451,11 @@ export const toolResultDataSchemas = Object.freeze({
     roleId: z.guid(),
     roleTitle: z.string(),
     runNumber: z.int().min(1),
+    /**
+     * True when a band held more undecided people than the selection read, so
+     * people past that read were never considered and may match it.
+     */
+    truncated: z.boolean(),
   }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),

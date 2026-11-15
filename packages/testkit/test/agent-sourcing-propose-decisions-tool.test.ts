@@ -289,6 +289,7 @@ describe("sourcing_propose_decisions", () => {
       leftOut: { alreadyDecided: 0, notReviewable: 0, suppressed: 0 },
       proposalId: testUuid(9601),
       status: "proposed",
+      truncated: false,
     });
     const text = JSON.stringify(run.model);
     expect(new TextEncoder().encode(text).length).toBeLessThan(4096);
@@ -783,6 +784,79 @@ describe("sourcing_propose_decisions", () => {
         itemCount: 4,
         leftOut: { suppressed: 1 },
       });
+    });
+  });
+
+  describe("a band with more undecided people than the selection reads", () => {
+    // 130 undecided near misses: the read reaches the first 100, so the last
+    // thirty are never considered.
+    const crowd = Array.from({ length: 130 }, (_, seed) => person(100 + seed));
+    const resultOf = (seed: number) => testUuid(8700 + 100 + seed);
+
+    it("says so to the card and the model when it proposed the people it read", async () => {
+      const { data, run } = await proposed(
+        {
+          ...rejectBanks,
+          candidateIds: [resultOf(0), resultOf(5), resultOf(129)],
+          employers: null,
+        },
+        { runs: [runOf(crowd)] },
+      );
+
+      expect(data.items.map((item) => item.fullName)).toEqual([
+        "Person 100",
+        "Person 105",
+      ]);
+      expect(data.truncated).toBe(true);
+      expect(run.model).toMatchObject({ itemCount: 2, truncated: true });
+    });
+
+    it("refuses with a limit, not with nobody to decide, when the people it read hold no match", async () => {
+      const run = await refusedWith(
+        {
+          ...rejectBanks,
+          candidateIds: [resultOf(129)],
+          employers: null,
+        },
+        "limit_reached",
+        "selection_exceeds_read_limit",
+        { runs: [runOf(crowd)] },
+      );
+      expect(run.proposals.created).toEqual([]);
+    });
+
+    it("does not count people already decided against the read", async () => {
+      const decided = crowd.map((row, index) =>
+        index < 40 ? { ...row, decided: "rejected" as const } : row,
+      );
+      const { data } = await proposed(
+        {
+          ...rejectBanks,
+          candidateIds: [resultOf(50)],
+          employers: null,
+        },
+        { runs: [runOf(decided)] },
+      );
+      expect(data.truncated).toBe(false);
+      await refusedWith(
+        { ...rejectBanks, candidateIds: [resultOf(0)], employers: null },
+        "state_conflict",
+        "no_reviewable_candidates",
+        { runs: [runOf(decided)] },
+      );
+    });
+
+    it("reads exactly 100 people of a band without calling it truncated", async () => {
+      const hundred = crowd.slice(0, 100);
+      const { data } = await proposed(
+        {
+          ...rejectBanks,
+          candidateIds: [resultOf(99)],
+          employers: null,
+        },
+        { runs: [runOf(hundred)] },
+      );
+      expect(data.truncated).toBe(false);
     });
   });
 

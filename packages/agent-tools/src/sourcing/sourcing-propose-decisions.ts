@@ -88,6 +88,7 @@ const modelOutput = z.strictObject({
   }),
   proposalId: z.guid(),
   status: z.literal("proposed"),
+  truncated: z.boolean(),
 });
 
 function conflict(reason: string) {
@@ -252,7 +253,17 @@ export const sourcingProposeDecisions = defineAgentTool({
       return conflict("role_brain_not_approved");
     }
     const { candidates } = loaded;
-    if (candidates.length === 0) return conflict("no_reviewable_candidates");
+    if (candidates.length === 0) {
+      // The read reaches only so many undecided people of a band, so "none"
+      // is not an answer when there were more.
+      return loaded.truncated
+        ? {
+            code: "limit_reached",
+            reason: "selection_exceeds_read_limit",
+            status: "refused",
+          }
+        : conflict("no_reviewable_candidates");
+    }
     if (candidates.length > candidateDecisionBatchMaximumItems) {
       return {
         code: "limit_reached",
@@ -302,6 +313,7 @@ export const sourcingProposeDecisions = defineAgentTool({
       roleId: identity.roleId,
       roleTitle: identity.title,
       runNumber: loaded.pack.runNumber,
+      truncated: loaded.truncated,
     };
 
     const created = await ctx.proposals.create({
@@ -361,6 +373,7 @@ export const sourcingProposeDecisions = defineAgentTool({
     leftOut: data.leftOut,
     proposalId: data.proposalId,
     status: "proposed",
+    truncated: data.truncated,
   }),
   version: 1,
 });

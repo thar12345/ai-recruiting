@@ -1475,6 +1475,22 @@ describe("loadSourcingPackDecisionCandidates", () => {
     expect(result.ok && result.truncated).toBe(true);
   });
 
+  it("reports a truncated read both when it found people and when it found none", async () => {
+    const world = decisionPorts({ totalNear: 130 });
+    const found = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => true,
+    });
+    const none = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => false,
+    });
+
+    expect(found.ok && found.truncated).toBe(true);
+    expect(found.ok && found.candidates.length).toBeGreaterThan(0);
+    expect(none).toMatchObject({ candidates: [], ok: true, truncated: true });
+  });
+
   it("skips the fences when nothing was selected", async () => {
     const world = decisionPorts();
     const result = await loadSourcingPackDecisionCandidates(world.port, {

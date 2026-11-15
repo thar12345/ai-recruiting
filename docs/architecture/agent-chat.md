@@ -281,8 +281,13 @@ lists are in `packages/agent-tools/src/contract.ts`.
   still running, a superseded pack, an unapproved Role Brain, an empty selection
   and more than 50 people, all before any write. It writes a `candidate_decision`
   proposal whose payload holds each person under a key derived from the tool call
-  and the result, and tells the model the proposal id, how many people and how
-  many were left out. It holds no decision port.
+  and the result, and tells the model the proposal id, how many people, how many
+  were left out and whether the read was truncated. The read takes at most 100
+  undecided people of a band, so a band with more is `truncated`: a proposal then
+  carries `truncated: true` on the card data and the model projection, and a
+  selection that matched nobody in the people read is refused as
+  `limit_reached` with `selection_exceeds_read_limit` instead of
+  `no_reviewable_candidates`. It holds no decision port.
 - The save door keeps one open thread per chat and Role
   (`strategies.agent_conversation_id`). Its version carries the brief it was
   compiled from (`strategy_versions.agent_sourcing_brief_id`). Only open threads
