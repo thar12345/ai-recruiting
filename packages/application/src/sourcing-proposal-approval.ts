@@ -109,18 +109,6 @@ export type ApproveAndRunSourcingProposalCommand = Readonly<{
   expectedRoleLockVersion: bigint | null;
   /** The zone the Member chose for a draft Role; null for an active one. */
   reviewedTimeZone: string | null;
-  /**
-   * For a caller that only starts a search someone else already approved: the
-   * command then never approves a strategy or activates a Role as a side
-   * effect. The current version must already be the approved one and the Role
-   * active, or it refuses before writing. It also leaves the run-in-progress
-   * checks to the run door, whose idempotency key answers a repeated request
-   * with the run it already made; the checks here would refuse that repeat
-   * before it got there. The agent chat's confirmation does not set it: the
-   * Member's confirmation is the approval of the version the card showed.
-   * Omitted, the command behaves as it does for the Sourcing tab.
-   */
-  requireApprovedVersion?: boolean;
   roleId: string;
   strategyId: string;
   versionId: string;
@@ -397,18 +385,13 @@ function foreseeableRefusal(
   >["snapshot"],
   versionAlreadyApproved: boolean,
 ): ApproveAndRunPrecheckRefusalCode | null {
-  const approvedOnly = command.requireApprovedVersion === true;
-  if (
-    activation.roleStatus !== "active" &&
-    (approvedOnly || activation.roleStatus !== "draft")
-  ) {
+  if (activation.roleStatus !== "active" && activation.roleStatus !== "draft") {
     return "role_locked";
   }
   if (activation.readiness === "company_inactive") return "company_inactive";
   if (
     snapshot.currentVersion === null ||
     snapshot.currentVersionId !== command.versionId ||
-    (approvedOnly && !versionAlreadyApproved) ||
     (!versionAlreadyApproved &&
       snapshot.lockVersion !== command.expectedLockVersion)
   ) {
@@ -433,7 +416,6 @@ function foreseeableRefusal(
       (thread) => thread.id === command.strategyId && thread.hasActiveTurn,
     );
   if (turnInFlight) return "turn_in_flight";
-  if (approvedOnly) return null;
   if (snapshot.activeRun !== null) {
     return snapshot.activeRun.strategyId === command.strategyId
       ? "run_active"

@@ -19,7 +19,7 @@ The pool date is the UTC day by the command's clock, or the lineage's pinned dat
 for Find more. The browser posts identifiers only.
 A fourth caller is a confirmed agent proposal. The `sourcing_propose_search`
 executor (`packages/agent-tools/src/confirmation/sourcing-propose-search-executor.ts`)
-calls `approveAndRunSourcingProposal` without `requireApprovedVersion`: the
+calls `approveAndRunSourcingProposal` as the Sourcing tab does: the
 Member's confirmation is the approval of the version the card showed, which the
 chat saved unapproved, and the command refuses a version that is no longer the
 thread's current one. It reads the chat's brief first and settles the proposal
@@ -37,7 +37,7 @@ Member requested for the Role and thread under the proposal id from the job run
 and run the door wrote. A run found is the outcome, settled `executed` with its
 ids, `wasReplayed: true` and no wake, whatever the checks would say now. Only
 when none exists does the normal path continue, and a lookup that cannot answer
-settles nothing and leaves the proposal held.
+settles nothing and leaves the proposal held. The lookup runs once more when the command or the door refuses because a search is already in progress (`run_active`): a first click that committed its run after the first lookup is then found and replayed, not settled `failed` beside a paid run.
 A confirmed proposal also opens a watch on its run for the chat that confirmed
 it. `private.settle_agent_proposed_action` inserts an `agent_job_watches` row in
 the settle transaction when the result names a search run of the proposal's Role,
