@@ -468,7 +468,12 @@ test("connects an existing email directly from a role without starting outreach"
   ).toBeVisible();
   const inbox = page
     .getByRole("listitem")
-    .filter({ has: page.getByText(fixture.email, { exact: true }) });
+    .filter({ has: page.getByText(fixture.email, { exact: true }) })
+    .filter({
+      has: page.getByText(sendingCopy.connectedInbox.connectionLabel, {
+        exact: true,
+      }),
+    });
   await expect(inbox.getByText(fixture.email, { exact: true })).toBeVisible();
   await expect(
     inbox.getByText(sendingCopy.connectedInbox.needsAttention, { exact: true }),
@@ -479,7 +484,24 @@ test("connects an existing email directly from a role without starting outreach"
   await expect(
     inbox.getByText(sendingCopy.connectedInbox.notChecked, { exact: true }),
   ).toBeVisible();
+  const sendingProgress = page.getByRole("list", {
+    name: sendingCopy.progress.mailboxesLabel,
+    exact: true,
+  });
+  await expect(
+    sendingProgress.getByText(fixture.email, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    sendingProgress.getByText(sendingCopy.connectedInbox.unavailable, {
+      exact: true,
+    }),
+  ).toBeVisible();
   await expect(inbox.getByRole("progressbar")).toHaveCount(0);
+  await expect(
+    page.getByText(sendingCopy.progress.setupStates.not_started, {
+      exact: false,
+    }),
+  ).toHaveCount(0);
   await expect(
     page.getByText(sendingCopy.leadTimeTitle, { exact: true }),
   ).toHaveCount(0);

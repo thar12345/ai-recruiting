@@ -77,6 +77,28 @@ export type OutreachInboxView = Readonly<{
   warmupStatus: InboxWarmupStatus;
 }>;
 
+export function connectedInboxReadinessKey(inbox: OutreachInboxView) {
+  if (inbox.sendable) return "connectedInbox.readyDescription";
+  switch (inbox.unusableReason) {
+    case "account_unavailable":
+    case "warmup_disabled":
+      return "connectedInbox.unavailable";
+    case "provider_capacity_unknown":
+      return "connectedInbox.capacityUnknown";
+    case "halted":
+    case "warmup_paused":
+      return "connectedInbox.paused";
+    case "retired":
+      return "connectedInbox.retired";
+    case "warmup_failed":
+      return "connectedInbox.failed";
+    case null:
+      return inbox.identityStatus === "mismatch"
+        ? "inbox.gates.identityMismatch"
+        : "inbox.gates.identityPending";
+  }
+}
+
 /**
  * A failed order, already split by who can act. `unknown` covers a failure
  * whose code the loader did not carry or the card does not recognise; both are
