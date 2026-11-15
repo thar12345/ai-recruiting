@@ -3673,6 +3673,7 @@
           "blockedFooter": "{count, plural, one {# gate is} other {# gates are}} not met.",
           "gates": {
             "warmedInbox": "Warmed mailbox",
+            "connectedInbox": "Connected mailbox",
             "clientReview": "Client reviewed",
             "candidatesPublished": "Candidates published",
             "noDomain": "No domain ordered",
@@ -3702,6 +3703,7 @@
             "healthUnknown": "The sending mailbox has not reported a health score, and {needs, number} is required.",
             "unknownDate": "a date that has not been set",
             "inboxUnusable": "The sending mailbox is paused, failed, retired, or has warm-up switched off.",
+            "connectedInboxUnusable": "The connected mailbox is unavailable or has not passed its connection and provider checks.",
             "noInbox": "This role has no sending mailbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",

@@ -1355,6 +1355,174 @@ describe("LaunchCard", () => {
     expect(screen.getByText("3 gates are not met.")).toBeVisible();
   });
 
+  it.each([
+    [
+      "provider check",
+      { unusableReason: "account_unavailable" },
+      "inbox_unusable",
+      sendingCopy.connectedInbox.unavailable,
+    ],
+    [
+      "identity",
+      { identityStatus: "pending", unusableReason: null },
+      "sender_identity",
+      sendingCopy.inbox.gates.identityPending,
+    ],
+    [
+      "provider limit",
+      { unusableReason: "provider_capacity_unknown" },
+      "inbox_unusable",
+      sendingCopy.connectedInbox.capacityUnknown,
+    ],
+  ] as const)(
+    "explains a connected mailbox's %s blocker without requiring a domain or warm-up",
+    (_state, overrides, gate, detail) => {
+      renderWithIntl(
+        <LaunchCard
+          runtimeAvailable
+          view={view({
+            domain: null,
+            state: "no_domain",
+            inboxes: [
+              inbox({
+                origin: "client_connected",
+                sendable: false,
+                warmupStatus: "not_started",
+                safeToSendAt: null,
+                ...overrides,
+              }),
+            ],
+            launchGates: [gate],
+          })}
+        />,
+      );
+      expect(
+        screen.getByLabelText(sendingCopy.launch.gates.connectedInbox),
+      ).not.toBeChecked();
+      expect(screen.getByText(detail)).toBeVisible();
+      expect(
+        screen.queryByLabelText(sendingCopy.launch.gates.warmedInbox),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(sendingCopy.launch.gates.noDomain),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(sendingCopy.launch.gates.warmingUnknown),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: sendingCopy.launch.action }),
+      ).toBeDisabled();
+    },
+  );
+
+  it.each([false, true])(
+    "keeps a ready connected mailbox subject to sending approval (%s)",
+    (approved) => {
+      const mailbox = inbox({ origin: "client_connected", safeToSendAt: null });
+      renderWithIntl(
+        <LaunchCard
+          runtimeAvailable
+          progress={{
+            ...pauseProgress("paused"),
+            campaignStatus: known("draft"),
+            sendingApprovalRecorded: approved,
+            providerCampaigns: [],
+            mailboxes: [],
+          }}
+          view={view({
+            domain: null,
+            inboxes: [mailbox],
+            launchGates: [],
+            state: "published",
+          })}
+        />,
+      );
+      expect(
+        screen.getByLabelText(sendingCopy.launch.gates.connectedInbox),
+      ).toBeChecked();
+      expect(
+        screen.getByText(
+          sendingCopy.launch.gates.inboxReady.replace("{inbox}", mailbox.email),
+        ),
+      ).toBeVisible();
+      const button = screen.getByRole("button", {
+        name: sendingCopy.launch.action,
+      });
+      if (approved) expect(button).toBeEnabled();
+      else expect(button).toBeDisabled();
+    },
+  );
+
+  it("uses the selected provisioned mailbox's gate when a role also has a connected inbox", () => {
+    renderWithIntl(
+      <LaunchCard
+        view={view({
+          inboxes: [
+            notStartedInbox(),
+            inbox({
+              id: "99999999-9999-4999-8999-999999999999",
+              origin: "client_connected",
+              sendable: false,
+              unusableReason: "account_unavailable",
+            }),
+          ],
+          launchGates: ["warmup_not_started"],
+          state: "warming",
+        })}
+      />,
+    );
+    expect(
+      screen.getByLabelText(sendingCopy.launch.gates.warmedInbox),
+    ).not.toBeChecked();
+    expect(
+      screen.getByText(sendingCopy.launch.gates.warmingUnknown),
+    ).toBeVisible();
+    expect(
+      screen.queryByLabelText(sendingCopy.launch.gates.connectedInbox),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reports a connected mailbox becoming unavailable during launch without a warm-up instruction", async () => {
+    mocks.launchCampaignAction.mockResolvedValue({
+      status: "blocked",
+      block: {
+        unmet: ["inbox_unusable"],
+        healthScore: null,
+        minimumHealthScore: 90,
+        minimumWarmupHours: 96,
+        safeToSendAt: null,
+      },
+    });
+    renderWithIntl(
+      <LaunchCard
+        runtimeAvailable
+        progress={{
+          ...pauseProgress("paused"),
+          campaignStatus: known("draft"),
+          providerCampaigns: [],
+          mailboxes: [],
+        }}
+        view={view({
+          domain: null,
+          inboxes: [inbox({ origin: "client_connected" })],
+          launchGates: [],
+          state: "published",
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: sendingCopy.launch.action }),
+    );
+    expect(
+      await screen.findByText(
+        sendingCopy.launch.reasons.connectedInboxUnusable,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(sendingCopy.launch.reasons.inboxUnusable),
+    ).not.toBeInTheDocument();
+  });
+
   it("reports a warming inbox as the unmet warm-up gate", () => {
     renderWithIntl(
       <LaunchCard

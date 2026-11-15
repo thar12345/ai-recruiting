@@ -506,6 +506,18 @@ test("connects an existing email directly from a role without starting outreach"
     page.getByText(sendingCopy.leadTimeTitle, { exact: true }),
   ).toHaveCount(0);
   await expect(
+    page.getByText(sendingCopy.launch.gates.noDomain, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByLabel(sendingCopy.launch.gates.warmedInbox, { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("checkbox", {
+      name: sendingCopy.launch.gates.connectedInbox,
+      exact: true,
+    }),
+  ).not.toBeChecked();
+  await expect(
     page.getByRole("region", { name: copy.title, exact: true }),
   ).toHaveCount(0);
   await expectNoAccessibilityViolations({

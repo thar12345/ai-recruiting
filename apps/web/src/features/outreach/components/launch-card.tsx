@@ -39,7 +39,10 @@ import {
   idleSendingMutationState,
   type SendingMutationState,
 } from "@/features/outreach/sending-action-state";
-import type { OutreachSendingView } from "@/features/outreach/sending-view-model";
+import {
+  connectedInboxReadinessKey,
+  type OutreachSendingView,
+} from "@/features/outreach/sending-view-model";
 import type { CampaignControlTarget } from "@/features/outreach/sequence-view-model";
 import { countOutreachMembers, type CampaignLaunchGate } from "@provena/domain";
 
@@ -62,7 +65,7 @@ import type { CampaignSendingStateView } from "../campaign-sending-state-view-mo
  * stands in for that evidence.
  */
 
-/** The gates the "warmed mailbox" row on the card stands for. */
+/** The gates the mailbox readiness row on the card stands for. */
 const inboxGates: ReadonlySet<CampaignLaunchGate> = new Set([
   "sender_identity",
   "sending_inbox",
@@ -99,9 +102,14 @@ function LaunchButton({ disabled }: Readonly<{ disabled: boolean }>) {
 }
 
 function LaunchFeedback({
+  connectedInbox,
   id,
   state,
-}: Readonly<{ id: string; state: SendingMutationState }>) {
+}: Readonly<{
+  connectedInbox: boolean;
+  id: string;
+  state: SendingMutationState;
+}>) {
   const t = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
   if (state.status === "idle") return null;
@@ -154,7 +162,9 @@ function LaunchFeedback({
       case "warmup_not_started":
         return t("launch.reasons.notStarted");
       case "inbox_unusable":
-        return t("launch.reasons.inboxUnusable");
+        return connectedInbox
+          ? t("launch.reasons.connectedInboxUnusable")
+          : t("launch.reasons.inboxUnusable");
       case "sender_identity":
         return t("launch.reasons.senderIdentity");
       case "sending_inbox":
@@ -413,6 +423,7 @@ export function LaunchCard({
   const campaignInbox = view.inboxes.find(
     (inbox) => inbox.id === view.campaignInboxId,
   );
+  const usesConnectedInbox = campaignInbox?.origin === "client_connected";
   const warmedInboxMet = !view.launchGates.some((gate) => inboxGates.has(gate));
   const clientReviewMet = !view.launchGates.includes("client_review");
   const publishedMet = !view.launchGates.includes("published_members");
@@ -435,6 +446,9 @@ export function LaunchCard({
           return t("launch.gates.inboxReady", {
             inbox: campaignInbox?.email ?? "",
           });
+        }
+        if (campaignInbox?.origin === "client_connected") {
+          return t(connectedInboxReadinessKey(campaignInbox));
         }
         if (view.domain === null) return t("launch.gates.noDomain");
         // Before the provider has accepted the order there is no warm-up to
@@ -493,7 +507,10 @@ export function LaunchCard({
 
   function labelFor(gate: (typeof gateOrder)[number]): string {
     if (gate === "sendingApproval") return t("launch.gates.sendingApproval");
-    if (gate === "warmedInbox") return t("launch.gates.warmedInbox");
+    if (gate === "warmedInbox")
+      return usesConnectedInbox
+        ? t("launch.gates.connectedInbox")
+        : t("launch.gates.warmedInbox");
     if (gate === "clientReview") return t("launch.gates.clientReview");
     return t("launch.gates.candidatesPublished");
   }
@@ -574,7 +591,11 @@ export function LaunchCard({
             </AlertDescription>
           </Alert>
         ) : null}
-        <LaunchFeedback id={feedbackId} state={state} />
+        <LaunchFeedback
+          connectedInbox={usesConnectedInbox}
+          id={feedbackId}
+          state={state}
+        />
         {progress ? (
           <CampaignSendingProgress
             view={progress}
