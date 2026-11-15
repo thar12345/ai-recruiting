@@ -43,7 +43,12 @@ import {
  * hold: the conversation and the tool call whose card opened the panel, which
  * is a `sourcing_get_pack` or `sourcing_list_packs` call, or the proposal whose
  * job watch is the run. Its `turnId` is the agent turn that made that call, not
- * the sourcing chat's status turn.
+ * the sourcing chat's status turn. Version 5 also records a Member's
+ * confirmation of a decision batch the agent proposed (PRO-589): `view:
+ * "agent_batch"` with `source: "agent_proposal"`, the conversation, the turn
+ * and the `sourcing_propose_decisions` call. The view and the source are
+ * paired both ways, so a panel click is never a proposal and a batch is never
+ * a click.
  */
 export const candidateDecisionViewModes = ["table", "cards", "focus"] as const;
 export const candidateDecisionViewModeSchema = z.enum(
@@ -199,25 +204,36 @@ export const candidateDecisionContextV4Schema = z
     },
   );
 
-/** Where a version 5 decision was made: the pack side panel of a chat. */
+/** Where a version 5 decision was made: the pack side panel of a chat, or the
+ * Member's confirmation of a batch the agent proposed (PRO-589). */
 export const candidateDecisionViewPackPanel = "pack_panel";
+export const candidateDecisionViewAgentBatch = "agent_batch";
+export const candidateDecisionViewsV5 = [
+  candidateDecisionViewPackPanel,
+  candidateDecisionViewAgentBatch,
+] as const;
 
 export const candidateDecisionContextV5Schema = z
   .object({
     schemaVersion: z.literal(5),
-    view: z.literal(candidateDecisionViewPackPanel),
-    /** The chat the panel was opened from. */
+    /** `pack_panel` for the Member's own click in the panel, `agent_batch`
+     * for a confirmed agent batch: exactly when the source is a proposal. */
+    view: z.enum(candidateDecisionViewsV5),
+    /** The chat the panel was opened from, or that proposed the batch. */
     conversationId: z.string().uuid(),
-    /** The agent turn that made the tool call whose card opened the panel. */
+    /** The agent turn that made the tool call whose card opened the panel, or
+     * that proposed the batch. */
     turnId: z.string().uuid(),
     /**
      * The tool call whose card opened the panel: a `sourcing_get_pack` or
-     * `sourcing_list_packs` call, or the proposal whose job watch is the run.
+     * `sourcing_list_packs` call, or the proposal whose job watch is the run;
+     * for a batch, the `sourcing_propose_decisions` call that proposed it.
      */
     toolCallId: z.string().uuid(),
-    /** The card's place among the rows of the tab's list, from one. */
+    /** The card's place among the rows of the tab's list (or the batch's
+     * items), from one. */
     cardOrdinal: candidateDecisionChatShape.cardOrdinal,
-    /** How many rows the tab's list showed, never fewer than the place. */
+    /** How many rows the list (or batch) showed, never fewer than the place. */
     cardsShown: candidateDecisionChatShape.cardsShown,
     band: candidateDecisionChatShape.band,
     promptVersionId: candidateDecisionChatShape.promptVersionId,
@@ -235,6 +251,15 @@ export const candidateDecisionContextV5Schema = z
     {
       message: "A proposal is named exactly when the source is a proposal.",
       path: ["proposedActionId"],
+    },
+  )
+  .refine(
+    (value) =>
+      (value.view === candidateDecisionViewAgentBatch) ===
+      (value.source === "agent_proposal"),
+    {
+      message: "An agent batch view is paired exactly with a proposal source.",
+      path: ["view"],
     },
   );
 

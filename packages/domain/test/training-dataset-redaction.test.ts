@@ -1155,7 +1155,7 @@ describe("closed-key projections", () => {
     });
   });
 
-  describe("a v5 decision context (the pack panel)", () => {
+  describe("a v5 decision context (the pack panel and an agent batch)", () => {
     const proposalId = "00000000-0000-4000-8000-000000000403";
     const conversationId = "00000000-0000-4000-8000-000000000404";
     const toolCallId = "00000000-0000-4000-8000-000000000405";
@@ -1170,13 +1170,20 @@ describe("closed-key projections", () => {
       ...patch,
     });
 
-    it("exports the v3 keys with the panel view kept, pseudonymises the turn and prompt version, and drops the conversation, tool call, source and proposal", () => {
+    it("exports the v3 keys with the view kept (pack_panel or agent_batch), pseudonymises the turn and prompt version, and drops the conversation, tool call, source and proposal", () => {
       const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
       const [, , v3] = fixtureInput.decisionContexts;
-      for (const input of [
-        v5(),
-        v5({ proposedActionId: proposalId, source: "agent_proposal" }),
-      ]) {
+      for (const [input, view] of [
+        [v5(), "pack_panel"],
+        [
+          v5({
+            proposedActionId: proposalId,
+            source: "agent_proposal",
+            view: "agent_batch",
+          }),
+          "agent_batch",
+        ],
+      ] as const) {
         const filtered = filterTrainingDatasetDecisionContext(
           input,
           pseudonymize,
@@ -1196,7 +1203,7 @@ describe("closed-key projections", () => {
         expect(filtered).toEqual({
           ...filterTrainingDatasetDecisionContext(v3, pseudonymize),
           schemaVersion: 5,
-          view: "pack_panel",
+          view,
         });
         expect(filtered).toMatchObject({
           promptVersionId: pseudonymize(

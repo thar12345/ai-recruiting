@@ -890,6 +890,7 @@ export {
   type SlackTranscriptLine,
 } from "./slack/transcript.ts";
 export { resolveCandidateNames } from "./candidate-names.ts";
+export { employerNameMatches } from "./employer-name-match.ts";
 export {
   candidateCareerFigures,
   type CandidateCareerFigures,

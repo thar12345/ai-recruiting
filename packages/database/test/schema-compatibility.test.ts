@@ -668,8 +668,13 @@ describe("schema compatibility", () => {
     // a worker never calls either door.
     // The agent chat prompt v4 revision seeds an inactive prompt row and nothing
     // else, so neither runtime minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100800");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100700");
+    // The agent batch decision context revision narrows the version 5 validator
+    // to pair view agent_batch with source agent_proposal. The web build writes
+    // that view when the Member confirms an agent batch, so the web minimum moves
+    // to it. The worker minimum and the ledger floor stay put: no worker writes a
+    // decision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100900");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100900");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

@@ -7,7 +7,7 @@
 -- finalize doors.
 begin;
 
-select plan(72);
+select plan(73);
 
 -- 1. The revision row. Nothing deployed writes version 5, so the floor holds.
 select ok(exists (select 1 from app.schema_revisions as revision
@@ -31,7 +31,8 @@ select is((select pg_catalog.count(*)::integer
 set local role provena_migrator;
 \set k5 '{"schemaVersion":5,"view":"pack_panel","conversationId":"00000000-0000-4000-8000-0000000290c1","turnId":"00000000-0000-4000-8000-0000000290c2","toolCallId":"00000000-0000-4000-8000-0000000290c3","cardOrdinal":2,"cardsShown":5,"band":"match","promptVersionId":"00000000-0000-4000-8000-0000000290c4","dwellMs":5321,"dialogOpenMs":4210,"firstReasonCode":"strong_trajectory","source":"member","proposedActionId":null}'
 select is(private.review_decision_context_valid(:'k5'::jsonb), true, 'a full version 5 context is valid');
-select is(private.review_decision_context_valid((:'k5'::jsonb || '{"source":"agent_proposal","proposedActionId":"00000000-0000-4000-8000-0000000290c5"}'::jsonb)), true, 'a version 5 context of a confirmed proposal is valid');
+select is(private.review_decision_context_valid((:'k5'::jsonb || '{"view":"agent_batch","source":"agent_proposal","proposedActionId":"00000000-0000-4000-8000-0000000290c5"}'::jsonb)), true, 'a version 5 context of a confirmed agent batch is valid');
+select is(private.review_decision_context_valid((:'k5'::jsonb || '{"source":"agent_proposal","proposedActionId":"00000000-0000-4000-8000-0000000290c5"}'::jsonb)), false, 'a panel view with a proposal source is refused: the pairing PRO-589 added');
 select is(private.review_decision_context_valid((:'k5'::jsonb || '{"dwellMs":null,"dialogOpenMs":null,"firstReasonCode":null}'::jsonb)), true, 'a context with no dwell, dialog time or first reason is valid');
 select is(private.review_decision_context_valid((:'k5'::jsonb || '{"band":"near_miss"}'::jsonb)), true, 'the near-miss band is valid');
 select is(private.review_decision_context_valid((:'k5'::jsonb || '{"cardOrdinal":5}'::jsonb)), true, 'the last card of the list is valid');

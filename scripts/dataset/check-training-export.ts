@@ -223,6 +223,12 @@ export function assertSeededBundle(
     "decision contexts of versions 2, 3 and 5 are not all exported",
   );
   check(
+    contexts.some(
+      (context) => isRecord(context) && context.view === "agent_batch",
+    ),
+    "no agent batch decision context is exported",
+  );
+  check(
     contexts.every(
       (context) =>
         !isRecord(context) ||
@@ -248,7 +254,7 @@ export function assertSeededBundle(
       (context) =>
         !isRecord(context) ||
         context.schemaVersion !== 5 ||
-        (context.view === "pack_panel" &&
+        ((context.view === "pack_panel" || context.view === "agent_batch") &&
           !("conversationId" in context) &&
           !("toolCallId" in context) &&
           !("source" in context) &&

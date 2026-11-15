@@ -302,13 +302,36 @@ describe("candidate decision context version 5 (pack panel)", () => {
   } as const;
   const proposal = {
     ...member,
+    view: "agent_batch",
     source: "agent_proposal",
     proposedActionId: "00000000-0000-4000-8000-000000000483",
   } as const;
 
-  it("accepts a Member's own decision and a confirmed proposal", () => {
+  it("accepts a Member's own panel decision and a confirmed agent batch", () => {
     expect(candidateDecisionContextSchema.parse(member)).toEqual(member);
     expect(candidateDecisionContextSchema.parse(proposal)).toEqual(proposal);
+  });
+
+  it("pairs the agent batch view with a proposal source both ways", () => {
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...proposal,
+        view: "pack_panel",
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...proposal,
+        source: "member",
+        proposedActionId: null,
+      }).success,
+    ).toBe(false);
+    expect(
+      candidateDecisionContextSchema.safeParse({
+        ...member,
+        view: "agent_batch",
+      }).success,
+    ).toBe(false);
   });
 
   it("holds exactly the fourteen keys the database validator checks", () => {
@@ -366,7 +389,15 @@ describe("candidate decision context version 5 (pack panel)", () => {
       { proposedActionId: proposal.proposedActionId },
     ],
     ["a proposal decision without its proposal", { source: "agent_proposal" }],
+    [
+      "a panel decision that names a proposal",
+      {
+        source: "agent_proposal",
+        proposedActionId: proposal.proposedActionId,
+      },
+    ],
     ["an unknown source", { source: "agent" }],
+    ["an unknown view", { view: "agent_bulk" }],
     ["a version 1 key", { page: 1 }],
   ])("refuses %s", (_label, overrides) => {
     expect(

@@ -13,8 +13,10 @@ export {
   candidateDecisionSourceSchema,
   candidateDecisionSources,
   candidateDecisionViewModeSchema,
+  candidateDecisionViewAgentBatch,
   candidateDecisionViewModes,
   candidateDecisionViewPackPanel,
+  candidateDecisionViewsV5,
   type CandidateDecisionContext,
 } from "./candidate-decision-context.ts";
 export {
