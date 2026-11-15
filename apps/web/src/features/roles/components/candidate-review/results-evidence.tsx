@@ -67,24 +67,6 @@ const candidateStatusKeys = {
   undecidedEligible: "results.candidateStatus.undecidedEligible",
 } as const;
 
-const tierUnscoredKeys = {
-  notFullyScored: "results.tier.notFullyScored",
-  notJudged: "results.tier.notJudged",
-  pending: "results.tier.pending",
-} as const;
-
-const reasonUnscoredKeys = {
-  notFullyScored: "results.reason.notFullyScored",
-  notJudged: "results.reason.notJudged",
-  pending: "results.reason.pending",
-} as const;
-
-const trajectoryLabelKeys = {
-  fast: "results.trajectory.fast",
-  flat: "results.trajectory.flat",
-  steady: "results.trajectory.steady",
-} as const;
-
 /**
  * Whether a run can still produce the verdicts a candidate awaits. A run that
  * has ended (failed with its judging unfinished, cancelled or completed) never
@@ -236,58 +218,6 @@ export function CandidateStatus({
         <>{eligibilityText(t, status.eligibility, runStatus, fullyScored)}</>
       );
   }
-}
-
-export function matchText(t: Translate, row: SourcingResultsRowView): string {
-  if (row.eligibility !== "eligible") return t("results.match.notJudged");
-  if (!row.fullyScored) {
-    return row.matchScore === null
-      ? t("results.match.provisionalNotRanked")
-      : t("results.match.provisionalScore", {
-          score: scoreText(row.matchScore),
-        });
-  }
-  return row.evaluatedScore === null
-    ? t("results.match.notRanked")
-    : t("results.match.score", { score: scoreText(row.evaluatedScore) });
-}
-
-/** Stored scores have four decimal places; preserve threshold-neighbor values. */
-export function scoreText(score: number): string {
-  return new Intl.NumberFormat("en", { maximumFractionDigits: 4 }).format(
-    score,
-  );
-}
-
-/** S1 (PRO-300). A checklist row's evaluation is written synchronously at
- * persistence time, so an eligible row is always fully scored -- unlike a
- * legacy run, there is no "evaluating" state to account for here. */
-/** The Score/Match column header and cells share one key resolution, kept
- * out of JSX: the lint rule guarding catalog-backed copy flags a ternary of
- * two message-key literals written directly inside a `t()` call in JSX. */
-export function matchOrScoreColumnKey(
-  isChecklist: boolean,
-): "results.columns.match" | "results.columns.score" {
-  return isChecklist ? "results.columns.score" : "results.columns.match";
-}
-
-export function checklistScoreText(
-  t: Translate,
-  row: SourcingResultsRowView,
-): string {
-  // S6 (PRO-305): a survivor awaiting the AI judge shows its code-only score
-  // as provisional; the judge can still lower it or hide the row.
-  if (row.eligibility === "awaiting_judgement") {
-    return row.displayedScore === null
-      ? t("results.match.provisionalNotRanked")
-      : t("results.match.provisionalChecklist", {
-          score: scoreText(row.displayedScore),
-        });
-  }
-  if (row.eligibility !== "eligible") return t("results.match.notJudged");
-  return row.displayedScore === null
-    ? t("results.match.notRanked")
-    : t("results.match.score", { score: scoreText(row.displayedScore) });
 }
 
 /** S6 (PRO-305): the judge's four verdicts as plain words, keyed like
@@ -526,60 +456,6 @@ function requirementReading(
     currentYear,
   );
   return { text, caption: details.length === 0 ? null : details.join(" · ") };
-}
-
-/**
- * PRO-489. The requirements a near-miss row falls short of, each as the Why
- * chip reads it (label and status, or the judge's verdict), in the checklist's
- * own order. Empty for a row with no checklist evidence or one that met every
- * requirement it was checked against.
- */
-export function shortfallReadings(
-  t: Translate,
-  format: Format,
-  row: SourcingResultsRowView,
-  requirementLabels: Readonly<Record<string, string>>,
-): string[] {
-  if (row.checklistEvidence === null) return [];
-  const currentYear = new Date().getUTCFullYear();
-  return row.checklistEvidence.requirements
-    .filter((item) => item.status === "near" || item.status === "fail")
-    .map(
-      (item) =>
-        requirementReading(
-          t,
-          format,
-          row,
-          item,
-          requirementLabels[item.id] ?? item.id,
-          currentYear,
-          false,
-        ).text,
-    );
-}
-
-/**
- * The requirements a near-miss row could not be decided on, by label, in the
- * checklist's own order, split by why. A requirement the judge read the profile
- * for and could not decide is one the profile does not say enough about; a code
- * rule left unverified lacked the data to be checked (an employer's facts that
- * were never fetched, an employment history cut short), which says nothing
- * about the profile. Neither is a shortfall, but the Member needs each open
- * requirement named, in words that are true of it, to decide the person.
- */
-export function unconfirmedLabels(
-  row: SourcingResultsRowView,
-  requirementLabels: Readonly<Record<string, string>>,
-): Readonly<{ unchecked: string[]; undecided: string[] }> {
-  const open = (row.checklistEvidence?.requirements ?? []).filter(
-    (item) => item.status === "unverified",
-  );
-  const label = (item: (typeof open)[number]) =>
-    requirementLabels[item.id] ?? item.id;
-  return {
-    unchecked: open.filter((item) => item.judgement === null).map(label),
-    undecided: open.filter((item) => item.judgement !== null).map(label),
-  };
 }
 
 type RowCriterion = SourcingResultsReviewRowView["criteria"][number];
@@ -913,68 +789,4 @@ export function CandidateStatusIcon({
       )}
     />
   );
-}
-
-/** A row without saved Tier evidence may still be evaluating, may be
- * ineligible, or may be missing a complete evaluation. */
-export function unscoredKind(
-  row: SourcingResultsRowView,
-  runStatus: string,
-): "notFullyScored" | "notJudged" | "pending" {
-  if (row.eligibility !== "eligible") return "notJudged";
-  return runStatus === "evaluating" ? "pending" : "notFullyScored";
-}
-
-export function tierText(
-  t: Translate,
-  row: SourcingResultsRowView,
-  runStatus: string,
-): string {
-  return row.tier === null
-    ? row.fullyScored && row.evaluationKind === "not_ranked"
-      ? t("results.match.notRanked")
-      : t(tierUnscoredKeys[unscoredKind(row, runStatus)])
-    : t("results.tier.value", { tier: row.tier });
-}
-
-export function reasonText(
-  t: Translate,
-  row: SourcingResultsRowView,
-  runStatus: string,
-): string {
-  return (
-    row.rankingReason ?? t(reasonUnscoredKeys[unscoredKind(row, runStatus)])
-  );
-}
-
-/** One decimal place, e.g. "2.9" -- `results.trajectory.detail` and
- * `results.tenure.average` interpolate this as plain text, not an ICU
- * `{years, number}` placeholder, so the rounding happens here. */
-export function monthsToYearsText(months: number): string {
-  return (Math.round((months / 12) * 10) / 10).toFixed(1);
-}
-
-export function trajectoryText(
-  t: Translate,
-  row: SourcingResultsRowView,
-): string {
-  if (
-    row.trajectory.label === "unknown" ||
-    row.trajectory.spanMonths === null
-  ) {
-    return t("results.trajectory.unknown");
-  }
-  const label = t(trajectoryLabelKeys[row.trajectory.label]);
-  const detail = t("results.trajectory.detail", {
-    promotions: row.trajectory.promotions,
-    years: monthsToYearsText(row.trajectory.spanMonths),
-  });
-  return `${label}${detail}`;
-}
-
-export function tenureText(t: Translate, row: SourcingResultsRowView): string {
-  if (row.tenure.averageMonths === null) return t("results.tenure.unknown");
-  return t("results.tenure.average", {
-    years: monthsToYearsText(row.tenure.averageMonths),
-  });
 }

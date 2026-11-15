@@ -10,18 +10,12 @@ const mocks = vi.hoisted(() => ({
   loadSourcingRunReviewFacets: vi.fn(),
   loadWebServerConfig: vi.fn(),
   requireActiveMember: vi.fn(),
-  refresh: vi.fn(),
-  revalidatePath: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: mocks.loadWebServerConfig,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
-vi.mock("next/cache", () => ({
-  refresh: mocks.refresh,
-  revalidatePath: mocks.revalidatePath,
-}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
@@ -34,11 +28,10 @@ import {
   type CandidateDecisionSubmissionOptions,
 } from "./candidate-decision-submission";
 
-// The options the removed Sourcing tab's actions passed: its two context
-// versions and a page refresh. The submission is what these tests cover.
+// The fence is the caller's: these tests admit the context versions their forms
+// post, and the chat's pack panel (version 5 only) is covered with its action.
 const options: CandidateDecisionSubmissionOptions = Object.freeze({
   allowedVersions: Object.freeze(["2", "3"]),
-  refresh: () => mocks.refresh(),
 });
 const submitApproval = (_state: unknown, formData: FormData) =>
   submitCandidateApproval(formData, options);
@@ -405,7 +398,7 @@ describe("submitCandidateApproval", () => {
     expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
   });
 
-  it("returns the stored decision from the receipt and refreshes the page once without redirecting", async () => {
+  it("returns the stored decision from the receipt without redirecting", async () => {
     await expect(submitApproval(idle, approvalForm())).resolves.toEqual({
       status: "success",
       decision: {
@@ -417,8 +410,6 @@ describe("submitCandidateApproval", () => {
         reasonText: "Strong trajectory, Exact skill match",
       },
     });
-    expect(mocks.refresh).toHaveBeenCalledOnce();
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("treats a replayed receipt as success", async () => {
@@ -632,8 +623,6 @@ describe("submitCandidateApproval", () => {
         status: "error",
         code: "reason",
       });
-      expect(mocks.refresh).not.toHaveBeenCalled();
-      expect(mocks.revalidatePath).not.toHaveBeenCalled();
     },
   );
 
@@ -646,26 +635,22 @@ describe("submitCandidateApproval", () => {
     ["not_found", "unavailable"],
     ["ineligible", "unavailable"],
     ["suppressed", "suppressed"],
-  ])("maps %s to %s without refreshing", async (outcome, code) => {
+  ])("maps %s to %s", async (outcome, code) => {
     mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
     await expect(submitApproval(idle, approvalForm())).resolves.toMatchObject({
       status: "error",
       code,
     });
-    expect(mocks.refresh).not.toHaveBeenCalled();
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it.each(["idempotency_conflict", "state_conflict", "evidence_conflict"])(
-    "maps an approval's %s to conflict and refreshes the page it is stale on",
+    "maps an approval's %s to conflict",
     async (outcome) => {
       mocks.approveReviewedCandidate.mockResolvedValueOnce({ outcome });
       await expect(submitApproval(idle, approvalForm())).resolves.toMatchObject(
         { status: "error", code: "conflict" },
       );
-      expect(mocks.refresh).toHaveBeenCalledOnce();
-      expect(mocks.revalidatePath).not.toHaveBeenCalled();
       expect(mocks.close).toHaveBeenCalledOnce();
     },
   );
@@ -730,16 +715,6 @@ describe("submitCandidateApproval", () => {
       status: "error",
       code: "unavailable",
     });
-  });
-
-  it("keeps confirmed truth when the refresh throws", async () => {
-    mocks.refresh.mockImplementationOnce(() => {
-      throw new Error("refresh unavailable");
-    });
-    await expect(submitApproval(idle, approvalForm())).resolves.toMatchObject({
-      status: "success",
-    });
-    expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it("does not report a confirmed write as failed when closing the handle fails", async () => {
@@ -909,8 +884,6 @@ describe("submitCandidateRejection", () => {
         correlationId: expect.any(String),
         reason: expectedReason,
       });
-      expect(mocks.refresh).toHaveBeenCalledOnce();
-      expect(mocks.revalidatePath).not.toHaveBeenCalled();
     },
   );
 
@@ -1053,17 +1026,16 @@ describe("submitCandidateRejection", () => {
     ["role_brain_not_approved", "refused"],
     ["suppressed", "suppressed"],
     ["not_found", "refused"],
-  ])("maps %s to %s without refreshing", async (outcome, code) => {
+  ])("maps %s to %s", async (outcome, code) => {
     mocks.rejectReviewedCandidate.mockResolvedValueOnce({ outcome });
     await expect(
       submitRejection(idle, rejectionForm({ kind: "custom", text: "Reason" })),
     ).resolves.toMatchObject({ status: "error", code });
-    expect(mocks.refresh).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
   it.each(["idempotency_conflict", "state_conflict", "evidence_conflict"])(
-    "maps a rejection's %s to conflict and refreshes the page it is stale on",
+    "maps a rejection's %s to conflict",
     async (outcome) => {
       mocks.rejectReviewedCandidate.mockResolvedValueOnce({ outcome });
       await expect(
@@ -1072,13 +1044,11 @@ describe("submitCandidateRejection", () => {
           rejectionForm({ kind: "custom", text: "Reason" }),
         ),
       ).resolves.toMatchObject({ status: "error", code: "conflict" });
-      expect(mocks.refresh).toHaveBeenCalledOnce();
-      expect(mocks.revalidatePath).not.toHaveBeenCalled();
       expect(mocks.close).toHaveBeenCalledOnce();
     },
   );
 
-  it("refreshes and reports a stale Brain reason", async () => {
+  it("reports a stale Brain reason", async () => {
     mocks.rejectReviewedCandidate.mockResolvedValueOnce({
       outcome: "reason_stale",
     });
@@ -1092,8 +1062,6 @@ describe("submitCandidateRejection", () => {
         }),
       ),
     ).resolves.toEqual({ status: "error", code: "stale_reason" });
-    expect(mocks.refresh).toHaveBeenCalledOnce();
-    expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 
   it("names the stored decision on a conflict", async () => {
@@ -1123,15 +1091,6 @@ describe("submitCandidateRejection", () => {
       code: "conflict",
       existingDecision: { action: "approve", reason: null },
     });
-  });
-
-  it("keeps confirmed truth when the handle throws after the save", async () => {
-    mocks.refresh.mockImplementationOnce(() => {
-      throw new Error("refresh unavailable");
-    });
-    await expect(
-      submitRejection(idle, rejectionForm({ kind: "custom", text: "Reason" })),
-    ).resolves.toMatchObject({ status: "success" });
   });
 
   it("reports an uncertain command exception as unavailable and a replay as success", async () => {

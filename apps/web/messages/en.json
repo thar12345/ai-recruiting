@@ -1501,10 +1501,6 @@
       },
       "sourcing": {
         "results": {
-          "columns": {
-            "match": "Match",
-            "score": "Score"
-          },
           "why": {
             "chip": "{label} · {status}",
             "chipWithGrowth": "{label} · {status} · {growth}",
@@ -1575,36 +1571,6 @@
               "growth": "Growth",
               "ipo": "IPO"
             }
-          },
-          "match": {
-            "score": "{score}",
-            "notRanked": "Not ranked",
-            "notJudged": "Not judged",
-            "provisionalScore": "{score} · signal-only, scoring incomplete",
-            "provisionalChecklist": "{score} · provisional, AI check pending",
-            "provisionalNotRanked": "Not ranked · scoring incomplete"
-          },
-          "tier": {
-            "value": "Tier {tier, number}",
-            "notFullyScored": "Not fully scored",
-            "notJudged": "Not scored",
-            "pending": "Scoring…"
-          },
-          "reason": {
-            "notFullyScored": "Scoring did not finish for this candidate.",
-            "notJudged": "Only eligible candidates are scored.",
-            "pending": "Reason pending."
-          },
-          "trajectory": {
-            "fast": "Fast growth",
-            "steady": "Steady growth",
-            "flat": "Flat",
-            "unknown": "Not enough history",
-            "detail": " — {promotions, plural, =0 {No promotions} =1 {1 promotion} other {# promotions}} in {years} yrs"
-          },
-          "tenure": {
-            "average": "avg {years} yrs",
-            "unknown": "Not enough history"
           },
           "status": {
             "eligible": "Eligible",

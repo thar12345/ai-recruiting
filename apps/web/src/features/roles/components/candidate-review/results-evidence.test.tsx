@@ -14,11 +14,7 @@ import {
   CandidateStatusIcon,
   ChecklistEvidenceList,
   eligibilityText,
-  reasonText,
   statusIsScoring,
-  tenureText,
-  tierText,
-  trajectoryText,
   WhyChips,
   type Translate,
 } from "./results-evidence";
@@ -260,24 +256,6 @@ describe("evidence text", () => {
     expect(
       text((t) => eligibilityText(t, "suppressed", "completed", false)),
     ).toBe("Suppressed");
-  });
-
-  it("reads an unscored legacy row by why it is unscored", () => {
-    const unscored = { ...row, tier: null, rankingReason: null };
-    expect(text((t) => tierText(t, unscored, "evaluating"))).toBe("Scoring…");
-    expect(text((t) => reasonText(t, unscored, "evaluating"))).toBe(
-      "Reason pending.",
-    );
-  });
-
-  it("reads trajectory and tenure from the saved facts", () => {
-    expect(
-      text(
-        (t) =>
-          `${trajectoryText(t, { ...row, trajectory: { label: "steady", promotions: 1, spanMonths: 47 } })}`,
-      ),
-    ).toContain("Steady");
-    expect(text((t) => tenureText(t, row))).toContain("2.9");
   });
 });
 

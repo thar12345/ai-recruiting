@@ -36,7 +36,6 @@ const idSchema = z.uuid();
 
 const packOptions: CandidateDecisionSubmissionOptions = Object.freeze({
   allowedVersions: Object.freeze(["5"]),
-  refresh: null,
 });
 
 type Submit = (

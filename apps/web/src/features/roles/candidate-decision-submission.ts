@@ -31,9 +31,8 @@ import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-resu
 /**
  * PRO-329. Approve and Reject from a results row. They write exactly what
  * `approve_reviewed_candidate` and `reject_reviewed_candidate` write, and stay
- * on the page: a confirmed save
- * returns the stored decision for the row to show, and the screen refreshes to
- * reconcile counts. Nothing here redirects.
+ * on the page: a confirmed save returns the stored decision for the row to
+ * show. Nothing here redirects or refreshes a page.
  *
  * PRO-344: each submission also carries where the row sat (see
  * `candidate-decision-context.ts`). The form is validated against the same
@@ -49,26 +48,13 @@ import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-resu
  */
 
 /**
- * What differs between the two places a candidate is decided from. The Sourcing
- * tab posts a version 2 or 3 context and refreshes its page; the chat's pack
- * panel posts version 5 and never refreshes, because the chat is not the page
- * that holds the counts. A form whose context is another version than the
- * caller allows is invalid, so one surface cannot post the other's shape.
+ * What the caller fixes. A form whose context is another version than the
+ * caller allows is invalid, so one surface cannot post another's shape. The
+ * chat's pack panel, the one caller, allows version 5 only.
  */
 export type CandidateDecisionSubmissionOptions = Readonly<{
   allowedVersions: readonly string[];
-  /** Reconciles the page the decision was made on, or null where none is. */
-  refresh: (() => void) | null;
 }>;
-
-/** A failed refresh must not hide a decision that is already stored. */
-function reconcile(options: CandidateDecisionSubmissionOptions): void {
-  try {
-    options.refresh?.();
-  } catch {
-    // The row shows the stored decision regardless.
-  }
-}
 
 const keys = new Set([
   "roleId",
@@ -254,9 +240,6 @@ export async function submitCandidateApproval(
       const decision = conflict
         ? await existingDecision(database, actor, parsed.data)
         : undefined;
-      // The stored decision is another Member's or an earlier run's; the page
-      // the Member is looking at is stale until it is read again.
-      if (conflict) reconcile(options);
       return {
         status: "error",
         code: conflict ? "conflict" : "unavailable",
@@ -273,7 +256,6 @@ export async function submitCandidateApproval(
         .map((code) => candidateReviewApprovalReasonLabels[code])
         .join(", "),
     });
-    reconcile(options);
     return { status: "success", decision: saved };
   } catch {
     return saved === null
@@ -392,10 +374,8 @@ export async function submitCandidateRejection(
         return { status: "error", code: "superseded" };
       if (result.outcome === "suppressed")
         return { status: "error", code: "suppressed" };
-      if (result.outcome === "reason_stale") {
-        reconcile(options);
+      if (result.outcome === "reason_stale")
         return { status: "error", code: "stale_reason" };
-      }
       if (
         result.outcome === "reason_required" ||
         result.outcome === "reason_invalid" ||
@@ -410,7 +390,6 @@ export async function submitCandidateRejection(
         ].includes(result.outcome)
       ) {
         const decision = await existingDecision(database, actor, common.data);
-        reconcile(options);
         return {
           status: "error",
           code: "conflict",
@@ -435,7 +414,6 @@ export async function submitCandidateRejection(
             ? candidateReviewStandardReasonLabels[reason.value.code]
             : null,
     });
-    reconcile(options);
     return { status: "success", decision: saved };
   } catch {
     return saved === null
