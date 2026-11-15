@@ -75,6 +75,14 @@ export type AgentEvalFocus = Readonly<{
 export const agentEvalHistoryLimit = 24;
 
 /**
+ * Where the earlier turns take their request keys and generated ids from. Both
+ * sit above every other `testUuid` seed of a world (the evaluated turn's, the
+ * preset candidates', the fake ids), so a history never shares an id with them.
+ */
+const agentEvalHistoryKeySeed = 20_000;
+const agentEvalHistoryIdSeed = 21_000;
+
+/**
  * An earlier turn of the same conversation: the Member's words and the model
  * steps a scripted model plays for it. It runs through the real runner, so its
  * tool calls and brief writes are saved as a chat would have saved them.
@@ -485,9 +493,10 @@ function stringField(value: unknown, key: string): string | null {
 
 /**
  * Plays the world's earlier turns, oldest first, in one new conversation, each
- * through the real runner with its own scripted model. They use ids from 8200
- * up, apart from the evaluated turn's, and leave the conversation for it to
- * continue; the id is null when there is no history.
+ * through the real runner with its own scripted model. They use the ids of
+ * `agentEvalHistoryKeySeed` and `agentEvalHistoryIdSeed` up, which nothing else
+ * in a world takes, and leave the conversation for it to continue; the id is
+ * null when there is no history.
  */
 async function replayHistory(
   input: Readonly<{
@@ -507,7 +516,7 @@ async function replayHistory(
   let ids = 0;
   for (const [index, earlier] of input.history.entries()) {
     const label = `The eval history turn ${index + 1}`;
-    const keys = testUuid(8600 + index);
+    const keys = testUuid(agentEvalHistoryKeySeed + index);
     const started = await input.store.requestAgentTurn({
       ...input.actor,
       conversationId,
@@ -526,7 +535,7 @@ async function replayHistory(
         clock: { nowMs: () => Date.now() },
         doors: input.store,
         model: new FakeAgentModel(earlier.steps),
-        newId: () => testUuid(8200 + (ids += 1)),
+        newId: () => testUuid(agentEvalHistoryIdSeed + (ids += 1)),
         sink: silentSink,
         toolbox: input.toolbox,
       },

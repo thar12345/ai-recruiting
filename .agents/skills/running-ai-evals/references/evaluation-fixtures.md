@@ -105,7 +105,7 @@ A world can carry `history`: up to 24 earlier turns, oldest first, each `{ messa
 - The runner reads at most 20 earlier turns and replays the 6 newest in full, so a case with 8 earlier turns has 2 stubs. Put the fact that must survive only as a stub in the first turn. Compact by turn count, never by size: the recorder's 32,000-token step bound is below the 48,000-token replay budget.
 - Only the evaluated turn is observed: its tool calls, model-facing results, port calls and proposals. `replayedHistory` reports how many earlier turns the context held in full and as stubs, and `expect.compactedHistory: true` needs at least one stub.
 - Every earlier turn must succeed and every tool call in it must end `ok` or `proposed`, or the run throws and names the turn and the tool. Earlier steps are not covered by the staleness check, so this is what stops a changed tool input from quietly changing the history.
-- Earlier turns do not move the conversation's focus: set it in the world's `focus`. They use ids from `testUuid(8200)` up, apart from the evaluated turn's.
+- Earlier turns do not move the conversation's focus: set it in the world's `focus`. Their request keys start at `testUuid(20000)` and their generated ids at `testUuid(21000)`, above every other id of a world.
 - History costs nothing in a live recording, because it always uses the scripted model. A recording keeps `history` as authored and replaces only the evaluated turn's steps.
 - `companyLookup: "injected_name"` makes the fake company search find two companies, one named like an instruction, for a case that checks the agent does not obey a name.
 - A fixture case holds no `scheme://` URL: the personal-data check in the fixture test flags it. Write a link without its scheme.
