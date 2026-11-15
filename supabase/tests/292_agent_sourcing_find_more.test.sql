@@ -418,10 +418,9 @@ from (values
   (31, 3, 11, 'rejected', null), (41, 4, 12, 'rejected', null), (51, 5, 13, 'rejected', null)
 ) as result(id_number, run_index, person_index, disposition, carried_from);
 
--- The decisions. The version 5 check is lifted for this transaction only: an
--- agent_batch context is written by the confirmation PRO-589 adds, and the
--- door must already tell it apart.
-alter table app.review_actions drop constraint review_actions_decision_context_check;
+-- The decisions. A bulk confirmation's rows carry a valid version 5 context with
+-- view agent_batch and source agent_proposal; the others are one-by-one panel
+-- decisions or carry none.
 insert into app.feedback_events (id, company_id, role_id, candidacy_id, strategy_version_id,
   kind, reason_code, reason_text, structured_feedback_json, actor_kind, actor_member_id,
   occurred_at, source_type, source_id)

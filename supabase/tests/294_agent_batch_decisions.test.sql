@@ -10,7 +10,7 @@
 -- tool call and proposal doors.
 begin;
 
-select plan(49);
+select plan(60);
 
 -- 1. The revision row. The web writes the new view, but no worker does.
 select ok(exists (select 1 from app.schema_revisions as revision
@@ -352,6 +352,122 @@ select is((select pg_catalog.count(*)::integer
     and entry.value ->> 'action' in ('candidate_review.approved', 'candidate_review.rejected')
     and entry.value ->> 'proposedActionId' = :'p1_proposal_id'),
   2, 'the turn audit lists both decisions as made through the proposal');
+
+-- 10. A find-more continuation that is only queued does not supersede its parent:
+-- the parent's people can still be decided through a confirmed batch, and the
+-- queued child holds no row for the decision made after it was requested.
+set local role provena_migrator;
+insert into app.job_runs (
+  id, job_type, workload_lane, subject_type, subject_id, status, attempt_number,
+  idempotency_key, input_json, correlation_id
+) values (
+  '00000000-0000-4000-8000-0000002946d1', 'execute-sourcing-scan-v1', 'bulk',
+  'sourcing_run', '00000000-0000-4000-8000-0000002946d2', 'pending'::app.work_status, 1,
+  'pgtap-agent-batch-find-more-child', '{}'::jsonb, pg_catalog.gen_random_uuid());
+insert into app.sourcing_runs (
+  id, role_id, strategy_id, run_number, source, strategy_version_id,
+  role_brain_version_id, requested_batch_size, status, requested_by_member_id,
+  job_run_id, correlation_id, parent_run_id, lineage_kind, lineage_root_run_id,
+  page_size, requested_match_count)
+select '00000000-0000-4000-8000-0000002946d2', parent.role_id, parent.strategy_id,
+  parent.run_number + 1, parent.source, parent.strategy_version_id,
+  parent.role_brain_version_id, parent.requested_batch_size, 'queued'::app.run_status,
+  parent.requested_by_member_id, '00000000-0000-4000-8000-0000002946d1',
+  pg_catalog.gen_random_uuid(), parent.id, 'continuation', parent.id, 100, 50
+from app.sourcing_runs as parent
+where parent.id = :'a_completed_run_id'::uuid;
+
+set local role provena_web;
+select is((select run_json ->> 'runSuperseded'
+  from private.load_sourcing_run_review_facets(
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid,
+    array[:'a4_id'::uuid], false, false) as facets
+  where facets.run_json is not null),
+  'false', 'a parent whose find-more child is only queued is not superseded');
+select pg_catalog.set_config('provena.agent_context', :'pc1_ctx', true);
+select outcome from private.reject_reviewed_candidate(
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+  '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid, :'a4_id'::uuid,
+  :'a4_cand'::uuid, :'a4_snap'::uuid, '00000000-0000-4000-8000-000000029471', :'a4_lock'::bigint,
+  'pending', '00000000-0000-4000-8000-0000002945a4', pg_catalog.gen_random_uuid(),
+  'standard', 'too_senior', 1, null, null, null,
+  (:'cb1_ctx'::jsonb || '{"cardOrdinal":2}'::jsonb), null) \gset late_
+select is(:'late_outcome'::text, 'rejected',
+  'a confirmed batch can still decide a person of the parent while its child is queued');
+select pg_catalog.set_config('provena.agent_context', '', true);
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_array(rr.review_disposition,
+    (select pg_catalog.count(*)::integer from app.review_actions as action
+      where action.sourcing_run_result_id = rr.id and action.action = 'reject'
+        and action.decision_context_json ->> 'view' = 'agent_batch'))
+  from app.sourcing_run_results as rr where rr.id = :'a4_id'::uuid),
+  pg_catalog.jsonb_build_array('rejected', 1),
+  'the late decision on the parent is stored as an agent batch decision');
+select is((select pg_catalog.count(*)::integer from app.sourcing_run_results
+  where sourcing_run_id = '00000000-0000-4000-8000-0000002946d2'),
+  0, 'the queued child holds no row for a decision made on the parent after it was requested');
+
+-- 11. Once the child completed, its parent is superseded: the facets say so and
+-- the door refuses a person of the parent without writing anything.
+update app.job_runs
+set status = 'succeeded'::app.work_status, completed_at = pg_catalog.transaction_timestamp()
+where id = '00000000-0000-4000-8000-0000002946d1';
+update app.sourcing_runs
+set status = 'completed'::app.run_status, completed_at = pg_catalog.transaction_timestamp()
+where id = '00000000-0000-4000-8000-0000002946d2';
+set local role provena_web;
+select is((select run_json ->> 'runSuperseded'
+  from private.load_sourcing_run_review_facets(
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid,
+    array[:'a5_id'::uuid], false, false) as facets
+  where facets.run_json is not null),
+  'true', 'a parent whose find-more child completed is superseded');
+select pg_catalog.set_config('provena.agent_context', :'pc1_ctx', true);
+select outcome from private.reject_reviewed_candidate(
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+  '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid, :'a5_id'::uuid,
+  :'a5_cand'::uuid, :'a5_snap'::uuid, '00000000-0000-4000-8000-000000029471', :'a5_lock'::bigint,
+  'pending', '00000000-0000-4000-8000-0000002945a5', pg_catalog.gen_random_uuid(),
+  'standard', 'too_senior', 1, null, null, null,
+  (:'cb1_ctx'::jsonb || '{"cardOrdinal":3}'::jsonb), null) \gset superseded_
+select is(:'superseded_outcome'::text, 'run_superseded',
+  'a confirmed batch cannot decide a person of a parent whose child completed');
+select pg_catalog.set_config('provena.agent_context', '', true);
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_build_array(rr.review_disposition,
+    (select pg_catalog.count(*)::integer from app.review_actions as action
+      where action.sourcing_run_result_id = rr.id))
+  from app.sourcing_run_results as rr where rr.id = :'a5_id'::uuid),
+  pg_catalog.jsonb_build_array('pending', 0),
+  'the refused person of the superseded parent stays pending with no review action');
+select is((select pg_catalog.count(*)::integer from app.idempotency_records
+  where scope like 'candidate-review-%'
+    and idempotency_key = '00000000-0000-4000-8000-0000002945a5'),
+  0, 'the refusal leaves no idempotency record');
+
+-- 12. PRO-588's feedback door counts the confirmed batch's decisions apart from
+-- one-by-one ones: two rejections and one approval, all through the proposal.
+update app.agent_conversations
+set company_id = '00000000-0000-4000-8000-000000029421',
+  role_id = '00000000-0000-4000-8000-000000029431'
+where id = :'t_conversation_id'::uuid;
+update app.strategies
+set agent_conversation_id = :'t_conversation_id'::uuid
+where id = '00000000-0000-4000-8000-000000029461';
+set local role provena_web;
+select outcome, feedback_json from private.load_agent_sourcing_feedback(
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+  :'t_conversation_id'::uuid, '00000000-0000-4000-8000-000000029431',
+  :'a_completed_run_id'::uuid) \gset fb_
+select is(:'fb_outcome'::text, 'loaded', 'the feedback door reads the chat''s search with a confirmed batch on it');
+select is(:'fb_feedback_json'::jsonb -> 'decided',
+  '{"approved": {"agentBatch": 1, "oneByOne": 0}, "rejected": {"agentBatch": 2, "oneByOne": 0}}'::jsonb,
+  'a confirmed batch''s decisions count as agentBatch and none as oneByOne');
+select is(:'fb_feedback_json'::jsonb -> 'standardReasons',
+  '[{"code": "too_senior", "counts": {"agentBatch": 2, "oneByOne": 0}}]'::jsonb,
+  'the batch''s standard reason counts as agentBatch too');
 
 select * from finish();
 rollback;
