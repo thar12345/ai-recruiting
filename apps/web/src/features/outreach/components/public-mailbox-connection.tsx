@@ -1,15 +1,25 @@
 "use client";
 
 import { useActionState, useEffect, useTransition } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { CheckCircle2Icon, MailIcon, ShieldCheckIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  CheckCircle2Icon,
+  CircleHelpIcon,
+  LoaderCircleIcon,
+  MailIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
+import { ProvenaMark } from "@/components/product/provena-mark";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -21,6 +31,7 @@ import type {
 import { requestPublicMailboxConnectionAction } from "../public-mailbox-actions";
 
 const initial: PublicMailboxConnectionState = { status: "idle" };
+const connectionSteps = ["signIn", "review", "done"] as const;
 
 export function PublicMailboxConnection({
   data,
@@ -56,23 +67,37 @@ export function PublicMailboxConnection({
     return () => clearInterval(timer);
   }, [connecting, settled, router]);
   const unavailable = view === null || view.status === "revoked";
-  const submitVariant = connecting ? "outline" : "default";
   const title = kind === "admin" ? t("adminTitle") : t("title");
+  const submitVariant =
+    connecting || view?.authorizationUrl != null ? "ghost" : "outline";
   return (
-    <main className="min-h-screen bg-background px-4 py-10 text-foreground sm:py-16">
+    <main className="min-h-svh bg-background px-4 py-8 text-foreground sm:py-12">
       <DocumentTitle>{title}</DocumentTitle>
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-6">
-        <p className="type-label text-muted-foreground">{t("brand")}</p>
-        <Card>
-          <CardHeader>
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-7">
+        <header className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <ProvenaMark className="size-8" priority />
+            <span className="type-brand-title font-semibold tracking-tight">
+              {t("brand")}
+            </span>
+          </div>
+          <span className="type-label text-muted-foreground">
+            {t("workspace")}
+          </span>
+        </header>
+        <Card className="gap-6 rounded-2xl py-6 shadow-sm sm:py-8">
+          <CardHeader className="gap-3 px-5 sm:px-8">
+            <p className="type-label font-medium text-muted-foreground">
+              {kind === "admin" ? t("adminEyebrow") : t("eyebrow")}
+            </p>
             <CardTitle>
-              <h1 className="type-page-title">{title}</h1>
+              <h1 className="type-display-title tracking-tight">{title}</h1>
             </CardTitle>
-            <CardDescription>
+            <CardDescription className="text-pretty">
               {kind === "admin" ? t("adminDescription") : t("description")}
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex min-w-0 flex-col gap-5">
+          <CardContent className="flex min-w-0 flex-col gap-6 px-5 sm:px-8">
             {unavailable ? (
               <>
                 <Alert>
@@ -91,36 +116,41 @@ export function PublicMailboxConnection({
               </>
             ) : view !== null ? (
               <>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <p className="type-body text-muted-foreground">
-                    {view.roleTitle === null
-                      ? t("invitedForCompany", { company: view.companyName })
-                      : t("invitedFor", {
-                          company: view.companyName,
-                          role: view.roleTitle,
-                        })}
-                  </p>
-                  <dl>
-                    <dt className="type-label">{t("email")}</dt>
-                    <dd className="type-body font-medium break-all">
-                      {view.email}
-                    </dd>
-                  </dl>
-                  <p className="type-caption text-muted-foreground">
-                    {t("expires", {
-                      date: format.dateTime(
-                        new Date(view.expiresAt),
-                        "shortDate",
-                      ),
-                    })}
-                  </p>
+                <div className="flex min-w-0 gap-3 rounded-xl border bg-muted/40 p-4">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-card text-card-foreground">
+                    <MailIcon className="size-4" aria-hidden="true" />
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <p className="type-label text-muted-foreground">
+                      {view.roleTitle === null
+                        ? t("invitedForCompany", { company: view.companyName })
+                        : t("invitedFor", {
+                            company: view.companyName,
+                            role: view.roleTitle,
+                          })}
+                    </p>
+                    <dl>
+                      <dt className="sr-only">{t("email")}</dt>
+                      <dd className="type-section-title font-semibold break-all">
+                        {view.email}
+                      </dd>
+                    </dl>
+                    <p className="type-caption text-muted-foreground">
+                      {t("expires", {
+                        date: format.dateTime(
+                          new Date(view.expiresAt),
+                          "shortDate",
+                        ),
+                      })}
+                    </p>
+                  </div>
                 </div>
                 {kind === "admin" ? (
                   <>
                     <h2 className="type-section-title">
                       {t("adminStepsTitle")}
                     </h2>
-                    <ol className="list-decimal space-y-3 pl-5 type-body">
+                    <ol className="list-decimal space-y-4 pl-5 type-body marker:font-semibold marker:text-muted-foreground">
                       <li>{t("adminStepOne")}</li>
                       <li>{t("adminStepTwo")}</li>
                       <li>{t("adminStepThree")}</li>
@@ -129,23 +159,33 @@ export function PublicMailboxConnection({
                       href="https://admin.google.com/ac/owl/list"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className={buttonVariants({ variant: "outline" })}
+                      className={buttonVariants({
+                        variant: "outline",
+                        className:
+                          "h-auto min-h-11 py-3 whitespace-normal motion-reduce:transition-none",
+                      })}
                     >
                       {t("adminGoogleLink")}
+                      <ArrowUpRightIcon aria-hidden="true" />
                     </a>
                     <p className="type-caption text-muted-foreground">
                       {t("adminWarning")}
                     </p>
                   </>
                 ) : view.remediationRequired ? (
-                  <Alert variant="warning">
+                  <Alert variant="warning" className="gap-y-2 rounded-xl p-4">
+                    <CircleHelpIcon aria-hidden="true" />
                     <AlertTitle>{t("remediationTitle")}</AlertTitle>
                     <AlertDescription>
                       {t("remediationDescription")}
                     </AlertDescription>
                   </Alert>
                 ) : view.status === "connected" ? (
-                  <Alert variant="success" role="status">
+                  <Alert
+                    variant="success"
+                    role="status"
+                    className="gap-y-2 rounded-xl p-5"
+                  >
                     <CheckCircle2Icon aria-hidden="true" />
                     <AlertTitle>{t("completeTitle")}</AlertTitle>
                     <AlertDescription>
@@ -156,7 +196,8 @@ export function PublicMailboxConnection({
                   view.status === "uncertain" ||
                   view.status === "expired" ? (
                   <>
-                    <Alert variant="warning">
+                    <Alert variant="warning" className="gap-y-2 rounded-xl p-4">
+                      <CircleHelpIcon aria-hidden="true" />
                       <AlertTitle>{t("failedTitle")}</AlertTitle>
                       <AlertDescription>
                         {t("failedDescription")}
@@ -164,7 +205,11 @@ export function PublicMailboxConnection({
                     </Alert>
                     <form action={action}>
                       <input type="hidden" name="token" value={token} />
-                      <Button type="submit" disabled={pending}>
+                      <Button
+                        type="submit"
+                        disabled={pending}
+                        className="min-h-11 w-full motion-reduce:transition-none"
+                      >
                         {pending ? t("starting") : t("connectAgain")}
                       </Button>
                     </form>
@@ -178,54 +223,129 @@ export function PublicMailboxConnection({
                   </>
                 ) : (
                   <>
-                    <p className="type-body">{t("noLogin")}</p>
-                    <Alert variant="info" role="note">
-                      <ShieldCheckIcon aria-hidden="true" />
-                      <AlertTitle>{t("privacyTitle")}</AlertTitle>
-                      <AlertDescription>
-                        <p>{t("privacyDescription")}</p>
-                        <p>{t("unibox")}</p>
-                      </AlertDescription>
-                    </Alert>
-                    <p className="type-body">{t("noSending")}</p>
-                    <p className="type-caption text-muted-foreground">
-                      {t("limit")}
-                    </p>
-                    {view.authorizationUrl !== null ? (
-                      <a
-                        href={view.authorizationUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={buttonVariants()}
+                    <ol
+                      className="grid gap-3 sm:grid-cols-3"
+                      aria-label={t("stepsLabel")}
+                    >
+                      {connectionSteps.map((step, index) => (
+                        <li
+                          key={step}
+                          className="flex items-center gap-2.5 sm:items-start"
+                        >
+                          <span
+                            className="flex size-6 shrink-0 items-center justify-center rounded-full border type-label font-medium text-muted-foreground"
+                            aria-hidden="true"
+                          >
+                            {format.number(index + 1)}
+                          </span>
+                          <span className="pt-0.5 type-label font-medium">
+                            {t(`steps.${step}`)}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    <section
+                      aria-labelledby="mailbox-permissions"
+                      className="flex flex-col gap-3"
+                    >
+                      <h2
+                        id="mailbox-permissions"
+                        className="flex items-center gap-2 type-section-title font-semibold"
                       >
-                        <MailIcon aria-hidden="true" data-icon="inline-start" />
-                        {t("connect")}
-                      </a>
-                    ) : connecting ? (
-                      <div role="status" className="flex flex-col gap-1">
-                        <p className="type-label">{t("pendingTitle")}</p>
-                        <p className="type-body text-muted-foreground">
-                          {t("pendingDescription")}
-                        </p>
-                      </div>
-                    ) : null}
-                    <form action={action}>
-                      <input type="hidden" name="token" value={token} />
-                      <Button
-                        type="submit"
-                        className="w-full"
-                        variant={submitVariant}
-                        disabled={pending}
-                      >
-                        {pending
-                          ? connecting
-                            ? t("checking")
-                            : t("starting")
-                          : connecting
-                            ? t("check")
-                            : t("connect")}
-                      </Button>
-                    </form>
+                        <ShieldCheckIcon
+                          className="size-4 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        {t("privacyTitle")}
+                      </h2>
+                      <p className="type-body text-muted-foreground">
+                        {t("privacyDescription")}
+                      </p>
+                      <p className="type-body text-muted-foreground">
+                        {t("unibox")}
+                      </p>
+                    </section>
+                    <div className="flex flex-col gap-3 border-t pt-5">
+                      <p className="type-body">{t("noSending")}</p>
+                      <p className="type-caption text-muted-foreground">
+                        {t("limit")}
+                      </p>
+                    </div>
+                    <div className="flex flex-col gap-3">
+                      {view.authorizationUrl !== null ? (
+                        <>
+                          <p role="status" className="type-body font-medium">
+                            {t("readyTitle")}
+                          </p>
+                          <a
+                            href={view.authorizationUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-describedby="mailbox-google-handoff"
+                            className={buttonVariants({
+                              variant: "outline",
+                              className:
+                                "min-h-12 w-full gap-3 motion-reduce:transition-none",
+                            })}
+                          >
+                            <GoogleMark />
+                            {t("connect")}
+                          </a>
+                          <p
+                            id="mailbox-google-handoff"
+                            className="text-center type-caption text-muted-foreground"
+                          >
+                            {t("googleHandoff")}
+                          </p>
+                        </>
+                      ) : connecting ? (
+                        <div
+                          role="status"
+                          className="flex items-start gap-3 rounded-xl bg-muted/50 p-4"
+                        >
+                          <LoaderCircleIcon
+                            className="mt-0.5 size-4 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
+                          <div className="flex flex-col gap-1">
+                            <p className="type-label font-semibold">
+                              {t("pendingTitle")}
+                            </p>
+                            <p className="type-body text-muted-foreground">
+                              {t("pendingDescription")}
+                            </p>
+                          </div>
+                        </div>
+                      ) : null}
+                      <form action={action}>
+                        <input type="hidden" name="token" value={token} />
+                        <Button
+                          type="submit"
+                          className="min-h-11 w-full gap-3 motion-reduce:transition-none"
+                          variant={submitVariant}
+                          disabled={pending}
+                        >
+                          {pending ? (
+                            <LoaderCircleIcon
+                              className="animate-spin motion-reduce:animate-none"
+                              aria-hidden="true"
+                            />
+                          ) : !connecting && view.authorizationUrl === null ? (
+                            <GoogleMark />
+                          ) : null}
+                          {pending
+                            ? connecting
+                              ? t("checking")
+                              : t("starting")
+                            : connecting || view.authorizationUrl !== null
+                              ? t("check")
+                              : t("connect")}
+                        </Button>
+                      </form>
+                      <p className="text-center type-caption text-muted-foreground">
+                        {t("noLogin")}
+                      </p>
+                    </div>
                     {state.status === "unavailable" ? (
                       <Alert variant="destructive">
                         <AlertDescription>
@@ -233,8 +353,14 @@ export function PublicMailboxConnection({
                         </AlertDescription>
                       </Alert>
                     ) : null}
-                    <div className="flex flex-col gap-1">
-                      <h2 className="type-label">{t("helpTitle")}</h2>
+                    <div className="flex flex-col gap-2 border-t pt-5">
+                      <h2 className="flex items-center gap-2 type-label font-semibold">
+                        <CircleHelpIcon
+                          className="size-4 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        {t("helpTitle")}
+                      </h2>
                       <p className="type-caption text-muted-foreground">
                         {t("helpDescription")}
                       </p>
@@ -244,8 +370,27 @@ export function PublicMailboxConnection({
               </>
             ) : null}
           </CardContent>
+          <CardFooter className="justify-center px-5 py-4 sm:px-8">
+            <p className="text-center type-caption text-muted-foreground">
+              {t("footer")}
+            </p>
+          </CardFooter>
         </Card>
       </div>
     </main>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <Image
+      src="/brand/google-g.png"
+      alt=""
+      width={200}
+      height={204}
+      className="h-4 w-auto"
+      aria-hidden="true"
+      unoptimized
+    />
   );
 }

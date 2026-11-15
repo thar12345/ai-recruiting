@@ -4921,7 +4921,7 @@
     "MailboxConnection": {
       "title": "Connect your work email",
       "brand": "Provena",
-      "description": "Your team has invited you to connect your Google Workspace email for recruiting outreach.",
+      "description": "Connect your Google Workspace email so your Provena team can manage recruiting outreach.",
       "invitedFor": "For {company} · {role}",
       "email": "Email to connect",
       "expires": "This link expires {date}.",
@@ -4933,7 +4933,7 @@
       "connect": "Continue with Google",
       "starting": "Preparing your connection…",
       "pendingTitle": "Your connection is being prepared",
-      "pendingDescription": "This can take a moment. Check again to continue with Google or see the result.",
+      "pendingDescription": "We’ll update this page automatically. When it’s ready, continue to Google to choose your work account.",
       "check": "Check connection",
       "checking": "Checking…",
       "completeTitle": "Your email is connected",
@@ -4958,7 +4958,19 @@
       "connectAgain": "Connect again",
       "remediationTitle": "Your connection needs a review",
       "remediationDescription": "Please contact the person who sent this invitation. They need to review the connection before you try again. No outreach has been started.",
-      "invitedForCompany": "For {company}"
+      "invitedForCompany": "For {company}",
+      "workspace": "Google Workspace",
+      "eyebrow": "Your email. Your hiring team.",
+      "adminEyebrow": "Administrator guide",
+      "stepsLabel": "How to connect your email",
+      "steps": {
+        "signIn": "Sign in with Google",
+        "review": "Review permissions",
+        "done": "We’ll take it from here"
+      },
+      "readyTitle": "Ready to continue to Google",
+      "googleHandoff": "Google opens in a new tab. After approving access, return here to see your connection status.",
+      "footer": "Questions? Contact the person who sent you this invitation."
     }
   },
   "DesignSystem": {

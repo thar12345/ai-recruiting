@@ -658,6 +658,35 @@ describe("public email connection", () => {
       screen.getByRole("button", { name: publicCopy.check }),
     ).toBeVisible();
   });
+  it("keeps one Google action when an authorization URL arrives before the status refresh", () => {
+    const data = invitation();
+    if (data.status !== "ready") throw new Error("fixture");
+    renderWithIntl(
+      <PublicMailboxConnection
+        data={{
+          ...data,
+          view: {
+            ...data.view,
+            authorizationUrl: "https://accounts.google.com/o/oauth2/auth",
+          },
+        }}
+        token={"c".repeat(43)}
+        kind="connect"
+      />,
+    );
+    expect(
+      screen.getByRole("link", { name: publicCopy.connect }),
+    ).toHaveAccessibleDescription(publicCopy.googleHandoff);
+    expect(
+      screen.queryByRole("button", { name: publicCopy.connect }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: publicCopy.check }),
+    ).toBeVisible();
+    expect(screen.getByText(publicCopy.privacyDescription)).toBeVisible();
+    expect(screen.getByText(publicCopy.unibox)).toBeVisible();
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
   it.each(["connected", "failed", "uncertain", "expired", "revoked"] as const)(
     "renders settled %s without automatically requesting consent",
     (status) => {

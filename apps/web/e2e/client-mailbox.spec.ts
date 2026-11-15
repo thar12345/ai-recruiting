@@ -105,6 +105,11 @@ for (const width of [1440, 320]) {
         body: await publicPage.screenshot({ fullPage: true }),
         contentType: "image/png",
       });
+      await expectNoAccessibilityViolations({
+        page: publicPage,
+        testInfo,
+        attachmentName: `client-admin-help-axe-${width}`,
+      });
       await publicPage.goto(connectionUrl);
       await expect(
         publicPage.getByText(publicCopy.privacyDescription),
@@ -118,10 +123,27 @@ for (const width of [1440, 320]) {
         testInfo,
         attachmentName: `client-consent-axe-${width}`,
       });
+      await publicPage.emulateMedia({ colorScheme: "dark" });
+      await expect(publicPage.locator("html")).toHaveClass(/dark/u);
+      await expectNoAccessibilityViolations({
+        page: publicPage,
+        testInfo,
+        attachmentName: `client-consent-dark-axe-${width}`,
+      });
+      await testInfo.attach(`client-consent-dark-${width}`, {
+        body: await publicPage.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+      await publicPage.emulateMedia({ colorScheme: "light" });
+      await expect(publicPage.locator("html")).not.toHaveClass(/dark/u);
       await publicPage
         .getByRole("button", { name: publicCopy.connect, exact: true })
         .click();
       await expect(publicPage.getByText(publicCopy.pendingTitle)).toBeVisible();
+      await testInfo.attach(`client-preparing-${width}`, {
+        body: await publicPage.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
       await settleSyntheticClientMailbox(fixture.email, "initialize");
       await publicPage.reload();
       await expect(
@@ -130,6 +152,15 @@ for (const width of [1440, 320]) {
           exact: true,
         }),
       ).toHaveAttribute("href", /^https:\/\/accounts\.google\.com\//u);
+      await testInfo.attach(`client-google-ready-${width}`, {
+        body: await publicPage.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+      await expectNoAccessibilityViolations({
+        page: publicPage,
+        testInfo,
+        attachmentName: `client-google-ready-axe-${width}`,
+      });
       // No Google navigation or credentials: fixture supplies the provider's
       // exact address response through the worker's protected settlement door.
       await settleSyntheticClientMailbox(fixture.email, "connected");
@@ -140,6 +171,11 @@ for (const width of [1440, 320]) {
       await testInfo.attach(`client-connected-${width}`, {
         body: await publicPage.screenshot({ fullPage: true }),
         contentType: "image/png",
+      });
+      await expectNoAccessibilityViolations({
+        page: publicPage,
+        testInfo,
+        attachmentName: `client-connected-axe-${width}`,
       });
       expect(await readSyntheticClientMailbox(fixture.email)).toMatchObject({
         status: "connected",
