@@ -6,10 +6,11 @@ const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   reject: vi.fn(),
 }));
-vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: mocks.approve,
-  rejectCandidateFromResultsAction: mocks.reject,
-}));
+const actions = {
+  approve: (state: unknown, formData: FormData) =>
+    mocks.approve(state, formData),
+  reject: (state: unknown, formData: FormData) => mocks.reject(state, formData),
+};
 
 import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type {
@@ -125,6 +126,7 @@ function renderControls(
 ) {
   return renderWithIntl(
     <WithDecisionSaves
+      actions={actions}
       rows={[{ fullName: "Jane Doe", resultId: row.resultId, review: row }]}
     >
       <CandidateDecisionControls
@@ -515,6 +517,7 @@ describe("CandidateDecisionControls", () => {
     await clickApprove();
     rerender(
       <WithDecisionSaves
+        actions={actions}
         rows={[
           { fullName: "Jane Doe", resultId: stored.resultId, review: stored },
         ]}
@@ -697,6 +700,7 @@ describe("CandidateDecisionControls", () => {
     };
     const ui = (row: SourcingResultsReviewRowView) => (
       <WithDecisionSaves
+        actions={actions}
         rows={[{ fullName: "Jane Doe", resultId: row.resultId, review: row }]}
       >
         <CandidateDecisionControls
@@ -737,6 +741,7 @@ describe("CandidateDecisionControls", () => {
       <>
         <button type="button">elsewhere</button>
         <WithDecisionSaves
+          actions={actions}
           rows={[
             {
               fullName: "Jane Doe",

@@ -255,7 +255,7 @@ test.describe("application shell", () => {
     ).toBeHidden();
   });
 
-  test("exposes state seams for the Sourcing tab", async ({
+  test("tells a Member who does not get the chat that sourcing is not available on the tab", async ({
     page,
     syntheticSession,
   }) => {
@@ -265,31 +265,10 @@ test.describe("application shell", () => {
     );
 
     await page.goto(`/roles/${storedRole.roleId}/sourcing`);
-    // A Role with no stored strategy shows the chat's empty state rather than
-    // sample chips. This Role's Brain is not approved, so the composer stays
-    // closed with a named reason, and the chat list still offers a new persona.
     await expect(
-      page.getByRole("heading", {
-        name: role.sourcing.chat.emptyTitle,
-        exact: true,
-      }),
+      page.getByText(role.sourcing.unavailableTitle, { exact: true }),
     ).toBeVisible();
-    await expect(
-      page.getByLabel(role.sourcing.chat.inputLabel, { exact: true }),
-    ).toBeDisabled();
-    await expect(
-      page.getByText(role.sourcing.chat.notEditableBrainNotApproved, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page
-        .getByRole("navigation", {
-          exact: true,
-          name: role.sourcing.threads.navLabel,
-        })
-        .getByRole("button", { exact: true, name: role.sourcing.threads.new }),
-    ).toBeVisible();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
   });
 
   test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({

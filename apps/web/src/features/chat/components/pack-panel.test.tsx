@@ -17,10 +17,6 @@ vi.mock("@/features/chat/pack-decision-actions", () => ({
   approveCandidateFromPackAction: mocks.approve,
   rejectCandidateFromPackAction: mocks.reject,
 }));
-vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: vi.fn(),
-  rejectCandidateFromResultsAction: vi.fn(),
-}));
 
 import {
   packPanelFixture,

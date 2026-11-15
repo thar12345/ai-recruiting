@@ -4,7 +4,8 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
-import { test } from "./authenticated-test";
+import { test as authenticatedTest } from "./authenticated-test";
+import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
 import {
@@ -12,13 +13,6 @@ import {
   seedExaCardsChat,
   type ExaCardRow,
 } from "./sourcing-cards-fixture";
-import {
-  chatLink,
-  chatList,
-  drawerStrip,
-  hasHorizontalOverflow,
-  sourcingWorkspace,
-} from "./sourcing-chat-locators";
 import {
   createSourcingFixture,
   drawSourcingLabelSamples,
@@ -34,8 +28,31 @@ import {
 
 const sourcing = englishMessages.Product.Role.sourcing;
 const copy = sourcing.calibration;
-const threads = sourcing.threads;
+const landingCopy = sourcing.landing;
 const verdict = sourcing.results.why.verdict;
+
+const test = authenticatedTest.extend<{ chat: ChatFixture }>({
+  chat: async ({ syntheticSession }, provide) => {
+    const chat = await createChatFixture(syntheticSession);
+    try {
+      await provide(chat);
+    } finally {
+      await chat.dispose();
+    }
+  },
+});
+
+// One chat prompt is active at a time, and a fixture activates its own when the
+// database has none, so these stories run one after another.
+test.describe.configure({ mode: "serial" });
+
+function hasHorizontalOverflow(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
+}
 
 /** The judgement requirement of the judged Exa version, which the sample asks
  * about: the text of the rule, not its label. */
@@ -92,13 +109,23 @@ function rowName(remaining: number): string {
   return `Calibration (${String(remaining)} to label)`;
 }
 
-async function openSourcing(page: Page, roleId: string): Promise<void> {
+/** The Sourcing tab of a Member who gets the chat: the landing, with the
+ * Calibration row below it. */
+async function openSourcing(
+  page: Page,
+  chat: ChatFixture,
+  roleId: string,
+): Promise<void> {
+  await chat.enroll();
   await page.goto(`/roles/${roleId}/sourcing`);
-  await sourcingWorkspace(page);
+  await waitForLandmark(
+    page.getByRole("region", { exact: true, name: landingCopy.title }),
+  );
 }
 
-test.describe("the Calibration card in the chat list column (PRO-491)", () => {
+test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
   test("labels a sampled profile from the Calibration card and stores independent labels", async ({
+    chat,
     page,
     syntheticSession,
   }, testInfo) => {
@@ -111,12 +138,10 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     const pipelineBefore = await readSourcingPipelineFootprint(fixture.roleId);
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openSourcing(page, fixture.roleId);
+    await openSourcing(page, chat, fixture.roleId);
 
-    // The card closes the chat list column and is closed until asked for.
-    const region = await waitForLandmark(
-      chatList(page).getByRole("region", { exact: true, name: copy.title }),
-    );
+    // The card sits below the landing and is closed until asked for.
+    const region = await waitForLandmark(calibrationRegion(page));
     const row = calibrationRow(page);
     await expect(row).toHaveText(rowName(sampled.length));
     await expect(row).toHaveAttribute("aria-expanded", "false");
@@ -138,25 +163,15 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     await expect(region).not.toHaveText(
       /near.miss|\bmatch\b|\bhidden\b|\brank\b|\bscore\b|\btier\b/iu,
     );
-    await expect(region.getByText(sourcing.candidateCard.evidence)).toHaveCount(
-      0,
-    );
+    await expect(region.getByText("Match evidence")).toHaveCount(0);
     await expect(region.locator("[data-slot=badge]")).toHaveCount(0);
     await expect(region.getByRole("radio", { checked: true })).toHaveCount(0);
-    // The sample fits the 16rem column: nothing in the card scrolls sideways
-    // or runs out past the column's edge.
+    // The sample fits the card: nothing in it scrolls sideways.
     expect(
       await region.evaluate(
         (element) => element.scrollWidth > element.clientWidth,
       ),
     ).toBe(false);
-    const column = await chatList(page).boundingBox();
-    const firstCard = await articles.first().boundingBox();
-    expect(column).not.toBeNull();
-    expect(firstCard).not.toBeNull();
-    expect(firstCard!.x + firstCard!.width).toBeLessThanOrEqual(
-      column!.x + column!.width + 1,
-    );
     await testInfo.attach("calibration-card-1280", {
       body: await region.screenshot({ animations: "disabled" }),
       contentType: "image/png",
@@ -224,15 +239,20 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
       articles.filter({ hasText: labelledName }).getByRole("radio"),
     ).toHaveCount(0);
 
-    // A refresh without a reload, as the status poll does (the chat's own link
-    // asks the server for the page again): the count stays what the door says,
-    // so the label is not taken off it a second time.
+    // A refresh without a reload (the tab's own link asks the server for the
+    // page again): the count stays what the door says, so the label is not
+    // taken off it a second time.
     const refreshed = page.waitForResponse(
       (response) =>
         response.request().method() === "GET" &&
         new URL(response.url()).searchParams.has("_rsc"),
     );
-    await chatLink(page, threads.untitled).click();
+    await page
+      .getByRole("link", {
+        exact: true,
+        name: englishMessages.Product.Role.header.tabs.sourcing,
+      })
+      .click();
     await refreshed;
     await expect(row).toHaveText(rowName(sampled.length - 1));
     await expect(
@@ -309,7 +329,9 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     // first Member's label, and closes the card. The person the second Member
     // labelled is still the first Member's to label.
     await page.reload();
-    await sourcingWorkspace(page);
+    await waitForLandmark(
+      page.getByRole("region", { exact: true, name: landingCopy.title }),
+    );
     await expect(calibrationRow(page)).toHaveText(rowName(sampled.length - 1));
     await expect(calibrationRow(page)).toHaveAttribute(
       "aria-expanded",
@@ -337,6 +359,7 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
   });
 
   test("shows an empty state, not an error, before the draw and once every profile is redacted", async ({
+    chat,
     page,
     syntheticSession,
   }, testInfo) => {
@@ -344,7 +367,7 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     const fixture = await roleWithSearch(syntheticSession.ids.memberId);
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openSourcing(page, fixture.roleId);
+    await openSourcing(page, chat, fixture.roleId);
     await expect(calibrationRow(page)).toHaveText(rowName(0));
     await calibrationRow(page).click();
     let region = calibrationRegion(page);
@@ -361,7 +384,9 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
       0,
     );
     await page.reload();
-    await sourcingWorkspace(page);
+    await waitForLandmark(
+      page.getByRole("region", { exact: true, name: landingCopy.title }),
+    );
     await calibrationRow(page).click();
     region = calibrationRegion(page);
     await expect(region.getByText(copy.empty.unavailable.title)).toBeVisible();
@@ -381,6 +406,7 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
   });
 
   test("withholds a suppressed person's sample and leaves the others to label", async ({
+    chat,
     page,
     syntheticSession,
   }) => {
@@ -397,7 +423,7 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openSourcing(page, fixture.roleId);
+    await openSourcing(page, chat, fixture.roleId);
     await expect(calibrationRow(page)).toHaveText(rowName(sampled.length - 1));
     await calibrationRow(page).click();
     const region = calibrationRegion(page);
@@ -412,6 +438,7 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
   });
 
   test("opens as a sheet at phone width, traps focus and returns it on Escape, with no horizontal overflow and no axe violations", async ({
+    chat,
     page,
     syntheticSession,
   }, testInfo) => {
@@ -421,16 +448,10 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     const sampled = await readSourcingSampleNames(fixture.roleId);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await openSourcing(page, fixture.roleId);
-    // The list is a drawer below the lg breakpoint; the row is at its foot.
-    await drawerStrip(page).click();
-    const drawer = page.getByRole("dialog", {
-      exact: true,
-      name: threads.navLabel,
-    });
-    await expect(drawer).toBeVisible();
-    const row = drawer.getByRole("button", { name: rowName(sampled.length) });
+    await openSourcing(page, chat, fixture.roleId);
+    const row = page.getByRole("button", { name: rowName(sampled.length) });
     await expect(row).toBeVisible();
+    await expectHydrated(row);
 
     await row.click();
     const sheet = page.getByRole("dialog", {
@@ -464,14 +485,13 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
       testInfo,
     });
 
-    // Escape closes the sheet alone and returns focus to the row that opened it.
+    // Escape closes the sheet and returns focus to the row that opened it.
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
-    await expect(drawer).toBeVisible();
     await expect(row).toBeFocused();
 
-    // Labels are held above the drawer: label a sample, close the sheet and the
-    // drawer, open them again, and the sample is confirmed, not offered again.
+    // Labels are held above the sheet: label a sample, close the sheet, open it
+    // again, and the sample is confirmed, not offered again.
     await row.click();
     const card = sheet.getByRole("article").first();
     const labelledName = await card
@@ -489,15 +509,8 @@ test.describe("the Calibration card in the chat list column (PRO-491)", () => {
     await expect(card.getByRole("status")).toHaveText(copy.labelled);
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
-    await page.keyboard.press("Escape");
-    await expect(drawer).toBeHidden();
 
-    await drawerStrip(page).click();
-    const reopened = page.getByRole("dialog", {
-      exact: true,
-      name: threads.navLabel,
-    });
-    const reopenedRow = reopened.getByRole("button", {
+    const reopenedRow = page.getByRole("button", {
       name: rowName(sampled.length - 1),
     });
     await expect(reopenedRow).toBeVisible();

@@ -4,6 +4,7 @@ import type { SourcingResultsRowView } from "@/features/roles/sourcing-results-v
 
 import {
   CandidateDecisionSavesProvider,
+  type CandidateDecisionActions,
   type CandidateDecisionActor,
 } from "./candidate-decision-saves";
 
@@ -17,9 +18,11 @@ export const decisionActor: CandidateDecisionActor = Object.freeze({
  * it but is rendered alone. `rows` are the page's rows, which the provider
  * reads the stored decisions and the candidates' names from. */
 export function WithDecisionSaves({
+  actions,
   children,
   rows = [],
 }: Readonly<{
+  actions: CandidateDecisionActions;
   children: ReactNode;
   rows?: readonly Pick<
     SourcingResultsRowView,
@@ -27,7 +30,11 @@ export function WithDecisionSaves({
   >[];
 }>) {
   return (
-    <CandidateDecisionSavesProvider actor={decisionActor} rows={rows}>
+    <CandidateDecisionSavesProvider
+      actions={actions}
+      actor={decisionActor}
+      rows={rows}
+    >
       {children}
     </CandidateDecisionSavesProvider>
   );

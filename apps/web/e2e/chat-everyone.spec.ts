@@ -5,7 +5,6 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
 import { setChatRolloutEveryone } from "./chat-rollout-switch";
 import { waitForLandmark } from "./landmarks";
-import { composer } from "./sourcing-chat-locators";
 import { createSourcingFixture } from "./sourcing-fixture";
 
 const sourcing = englishMessages.Product.Role.sourcing;
@@ -53,7 +52,6 @@ test.describe("the chat for every active Member", () => {
     await expect(
       region.getByRole("link", { name: landingCopy.start }),
     ).toHaveAttribute("href", `/chat?role=${role.roleId}`);
-    await expect(composer(page)).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await expectNoAccessibilityViolations({
       attachmentName: "sourcing-landing-everyone-axe",
@@ -80,7 +78,11 @@ test.describe("the chat for every active Member", () => {
         }),
       ).toBeVisible();
       await page.goto(`/roles/${role.roleId}/sourcing`);
-      await expect(composer(page)).toBeVisible();
+      await expect(
+        page.getByText(englishMessages.Product.Role.sourcing.unavailableTitle, {
+          exact: true,
+        }),
+      ).toBeVisible();
       await expect(
         page.getByRole("region", { exact: true, name: landingCopy.title }),
       ).toHaveCount(0);

@@ -793,11 +793,6 @@ test.describe("the Found by column", () => {
       syntheticSession.ids.memberId,
       foundBySeeds,
     );
-    const fay = fixture.candidates[0];
-    const hal = fixture.candidates[2];
-    if (fay?.threadId == null || hal?.threadId == null) {
-      throw new Error("The found-by fixture lost a chat.");
-    }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/roles/${fixture.roleId}/candidates`);
     const region = await pipelineRegion(page);
@@ -807,21 +802,15 @@ test.describe("the Found by column", () => {
       pipeline.getByRole("columnheader", { name: candidates.foundBy.column }),
     ).toBeVisible();
     const found = pipeline.getByRole("row", { name: /Fay Found/u });
-    await expect(
-      found.getByRole("link", { name: "SDRs from competitors" }),
-    ).toHaveAttribute(
-      "href",
-      `/roles/${fixture.roleId}/sourcing?thread=${fay.threadId}`,
-    );
+    await expect(found.getByText("SDRs from competitors")).toBeVisible();
+    await expect(found.getByRole("link")).toHaveCount(0);
     const untitled = pipeline.getByRole("row", { name: /Hal Untitled/u });
     await expect(
-      untitled.getByRole("link", {
-        name: englishMessages.Product.Role.sourcing.threads.untitled,
-      }),
-    ).toHaveAttribute(
-      "href",
-      `/roles/${fixture.roleId}/sourcing?thread=${hal.threadId}`,
-    );
+      untitled.getByText(
+        englishMessages.Product.Role.sourcing.threads.untitled,
+      ),
+    ).toBeVisible();
+    await expect(untitled.getByRole("link")).toHaveCount(0);
     const imported = pipeline.getByRole("row", { name: /Gus Imported/u });
     await expect(
       imported.getByText(candidates.foundBy.import, { exact: true }),
@@ -839,18 +828,14 @@ test.describe("the Found by column", () => {
     const dialog = page.getByRole("dialog", { name: "Fay Found" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(candidates.foundBy.column)).toBeVisible();
-    await expect(
-      dialog.getByRole("link", { name: "SDRs from competitors" }),
-    ).toHaveAttribute(
-      "href",
-      `/roles/${fixture.roleId}/sourcing?thread=${fay.threadId}`,
-    );
+    await expect(dialog.getByText("SDRs from competitors")).toBeVisible();
     await expect(
       dialog.getByRole("heading", { name: detail.pipeline.title }),
     ).toBeVisible();
+    await expect(dialog.getByText("SDRs from competitors")).toBeVisible();
     await expect(
       dialog.getByRole("link", { name: "SDRs from competitors" }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expectNoAccessibilityViolations({
       attachmentName: "role-candidates-found-by-sheet-light-axe-results",
       page,
@@ -871,7 +856,7 @@ test.describe("the Found by column", () => {
     const region = await pipelineRegion(page);
 
     await expect(
-      region.getByRole("link", { name: "SDRs from competitors" }),
+      region.getByText("SDRs from competitors").first(),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await attachScreenshot(page, testInfo, "role-candidates-found-by-phone");
@@ -883,9 +868,7 @@ test.describe("the Found by column", () => {
 
     await region.getByRole("button", { name: "Fay Found" }).click();
     const dialog = page.getByRole("dialog", { name: "Fay Found" });
-    await expect(
-      dialog.getByRole("link", { name: "SDRs from competitors" }),
-    ).toBeVisible();
+    await expect(dialog.getByText("SDRs from competitors")).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await expectNoAccessibilityViolations({
       attachmentName: "role-candidates-found-by-phone-sheet-light-axe-results",
