@@ -134,8 +134,11 @@ export function createSlackInboxRepository(
       `,
       );
       const row = oneRow(rows, createError);
-      if (row.outcome === "connection_not_found") {
-        return Object.freeze({ outcome: "connection_not_found" as const });
+      if (
+        row.outcome === "connection_not_found" ||
+        row.outcome === "not_client_channel"
+      ) {
+        return Object.freeze({ outcome: row.outcome });
       }
       const webhookInboxId = uuid(row.webhookInboxId);
       if (webhookInboxId === null) throw createError("invalid_result");

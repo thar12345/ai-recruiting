@@ -634,7 +634,12 @@ describe("schema compatibility", () => {
     // worker never calls them, and a notification event it cannot route stays
     // pending for the new worker's sweep, so the web minimum and the ledger
     // floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114185836");
+    // The client-channel Slack message revision replaces the Slack event
+    // intake with the same signature and one new outcome that stores nothing.
+    // A new web build reads that outcome but never needs it, so no minimum
+    // moves. An older web build answers it 503 until it is replaced, and
+    // Slack's retry reaches the new build; only a refused message is affected.
+    expect(MAX_SCHEMA_REVISION).toBe("20261115171840");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261113231000");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114185836");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

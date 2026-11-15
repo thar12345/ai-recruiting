@@ -122,11 +122,13 @@ async function acceptEventCallback(
       payloadSha256: createHash("sha256").update(body.bytes).digest("hex"),
       receivedAt,
     });
-    // A revoked global Slack connection stores nothing. Slack is still told
-    // 202: a retry would land on the same revoked row, and repeated failures
-    // would make Slack stop delivering to a connection an operator may restore.
-    return accepted.outcome === "connection_not_found"
-      ? settle(empty(202), "dropped", "connection_not_found", eventType)
+    // A revoked global Slack connection, or a message outside every client
+    // channel, stores nothing. Slack is still told 202: a retry would be
+    // refused the same way, and repeated failures would make Slack stop
+    // delivering to a connection an operator may restore.
+    return accepted.outcome === "connection_not_found" ||
+      accepted.outcome === "not_client_channel"
+      ? settle(empty(202), "dropped", accepted.outcome, eventType)
       : settle(empty(202), accepted.outcome, null, eventType);
   } catch {
     return settle(empty(503), "unavailable", "accept_failed", eventType);

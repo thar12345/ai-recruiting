@@ -28,7 +28,9 @@ export type AcceptSlackEventResult =
     }>
   | Readonly<{ outcome: "duplicate"; webhookInboxId: string }>
   /** The global Slack connection row is revoked; nothing was stored. */
-  | Readonly<{ outcome: "connection_not_found" }>;
+  | Readonly<{ outcome: "connection_not_found" }>
+  /** A message outside every client channel; nothing was stored. */
+  | Readonly<{ outcome: "not_client_channel" }>;
 
 export interface SlackInboxIntakePort {
   readonly acceptSlackEvent: (
