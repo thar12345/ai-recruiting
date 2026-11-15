@@ -1330,6 +1330,21 @@ describe("loadSourcingPackDecisionCandidates", () => {
     });
   });
 
+  it("hands the selection the pack's requirements, protected ones included, beside each candidate", async () => {
+    const world = decisionPorts();
+    const seen: string[][] = [];
+    await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: (_candidate, packRequirements) => {
+        seen.push(packRequirements.map((requirement) => requirement.id));
+        return false;
+      },
+    });
+
+    expect(seen).toHaveLength(6);
+    expect(seen[0]).toEqual(["held-the-role", "early-career", "payments"]);
+  });
+
   it("reads both bands for any", async () => {
     const world = decisionPorts();
     const result = await loadSourcingPackDecisionCandidates(world.port, {

@@ -14,6 +14,7 @@ import type {
   RoleIntakePort,
   SourcingBriefPort,
   SourcingHiddenVerdictsPort,
+  SourcingReviewFacetsPort,
   SourcingWorkspacePort,
   SourcingCardProfilesPort,
   SourcingPacksPort,
@@ -85,6 +86,7 @@ export type AgentToolPorts = Pick<
   Pick<SourcingRunPort, "loadSourcingRunResultsPage"> &
   SourcingCardProfilesPort &
   SourcingPacksPort &
+  SourcingReviewFacetsPort &
   SourcingBriefPort &
   AgentSourcingSearchPort &
   AgentSourcingThreadPort &

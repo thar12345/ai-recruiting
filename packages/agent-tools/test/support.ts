@@ -47,6 +47,7 @@ export function unusedPorts(): AgentToolPorts {
     saveAgentSourcingSearch: vi.fn(),
     loadSourcingCardProfiles: vi.fn(),
     loadSourcingRunHiddenVerdicts: vi.fn(),
+    loadSourcingRunReviewFacets: vi.fn(),
     loadSourcingRunResultsPage: vi.fn(),
     preflightDraftRole: vi.fn(),
     searchActiveRoleCompanies: vi.fn(),

@@ -150,6 +150,11 @@ const schemaPins = [
     sha256: "24a16369777f337857f0759f7c13eadd1da51e8c0ca3500902a1278ca25e8d84",
     version: 1,
   },
+  {
+    name: "sourcing_propose_decisions",
+    sha256: "861933a99c043653c5f67a9bdec532f71e4eb46560f24193e837e7acde716612",
+    version: 1,
+  },
 ] as const;
 
 /**
@@ -296,7 +301,11 @@ const declarations = [
 ] as const;
 
 /** The tools that propose a paid or irreversible action for a Member to confirm. */
-const confirmTierTools = ["sourcing_find_more", "sourcing_propose_search"];
+const confirmTierTools = [
+  "sourcing_find_more",
+  "sourcing_propose_search",
+  "sourcing_propose_decisions",
+];
 const confirmTiers = [
   "spend",
   "reach_people",
@@ -416,6 +425,39 @@ describe("the agent tool catalogue", () => {
     });
   });
 
+  it("declares sourcing_propose_decisions as a Role-scoped candidate-decision tool with no gate", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "sourcing_propose_decisions",
+    );
+
+    expect(tool).toMatchObject({
+      gates: [],
+      personalData: "candidate",
+      resultKind: "candidate_decision_proposal",
+      scope: "role",
+      tier: "candidate_decision",
+    });
+  });
+
+  it("offers sourcing_propose_decisions only with a Role in focus, whatever the gates", () => {
+    const names = (focus: ToolFocus, gates: readonly RuntimeGate[]) =>
+      selectOfferedTools({ catalogue: agentToolCatalogue, focus, gates }).map(
+        (tool) => tool.name,
+      );
+
+    for (const gates of [[], runtimeGates]) {
+      expect(names({ companyId: null, roleId: null }, gates)).not.toContain(
+        "sourcing_propose_decisions",
+      );
+      expect(
+        names({ companyId: ids.companyA, roleId: null }, gates),
+      ).not.toContain("sourcing_propose_decisions");
+      expect(
+        names({ companyId: ids.companyA, roleId: ids.roleA }, gates),
+      ).toContain("sourcing_propose_decisions");
+    }
+  });
+
   it("gives every confirm-tier tool an executor of its name, version and gates, and every executor a tool", () => {
     const confirmTools = agentToolCatalogue.filter((tool) =>
       confirmTiers.includes(tool.tier),
@@ -451,6 +493,8 @@ describe("the agent tool catalogue", () => {
       "requestSourcingRun",
       "executeProposedAction",
       "proposalExecutors",
+      "approveReviewedCandidate",
+      "rejectReviewedCandidate",
       "confirmation/",
     ];
 
@@ -648,7 +692,8 @@ describe("the agent tool catalogue", () => {
         // 20,000: the owner raised the cap from 16,000 for the rest of milestone 3 when
         // sourcing_propose_search took the offered tools to 16,047 characters;
         // sourcing_find_more and sourcing_get_feedback took the worst case (Company
-        // and Role in focus, only the exa_search gate open) to 17,698.
+        // and Role in focus, only the exa_search gate open) to 17,698;
+        // sourcing_propose_decisions took that worst case to 19,318.
         expect(specs.length).toBeLessThanOrEqual(20_000);
         combinations += 1;
       }

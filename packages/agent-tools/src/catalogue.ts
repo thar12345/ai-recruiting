@@ -16,6 +16,7 @@ import { sourcingExplainRun } from "./sourcing/sourcing-explain-run.ts";
 import { sourcingFindMore } from "./sourcing/sourcing-find-more.ts";
 import { sourcingGetBrief } from "./sourcing/sourcing-get-brief.ts";
 import { sourcingGetFeedback } from "./sourcing/sourcing-get-feedback.ts";
+import { sourcingProposeDecisions } from "./sourcing/sourcing-propose-decisions.ts";
 import { sourcingProposeSearch } from "./sourcing/sourcing-propose-search.ts";
 import { sourcingUpdateBrief } from "./sourcing/sourcing-update-brief.ts";
 import { sourcingGetPack } from "./sourcing/sourcing-get-pack.ts";
@@ -43,4 +44,5 @@ export const agentToolCatalogue: readonly AgentTool[] = Object.freeze([
   sourcingProposeSearch,
   sourcingGetFeedback,
   sourcingFindMore,
+  sourcingProposeDecisions,
 ]);

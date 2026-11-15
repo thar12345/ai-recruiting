@@ -32,6 +32,8 @@ export type AgentToolFakeCandidate = Readonly<{
   band: "match" | "near_miss";
   currentCompanyName: string | null;
   currentTitle: string | null;
+  /** A decision already made on the row, which leaves the undecided read. */
+  decided?: "approved" | "rejected";
   /** False for a row still awaiting judgement, which carries no evidence. */
   evidenceReady?: boolean;
   fullName: string;
@@ -45,6 +47,8 @@ export type AgentToolFakeCandidate = Readonly<{
   resultId: string;
   /** One status per run requirement, in the run's requirement order. */
   statuses: readonly AgentToolFakeRequirementStatus[];
+  /** Suppressed in the Role's Company: the facets door will not offer them. */
+  suppressed?: boolean;
 }>;
 
 export type AgentToolFakeRun = Readonly<{
@@ -59,6 +63,12 @@ export type AgentToolFakeRun = Readonly<{
   threadId: string;
   threadNumber: number;
   versionId: string;
+  /** What the review facets door says of the run itself; all well by default. */
+  review?: Readonly<{
+    roleActive?: boolean;
+    roleBrainApproved?: boolean;
+    runSuperseded?: boolean;
+  }>;
 }>;
 
 type BriefItem = Readonly<{ section: string; text: string }>;
@@ -339,13 +349,19 @@ export function fakeResultsPage(
     band?: "all" | "match" | "near_miss" | undefined;
     page: number;
     pageSize: 25 | 50 | 100;
+    review?: "all" | "approved" | "rejected" | "undecided" | undefined;
   }>,
 ): LoadSourcingRunResultsPagePortResult {
   const banded = run.candidates.filter(
     (row) =>
-      query.band === undefined ||
-      query.band === "all" ||
-      row.band === query.band,
+      (query.band === undefined ||
+        query.band === "all" ||
+        row.band === query.band) &&
+      (query.review === undefined ||
+        query.review === "all" ||
+        (query.review === "undecided"
+          ? row.decided === undefined
+          : row.decided === query.review)),
   );
   const start = (query.page - 1) * query.pageSize;
   const rows = banded

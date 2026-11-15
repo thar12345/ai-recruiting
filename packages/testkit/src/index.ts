@@ -60,6 +60,8 @@ export {
   agentToolFakeCompanies,
   agentToolFakeIds,
   agentToolFakeRoles,
+  fakeCandidacyId,
+  fakeSnapshotId,
   type AgentToolFakeCompany,
   type AgentToolFakeJobDescriptionPage,
   type AgentToolFakeMember,

@@ -68,6 +68,7 @@ const context: ProposalExecutorContext = {
   correlationId: "00000000-0000-4000-8000-0000000000c4",
   idempotencyKey: proposalId,
   ports,
+  proposal: { conversationId: "00000000-0000-4000-8000-0000000000c5" },
 };
 
 const landed = {

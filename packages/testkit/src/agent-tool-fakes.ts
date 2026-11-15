@@ -371,6 +371,15 @@ const defaultMembers: readonly AgentToolFakeMember[] = Object.freeze([
  * per-method scenario forces a closed outcome or a thrown error, and `calls`
  * records every port method that ran, so a test can prove none did.
  */
+/** The Candidacy the fake review facets name for a result, so a test can predict it. */
+export function fakeCandidacyId(resultId: string): string {
+  return `${resultId.slice(0, 24)}ca${resultId.slice(26)}`;
+}
+/** The saved profile the fake review facets name for a result. */
+export function fakeSnapshotId(resultId: string): string {
+  return `${resultId.slice(0, 24)}5a${resultId.slice(26)}`;
+}
+
 export class FakeAgentToolPorts implements AgentToolPorts {
   readonly calls: AgentToolPortMethod[] = [];
   /** The audit context active for each call, parallel to `calls`; null when none. */
@@ -1000,6 +1009,81 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         return Promise.resolve({ outcome: "run_not_found" as const });
       }
       return Promise.resolve(fakeResultsPage(run, command));
+    };
+
+  /**
+   * The review facets door as the fake serves it: an undecided candidate is
+   * pending and reviewable, unless the run's candidate is suppressed or already
+   * decided; the run is superseded, inactive or unapproved only when its
+   * `review` says so. Lock versions are one, and the Candidacy and the saved
+   * profile are named from the result id, so a test can predict them.
+   */
+  readonly loadSourcingRunReviewFacets: AgentToolPorts["loadSourcingRunReviewFacets"] =
+    (command) => {
+      const scenario = this.#enter("loadSourcingRunReviewFacets");
+      if (
+        scenario === "actor_forbidden" ||
+        scenario === "invalid_request" ||
+        scenario === "not_found"
+      ) {
+        return Promise.resolve({
+          outcome:
+            scenario === "not_found" ? ("run_not_found" as const) : scenario,
+        });
+      }
+      const run = this.#run(command.roleId, command.runId);
+      if (run === undefined) {
+        return Promise.resolve({ outcome: "run_not_found" as const });
+      }
+      const wanted = new Set(command.resultIds.map((id) => id.toLowerCase()));
+      const candidates = run.candidates.filter((row) =>
+        wanted.has(row.resultId.toLowerCase()),
+      );
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        rows: candidates.map((row) => ({
+          candidacyId: fakeCandidacyId(row.resultId),
+          candidacyLockVersion: "1",
+          criteria: null,
+          decision: null,
+          profile: null,
+          profileSnapshotId: fakeSnapshotId(row.resultId),
+          resultId: row.resultId,
+          reviewDisposition:
+            row.decided ?? ("pending" as "approved" | "pending" | "rejected"),
+          reviewable: row.decided === undefined && row.suppressed !== true,
+          strategyVersionId: run.versionId,
+          unavailableReason:
+            row.decided !== undefined
+              ? ("already_decided" as const)
+              : row.suppressed === true
+                ? ("suppressed" as const)
+                : null,
+        })),
+        run: {
+          approvedCount: run.candidates.filter(
+            (row) => row.decided === "approved",
+          ).length,
+          readyCount: candidates.length,
+          rejectedCount: run.candidates.filter(
+            (row) => row.decided === "rejected",
+          ).length,
+          rejectionReasons: {
+            brain: [],
+            brainVersionId: null,
+            standardCatalogVersion: 1,
+            standards: [],
+          },
+          roleActive: run.review?.roleActive ?? true,
+          roleBrainApproved: run.review?.roleBrainApproved ?? true,
+          runId: run.runId,
+          runSuperseded: run.review?.runSuperseded ?? false,
+          undecidedCount: run.candidates.filter(
+            (row) => row.decided === undefined,
+          ).length,
+          unavailableCount: 0,
+        },
+      });
     };
 
   readonly loadSourcingCardProfiles: AgentToolPorts["loadSourcingCardProfiles"] =

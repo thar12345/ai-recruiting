@@ -920,7 +920,10 @@ export async function loadSourcingPackDecisionCandidates(
       band: SourcingPackDecisionBand;
       packId: string;
       roleId: string;
-      select: (candidate: SourcingPackDecisionSelectable) => boolean;
+      select: (
+        candidate: SourcingPackDecisionSelectable,
+        requirements: readonly AgentSourcingPackRequirement[],
+      ) => boolean;
     }>,
 ): Promise<LoadSourcingPackDecisionCandidatesResult> {
   const frame = await loadSourcingPackFrame(ports, query);
@@ -969,7 +972,8 @@ export async function loadSourcingPackDecisionCandidates(
         resultId: row.resultId,
         verdicts: verdictsOf(pack.requirements, row.checklistEvidence),
       });
-      if (query.select(selectable)) rows.push({ band, row, selectable });
+      if (query.select(selectable, pack.requirements))
+        rows.push({ band, row, selectable });
     }
   }
 
