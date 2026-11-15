@@ -374,8 +374,10 @@ turn's fence, so the runner token never reaches tool code.
   and runs `continueExaSourcingSearch`
   (`packages/application/src/sourcing-proposal-approval.ts`), the command the
   Sourcing tab's Find more shares. A run the proposal id already started is found
-  first, and again after a `run_active` refusal, and is the outcome whatever the
-  present checks would say.
+  first, and again after any refusal of the command (the run's own repeat looks
+  like `sourcing_run_conflict`, `sourcing_run_continuation_unavailable` or
+  `run_active`, because its queued child is now the thread's newest run), and is
+  the outcome whatever the present checks would say.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).

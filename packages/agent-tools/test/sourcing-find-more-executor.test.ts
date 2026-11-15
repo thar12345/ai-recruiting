@@ -236,26 +236,76 @@ describe("the sourcing_find_more executor", () => {
     );
   });
 
-  it("finds its own run again after a run_active refusal, which is what the run looks like to its repeat", async () => {
-    lookup
-      .mockResolvedValueOnce(notFound)
-      .mockResolvedValueOnce({ outcome: "found", run: firstAttemptsRun });
-    command.mockResolvedValue(refused("run_active"));
+  describe("a refusal of the command the run's own repeat would get", () => {
+    it.each([
+      "sourcing_run_conflict",
+      "sourcing_run_continuation_unavailable",
+      "run_active",
+    ])(
+      "finds the run the first click committed meanwhile and replays it instead of %s",
+      async (code) => {
+        lookup
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ outcome: "found", run: firstAttemptsRun });
+        command.mockResolvedValue(refused(code));
 
-    expect(await sourcingFindMoreExecutor.execute(context, payload)).toEqual(
-      replayedExecution,
+        expect(
+          await sourcingFindMoreExecutor.execute(context, payload),
+        ).toEqual(replayedExecution);
+        expect(lookup).toHaveBeenCalledTimes(2);
+        expect(lookup.mock.calls[1]).toEqual(lookup.mock.calls[0]);
+        expect(command.mock.invocationCallOrder[0]).toBeLessThan(
+          lookup.mock.invocationCallOrder[1] ?? 0,
+        );
+      },
     );
-    expect(lookup).toHaveBeenCalledTimes(2);
-  });
 
-  it("fails with run_active when another search is running and none is this one's", async () => {
-    command.mockResolvedValue(refused("run_active"));
-    expect(await sourcingFindMoreExecutor.execute(context, payload)).toEqual({
-      outcomeCode: "run_active",
-      result: null,
-      status: "failed",
+    it.each([
+      ["sourcing_run_conflict", "stale", "sourcing_run_conflict"],
+      [
+        "sourcing_run_continuation_unavailable",
+        "failed",
+        "continuation_unavailable",
+      ],
+      ["run_active", "failed", "run_active"],
+    ])(
+      "maps %s when no run was requested under the proposal id",
+      async (code, status, outcomeCode) => {
+        command.mockResolvedValue(refused(code));
+        expect(
+          await sourcingFindMoreExecutor.execute(context, payload),
+        ).toEqual({ outcomeCode, result: null, status });
+        expect(lookup).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it.each([
+      { outcome: "actor_forbidden" },
+      { outcome: "invalid_request" },
+    ] as const)(
+      "maps the refusal when the second lookup answers $outcome",
+      async (answer) => {
+        lookup.mockResolvedValueOnce(notFound).mockResolvedValueOnce(answer);
+        command.mockResolvedValue(refused("sourcing_run_conflict"));
+        expect(
+          await sourcingFindMoreExecutor.execute(context, payload),
+        ).toEqual({
+          outcomeCode: "sourcing_run_conflict",
+          result: null,
+          status: "stale",
+        });
+      },
+    );
+
+    it("settles nothing when the second lookup throws: the proposal stays held", async () => {
+      lookup
+        .mockResolvedValueOnce(notFound)
+        .mockRejectedValueOnce(new Error("connection reset"));
+      command.mockResolvedValue(refused("sourcing_run_conflict"));
+      await expect(
+        sourcingFindMoreExecutor.execute(context, payload),
+      ).rejects.toThrow("connection reset");
     });
-    expect(lookup).toHaveBeenCalledTimes(2);
   });
 
   describe("goes stale, and starts nothing, when what the card showed has moved", () => {

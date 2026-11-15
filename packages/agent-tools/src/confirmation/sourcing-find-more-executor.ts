@@ -91,10 +91,15 @@ function requestedResult(run: RequestedSourcingRun): ProposalExecution {
  * A takeover can follow a click that crashed after it had started the run. By
  * then the world may have moved on, and the command or the door would refuse the
  * repeat before their idempotency answer, settling the proposal refused while a
- * paid run exists. So the run requested under the proposal id is looked for first
- * and is the outcome if it exists, and again after a `run_active` refusal, which
- * is what the run itself looks like to its own repeat. A lookup that cannot
- * answer settles nothing and the proposal stays held.
+ * paid run exists. The run's own repeat is refused as `sourcing_run_conflict`
+ * (the queued child is now the thread's newest run, not the parent),
+ * `sourcing_run_continuation_unavailable` or `run_active`, never as a replay, and
+ * a first click can also commit the child between the takeover's first lookup and
+ * its command. So the run requested under the proposal id is looked for first
+ * and is the outcome if it exists, and again after any refusal of the command,
+ * before the refusal is mapped. A lookup that cannot answer settles nothing and
+ * the proposal stays held; one that finds no run leaves the refusal as the
+ * outcome.
  */
 export const sourcingFindMoreExecutor = defineProposalExecutor({
   execute: async (context, proposal) => {
@@ -157,10 +162,8 @@ export const sourcingFindMoreExecutor = defineProposalExecutor({
       context.clock,
     );
     if (continued.ok) return requestedResult(continued.run);
-    if (continued.error.code === "run_active") {
-      const again = await lookup();
-      if (again.outcome === "found") return requestedResult(again.run);
-    }
+    const again = await lookup();
+    if (again.outcome === "found") return requestedResult(again.run);
     return refusals[continued.error.code];
   },
   gates: ["exa_search"],
