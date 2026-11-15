@@ -3640,6 +3640,14 @@ export function createDatabase(
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentProposedActions.settleAgentProposedAction(...arguments_);
     },
+    loadAgentProposedActionOrigin: async (
+      ...arguments_: Parameters<
+        AgentProposalConfirmationPort["loadAgentProposedActionOrigin"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentProposedActions.loadAgentProposedActionOrigin(...arguments_);
+    },
     loadAgentProposedAction: async (
       ...arguments_: Parameters<
         AgentProposalCardPort["loadAgentProposedAction"]

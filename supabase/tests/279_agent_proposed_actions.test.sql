@@ -3,7 +3,7 @@
 -- each door can return.
 begin;
 
-select plan(233);
+select plan(231);
 
 -- Fixture ids: 279xx. Auth users 01-04, Members 11-14 (A owns the chats, B is a
 -- second active Member, R is revoked, C is a third), Companies 21 and 22, Roles
@@ -711,13 +711,8 @@ select is((
   from pg_catalog.jsonb_object_keys(pg_temp.ld(16)) as key),
   array['canConfirm', 'conversationId', 'excludedItemKeys', 'expiresAt', 'items', 'lockVersion',
     'outcomeCode', 'payloadSha256', 'proposalId', 'result', 'serverNow', 'status', 'tier',
-    'toolCallId', 'toolName', 'toolVersion', 'turnId'],
+    'toolName', 'toolVersion'],
   'the card state has exactly these keys and never the payload or display');
-select is((select pg_catalog.jsonb_build_array(state ->> 'turnId' = pg_temp.trn('t2')::text,
-    state ->> 'toolCallId' = pg_temp.cid(16)::text)
-  from (select pg_temp.ld(16) as state) as loaded),
-  pg_catalog.jsonb_build_array(true, true),
-  'the card state names the turn and tool call the proposal row was written under');
 select is((
   select pg_catalog.jsonb_build_array(state ->> 'status', state ->> 'canConfirm',
     state ->> 'payloadSha256' = pg_temp.sha(16), state ->> 'lockVersion',
@@ -731,12 +726,6 @@ update app.agent_conversations set visibility = 'link' where id = pg_temp.cnv('t
 set local role provena_web;
 select is(pg_temp.lo(16, pg_temp.b()), 'loaded', 'on a link chat any active Member can read it');
 select is(pg_temp.ld(16, pg_temp.b()) ->> 'canConfirm', 'false', 'but cannot confirm');
-select is((select pg_catalog.jsonb_build_array(
-    state ?| array['payload', 'payloadJson', 'display', 'displayJson', 'bindings'],
-    state ->> 'turnId' = pg_temp.trn('t2')::text)
-  from (select pg_temp.ld(16, pg_temp.b()) as state) as loaded),
-  pg_catalog.jsonb_build_array(false, true),
-  'a link chat''s reader gets the proposal''s turn and never its payload, display or bindings');
 select is(pg_temp.beg(16, 1, pg_temp.b()), 'actor_forbidden', 'and the door refuses their confirm');
 select is(pg_temp.dis(16, 0, pg_temp.b()), 'actor_forbidden', 'and their dismiss');
 select is(pg_temp.lo(16, pg_temp.r()), 'actor_forbidden', 'a revoked Member still cannot read a link chat');

@@ -10,7 +10,7 @@
 -- tool call and proposal doors.
 begin;
 
-select plan(60);
+select plan(64);
 
 -- 1. The revision row. The web writes the new view, but no worker does.
 select ok(exists (select 1 from app.schema_revisions as revision
@@ -55,10 +55,18 @@ select is(private.review_decision_context_request_part(:'kb'::jsonb) = private.r
 -- 3. The fixture: a fully evaluated checklist run of seven candidates.
 reset role;
 grant provena_web to postgres with inherit false, set true;
-insert into auth.users (id) values ('00000000-0000-4000-8000-000000029401');
+insert into auth.users (id) values
+  ('00000000-0000-4000-8000-000000029401'),
+  ('00000000-0000-4000-8000-000000029402'),
+  ('00000000-0000-4000-8000-000000029403');
 set local role provena_migrator;
 insert into app.members (id, auth_user_id, email, display_name) values
-  ('00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401', 'corrections-fixture@example.test', 'Corrections Fixture');
+  ('00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401', 'corrections-fixture@example.test', 'Corrections Fixture'),
+  ('00000000-0000-4000-8000-000000029412', '00000000-0000-4000-8000-000000029402', 'origin-reader@example.test', 'Origin Reader'),
+  ('00000000-0000-4000-8000-000000029413', '00000000-0000-4000-8000-000000029403', 'origin-revoked@example.test', 'Origin Revoked');
+update app.members
+set status = 'revoked', revoked_at = pg_catalog.transaction_timestamp()
+where id = '00000000-0000-4000-8000-000000029413';
 insert into app.companies (id, name, slug, time_zone, created_by_member_id) values
   ('00000000-0000-4000-8000-000000029421', 'Corrections Fixture Co', 'corrections-fixture-co', 'America/New_York', '00000000-0000-4000-8000-000000029411');
 insert into app.roles (id, company_id, title, status, time_zone, created_by_member_id) values
@@ -234,20 +242,72 @@ select is((select outcome from private.begin_agent_proposed_action(
   'begun', 'the Member begins confirming the first proposal');
 
 select is((select pg_catalog.jsonb_build_array(
-    loaded.proposal_json ->> 'turnId', loaded.proposal_json ->> 'toolCallId',
-    loaded.proposal_json ?| array['payload', 'payloadJson', 'display', 'displayJson'])
+    origin.origin_json ->> 'conversationId', origin.origin_json ->> 'turnId',
+    origin.origin_json ->> 'toolCallId',
+    (select pg_catalog.count(*)::integer from pg_catalog.jsonb_object_keys(origin.origin_json)))
+  from private.load_agent_proposed_action_origin(
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    :'p1_proposal_id'::uuid) as origin),
+  pg_catalog.jsonb_build_array(:'t_conversation_id'::text, :'t_turn_id'::text, :'call1'::text, 3),
+  'the origin door gives the owner the conversation, turn and tool call of the first proposal row and nothing else');
+select is((select pg_catalog.jsonb_build_array(
+    origin.origin_json ->> 'turnId', origin.origin_json ->> 'toolCallId')
+  from private.load_agent_proposed_action_origin(
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    :'p2_proposal_id'::uuid) as origin),
+  pg_catalog.jsonb_build_array(:'t_turn_id'::text, :'call2'::text),
+  'the second proposal row names its own tool call under the same turn');
+select is((select pg_catalog.jsonb_build_array(
+    loaded.proposal_json ?| array['turnId', 'toolCallId', 'payload', 'payloadJson', 'display', 'displayJson'])
   from private.load_agent_proposed_action(
     '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'p1_proposal_id'::uuid) as loaded),
-  pg_catalog.jsonb_build_array(:'t_turn_id'::text, :'call1'::text, false),
-  'the card read names the turn and tool call of the first proposal row and never its payload');
-select is((select pg_catalog.jsonb_build_array(
-    loaded.proposal_json ->> 'turnId', loaded.proposal_json ->> 'toolCallId')
-  from private.load_agent_proposed_action(
-    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
-    :'p2_proposal_id'::uuid) as loaded),
-  pg_catalog.jsonb_build_array(:'t_turn_id'::text, :'call2'::text),
-  'the second proposal row names its own tool call under the same turn');
+  pg_catalog.jsonb_build_array(false),
+  'the card load door still returns neither the turn, the tool call, the payload nor the display');
+select is((select pg_catalog.array_agg(origin.outcome order by origin.outcome)
+  from (
+    select outcome from private.load_agent_proposed_action_origin(
+      '00000000-0000-4000-8000-000000029412', '00000000-0000-4000-8000-000000029402',
+      :'p1_proposal_id'::uuid)
+    union all
+    select outcome from private.load_agent_proposed_action_origin(
+      '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029402',
+      :'p1_proposal_id'::uuid)
+    union all
+    select outcome from private.load_agent_proposed_action_origin(
+      '00000000-0000-4000-8000-000000029413', '00000000-0000-4000-8000-000000029403',
+      :'p1_proposal_id'::uuid)
+    union all
+    select outcome from private.load_agent_proposed_action_origin(
+      '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+      pg_catalog.gen_random_uuid())
+    union all
+    select outcome from private.load_agent_proposed_action_origin(
+      '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401', null)) as origin),
+  array['actor_forbidden', 'actor_forbidden', 'invalid_request', 'not_found', 'not_found'],
+  'the origin door refuses a non-owner, a mismatched session, a revoked Member, an unknown proposal and a null one');
+reset role;
+update app.agent_conversations set visibility = 'link' where id = :'t_conversation_id'::uuid;
+set local role provena_web;
+select is((select pg_catalog.jsonb_build_array(origin.outcome, origin.origin_json)
+  from private.load_agent_proposed_action_origin(
+    '00000000-0000-4000-8000-000000029412', '00000000-0000-4000-8000-000000029402',
+    :'p1_proposal_id'::uuid) as origin),
+  pg_catalog.jsonb_build_array('not_found', null),
+  'a reader of a link chat still gets no origin');
+reset role;
+update app.agent_conversations set visibility = 'private' where id = :'t_conversation_id'::uuid;
+set local role provena_web;
+select is((select pg_catalog.jsonb_build_object(
+    'web', pg_catalog.has_function_privilege('provena_web',
+      'private.load_agent_proposed_action_origin(uuid,uuid,uuid)', 'EXECUTE'),
+    'others', (select pg_catalog.count(*)::integer
+      from (values ('public'), ('provena_worker'), ('provena_backup'), ('provena_release_operator'),
+        ('authenticated'), ('anon'), ('service_role'), ('authenticator'), ('supabase_auth_admin')) as r(role_name)
+      where pg_catalog.has_function_privilege(r.role_name,
+        'private.load_agent_proposed_action_origin(uuid,uuid,uuid)', 'EXECUTE')))),
+  '{"web": true, "others": 0}'::jsonb,
+  'only the web role can call the origin door');
 
 \set cb1 '{"schemaVersion":5,"view":"agent_batch","conversationId":"__CONV__","turnId":"__TURN__","toolCallId":"__CALL1__","cardOrdinal":1,"cardsShown":3,"band":"near_miss","promptVersionId":"00000000-0000-4000-8000-000000029471","dwellMs":null,"dialogOpenMs":null,"firstReasonCode":"too_senior","source":"agent_proposal","proposedActionId":"__PROP1__"}'
 select pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(:'cb1',

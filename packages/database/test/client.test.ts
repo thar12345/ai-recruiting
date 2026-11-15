@@ -1296,6 +1296,7 @@ it("serves the proposed action doors only to an open web handle", async () => {
         status: "executed",
       }),
     () => database.loadAgentProposedAction({ ...actor, proposalId }),
+    () => database.loadAgentProposedActionOrigin({ ...actor, proposalId }),
     () =>
       database.findRequestedSourcingRun({
         ...actor,

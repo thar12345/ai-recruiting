@@ -419,9 +419,12 @@ turn's fence, so the runner token never reaches tool code.
   from the payload (`view: "agent_batch"`, `source: "agent_proposal"`, the
   proposal id, and the conversation, turn and tool call the payload names). The
   payload must name the conversation, the turn and the tool call the proposal
-  row was written under, which `private.load_agent_proposed_action` returns
-  beside the card state (never the payload or display); any other id is refused
-  as `payload_invalid` before anyone is decided. A person who
+  row was written under, which the web-only door
+  `private.load_agent_proposed_action_origin` returns to the owner (never the
+  payload or display) and `executeProposedAction` reads before the confirmation
+  begins, failing closed if it cannot; any other id is refused as
+  `payload_invalid` before anyone is decided. The card's own load door does not
+  carry these ids, because an older web build checks its key set exactly. A person who
   changed after the proposal is refused by the door and never decided over. The
   result is `{decision, counts, items}` with one outcome token per person
   (`decided`, `changed`, `suppressed`, `superseded`, `blocked`, `failed`), and it

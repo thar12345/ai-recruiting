@@ -582,11 +582,14 @@ describe("a takeover of a batch whose first click crashed", () => {
     serverNow: confirmedAt,
     status: "pending",
     tier: "candidate_decision",
-    toolCallId,
     toolName: "sourcing_propose_decisions",
     toolVersion: 1,
-    turnId,
   };
+  const loadAgentProposedActionOrigin = async () =>
+    ({
+      origin: { conversationId, toolCallId, turnId },
+      outcome: "loaded",
+    }) as const;
   const begun: BeginAgentProposedActionResult = {
     confirmedAt,
     outcome: "begun",
@@ -607,6 +610,7 @@ describe("a takeover of a batch whose first click crashed", () => {
       } as Pick<AgentProposalCardPort, "loadAgentProposedAction">,
       confirmation: {
         beginAgentProposedAction: async () => begun,
+        loadAgentProposedActionOrigin,
         settleAgentProposedAction: async (settle) => {
           settles.push(settle);
           return { outcome: "settled", status: settle.status } as const;
@@ -669,6 +673,7 @@ describe("a takeover of a batch whose first click crashed", () => {
             conversationId: "00000000-0000-4000-8000-0000000d00ee",
           },
         }),
+        loadAgentProposedActionOrigin,
         settleAgentProposedAction: async (settle) => {
           seen.push(settle.outcomeCode);
           return { outcome: "settled", status: settle.status } as const;

@@ -410,10 +410,8 @@ describe("the load door", () => {
     serverNow: "2026-11-13T10:00:00.5+00:00",
     status: "pending",
     tier: "spend",
-    toolCallId: id(31),
     toolName: "sourcing_run_search",
     toolVersion: 1,
-    turnId: id(32),
   };
 
   it("passes the ids and reads the card's state", async () => {
@@ -462,28 +460,13 @@ describe("the load door", () => {
       ).resolves.toEqual({ outcome });
   });
 
-  it("reads the turn and the tool call the proposal row was written under", async () => {
-    const fixture = setup([{ outcome: "loaded", proposalJson: state }]);
-    await expect(
-      fixture.port.loadAgentProposedAction({ ...actor, proposalId: id(7) }),
-    ).resolves.toMatchObject({
-      proposal: { toolCallId: id(31), turnId: id(32) },
-    });
-  });
-
   it("refuses a state with an extra key, a missing key or a bad value", async () => {
-    const without = (name: string) =>
-      Object.fromEntries(Object.entries(state).filter(([key]) => key !== name));
+    const missing = Object.fromEntries(
+      Object.entries(state).filter(([key]) => key !== "toolName"),
+    );
     for (const proposalJson of [
       { ...state, payload: {} },
-      without("toolName"),
-      without("turnId"),
-      without("toolCallId"),
-      { ...state, turnId: null },
-      { ...state, turnId: "turn" },
-      { ...state, toolCallId: null },
-      { ...state, toolCallId: 7 },
-      { ...state, toolCallId: "call" },
+      missing,
       { ...state, status: "unknown" },
       { ...state, tier: "read" },
       { ...state, payloadSha256: "x" },
@@ -499,6 +482,75 @@ describe("the load door", () => {
         setup([
           { outcome: "loaded", proposalJson },
         ]).port.loadAgentProposedAction({ ...actor, proposalId: id(7) }),
+      ).rejects.toThrow("runtime database error");
+  });
+});
+
+describe("the origin door", () => {
+  const origin = {
+    conversationId: id(30),
+    toolCallId: id(31),
+    turnId: id(32),
+  };
+
+  it("passes the ids and reads the conversation, turn and tool call", async () => {
+    const fixture = setup([{ outcome: "loaded", originJson: origin }]);
+    await expect(
+      fixture.port.loadAgentProposedActionOrigin({
+        ...actor,
+        proposalId: id(7),
+      }),
+    ).resolves.toEqual({ origin, outcome: "loaded" });
+    expect(fixture.statements[0]).toContain(
+      "private.load_agent_proposed_action_origin(",
+    );
+    expect(fixture.values[0]).toEqual([id(1), id(2), id(7)]);
+  });
+
+  it("reads the refusals", async () => {
+    for (const outcome of ["actor_forbidden", "invalid_request", "not_found"])
+      await expect(
+        setup([
+          { outcome, originJson: null },
+        ]).port.loadAgentProposedActionOrigin({ ...actor, proposalId: id(7) }),
+      ).resolves.toEqual({ outcome });
+  });
+
+  it("refuses an origin with an extra key, a missing key or a bad value", async () => {
+    const without = (name: string) =>
+      Object.fromEntries(
+        Object.entries(origin).filter(([key]) => key !== name),
+      );
+    for (const originJson of [
+      { ...origin, payload: {} },
+      without("conversationId"),
+      without("turnId"),
+      without("toolCallId"),
+      { ...origin, turnId: null },
+      { ...origin, turnId: "turn" },
+      { ...origin, toolCallId: 7 },
+      { ...origin, toolCallId: "call" },
+      { ...origin, conversationId: "chat" },
+      null,
+      [],
+    ])
+      await expect(
+        setup([
+          { outcome: "loaded", originJson },
+        ]).port.loadAgentProposedActionOrigin({ ...actor, proposalId: id(7) }),
+      ).rejects.toThrow("runtime database error");
+  });
+
+  it("refuses a refusal that still carries an origin and an unknown outcome", async () => {
+    for (const row of [
+      { outcome: "not_found", originJson: origin },
+      { outcome: "denied", originJson: null },
+    ])
+      await expect(
+        setup([row]).port.loadAgentProposedActionOrigin({
+          ...actor,
+          proposalId: id(7),
+        }),
       ).rejects.toThrow("runtime database error");
   });
 });

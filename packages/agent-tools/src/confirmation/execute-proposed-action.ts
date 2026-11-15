@@ -7,6 +7,7 @@ import {
 } from "@provena/application";
 import {
   beginAgentProposedAction,
+  loadAgentProposedActionOrigin,
   settleAgentProposedAction,
   type AgentProposalConfirmationPort,
 } from "@provena/application/agent-proposal-confirmation";
@@ -137,6 +138,14 @@ export async function executeProposedAction(
       return { gate: closedGate, outcome: "gate_closed" };
     }
 
+    // Read before the proposal is taken, so a row whose origin cannot be read
+    // stays pending instead of stranding as confirming.
+    const origin = await loadAgentProposedActionOrigin(
+      dependencies.confirmation,
+      { ...input.actor, proposalId },
+    );
+    if (origin.outcome !== "loaded") return { outcome: origin.outcome };
+
     const begun = await beginAgentProposedAction(dependencies.confirmation, {
       ...input.actor,
       confirmKey,
@@ -189,11 +198,7 @@ export async function executeProposedAction(
             correlationId: input.correlationId,
             idempotencyKey: proposalId,
             ports: dependencies.ports,
-            proposal: {
-              conversationId: loaded.proposal.conversationId,
-              toolCallId: loaded.proposal.toolCallId,
-              turnId: loaded.proposal.turnId,
-            },
+            proposal: origin.origin,
           },
           begun.payload,
         ),

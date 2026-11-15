@@ -484,6 +484,7 @@ describe("the agent tool catalogue", () => {
     const confirmationRoot = join(sourceRoot, "confirmation");
     const names = [
       "beginAgentProposedAction",
+      "loadAgentProposedActionOrigin",
       "settleAgentProposedAction",
       "AgentProposalConfirmationPort",
       "agent-proposal-confirmation",
@@ -524,6 +525,7 @@ describe("the agent tool catalogue", () => {
       Extract<
         keyof AgentToolPorts,
         | "beginAgentProposedAction"
+        | "loadAgentProposedActionOrigin"
         | "settleAgentProposedAction"
         | "dismissAgentProposedAction"
       >

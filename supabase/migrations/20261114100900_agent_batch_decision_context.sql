@@ -11,18 +11,19 @@ set search_path = '';
 -- agent_proposal. Version 5 only admitted view pack_panel, so this replaces its
 -- validator in place and pairs the view with the source both ways. Nothing wrote
 -- a version 5 agent_proposal row before this migration, so no stored row can
--- fail the tighter pairing. The dispatcher is unchanged. The card's load door
--- also returns the proposal row's own turn and tool call, so the executor of a
--- confirmed batch can hold the payload's provenance to the row it belongs to.
--- No table, column or grant changes.
+-- fail the tighter pairing. The dispatcher is unchanged. A new web-only door
+-- reads the proposal row's own conversation, turn and tool call, so the executor
+-- of a confirmed batch can hold the payload's provenance to the row it belongs
+-- to. The existing card load door is not touched: an older web build checks its
+-- key set exactly. No table or column changes.
 -- ---------------------------------------------------------------------------
 
 do $check$
 begin
   if pg_catalog.to_regprocedure('private.review_decision_context_v5_valid(jsonb)') is null
     or pg_catalog.to_regprocedure('private.review_decision_context_valid(jsonb)') is null
-    or pg_catalog.to_regprocedure('private.load_agent_proposed_action(uuid,uuid,uuid)') is null then
-    raise exception 'PRO-589: the agent batch decision context needs the version 5 validator, the dispatcher and the proposal load door.';
+    or pg_catalog.to_regclass('app.agent_proposed_actions') is null then
+    raise exception 'PRO-589: the agent batch decision context needs the version 5 validator, the dispatcher and the proposed action table.';
   end if;
 end
 $check$;
@@ -114,36 +115,69 @@ from public, anon, authenticated, service_role, authenticator, supabase_auth_adm
 
 
 -- ---------------------------------------------------------------------------
--- The proposal load door also returns the row's turn and tool call
+-- The origin door: where a proposal row was written
 -- ---------------------------------------------------------------------------
 
--- Patched from the live definition, so every other line stays exactly as it is.
--- The two ids are the ones the proposal row was written under, which the
--- executor of a confirmed batch compares with the ones the payload names. The
--- door still never returns the payload or the display.
-do $patch$
+-- A separate door, because the card's load door returns a key set that a web
+-- build still serving during a release or after a rollback checks exactly.
+create function private.load_agent_proposed_action_origin(
+  p_actor_member_id uuid,
+  p_actor_auth_user_id uuid,
+  p_proposal_id uuid
+)
+returns table (outcome text, origin_json jsonb)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
 declare
-  v_definition text;
-  v_marker constant text := $m$'conversationId', proposal_record.conversation_id,$m$;
-  v_replacement constant text := $r$'conversationId', proposal_record.conversation_id,
-    'turnId', proposal_record.turn_id,
-    'toolCallId', proposal_record.tool_call_id,$r$;
-  v_count integer;
+  proposal_record app.agent_proposed_actions%rowtype;
 begin
-  v_definition := pg_catalog.pg_get_functiondef(
-    'private.load_agent_proposed_action(uuid,uuid,uuid)'::pg_catalog.regprocedure);
-  v_count := (pg_catalog.length(v_definition)
-    - pg_catalog.length(pg_catalog.replace(v_definition, v_marker, '')))
-    / pg_catalog.length(v_marker);
-  if v_count <> 1 then
-    raise exception 'PRO-589: the proposal load door has % conversationId lines, expected one.', v_count;
+  if not exists (
+    select 1
+    from app.members as actor_member
+    where actor_member.id = p_actor_member_id
+      and actor_member.auth_user_id = p_actor_auth_user_id
+      and actor_member.status = 'active'::app.member_status
+  ) then
+    return query select 'actor_forbidden'::text, null::jsonb;
+    return;
   end if;
-  execute pg_catalog.replace(v_definition, v_marker, v_replacement);
-end
-$patch$;
 
-comment on function private.load_agent_proposed_action(uuid, uuid, uuid) is
-  'PRO-576, PRO-589. The card''s live state: status, expiry with the database clock, the payload hash to confirm against, item keys, excluded keys, how it ended, whether the caller can confirm, and the conversation, turn and tool call the proposal row was written under. Ends a pending proposal past its time. The owner reads it, and so does any active Member when the conversation is link, without being able to confirm; otherwise not_found. Never returns the payload or display. Outcomes: loaded, invalid_request, not_found, actor_forbidden. Web only.';
+  if p_proposal_id is null then
+    return query select 'invalid_request'::text, null::jsonb;
+    return;
+  end if;
+
+  -- Owner only: the origin is read to confirm a proposal, and only the owner
+  -- can. A reader of a link chat gets nothing, not even that it exists.
+  select proposal_row.* into proposal_record
+  from app.agent_proposed_actions as proposal_row
+  join app.agent_conversations as conversation_row
+    on conversation_row.id = proposal_row.conversation_id
+  where proposal_row.id = p_proposal_id
+    and conversation_row.owner_member_id = p_actor_member_id;
+  if proposal_record.id is null then
+    return query select 'not_found'::text, null::jsonb;
+    return;
+  end if;
+
+  return query select 'loaded'::text, pg_catalog.jsonb_build_object(
+    'conversationId', proposal_record.conversation_id,
+    'toolCallId', proposal_record.tool_call_id,
+    'turnId', proposal_record.turn_id);
+end
+$function$;
+
+comment on function private.load_agent_proposed_action_origin(uuid, uuid, uuid) is
+  'PRO-589. The conversation, turn and tool call a proposal row was written under, so the executor of a confirmed batch can hold the payload''s provenance to the row it belongs to. A separate door from the card''s load door, whose key set an older web build checks exactly. Owner only: another Member, a link chat''s reader included, gets not_found. Never returns the payload or display. Outcomes: loaded, invalid_request, not_found, actor_forbidden. Web only.';
+
+revoke all privileges on function private.load_agent_proposed_action_origin(uuid, uuid, uuid)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_release_operator, provena_backup;
+grant execute on function private.load_agent_proposed_action_origin(uuid, uuid, uuid)
+to provena_web;
 
 do $check$
 declare
@@ -163,9 +197,7 @@ declare
     'source', 'agent_proposal',
     'proposedActionId', '00000000-0000-4000-8000-000000000005');
 begin
-  if pg_catalog.pg_get_functiondef(
-      'private.load_agent_proposed_action(uuid,uuid,uuid)'::pg_catalog.regprocedure)
-      not like '%''turnId'', proposal_record.turn_id%'
+  if pg_catalog.to_regprocedure('private.load_agent_proposed_action_origin(uuid,uuid,uuid)') is null
     or not private.review_decision_context_valid(v_base)
     or private.review_decision_context_valid(v_base || '{"view":"pack_panel"}'::jsonb)
     or private.review_decision_context_valid(v_base || '{"source":"member","proposedActionId":null}'::jsonb)
@@ -175,9 +207,12 @@ begin
 end
 $check$;
 
--- Additive: the validator only narrows what version 5 admits, and the web build
--- is what writes the agent batch view, so the web minimum moves to this
--- revision. The worker minimum and the ledger floor stay put.
+-- Compatible with the previous web build: the validator only narrows what version
+-- 5 admits and nothing wrote an agent batch row before this revision; the origin
+-- door is new and an older build never calls it, and the card's load door is
+-- untouched. The new web build calls the origin door and writes the agent batch
+-- view, so the web minimum moves to this revision. The worker minimum and the
+-- ledger floor stay put.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
 values ('20261114100900', '20261101021046', null);
 

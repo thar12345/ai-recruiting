@@ -455,6 +455,9 @@ function databaseHandle(
     settleAgentProposedAction: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentProposedActionOrigin: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadAgentProposedAction: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),

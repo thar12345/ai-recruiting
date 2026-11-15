@@ -17,6 +17,7 @@ import type {
 import type {
   AgentProposalConfirmationPort,
   BeginAgentProposedActionResult,
+  LoadAgentProposedActionOriginResult,
   SettleAgentProposedActionResult,
 } from "@provena/application/agent-proposal-confirmation";
 
@@ -325,10 +326,8 @@ const stateKeys = [
   "serverNow",
   "status",
   "tier",
-  "toolCallId",
   "toolName",
   "toolVersion",
-  "turnId",
 ] as const;
 
 function readItemKey(value: unknown): string {
@@ -365,10 +364,8 @@ function readState(value: unknown): AgentProposedActionState {
     serverNow: readDate(state.serverNow),
     status: readStatus(state.status),
     tier: readMember(proposalConfirmTiers, state.tier),
-    toolCallId: readUuid(state.toolCallId),
     toolName: readText(state.toolName),
     toolVersion: readInteger(state.toolVersion, 1),
-    turnId: readUuid(state.turnId),
   });
 }
 
@@ -381,6 +378,27 @@ function readLoad(value: unknown): LoadAgentProposedActionResult {
     });
   const outcome = refusal(actorRefusals, row.outcome);
   allNull(row, ["proposalJson"]);
+  return Object.freeze({ outcome });
+}
+
+const originKeys = ["outcome", "originJson"] as const;
+const originFields = ["conversationId", "toolCallId", "turnId"] as const;
+
+function readOrigin(value: unknown): LoadAgentProposedActionOriginResult {
+  const row = onlyRow(value, originKeys);
+  if (row.outcome === "loaded") {
+    const origin = exactKeys(row.originJson, originFields);
+    return Object.freeze({
+      origin: Object.freeze({
+        conversationId: readUuid(origin.conversationId),
+        toolCallId: readUuid(origin.toolCallId),
+        turnId: readUuid(origin.turnId),
+      }),
+      outcome: "loaded",
+    });
+  }
+  const outcome = refusal(actorRefusals, row.outcome);
+  allNull(row, ["originJson"]);
   return Object.freeze({ outcome });
 }
 
@@ -435,6 +453,14 @@ export function createAgentProposedActionRepository(
             ${c.proposalId}::uuid, ${c.expectedPayloadSha256}::text,
             ${[...c.excludedItemKeys]}::text[], ${c.confirmKey}::uuid)`,
         readBegin,
+      ),
+    loadAgentProposedActionOrigin: (c) =>
+      run(
+        () => execute`select outcome, origin_json as "originJson"
+          from private.load_agent_proposed_action_origin(
+            ${c.actorMemberId}::uuid, ${c.actorAuthUserId}::uuid,
+            ${c.proposalId}::uuid)`,
+        readOrigin,
       ),
     settleAgentProposedAction: (c) =>
       run(

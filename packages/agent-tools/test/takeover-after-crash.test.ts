@@ -78,10 +78,8 @@ const state: AgentProposedActionState = {
   serverNow: confirmedAt,
   status: "pending",
   tier: "spend",
-  toolCallId: "00000000-0000-4000-8000-0000000000fb",
   toolName: "sourcing_propose_search",
   toolVersion: 1,
-  turnId: "00000000-0000-4000-8000-0000000000fc",
 };
 
 const begun: Extract<BeginAgentProposedActionResult, { outcome: "begun" }> = {
@@ -184,6 +182,15 @@ function world(
     } as Pick<AgentProposalCardPort, "loadAgentProposedAction">,
     confirmation: {
       beginAgentProposedAction: async () => begin,
+      loadAgentProposedActionOrigin: async () =>
+        ({
+          origin: {
+            conversationId: state.conversationId,
+            toolCallId: "00000000-0000-4000-8000-0000000000fb",
+            turnId: "00000000-0000-4000-8000-0000000000fc",
+          },
+          outcome: "loaded",
+        }) as const,
       settleAgentProposedAction: async (settle) => {
         if (settleFails.next) throw new Error("connection lost");
         settles.push(settle);
