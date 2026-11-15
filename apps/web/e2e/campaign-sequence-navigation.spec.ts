@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { test } from "./authenticated-test";
+import { roleOverview, waitForLandmark } from "./landmarks";
 import {
   createOutreachFixture,
   readCurrentSequenceSteps,
@@ -14,8 +15,9 @@ const role = englishMessages.Product.Role;
 async function expectLoadedOverview(page: Page): Promise<void> {
   // A committed URL alone can also be the global error boundary. Require the
   // persisted Overview body and its usable Role navigation before proceeding.
+  const overview = await waitForLandmark(roleOverview(page));
   await expect(
-    page.locator('#role-brain [data-slot="card-title"]').first(),
+    overview.locator('#role-brain [data-slot="card-title"]'),
   ).toHaveText(role.overview.brain.title);
   await expect(
     page
@@ -47,7 +49,9 @@ test("dirty Role navigation preserves edits on Stay and leaves only after Discar
   });
   const originalSubject = await subject.inputValue();
   await subject.fill("Unsaved navigation regression");
-  const overview = page.locator(`a[href="${overviewPath}"]`);
+  const overview = page
+    .getByRole("navigation", { name: role.header.tabsLabel, exact: true })
+    .getByRole("link", { name: role.header.tabs.overview, exact: true });
   await overview.click();
   const dialog = page.getByRole("dialog", { name: editor.leave.title });
   await expect(dialog).toBeVisible();
@@ -66,7 +70,10 @@ test("dirty Role navigation preserves edits on Stay and leaves only after Discar
   // evidence that the confirmed navigation happened.
   await expect(page).toHaveURL(new RegExp(`${overviewPath}$`));
   await expectLoadedOverview(page);
-  await page.locator(`a[href="${outreachPath}"]`).click();
+  await page
+    .getByRole("navigation", { name: role.header.tabsLabel, exact: true })
+    .getByRole("link", { name: role.header.tabs.outreach, exact: true })
+    .click();
   await chooseManualPath(page);
   await expect(subject).toHaveValue(originalSubject);
   expect(await readCurrentSequenceSteps(fixture.roleId)).toEqual(storedBefore);
@@ -98,7 +105,10 @@ test("browser Back and Forward retain unsaved copy and an incomplete offset", as
   // create document history, which this in-memory contract cannot retain.
   await expect(page.locator('aside[data-slot="sidebar"]')).toHaveCount(0);
   const documentStartedAt = await page.evaluate(() => performance.timeOrigin);
-  await page.locator(`a[href="${outreachPath}"]`).click();
+  await page
+    .getByRole("navigation", { name: role.header.tabsLabel, exact: true })
+    .getByRole("link", { name: role.header.tabs.outreach, exact: true })
+    .click();
   await chooseManualPath(page);
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(
     documentStartedAt,
