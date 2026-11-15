@@ -121,6 +121,13 @@ function resultOf(
   }
 }
 
+/** A refusal because a search of the Role is already running or queued. */
+function searchInProgress(outcome: ApproveAndRunSourcingProposalOutcome) {
+  return outcome.outcome === "precheck_refused"
+    ? outcome.code === "run_active"
+    : outcome.outcome === "run_refused" && outcome.error.code === "run_active";
+}
+
 /**
  * Runs the search a confirmed proposal names. The confirmation binds the cost
  * cap and settings the person saw to the ones the run will really use: if the
@@ -140,16 +147,19 @@ function resultOf(
  * their idempotency answer, settling the proposal refused while a paid run
  * exists. So the run requested under the proposal id is looked for first and,
  * if it exists, is the outcome, whatever the checks would say now. A lookup
- * that cannot answer settles nothing and the proposal stays held.
+ * that cannot answer settles nothing and the proposal stays held. The same
+ * lookup runs again after a refusal because a search is in progress, so a first
+ * click that started its run after the first lookup is still found.
  */
 export const sourcingProposeSearchExecutor = defineProposalExecutor({
   execute: async (context, proposal) => {
-    const existing = await findRequestedSourcingRun(context.ports, {
+    const lookup = {
       ...context.actor,
       idempotencyKey: context.idempotencyKey,
       roleId: proposal.roleId,
       strategyId: proposal.strategyId,
-    });
+    };
+    const existing = await findRequestedSourcingRun(context.ports, lookup);
     if (existing.outcome === "found") return requestedResult(existing.run);
     if (
       proposal.batchSize !== sourcingProposalRunSettings.batchSize ||
@@ -184,23 +194,29 @@ export const sourcingProposeSearchExecutor = defineProposalExecutor({
       return stale("brief_changed");
     }
 
-    return resultOf(
-      await approveAndRunSourcingProposal(
-        context.ports,
-        {
-          ...context.actor,
-          correlationId: context.correlationId,
-          expectedLockVersion: BigInt(proposal.expectedLockVersion),
-          expectedRoleLockVersion: null,
-          idempotencyKey: context.idempotencyKey,
-          reviewedTimeZone: null,
-          roleId: proposal.roleId,
-          strategyId: proposal.strategyId,
-          versionId: proposal.versionId,
-        },
-        context.clock,
-      ),
+    const outcome = await approveAndRunSourcingProposal(
+      context.ports,
+      {
+        ...context.actor,
+        correlationId: context.correlationId,
+        expectedLockVersion: BigInt(proposal.expectedLockVersion),
+        expectedRoleLockVersion: null,
+        idempotencyKey: context.idempotencyKey,
+        reviewedTimeZone: null,
+        roleId: proposal.roleId,
+        strategyId: proposal.strategyId,
+        versionId: proposal.versionId,
+      },
+      context.clock,
     );
+    // The first click can commit its run between the lookup above and the
+    // command's own read, which then sees that run as a search in progress.
+    // Whether that run is this proposal's is answered by looking again.
+    if (searchInProgress(outcome)) {
+      const started = await findRequestedSourcingRun(context.ports, lookup);
+      if (started.outcome === "found") return requestedResult(started.run);
+    }
+    return resultOf(outcome);
   },
   gates: ["exa_search"],
   name: "sourcing_propose_search",

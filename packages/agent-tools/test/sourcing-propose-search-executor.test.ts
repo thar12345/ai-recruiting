@@ -491,6 +491,87 @@ describe("the sourcing_propose_search executor", () => {
     },
   );
 
+  describe("a first click that commits its run after the first lookup", () => {
+    const inProgress = [
+      [
+        "the command's own run_active",
+        { code: "run_active", outcome: "precheck_refused" },
+      ],
+      [
+        "the run door's run_active",
+        {
+          error: { code: "run_active", kind: "conflict" },
+          landed,
+          outcome: "run_refused",
+        },
+      ],
+    ] as const;
+
+    it.each(inProgress)(
+      "looks again after %s and reports the run it finds, instead of failing the proposal",
+      async (_name, refusal) => {
+        lookup
+          .mockResolvedValueOnce(notFound)
+          .mockResolvedValueOnce({ outcome: "found", run: firstAttemptsRun });
+        command.mockResolvedValue(refusal);
+
+        expect(
+          await sourcingProposeSearchExecutor.execute(context, payload),
+        ).toEqual(replayedExecution);
+        expect(lookup).toHaveBeenCalledTimes(2);
+        expect(lookup).toHaveBeenLastCalledWith({
+          actorAuthUserId: ids.authUserId,
+          actorMemberId: ids.memberId,
+          idempotencyKey: proposalId,
+          roleId: ids.roleA,
+          strategyId,
+        });
+        expect(command).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each(inProgress)(
+      "still fails the proposal after %s when the second lookup finds no run of its own",
+      async (_name, refusal) => {
+        command.mockResolvedValue(refusal);
+
+        expect(
+          await sourcingProposeSearchExecutor.execute(context, payload),
+        ).toEqual({
+          outcomeCode: "run_active",
+          result: null,
+          status: "failed",
+        });
+        expect(lookup).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it("settles nothing when the second lookup cannot answer", async () => {
+      lookup
+        .mockResolvedValueOnce(notFound)
+        .mockRejectedValueOnce(new Error("database unavailable"));
+      command.mockResolvedValue({
+        code: "run_active",
+        outcome: "precheck_refused",
+      });
+
+      await expect(
+        sourcingProposeSearchExecutor.execute(context, payload),
+      ).rejects.toThrow("database unavailable");
+    });
+
+    it("does not look again after a refusal that is not a search in progress", async () => {
+      command.mockResolvedValue({
+        code: "other_thread_run_active",
+        outcome: "precheck_refused",
+      });
+
+      await sourcingProposeSearchExecutor.execute(context, payload);
+
+      expect(lookup).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it.each(["actor_forbidden", "role_not_found", "thread_not_found"] as const)(
     "fails when the read is refused with %s",
     async (code) => {
