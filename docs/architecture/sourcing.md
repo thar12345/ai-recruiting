@@ -195,35 +195,45 @@ Contact enrichment is not part of sourcing. See
 
 Under `apps/web/src/features/roles/`:
 
-| Kind        | Files                                                                                                                                                             |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                                       |
-| Loaders     | `sourcing-data.ts`, `sourcing-chat-cards-data.ts`, `sourcing-activation-data.ts`, `sourcing-calibration-data.ts`, `linkedin-import-data.ts`                       |
-| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`, `linkedin-import-actions.ts`                                           |
-| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`, `linkedin-import-view-model.ts` |
-| Components  | `components/sourcing/`                                                                                                                                            |
+| Kind        | Files                                                                                                                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Page        | `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`                                                                                                                                  |
+| Loaders     | `sourcing-data.ts`, `sourcing-chat-cards-data.ts`, `sourcing-cards-data.ts`, `sourcing-activation-data.ts`, `sourcing-calibration-data.ts`, `linkedin-import-data.ts`, `role-chat-conversation-data.ts`      |
+| Actions     | `sourcing-actions.ts`, `candidate-decision-actions.ts`, `sourcing-calibration-actions.ts`, `linkedin-import-actions.ts`                                                                                      |
+| View models | `sourcing-view-model.ts`, `sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `sourcing-calibration-view-model.ts`, `linkedin-import-view-model.ts`                                            |
+| Components  | `components/sourcing/` (the old tab), `components/candidate-review/` (shared with the chat's pack panel and the Candidates slide-over), `components/calibration/` and `components/sourcing-chat-landing.tsx` |
 
 Repositories are `packages/database/src/sourcing-*-repository.ts` and
 `role-sourcing-activation-repository.ts`.
 
-The tab is one chat. `?thread=` is its only URL state, and every other parameter
+`sourcing-cards-data.ts` holds the page-of-cards read that the old tab, the cards
+route and the chat's pack panel share (`readSourcingCardsPage`,
+`readRunRequirementLabels`, `loadSourcingReviewActor`); `sourcing-chat-cards-data.ts`
+keeps only the old tab's first-page loader. A Member who gets the chat (a pilot
+Member, or everyone once the switch is on) does not get the tab described below:
+the page renders `SourcingChatLanding` with Calibration, and the old tab's reads
+and start-work actions stay closed to them. See
+[web-application.md](web-application.md#app-router-structure) and
+[agent-chat.md](agent-chat.md#gates-and-authority).
+
+For a Member who does not, the tab is one chat. `?thread=` is its only URL state, and every other parameter
 is ignored. The page starts the Role, workspace, import-status and Calibration
 reads once, reads the viewed chat's imports once the workspace has named the
 chat, and renders `SourcingChatScreen`
 (`apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx`) in
 one Suspense boundary, whose fallback is the chat skeleton.
 
-| Part                 | File                                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view                                                                                                  |
-| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore                                                                                                  |
-| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint                                                                                                      |
-| Transcript, composer | `sourcing-chat.tsx`                                                                                                                                                            |
-| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                                                                                               |
-| Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                                                                                            |
-| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module with the chat that may honour it                                         |
-| Calibration row      | `calibration-slot.tsx` reads the samples in a Suspense boundary of its own; `calibration-disclosure.tsx` draws the closed row; `calibration-labels.tsx` holds the labels given |
-| Import               | `sourcing-chat.tsx` offers Import for a draft of profile URLs; `import-entry.tsx` draws each import                                                                            |
+| Part                 | File                                                                                                                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Screen               | `sourcing-chat-screen.tsx`, a list column beside the chat of the chat in view                                                                                                                         |
+| Chat list            | `sourcing-chat-list.tsx`: New persona, rename, close, archived chats, restore                                                                                                                         |
+| Drawer               | `sourcing-chat-drawer.tsx`: the list in a sheet below the `lg` breakpoint                                                                                                                             |
+| Transcript, composer | `sourcing-chat.tsx`                                                                                                                                                                                   |
+| Generative parts     | `chat-component.tsx`: one switch over the stored component kinds                                                                                                                                      |
+| Unknown-chat notice  | `sourcing-thread-notice.tsx`: in the chat pane, so a phone reads it                                                                                                                                   |
+| Composer focus       | `sourcing-composer-focus.ts`: the focus request of New persona, a send and a stop, held in the module with the chat that may honour it                                                                |
+| Calibration row      | `components/calibration/calibration-slot.tsx` reads the samples in a Suspense boundary of its own; `calibration-disclosure.tsx` draws the closed row; `calibration-labels.tsx` holds the labels given |
+| Import               | `sourcing-chat.tsx` offers Import for a draft of profile URLs; `import-entry.tsx` draws each import                                                                                                   |
 
 `sourcing-data.ts` reads `private.load_sourcing_workspace_v2` through
 `packages/database/src/sourcing-workspace-repository.ts`. The v2 keys are decoded

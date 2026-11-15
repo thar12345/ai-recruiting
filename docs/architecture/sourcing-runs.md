@@ -748,10 +748,10 @@ random sample from every completed run, and redaction honours it.
 The Calibration card lists up to five samples of a Role and stores a Member's
 labels. It closes the chat list column in every chat of the Role: a collapsed
 "Calibration (n to label)" row that opens in place from the `lg` breakpoint and
-as a sheet below it (`calibration-disclosure.tsx`). The page reads it once for
+as a sheet below it (`components/calibration/calibration-disclosure.tsx`). The landing a Member who gets the chat sees in place of that list draws the same row. The page reads it once for
 the Role (`loadSourcingCalibrationData`) inside a Suspense boundary of its own, so
 the queue read never holds up the transcript. The labels the Member gives are
-held above the list and the drawer (`calibration-labels.tsx`), and count against
+held above the list and the drawer (`components/calibration/calibration-labels.tsx`), and count against
 the door's own figures only while their sample is still listed. Samples are drawn from every completed
 run, so an Exa run's version 5 profiles are listed, decoded by
 `decodeCandidateReviewProfile`, and an import run is sampled like a search. Labels teach the judge and never reach the pipeline:
