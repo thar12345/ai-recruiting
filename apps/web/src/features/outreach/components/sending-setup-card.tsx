@@ -794,8 +794,6 @@ export function SendingSetupCard({
   // The dialog unmounts the moment the order is recorded, so what the CPL
   // still needs to know about that order lives here for the rest of the visit.
   const [orderNote, setOrderNote] = useState<SendingOrderNote | null>(null);
-  // A third mailbox closes the control that added it, so the confirmation
-  // belongs to the card for the same reason the order note does.
   const [mailboxAdded, setMailboxAdded] = useState(false);
   // Retiring a refused domain re-renders this card into its no-domain state,
   // and the mailboxes the retirement returned are what the setup dialog then

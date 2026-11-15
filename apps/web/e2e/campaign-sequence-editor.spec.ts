@@ -496,7 +496,13 @@ test.describe("writing a Role's campaign sequence", () => {
     await openEditor(page, fixture.roleId);
 
     await expect(
-      page.getByText(/no sending domain for this role yet/iu),
+      page.getByText(
+        englishMessages.Product.Outreach.sending.noDomainDescription.replace(
+          "{company}",
+          fixture.companyName,
+        ),
+        { exact: true },
+      ),
     ).toBeVisible();
     await expect(
       stepCard(page, 1).getByRole("button", {
