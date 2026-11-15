@@ -1008,7 +1008,9 @@ export async function verifyAgentProposalConcurrency(
       const crashedProposal = await proposeBatch(crashedItems);
       const crashing = openDatabase();
       let crashedCalls = 0;
-      const crashedPorts = Object.assign(Object.create(crashing) as Database, {
+      // The adapter is a frozen object, so the crashing copy is built beside it.
+      const crashedPorts: Database = {
+        ...crashing,
         rejectReviewedCandidate: async (
           command: Parameters<Database["rejectReviewedCandidate"]>[0],
         ) => {
@@ -1016,7 +1018,7 @@ export async function verifyAgentProposalConcurrency(
           if (crashedCalls === 21) throw new Error("synthetic crash");
           return crashing.rejectReviewedCandidate(command);
         },
-      });
+      };
       const crashedKey = randomUUID();
       assert.equal(
         (await click(crashing, crashedProposal, crashedKey, [], crashedPorts))
