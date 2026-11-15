@@ -940,6 +940,61 @@ export const sourcingSearchProposalManyFixture: ToolResultData<"sourcing_search_
     })),
   };
 
+const decisionPeople = [
+  ["Priya Synthetic", "Vice President, Payments", "Northbridge Bank"],
+  ["Marcus Example", "Director of Engineering", "Northbridge Bank"],
+  ["Elena Sample", "Engineering Manager", "Meridian Capital"],
+  ["Tomas Fixture", "Principal Engineer", "Meridian Capital"],
+  ["Aisha Test", "Head of Platform", "First Harbor Bank"],
+  ["Jonas Demo", "Senior Staff Engineer", "First Harbor Bank"],
+  ["Mei Placeholder", "Associate Director", "Crown Trust"],
+  ["Oscar Mock", "Technical Lead", "Crown Trust"],
+  ["Lena Stub", "Software Architect", "Union Savings"],
+  ["Ravi Sandbox", "Engineering Director", "Union Savings"],
+  ["Nora Dummy", "VP Engineering", "Capital Reserve"],
+  ["Ines Specimen", "Lead Engineer", "Capital Reserve"],
+] as const;
+
+/** A batch the agent proposes: rejecting twelve near misses from banks. */
+export const candidateDecisionProposalFixture: ToolResultData<"candidate_decision_proposal"> =
+  {
+    companyName: "Northwind Synthetic",
+    decision: "reject",
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    items: decisionPeople.map(
+      ([fullName, currentTitle, currentCompanyName], index) => ({
+        band: "near_miss" as const,
+        currentCompanyName,
+        currentTitle,
+        fullName,
+        key: `00000000-0000-4000-8000-0000000d${String(index).padStart(2, "0")}`,
+        personId: `00000000-0000-4000-8000-0000000f${String(index).padStart(2, "0")}`,
+        resultId: `00000000-0000-4000-8000-0000000a${String(index).padStart(2, "0")}`,
+        shortOn: index % 3 === 0 ? ["Payments depth"] : [],
+      }),
+    ),
+    leftOut: { alreadyDecided: 2, notReviewable: 0, suppressed: 1 },
+    packId: "00000000-0000-4000-8000-000000000d01",
+    proposalId: "00000000-0000-4000-8000-000000000e10",
+    reasonCodes: ["wrong_industry"],
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    runNumber: 2,
+  };
+
+/** Approving a few matches, with two catalogue reasons and nobody left out. */
+export const candidateDecisionApprovalProposalFixture: ToolResultData<"candidate_decision_proposal"> =
+  {
+    ...candidateDecisionProposalFixture,
+    decision: "approve",
+    items: candidateDecisionProposalFixture.items
+      .slice(0, 3)
+      .map((item) => ({ ...item, band: "match" as const, shortOn: [] })),
+    leftOut: { alreadyDecided: 0, notReviewable: 0, suppressed: 0 },
+    proposalId: "00000000-0000-4000-8000-000000000e11",
+    reasonCodes: ["strong_trajectory", "target_company_match"],
+  };
+
 /**
  * A finished call carrying `data`. `people` is what the conversation read
  * reported for the call's people; leave it out for a call streamed live, which

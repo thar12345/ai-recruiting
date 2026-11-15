@@ -19,6 +19,7 @@ import type {
   ChatDisplayComponent,
   ChatPart,
 } from "@/features/chat/chat-part-contract";
+import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
 import { CandidateProfileCard } from "@/features/chat/components/candidate-profile-card";
 import { CompanyCard } from "@/features/chat/components/company-card";
 import { CompanyListCard } from "@/features/chat/components/company-list-card";
@@ -52,9 +53,11 @@ import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-
 import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
+import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
 import {
   toolResultViews,
   toToolCallView,
+  type CandidateDecisionProposalModel,
   type EmptyMessageKey,
   type ToolCallView,
   type ToolResultModels,
@@ -79,6 +82,7 @@ type ToolResultComponent<K extends ToolResultKind> = ComponentType<
 export const toolResultComponents = {
   conversation_focus: ConversationFocusLine,
   conversation_title: ConversationTitleResult,
+  candidate_decision_proposal: CandidateDecisionProposalSummary,
   candidate_profile: CandidateProfileCard,
   company_detail: CompanyCard,
   company_list: CompanyListCard,
@@ -142,6 +146,14 @@ function ToolCallBody<K extends ToolResultKind>({
   // model; the map is typed per kind, so the pair is the one `K` names.
   const Component = toolResultComponents[kind] as ToolResultComponent<K>;
 
+  // A batch of candidate decisions names its people on the card's item list.
+  // Every other kind draws as it always did.
+  const decision =
+    kind === "candidate_decision_proposal" && view.state === "proposed"
+      ? (view.model as unknown as CandidateDecisionProposalModel)
+      : null;
+  const itemLabels = useCandidateDecisionItemLabels(decision);
+
   switch (view.state) {
     case "loading":
       return <ToolResultSkeleton shape={toolResultViews[kind].shape} />;
@@ -156,7 +168,11 @@ function ToolCallBody<K extends ToolResultKind>({
     case "proposed":
       return (
         <ProposedActionCard
+          itemLabels={itemLabels}
           onSend={onSend}
+          outcomeKind={
+            decision === null ? "search" : ("candidate_decisions" as const)
+          }
           proposalId={view.proposalId}
           sendDisabled={sendDisabled}
         >

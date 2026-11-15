@@ -12,6 +12,7 @@ import {
   companyListFixture,
   companyLookupEmptyFixture,
   companyLookupFixture,
+  candidateDecisionProposalFixture,
   sourcingRunVerdictsEmptyFixture,
   sourcingRunVerdictsFixture,
   conflictFixture,
@@ -58,6 +59,8 @@ import {
   stateCall,
 } from "./chat-fixtures";
 import {
+  candidateDecisionBatchResultOf,
+  candidateDecisionOutcomesOf,
   companyHref,
   conflictMessageKey,
   parseToolCallPart,
@@ -1346,5 +1349,72 @@ describe("the Find more and revision views", () => {
     expect(
       refused("sourcing_search_proposal", "state_conflict", "plan_exhausted"),
     ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+  });
+});
+
+describe("the candidate decision proposal", () => {
+  it("draws a proposed batch with its people, reason and left-out counts, and no ids of people", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "candidate_decision_proposal",
+        candidateDecisionProposalFixture,
+      ),
+    );
+
+    expect(view).toMatchObject({
+      kind: "candidate_decision_proposal",
+      view: { proposalId: expect.any(String), state: "proposed" },
+    });
+    if (view.view.state !== "proposed") throw new Error("not proposed");
+    const model = view.view.model as ReturnType<
+      typeof toolResultViews.candidate_decision_proposal.toModel
+    >;
+    expect(model).toMatchObject({
+      decision: "reject",
+      itemCount: 12,
+      leftOut: { alreadyDecided: 2, notReviewable: 0, suppressed: 1 },
+      reasonCodes: ["wrong_industry"],
+      roleHref: `/roles/${ids.roleA1}`,
+      runNumber: 2,
+    });
+    expect(JSON.stringify(model)).not.toContain("personId");
+    expect(JSON.stringify(model)).not.toContain("resultId");
+  });
+
+  it("is never empty and draws as a card", () => {
+    expect(toolResultViews.candidate_decision_proposal.empty()).toBeNull();
+    expect(toolResultViews.candidate_decision_proposal.shape).toBe("card");
+  });
+
+  it("reads what a settled batch wrote, strictly", () => {
+    const written = {
+      counts: {
+        blocked: 0,
+        changed: 1,
+        decided: 1,
+        failed: 0,
+        suppressed: 0,
+        superseded: 0,
+      },
+      decision: "reject",
+      items: [
+        { key: "a1", outcome: "decided" },
+        { key: "a2", outcome: "changed" },
+      ],
+    };
+    expect(candidateDecisionBatchResultOf(written)?.counts.decided).toBe(1);
+    expect(candidateDecisionOutcomesOf(written)).toEqual({
+      a1: "decided",
+      a2: "changed",
+    });
+    for (const unreadable of [
+      null,
+      {},
+      { ...written, runId: "r" },
+      { ...written, items: [{ key: "a1", outcome: "approved" }] },
+    ]) {
+      expect(candidateDecisionBatchResultOf(unreadable)).toBeNull();
+      expect(candidateDecisionOutcomesOf(unreadable)).toEqual({});
+    }
   });
 });

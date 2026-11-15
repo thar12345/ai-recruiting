@@ -194,6 +194,36 @@ test.describe("chat component kit", () => {
             .first(),
         ).toBeVisible();
 
+        // The candidate decision batch: the action and reason, each person on the
+        // list named, and how a settled batch ended in people and in words.
+        const decisions = chat.proposal.candidateDecisions;
+        await expect(
+          page
+            .getByRole("list", { name: decisions.factsLabel })
+            .filter({ hasText: "Reason: Wrong industry" })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText("Done. 12 candidates were rejected.").first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByText(
+              "Partly done. 10 decided and 2 not. Each person below says which.",
+            )
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByText(
+              "Everyone on this list changed after I proposed it, so no one was decided.",
+            )
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(chat.proposal.items.outcome.changed).first(),
+        ).toBeVisible();
+
         // The search status card in every state: steps in flight, and how an
         // ended search ended, each in words.
         const jobCards = page.getByRole("group", {
@@ -258,6 +288,19 @@ test.describe("chat component kit", () => {
         await expect(
           packSamples.getByText(chat.packPanel.banner.readOnly),
         ).toHaveCount(1);
+
+        if (theme === "light") {
+          await page
+            .getByRole("heading", {
+              name: kit.groups.candidateDecisionProposal,
+            })
+            .locator("xpath=..")
+            .screenshot({
+              path: testInfo.outputPath(
+                `pro589-decision-batch-specimens-${viewport.name}.png`,
+              ),
+            });
+        }
 
         await expectNoHorizontalOverflow(page);
         await expectNoAccessibilityViolations({

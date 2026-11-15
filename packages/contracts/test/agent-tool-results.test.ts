@@ -335,6 +335,30 @@ const samples = {
       },
     ],
   },
+  candidate_decision_proposal: {
+    companyName: "Northwind",
+    decision: "reject",
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    items: [
+      {
+        band: "near_miss",
+        currentCompanyName: "Synthetic Bank",
+        currentTitle: "Vice President",
+        fullName: "Alex Example",
+        key: "00000000-0000-4000-8000-0000000000a1",
+        personId: guid,
+        resultId: guid,
+        shortOn: ["Payments depth"],
+      },
+    ],
+    leftOut: { alreadyDecided: 1, notReviewable: 0, suppressed: 2 },
+    packId: guid,
+    proposalId: guid,
+    reasonCodes: ["wrong_industry"],
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+    runNumber: 2,
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -453,6 +477,72 @@ describe("tool result data schemas", () => {
         proposal.safeParse({ ...samples.sourcing_run_proposal, ...changed })
           .success,
       ).toBe(false);
+  });
+
+  it("bounds a decision proposal: its people, its reason and its size", () => {
+    const proposal = toolResultDataSchemas.candidate_decision_proposal;
+    const sample = samples.candidate_decision_proposal;
+    const parse = (value: unknown) => proposal.safeParse(value).success;
+    const [item] = sample.items;
+    expect(parse(sample)).toBe(true);
+    expect(parse({ ...sample, items: [] })).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        items: Array.from({ length: 50 }, (_, index) => ({
+          ...item,
+          key: `item-${String(index)}`,
+        })),
+      }),
+    ).toBe(true);
+    expect(
+      parse({
+        ...sample,
+        items: Array.from({ length: 51 }, (_, index) => ({
+          ...item,
+          key: `item-${String(index)}`,
+        })),
+      }),
+    ).toBe(false);
+    expect(parse({ ...sample, reasonCodes: [] })).toBe(false);
+    expect(parse({ ...sample, reasonCodes: ["other"] })).toBe(false);
+    expect(parse({ ...sample, reasonCodes: ["made_up"] })).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        decision: "approve",
+        reasonCodes: ["strong_trajectory", "exact_skill_match"],
+      }),
+    ).toBe(true);
+    expect(parse({ ...sample, decision: "skip" })).toBe(false);
+    expect(parse({ ...sample, items: [{ ...item, key: "Not A Key" }] })).toBe(
+      false,
+    );
+    expect(
+      parse({ ...sample, items: [{ ...item, fullName: "n".repeat(121) }] }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, items: [{ ...item, shortOn: Array(9).fill("x") }] }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, leftOut: { ...sample.leftOut, suppressed: -1 } }),
+    ).toBe(false);
+    expect(parse({ ...sample, runId: guid })).toBe(false);
+    // The widest card a schema allows still fits the 16 KiB the database keeps
+    // for a proposal's display and far under the tool result's own limit.
+    const widest = {
+      ...sample,
+      items: Array.from({ length: 50 }, (_, index) => ({
+        ...item,
+        currentCompanyName: "c".repeat(120),
+        currentTitle: "t".repeat(120),
+        fullName: "n".repeat(120),
+        key: `item-${String(index)}`,
+        shortOn: Array(8).fill("s".repeat(60)),
+      })),
+    };
+    expect(parse(widest)).toBe(true);
+    expect(JSON.stringify(widest).length).toBeLessThan(262_144);
   });
 
   it("bounds a search proposal: its searches, its names, its counts and its size", () => {

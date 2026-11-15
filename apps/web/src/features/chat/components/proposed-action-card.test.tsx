@@ -683,3 +683,50 @@ describe("ProposedActionCard following the search it started", () => {
     );
   });
 });
+
+describe("ProposedActionCard confirming a batch of candidate decisions", () => {
+  function setupBatch() {
+    renderWithIntl(
+      <ProposedActionCard
+        onSend={vi.fn()}
+        outcomeKind="candidate_decisions"
+        proposalId={proposalId}
+        sendDisabled={false}
+      >
+        <p>Reject these candidates</p>
+      </ProposedActionCard>,
+    );
+  }
+
+  it("says how the batch ended in words once the Member's confirmation settles it", async () => {
+    load.mockResolvedValueOnce(loaded({ items: [{ key: "a1" }] }));
+    confirm.mockResolvedValue({ status: "settled" });
+    load.mockResolvedValueOnce(
+      loaded({
+        canConfirm: false,
+        items: [{ key: "a1" }],
+        outcomeCode: "candidate_decisions_executed",
+        result: {
+          counts: {
+            blocked: 0,
+            changed: 0,
+            decided: 1,
+            failed: 0,
+            suppressed: 0,
+            superseded: 0,
+          },
+          decision: "reject",
+          items: [{ key: "a1", outcome: "decided" }],
+        },
+        status: "executed",
+      }),
+    );
+    setupBatch();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm" }));
+
+    expect(
+      await screen.findByText("Done. 1 candidate was rejected."),
+    ).toBeVisible();
+  });
+});

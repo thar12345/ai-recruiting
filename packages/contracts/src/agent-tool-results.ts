@@ -18,6 +18,11 @@ import {
   sourcingBriefSeniorityAnswerSchema,
   sourcingBriefV1Schema,
 } from "./sourcing-brief.ts";
+import {
+  candidateDecisionBatchDecisions,
+  candidateDecisionBatchMaximumItems,
+  candidateDecisionBatchReasonCodeSchema,
+} from "./candidate-decision-batch.ts";
 import { sourcingQueryPlanMaximumVariants } from "./sourcing-checklist.ts";
 
 /**
@@ -47,6 +52,7 @@ export const toolResultKinds = Object.freeze([
   "sourcing_search_proposal",
   "sourcing_find_more_proposal",
   "sourcing_feedback",
+  "candidate_decision_proposal",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -406,6 +412,46 @@ export const toolResultDataSchemas = Object.freeze({
       )
       .max(candidateReviewStandardReasonCodes.length),
   }),
+  /**
+   * A batch of approvals or rejections the agent proposes for a pack: who, what
+   * and why, and how many were left out and why. Nothing is decided until the
+   * Member confirms the card, and each person can be removed first. The reason
+   * is one catalogue reason for the whole batch; the card words it. `items` are
+   * the people the proposal's payload carries, in the payload's order, each
+   * under the key the proposal gave them.
+   */
+  candidate_decision_proposal: z.strictObject({
+    companyName: z.string(),
+    decision: z.enum(candidateDecisionBatchDecisions),
+    expiresAt: z.iso.datetime({ offset: true }),
+    items: z
+      .array(
+        z.strictObject({
+          band: candidateBand,
+          currentCompanyName: z.string().max(120).nullable(),
+          currentTitle: z.string().max(120).nullable(),
+          fullName: z.string().min(1).max(120),
+          key: z.string().regex(/^[a-z0-9_-]{1,64}$/u),
+          personId: z.guid(),
+          resultId: z.guid(),
+          /** Labels of the requirements the person is short on. */
+          shortOn: z.array(z.string().max(60)).max(8),
+        }),
+      )
+      .min(1)
+      .max(candidateDecisionBatchMaximumItems),
+    leftOut: z.strictObject({
+      alreadyDecided: z.int().min(0),
+      notReviewable: z.int().min(0),
+      suppressed: z.int().min(0),
+    }),
+    packId: z.guid(),
+    proposalId: z.guid(),
+    reasonCodes: z.array(candidateDecisionBatchReasonCodeSchema).min(1).max(3),
+    roleId: z.guid(),
+    roleTitle: z.string(),
+    runNumber: z.int().min(1),
+  }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
     focus: z.strictObject({
@@ -730,6 +776,9 @@ export const toolResultSchemas = Object.freeze({
   ),
   sourcing_feedback: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_feedback,
+  ),
+  candidate_decision_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.candidate_decision_proposal,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

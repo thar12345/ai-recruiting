@@ -3,9 +3,13 @@ import { z } from "zod";
 
 import { JOB_DESCRIPTION_RESOLUTION_ERROR_CODES } from "@provena/application";
 import {
+  candidateDecisionBatchResultSchema,
   emptySourcingBrief,
   isToolResultKind,
   toolResultSchemas,
+  type CandidateDecisionBatchOutcome,
+  type CandidateDecisionBatchReasonCode,
+  type CandidateDecisionBatchResult,
   type SourcingBriefChange,
   type SourcingBriefV1,
   type SourcingRequirementVerdict,
@@ -404,6 +408,35 @@ export type SourcingFeedbackModel = Readonly<{
   }>[];
 }>;
 
+/**
+ * A batch of approvals or rejections a proposal card asks the Member to
+ * confirm, with the people it names. `items` carry what the card says about
+ * each person; the card's Remove buttons act on their keys.
+ */
+export type CandidateDecisionProposalModel = Readonly<{
+  companyName: string;
+  decision: "approve" | "reject";
+  itemCount: number;
+  items: readonly Readonly<{
+    band: "match" | "near_miss";
+    currentCompanyName: string | null;
+    currentTitle: string | null;
+    fullName: string;
+    key: string;
+    shortOn: readonly string[];
+  }>[];
+  leftOut: Readonly<{
+    alreadyDecided: number;
+    notReviewable: number;
+    suppressed: number;
+  }>;
+  /** One catalogue reason for the whole batch. */
+  reasonCodes: readonly CandidateDecisionBatchReasonCode[];
+  roleHref: Route;
+  roleTitle: string;
+  runNumber: number;
+}>;
+
 /** What each result kind is drawn from. A kind without a model fails to compile. */
 export type ToolResultModels = {
   candidate_profile: CandidateProfileModel;
@@ -425,6 +458,7 @@ export type ToolResultModels = {
   sourcing_search_proposal: SourcingSearchProposalModel;
   sourcing_find_more_proposal: SourcingFindMoreProposalModel;
   sourcing_feedback: SourcingFeedbackModel;
+  candidate_decision_proposal: CandidateDecisionProposalModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
 };
@@ -994,6 +1028,52 @@ function toSourcingSearchProposalModel(
   };
 }
 
+function toCandidateDecisionProposalModel(
+  data: ToolResultData<"candidate_decision_proposal">,
+): CandidateDecisionProposalModel {
+  return {
+    companyName: data.companyName,
+    decision: data.decision,
+    itemCount: data.items.length,
+    items: data.items.map((item) => ({
+      band: item.band,
+      currentCompanyName: item.currentCompanyName,
+      currentTitle: item.currentTitle,
+      fullName: item.fullName,
+      key: item.key,
+      shortOn: item.shortOn,
+    })),
+    leftOut: data.leftOut,
+    reasonCodes: data.reasonCodes,
+    roleHref: roleHref(data.roleId),
+    roleTitle: data.roleTitle,
+    runNumber: data.runNumber,
+  };
+}
+
+/**
+ * What a settled batch wrote down, read strictly: a result that is not exactly
+ * the shape the executor writes is not drawn, so the card never shows an
+ * outcome it cannot vouch for.
+ */
+export function candidateDecisionBatchResultOf(
+  result: Readonly<Record<string, unknown>> | null,
+): CandidateDecisionBatchResult | null {
+  if (result === null) return null;
+  const parsed = candidateDecisionBatchResultSchema.safeParse(result);
+  return parsed.success ? parsed.data : null;
+}
+
+/** One person's outcome by the key the proposal gave them. */
+export function candidateDecisionOutcomesOf(
+  result: Readonly<Record<string, unknown>> | null,
+): Readonly<Record<string, CandidateDecisionBatchOutcome>> {
+  const batch = candidateDecisionBatchResultOf(result);
+  return Object.fromEntries(
+    (batch?.items ?? []).map((item) => [item.key, item.outcome]),
+  );
+}
+
 type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
   /** The copy for a result with nothing in it, or null when it is never empty. */
   empty: (data: ToolResultData<K>) => EmptyMessageKey | null;
@@ -1101,6 +1181,11 @@ export const toolResultViews = {
         : null,
     shape: "card",
     toModel: toSourcingFeedbackModel,
+  },
+  candidate_decision_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCandidateDecisionProposalModel,
   },
   sourcing_pack: {
     empty: (data) =>
@@ -1379,6 +1464,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.sourcing_feedback),
+      };
+    case "candidate_decision_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.candidate_decision_proposal),
       };
     case "sourcing_pack":
       return {

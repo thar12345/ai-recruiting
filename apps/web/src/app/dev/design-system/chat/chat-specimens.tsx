@@ -51,6 +51,8 @@ import {
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
   sourcingRunProposalFixture,
+  candidateDecisionApprovalProposalFixture,
+  candidateDecisionProposalFixture,
   sourcingBriefChangedFixture,
   sourcingFeedbackApprovalsOnlyFixture,
   sourcingFeedbackEmptyFixture,
@@ -95,6 +97,8 @@ import {
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
+import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
+import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
 import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
 import { SuppressionGate } from "@/features/chat/components/suppression-gate";
@@ -146,6 +150,7 @@ type GroupId =
   | "packPanel"
   | "sourcingRunProposal"
   | "sourcingSearchProposal"
+  | "candidateDecisionProposal"
   | "stopped"
   | "suggestedActions"
   | "suppressed"
@@ -211,6 +216,10 @@ type StateId =
   | "partlyAnswered"
   | "optional"
   | "pending"
+  | "approvalBatch"
+  | "executedBatch"
+  | "partiallyExecutedBatch"
+  | "staleBatch"
   | "pendingBatch"
   | "pendingBatchRemoved"
   | "pendingConfirming"
@@ -753,6 +762,73 @@ function ToolResults() {
             )}
           />
         </CardSample>
+      </Group>
+      <Group group="candidateDecisionProposal">
+        <Sample state="loading">
+          {loading("candidate_decision_proposal")}
+        </Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "candidate_decision_proposal",
+              candidateDecisionProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("candidate_decision_proposal", "not_found")}
+        </Sample>
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          state="pending"
+        />
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          excluded={decisionExcluded}
+          state="pendingBatchRemoved"
+        />
+        <DecisionCardSample
+          data={candidateDecisionApprovalProposalFixture}
+          state="approvalBatch"
+        />
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          state="executedBatch"
+          view={{
+            canConfirm: false,
+            outcomeCode: "candidate_decisions_executed",
+            result: decisionResult(
+              candidateDecisionProposalFixture,
+              () => "decided",
+            ),
+            status: "executed",
+          }}
+        />
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          state="partiallyExecutedBatch"
+          view={{
+            canConfirm: false,
+            outcomeCode: "candidate_decisions_partially_executed",
+            result: decisionResult(candidateDecisionProposalFixture, (index) =>
+              index === 1 ? "changed" : index === 4 ? "suppressed" : "decided",
+            ),
+            status: "partially_executed",
+          }}
+        />
+        <DecisionCardSample
+          data={candidateDecisionApprovalProposalFixture}
+          state="staleBatch"
+          view={{
+            canConfirm: false,
+            outcomeCode: "candidate_decisions_stale",
+            result: decisionResult(
+              candidateDecisionApprovalProposalFixture,
+              () => "changed",
+            ),
+            status: "stale",
+          }}
+        />
       </Group>
       <Group group="roleCard">
         <Sample state="loading">{loading("role_detail")}</Sample>
@@ -1321,6 +1397,81 @@ function CardSample({
             )}
           />
         )}
+      </ProposedActionCardView>
+    </Sample>
+  );
+}
+
+const decisionExcluded = [
+  candidateDecisionProposalFixture.items[2]?.key ?? "",
+  candidateDecisionProposalFixture.items[7]?.key ?? "",
+];
+
+/** What a confirmed batch writes down, one outcome per person by their key. */
+function decisionResult(
+  data: typeof candidateDecisionProposalFixture,
+  outcomeOf: (index: number) => "changed" | "decided" | "suppressed",
+): Record<string, unknown> {
+  const outcomes = data.items.map((_, index) => outcomeOf(index));
+  const count = (outcome: string) =>
+    outcomes.filter((candidate) => candidate === outcome).length;
+  return {
+    counts: {
+      blocked: 0,
+      changed: count("changed"),
+      decided: count("decided"),
+      failed: 0,
+      suppressed: count("suppressed"),
+      superseded: 0,
+    },
+    decision: data.decision,
+    items: data.items.map((item, index) => ({
+      key: item.key,
+      outcome: outcomes[index],
+    })),
+  };
+}
+
+/** A decision batch card in one state: the live card's view, drawn from the proposal. */
+function DecisionCardSample({
+  data,
+  excluded = [],
+  state,
+  view,
+}: Readonly<{
+  data: typeof candidateDecisionProposalFixture;
+  excluded?: readonly string[];
+  state: StateId;
+  view?: Partial<ProposedActionView>;
+}>) {
+  const model = toolResultViews.candidate_decision_proposal.toModel(data);
+  const labels = useCandidateDecisionItemLabels(model);
+  return (
+    <Sample state={state}>
+      <ProposedActionCardView
+        excludedItemKeys={view === undefined ? excluded : []}
+        itemLabels={labels}
+        load={{
+          kind: "loaded",
+          view: {
+            ...specimenView,
+            excludedItemKeys: view === undefined ? [] : excluded,
+            items: data.items.map((item) => ({ key: item.key })),
+            ...view,
+          },
+        }}
+        notice={null}
+        onConfirm={noop}
+        onDismiss={noop}
+        onProposeAgain={noop}
+        onRetry={noop}
+        onToggleItem={noop}
+        outcomeKind="candidate_decisions"
+        remainingMs={specimenView.remainingMs}
+        sendDisabled={false}
+        submitting={null}
+      >
+        <CandidateDecisionProposalSummary model={model} />
       </ProposedActionCardView>
     </Sample>
   );

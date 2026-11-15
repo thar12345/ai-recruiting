@@ -49,6 +49,7 @@ import {
   sourcingFeedbackFixture,
   sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
+  candidateDecisionProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
 import { loadProposedActionAction } from "@/features/chat/proposal-actions";
@@ -83,6 +84,7 @@ const readyCalls = [
   okCall("sourcing_search_proposal", sourcingSearchProposalFixture),
   okCall("sourcing_find_more_proposal", sourcingFindMoreProposalFixture),
   okCall("sourcing_feedback", sourcingFeedbackFixture),
+  okCall("candidate_decision_proposal", candidateDecisionProposalFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -111,6 +113,7 @@ const readyText: Record<
   sourcing_search_proposal: "Run this search",
   sourcing_find_more_proposal: "Find more people",
   sourcing_feedback: "What you decided",
+  candidate_decision_proposal: "Reject these candidates",
 };
 
 const noop = () => undefined;
@@ -371,6 +374,47 @@ describe("tool result components", () => {
       screen.getByText("That can't be done in its current state."),
     ).toBeVisible();
     expect(document.body).not.toHaveTextContent("something_internal");
+  });
+
+  it("names each proposed candidate on the card, with the band and what they are short on, and lets the Member remove one by name", async () => {
+    const data = candidateDecisionProposalFixture;
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: data.items.map((item) => ({ key: item.key })),
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall("candidate_decision_proposal", data)}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByText(
+        "Priya Synthetic, Vice President, Payments at Northbridge Bank. Near miss, short on Payments depth.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(region).getByText(
+        "Marcus Example, Director of Engineering at Northbridge Bank. Near miss.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(region).getByRole("button", {
+        name: "Remove Marcus Example, Director of Engineering at Northbridge Bank. Near miss.",
+      }),
+    ).toBeVisible();
+    expect(within(region).getByText("12 of 12 included")).toBeVisible();
   });
 
   it("explains a refusal from its code and never draws the reason", () => {

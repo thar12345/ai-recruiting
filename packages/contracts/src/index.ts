@@ -686,6 +686,20 @@ export {
 } from "./linkedin-import.ts";
 
 export {
+  candidateDecisionBatchApprovalCodes,
+  candidateDecisionBatchDecisions,
+  candidateDecisionBatchMaximumItems,
+  candidateDecisionBatchOutcomes,
+  candidateDecisionBatchReasonCodeSchema,
+  candidateDecisionBatchReasonCodes,
+  candidateDecisionBatchRejectionCodes,
+  candidateDecisionBatchResultSchema,
+  type CandidateDecisionBatchDecision,
+  type CandidateDecisionBatchOutcome,
+  type CandidateDecisionBatchReasonCode,
+  type CandidateDecisionBatchResult,
+} from "./candidate-decision-batch.ts";
+export {
   isToolResultKind,
   sourcingRequirementVerdicts,
   sourcingSearchProposalMaximumQueryLength,

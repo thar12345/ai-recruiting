@@ -505,7 +505,16 @@
           "remove": "Remove {item}",
           "restore": "Restore {item}",
           "removed": "Removed",
-          "keepOne": "Keep at least one item to confirm."
+          "keepOne": "Keep at least one item to confirm.",
+          "outcome": {
+            "decidedReject": "Rejected",
+            "decidedApprove": "Approved",
+            "changed": "Changed since proposed",
+            "suppressed": "Suppressed",
+            "superseded": "Search replaced by a newer one",
+            "blocked": "Not decided: this Role or search can't take decisions now",
+            "failed": "Not decided"
+          }
         },
         "state": {
           "confirming": "Confirming now. This updates when it finishes.",
@@ -562,6 +571,58 @@
           "factsLabel": "What will run",
           "spend": "Spends at most {cap, number, usd}",
           "matches": "Looks for up to {count, number} matches"
+        },
+        "candidateDecisions": {
+          "title": {
+            "reject": "Reject these candidates",
+            "approve": "Approve these candidates"
+          },
+          "company": "At {company}",
+          "pack": "From search run {number, number}",
+          "reason": "Reason: {reasons}",
+          "reasonCodes": {
+            "too_senior": "Too senior",
+            "too_junior": "Too junior",
+            "wrong_industry": "Wrong industry",
+            "tenure_too_long": "Tenure too long",
+            "already_done_exact_role": "Already done this exact role",
+            "strong_trajectory": "Strong trajectory",
+            "target_company_match": "Target company match",
+            "exact_skill_match": "Exact skill match",
+            "brain_must_have_met": "Role Brain must-have met",
+            "near_miss_worth_a_look": "Near miss worth a look"
+          },
+          "count": "{count, plural, one {# candidate} other {# candidates}} listed",
+          "note": "Nothing is decided until you confirm. Remove anyone first to keep them out.",
+          "leftOut": "Left out: {parts}",
+          "leftOutParts": {
+            "alreadyDecided": "{count, number} already decided",
+            "suppressed": "{count, number} suppressed",
+            "notReviewable": "{count, number} not reviewable"
+          },
+          "factsLabel": "What will be decided",
+          "who": {
+            "full": "{name}, {title} at {company}",
+            "titleOnly": "{name}, {title}",
+            "companyOnly": "{name} at {company}",
+            "nameOnly": "{name}"
+          },
+          "band": {
+            "match": "Match",
+            "near_miss": "Near miss"
+          },
+          "item": "{who}. {band}{hasShortOn, select, true {, short on {requirements}} other {}}.",
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executedReject": "Done. {count, plural, one {# candidate was} other {# candidates were}} rejected.",
+            "executedApprove": "Done. {count, plural, one {# candidate was} other {# candidates were}} approved.",
+            "partiallyExecuted": "Partly done. {decided, number} decided and {others, number} not. Each person below says which.",
+            "failed": "This didn't go through, and no one was decided.",
+            "stale": "Everyone on this list changed after I proposed it, so no one was decided.",
+            "expired": "This expired after 30 minutes, and no one was decided.",
+            "dismissed": "You dismissed this. No one was decided.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          }
         }
       },
       "job": {
@@ -5283,7 +5344,8 @@
         "companyLookup": "Company lookup results",
         "sourcingQuestion": "Search brief question card",
         "sourcingRunVerdicts": "Hidden verdict counts card",
-        "packPanel": "Pack panel"
+        "packPanel": "Pack panel",
+        "candidateDecisionProposal": "Candidate decision batch"
       },
       "states": {
         "loading": "Loading",
@@ -5372,7 +5434,11 @@
         "changed": "With a changed answer",
         "approvalsOnly": "Approvals only, no reasons",
         "refusedPlanExhausted": "Refused, no searches left",
-        "failedPlanExhausted": "Failed, no searches left"
+        "failedPlanExhausted": "Failed, no searches left",
+        "approvalBatch": "Approval batch",
+        "partiallyExecutedBatch": "Partly decided, with an outcome per person",
+        "staleBatch": "Everyone changed",
+        "executedBatch": "Decided"
       },
       "panel": {
         "openReady": "Open panel with details",
