@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
@@ -48,9 +49,8 @@ const viewports = [
   { height: 900, name: "desktop", width: 1440 },
 ] as const;
 
-const evidenceDirectory = path.resolve(
-  process.cwd(),
-  "../../.provena-agent/evidence",
+const evidenceDirectory = fileURLToPath(
+  new URL("../../../.provena-agent/evidence/", import.meta.url),
 );
 
 async function shoot(
