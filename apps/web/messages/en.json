@@ -3571,7 +3571,7 @@
           "confirm": "Set up sending",
           "confirmPending": "Setting up…",
           "warmupTitle": "Warm-up starts after the domain is provisioned",
-          "warmupDescription": "No campaign can launch until a mailbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
+          "warmupDescription": "Newly ordered mailboxes must warm for {days, number} days and report a health score of at least {score, number} before they can send.",
           "fields": {
             "domain": "Domain",
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Availability is checked when you leave the field and the whole order is checked when you confirm.",
