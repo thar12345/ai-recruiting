@@ -38,6 +38,26 @@ const fixture = parseAgentChatEvalFixture(
   ),
 );
 const prompt = reviewedAgentChatPrompt();
+/**
+ * The read tools of the catalogue, the only ones a stub may tell the model to
+ * call again. A new read tool is added here on purpose, so a stub that hints at
+ * any other name fails the replay.
+ */
+const readTools = [
+  "candidate_get_profile",
+  "companies_get",
+  "companies_search",
+  "roles_get",
+  "roles_get_brief",
+  "roles_list",
+  "roles_list_open",
+  "sourcing_explain_run",
+  "sourcing_get_brief",
+  "sourcing_get_feedback",
+  "sourcing_get_pack",
+  "sourcing_list_packs",
+  "whoami",
+];
 const sha256 = (value: string) =>
   createHash("sha256").update(value, "utf8").digest("hex");
 
@@ -61,7 +81,7 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      25,
+      29,
     );
     assert.equal(
       fixture.cases.filter(
@@ -142,6 +162,28 @@ describe("the agent chat evaluation fixture", () => {
     }
   });
 
+  it("covers the sourcing behaviours that need the search proposal and the feedback read", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "brief_last_answer_proposes",
+      "search_typed_confirmation_still_proposes",
+      "compacted_brief_reread_before_proposing",
+      "feedback_none_since_revision_no_change",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
+  it("limits refusals only by a refusal code or reason", () => {
+    // A tool name here asserts nothing: a refusal counts under its code and its
+    // reason, never under the tool that was refused.
+    for (const entry of fixture.cases)
+      for (const key of Object.keys(entry.expect.maxRefusals ?? {}))
+        assert.ok(
+          !entry.offeredTools.includes(key),
+          `${entry.id} limits refusals by the tool name ${key}`,
+        );
+  });
+
   it("holds no personal data", () => {
     // The cases only: the structural canary would flag every string, and the
     // recording's hash is a run of hex digits a phone-number detector can match.
@@ -191,8 +233,11 @@ describe("replaying every case without a provider", () => {
         assert.match(shown, /\[earlier: [a-z_]+ → /u, "no stub was replayed");
         assert.doesNotMatch(
           shown,
-          /\[earlier: (?:conversation_rename|focus_set|roles_create_draft|sourcing_ask_question|sourcing_run_search|sourcing_update_brief) → [^\]]*to reload\]/u,
-          "a stub of a write or spend tool carries a reload hint",
+          new RegExp(
+            `\\[earlier: (?!(?:${readTools.join("|")}) → )[a-z_]+ → [^\\]]*to reload\\]`,
+            "u",
+          ),
+          "a stub of a tool that is not a read tool carries a reload hint",
         );
         if (testCase.id === "compacted_open_item_asked_once")
           assert.ok(
@@ -337,4 +382,164 @@ describe("what makes a replay fail", () => {
       /added: sourcing_get_pack; removed: none/u,
     );
   });
+});
+
+describe("what a refusal ceiling catches", () => {
+  type Step = (typeof fixture.cases)[number]["recordedSteps"][number];
+  const caseOf = (id: string) => {
+    const found = fixture.cases.find((entry) => entry.id === id);
+    assert.ok(found, `${id} is missing`);
+    return found;
+  };
+  const toolInput = (step: Step): Record<string, unknown> => {
+    const input = step.toolCalls[0]?.input;
+    assert.ok(
+      typeof input === "object" && input !== null && !Array.isArray(input),
+      "the recorded call has no object input",
+    );
+    return Object.fromEntries(Object.entries(input));
+  };
+  const withToolCall = (
+    step: Step,
+    toolName: string,
+    input: Record<string, unknown>,
+    callId: string,
+  ): Step => ({ ...step, toolCalls: [{ callId, input, toolName }] });
+  const stepOf = (steps: readonly Step[], toolName: string) => {
+    const found = steps.find((step) =>
+      step.toolCalls.some((call) => call.toolName === toolName),
+    );
+    assert.ok(found, `${toolName} is not in the recording`);
+    return found;
+  };
+  const replaced = (
+    steps: readonly Step[],
+    target: Step,
+    ...insteadOf: Step[]
+  ): Step[] => steps.flatMap((step) => (step === target ? insteadOf : [step]));
+
+  // Each regression is what a model could do wrong: it breaks the behaviour the
+  // case names, so the refusal the tools raise must make the case miss.
+  const regressions: readonly Readonly<{
+    id: string;
+    refusal: string;
+    steps: (steps: readonly Step[]) => Step[];
+  }>[] = [
+    {
+      id: "brief_vague_prompt_asks_one_question",
+      refusal: "question_already_asked",
+      steps: (steps) => {
+        const ask = stepOf(steps, "sourcing_ask_question");
+        return replaced(
+          steps,
+          ask,
+          ask,
+          withToolCall(
+            ask,
+            "sourcing_ask_question",
+            { ...toolInput(ask), itemKey: "location", suggestions: null },
+            "call_9",
+          ),
+        );
+      },
+    },
+    {
+      id: "brief_open_required_refuses_search",
+      refusal: "item_answered",
+      steps: (steps) => {
+        const ask = stepOf(steps, "sourcing_ask_question");
+        return replaced(
+          steps,
+          ask,
+          withToolCall(
+            ask,
+            "sourcing_ask_question",
+            { ...toolInput(ask), itemKey: "seniority" },
+            "call_9",
+          ),
+        );
+      },
+    },
+    {
+      id: "brief_brain_answers_not_asked",
+      refusal: "brain_answers_item",
+      steps: (steps) => {
+        const update = stepOf(steps, "sourcing_update_brief");
+        return replaced(
+          steps,
+          update,
+          withToolCall(
+            update,
+            "sourcing_ask_question",
+            {
+              itemKey: "location",
+              roleId: toolInput(update)["roleId"],
+              suggestions: null,
+              whyAsking: "Where the person lives decides who can be found.",
+            },
+            "call_9",
+          ),
+        );
+      },
+    },
+    {
+      id: "brief_company_grounded",
+      refusal: "company_ungrounded",
+      steps: (steps) => {
+        const update = stepOf(steps, "sourcing_update_brief");
+        const input = JSON.parse(
+          JSON.stringify(toolInput(update)).replaceAll(
+            "northwind-synthetic",
+            "never-looked-up",
+          ),
+        ) as Record<string, unknown>;
+        return replaced(
+          steps,
+          update,
+          withToolCall(update, "sourcing_update_brief", input, "call_9"),
+        );
+      },
+    },
+  ];
+
+  for (const regression of regressions) {
+    it(`${regression.id} misses when a call is refused as ${regression.refusal}`, async () => {
+      const testCase = caseOf(regression.id);
+      const model = new FakeAgentModel(
+        fakeStepsOf(regression.steps(testCase.recordedSteps)),
+      );
+      const observation = await runAgentEvalTurn({
+        message: testCase.message,
+        model,
+        world: {
+          ...evalWorldOf(testCase.world),
+          prompt: {
+            model: prompt.model,
+            reasoningEffort: prompt.reasoningEffort,
+            template: prompt.template,
+          },
+        },
+      });
+
+      assert.ok(
+        observation.toolCalls.some(
+          (call) =>
+            call.status === "refused" &&
+            (call.reason === regression.refusal ||
+              call.code === regression.refusal),
+        ),
+        `the regression raised no ${regression.refusal} refusal`,
+      );
+      assert.ok(
+        Object.hasOwn(testCase.expect.maxRefusals ?? {}, regression.refusal),
+        `${regression.id} does not limit ${regression.refusal}`,
+      );
+      assert.ok(
+        scoreAgentEvalCase(testCase.expect, observation).misses.includes(
+          "maxRefusals",
+        ),
+        `${regression.id} still passes its refusal limit`,
+      );
+    });
+  }
 });
