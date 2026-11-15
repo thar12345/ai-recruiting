@@ -31,6 +31,8 @@ const panelCopy = copy.packPanel;
 const shell = copy.shell;
 const rejection = englishMessages.Product.rejection;
 const why = englishMessages.Product.Role.sourcing.results.why;
+const approveDialogCopy =
+  englishMessages.Product.Role.sourcing.results.decision.approveDialog;
 
 const test = authenticatedTest.extend<{ chat: ChatFixture }>({
   chat: async ({ syntheticSession }, provide) => {
@@ -522,5 +524,36 @@ test.describe("the pack panel on a phone", () => {
     await region.getByRole("button", { name: "Close" }).first().click();
     await expect(panel(page, false)).toHaveCount(0);
     await expect(openButton(page)).toBeFocused();
+  });
+});
+
+test.describe("the pack panel as a sheet below the docked width", () => {
+  test("moves and decides with the keyboard while the sheet holds focus", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize({ height: 800, width: 1024 });
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, false);
+
+    // The hints the panel shows are true here: J and K move, A opens the dialog.
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 1/u })
+      .click();
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+    await page.keyboard.press("j");
+    await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
+    await page.keyboard.press("k");
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+    await page.keyboard.press("a");
+    const dialog = page.getByRole("dialog", {
+      name: approveDialogCopy.title,
+    });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(region).toBeVisible();
   });
 });
