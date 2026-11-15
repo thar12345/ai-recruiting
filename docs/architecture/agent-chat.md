@@ -142,11 +142,12 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `company_lookup`                                                                  | `ai_work`       | none    | none          | `exa_search` |
 | `roles_list_open`                                                                 | `read`          | company | none          | None.        |
 | `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`          | role    | none          | None.        |
+| `sourcing_get_feedback`                                                           | `read`          | role    | none          | None.        |
 | `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role    | candidate     | None.        |
 | `focus_set`, `conversation_rename`                                                | `internal_edit` | none    | none          | None.        |
 | `roles_create_draft`                                                              | `internal_edit` | company | none          | None.        |
 | `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit` | role    | none          | None.        |
-| `sourcing_propose_search`                                                         | `spend`         | role    | none          | `exa_search` |
+| `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`         | role    | none          | `exa_search` |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -273,6 +274,44 @@ lists are in `packages/agent-tools/src/contract.ts`.
   is not the chat's newest, an unapproved Role Brain and a Role with a search that
   has not finished, and it answers a repeat of the same tool call with the
   version it wrote.
+- `sourcing_find_more` proposes more people from the search this chat already
+  ran: the next web searches of its plan, as a new pack that carries the pack it
+  continues. It writes no version and compiles nothing, so it is only for a brief
+  the search still describes. It reads the chat's thread through
+  `private.load_agent_sourcing_thread` (the open thread, its current version and
+  the brief row that version was compiled from), the brief, the Role and the
+  workspace of that thread, and it refuses before any card: no thread or no
+  Exa run (`no_search`), a brief that is missing or not ready, a brief that is
+  not the one the version was compiled from or a version written without one
+  (`brief_changed_since_search`), a Role that is not active, a Role Brain no longer
+  approved, a search running, a pack that is not the newest (`not_newest_pack`)
+  or not finished (`pack_not_finished`), a current version nobody approved
+  (`search_not_approved`) and a plan with no search left (`plan_exhausted`). The
+  proposal binds the brief id and version, the thread's version and lock version
+  and the parent run, and the result is the same `{jobId, runId, runNumber,
+wasReplayed}` the search tool's proposal settles with.
+- `sourcing_get_feedback` reads why the Member rejected people in this chat's
+  search and the searches it continued, through
+  `private.load_agent_sourcing_feedback`. It returns counts, never text: the
+  standard reasons with the brief item each points at and its direction
+  (`sourcingRejectionReasonBriefHints` in
+  `packages/domain/src/sourcing-brief-feedback.ts`), the Role Brain items a
+  rejection cited with the item's own text cut to 200 characters, and a count of
+  the Member's own wording, which is never returned, nor is any note or person.
+  Every count is split into `oneByOne` and `agentBatch`: a decision confirmed from
+  an agent proposal for several candidates (decision context `view`
+  `agent_batch`) counts in full but apart, so a bulk confirmation does not read as
+  many judgements. The scope is the lineage of the newest search (or the one
+  named), so a revised search, which starts a new lineage, does not count
+  feedback it already acted on, and each decision counts once because a
+  continuation's carried rows have no review action of their own. The model
+  sees at most five Role Brain reasons.
+- `sourcing_update_brief` returns a `change` when its save changed an answer the
+  Member had already given (`sourcingBriefChanges` in
+  `packages/application/src/sourcing-brief-change.ts`), with the item before and
+  after and a direction for a seniority answer that moved one way. The agent, not
+  code, decides how far to move an answer; the Member's confirmation of the
+  revised search is the gate.
 - `sourcing_explain_run` takes a pack id and says how many people the judge hid
   and, for each requirement that does not test a protected attribute, how many it
   found met, partly met, not met or could not decide. It reads the verdicts kept
@@ -286,8 +325,12 @@ lists are in `packages/agent-tools/src/contract.ts`.
   required item is open. Version 1 says the agent can only read. Version 3
   (`20261114100500_agent_chat_turn_prompt_v3.sql`) is version 2 plus two
   paragraphs: how to call `sourcing_propose_search`, and what to say after a
-  proposal or a refusal. Nothing activates version 2 or 3; a reviewed rollout
-  does, with `scripts/local/ai-prompts.ts`.
+  proposal or a refusal. Version 4
+  (`20261114100800_agent_chat_turn_prompt_v4.sql`) is version 3 plus two more:
+  when to continue the search with `sourcing_find_more` and what each refusal
+  asks for, and how to revise a search from the Member's decisions. Nothing
+  activates versions 2 to 4; a reviewed rollout does, with
+  `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
@@ -320,13 +363,19 @@ turn's fence, so the runner token never reaches tool code.
   4. `private.settle_agent_proposed_action` records the outcome. When the
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
-- The only executor is `sourcing_propose_search`, in
+- The executors are `sourcing_propose_search` and `sourcing_find_more`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
-  executor never runs. Its payload binds the brief id and version as well as the
-  strategy version. The payload hash covers what the tool wrote, not a brief
+  executor never runs. Their payloads bind the brief id and version as well as
+  the strategy version. The payload hash covers what the tool wrote, not a brief
   edited afterwards, so the executor reads the brief again and settles the
   proposal stale (`brief_changed`) when the brief is not the one the card was
   drawn from. The Member's confirmation is the approval of that version.
+  `sourcing_find_more` also binds the thread's lock version and the parent run,
+  and runs `continueExaSourcingSearch`
+  (`packages/application/src/sourcing-proposal-approval.ts`), the command the
+  Sourcing tab's Find more shares. A run the proposal id already started is found
+  first, and again after a `run_active` refusal, and is the outcome whatever the
+  present checks would say.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
@@ -425,7 +474,7 @@ reading a shared chat keeps the link to the Sourcing tab.
 | Pack panel read and decisions         | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat pilot and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
 | `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                       |
 | Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                       |
-| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `company_lookup`.                                                                                                                                                                                                                                    |
+| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                              |
 
 ## Evaluation
 
@@ -436,8 +485,13 @@ answer is recorded and not asked, a named company is looked up before it is
 recorded, an ungrounded company id is refused and a lookup with age or gender
 wording is refused. It also has cases for the proposal: a ready brief ends in
 one proposal, an unready brief, a web search with age or gender wording and a
-brief naming an unlooked-up company are each refused before any write. The world can preset a stored brief and the Role Brain
-sections. Its recorded steps are hand-authored, so the recording stays
+brief naming an unlooked-up company are each refused before any write. Six more
+cover Find more and revising from the Member's rejections: Find more proposes
+once, a plan with no search left offers a new search, a brief edited since the
+search is refused, a closed gate offers no Find more, and five too-senior
+rejections lead to a lowered seniority (the expectation `briefChange`) and one
+revised proposal. The world can preset a stored brief, the Role Brain sections,
+the decisions the Member made (`feedback`) and a finished search (`findMore`). Its recorded steps are hand-authored, so the recording stays
 `provisional_hand_authored` until a reviewed live recording replaces it. See
 [ai-platform.md](ai-platform.md#evaluation) and
 [testing-and-quality-gates.md](testing-and-quality-gates.md#testkit).

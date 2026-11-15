@@ -345,13 +345,14 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   and hosted web search there only when `resolve` exists.
 - The agent chat turn needs the key and an active `agent_chat_turn` prompt row.
   Its web routes need the chat pilot, and `exa_search` decides whether
-  `sourcing_propose_search` is offered. See
+  `sourcing_propose_search` and `sourcing_find_more` are offered. See
   [agent-chat.md](agent-chat.md#gates-and-authority).
-- `agent_chat_turn` has three seeded, inactive versions. Version 1 is the read-only
+- `agent_chat_turn` has four seeded, inactive versions. Version 1 is the read-only
   chat. Version 2 adds the search brief rules and keeps version 1's model,
   reasoning effort and output schema. Version 3 adds two paragraphs on proposing
-  the search and keeps version 2's transport. Activating one is a reviewed
-  rollout; the others stay inactive.
+  the search and keeps version 2's transport. Version 4 adds two paragraphs on
+  Find more and on revising a search from the Member's decisions, with the same
+  transport. Activating one is a reviewed rollout; the others stay inactive.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.

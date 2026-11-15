@@ -160,7 +160,7 @@ Gate names, all parsed as the exact string `1` in
 - `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
   flag opens the `exa_search` runtime gate in
   `apps/web/src/server/agent-runtime-gates.ts`: the agent is offered
-  `sourcing_propose_search` and the confirm action runs only while it is open. The
+  `sourcing_propose_search` and `sourcing_find_more`, and the confirm action runs only while it is open. The
   workers still need the key, so the flag alone spends nothing.
 
 ## Readiness probes

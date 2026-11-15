@@ -27,6 +27,21 @@ stale when the brief is not the one the card was drawn from. The executor's cloc
 after a crash hashes the same pool date, and it settles the proposal stale when
 the cap, batch size or match count the card showed differs from
 `sourcingProposalRunSettings`.
+A fifth caller is a confirmed Find more proposal. The `sourcing_find_more`
+executor (`packages/agent-tools/src/confirmation/sourcing-find-more-executor.ts`)
+runs `continueExaSourcingSearch` in
+`packages/application/src/sourcing-proposal-approval.ts`, which
+`findMoreSourcingMatchesAction` also calls: a completed Exa run that is still
+the thread's newest is continued into a child run under the lineage's pinned
+pool date. The agent's call also names the version and lock version its card
+showed, and a thread that moved on or whose current version was never approved is
+refused. The child is a new run id and a new pack. It carries every row of its
+parent with the parent's decisions, so once it completes the parent stays
+readable, and the chat panel opens it read-only under the same superseded
+banner as the Sourcing tab, and its undecided candidates are decided in the
+child. A plan with no variant left is refused (`plan_exhausted`) before a card;
+the agent then offers a new search for the same brief, which is a new root run
+and supersedes nothing.
 A takeover can follow a click that crashed after the door had started the
 search, and by then the command's prechecks or the door's own checks (a newer
 version, an archived thread, a Role Brain no longer approved, a pool date outside
