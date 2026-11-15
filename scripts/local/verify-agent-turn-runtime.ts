@@ -1145,6 +1145,70 @@ export async function verifyAgentTurnRuntime(
         "a refused Find more wrote no proposal",
       );
     }
+    // 11. sourcing_propose_decisions reads through the real ports and refuses a
+    // pack that is not the Role's before it writes anything. The pack it would
+    // decide for is a real finished search, which the browser lane seeds. ------
+    {
+      const started = await start(
+        null,
+        "Reject the near misses from big banks.",
+        null,
+        { companyId, roleId },
+      );
+      const { report } = run(started, [
+        {
+          toolCalls: [
+            {
+              input: {
+                band: "near_miss",
+                candidateIds: null,
+                decision: "reject",
+                employers: ["Barclays"],
+                packId: randomUUID(),
+                reasonCodes: ["wrong_industry"],
+                shortOn: null,
+              },
+              toolName: "sourcing_propose_decisions",
+            },
+          ],
+        },
+        {
+          text: ["That pack is not one of this Role's, so I proposed nothing."],
+        },
+      ]);
+      assert.equal(
+        (await report).outcome,
+        "succeeded",
+        "decisions turn outcome",
+      );
+      const calls = await read<{
+        outcome_reason: string | null;
+        status: string;
+        tier: string;
+      }>(
+        "select status, tier, outcome_reason from app.agent_tool_calls where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.deepEqual(
+        calls.map((call) => [call.status, call.tier]),
+        [["refused", "candidate_decision"]],
+        "the decisions tool call is refused under the candidate decision tier",
+      );
+      const proposals = await read<{ count: string }>(
+        "select count(*)::text as count from app.agent_proposed_actions where turn_id = $1::uuid",
+        [started.turnId],
+      );
+      assert.equal(
+        proposals[0]?.count,
+        "0",
+        "a refused call writes no proposal",
+      );
+      const decisions = await read<{ count: string }>(
+        "select count(*)::text as count from app.review_actions where actor_member_id = $1::uuid",
+        [memberId],
+      );
+      assert.equal(decisions[0]?.count, "0", "no candidate was decided");
+    }
   } finally {
     let cleanupFailed = false;
     await database?.close().catch(() => undefined);
