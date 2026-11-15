@@ -3,7 +3,7 @@ import type { Route } from "next";
 import type { RoleChatConversationData } from "@/features/roles/role-chat-conversation-data";
 
 /**
- * What the Sourcing tab offers a Member who gets the chat: carry on with their
+ * What the Sourcing tab offers an active Member: carry on with their
  * newest chat about the Role, start one with the Role preselected, or neither
  * because the Role is archived.
  */

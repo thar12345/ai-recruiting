@@ -349,7 +349,7 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   envelope offers the previous provider's tools only with `CRUSTDATA_API_KEY`,
   and hosted web search there only when `resolve` exists.
 - The agent chat turn needs the key and an active `agent_chat_turn` prompt row.
-  Its web routes need the chat, for a pilot Member or for everyone, and `exa_search` decides whether
+  Its web routes need an active Member, and `exa_search` decides whether
   `sourcing_propose_search` and `sourcing_find_more` are offered. See
   [agent-chat.md](agent-chat.md#gates-and-authority).
 - `agent_chat_turn` has five seeded, inactive versions. Version 1 is the read-only

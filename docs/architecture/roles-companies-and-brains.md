@@ -205,9 +205,8 @@ None has a UI. They are migration-recreated in backups.
   count of each of the 16 pipeline states and one page of 50 rows, so the
   filter chips and the rows cannot disagree. The state filter and the page live
   in the address (`state`, `candidatesPage`). A Found by column names the chat
-  that found each candidate and links to `/roles/{roleId}/sourcing?thread={id}`;
-  an import with no chat title reads "Import" and a candidacy no chat names reads
-  "Not from a search", both without a link. Rows are ordered by when the
+  that found each candidate as text, never as a link. An import with no chat title
+  reads "Import" and a candidacy no chat names reads "Not from a search". Rows are ordered by when the
   current state began, newest first. A refused read answers not found, and a
   failed read shows an unavailable notice, never an empty table. A candidate's
   name opens a read-only slide-over with the saved profile as the Sourcing card

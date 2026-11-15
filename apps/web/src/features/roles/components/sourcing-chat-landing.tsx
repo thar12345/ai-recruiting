@@ -11,7 +11,7 @@ import { CalibrationLabelsProvider } from "@/features/roles/components/calibrati
 import type { SourcingChatLandingView } from "@/features/roles/sourcing-chat-landing-view-model";
 
 /**
- * The Role's Sourcing tab for a Member who gets the chat. There is no composer
+ * The Role's Sourcing tab for every active Member. There is no composer
  * and no list of old chats here: searching happens in the chat, so the tab
  * hands the Member over to it and keeps Calibration, which is Role-wide and
  * labels samples from every run. Server composition, as the old screen was.

@@ -76,9 +76,9 @@ For triage-style regions, build on `runTriageRead` and `triageReadRefused` in `a
 
 ## States every screen draws
 
-- Loading: a skeleton in a `Suspense` fallback (`apps/web/src/features/roles/components/sourcing/sourcing-skeleton.tsx`) or a segment `loading.tsx` file. The shared ones are `apps/web/src/app/(workspace)/loading.tsx` and `apps/web/src/app/loading.tsx`.
+- Loading: a skeleton in a `Suspense` fallback (`SourcingChatLandingSkeleton` in `apps/web/src/features/roles/components/sourcing-chat-landing.tsx`) or a segment `loading.tsx` file. The shared ones are `apps/web/src/app/(workspace)/loading.tsx` and `apps/web/src/app/loading.tsx`.
 - Empty: `Empty` primitives from `@/components/ui/empty` (`apps/web/src/features/triage/components/inbox-states.tsx`).
-- Unavailable: an alert or card that says the read failed and offers retry (`apps/web/src/features/roles/components/sourcing/sourcing-unavailable-card.tsx`).
+- Unavailable: an alert or card that says the read failed and what to do next (`apps/web/src/features/roles/components/candidates-table.tsx`).
 - Not found: `notFound()` from `next/navigation` in the page (see the sourcing page), or a not-found region.
 - Error boundary: `apps/web/src/app/error.tsx` handles a thrown error. Throwing is for unrecoverable states only, as the sourcing page does for an unavailable workspace.
 
@@ -90,7 +90,7 @@ A pure module that turns an application result into a frozen, serialisable view 
 
 ## Screen: `components/<x>-screen.tsx`
 
-A component that takes the loader data as props and handles every status. It stays a Server Component unless it needs state. Make only the interactive leaves `"use client"`. Examples: `apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx` (server composition) and `apps/web/src/features/triage/components/triage-page.tsx`.
+A component that takes the loader data as props and handles every status. It stays a Server Component unless it needs state. Make only the interactive leaves `"use client"`. Examples: `apps/web/src/features/roles/components/candidates-screen.tsx` (server composition) and `apps/web/src/features/triage/components/triage-page.tsx`.
 
 A client form uses `useActionState` with the server action and the idle constant from the `*-action-state.ts` file, as `apps/web/src/features/roles/components/candidate-review/candidate-decision-controls.tsx` does.
 

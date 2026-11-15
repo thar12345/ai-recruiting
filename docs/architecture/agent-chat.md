@@ -124,7 +124,7 @@ doors are in [data-model.md](data-model.md#agent-chat) and
   `private.set_agent_conversation_focus`, and the agent sets it with `focus_set`.
   An archive is refused while a turn runs.
 - Visibility is `private` or `link`. The doors let any active Member read a `link`
-  chat, and the web shows it only to a Member who gets the chat.
+  chat, and the web shows it to any active Member.
 - `private.find_agent_conversation_for_role` gives the web the owner's newest chat
   about a Role that is not archived, by `last_activity_at`, or none. It reads only
   the actor's own conversations, whatever their visibility, and refuses a Role of
