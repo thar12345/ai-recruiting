@@ -66,8 +66,8 @@ section).
 A server action or loader makes `randomUUID()` and passes it down as
 `correlationId`. Examples:
 
-- `apps/web/src/features/roles/candidate-decision-actions.ts`: both
-  `approveCandidateFromResultsAction` and `rejectCandidateFromResultsAction`
+- `apps/web/src/features/roles/candidate-decision-submission.ts`: both
+  `submitCandidateApproval` and `submitCandidateRejection`
   pass `correlationId: randomUUID()` to `approveReviewedCandidate` and
   `rejectReviewedCandidate` from `@provena/application`. The actions catch
   every error and return a coarse code (`unavailable`, `conflict`, `forbidden`,

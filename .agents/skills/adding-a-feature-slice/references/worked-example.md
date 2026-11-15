@@ -68,8 +68,8 @@ Run it only against the disposable local stack, as `AGENTS.md` ("Validation cont
 ## 6. Web transport
 
 - `apps/web/src/features/roles/candidate-decision-action-state.ts`: the client-safe state union and error codes (`forbidden`, `superseded`, `conflict`, `stale_reason`). It is separate so client code never pulls in `server-only` imports.
-- `apps/web/src/features/roles/candidate-decision-actions.ts`: `"use server"` actions. They accept an exact set of form keys, parse with a strict zod schema, call `requireActiveMember`, create a `web` runtime database, call the use case, map each outcome to a state, revalidate the role layout, and close the database.
-- `apps/web/src/features/roles/candidate-decision-actions.test.ts`: mocks the boundaries and covers invalid input, forbidden, superseded, conflict, replay and thrown errors.
+- `apps/web/src/features/chat/pack-decision-actions.ts`: `"use server"` actions. They accept an exact set of form keys, parse with a strict zod schema, call `requireActiveMember`, create a `web` runtime database, call the use case, map each outcome to a state, revalidate the role layout, and close the database.
+- `apps/web/src/features/chat/pack-decision-actions.test.ts`: mocks the boundaries and covers invalid input, forbidden, superseded, conflict, replay and thrown errors.
 
 ## 7. Web UI and route
 
@@ -78,14 +78,14 @@ Run it only against the disposable local stack, as `AGENTS.md` ("Validation cont
 - `apps/web/src/features/roles/components/candidate-review/candidate-decision-controls.tsx`: the Approve and Reject triggers and the decision badge. Its test is `candidate-decision-controls.test.tsx` in the same folder.
 - `apps/web/src/features/roles/components/candidate-review/candidate-decision-dialog.tsx`: the reason dialog that calls the approve and reject actions, driven by `useActionState`, with its error alert inside it.
 - `apps/web/messages/en.json`: all visible and accessibility copy, under `Product.Role.sourcing.results.decision` and `Product.rejection`.
-- `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`: a thin page. It requires a member, parses `?thread=`, starts the reads once and renders the chat screen in one Suspense boundary.
+- `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`: a thin page. It requires a member, reads the chat state once, starts the Calibration read and renders the landing in one Suspense boundary.
 
 Open `adding-a-web-action-or-page` and `writing-ui-copy-and-tokens` for these files.
 
 ## 8. Browser tests
 
-- `apps/web/e2e/sourcing-unfinished-reviews.spec.ts`: the old-bookmark redirect.
-- `apps/web/e2e/sourcing-fixture.ts` and `apps/web/e2e/sourcing-chat-locators.ts`: shared fixture and locators.
+- `apps/web/e2e/chat-pack-panel.spec.ts`: a decision made from the chat's pack panel.
+- `apps/web/e2e/sourcing-fixture.ts` and `apps/web/e2e/sourcing-cards-fixture.ts`: shared fixtures.
 - `scripts/ci-browser-smoke.sh`: the blocking `production` case lists the specs a change must keep green. Read the file for the current titles.
 
 Open `writing-browser-tests` before adding or choosing a smoke title.

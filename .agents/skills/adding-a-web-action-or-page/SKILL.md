@@ -17,7 +17,7 @@ Check `git status` first. If the task is a whole feature (schema, application co
 
 ## A. Server action
 
-Read `references/server-action-template.md`, `references/action-state-template.md` and `references/action-test-template.md`. The source is `apps/web/src/features/roles/candidate-decision-actions.ts`.
+Read `references/server-action-template.md`, `references/action-state-template.md` and `references/action-test-template.md`. They are trimmed from the Sourcing tab's approve action; a live action of the same shape is `apps/web/src/features/chat/pack-decision-actions.ts`.
 
 1. Create `apps/web/src/features/<area>/<name>-actions.ts`. Its first statement is `"use server";`, then `import "server-only";`. No comment above the directive (the policy test matches the start of the file).
 2. Export only `export async function` actions. Put the state union, error codes and the frozen idle constant in `<name>-action-state.ts` with no server-only imports, so client components can import it.

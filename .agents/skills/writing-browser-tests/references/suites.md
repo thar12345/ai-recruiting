@@ -67,9 +67,8 @@ A spec file belongs to exactly one suite. Production lists the others' specs in 
 | `production` | `playwright.config.ts`                 | `e2e/auth.spec.ts` (two titles)          | Auth and keyboard access       |
 | `production` | `playwright.config.ts`                 | `e2e/roles-dashboard.spec.ts`            | Persisted Role                 |
 | `production` | `playwright.config.ts`                 | `e2e/company-suppression.spec.ts`        | Suppression                    |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-chat.spec.ts`              | Sourcing chat                  |
+| `production` | `playwright.config.ts`                 | `e2e/chat-sourcing-rollout.spec.ts`      | Sourcing landing               |
 | `production` | `playwright.config.ts`                 | `e2e/chat-turn.spec.ts`                  | Agent chat                     |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-threads.spec.ts`           | Sourcing chats                 |
 | `production` | `playwright.config.ts`                 | `e2e/outreach-publish.spec.ts`           | Publish eligibility            |
 | `gates`      | `playwright.sending-release.config.ts` | `e2e/campaign-release-admission.spec.ts` | Provider-free launch admission |
 | `gates`      | `playwright.triage.config.ts`          | `e2e/triage-inbox.spec.ts`               | Persisted Triage action        |

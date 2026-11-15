@@ -289,7 +289,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
   at least one of the three. It never reads an employer or a name. Code resolves
   the selection in `loadSourcingPackDecisionCandidates`
   (`packages/application/src/sourcing-packs.ts`): the undecided rows of the band
-  the Sourcing tab reads, an employer match by `employerNameMatches`, and the
+  the pack panel reads, an employer match by `employerNameMatches`, and the
   review facets door for each person's Candidacy, saved profile, strategy
   version and lock version. A suppressed, already decided or unreviewable person
   is counted as left out and never offered. The tool refuses a draft Role, a pack
@@ -309,9 +309,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
   of chats that are not archived count toward the 10-thread limit
   (`thread_limit`), so threads of the Sourcing tab and threads of archived chats
   do not hold a chat search back; a chat restored from the archive counts again.
-  Restoring an archived thread on the Sourcing tab is refused as
-  `conversation_thread_open` (shown as the tab's conflict message) when its chat
-  has since opened another thread for the Role. The door refuses a brief that
+  The restore door refuses `conversation_thread_open` when the thread's chat has
+  since opened another thread for the Role, though no web screen restores a
+  Sourcing-tab thread. The door refuses a brief that
   is not the chat's newest, an unapproved Role Brain and a Role with a search that
   has not finished, and it answers a repeat of the same tool call with the
   version it wrote.
@@ -423,8 +423,8 @@ turn's fence, so the runner token never reaches tool code.
   drawn from. The Member's confirmation is the approval of that version.
   `sourcing_find_more` also binds the thread's lock version and the parent run,
   and runs `continueExaSourcingSearch`
-  (`packages/application/src/sourcing-proposal-approval.ts`), the command the
-  Sourcing tab's Find more shares. A run the proposal id already started is found
+  (`packages/application/src/sourcing-proposal-approval.ts`), the command that
+  continues a finished search. A run the proposal id already started is found
   first, and again after any refusal of the command (the run's own repeat looks
   like `sourcing_run_conflict`, `sourcing_run_continuation_unavailable` or
   `run_active`, because its queued child is now the thread's newest run), and is
@@ -491,7 +491,7 @@ adds a system note of ids and a state word when the run settles. The page polls
 
 A pack card, a pack list row or a finished search's status card opens the pack in
 a side panel beside the chat. Only the owner of the chat gets one, and a teammate
-reading a shared chat keeps the link to the Sourcing tab.
+reading a shared chat keeps the link to the Role's Candidates tab.
 
 - `GET /api/chat/conversations/[id]/packs/[packId]` reads one tab. The handler is
   `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts`.
@@ -501,7 +501,7 @@ reading a shared chat keeps the link to the Sourcing tab.
   from, and the answer says whether that call shows the pack (`bound`, below).
   The pack is read through the Member- and
   Role-scoped doors by `apps/web/src/features/chat/pack-panel-data.ts`: the pack
-  frame (`load_agent_sourcing_packs`), the tab's rows with the Sourcing tab's
+  frame (`load_agent_sourcing_packs`), the panel's rows through the
   results, facets and card-face doors, the undecided total of the band the tab
   does not read, and `private.load_agent_pack_suppression`. A refusal of any of
   them refuses the read. The answer is parsed with
@@ -514,10 +514,10 @@ reading a shared chat keeps the link to the Sourcing tab.
   `apps/web/src/features/chat/pack-decision-actions.ts`. Each checks the active
   Member, the pilot and that the conversation in the form is the Member's own and
   not archived, and that the chat shows the pack at the tool call the form names
-  (see "Provenance" below), then runs the same submission as the Sourcing tab
+  (see "Provenance" below), then runs the shared submission
   (`apps/web/src/features/roles/candidate-decision-submission.ts`) with decision
   context version 5 only and no page refresh. The approve and reject doors are
-  the ones the Sourcing tab calls, so the reasons, corrections and fences are the
+  the ones the Sourcing tab used, so the reasons, corrections and fences are the
   same. A panel click is the Member's own action: no proposal is involved and no
   audit stamp names the agent. The context records where it came from instead:
   `conversationId`, the tool call whose card opened the panel (`toolCallId`) and
@@ -534,7 +534,7 @@ reading a shared chat keeps the link to the Sourcing tab.
   finished watch is that run. The actions refuse anything else as `forbidden`
   before any write, and a read that fails is `unavailable`. The route runs the
   same check without a turn and answers `bound`; a pack that is not bound opens to
-  read with the Sourcing tab link and no decision controls. A call older than the
+  read with the Candidates tab link and no decision controls. A call older than the
   newest page of the chat is not bound.
 - A suppressed person is labelled and offered no decision, and the outreach
   suggestion counts only the approved people who are not suppressed. Skip and the

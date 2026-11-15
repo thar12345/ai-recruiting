@@ -29,8 +29,6 @@ and `OPENAI_API_KEY`.
 | `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                                                                                                            |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                                                                                                                                                                                  |
 | `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.                                                                                                                                                                                 |
-| `/api/roles/[roleId]/sourcing/status`                | `api/roles/[roleId]/sourcing/status/route.ts`             | Read-only Sourcing status poll. See [sourcing.md](sourcing.md).                                                                                                                                                                                        |
-| `/api/roles/[roleId]/sourcing/cards`                 | `api/roles/[roleId]/sourcing/cards/route.ts`              | Read-only page of the chat's candidate cards. See [sourcing.md](sourcing.md).                                                                                                                                                                          |
 | `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                                                                                                                                                                                         |
 | `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                 | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md).                                                                                           |
 | `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                                                                                                                                                                                           |
@@ -50,13 +48,10 @@ The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
 - The Sourcing tab reads that state first. For a Member who gets the chat it is
   `SourcingChatLanding`: a link to the Member's newest chat about the Role
   (`private.find_agent_conversation_for_role`) or to `/chat?role=<id>`, a notice
-  for an archived Role, and Calibration. It starts none of the old tab's reads.
-  A Member who does not get the chat keeps the old tab, and an unreadable state
-  shows the unavailable card, never the composer. The old tab's start-work
-  actions refuse a Member who gets the chat or whose state cannot be read, so a
-  stale tab cannot start work; stop, rename, archive and the decision actions
-  stay open. The Candidates tab words the chat that found a candidate as text,
-  not a link, for those Members.
+  for an archived Role, and Calibration. Any other Member, and a state that
+  cannot be read, sees the unavailable card: the tab holds no composer, list of
+  chats or status route of its own. The Candidates tab
+  words the chat that found a candidate as text for every Member.
 - `chat/layout.tsx` gates the whole segment with `requireChatPilot()`: a Member
   who is not enrolled gets the not-found page, and an unreadable pilot state
   raises. It mounts one runtime provider for the segment, which keeps each
@@ -80,7 +75,7 @@ The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
   (`components/job-status-card.tsx`) draws the steps as icon and words and an
   ended search as Done, Stopped or Failed with its reason, says each change
   once through one live region that stays mounted, and links only to the Role's
-  Sourcing tab.
+  Candidates tab.
 - The pack panel keeps its place in the conversation URL. `pack`, `role` and
   `call` name the run, its Role and the tool call whose card opened it, `tab` is
   `matches`, `near_misses`, `approved` or `rejected`, and `candidate` is a result
@@ -124,8 +119,8 @@ Layouts:
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
   `(role-tabs)/loading.tsx` draws the tab body under the Role header while a
-  tab loads. The Sourcing tab has none: its own Suspense boundary shows the chat
-  skeleton, a list of chats beside a transcript and a composer.
+  tab loads. The Sourcing tab has none: its own Suspense boundary shows the
+  landing's skeleton.
 
 `apps/web/src/proxy.ts` replaces middleware. Its matcher excludes static assets,
 `/api/health`, `/api/ready` and `/api/slack/events`. It refreshes the session with
@@ -365,6 +360,4 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 
 ## Known gaps
 
-- `candidate-decision-actions.ts` calls `requireActiveMember()` and is not in the
-  re-check list of `route-authorization-policy.test.ts`.
 - The `[companyId]` route parameter holds a slug.

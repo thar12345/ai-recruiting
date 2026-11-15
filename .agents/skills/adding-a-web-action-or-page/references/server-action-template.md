@@ -7,7 +7,8 @@ imports when you copy it into place.
 ```ts
 "use server";
 import "server-only";
-// Source: apps/web/src/features/roles/candidate-decision-actions.ts (approve action, trimmed).
+// Source: the Sourcing tab's approve action (trimmed; the tab was removed). A live
+// action of the same shape is apps/web/src/features/chat/pack-decision-actions.ts.
 // Copy to apps/web/src/features/<area>/<name>-actions.ts and delete this comment.
 // "use server" must stay the first statement of the file: the policy test in
 // apps/web/src/lib/auth/route-authorization-policy.test.ts matches it at the

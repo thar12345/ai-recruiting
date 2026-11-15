@@ -8,18 +8,16 @@ flow is in [sourcing.md](sourcing.md). Provider adapters are in
 
 The application owns the Exa run request. `requestExaSourcingRun` in
 `packages/application/src/sourcing-proposal-approval.ts` builds it from
-`sourcingProposalRunSettings`, so the dollar cap lives in one place. Three web
-actions reach it: `approveSourcingProposalAction` (Approve), through
-`approveAndRunSourcingProposal` in the same file, `runSourcingSearchAction` (Try
-again, for the approved current version) and `findMoreSourcingMatchesAction`.
-Each calls the door `request_sourcing_run` with `source: 'exa_search'`, the
+`sourcingProposalRunSettings`, so the dollar cap lives in one place. Two commands
+in the same file reach it: `approveAndRunSourcingProposal` (a confirmed search)
+and `continueExaSourcingSearch` (Find more). Each calls the door `request_sourcing_run` with `source: 'exa_search'`, the
 default dollar cap, a batch size of 100, 50 requested matches, no credit cap, no
 provider query and no variant cap, so the door clamps the variants to the plan.
 The pool date is the UTC day by the command's clock, or the lineage's pinned date
 for Find more. The browser posts identifiers only.
-A fourth caller is a confirmed agent proposal. The `sourcing_propose_search`
+The first caller is a confirmed agent proposal. The `sourcing_propose_search`
 executor (`packages/agent-tools/src/confirmation/sourcing-propose-search-executor.ts`)
-calls `approveAndRunSourcingProposal` as the Sourcing tab does: the
+calls `approveAndRunSourcingProposal`: the
 Member's confirmation is the approval of the version the card showed, which the
 chat saved unapproved, and the command refuses a version that is no longer the
 thread's current one. It reads the chat's brief first and settles the proposal
@@ -27,18 +25,16 @@ stale when the brief is not the one the card was drawn from. The executor's cloc
 after a crash hashes the same pool date, and it settles the proposal stale when
 the cap, batch size or match count the card showed differs from
 `sourcingProposalRunSettings`.
-A fifth caller is a confirmed Find more proposal. The `sourcing_find_more`
+The second caller is a confirmed Find more proposal. The `sourcing_find_more`
 executor (`packages/agent-tools/src/confirmation/sourcing-find-more-executor.ts`)
-runs `continueExaSourcingSearch` in
-`packages/application/src/sourcing-proposal-approval.ts`, which
-`findMoreSourcingMatchesAction` also calls: a completed Exa run that is still
+runs `continueExaSourcingSearch`: a completed Exa run that is still
 the thread's newest is continued into a child run under the lineage's pinned
 pool date. The agent's call also names the version and lock version its card
 showed, and a thread that moved on or whose current version was never approved is
 refused. The child is a new run id and a new pack. It carries every row of its
 parent with the parent's decisions, so once it completes the parent stays
 readable, and the chat panel opens it read-only under the same superseded
-banner as the Sourcing tab, and its undecided candidates are decided in the
+banner, and its undecided candidates are decided in the
 child. A plan with no variant left is refused (`plan_exhausted`) before a card;
 the agent then offers a new search for the same brief, which is a new root run
 and supersedes nothing.
@@ -414,18 +410,16 @@ row per URL, a job run, a `linkedin_url_import` sourcing run with
 `source_import_id` and an outbox row. The run is pinned to the chat's approved
 checklist version. It needs no active search and does not block one.
 
-The Member starts an import from the chat composer. When the draft is only
-LinkedIn profile URLs (`composerImportIntent` in
-`apps/web/src/features/roles/composer-import-intent.ts`, which uses
-`parseLinkedInImportUrls`), Import is the composer's primary action and Send
-becomes secondary. Import is enabled only while the chat's approved version is
-its current one; before that it stays visible but disabled with the reason, and
-Enter does nothing, so the URLs reach the agent only through an explicit Send.
-A URL beside any other word is a message to the agent. `importLinkedInProfilesAction` re-reads
-the chat's workspace and refuses a locked chat before the database door
-(`isSourcingThreadLocked` in `sourcing-view-model.ts`, the rule the view uses),
-because the door only checks that the version is a checklist and a Crust-era one
-passes. It posts no actor, version or lock.
+The Member started an import from the old Sourcing tab's composer. That
+composer, its actions and the import card are gone with the tab, so the web app
+has no way to start an import. The door and the worker below stay
+until the follow-up that removes the old chat-turn pipeline. The composer offered
+Import when the draft was only LinkedIn profile URLs (`composerImportIntent`,
+which used `parseLinkedInImportUrls`), and Import became its primary action and
+Send secondary. `importLinkedInProfilesAction` re-read the chat's workspace and
+refused a locked chat before the database door, because the door only checks
+that the version is a checklist and a Crust-era one passes. It posted no actor,
+version or lock.
 
 `runLinkedInImportRow` handles one URL per Inngest step:
 
@@ -475,8 +469,7 @@ stores decision context version 2, the page the card sat on. The run is also
 removed from the chat's earlier searches so its people are drawn once. An import
 whose judging ran out fails the run with `sourcing_scoring_incomplete`. Its
 people are still readable as cards, and the entry offers the same scoring repair
-a search does. The status poller follows the import itself, so the cards do not
-register their run with it.
+a search does.
 
 A run's `source` and requester name are not keys of the existing results, review
 and unfinished-run reads, whose key sets an older web build checks exactly. The
@@ -487,13 +480,12 @@ head and the two runtime minimums move with this feature.
 
 ## Continuation and rescore
 
-- "Find more" (`findMoreSourcingMatchesAction`) creates a `continuation` child
-  run from the stored provider cursor. The chat's search progress offers it when
-  the workspace's `findMore` hint is true: for an Exa run, a completed run of the
-  approved current version whose
+- "Find more" (`continueExaSourcingSearch`) creates a `continuation` child
+  run from the stored provider cursor. It is available for an Exa run that is
+  completed, on the approved current version, whose
   cursor is `more_available` and still names a variant of the plan. A dollar cap
   the run stopped at does not decide it, because a continuation is a new run with
-  a cap of its own. The action names the run it continues and refuses unless that
+  a cap of its own. The command names the run it continues and refuses unless that
   is still the newest run and completed.
 - For `exa_search`, the 17-argument `request_sourcing_run_unchecked` continues
   from the newest non-cancelled Exa run of the Role when it is `completed`, on
@@ -540,9 +532,8 @@ provider credits the rest of it would spend. A stopped search is as if it was
 never started: it is never the Role's newest run, adds no review candidates and
 spends nothing more once the step in flight ends.
 
-- Request: `stopSourcingRunAction` in
-  `apps/web/src/features/roles/sourcing-actions.ts` posts the Role and the run.
-  `stopSourcingRun` in `packages/application/src/sourcing-run.ts` calls
+- Request: the tab's `stopSourcingRunAction` (removed with the tab) posted the
+  Role and the run. `stopSourcingRun` in `packages/application/src/sourcing-run.ts` calls
   `private.stop_sourcing_run`, a web-only door that checks the active Member
   pair, an active Company, a Role that is not archived (`role_locked`) and a
   search run (`crust_search` or `exa_search`) of that Role.
@@ -587,10 +578,9 @@ spends nothing more once the step in flight ends.
 - Candidacies: a stopped run keeps the Candidacies it opened. The Candidates tab and
   its slide-over leave them out, and [Continuation and rescore](#continuation-and-rescore)
   covers how the next search takes them over.
-- The action is `stopSourcingRunAction` in
-  `apps/web/src/features/roles/sourcing-actions.ts`. It applies only to the run
-  its thread owns, not to a rescore or a running single-shot search, and takes no
-  confirmation. No screen calls it.
+- The action, `stopSourcingRunAction`, was removed with the tab. It applied only
+  to the run its thread owned, not to a rescore or a running single-shot search,
+  and took no confirmation. No screen called it, and none does now.
 
 ## Candidate review and the Ready pool
 
@@ -658,8 +648,8 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   fourth writer, one decision at a time under the proposal's audit context, so
   each `candidate_review.*` audit row carries `agent_proposed_action_id`. The
   panel's own actions
-  (`apps/web/src/features/chat/pack-decision-actions.ts`) write the panel's version and the
-  Sourcing tab's actions refuse it, as the panel's refuse version 2 and 3. The
+  (`apps/web/src/features/chat/pack-decision-actions.ts`) write the panel's version and refuse
+  versions 2 and 3, which only the removed Sourcing tab wrote. The
   panel's Skip writes nothing, because no door stores a skip. A run's status turn leaves the transcript window
   the chat loads (about 20 messages) after enough later messages, and a decision
   on its cards then stores version 2; both shapes are valid and export. Version 2 adds `firstReasonCode`, the reason the Member

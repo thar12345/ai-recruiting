@@ -17,7 +17,7 @@ Examples: `apps/web/src/app/(workspace)/triage/page.tsx` and `apps/web/src/app/(
 
 ## Loader: `features/<area>/<x>-data.ts`
 
-A loader is server-only and never throws to the page. Skeleton (same shape as `apps/web/src/features/roles/sourcing-data.ts`):
+A loader is server-only and never throws to the page. Skeleton (same shape as `apps/web/src/features/roles/role-workspace-data.ts`):
 
 ```ts
 import "server-only";
@@ -55,7 +55,7 @@ export async function loadExampleData(roleId: string): Promise<ExampleData> {
 Rules, each seen in the files named:
 
 - Pass the Member id pair to the application function. Scope (company, role, assignment) is decided in the SQL `private.*` door, which returns `actor_forbidden` or `not_found`. Never filter by scope in the web layer.
-- Forbidden and missing may read the same to the page. `apps/web/src/features/roles/sourcing-data.ts` maps both to `not_found`. `apps/web/src/features/roles/role-workspace-data.ts` redirects a forbidden actor to `/not-authorized`. Follow the nearest neighbouring loader.
+- Forbidden and missing may read the same to the page. `apps/web/src/features/roles/role-chat-conversation-data.ts` maps both to `not_found`. `apps/web/src/features/roles/role-workspace-data.ts` redirects a forbidden actor to `/not-authorized`. Follow the nearest neighbouring loader.
 - If the loader must catch around `requireActiveMember()`, rethrow with `unstable_rethrow` from `next/navigation`, as `apps/web/src/features/triage/triage-read.ts` does.
 - Optional read diagnostics: `readDiagnostics: await sourcingReadReporter()` from `@/lib/sourcing-read-diagnostics`, used by the roles and triage loaders.
 - Log failures with `webLogger` from `@/observability`: a correlation id, the stage and a content-free category. Never the error object, input or personal data.
@@ -64,11 +64,11 @@ Rules, each seen in the files named:
 
 Pick the smallest union that the screen must draw:
 
-| Union                                          | Where                                                                                                |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ready` / `not_found` / `unavailable`          | `apps/web/src/features/roles/sourcing-data.ts`, `apps/web/src/features/roles/role-workspace-data.ts` |
-| `unavailable` carries a correlation id         | `TriageRegionData<View>` in `apps/web/src/features/triage/view-model.ts`                             |
-| `ready` / `unavailable`, inner `outcome` union | `apps/web/src/features/roles/sourcing-results-data.ts`                                               |
+| Union                                          | Where                                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `ready` / `not_found` / `unavailable`          | `apps/web/src/features/roles/role-chat-conversation-data.ts`, `apps/web/src/features/roles/role-workspace-data.ts` |
+| `unavailable` carries a correlation id         | `TriageRegionData<View>` in `apps/web/src/features/triage/view-model.ts`                                           |
+| `ready` / `unavailable`, inner `outcome` union | `apps/web/src/features/roles/sourcing-results-data.ts`                                                             |
 
 `unavailable` is never drawn as zero or empty. `apps/web/src/features/triage/view-model.ts` shows counts as absent, not `0`, when the read failed. An honest empty result is a `ready` outcome (for example `no_completed_run` in `apps/web/src/features/roles/sourcing-results-data.ts`).
 
@@ -86,7 +86,7 @@ All copy is read through `useTranslations` from `apps/web/messages/en.json`. Han
 
 ## View model: `<x>-view-model.ts`
 
-A pure module that turns an application result into a frozen, serialisable view for the screen. No database, no `server-only`, no React. Tests sit beside it (`apps/web/src/features/roles/sourcing-view-model.test.ts`). Do not pass raw database records or provider payloads to client components. Next.js says to shape what a Server Function returns to what the UI renders (`apps/web/node_modules/next/dist/docs/01-app/02-guides/server-actions.md`, Security).
+A pure module that turns an application result into a frozen, serialisable view for the screen. No database, no `server-only`, no React. Tests sit beside it (`apps/web/src/features/roles/role-candidates-view-model.test.ts`). Do not pass raw database records or provider payloads to client components. Next.js says to shape what a Server Function returns to what the UI renders (`apps/web/node_modules/next/dist/docs/01-app/02-guides/server-actions.md`, Security).
 
 ## Screen: `components/<x>-screen.tsx`
 
