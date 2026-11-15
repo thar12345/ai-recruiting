@@ -30,13 +30,10 @@ function Probe() {
       <button onClick={() => host.setPlace({ tab: "approved" })} type="button">
         tab
       </button>
-      <button onClick={() => host.refreshPack(id(1))} type="button">
-        refresh
-      </button>
       <p data-testid="state">
         {host.location === null
           ? "closed"
-          : `${host.location.packId}|${host.location.tab}|${host.location.candidateId ?? "none"}|${host.refreshVersion}`}
+          : `${host.location.packId}|${host.location.tab}|${host.location.candidateId ?? "none"}`}
       </p>
       <p data-testid="turn">{host.turnIdOf(id(3).toUpperCase()) ?? "none"}</p>
     </>
@@ -104,7 +101,7 @@ describe("PackPanelHostProvider", () => {
     const open = screen.getByRole("button", { name: "open" });
     open.focus();
     await press("open");
-    expect(state()).toBe(`${id(1)}|matches|none|0`);
+    expect(state()).toBe(`${id(1)}|matches|none`);
     expect(history.length).toBe(before + 1);
     expect(location.search).toContain(`pack=${id(1)}`);
     expect(screen.getByTestId("turn")).toHaveTextContent(id(10));
@@ -141,7 +138,7 @@ describe("PackPanelHostProvider", () => {
         <Probe />
       </PackPanelHostProvider>,
     );
-    expect(state()).toBe(`${id(1)}|matches|none|0`);
+    expect(state()).toBe(`${id(1)}|matches|none`);
     const before = history.length;
     await press("close");
     expect(state()).toBe("closed");
@@ -158,19 +155,8 @@ describe("PackPanelHostProvider", () => {
     await press("open");
     const before = history.length;
     await press("tab");
-    expect(state()).toBe(`${id(1)}|approved|none|0`);
+    expect(state()).toBe(`${id(1)}|approved|none`);
     expect(history.length).toBe(before);
     expect(location.search).toContain("tab=approved");
-  });
-
-  it("counts a refresh of the open pack and no other", async () => {
-    renderWithIntl(
-      <PackPanelHostProvider turnOf={new Map()}>
-        <Probe />
-      </PackPanelHostProvider>,
-    );
-    await press("open");
-    await press("refresh");
-    expect(state()).toBe(`${id(1)}|matches|none|1`);
   });
 });

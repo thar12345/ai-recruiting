@@ -143,7 +143,6 @@ export function PackPanel({
   const headingId = useId();
   const root = useRef<HTMLDivElement>(null);
   const location = host?.location ?? null;
-  const refreshVersion = host?.refreshVersion ?? 0;
   const [load, setLoad] = useState<Load>(loadingState);
   const [silentTick, setSilentTick] = useState(0);
   const lastKey = useRef<string | null>(null);
@@ -151,7 +150,7 @@ export function PackPanel({
   const packId = location?.packId ?? null;
   const roleId = location?.roleId ?? null;
   const tab = location?.tab ?? "matches";
-  const key = `${conversationId}|${packId}|${roleId}|${tab}|${refreshVersion}`;
+  const key = `${conversationId}|${packId}|${roleId}|${tab}`;
 
   useEffect(() => {
     if (packId === null || roleId === null) return;

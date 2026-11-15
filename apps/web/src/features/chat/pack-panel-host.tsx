@@ -7,7 +7,6 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -34,10 +33,6 @@ export type PackPanelHost = Readonly<{
   /** Where the panel is, or null when it is closed. */
   location: PackPanelLocation | null;
   openPack: (opener: PackOpener) => void;
-  /** Reads the pack again, for a search that finished or a decision elsewhere. */
-  refreshPack: (packId: string) => void;
-  /** Bumps for the pack named, so an open panel reads it again. */
-  refreshVersion: number;
   /** The control that opened the panel, where focus returns when it closes. */
   openerRef: RefObject<HTMLElement | null>;
   /** Keeps the tab or candidate in the URL without a history entry. */
@@ -101,7 +96,6 @@ export function PackPanelHostProvider({
     () => parsePackPanelLocation(new URLSearchParams(searchParams.toString())),
     [searchParams],
   );
-  const [refresh, setRefresh] = useState({ packId: "", version: 0 });
   const opener = useRef<HTMLElement | null>(null);
   const pushed = useRef(false);
   const wasOpen = useRef(current !== null);
@@ -161,10 +155,6 @@ export function PackPanelHostProvider({
     [current, navigate],
   );
 
-  const refreshPack = useCallback((packId: string) => {
-    setRefresh((current) => ({ packId, version: current.version + 1 }));
-  }, []);
-
   // Focus goes back to the opener once the panel is gone, by Close, Esc or Back.
   const open = current !== null;
   useEffect(() => {
@@ -187,15 +177,10 @@ export function PackPanelHostProvider({
       location: current,
       openPack,
       openerRef: opener,
-      refreshPack,
-      refreshVersion:
-        current !== null && refresh.packId === current.packId
-          ? refresh.version
-          : 0,
       setPlace,
       turnIdOf,
     }),
-    [closePack, current, openPack, refresh, refreshPack, setPlace, turnIdOf],
+    [closePack, current, openPack, setPlace, turnIdOf],
   );
   return <PackPanelHostContext value={value}>{children}</PackPanelHostContext>;
 }
