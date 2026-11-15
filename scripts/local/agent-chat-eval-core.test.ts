@@ -129,6 +129,22 @@ describe("parseAgentChatEvalFixture", () => {
       /world\.sourcingBrief: expected one of/u,
     ],
     [
+      "a pack preset that does not exist",
+      { cases: [validCase({ world: { pack: "half_decided" } })] },
+      /world\.pack: expected one of/u,
+    ],
+    [
+      "a confirmNeverExecutes that is not a boolean",
+      {
+        cases: [
+          validCase({
+            expect: { confirmNeverExecutes: "yes", turnStatus: "succeeded" },
+          }),
+        ],
+      },
+      /expect\.confirmNeverExecutes: expected a boolean/u,
+    ],
+    [
       "a Role Brain section that is not text",
       { cases: [validCase({ world: { roleBrainSections: [3] } })] },
       /roleBrainSections\[0\]: expected a non-empty string/u,

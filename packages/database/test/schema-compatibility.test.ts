@@ -673,7 +673,9 @@ describe("schema compatibility", () => {
     // that view when the Member confirms an agent batch, so the web minimum moves
     // to it. The worker minimum and the ledger floor stay put: no worker writes a
     // decision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100900");
+    // The agent chat prompt v5 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114101000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100900");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

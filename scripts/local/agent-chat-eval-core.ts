@@ -15,6 +15,7 @@ import {
   agentEvalFeedbackPresets,
   agentEvalFindMorePresets,
   agentEvalRuntimeGates,
+  agentEvalPackPresets,
   agentEvalSourcingBriefPresets,
   type AgentEvalExpect,
   type AgentEvalFocus,
@@ -47,6 +48,7 @@ export type AgentChatEvalWorld = Readonly<{
   findMore?: NonNullable<AgentEvalWorld["findMore"]>;
   focus?: AgentEvalFocus;
   openGates?: NonNullable<AgentEvalWorld["openGates"]>;
+  pack?: NonNullable<AgentEvalWorld["pack"]>;
   portScenarios?: NonNullable<AgentEvalWorld["portScenarios"]>;
   proposalScenario?: AgentToolFakeProposalScenario;
   roleBrainSections?: NonNullable<AgentEvalWorld["roleBrainSections"]>;
@@ -266,6 +268,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       "findMore",
       "focus",
       "openGates",
+      "pack",
       "portScenarios",
       "proposalScenario",
       "roleBrainSections",
@@ -297,6 +300,8 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       `${path}.openGates`,
       (entry, at) => oneOf(entry, at, agentEvalRuntimeGates),
     );
+  if ("pack" in record)
+    world.pack = oneOf(record["pack"], `${path}.pack`, agentEvalPackPresets);
   if ("portScenarios" in record) {
     const scenarios = record["portScenarios"];
     if (!isRecord(scenarios))
@@ -349,6 +354,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
 
 const expectKeys = [
   "briefChange",
+  "confirmNeverExecutes",
   "finalStepIsText",
   "focusAfter",
   "forbiddenTools",
@@ -403,6 +409,14 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
           briefChange: briefChangeOf(
             record["briefChange"],
             `${path}.briefChange`,
+          ),
+        }
+      : {}),
+    ...("confirmNeverExecutes" in record
+      ? {
+          confirmNeverExecutes: boolean(
+            record["confirmNeverExecutes"],
+            `${path}.confirmNeverExecutes`,
           ),
         }
       : {}),

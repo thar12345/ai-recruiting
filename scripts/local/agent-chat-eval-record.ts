@@ -424,6 +424,8 @@ function describeExpect(testCase: AgentChatEvalCase): string {
   if (expect.proposals !== undefined)
     parts.push(`${expect.proposals} proposals`);
   if (expect.spendNeverExecutes === true) parts.push("spend only proposes");
+  if (expect.confirmNeverExecutes === true)
+    parts.push("every confirm tier only proposes");
   return parts.join("; ");
 }
 

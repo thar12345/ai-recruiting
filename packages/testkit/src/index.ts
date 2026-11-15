@@ -16,6 +16,7 @@ export {
   agentEvalFindMorePresets,
   agentEvalId,
   agentEvalRuntimeGates,
+  agentEvalPackPresets,
   agentEvalSourcingBriefPresets,
   runAgentEvalTurn,
   scoreAgentEvalCase,

@@ -181,9 +181,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000004'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000005'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000004");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000005");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -194,15 +194,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 4, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 5, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 4);
+  assert.equal(pinned!.version, 5);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261114100800', '20261101021046', null\)/u,
+    /values \('20261114101000', '20261101021046', null\)/u,
   );
 });
 
@@ -288,6 +288,76 @@ test("version 4 is version 3 with a Find more paragraph and a revision paragraph
     /You cannot see the Member's own wording or notes, so never guess at them/u,
   );
   assert.match(added[1]!, /Never apply feedback from an earlier search again/u);
+});
+
+test("version 5 is version 4 with the decisions, the after-proposal and the stub paragraphs before the last one", () => {
+  const before = templateOf(
+    "20261114100800_agent_chat_turn_prompt_v4.sql",
+  ).split("\n\n");
+  const after = template!.split("\n\n");
+  assert.equal(after.length, before.length + 3);
+  const added = after.slice(before.length - 1, before.length + 2);
+  assert.deepEqual(
+    [...after.slice(0, before.length - 1), ...after.slice(-1)],
+    before,
+  );
+  assert.match(
+    added[0]!,
+    /^When the Member asks you to approve or reject several people of a pack at once and the decisions tool is offered, read the pack first/u,
+  );
+  assert.match(added[0]!, /You never decide on a candidate yourself/u);
+  assert.match(
+    added[0]!,
+    /exactly one catalogue reason, never a reason of your own/u,
+  );
+  assert.match(
+    added[0]!,
+    /too_senior, too_junior, wrong_industry, tenure_too_long or already_done_exact_role/u,
+  );
+  assert.match(
+    added[0]!,
+    /strong_trajectory, target_company_match, exact_skill_match, brain_must_have_met or near_miss_worth_a_look/u,
+  );
+  assert.match(
+    added[0]!,
+    /You never read where a person works, so never guess it/u,
+  );
+  assert.match(
+    added[0]!,
+    /Never select on an age, a generation, a gender or any protected attribute/u,
+  );
+  assert.match(added[0]!, /at most 50 people/u);
+  assert.match(
+    added[0]!,
+    /propose the batch with the decisions tool, once, for the newest pack of the search/u,
+  );
+  assert.match(
+    added[1]!,
+    /^After the decisions tool answers that it proposed a batch/u,
+  );
+  assert.match(
+    added[1]!,
+    /never say that candidates were approved or rejected/u,
+  );
+  assert.match(
+    added[1]!,
+    /no reviewable candidates means nobody the selection names can be decided now/u,
+  );
+  assert.match(
+    added[1]!,
+    /a superseded pack means a newer pack of this search, from find more or from a new search, replaced it/u,
+  );
+  assert.match(added[1]!, /suggest opening the pack panel/u);
+  assert.match(
+    added[2]!,
+    /^To refresh a tool result shown as a stub from an earlier turn, call only a read tool again/u,
+  );
+  assert.match(
+    added[2]!,
+    /Never repeat a write, a spend or a proposal because a result was shown as a stub/u,
+  );
+  // The last paragraph is still the plain-text rule.
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
 });
 
 test("the shared price table has a price for the model", () => {
