@@ -1079,6 +1079,71 @@ export async function verifyAgentTurnRuntime(
         [[memberId, started.turnId, calls[0]?.id]],
         "the save's audit row carries the turn and the tool call",
       );
+
+      // 11. Find more and the feedback read go through the real thread and
+      // feedback doors. The chat's thread holds an unapproved version and no
+      // search has run, so each is refused with no_search, and the thread
+      // door has answered: the brief row the version was compiled from is the
+      // brief the chat holds. -----------------------------------------------
+      const more = await start(
+        started.conversationId,
+        "Find more like these.",
+        null,
+        { companyId, roleId },
+      );
+      const moreRun = run(
+        more,
+        [
+          {
+            toolCalls: [
+              {
+                input: { packId: null, roleId },
+                toolName: "sourcing_find_more",
+              },
+              {
+                input: { packId: null, roleId },
+                toolName: "sourcing_get_feedback",
+              },
+            ],
+          },
+          { text: ["There is no finished search to continue yet."] },
+        ],
+        silentSink,
+        ["exa_search"],
+      );
+      assert.equal(
+        (await moreRun.report).outcome,
+        "succeeded",
+        "find more turn outcome",
+      );
+      const refusals = await read<{
+        outcome_reason: string | null;
+        status: string;
+        tool_name: string;
+      }>(
+        `select tool_name, status, outcome_reason from app.agent_tool_calls
+         where turn_id = $1::uuid order by started_at, tool_name`,
+        [more.turnId],
+      );
+      assert.deepEqual(
+        refusals
+          .map((row) => [row.tool_name, row.status, row.outcome_reason])
+          .toSorted(),
+        [
+          ["sourcing_find_more", "refused", "no_search"],
+          ["sourcing_get_feedback", "refused", "no_search"],
+        ],
+        "with no search run, Find more and the feedback read are refused no_search",
+      );
+      const proposalsAfter = await read<{ count: string }>(
+        "select count(*)::text as count from app.agent_proposed_actions where conversation_id = $1::uuid",
+        [started.conversationId],
+      );
+      assert.equal(
+        proposalsAfter[0]?.count,
+        "1",
+        "a refused Find more wrote no proposal",
+      );
     }
   } finally {
     let cleanupFailed = false;
