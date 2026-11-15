@@ -49,6 +49,8 @@ type Answers = Partial<Record<PackPanelTab, PackPanelFixtureOptions>>;
 let requests: string[] = [];
 let answers: Answers = {};
 let failWith: number | null = null;
+/** Answers a request itself, or null to leave it to the stub. */
+let answerFirst: ((url: string) => Promise<Response> | null) | null = null;
 
 function stubFetch() {
   requests = [];
@@ -57,6 +59,8 @@ function stubFetch() {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       requests.push(url);
+      const custom = answerFirst?.(url) ?? null;
+      if (custom !== null) return custom;
       if (url.includes("/sourcing/profile"))
         return new Response(null, { status: 404 });
       if (failWith !== null) return new Response(null, { status: failWith });
@@ -106,6 +110,7 @@ beforeEach(() => {
   mocks.reject.mockReset();
   answers = {};
   failWith = null;
+  answerFirst = null;
   restoreHistory = followHistory();
   stubFetch();
   stubMatchMedia(true);
@@ -235,20 +240,17 @@ describe("showing more candidates", () => {
       counts: { matches: 4 },
       pagination: { hasNext: true, totalCount: 4, totalPages: 2 },
     };
-    const first = globalThis.fetch;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-        String(input).includes("page=2")
-          ? Response.json(
+    answerFirst = (url) =>
+      url.includes("page=2")
+        ? Promise.resolve(
+            Response.json(
               packPanelFixture({
                 pagination: { hasNext: false, page: 2, totalCount: 4 },
                 rows: [packPanelRowFixture(8)],
               }),
-            )
-          : first(input, init),
-      ),
-    );
+            ),
+          )
+        : null;
     renderPanel();
     const list = await ready();
     expect(within(list).getAllByRole("button")).toHaveLength(3);
@@ -270,22 +272,19 @@ describe("showing more candidates", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const first = globalThis.fetch;
     // The stub ignores the abort signal, as a response already on the wire does.
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (!String(input).includes("page=2")) return first(input, init);
-        await gate;
-        return Response.json(
-          packPanelFixture({
-            pagination: { hasNext: false, page: 2, totalCount: 4 },
-            rows: [packPanelRowFixture(8)],
-            tab: "matches",
-          }),
-        );
-      }),
-    );
+    answerFirst = (url) =>
+      url.includes("page=2")
+        ? gate.then(() =>
+            Response.json(
+              packPanelFixture({
+                pagination: { hasNext: false, page: 2, totalCount: 4 },
+                rows: [packPanelRowFixture(8)],
+                tab: "matches",
+              }),
+            ),
+          )
+        : null;
     renderPanel();
     await ready();
     await act(async () => {
