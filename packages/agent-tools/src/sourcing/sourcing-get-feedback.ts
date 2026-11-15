@@ -9,6 +9,7 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
+import { cutToJsonBytes } from "../model-text.ts";
 import { failureResult, type ToolFailure } from "../outcome-map.ts";
 import { defineAgentTool } from "../runner.ts";
 
@@ -32,6 +33,15 @@ type Feedback = ToolResultData<"sourcing_feedback">;
 
 /** The most Role Brain reasons the model reads; the card lists them all. */
 const modelBrainReasons = 5;
+
+/**
+ * The most JSON bytes, quotes and escapes included, of one Role Brain reason the
+ * model reads. The runner's output limit is in bytes, not characters, and a
+ * reason of 200 CJK characters alone takes 600, so five of them with the standard
+ * reasons would pass it. This leaves the counts and the standard reasons, which
+ * are bounded by their enums, more than a kilobyte of margin.
+ */
+const modelBrainReasonBytes = 400;
 
 const modelCounts = z.strictObject({
   agentBatch: z.int().min(0),
@@ -131,7 +141,10 @@ export const sourcingGetFeedback = defineAgentTool({
     approved: data.decided.approved,
     brainReasons: data.brainReasons
       .slice(0, modelBrainReasons)
-      .map((reason) => ({ counts: reason.counts, text: reason.text })),
+      .map((reason) => ({
+        counts: reason.counts,
+        text: cutToJsonBytes(reason.text, modelBrainReasonBytes),
+      })),
     customRejections: data.customCounts,
     packId: data.packId,
     rejected: data.decided.rejected,

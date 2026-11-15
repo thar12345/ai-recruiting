@@ -183,6 +183,59 @@ describe("sourcing_get_feedback", () => {
     ).toBeLessThan(4096);
   });
 
+  it.each([
+    ["CJK, three bytes a character", "漢"],
+    ["supplementary-plane characters, four bytes each", "\u{20bb7}"],
+    ["control characters, which JSON writes as six-byte escapes", "\u0001"],
+    ["quotes, which JSON escapes", '"'],
+  ])(
+    "keeps the model's view under the runner's byte limit for five worst-case reasons of %s",
+    async (_name, character) => {
+      // The longest text the contract allows is 200 UTF-16 units.
+      const text = character.repeat(Math.floor(200 / character.length));
+      const worst: AgentSourcingFeedback = {
+        ...feedback,
+        brainReasons: Array.from({ length: 10 }, (_, index) => ({
+          counts: counts(9_007_199_254_740_991, 9_007_199_254_740_991),
+          itemId: testUuid(9710 + index),
+          text,
+        })),
+        customCounts: counts(9_007_199_254_740_991, 9_007_199_254_740_991),
+        decided: {
+          approved: counts(9_007_199_254_740_991, 9_007_199_254_740_991),
+          rejected: counts(9_007_199_254_740_991, 9_007_199_254_740_991),
+        },
+        standardReasons: feedback.standardReasons.map((reason) => ({
+          ...reason,
+          counts: counts(9_007_199_254_740_991, 9_007_199_254_740_991),
+        })),
+      };
+      const run = await read({ feedback: worst }).outcome;
+      if (run.result.status !== "ok") throw new Error("not ok");
+      expect(
+        toolResultDataSchemas.sourcing_feedback.safeParse(run.result.data)
+          .success,
+      ).toBe(true);
+      const bytes = new TextEncoder().encode(JSON.stringify(run.model)).length;
+      expect(bytes).toBeLessThan(4096 - 512);
+      const reasons = (run.model as { brainReasons: { text: string }[] })
+        .brainReasons;
+      expect(reasons).toHaveLength(5);
+      for (const reason of reasons) {
+        expect(reason.text.length).toBeGreaterThan(0);
+        expect(reason.text.length).toBeLessThanOrEqual(200);
+        expect(reason.text).not.toContain("\ufffd");
+      }
+    },
+  );
+
+  it("hands the model a reason that fits whole, unchanged", async () => {
+    const run = await read().outcome;
+    expect((run.model as { brainReasons: unknown[] }).brainReasons).toEqual([
+      { counts: counts(1), text: "Agency recruiters" },
+    ]);
+  });
+
   it("reads another pack by id and passes the id to the door", async () => {
     const ports = new FakeAgentToolPorts({ feedback });
     const asked: unknown[] = [];
