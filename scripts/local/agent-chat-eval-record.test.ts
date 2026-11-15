@@ -445,6 +445,60 @@ describe("a recording", () => {
   });
 });
 
+describe("a world that does not replay", () => {
+  it("stops naming the case and the history turn, without a fixture or a retry", async () => {
+    const broken = liveCases.find(
+      (entry) => (entry.world.history?.length ?? 0) > 0,
+    );
+    assert.ok(broken?.world.history, "a live case has a history");
+    const [first, ...rest] = broken.world.history;
+    assert.ok(first);
+    const failing = {
+      ...first,
+      steps: [
+        {
+          failure: {
+            errorCode: "provider_unavailable" as const,
+            retryable: true,
+          },
+          text: "",
+          toolCalls: [],
+          usage: null,
+        },
+      ],
+    };
+    const { calls, dependencies } = setup({
+      readFixture: () => ({
+        ...fixture,
+        cases: fixture.cases.map((entry) =>
+          entry.id === broken.id
+            ? {
+                ...entry,
+                world: { ...entry.world, history: [failing, ...rest] },
+              }
+            : entry,
+        ),
+      }),
+    });
+
+    const outcome = await recordLive(record, dependencies);
+
+    assert.equal(outcome.outcome, "aborted");
+    assert.match(
+      outcome.outcome === "aborted" ? outcome.message : "",
+      new RegExp(
+        `Case "${broken.id}" could not be observed: .*history turn 1 ended failed.*Nothing was retried`,
+        "su",
+      ),
+    );
+    assert.equal(calls.fixtureWrites.length, 0);
+    assert.equal(
+      JSON.parse(calls.scratchWrites.at(-1)?.contents ?? "{}").status,
+      "aborted",
+    );
+  });
+});
+
 describe("a comparison run", () => {
   it("runs the named cases and writes only to its scratch path", async () => {
     const out = path.join(scratch, "subset.json");

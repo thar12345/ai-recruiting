@@ -354,14 +354,23 @@ export async function recordLive(
         `Stopped before ${testCase.id}: another turn could pass the ${usdCap} USD cap (spent ${budget.spentUsd().toFixed(2)} USD over ${results.length} turns). Nothing was written to the fixture.`,
       );
     dependencies.log(`Recording ${testCase.id}...`);
-    const observation = await runAgentEvalTurn({
-      message: testCase.message,
-      model: adapter,
-      world: {
-        ...evalWorldOf(testCase.world),
-        prompt: { model, reasoningEffort: effort, template: prompt.template },
-      },
-    });
+    let observation: Awaited<ReturnType<typeof runAgentEvalTurn>>;
+    try {
+      observation = await runAgentEvalTurn({
+        message: testCase.message,
+        model: adapter,
+        world: {
+          ...evalWorldOf(testCase.world),
+          prompt: { model, reasoningEffort: effort, template: prompt.template },
+        },
+      });
+    } catch (error) {
+      // An authored world that does not replay, such as a history turn that no
+      // longer succeeds, rejects before the live model is asked anything.
+      return stopped(
+        `Case "${testCase.id}" could not be observed: ${error instanceof Error ? error.message : "its world did not replay"}. Stopping without writing the fixture. Nothing was retried.`,
+      );
+    }
     const usd = agentChatTurnUsd(model, observation.modelSteps);
     budget.recordTurn(usd);
     const score = scoreAgentEvalCase(testCase.expect, observation);

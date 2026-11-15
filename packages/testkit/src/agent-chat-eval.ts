@@ -560,7 +560,11 @@ async function replayHistory(
 
 /**
  * Runs one turn of the real runner and toolbox over the fakes, with `model`
- * answering. It never rejects: a failed turn is an observation with a status.
+ * answering. A failed evaluated turn is an observation with a status, never a
+ * rejection. It rejects only for a world that is wrong as authored: a history
+ * over the limit, or an earlier turn that did not start, did not succeed or
+ * called a tool that did not end `ok` or `proposed`. The message names the turn,
+ * and a caller that must not crash on it catches it.
  */
 export async function runAgentEvalTurn(
   input: Readonly<{
