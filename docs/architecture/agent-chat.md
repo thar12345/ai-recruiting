@@ -308,7 +308,8 @@ wasReplayed}` the search tool's proposal settles with.
   named), so a revised search, which starts a new lineage, does not count
   feedback it already acted on, and each decision counts once because a
   continuation's carried rows have no review action of their own. The model
-  sees at most five Role Brain reasons.
+  sees at most five Role Brain reasons, each cut to 400 bytes of JSON so that
+  multi-byte text stays under the runner's model output limit.
 - `sourcing_update_brief` returns a `change` when its save changed an answer the
   Member had already given (`sourcingBriefChanges` in
   `packages/application/src/sourcing-brief-change.ts`), with the item before and
