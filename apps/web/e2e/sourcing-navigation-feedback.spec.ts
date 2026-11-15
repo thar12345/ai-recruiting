@@ -360,7 +360,10 @@ test.describe("with reduced motion", () => {
       fixture.roleId,
       "Fintech ICs",
     );
-    await createSourcingChatThread(fixture.roleId, "NYC sellers");
+    const sellersThread = await createSourcingChatThread(
+      fixture.roleId,
+      "NYC sellers",
+    );
     await page.emulateMedia({ reducedMotion: "reduce" });
     await installFeedbackProbe(page);
     const navigation = await controlNavigation(page, fixture.roleId);
@@ -374,7 +377,14 @@ test.describe("with reduced motion", () => {
     await clickWhileHeld(page, navigation, testInfo, "chat reduced", {
       change: chatChange("NYC sellers"),
       click: () => sellers.click(),
-      landed: () => expectViewedChat(page, "NYC sellers"),
+      landed: async () => {
+        await expect(page).toHaveURL(
+          new RegExp(`thread=${sellersThread.id}`, "u"),
+        );
+        await expectViewedChat(page, "NYC sellers");
+        await expect(hintOf(sellers)).toHaveAttribute("data-pending", "false");
+        await expect(announced(page, opening("NYC sellers"))).toHaveCount(0);
+      },
       shown: async () => {
         const hint = hintOf(sellers);
         await expect(hint).toHaveAttribute("data-pending", "true");
