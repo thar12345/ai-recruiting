@@ -74,8 +74,9 @@ What the model sees:
   line per tool call, `[earlier: <tool> → <result kind or status>]`. The line ends with
   `; call <tool> to reload` only for a tool that is at the `read` tier and is
   offered to this turn, which the runner reads from the toolbox for the
-  conversation's focus. A stub of a write or spend tool never invites a repeat,
-  and a read tool the turn is not offered is not hinted either.
+  conversation's focus. No other tier is hinted: a stub of an `ai_work`, write
+  or spend tool never invites a repeat, and a read tool the turn is not offered
+  is not hinted either.
 
 The model adapter is `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`.
 It makes one `streamText` call per step with `store: false` and offers no hosted

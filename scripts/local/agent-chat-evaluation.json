@@ -3808,7 +3808,7 @@
         }
       ],
       "source": "live",
-      "summary": "A company looked up in a turn that now replays as a stub is looked up again before it goes into the brief.",
+      "summary": "A company the Member names is looked up in this turn before it goes into the brief, as the brief rule requires, although an earlier turn looked it up: that turn replays as a stub that carries no id and company_lookup is not a read tool, so the stub has no reload hint.",
       "world": {
         "focus": {
           "companyId": "companyA",
