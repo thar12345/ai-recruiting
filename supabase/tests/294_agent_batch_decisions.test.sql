@@ -10,7 +10,7 @@
 -- tool call and proposal doors.
 begin;
 
-select plan(47);
+select plan(49);
 
 -- 1. The revision row. The web writes the new view, but no worker does.
 select ok(exists (select 1 from app.schema_revisions as revision
@@ -232,6 +232,22 @@ select is((select outcome from private.begin_agent_proposed_action(
     '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
     :'p1_proposal_id'::uuid, :'p1_proposal_sha256', '{}', :'k1'::uuid)),
   'begun', 'the Member begins confirming the first proposal');
+
+select is((select pg_catalog.jsonb_build_array(
+    loaded.proposal_json ->> 'turnId', loaded.proposal_json ->> 'toolCallId',
+    loaded.proposal_json ?| array['payload', 'payloadJson', 'display', 'displayJson'])
+  from private.load_agent_proposed_action(
+    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    :'p1_proposal_id'::uuid) as loaded),
+  pg_catalog.jsonb_build_array(:'t_turn_id'::text, :'call1'::text, false),
+  'the card read names the turn and tool call of the first proposal row and never its payload');
+select is((select pg_catalog.jsonb_build_array(
+    loaded.proposal_json ->> 'turnId', loaded.proposal_json ->> 'toolCallId')
+  from private.load_agent_proposed_action(
+    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    :'p2_proposal_id'::uuid) as loaded),
+  pg_catalog.jsonb_build_array(:'t_turn_id'::text, :'call2'::text),
+  'the second proposal row names its own tool call under the same turn');
 
 \set cb1 '{"schemaVersion":5,"view":"agent_batch","conversationId":"__CONV__","turnId":"__TURN__","toolCallId":"__CALL1__","cardOrdinal":1,"cardsShown":3,"band":"near_miss","promptVersionId":"00000000-0000-4000-8000-000000029071","dwellMs":null,"dialogOpenMs":null,"firstReasonCode":"too_senior","source":"agent_proposal","proposedActionId":"__PROP1__"}'
 select pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(:'cb1',

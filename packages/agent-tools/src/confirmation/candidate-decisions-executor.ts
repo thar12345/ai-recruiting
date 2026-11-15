@@ -183,12 +183,19 @@ function settle(
  * happened (a door that throws) settles nothing, so the proposal stays held for
  * a takeover.
  *
- * The payload must belong to the chat the proposal was made in, which the
- * confirming card read from the proposal itself, never from a form.
+ * The payload must belong to the chat, the turn and the tool call the proposal
+ * row was written under, which the confirmation read from the row itself, never
+ * from a form: the decision context a person's audit trail keeps names exactly
+ * those three, so a payload that names others is refused before anyone is
+ * decided.
  */
 export const candidateDecisionsExecutor = defineProposalExecutor({
   execute: async (context, proposal) => {
-    if (proposal.conversationId !== context.proposal.conversationId) {
+    if (
+      proposal.conversationId !== context.proposal.conversationId ||
+      proposal.turnId !== context.proposal.turnId ||
+      proposal.toolCallId !== context.proposal.toolCallId
+    ) {
       return payloadInvalid;
     }
     const approval =

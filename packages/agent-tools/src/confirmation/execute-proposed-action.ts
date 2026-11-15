@@ -189,7 +189,11 @@ export async function executeProposedAction(
             correlationId: input.correlationId,
             idempotencyKey: proposalId,
             ports: dependencies.ports,
-            proposal: { conversationId: loaded.proposal.conversationId },
+            proposal: {
+              conversationId: loaded.proposal.conversationId,
+              toolCallId: loaded.proposal.toolCallId,
+              turnId: loaded.proposal.turnId,
+            },
           },
           begun.payload,
         ),

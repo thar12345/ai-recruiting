@@ -410,8 +410,10 @@ describe("the load door", () => {
     serverNow: "2026-11-13T10:00:00.5+00:00",
     status: "pending",
     tier: "spend",
+    toolCallId: id(31),
     toolName: "sourcing_run_search",
     toolVersion: 1,
+    turnId: id(32),
   };
 
   it("passes the ids and reads the card's state", async () => {
@@ -460,13 +462,28 @@ describe("the load door", () => {
       ).resolves.toEqual({ outcome });
   });
 
+  it("reads the turn and the tool call the proposal row was written under", async () => {
+    const fixture = setup([{ outcome: "loaded", proposalJson: state }]);
+    await expect(
+      fixture.port.loadAgentProposedAction({ ...actor, proposalId: id(7) }),
+    ).resolves.toMatchObject({
+      proposal: { toolCallId: id(31), turnId: id(32) },
+    });
+  });
+
   it("refuses a state with an extra key, a missing key or a bad value", async () => {
-    const missing = Object.fromEntries(
-      Object.entries(state).filter(([key]) => key !== "toolName"),
-    );
+    const without = (name: string) =>
+      Object.fromEntries(Object.entries(state).filter(([key]) => key !== name));
     for (const proposalJson of [
       { ...state, payload: {} },
-      missing,
+      without("toolName"),
+      without("turnId"),
+      without("toolCallId"),
+      { ...state, turnId: null },
+      { ...state, turnId: "turn" },
+      { ...state, toolCallId: null },
+      { ...state, toolCallId: 7 },
+      { ...state, toolCallId: "call" },
       { ...state, status: "unknown" },
       { ...state, tier: "read" },
       { ...state, payloadSha256: "x" },

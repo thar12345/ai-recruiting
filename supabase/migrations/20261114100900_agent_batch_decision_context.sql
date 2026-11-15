@@ -11,15 +11,18 @@ set search_path = '';
 -- agent_proposal. Version 5 only admitted view pack_panel, so this replaces its
 -- validator in place and pairs the view with the source both ways. Nothing wrote
 -- a version 5 agent_proposal row before this migration, so no stored row can
--- fail the tighter pairing. The dispatcher is unchanged. No table, column or
--- grant changes.
+-- fail the tighter pairing. The dispatcher is unchanged. The card's load door
+-- also returns the proposal row's own turn and tool call, so the executor of a
+-- confirmed batch can hold the payload's provenance to the row it belongs to.
+-- No table, column or grant changes.
 -- ---------------------------------------------------------------------------
 
 do $check$
 begin
   if pg_catalog.to_regprocedure('private.review_decision_context_v5_valid(jsonb)') is null
-    or pg_catalog.to_regprocedure('private.review_decision_context_valid(jsonb)') is null then
-    raise exception 'PRO-589: the agent batch decision context needs the version 5 validator and the dispatcher.';
+    or pg_catalog.to_regprocedure('private.review_decision_context_valid(jsonb)') is null
+    or pg_catalog.to_regprocedure('private.load_agent_proposed_action(uuid,uuid,uuid)') is null then
+    raise exception 'PRO-589: the agent batch decision context needs the version 5 validator, the dispatcher and the proposal load door.';
   end if;
 end
 $check$;
@@ -110,6 +113,38 @@ from public, anon, authenticated, service_role, authenticator, supabase_auth_adm
   provena_web, provena_worker, provena_backup;
 
 
+-- ---------------------------------------------------------------------------
+-- The proposal load door also returns the row's turn and tool call
+-- ---------------------------------------------------------------------------
+
+-- Patched from the live definition, so every other line stays exactly as it is.
+-- The two ids are the ones the proposal row was written under, which the
+-- executor of a confirmed batch compares with the ones the payload names. The
+-- door still never returns the payload or the display.
+do $patch$
+declare
+  v_definition text;
+  v_marker constant text := $m$'conversationId', proposal_record.conversation_id,$m$;
+  v_replacement constant text := $r$'conversationId', proposal_record.conversation_id,
+    'turnId', proposal_record.turn_id,
+    'toolCallId', proposal_record.tool_call_id,$r$;
+  v_count integer;
+begin
+  v_definition := pg_catalog.pg_get_functiondef(
+    'private.load_agent_proposed_action(uuid,uuid,uuid)'::pg_catalog.regprocedure);
+  v_count := (pg_catalog.length(v_definition)
+    - pg_catalog.length(pg_catalog.replace(v_definition, v_marker, '')))
+    / pg_catalog.length(v_marker);
+  if v_count <> 1 then
+    raise exception 'PRO-589: the proposal load door has % conversationId lines, expected one.', v_count;
+  end if;
+  execute pg_catalog.replace(v_definition, v_marker, v_replacement);
+end
+$patch$;
+
+comment on function private.load_agent_proposed_action(uuid, uuid, uuid) is
+  'PRO-576, PRO-589. The card''s live state: status, expiry with the database clock, the payload hash to confirm against, item keys, excluded keys, how it ended, whether the caller can confirm, and the conversation, turn and tool call the proposal row was written under. Ends a pending proposal past its time. The owner reads it, and so does any active Member when the conversation is link, without being able to confirm; otherwise not_found. Never returns the payload or display. Outcomes: loaded, invalid_request, not_found, actor_forbidden. Web only.';
+
 do $check$
 declare
   v_base jsonb := pg_catalog.jsonb_build_object(
@@ -128,7 +163,10 @@ declare
     'source', 'agent_proposal',
     'proposedActionId', '00000000-0000-4000-8000-000000000005');
 begin
-  if not private.review_decision_context_valid(v_base)
+  if pg_catalog.pg_get_functiondef(
+      'private.load_agent_proposed_action(uuid,uuid,uuid)'::pg_catalog.regprocedure)
+      not like '%''turnId'', proposal_record.turn_id%'
+    or not private.review_decision_context_valid(v_base)
     or private.review_decision_context_valid(v_base || '{"view":"pack_panel"}'::jsonb)
     or private.review_decision_context_valid(v_base || '{"source":"member","proposedActionId":null}'::jsonb)
     or not private.review_decision_context_valid(v_base || '{"view":"pack_panel","source":"member","proposedActionId":null}'::jsonb) then

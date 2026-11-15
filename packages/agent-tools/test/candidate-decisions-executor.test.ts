@@ -162,7 +162,7 @@ function contextOf(
     correlationId: "00000000-0000-4000-8000-0000000d0007",
     idempotencyKey: proposalId,
     ports,
-    proposal: { conversationId },
+    proposal: { conversationId, toolCallId, turnId },
     ...overrides,
   };
 }
@@ -513,21 +513,44 @@ describe("the candidate decisions executor", () => {
       await nothingDecided(payload);
     });
 
-    it("refuses a payload that belongs to another chat than the proposal's own", async () => {
+    const other = "00000000-0000-4000-8000-0000000d00ff";
+    it.each([
+      ["another chat", { conversationId: other }],
+      ["another turn", { turnId: other }],
+      ["another tool call", { toolCallId: other }],
+    ])(
+      "refuses a payload that names %s than the proposal row's own, and decides nobody",
+      async (_label, row) => {
+        const world = door();
+        const result = await executor.execute(
+          contextOf(world.ports, {
+            proposal: { conversationId, toolCallId, turnId, ...row },
+          }),
+          rejectPayload,
+        );
+
+        expect(result).toEqual({
+          outcomeCode: "payload_invalid",
+          result: null,
+          status: "failed",
+        });
+        expect(world.rejectReviewedCandidate).not.toHaveBeenCalled();
+        expect(world.approveReviewedCandidate).not.toHaveBeenCalled();
+      },
+    );
+
+    it("decides when the payload names exactly the chat, turn and tool call of the row", async () => {
       const world = door();
+
       const result = await executor.execute(
         contextOf(world.ports, {
-          proposal: { conversationId: "00000000-0000-4000-8000-0000000d00ff" },
+          proposal: { conversationId, toolCallId, turnId },
         }),
         rejectPayload,
       );
 
-      expect(result).toEqual({
-        outcomeCode: "payload_invalid",
-        result: null,
-        status: "failed",
-      });
-      expect(world.rejectReviewedCandidate).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ status: "executed" });
+      expect(world.rejectReviewedCandidate).toHaveBeenCalledTimes(4);
     });
   });
 
@@ -559,8 +582,10 @@ describe("a takeover of a batch whose first click crashed", () => {
     serverNow: confirmedAt,
     status: "pending",
     tier: "candidate_decision",
+    toolCallId,
     toolName: "sourcing_propose_decisions",
     toolVersion: 1,
+    turnId,
   };
   const begun: BeginAgentProposedActionResult = {
     confirmedAt,

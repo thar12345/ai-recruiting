@@ -78,8 +78,10 @@ const state: AgentProposedActionState = {
   serverNow: confirmedAt,
   status: "pending",
   tier: "spend",
+  toolCallId: "00000000-0000-4000-8000-0000000000fb",
   toolName: "sourcing_propose_search",
   toolVersion: 1,
+  turnId: "00000000-0000-4000-8000-0000000000fc",
 };
 
 const begun: Extract<BeginAgentProposedActionResult, { outcome: "begun" }> = {

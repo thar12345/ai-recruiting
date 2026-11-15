@@ -138,8 +138,12 @@ export type AgentProposedActionState = Readonly<{
   serverNow: Date;
   status: ProposedActionStatus;
   tier: ProposalConfirmTier;
+  /** The tool call whose result is the proposal, as the proposal row names it. */
+  toolCallId: string;
   toolName: string;
   toolVersion: number;
+  /** The agent turn the proposal was made in, as the proposal row names it. */
+  turnId: string;
 }>;
 
 export type LoadAgentProposedActionResult =

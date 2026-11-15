@@ -40,8 +40,10 @@ const state: AgentProposedActionState = {
   serverNow: confirmedAt,
   status: "pending",
   tier: "spend",
+  toolCallId: "00000000-0000-4000-8000-0000000000e5",
   toolName: "sourcing_propose_search",
   toolVersion: 1,
+  turnId: "00000000-0000-4000-8000-0000000000e6",
 };
 
 const input: ExecuteProposedActionInput = {
@@ -176,6 +178,21 @@ describe("executeProposedAction", () => {
       proposalId,
       result: { runId: "run-1" },
       status: "executed",
+    });
+  });
+
+  it("hands the executor the chat, turn and tool call the proposal row was written under", async () => {
+    const fixture = setup();
+    await executeProposedAction(fixture.dependencies, input);
+
+    expect(fixture.execute).toHaveBeenCalledOnce();
+    const [context] = fixture.execute.mock.calls[0] as unknown as [
+      { proposal: unknown },
+    ];
+    expect(context.proposal).toEqual({
+      conversationId: state.conversationId,
+      toolCallId: state.toolCallId,
+      turnId: state.turnId,
     });
   });
 
