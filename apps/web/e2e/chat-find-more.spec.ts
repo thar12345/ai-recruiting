@@ -1,6 +1,5 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { expect, type Page, type TestInfo } from "@playwright/test";
 
@@ -49,15 +48,16 @@ const viewports = [
   { height: 900, name: "desktop", width: 1440 },
 ] as const;
 
-const evidenceDirectory = fileURLToPath(
-  new URL("../../../.provena-agent/evidence/", import.meta.url),
-);
-
 async function shoot(
   page: Page,
   testInfo: TestInfo,
   name: string,
 ): Promise<void> {
+  // The repository's evidence folder, two levels above the web app.
+  const evidenceDirectory = path.resolve(
+    testInfo.config.rootDir,
+    "../../.provena-agent/evidence",
+  );
   mkdirSync(evidenceDirectory, { recursive: true });
   await page.screenshot({ path: path.join(evidenceDirectory, name) });
   await page.screenshot({ path: testInfo.outputPath(name) });
