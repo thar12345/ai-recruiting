@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { SourcingChecklistEvidence } from "../src/sourcing-run.ts";
 import type { SourcingCardProfilesPort } from "../src/sourcing-card-profiles.ts";
 import type {
+  SourcingReviewFacetsOutcome,
+  SourcingReviewFacetsRow,
+} from "../src/sourcing-review-facets.ts";
+import type {
   AgentPackSuppressionOutcome,
   AgentSourcingFeedback,
   AgentSourcingPackRow,
@@ -18,6 +22,7 @@ import {
   loadAgentSourcingThread,
   loadSourcingCandidate,
   loadSourcingPack,
+  loadSourcingPackDecisionCandidates,
   loadSourcingPackFrame,
   sourcingCardsBandQuery,
   sourcingRequirementVerdict,
@@ -1179,5 +1184,352 @@ describe("loadAgentSourcingFeedback", () => {
       ).toEqual({ outcome: "invalid_request" });
     }
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadSourcingPackDecisionCandidates", () => {
+  const employerOf = ["Goldman Sachs Group, Inc.", "Stripe", "Barclays PLC"];
+  const rows = (band: "match" | "near_miss", from: number, count: number) =>
+    Array.from({ length: count }, (_, offset) => ({
+      ...row(
+        from + offset,
+        band,
+        evidence([
+          ["held-the-role", offset % 2 === 0 ? "near" : "pass"],
+          ["early-career", "fail"],
+          ["payments", "pass"],
+        ]),
+        `Person ${String(from + offset)}`,
+      ),
+      currentCompanyName:
+        employerOf[(from + offset) % employerOf.length] ?? null,
+      currentTitle: "Engineer",
+    }));
+
+  function facet(
+    id: string,
+    overrides: Partial<SourcingReviewFacetsRow> = {},
+  ): SourcingReviewFacetsRow {
+    return {
+      candidacyId: `00000000-0000-4000-8000-0000000004${id.slice(-2)}`,
+      candidacyLockVersion: "3",
+      criteria: null,
+      decision: null,
+      profile: null,
+      profileSnapshotId: `00000000-0000-4000-8000-0000000005${id.slice(-2)}`,
+      resultId: id,
+      reviewDisposition: "pending",
+      reviewable: true,
+      strategyVersionId: ids.versionId,
+      unavailableReason: null,
+      ...overrides,
+    };
+  }
+
+  function decisionPorts(
+    options: Readonly<{
+      facets?: (
+        rows: readonly SourcingReviewFacetsRow[],
+      ) => readonly SourcingReviewFacetsRow[];
+      facetsOutcome?: SourcingReviewFacetsOutcome;
+      near?: readonly SourcingRunResultRow[];
+      match?: readonly SourcingRunResultRow[];
+      totalNear?: number;
+    }> = {},
+  ) {
+    const near = options.near ?? rows("near_miss", 10, 6);
+    const match = options.match ?? rows("match", 30, 2);
+    const base = ports({ matches: match, nearMisses: near });
+    const loadSourcingRunResultsPage = vi.fn(
+      (command: { band?: string; review?: string }) =>
+        Promise.resolve(
+          page(
+            command.band === "match" ? match : near,
+            command.band === "match"
+              ? match.length
+              : (options.totalNear ?? near.length),
+          ),
+        ),
+    );
+    const loadSourcingRunReviewFacets = vi.fn(
+      (command: { resultIds: readonly string[] }) =>
+        Promise.resolve(
+          options.facetsOutcome ??
+            ({
+              outcome: "loaded",
+              rows: (options.facets ?? ((all) => all))(
+                command.resultIds.map((id) => facet(id)),
+              ),
+              run: {
+                roleActive: true,
+                roleBrainApproved: true,
+                runSuperseded: false,
+              } as never,
+            } satisfies SourcingReviewFacetsOutcome),
+        ),
+    );
+    return {
+      ...base,
+      loadSourcingRunResultsPage,
+      loadSourcingRunReviewFacets,
+      port: {
+        ...base.port,
+        loadSourcingRunResultsPage:
+          loadSourcingRunResultsPage as unknown as SourcingRunPort["loadSourcingRunResultsPage"],
+        loadSourcingRunReviewFacets,
+      },
+    };
+  }
+
+  const query = {
+    ...actor,
+    band: "near_miss" as const,
+    packId: ids.packId,
+    roleId: ids.roleId,
+  };
+
+  it("reads the undecided rows of the band asked for, fenced with the review facets", async () => {
+    const world = decisionPorts();
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => true,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.candidates).toHaveLength(6);
+    expect(result.candidates[0]).toMatchObject({
+      band: "near_miss",
+      candidacyLockVersion: "3",
+      currentCompanyName: "Stripe",
+      fullName: "Person 10",
+      resultId: resultId(10),
+      reviewDisposition: "pending",
+      strategyVersionId: ids.versionId,
+      verdicts: ["short", "short", "met"],
+    });
+    expect(result.candidates[0]?.personId).toBe(personId(10));
+    expect(result.leftOut).toEqual({
+      alreadyDecided: 0,
+      notReviewable: 0,
+      suppressed: 0,
+    });
+    expect(result.run).toEqual({
+      roleActive: true,
+      roleBrainApproved: true,
+      runSuperseded: false,
+    });
+    expect(world.loadSourcingRunResultsPage).toHaveBeenCalledOnce();
+    expect(world.loadSourcingRunResultsPage.mock.calls[0]?.[0]).toMatchObject({
+      band: "near_miss",
+      page: 1,
+      pageSize: 100,
+      review: "undecided",
+      runId: ids.packId,
+      strategyId: ids.threadId,
+    });
+  });
+
+  it("reads both bands for any", async () => {
+    const world = decisionPorts();
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      band: "any",
+      select: () => true,
+    });
+
+    expect(result.ok && result.candidates).toHaveLength(8);
+    expect(world.loadSourcingRunResultsPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps only what the selection names and fences nobody else", async () => {
+    const world = decisionPorts();
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: (candidate) =>
+        candidate.currentCompanyName?.startsWith("Gold") === true,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.candidates.map((candidate) => candidate.fullName)).toEqual([
+      "Person 12",
+      "Person 15",
+    ]);
+    expect(
+      world.loadSourcingRunReviewFacets.mock.calls[0]?.[0].resultIds,
+    ).toEqual([resultId(12), resultId(15)]);
+  });
+
+  it("counts a suppressed, decided or unreviewable candidate as left out", async () => {
+    const world = decisionPorts({
+      facets: (all) =>
+        all.map((entry, index) =>
+          index === 0
+            ? { ...entry, reviewable: false, unavailableReason: "suppressed" }
+            : index === 1
+              ? {
+                  ...entry,
+                  reviewDisposition: "rejected",
+                  reviewable: false,
+                  unavailableReason: "already_decided",
+                }
+              : index === 2
+                ? {
+                    ...entry,
+                    reviewable: false,
+                    unavailableReason: "candidate_changed",
+                  }
+                : index === 3
+                  ? { ...entry, candidacyId: null }
+                  : entry,
+        ),
+    });
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => true,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.leftOut).toEqual({
+      alreadyDecided: 1,
+      notReviewable: 2,
+      suppressed: 1,
+    });
+    expect(result.candidates.map((candidate) => candidate.resultId)).toEqual([
+      resultId(14),
+      resultId(15),
+    ]);
+  });
+
+  it("counts a row the facets door did not return and a row with no person as not reviewable", async () => {
+    const world = decisionPorts({ facets: (all) => all.slice(1) });
+    const result = await loadSourcingPackDecisionCandidates(
+      {
+        ...world.port,
+        loadAgentSourcingResults: ({ resultIds }) =>
+          Promise.resolve({
+            outcome: "loaded",
+            rows: resultIds
+              .filter((id) => id !== resultId(11))
+              .map((id) => ({
+                band: "near_miss",
+                checklistEvidence: null,
+                personId: personId(Number(id.slice(-2))),
+                resultId: id,
+              })),
+          }),
+      },
+      { ...query, select: () => true },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.leftOut.notReviewable).toBe(2);
+    expect(result.candidates).toHaveLength(4);
+  });
+
+  it("asks the facets door for at most 100 ids at a time", async () => {
+    const many = rows("near_miss", 0, 100);
+    const world = decisionPorts({ near: many, match: [] });
+    const result = await loadSourcingPackDecisionCandidates(
+      {
+        ...world.port,
+        loadAgentSourcingResults: world.loadAgentSourcingResults,
+      },
+      { ...query, band: "any", select: () => true },
+    );
+
+    expect(result.ok && result.candidates).toHaveLength(100);
+    for (const [command] of world.loadSourcingRunReviewFacets.mock.calls) {
+      expect(command.resultIds.length).toBeLessThanOrEqual(100);
+    }
+    for (const [command] of world.loadAgentSourcingResults.mock.calls) {
+      expect(command.resultIds.length).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it("reports a band with more undecided candidates than it read", async () => {
+    const world = decisionPorts({ totalNear: 130 });
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => true,
+    });
+
+    expect(result.ok && result.truncated).toBe(true);
+  });
+
+  it("skips the fences when nothing was selected", async () => {
+    const world = decisionPorts();
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => false,
+    });
+
+    expect(result).toMatchObject({ candidates: [], ok: true, run: null });
+    expect(world.loadSourcingRunReviewFacets).not.toHaveBeenCalled();
+  });
+
+  it("passes the run's own state on", async () => {
+    const world = decisionPorts({
+      facetsOutcome: {
+        outcome: "loaded",
+        rows: [],
+        run: {
+          roleActive: false,
+          roleBrainApproved: false,
+          runSuperseded: true,
+        } as never,
+      },
+    });
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => true,
+    });
+
+    expect(result.ok && result.run).toEqual({
+      roleActive: false,
+      roleBrainApproved: false,
+      runSuperseded: true,
+    });
+    expect(result.ok && result.leftOut.notReviewable).toBe(6);
+  });
+
+  it.each([
+    ["actor_forbidden", "sourcing_pack_forbidden"],
+    ["role_not_found", "sourcing_pack_not_found"],
+    ["run_not_found", "sourcing_pack_not_found"],
+    ["invalid_request", "sourcing_pack_unavailable"],
+  ] as const)("maps a facets %s refusal to %s", async (outcome, code) => {
+    const world = decisionPorts({ facetsOutcome: { outcome } });
+    const result = await loadSourcingPackDecisionCandidates(world.port, {
+      ...query,
+      select: () => true,
+    });
+
+    expect(result).toMatchObject({ error: { code }, ok: false });
+  });
+
+  it("refuses a pack that is not ready before reading any row", async () => {
+    const world = ports({
+      pack: {
+        outcome: "loaded",
+        packs: [packRow({ readable: false })],
+        totalCount: 1,
+      },
+    });
+    const facets = vi.fn();
+    const result = await loadSourcingPackDecisionCandidates(
+      { ...world.port, loadSourcingRunReviewFacets: facets },
+      { ...query, select: () => true },
+    );
+
+    expect(result).toMatchObject({
+      error: { code: "sourcing_pack_not_ready" },
+      ok: false,
+    });
+    expect(world.loadSourcingRunResultsPage).not.toHaveBeenCalled();
+    expect(facets).not.toHaveBeenCalled();
   });
 });

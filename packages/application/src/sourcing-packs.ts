@@ -23,6 +23,11 @@ import { candidateCareerFigures } from "@provena/domain";
 import { isUuid } from "./agent-conversation.ts";
 import type { SourcingCardProfilesPort } from "./sourcing-card-profiles.ts";
 import {
+  sourcingReviewFacetsMaximumResultIds,
+  type SourcingReviewFacetsPort,
+  type SourcingReviewFacetsRow,
+} from "./sourcing-review-facets.ts";
+import {
   loadSourcingRunResultsPage,
   type SourcingChecklistEvidence,
   type SourcingRunPort,
@@ -828,5 +833,280 @@ export async function loadAgentSourcingFeedback(
     conversationId: query.conversationId,
     roleId: query.roleId,
     runId: query.runId,
+  });
+}
+
+/** Rows of one band the decision read considers: the widest results page. */
+export const sourcingPackDecisionBandPageSize = 100;
+
+export type SourcingPackDecisionBand = "any" | "match" | "near_miss";
+
+/** What a selection reads of an undecided candidate before it is fenced. */
+export type SourcingPackDecisionSelectable = Readonly<{
+  band: "match" | "near_miss";
+  currentCompanyName: string | null;
+  resultId: string;
+  /** One verdict per pack requirement, in the pack's requirement order. */
+  verdicts: readonly SourcingRequirementVerdict[];
+}>;
+
+/**
+ * An undecided candidate a decision can be proposed for, with every fence the
+ * decision door checks: the Candidacy, the saved profile, the strategy version
+ * the run was pinned to and the lock version the decision is bound to.
+ */
+export type SourcingPackDecisionCandidate = SourcingPackDecisionSelectable &
+  Readonly<{
+    candidacyId: string;
+    candidacyLockVersion: string;
+    currentTitle: string | null;
+    fullName: string;
+    personId: string;
+    profileSnapshotId: string;
+    reviewDisposition: "pending" | "skipped";
+    strategyVersionId: string;
+  }>;
+
+/** Candidates a selection named that cannot be decided now, by why. */
+export type SourcingPackDecisionLeftOut = Readonly<{
+  alreadyDecided: number;
+  notReviewable: number;
+  suppressed: number;
+}>;
+
+export type LoadSourcingPackDecisionCandidatesResult =
+  | Readonly<{
+      candidates: readonly SourcingPackDecisionCandidate[];
+      leftOut: SourcingPackDecisionLeftOut;
+      ok: true;
+      pack: SourcingPackFrame;
+      /** The run's own state, null when nothing was selected to fence. */
+      run: Readonly<{
+        roleActive: boolean;
+        roleBrainApproved: boolean;
+        runSuperseded: boolean;
+      }> | null;
+      /** True when a band holds more undecided candidates than were read. */
+      truncated: boolean;
+    }>
+  | Readonly<{ error: PackError; ok: false }>;
+
+type DecisionPorts = PackPorts & SourcingReviewFacetsPort;
+
+function chunked<T>(
+  items: readonly T[],
+  size: number,
+): readonly (readonly T[])[] {
+  const chunks: T[][] = [];
+  for (let start = 0; start < items.length; start += size) {
+    chunks.push(items.slice(start, start + size));
+  }
+  return chunks;
+}
+
+/**
+ * The candidates of a pack a decision can be proposed for. Code reads them the
+ * way the Sourcing tab and the pack panel do (the undecided rows of a band, up
+ * to a page), keeps the ones `select` names, and fences each with the review
+ * facets door: a candidate who is suppressed, already decided or no longer
+ * reviewable is counted as left out, never offered. The agent that asked never
+ * reads an employer or a name, so `select` is the only place a Member's words
+ * about employers are applied.
+ */
+export async function loadSourcingPackDecisionCandidates(
+  ports: DecisionPorts,
+  query: AgentSourcingActor &
+    Readonly<{
+      band: SourcingPackDecisionBand;
+      packId: string;
+      roleId: string;
+      select: (candidate: SourcingPackDecisionSelectable) => boolean;
+    }>,
+): Promise<LoadSourcingPackDecisionCandidatesResult> {
+  const frame = await loadSourcingPackFrame(ports, query);
+  if (!frame.ok) return frame;
+  const { pack } = frame;
+  const actor = {
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+  };
+
+  const bands: readonly ("match" | "near_miss")[] =
+    query.band === "any" ? ["match", "near_miss"] : [query.band];
+  const pages = await Promise.all(
+    bands.map((band) =>
+      loadSourcingRunResultsPage(ports, {
+        ...actor,
+        ...sourcingCardsBandQuery(
+          band,
+          1,
+          sourcingPackDecisionBandPageSize,
+          "undecided",
+        ),
+        roleId: query.roleId,
+        runId: pack.packId,
+        strategyId: pack.threadId,
+      }),
+    ),
+  );
+  const rows: {
+    band: "match" | "near_miss";
+    row: SourcingRunResultRow;
+    selectable: SourcingPackDecisionSelectable;
+  }[] = [];
+  let truncated = false;
+  for (const [index, page] of pages.entries()) {
+    const band = bands[index];
+    if (band === undefined) continue;
+    if (!page.ok) {
+      return failure(page.error.kind === "forbidden" ? forbidden : notFound);
+    }
+    truncated ||= page.pagination.totalCount > page.rows.length;
+    for (const row of page.rows) {
+      const selectable: SourcingPackDecisionSelectable = Object.freeze({
+        band,
+        currentCompanyName: row.currentCompanyName,
+        resultId: row.resultId,
+        verdicts: verdictsOf(pack.requirements, row.checklistEvidence),
+      });
+      if (query.select(selectable)) rows.push({ band, row, selectable });
+    }
+  }
+
+  const noneLeftOut: SourcingPackDecisionLeftOut = Object.freeze({
+    alreadyDecided: 0,
+    notReviewable: 0,
+    suppressed: 0,
+  });
+  if (rows.length === 0) {
+    return Object.freeze({
+      candidates: Object.freeze([]),
+      leftOut: noneLeftOut,
+      ok: true as const,
+      pack,
+      run: null,
+      truncated,
+    });
+  }
+
+  const facets = new Map<string, SourcingReviewFacetsRow>();
+  let run: NonNullable<
+    Extract<LoadSourcingPackDecisionCandidatesResult, { ok: true }>["run"]
+  > | null = null;
+  for (const ids of chunked(
+    rows.map(({ row }) => row.resultId),
+    sourcingReviewFacetsMaximumResultIds,
+  )) {
+    const loaded = await ports.loadSourcingRunReviewFacets({
+      ...actor,
+      includeCriteria: false,
+      includeProfiles: false,
+      resultIds: ids,
+      roleId: query.roleId,
+      runId: pack.packId,
+    });
+    if (loaded.outcome !== "loaded") {
+      return failure(
+        loaded.outcome === "actor_forbidden"
+          ? forbidden
+          : loaded.outcome === "invalid_request"
+            ? unavailable
+            : notFound,
+      );
+    }
+    run = Object.freeze({
+      roleActive: loaded.run.roleActive,
+      roleBrainApproved: loaded.run.roleBrainApproved,
+      runSuperseded: loaded.run.runSuperseded,
+    });
+    for (const facet of loaded.rows) {
+      facets.set(facet.resultId.toLowerCase(), facet);
+    }
+  }
+
+  let alreadyDecided = 0;
+  let notReviewable = 0;
+  let suppressed = 0;
+  const fenced: {
+    band: "match" | "near_miss";
+    facet: SourcingReviewFacetsRow;
+    row: SourcingRunResultRow;
+    selectable: SourcingPackDecisionSelectable;
+  }[] = [];
+  for (const entry of rows) {
+    const facet = facets.get(entry.row.resultId.toLowerCase());
+    if (facet === undefined) {
+      notReviewable += 1;
+    } else if (
+      facet.reviewDisposition === "approved" ||
+      facet.reviewDisposition === "rejected" ||
+      facet.unavailableReason === "already_decided"
+    ) {
+      alreadyDecided += 1;
+    } else if (facet.unavailableReason === "suppressed") {
+      suppressed += 1;
+    } else if (
+      !facet.reviewable ||
+      facet.candidacyId === null ||
+      facet.candidacyLockVersion === null ||
+      (facet.reviewDisposition !== "pending" &&
+        facet.reviewDisposition !== "skipped")
+    ) {
+      notReviewable += 1;
+    } else {
+      fenced.push({ ...entry, facet });
+    }
+  }
+
+  // The person behind each candidate names who a decision concerns. A row that
+  // leaves the run between the two reads is dropped rather than named without
+  // a person.
+  const people = new Map<string, string>();
+  for (const ids of chunked(
+    fenced.map(({ row }) => row.resultId),
+    agentSourcingResultsMaximumResultIds,
+  )) {
+    const results = await ports.loadAgentSourcingResults({
+      ...actor,
+      resultIds: ids,
+      roleId: query.roleId,
+      runId: pack.packId,
+    });
+    if (results.outcome !== "loaded") {
+      return failure(refusalOf(results.outcome));
+    }
+    for (const result of results.rows) {
+      people.set(result.resultId.toLowerCase(), result.personId);
+    }
+  }
+
+  const candidates = fenced.flatMap(({ facet, row, selectable }) => {
+    const personId = people.get(row.resultId.toLowerCase());
+    if (personId === undefined) {
+      notReviewable += 1;
+      return [];
+    }
+    return [
+      Object.freeze({
+        ...selectable,
+        candidacyId: facet.candidacyId ?? "",
+        candidacyLockVersion: facet.candidacyLockVersion ?? "",
+        currentTitle: row.currentTitle,
+        fullName: row.fullName,
+        personId,
+        profileSnapshotId: facet.profileSnapshotId,
+        reviewDisposition: facet.reviewDisposition as "pending" | "skipped",
+        strategyVersionId: facet.strategyVersionId,
+      }),
+    ];
+  });
+
+  return Object.freeze({
+    candidates: Object.freeze(candidates),
+    leftOut: Object.freeze({ alreadyDecided, notReviewable, suppressed }),
+    ok: true as const,
+    pack,
+    run,
+    truncated,
   });
 }
