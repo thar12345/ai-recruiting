@@ -2500,6 +2500,22 @@ describe("the chat strip's commands (PRO-327)", () => {
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 
+  it("reports a conflict, and refreshes the list, when the agent chat has opened a newer thread", async () => {
+    mocks.restoreSourcingChatThread.mockResolvedValue({
+      lockVersion: null,
+      outcome: "conversation_thread_open",
+      strategyId: null,
+    });
+    expect(
+      await restoreSourcingChatThreadAction(
+        idleSourcingThreadActionState,
+        threadForm({ roleId, threadId: strategyId }),
+      ),
+    ).toEqual({ code: "conflict", status: "error" });
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  });
+
   it("sends a forbidden actor away from every chat command", async () => {
     mocks.createSourcingChatThread.mockResolvedValue({
       lockVersion: null,
