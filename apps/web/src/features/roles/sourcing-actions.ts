@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import {
   approveAndRunSourcingProposal,
   archiveSourcingChatThread,
+  continueExaSourcingSearch,
   createSourcingChatThread,
   loadSourcingWorkspace,
   renameSourcingChatThread,
@@ -972,7 +973,7 @@ export async function runSourcingSearchAction(
  * issues the next query variants of the same plan. The browser posts
  * identifiers only. The continuation inherits the lineage's pinned pool date,
  * and the request door is the authority on whether the parent can still be
- * continued; this action only covers there being an Exa run to continue.
+ * continued. The agent chat's confirmation continues through the same command.
  */
 export async function findMoreSourcingMatchesAction(
   _previousState: SourcingRunActionState,
@@ -995,46 +996,20 @@ export async function findMoreSourcingMatchesAction(
     actorMemberId: actor.id,
   };
 
-  const result = await executeSourcingCommand(async (database) => {
-    const workspace = await loadSourcingWorkspace(
-      database,
-      session,
-      input.data.roleId,
-      input.data.threadId,
-    );
-    if (!workspace.ok) return workspace;
-    const snapshot = workspace.snapshot;
-    const latestRun = snapshot.latestRun;
-    if (
-      snapshot.strategyId === null ||
-      snapshot.currentVersionId === null ||
-      latestRun === null ||
-      latestRun.source !== "exa_search"
-    ) {
-      return syntheticRunRefusal("sourcing_run_continuation_unavailable");
-    }
-    // Find more continues the search the Member is looking at, and only while
-    // it is still the newest and completed: a stale tab never continues a
-    // different run.
-    if (latestRun.id !== input.data.runId || latestRun.status !== "completed") {
-      return syntheticRunRefusal("sourcing_run_conflict");
-    }
-    return requestExaSourcingRun(
+  const result = await executeSourcingCommand((database) =>
+    continueExaSourcingSearch(
       database,
       {
         ...session,
         correlationId,
         idempotencyKey: input.data.idempotencyKey,
-        parentRunId: latestRun.id,
-        poolAsOfDateUtc: latestRun.lineageScanPoolAsOfDate,
+        parentRunId: input.data.runId,
         roleId: input.data.roleId,
-        strategyId: snapshot.strategyId,
-        versionId: snapshot.currentVersionId,
-        versionLockVersion: snapshot.lockVersion,
+        strategyId: input.data.threadId,
       },
       { now: () => new Date() },
-    );
-  });
+    ),
+  );
   if (result === null) {
     return runState({ code: "unavailable", status: "error" });
   }

@@ -2735,6 +2735,7 @@ export {
 } from "./role-sourcing-activation.ts";
 export {
   approveAndRunSourcingProposal,
+  continueExaSourcingSearch,
   requestExaSourcingRun,
   sourcingProposalRunSettings,
   type ApproveAndRunLanded,
@@ -2742,6 +2743,9 @@ export {
   type ApproveAndRunSourcingProposalCommand,
   type ApproveAndRunSourcingProposalOutcome,
   type ApproveAndRunSourcingProposalPort,
+  type ContinueExaSourcingSearchCommand,
+  type ContinueExaSourcingSearchPort,
+  type ContinueExaSourcingSearchResult,
   type RequestExaSourcingRunRequest,
 } from "./sourcing-proposal-approval.ts";
 
