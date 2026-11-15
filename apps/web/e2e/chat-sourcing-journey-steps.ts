@@ -654,7 +654,7 @@ export async function openPack(journey: Journey): Promise<Locator> {
   await expectNoHorizontalOverflow(page);
   await expectNoAccessibilityViolations({
     attachmentName: `chat-sourcing-journey-pack-${viewportName}-axe`,
-    include: docked ? '[role="complementary"]' : '[role="dialog"]',
+    include: docked ? "#pack-panel" : '[role="dialog"]',
     page,
     testInfo,
   });
