@@ -25,6 +25,7 @@ import {
   type CommandErrorCode,
   type ToolFailure,
 } from "../outcome-map.ts";
+import { boundedText } from "../bounded-text.ts";
 import { defineAgentTool } from "../runner.ts";
 import { briefReadFailure } from "./brief-tool-data.ts";
 
@@ -106,10 +107,6 @@ const namedCompanies = 3;
 const maximumNameLength = 100;
 const maximumMustHaveLength = 200;
 
-function cut(text: string, maximum: number): string {
-  return text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
-}
-
 function companiesSummary(
   item: SourcingBriefV1["items"]["target_companies"],
 ): ToolResultData<"sourcing_search_proposal">["brief"]["targetCompanies"] {
@@ -128,7 +125,7 @@ function companiesSummary(
     description: answer.description,
     names: answer.companies
       .slice(0, namedCompanies)
-      .map((company) => cut(company.name, maximumNameLength)),
+      .map((company) => boundedText(company.name, maximumNameLength)),
     quantifier: answer.quantifier,
     total: answer.companies.length,
   };
@@ -160,7 +157,7 @@ function briefSummary(
     excludedCompanies: companiesSummary(brief.items.excluded_companies),
     location: location.answer ?? noLocation,
     mustHaves: (mustHaves.answer?.mustHaves ?? []).map((entry) =>
-      cut(entry.text, maximumMustHaveLength),
+      boundedText(entry.text, maximumMustHaveLength),
     ),
     seniority: seniority.answer ?? noSeniority,
     targetCompanies: companiesSummary(brief.items.target_companies),

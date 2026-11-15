@@ -308,6 +308,38 @@ describe("sourcing_propose_search", () => {
     });
   });
 
+  it("cuts a long company name and must-have without splitting a surrogate pair", async () => {
+    // An emoji whose two UTF-16 units straddle each limit (100 and 200).
+    const name = `${"a".repeat(98)}\u{1F600}tail`;
+    const mustHave = `${"b".repeat(198)}\u{1F600}tail`;
+    const { outcome, proposals } = propose({
+      groundedCompanies: [{ name, providerCompanyId: "exa-0" }],
+      ...withBrief({
+        excluded_companies: answered({
+          any: false,
+          companies: [{ name, providerCompanyId: "exa-0" }],
+          description: null,
+          quantifier: "any" as const,
+        }),
+        must_haves: answered({
+          mustHaves: [{ origin: "member", text: mustHave }],
+        }),
+      }),
+    });
+    const run = await outcome;
+    if (run.result.status !== "proposed") throw new Error("not proposed");
+    const { brief } = toolResultDataSchemas.sourcing_search_proposal.parse(
+      run.result.data,
+    );
+
+    expect(brief.excludedCompanies.names).toEqual([`${"a".repeat(98)}\u2026`]);
+    expect(brief.mustHaves).toEqual([`${"b".repeat(198)}\u2026`]);
+    for (const text of [...brief.excludedCompanies.names, ...brief.mustHaves]) {
+      expect(text.isWellFormed()).toBe(true);
+    }
+    expect(JSON.stringify(proposals.created)).not.toContain("\\ud83d");
+  });
+
   it("answers a repeated call with the same card, saving through the door once per call", async () => {
     const first = propose({}, request, "replayed");
     expect((await first.outcome).result).toMatchObject({
