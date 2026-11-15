@@ -130,6 +130,38 @@ test.describe("the home", () => {
     await chat.enroll();
   });
 
+  test("finds a Company beyond the first page by typing and says when none matches", async ({
+    chat,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await chat.addFillerCompanies(60);
+    await openHome(page);
+
+    const company = page.getByRole("combobox", { name: shell.focus.company });
+    await company.click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await expect(
+      page.getByRole("option", { name: chat.acme.name }),
+    ).toHaveCount(0);
+
+    await company.fill(chat.acme.name);
+    await page.getByRole("option", { name: chat.acme.name }).click();
+    await expect(company).toHaveValue(chat.acme.name);
+    await page.getByRole("combobox", { name: shell.focus.role }).click();
+    await expect(
+      page.getByRole("listbox").getByRole("option", {
+        name: chat.acmeRole.title,
+      }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await company.fill("No such company anywhere");
+    await expect(page.getByText(shell.focus.companyEmpty)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(company).toHaveValue(chat.acme.name);
+  });
+
   test("limits the Roles to the picked Company and starts a chat that sets the focus", async ({
     chat,
     page,
@@ -147,8 +179,10 @@ test.describe("the home", () => {
     ).toHaveCount(1);
     await expect(roleOptions.filter({ hasText: " at " })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await page.getByRole("combobox", { name: shell.focus.company }).click();
-    await page.getByRole("option", { name: shell.focus.anyCompany }).click();
+    await page.getByRole("button", { name: shell.focus.clearCompany }).click();
+    await expect(
+      page.getByRole("combobox", { name: shell.focus.company }),
+    ).toHaveValue("");
 
     await expectNoAccessibilityViolations({
       attachmentName: "chat-home-1280-axe",

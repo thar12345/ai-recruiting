@@ -20,6 +20,9 @@ const runtime = vi.hoisted(() => {
     state,
   };
 });
+vi.mock("@/features/chat/chat-focus-search-actions", () => ({
+  searchChatFocusCompaniesAction: vi.fn(),
+}));
 vi.mock("next/link", () => import("@/test/next-link-stub"));
 vi.mock("@/features/chat/runtime/chat-runtime-provider", () => ({
   useChatRuntime: () => runtime.controller,

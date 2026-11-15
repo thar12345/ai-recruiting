@@ -133,7 +133,7 @@ export async function readBriefVersions(
   }));
 }
 
-/** Step 1. From the home, pick the Company and ask for a search; the chat opens on the Company. */
+/** Step 1. From the home, search for the Company, pick it and ask for a search; the chat opens on the Company. */
 export async function startFromHome(journey: Journey): Promise<string> {
   const { harness, page, role } = journey;
   await page.goto("/chat");
@@ -141,7 +141,9 @@ export async function startFromHome(journey: Journey): Promise<string> {
   await expect(box).toBeVisible();
   await expectHydrated(box);
 
-  await page.getByRole("combobox", { name: shell.focus.company }).click();
+  await page
+    .getByRole("combobox", { name: shell.focus.company })
+    .fill(role.companyName);
   await page.getByRole("option", { name: role.companyName }).click();
 
   harness.enqueue([
