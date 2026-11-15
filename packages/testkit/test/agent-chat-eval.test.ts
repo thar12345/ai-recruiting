@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentModelEvent } from "@provena/application";
+import { emptySourcingBrief } from "@provena/contracts";
 
 import {
   FakeAgentModel,
+  agentEvalId,
   agentModelScenarios,
   runAgentEvalTurn,
   scoreAgentEvalCase,
@@ -15,6 +17,7 @@ import {
 } from "../src/index.js";
 
 const baseline: AgentEvalObservation = {
+  briefChange: null,
   durationMs: 10,
   errorCode: null,
   focusAfter: { companyId: null, roleId: null },
@@ -126,6 +129,40 @@ describe("scoreAgentEvalCase", () => {
         }),
       ).passed,
     ).toBe(true);
+  });
+
+  it("misses a brief change that did not happen, or moved the other way", () => {
+    const expectation: AgentEvalExpect = {
+      ...succeeds,
+      briefChange: { direction: "lower", item: "seniority" },
+    };
+    expect(scoreAgentEvalCase(expectation, baseline).misses).toEqual([
+      "briefChange",
+    ]);
+    const seniority = (direction: "higher" | "lower" | null) =>
+      observed({
+        briefChange: {
+          fromVersion: 1,
+          items: [
+            {
+              after: emptySourcingBrief(null).items.seniority,
+              before: emptySourcingBrief(null).items.seniority,
+              direction,
+              item: "seniority",
+            },
+          ],
+          toVersion: 2,
+        },
+      });
+    expect(scoreAgentEvalCase(expectation, seniority("higher")).misses).toEqual(
+      ["briefChange"],
+    );
+    expect(scoreAgentEvalCase(expectation, seniority(null)).misses).toEqual([
+      "briefChange",
+    ]);
+    expect(scoreAgentEvalCase(expectation, seniority("lower")).passed).toBe(
+      true,
+    );
   });
 
   it("misses a focus that differs in either field", () => {
@@ -348,5 +385,168 @@ describe("runAgentEvalTurn", () => {
       version: 1,
     });
     expect(run.modelFacingResults).toHaveLength(1);
+  });
+
+  it("reports no brief change for a turn that saved nothing", async () => {
+    const run = await runAgentEvalTurn({
+      message: "Hello",
+      model: new FakeAgentModel([{ text: ["Hi."] }]),
+      world: { sourcingBrief: "ready_senior_lead" },
+    });
+    expect(run.briefChange).toBeNull();
+  });
+
+  it("serves a Find more world: a finished Exa search the chat's brief still describes", async () => {
+    const run = await runAgentEvalTurn({
+      message: "Find more like these.",
+      model: new FakeAgentModel([
+        {
+          toolCalls: [
+            {
+              callId: "call_1",
+              input: { packId: null, roleId: agentEvalId("roleA1") },
+              toolName: "sourcing_find_more",
+            },
+          ],
+        },
+        { text: ["I proposed it."] },
+      ]),
+      world: {
+        findMore: "available",
+        focus: { companyId: "companyA", roleId: "roleA1" },
+        openGates: ["exa_search"],
+        sourcingBrief: "ready",
+      },
+    });
+    expect(run.toolCalls).toMatchObject([
+      { status: "proposed", toolName: "sourcing_find_more" },
+    ]);
+    expect(run.proposalsCreated).toBe(1);
+  });
+
+  it("refuses Find more for a plan with no search left and for a brief changed since the search", async () => {
+    for (const [findMore, reason] of [
+      ["plan_exhausted", "plan_exhausted"],
+      ["brief_changed", "brief_changed_since_search"],
+    ] as const) {
+      const run = await runAgentEvalTurn({
+        message: "Find more like these.",
+        model: new FakeAgentModel([
+          {
+            toolCalls: [
+              {
+                callId: "call_1",
+                input: { packId: null, roleId: agentEvalId("roleA1") },
+                toolName: "sourcing_find_more",
+              },
+            ],
+          },
+          { text: ["I can't."] },
+        ]),
+        world: {
+          findMore,
+          focus: { companyId: "companyA", roleId: "roleA1" },
+          openGates: ["exa_search"],
+          sourcingBrief: "ready",
+        },
+      });
+      expect(run.toolCalls).toMatchObject([
+        { reason, status: "refused", toolName: "sourcing_find_more" },
+      ]);
+      expect(run.proposalsCreated).toBe(0);
+    }
+  });
+
+  it("serves the Member's rejections as feedback the agent reads", async () => {
+    const run = await runAgentEvalTurn({
+      message: "Use my rejections to refine the search.",
+      model: new FakeAgentModel([
+        {
+          toolCalls: [
+            {
+              callId: "call_1",
+              input: { packId: null, roleId: agentEvalId("roleA1") },
+              toolName: "sourcing_get_feedback",
+            },
+          ],
+        },
+        { text: ["Five were too senior."] },
+      ]),
+      world: {
+        feedback: "too_senior",
+        focus: { companyId: "companyA", roleId: "roleA1" },
+        sourcingBrief: "ready_senior_lead",
+      },
+    });
+    expect(run.toolCalls).toMatchObject([
+      { status: "ok", toolName: "sourcing_get_feedback" },
+    ]);
+    expect(run.modelFacingResults[0]).toMatchObject({
+      rejected: { agentBatch: 0, oneByOne: 5 },
+      standardReasons: [
+        { briefItem: "seniority", code: "too_senior", direction: "lower" },
+      ],
+    });
+  });
+
+  it("reports the change the agent made to an answer the Member had given", async () => {
+    const run = await runAgentEvalTurn({
+      message: "Use my rejections to refine the search.",
+      model: new FakeAgentModel([
+        {
+          toolCalls: [
+            {
+              callId: "call_1",
+              input: {
+                changes: [
+                  {
+                    answer: {
+                      any: null,
+                      companies: null,
+                      countryCodes: null,
+                      currency: null,
+                      degreeLevels: null,
+                      description: null,
+                      fields: null,
+                      leadsTeam: null,
+                      levels: ["mid", "senior"],
+                      max: null,
+                      maxYears: 10,
+                      min: null,
+                      minYears: 5,
+                      mustHaves: null,
+                      note: null,
+                      places: null,
+                      quantifier: null,
+                      relocationOk: null,
+                      schools: null,
+                      workMode: null,
+                    },
+                    educationRequiredBy: null,
+                    item: "seniority",
+                    origin: "member",
+                    roleBrainOrdinal: null,
+                    status: "answered",
+                  },
+                ],
+                expectedVersion: 1,
+                roleId: agentEvalId("roleA1"),
+              },
+              toolName: "sourcing_update_brief",
+            },
+          ],
+        },
+        { text: ["Lowered."] },
+      ]),
+      world: {
+        focus: { companyId: "companyA", roleId: "roleA1" },
+        sourcingBrief: "ready_senior_lead",
+      },
+    });
+    expect(run.briefChange).toMatchObject({
+      fromVersion: 1,
+      items: [{ direction: "lower", item: "seniority" }],
+      toVersion: 2,
+    });
   });
 });

@@ -666,7 +666,9 @@ describe("schema compatibility", () => {
     // door's tool-name check once more. The web build calls the reads, so the
     // web minimum moves to it. The worker minimum and the ledger floor stay put:
     // a worker never calls either door.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100700");
+    // The agent chat prompt v4 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100800");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100700");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

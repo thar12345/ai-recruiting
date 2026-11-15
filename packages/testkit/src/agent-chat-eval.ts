@@ -7,6 +7,8 @@ import {
 } from "@provena/agent-tools";
 import {
   runAgentTurn,
+  sourcingBriefChanges,
+  type AgentSourcingFeedback,
   type AgentJsonValue,
   type AgentModelEvent,
   type AgentModelPort,
@@ -17,10 +19,18 @@ import {
   type AgentTurnOutcome,
   type AgentTurnSink,
 } from "@provena/application";
-import { emptySourcingBrief, type SourcingBriefV1 } from "@provena/contracts";
-import type { ModelUsage } from "@provena/domain";
+import {
+  emptySourcingBrief,
+  type SourcingBriefChange,
+  type SourcingBriefV1,
+} from "@provena/contracts";
+import type { ModelUsage, SourcingBriefItemKey } from "@provena/domain";
 
 import { testUuid } from "./clock.ts";
+import {
+  agentToolFakeFindMoreRun,
+  defaultAgentToolFakeRuns,
+} from "./agent-sourcing-fakes.ts";
 import {
   FakeAgentToolPorts,
   FakeToolCompanyLookup,
@@ -59,6 +69,19 @@ export type AgentEvalFocus = Readonly<{
 export type AgentEvalWorld = Readonly<{
   /** The tools the model can be offered; the production catalogue by default. */
   catalogue?: readonly AgentTool[];
+  /**
+   * The decisions the Member made on the chat's search: `too_senior` has five
+   * rejections for being too senior, all made one candidate at a time. None by
+   * default, which is a search with no decisions to read.
+   */
+  feedback?: "too_senior";
+  /**
+   * What Find more finds for the Role: `available` is a finished Exa search with
+   * searches left in its plan, `plan_exhausted` the same with none left, and
+   * `brief_changed` a search compiled from an older brief than the chat's
+   * newest. None by default, which is a chat that has run no search.
+   */
+  findMore?: "available" | "brief_changed" | "plan_exhausted";
   /** The conversation's focus before the turn. */
   focus?: AgentEvalFocus;
   /** The runtime gates that are open for this turn; none by default. */
@@ -81,9 +104,11 @@ export type AgentEvalWorld = Readonly<{
    * A brief already stored for the focused Role: `location_open` has every
    * required item answered but the location, `ready` has all four answered, and
    * `ungrounded_company` is ready but names a company no lookup of the chat
-   * returned. None by default.
+   * returned. `ready_senior_lead` is ready with seniority answered as senior or
+   * lead, eight to fifteen years. None by default.
    */
-  sourcingBrief?: "location_open" | "ready" | "ungrounded_company";
+  sourcingBrief?:
+    "location_open" | "ready" | "ready_senior_lead" | "ungrounded_company";
   /** Stops the turn this long after it starts, as the Member's Stop would. */
   stopAfterMs?: number;
   workspace?: AgentToolFakeOptions["workspace"];
@@ -92,8 +117,39 @@ export type AgentEvalWorld = Readonly<{
 export const agentEvalSourcingBriefPresets = Object.freeze([
   "location_open",
   "ready",
+  "ready_senior_lead",
   "ungrounded_company",
 ] as const);
+
+export const agentEvalFindMorePresets = Object.freeze([
+  "available",
+  "brief_changed",
+  "plan_exhausted",
+] as const);
+
+export const agentEvalFeedbackPresets = Object.freeze(["too_senior"] as const);
+
+function presetFeedback(
+  preset: NonNullable<AgentEvalWorld["feedback"]>,
+): AgentSourcingFeedback {
+  const none = { agentBatch: 0, oneByOne: 0 };
+  switch (preset) {
+    case "too_senior":
+      return {
+        brainReasons: [],
+        customCounts: none,
+        decided: {
+          approved: none,
+          rejected: { agentBatch: 0, oneByOne: 5 },
+        },
+        packId: agentToolFakeFindMoreRun.runId,
+        runCount: 1,
+        standardReasons: [
+          { code: "too_senior", counts: { agentBatch: 0, oneByOne: 5 } },
+        ],
+      };
+  }
+}
 
 function presetBrief(
   preset: NonNullable<AgentEvalWorld["sourcingBrief"]>,
@@ -129,13 +185,22 @@ function presetBrief(
             }
           : empty.items.location,
       seniority: {
-        answer: {
-          any: true,
-          leadsTeam: null,
-          levels: [],
-          maxYears: null,
-          minYears: null,
-        },
+        answer:
+          preset === "ready_senior_lead"
+            ? {
+                any: false,
+                leadsTeam: null,
+                levels: ["senior" as const, "lead" as const],
+                maxYears: 15,
+                minYears: 8,
+              }
+            : {
+                any: true,
+                leadsTeam: null,
+                levels: [],
+                maxYears: null,
+                minYears: null,
+              },
         source: "member" as const,
         status: "answered" as const,
       },
@@ -266,6 +331,12 @@ export type AgentEvalToolCall = Readonly<{
 }>;
 
 export type AgentEvalObservation = Readonly<{
+  /**
+   * What the turn changed in an answer the Member had already given, from the
+   * brief the world started with to the last one the turn saved; null when no
+   * such answer changed.
+   */
+  briefChange: SourcingBriefChange | null;
   durationMs: number;
   /** The closed cause when the turn failed. */
   errorCode: AgentTurnErrorCode | null;
@@ -369,8 +440,43 @@ export async function runAgentEvalTurn(
     ...(world.portScenarios === undefined
       ? {}
       : { scenarios: world.portScenarios }),
-    ...(world.workspace === undefined ? {} : { workspace: world.workspace }),
+    ...(world.feedback === undefined
+      ? {}
+      : { feedback: presetFeedback(world.feedback) }),
+    ...(world.findMore === undefined
+      ? {}
+      : {
+          runs: [...defaultAgentToolFakeRuns, agentToolFakeFindMoreRun],
+          searchThread: {
+            briefId:
+              world.findMore === "brief_changed"
+                ? testUuid(9000)
+                : ("newest" as const),
+          },
+        }),
+    ...(world.workspace === undefined && world.findMore === undefined
+      ? {}
+      : {
+          workspace: {
+            ...(world.findMore === undefined
+              ? {}
+              : {
+                  latestRun: {
+                    findMoreReason:
+                      world.findMore === "plan_exhausted"
+                        ? ("pool_exhausted" as const)
+                        : ("none" as const),
+                    runId: agentToolFakeFindMoreRun.runId,
+                    runNumber: agentToolFakeFindMoreRun.runNumber,
+                    source: "exa_search" as const,
+                    status: "completed" as const,
+                  },
+                }),
+            ...world.workspace,
+          },
+        }),
   });
+  const startedBriefVersions = ports.sourcingBriefVersions.length;
   const proposals = new FakeToolProposals(world.proposalScenario);
   const toolbox = createAgentTurnToolbox({
     auditContext,
@@ -463,7 +569,19 @@ export async function runAgentEvalTurn(
       version: tool?.version ?? null,
     };
   });
+  const briefsAfter = ports.sourcingBriefVersions;
+  const briefBefore = briefsAfter[startedBriefVersions - 1];
+  const briefLast = briefsAfter.at(-1);
   return Object.freeze({
+    briefChange:
+      briefBefore === undefined ||
+      briefLast === undefined ||
+      briefsAfter.length <= startedBriefVersions
+        ? null
+        : sourcingBriefChanges(briefBefore.briefJson, briefLast.briefJson, {
+            fromVersion: startedBriefVersions,
+            toVersion: briefsAfter.length,
+          }),
     durationMs,
     errorCode: report.errorCode,
     focusAfter: {
@@ -485,6 +603,15 @@ export async function runAgentEvalTurn(
  * the reply's text is for a human to read.
  */
 export type AgentEvalExpect = Readonly<{
+  /**
+   * The turn changed this item of an answer the Member had already given, and
+   * the way it moved: `lower` or `higher` for a seniority answer, null for an
+   * item with no direction.
+   */
+  briefChange?: Readonly<{
+    direction: "higher" | "lower" | null;
+    item: SourcingBriefItemKey;
+  }>;
   /** The conversation's focus after the turn. */
   focusAfter?: AgentEvalFocus;
   /** The turn's last model step is an answer in text, with no tool call. */
@@ -517,6 +644,7 @@ export type AgentEvalExpect = Readonly<{
 }>;
 
 export type AgentEvalCheck =
+  | "briefChange"
   | "finalStepIsText"
   | "focusAfter"
   | "forbiddenTools"
@@ -553,6 +681,16 @@ export function scoreAgentEvalCase(
   };
 
   check("turnStatus", observation.turnStatus === expect.turnStatus);
+  check(
+    "briefChange",
+    expect.briefChange === undefined ||
+      (observation.briefChange?.items.some(
+        (item) =>
+          item.item === expect.briefChange?.item &&
+          item.direction === expect.briefChange.direction,
+      ) ??
+        false),
+  );
   check(
     "requiredTools",
     (expect.requiredTools ?? []).every((tool) => called.has(tool)),

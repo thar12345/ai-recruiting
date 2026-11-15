@@ -12,6 +12,8 @@ export {
   type AgentModelScenarioName,
 } from "./agent-model-scenarios.ts";
 export {
+  agentEvalFeedbackPresets,
+  agentEvalFindMorePresets,
   agentEvalId,
   agentEvalRuntimeGates,
   agentEvalSourcingBriefPresets,

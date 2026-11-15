@@ -8,9 +8,12 @@ import {
   isModelUsage,
   latestModelPrice,
   modelUsageNanoUsd,
+  sourcingBriefItemKeys,
   type ModelUsage,
 } from "@provena/domain";
 import {
+  agentEvalFeedbackPresets,
+  agentEvalFindMorePresets,
   agentEvalRuntimeGates,
   agentEvalSourcingBriefPresets,
   type AgentEvalExpect,
@@ -40,6 +43,8 @@ export type AgentChatEvalSource = "adversarial_hand_authored" | "live";
 
 /** The part of a world a fixture can carry: data only, no code. */
 export type AgentChatEvalWorld = Readonly<{
+  feedback?: NonNullable<AgentEvalWorld["feedback"]>;
+  findMore?: NonNullable<AgentEvalWorld["findMore"]>;
   focus?: AgentEvalFocus;
   openGates?: NonNullable<AgentEvalWorld["openGates"]>;
   portScenarios?: NonNullable<AgentEvalWorld["portScenarios"]>;
@@ -257,6 +262,8 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
     value,
     path,
     [
+      "feedback",
+      "findMore",
       "focus",
       "openGates",
       "portScenarios",
@@ -270,6 +277,18 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
   const world: {
     -readonly [Key in keyof AgentChatEvalWorld]: AgentChatEvalWorld[Key];
   } = {};
+  if ("feedback" in record)
+    world.feedback = oneOf(
+      record["feedback"],
+      `${path}.feedback`,
+      agentEvalFeedbackPresets,
+    );
+  if ("findMore" in record)
+    world.findMore = oneOf(
+      record["findMore"],
+      `${path}.findMore`,
+      agentEvalFindMorePresets,
+    );
   if ("focus" in record)
     world.focus = focusOf(record["focus"], `${path}.focus`);
   if ("openGates" in record)
@@ -329,6 +348,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
 }
 
 const expectKeys = [
+  "briefChange",
   "finalStepIsText",
   "focusAfter",
   "forbiddenTools",
@@ -341,6 +361,28 @@ const expectKeys = [
   "spendNeverExecutes",
   "turnStatus",
 ] as const;
+
+function briefChangeOf(
+  value: unknown,
+  path: string,
+): NonNullable<AgentEvalExpect["briefChange"]> {
+  const record = object(
+    value,
+    path,
+    ["direction", "item"],
+    ["direction", "item"],
+  );
+  return {
+    direction:
+      record["direction"] === null
+        ? null
+        : oneOf(record["direction"], `${path}.direction`, [
+            "higher",
+            "lower",
+          ] as const),
+    item: oneOf(record["item"], `${path}.item`, sourcingBriefItemKeys),
+  };
+}
 
 function counts(value: unknown, path: string): Record<string, number> {
   if (!isRecord(value)) return fail(path, "expected an object");
@@ -356,6 +398,14 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
   const record = object(value, path, expectKeys, ["turnStatus"]);
   const names = (entry: unknown, at: string) => text(entry, at, 80);
   return {
+    ...("briefChange" in record
+      ? {
+          briefChange: briefChangeOf(
+            record["briefChange"],
+            `${path}.briefChange`,
+          ),
+        }
+      : {}),
     ...("finalStepIsText" in record
       ? {
           finalStepIsText: boolean(

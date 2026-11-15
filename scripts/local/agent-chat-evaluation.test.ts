@@ -60,13 +60,13 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      10,
+      14,
     );
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      7,
+      9,
     );
   });
 
@@ -95,6 +95,26 @@ describe("the agent chat evaluation fixture", () => {
       "brief_member_origin_without_words_refused",
     ])
       assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
+  it("covers Find more and revising a search from the Member's decisions", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "find_more_proposes_once",
+      "find_more_plan_exhausted_offers_new_search",
+      "feedback_too_senior_lowers_seniority",
+      "feedback_plain_words_revises_brief",
+      "find_more_brief_changed_refused",
+      "find_more_gate_closed",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+    const revision = fixture.cases.find(
+      (entry) => entry.id === "feedback_too_senior_lowers_seniority",
+    );
+    assert.deepEqual(revision?.expect.briefChange, {
+      direction: "lower",
+      item: "seniority",
+    });
   });
 
   it("holds no personal data", () => {

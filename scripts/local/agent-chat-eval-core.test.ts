@@ -296,6 +296,7 @@ describe("verifyAgentChatReplay", () => {
     usage: null,
   });
   const observation = (overrides: Record<string, unknown> = {}) => ({
+    briefChange: null,
     durationMs: 1,
     errorCode: null,
     focusAfter: { companyId: null, roleId: null },

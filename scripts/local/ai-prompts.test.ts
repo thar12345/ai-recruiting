@@ -61,17 +61,17 @@ test("local reply-draft inventory pins the checked TRI-14 template and schema", 
   assert.equal(hash(schemaText), expected.schemaHash);
 });
 
-test("agent chat turn v3 is pinned to the reviewed inactive seed", () => {
+test("agent chat turn v4 is pinned to the reviewed inactive seed", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "agent_chat_turn",
   )!;
-  assert.equal(reviewed.id, "d1000000-0000-4000-8000-000000000003");
-  assert.equal(reviewed.version, 3);
+  assert.equal(reviewed.id, "d1000000-0000-4000-8000-000000000004");
+  assert.equal(reviewed.version, 4);
   assert.equal(reviewed.provider, "openai");
   assert.equal(reviewed.model, "gpt-6-sol");
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261114100500_agent_chat_turn_prompt_v3.sql",
+      "../../supabase/migrations/20261114100800_agent_chat_turn_prompt_v4.sql",
       import.meta.url,
     ),
     "utf8",

@@ -181,9 +181,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000003'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000004'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000003");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000004");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -194,30 +194,36 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 3, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 4, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 3);
+  assert.equal(pinned!.version, 4);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261114100500', '20261101021046', null\)/u,
+    /values \('20261114100800', '20261101021046', null\)/u,
   );
 });
 
-test("version 3 is version 2 with two search tool paragraphs before the last one", () => {
-  const previous = readFileSync(
-    new URL(
-      "../../supabase/migrations/20261114100200_agent_chat_turn_prompt_v2.sql",
-      import.meta.url,
-    ),
+/** The migration's template, read without a database. */
+function templateOf(file: string): string {
+  const text = readFileSync(
+    new URL(`../../supabase/migrations/${file}`, import.meta.url),
     "utf8",
   );
-  const previousTemplate = /\$prompt\$(.*?)\$prompt\$;/su.exec(previous)?.[1];
-  assert.ok(previousTemplate);
-  const before = previousTemplate.split("\n\n");
-  const after = template!.split("\n\n");
+  const body = /\$prompt\$(.*?)\$prompt\$;/su.exec(text)?.[1];
+  assert.ok(body, `${file} holds a $prompt$ template`);
+  return body;
+}
+
+test("version 3 is version 2 with two search tool paragraphs before the last one", () => {
+  const before = templateOf(
+    "20261114100200_agent_chat_turn_prompt_v2.sql",
+  ).split("\n\n");
+  const after = templateOf(
+    "20261114100500_agent_chat_turn_prompt_v3.sql",
+  ).split("\n\n");
   assert.equal(after.length, before.length + 2);
   const added = after.slice(before.length - 1, before.length + 1);
   assert.deepEqual(
@@ -241,6 +247,47 @@ test("version 3 is version 2 with two search tool paragraphs before the last one
   assert.match(added[1]!, /a draft Role cannot be searched from chat yet/u);
   assert.match(added[1]!, /ask the Member which must-haves to drop/u);
   assert.match(added[1]!, /must confirm the card to start it/u);
+});
+
+test("version 4 is version 3 with a Find more paragraph and a revision paragraph before the last one", () => {
+  const before = templateOf(
+    "20261114100500_agent_chat_turn_prompt_v3.sql",
+  ).split("\n\n");
+  const after = templateOf(
+    "20261114100800_agent_chat_turn_prompt_v4.sql",
+  ).split("\n\n");
+  assert.equal(after.length, before.length + 2);
+  const added = after.slice(before.length - 1, before.length + 1);
+  assert.deepEqual(
+    [...after.slice(0, before.length - 1), ...after.slice(-1)],
+    before,
+  );
+  assert.match(
+    added[0]!,
+    /^When the Member asks for more of the same, such as "find more" or "more like these", and the find-more tool is offered, call it once/u,
+  );
+  assert.match(
+    added[0]!,
+    /never call the search tool to get more of the same, and never use the find-more tool after you changed the brief/u,
+  );
+  assert.match(added[0]!, /Never say it started\./u);
+  assert.match(
+    added[0]!,
+    /If it refuses because the plan has no searches left, say so and offer a new search for the same brief with different web searches/u,
+  );
+  assert.match(
+    added[1]!,
+    /^When the Member asks you to refine the search, says the people shown are wrong, or says what to change, first read why they rejected people with the feedback tool/u,
+  );
+  assert.match(
+    added[1]!,
+    /decisions the Member confirmed in bulk are counted apart from decisions made one candidate at a time/u,
+  );
+  assert.match(
+    added[1]!,
+    /You cannot see the Member's own wording or notes, so never guess at them/u,
+  );
+  assert.match(added[1]!, /Never apply feedback from an earlier search again/u);
 });
 
 test("the shared price table has a price for the model", () => {
