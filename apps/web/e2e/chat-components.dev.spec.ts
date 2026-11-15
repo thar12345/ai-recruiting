@@ -156,6 +156,44 @@ test.describe("chat component kit", () => {
             .first(),
         ).toBeVisible();
 
+        // Find more: the run it continues and what the new run keeps, a refusal
+        // that says why in words, and a pending, stale and failed card.
+        const findMore = chat.toolResult.findMore;
+        await expect(
+          page
+            .getByRole("list", { name: findMore.factsLabel })
+            .filter({ hasText: "Spends at most $2.50" })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(chat.notices.refused.findMore.planExhausted).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(chat.proposal.failure.plan_exhausted).first(),
+        ).toBeVisible();
+
+        // The brief card's changed answer, before and after, and the feedback
+        // card's reasons with bulk decisions named apart.
+        await expect(
+          page
+            .getByRole("region", { name: chat.toolResult.briefChange.heading })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByRole("list", {
+              name: chat.toolResult.feedback.reasonsLabel,
+            })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          page
+            .getByText("5 one at a time, 3 in a bulk confirmation", {
+              exact: true,
+            })
+            .first(),
+        ).toBeVisible();
+
         // The search status card in every state: steps in flight, and how an
         // ended search ended, each in words.
         const jobCards = page.getByRole("group", {

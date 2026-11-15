@@ -278,6 +278,16 @@ describe("ProposedActionCardView once it is no longer pending", () => {
     ["role_locked", "The Role isn't active."],
     ["run_active", "A search is already running for this Role."],
     ["turn_in_flight", "The search chat is busy. Try again in a moment."],
+    [
+      "continuation_unavailable",
+      "This search can't be continued any more. Ask me for a new one.",
+    ],
+    ["plan_exhausted", "The plan has no searches left to run."],
+    [
+      "pool_changed",
+      "The people this search draws from changed, so it can't be continued.",
+    ],
+    ["thread_archived", "This search was archived."],
   ])("explains a failure with the code %s", (outcomeCode, words) => {
     setup({ view: { canConfirm: false, outcomeCode, status: "failed" } });
     expect(screen.getByRole("status")).toHaveTextContent(words);

@@ -51,6 +51,11 @@ import {
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
   sourcingRunProposalFixture,
+  sourcingBriefChangedFixture,
+  sourcingFeedbackApprovalsOnlyFixture,
+  sourcingFeedbackEmptyFixture,
+  sourcingFeedbackFixture,
+  sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
   sourcingSearchProposalManyFixture,
   sourcingPackEmptyFixture,
@@ -89,6 +94,8 @@ import {
 } from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SourcingFeedbackCard } from "@/features/chat/components/sourcing-feedback-card";
+import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
 import { SuppressionGate } from "@/features/chat/components/suppression-gate";
@@ -132,6 +139,8 @@ type GroupId =
   | "roleList"
   | "sidePanel"
   | "sourcingBrief"
+  | "sourcingFeedback"
+  | "sourcingFindMore"
   | "sourcingQuestion"
   | "sourcingPack"
   | "sourcingPackList"
@@ -147,6 +156,10 @@ type GroupId =
   | "unsupported";
 
 type StateId =
+  | "approvalsOnly"
+  | "changed"
+  | "failedPlanExhausted"
+  | "refusedPlanExhausted"
   | "packApproved"
   | "packEmptyTab"
   | "packError"
@@ -613,6 +626,35 @@ function ToolResults() {
             call={okCall("sourcing_brief", sourcingBriefReadyFixture)}
           />
         </Sample>
+        <Sample state="changed">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefChangedFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingFeedback">
+        <Sample state="loading">{loading("sourcing_feedback")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_feedback", sourcingFeedbackFixture)}
+          />
+        </Sample>
+        <Sample state="approvalsOnly">
+          <ToolResultView
+            call={okCall(
+              "sourcing_feedback",
+              sourcingFeedbackApprovalsOnlyFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_feedback", sourcingFeedbackEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_feedback", "not_found")}
+        </Sample>
       </Group>
       <Group group="sourcingRunProposal">
         <Sample state="loading">{loading("sourcing_run_proposal")}</Sample>
@@ -660,6 +702,55 @@ function ToolResults() {
           <SourcingSearchProposalSummary
             model={toolResultViews.sourcing_search_proposal.toModel(
               sourcingSearchProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="sourcingFindMore">
+        <Sample state="loading">
+          {loading("sourcing_find_more_proposal")}
+        </Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "sourcing_find_more_proposal",
+              sourcingFindMoreProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedPlanExhausted">
+          <ToolResultView
+            call={stateCall("sourcing_find_more_proposal", {
+              code: "state_conflict",
+              reason: "plan_exhausted",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample state="pending">
+          <SourcingFindMoreProposalSummary
+            model={toolResultViews.sourcing_find_more_proposal.toModel(
+              sourcingFindMoreProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          state="stale"
+          view={{ outcomeCode: "sourcing_run_conflict", status: "stale" }}
+        >
+          <SourcingFindMoreProposalSummary
+            model={toolResultViews.sourcing_find_more_proposal.toModel(
+              sourcingFindMoreProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          state="failedPlanExhausted"
+          view={{ outcomeCode: "plan_exhausted", status: "failed" }}
+        >
+          <SourcingFindMoreProposalSummary
+            model={toolResultViews.sourcing_find_more_proposal.toModel(
+              sourcingFindMoreProposalFixture,
             )}
           />
         </CardSample>

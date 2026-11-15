@@ -300,6 +300,10 @@
           "sourcingRunVerdicts": {
             "title": "No judged verdicts to show",
             "description": "The judge hid no one in this run, or the verdicts were not kept for the people it hid."
+          },
+          "sourcingFeedback": {
+            "title": "No decisions to read yet",
+            "description": "You haven't approved or rejected anyone in this search yet, so there is nothing to refine it from."
           }
         },
         "roleBrief": {
@@ -386,6 +390,52 @@
           "notMet": "Not met {count, number}",
           "notEnoughEvidence": "Not enough evidence {count, number}",
           "protected": "{count, plural, one {# requirement is} other {# requirements are}} counted but not shown, because it tests a protected attribute."
+        },
+        "findMore": {
+          "title": "Find more people",
+          "company": "At {company}",
+          "factsLabel": "What will run",
+          "continues": "Continues run {run, number} with the searches left in its plan",
+          "packCounts": "Run {run, number} has {matches, plural, one {# match} other {# matches}} and {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "carries": "Carries this run's candidates and decisions into a new run. Run {run, number} becomes read-only once the new run is ready.",
+          "brief": "From the same brief, version {version, number}",
+          "spend": "Spends at most {cap, number, usd}",
+          "matches": "Looks for up to {count, number} matches"
+        },
+        "feedback": {
+          "label": "What you decided",
+          "summary": "You approved {approved, number} and rejected {rejected, number}{runs, plural, one {} other { across # runs}}.",
+          "split": "{oneByOne, number} one at a time, {agentBatch, number} in a bulk confirmation",
+          "reasonsLabel": "Reasons for rejecting",
+          "reasonCount": "{count, number}",
+          "standard": {
+            "too_senior": "Too senior",
+            "too_junior": "Too junior",
+            "wrong_industry": "Wrong industry",
+            "tenure_too_long": "Tenure too long",
+            "already_done_exact_role": "Already done this exact role"
+          },
+          "points": "Points at {item}",
+          "pointsDirection": "Points at {item}: {direction}",
+          "direction": {
+            "lower": "lower",
+            "higher": "higher"
+          },
+          "brainReason": "Role Brain: {text}",
+          "custom": "Their own wording",
+          "customNote": "Not shown here, and never sent to the assistant.",
+          "none": "No reasons were given."
+        },
+        "briefChange": {
+          "heading": "What changed",
+          "versions": "Brief version {from, number} to version {to, number}",
+          "before": "Before",
+          "after": "After",
+          "notAnswered": "Not answered",
+          "direction": {
+            "lower": "Lower than before",
+            "higher": "Higher than before"
+          }
         }
       },
       "notices": {
@@ -402,7 +452,15 @@
           "suppressed": "That is blocked because the person is suppressed.",
           "idempotencyConflict": "That request was already used for something different.",
           "limitReached": "A limit was reached, so I stopped.",
-          "notAllowed": "That isn't allowed."
+          "notAllowed": "That isn't allowed.",
+          "findMore": {
+            "briefChangedSinceSearch": "The brief changed after that search ran, so I didn't continue it. Ask for a revised search instead.",
+            "noSearch": "This chat has no finished search to continue yet.",
+            "notNewestPack": "That isn't the newest run of this search, so I didn't continue it.",
+            "packNotFinished": "That run hasn't finished yet, so there is nothing to continue.",
+            "planExhausted": "This search has no searches left in its plan. Ask for a new search for the same brief instead.",
+            "searchNotApproved": "The latest version of this search is waiting for your confirmation, so I can't continue the earlier one."
+          }
         },
         "unavailable": {
           "title": "Temporarily unavailable",
@@ -467,7 +525,11 @@
           "role_brain_not_approved": "The Role Brain isn't approved yet.",
           "role_locked": "The Role isn't active.",
           "run_active": "A search is already running for this Role.",
-          "turn_in_flight": "The search chat is busy. Try again in a moment."
+          "turn_in_flight": "The search chat is busy. Try again in a moment.",
+          "continuation_unavailable": "This search can't be continued any more. Ask me for a new one.",
+          "plan_exhausted": "The plan has no searches left to run.",
+          "pool_changed": "The people this search draws from changed, so it can't be continued.",
+          "thread_archived": "This search was archived."
         },
         "error": {
           "archived": "This chat is archived. Restore it to confirm.",
@@ -5192,6 +5254,8 @@
         "roleDraft": "Draft Role card",
         "sourcingRunProposal": "Search proposal summary",
         "sourcingSearchProposal": "Search proposal from a brief",
+        "sourcingFindMore": "Find more proposal",
+        "sourcingFeedback": "Rejection feedback card",
         "roleBrief": "Role context card",
         "sourcingPackList": "Pack list",
         "sourcingPack": "Pack card",
@@ -5303,7 +5367,11 @@
         "packReadOnly": "Archived chat, read only",
         "packNoTurn": "Pack that cannot be decided from here",
         "packPhoneList": "Phone, candidate list",
-        "packPhoneDetail": "Phone, chosen candidate"
+        "packPhoneDetail": "Phone, chosen candidate",
+        "changed": "With a changed answer",
+        "approvalsOnly": "Approvals only, no reasons",
+        "refusedPlanExhausted": "Refused, no searches left",
+        "failedPlanExhausted": "Failed, no searches left"
       },
       "panel": {
         "openReady": "Open panel with details",

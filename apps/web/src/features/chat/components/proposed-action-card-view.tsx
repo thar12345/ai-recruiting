@@ -51,11 +51,15 @@ export type ProposedActionCardViewProps = Readonly<{
 const knownFailures = [
   "actor_forbidden",
   "company_inactive",
+  "continuation_unavailable",
   "other_thread_run_active",
+  "plan_exhausted",
   "plan_missing",
+  "pool_changed",
   "role_brain_not_approved",
   "role_locked",
   "run_active",
+  "thread_archived",
   "turn_in_flight",
 ] as const;
 type KnownFailure = (typeof knownFailures)[number];

@@ -6,6 +6,7 @@ import {
   emptySourcingBrief,
   isToolResultKind,
   toolResultSchemas,
+  type SourcingBriefChange,
   type SourcingBriefV1,
   type SourcingRequirementVerdict,
   type ToolRefusalCode,
@@ -164,11 +165,31 @@ export type CompanyLookupModel = Readonly<{
  */
 export type SourcingBriefModel = Readonly<{
   brief: ToolResultData<"sourcing_brief">["brief"];
+  /** What this save changed in an answer already given, or null. */
+  change: SourcingBriefChangeModel | null;
   items: readonly Readonly<{ key: SourcingBriefItemKey; required: boolean }>[];
   progress: ToolResultData<"sourcing_brief">["progress"];
   ready: boolean;
   roleId: string;
   versionNumber: number;
+}>;
+
+/**
+ * One answer a save changed, as the brief card draws it: the brief with only
+ * that item as it stood, and with it as it stands, so the card says both in the
+ * words it uses for every answer. `direction` is only ever set for seniority.
+ */
+export type SourcingBriefChangeItemModel = Readonly<{
+  after: SourcingBriefV1;
+  before: SourcingBriefV1;
+  direction: "higher" | "lower" | null;
+  key: SourcingBriefItemKey;
+}>;
+
+export type SourcingBriefChangeModel = Readonly<{
+  fromVersion: number;
+  items: readonly SourcingBriefChangeItemModel[];
+  toVersion: number;
 }>;
 
 export type RoleSetupItemKey =
@@ -333,6 +354,56 @@ export type SourcingSearchProposalModel = Readonly<{
   searches: readonly Readonly<{ numResults: number; query: string }>[];
 }>;
 
+/**
+ * The continuation of a search a proposal card asks the Member to confirm: the
+ * pack it continues, with its counts, and the most it can spend. The new pack
+ * keeps the old one's candidates and decisions, which the card says.
+ */
+export type SourcingFindMoreProposalModel = Readonly<{
+  briefVersionNumber: number;
+  companyName: string;
+  /** Dollars, from the cap in millionths the proposal was bound to. */
+  costCapUsd: number;
+  matches: number;
+  nearMisses: number;
+  packNumber: number;
+  requestedMatchCount: number;
+  roleHref: Route;
+  roleTitle: string;
+  threadNumber: number;
+}>;
+
+/** How many decisions were made one candidate at a time and how many in bulk. */
+export type SourcingFeedbackCountsModel = Readonly<{
+  agentBatch: number;
+  oneByOne: number;
+  total: number;
+}>;
+
+/**
+ * Why the Member rejected people in a search, as counts a card can list: the
+ * standard reasons with the brief item each points at and its direction, the
+ * Role Brain items cited, and a count of the Member's own wording.
+ */
+export type SourcingFeedbackModel = Readonly<{
+  approved: SourcingFeedbackCountsModel;
+  brainReasons: readonly Readonly<{
+    counts: SourcingFeedbackCountsModel;
+    itemId: string;
+    text: string;
+  }>[];
+  custom: SourcingFeedbackCountsModel;
+  rejected: SourcingFeedbackCountsModel;
+  /** How many searches the counts cover: the search and the ones it continued. */
+  runCount: number;
+  standardReasons: readonly Readonly<{
+    briefItem: SourcingBriefItemKey;
+    code: ToolResultData<"sourcing_feedback">["standardReasons"][number]["code"];
+    counts: SourcingFeedbackCountsModel;
+    direction: "higher" | "lower" | null;
+  }>[];
+}>;
+
 /** What each result kind is drawn from. A kind without a model fails to compile. */
 export type ToolResultModels = {
   candidate_profile: CandidateProfileModel;
@@ -352,6 +423,8 @@ export type ToolResultModels = {
   sourcing_run_verdicts: SourcingRunVerdictsModel;
   sourcing_run_proposal: SourcingRunProposalModel;
   sourcing_search_proposal: SourcingSearchProposalModel;
+  sourcing_find_more_proposal: SourcingFindMoreProposalModel;
+  sourcing_feedback: SourcingFeedbackModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
 };
@@ -365,6 +438,7 @@ export type EmptyMessageKey =
   | "toolResult.empty.roleChoice"
   | "toolResult.empty.roleList"
   | "toolResult.empty.sourcingPack"
+  | "toolResult.empty.sourcingFeedback"
   | "toolResult.empty.sourcingPackList"
   | "toolResult.empty.sourcingRunVerdicts";
 
@@ -558,11 +632,57 @@ function toSourcingQuestionModel(
   };
 }
 
+/** The brief with one changed item as it stood, or as it stands. */
+function briefWithChangedItem(
+  brief: SourcingBriefV1,
+  change: SourcingBriefChange["items"][number],
+  side: "after" | "before",
+): SourcingBriefV1 {
+  const { items } = brief;
+  switch (change.item) {
+    case "compensation":
+      return { ...brief, items: { ...items, compensation: change[side] } };
+    case "education":
+      return { ...brief, items: { ...items, education: change[side] } };
+    case "excluded_companies":
+      return {
+        ...brief,
+        items: { ...items, excluded_companies: change[side] },
+      };
+    case "location":
+      return { ...brief, items: { ...items, location: change[side] } };
+    case "must_haves":
+      return { ...brief, items: { ...items, must_haves: change[side] } };
+    case "seniority":
+      return { ...brief, items: { ...items, seniority: change[side] } };
+    case "target_companies":
+      return { ...brief, items: { ...items, target_companies: change[side] } };
+  }
+}
+
+function toSourcingBriefChangeModel(
+  brief: SourcingBriefV1,
+  change: SourcingBriefChange | undefined,
+): SourcingBriefChangeModel | null {
+  if (change === undefined) return null;
+  return {
+    fromVersion: change.fromVersion,
+    items: change.items.map((item) => ({
+      after: briefWithChangedItem(brief, item, "after"),
+      before: briefWithChangedItem(brief, item, "before"),
+      direction: item.direction,
+      key: item.item,
+    })),
+    toVersion: change.toVersion,
+  };
+}
+
 function toSourcingBriefModel(
   data: ToolResultData<"sourcing_brief">,
 ): SourcingBriefModel {
   return {
     brief: data.brief,
+    change: toSourcingBriefChangeModel(data.brief, data.change),
     items: sourcingBriefItemKeys
       // Education is shown once it matters: required, or already answered.
       .filter(
@@ -736,6 +856,55 @@ function toSourcingRunProposalModel(
     threadNumber: data.thread.number,
     threadTitle: data.thread.title,
     versionNumber: data.versionNumber,
+  };
+}
+
+function toSourcingFindMoreProposalModel(
+  data: ToolResultData<"sourcing_find_more_proposal">,
+): SourcingFindMoreProposalModel {
+  return {
+    briefVersionNumber: data.briefVersionNumber,
+    companyName: data.companyName,
+    costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
+    matches: data.pack.matches,
+    nearMisses: data.pack.nearMisses,
+    packNumber: data.pack.runNumber,
+    requestedMatchCount: data.requestedMatchCount,
+    roleHref: roleHref(data.roleId),
+    roleTitle: data.roleTitle,
+    threadNumber: data.pack.threadNumber,
+  };
+}
+
+function feedbackCounts(
+  counts: Readonly<{ agentBatch: number; oneByOne: number }>,
+): SourcingFeedbackCountsModel {
+  return {
+    agentBatch: counts.agentBatch,
+    oneByOne: counts.oneByOne,
+    total: counts.agentBatch + counts.oneByOne,
+  };
+}
+
+function toSourcingFeedbackModel(
+  data: ToolResultData<"sourcing_feedback">,
+): SourcingFeedbackModel {
+  return {
+    approved: feedbackCounts(data.decided.approved),
+    brainReasons: data.brainReasons.map((reason) => ({
+      counts: feedbackCounts(reason.counts),
+      itemId: reason.itemId,
+      text: reason.text,
+    })),
+    custom: feedbackCounts(data.customCounts),
+    rejected: feedbackCounts(data.decided.rejected),
+    runCount: data.runCount,
+    standardReasons: data.standardReasons.map((reason) => ({
+      briefItem: reason.briefItem,
+      code: reason.code,
+      counts: feedbackCounts(reason.counts),
+      direction: reason.direction,
+    })),
   };
 }
 
@@ -916,6 +1085,23 @@ export const toolResultViews = {
     shape: "card",
     toModel: toSourcingSearchProposalModel,
   },
+  sourcing_find_more_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toSourcingFindMoreProposalModel,
+  },
+  sourcing_feedback: {
+    empty: (data) =>
+      data.decided.approved.oneByOne +
+        data.decided.approved.agentBatch +
+        data.decided.rejected.oneByOne +
+        data.decided.rejected.agentBatch ===
+      0
+        ? "toolResult.empty.sourcingFeedback"
+        : null,
+    shape: "card",
+    toModel: toSourcingFeedbackModel,
+  },
   sourcing_pack: {
     empty: (data) =>
       data.matches === 0 &&
@@ -959,19 +1145,55 @@ const jobDescriptionRefusalReasons: ReadonlySet<string> = new Set([
   "invalid_role_job_description_url",
 ]);
 
+/**
+ * Find more refuses before a card for reasons the Member can act on, so its
+ * state conflicts say which: the reason only picks among these closed keys and
+ * is never drawn.
+ */
+const findMoreRefusalKeys = {
+  brief_changed_since_search:
+    "notices.refused.findMore.briefChangedSinceSearch",
+  no_search: "notices.refused.findMore.noSearch",
+  not_newest_pack: "notices.refused.findMore.notNewestPack",
+  pack_not_finished: "notices.refused.findMore.packNotFinished",
+  plan_exhausted: "notices.refused.findMore.planExhausted",
+  search_not_approved: "notices.refused.findMore.searchNotApproved",
+} as const;
+type FindMoreRefusalKey =
+  (typeof findMoreRefusalKeys)[keyof typeof findMoreRefusalKeys];
+
+function findMoreRefusalKey(reason: string): FindMoreRefusalKey | null {
+  const entry = Object.entries(findMoreRefusalKeys).find(
+    ([known]) => known === reason,
+  );
+  return entry === undefined ? null : entry[1];
+}
+
 export type RefusalMessageKey =
   | (typeof refusalMessageKey)[ToolRefusalCode]
+  | FindMoreRefusalKey
   | typeof jobDescriptionUnreadableKey;
 
 function refusalKeyOf(
   kind: ToolResultKind,
   refusal: Readonly<{ code: ToolRefusalCode; reason: string }>,
 ): RefusalMessageKey {
-  return kind === "role_draft" &&
+  if (
+    kind === "role_draft" &&
     refusal.code === "invalid_input" &&
     jobDescriptionRefusalReasons.has(refusal.reason)
-    ? jobDescriptionUnreadableKey
-    : refusalMessageKey[refusal.code];
+  ) {
+    return jobDescriptionUnreadableKey;
+  }
+  if (
+    kind === "sourcing_find_more_proposal" &&
+    refusal.code === "state_conflict"
+  ) {
+    return (
+      findMoreRefusalKey(refusal.reason) ?? refusalMessageKey.state_conflict
+    );
+  }
+  return refusalMessageKey[refusal.code];
 }
 
 export type ConflictMessageKey =
@@ -1146,6 +1368,16 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.sourcing_search_proposal),
+      };
+    case "sourcing_find_more_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_find_more_proposal),
+      };
+    case "sourcing_feedback":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.sourcing_feedback),
       };
     case "sourcing_pack":
       return {

@@ -293,6 +293,48 @@ const samples = {
       { numResults: 50, query: "staff engineers building payments systems" },
     ],
   },
+  sourcing_find_more_proposal: {
+    briefVersionNumber: 4,
+    companyName: "Northwind",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    pack: {
+      matches: 12,
+      nearMisses: 8,
+      packId: guid,
+      runNumber: 3,
+      threadNumber: 2,
+    },
+    proposalId: guid,
+    requestedMatchCount: 50,
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+  },
+  sourcing_feedback: {
+    brainReasons: [
+      {
+        counts: { agentBatch: 0, oneByOne: 2 },
+        itemId: guid,
+        text: "Agencies",
+      },
+    ],
+    customCounts: { agentBatch: 0, oneByOne: 1 },
+    decided: {
+      approved: { agentBatch: 0, oneByOne: 4 },
+      rejected: { agentBatch: 3, oneByOne: 5 },
+    },
+    packId: guid,
+    roleId: guid,
+    runCount: 2,
+    standardReasons: [
+      {
+        briefItem: "seniority",
+        code: "too_senior",
+        counts: { agentBatch: 3, oneByOne: 2 },
+        direction: "lower",
+      },
+    ],
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -839,5 +881,66 @@ describe("the sourcing_brief change", () => {
         items: [{ ...change.items[0], extra: true }],
       }),
     ).toBe(false);
+  });
+});
+
+describe("the sourcing_find_more_proposal result", () => {
+  const schema = toolResultDataSchemas.sourcing_find_more_proposal;
+  const sample = samples.sourcing_find_more_proposal;
+
+  it("refuses an unreadable expiry, an empty pack, a bad count and an unknown key", () => {
+    for (const changed of [
+      { expiresAt: "tomorrow" },
+      { briefVersionNumber: 0 },
+      { requestedMatchCount: 0 },
+      { costCapMicroUsd: -1 },
+      { pack: { ...sample.pack, runNumber: 0 } },
+      { pack: { ...sample.pack, matches: -1 } },
+      { pack: { ...sample.pack, extra: true } },
+      { pack: { packId: guid } },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
+  });
+});
+
+describe("the sourcing_feedback result", () => {
+  const schema = toolResultDataSchemas.sourcing_feedback;
+  const sample = samples.sourcing_feedback;
+
+  it("reports bulk decisions apart from one-by-one decisions, in every count", () => {
+    expect(schema.safeParse(sample).success).toBe(true);
+    for (const counts of [
+      { oneByOne: 1 },
+      { agentBatch: 1 },
+      { agentBatch: -1, oneByOne: 0 },
+      { agentBatch: 0, oneByOne: 0, other: 1 },
+    ]) {
+      expect(
+        schema.safeParse({ ...sample, customCounts: counts }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("carries no free text: a reason is a standard code, a Brain item or a count", () => {
+    for (const changed of [
+      { customCounts: { agentBatch: 0, oneByOne: 1, text: "too loud" } },
+      {
+        standardReasons: [{ ...sample.standardReasons[0], code: "too_loud" }],
+      },
+      {
+        standardReasons: [{ ...sample.standardReasons[0], note: "x" }],
+      },
+      {
+        brainReasons: [{ ...sample.brainReasons[0], text: "x".repeat(201) }],
+      },
+      { brainReasons: [{ ...sample.brainReasons[0], text: "" }] },
+      {
+        brainReasons: Array.from({ length: 11 }, () => sample.brainReasons[0]),
+      },
+      { runCount: 0 },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
   });
 });

@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { SourcingBriefChange } from "@/features/chat/components/sourcing-brief-change";
 import {
   briefItemMessageKey,
   briefSourceMessageKey,
@@ -88,6 +89,9 @@ export function SourcingBriefCard({
           );
         })}
       </ul>
+      {model.change === null ? null : (
+        <SourcingBriefChange change={model.change} />
+      )}
     </Card>
   );
 }

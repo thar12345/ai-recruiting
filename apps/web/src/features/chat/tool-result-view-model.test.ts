@@ -40,7 +40,12 @@ import {
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingBriefChangedFixture,
   sourcingBriefEmptyFixture,
+  sourcingFeedbackApprovalsOnlyFixture,
+  sourcingFeedbackEmptyFixture,
+  sourcingFeedbackFixture,
+  sourcingFindMoreProposalFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
   sourcingQuestionCompaniesFixture,
@@ -1188,5 +1193,157 @@ describe("pack openers", () => {
         toolCallId: listCall.toolCallId,
       })),
     );
+  });
+});
+
+describe("the Find more and revision views", () => {
+  it("models a Find more proposal for its card, with the cap in dollars and the run it continues", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "sourcing_find_more_proposal",
+        sourcingFindMoreProposalFixture,
+      ),
+    );
+    if (
+      view.kind !== "sourcing_find_more_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed Find more");
+    expect(view.view.model).toEqual({
+      briefVersionNumber: 7,
+      companyName: "Northwind Synthetic",
+      costCapUsd: 2.5,
+      matches: 12,
+      nearMisses: 2,
+      packNumber: 3,
+      requestedMatchCount: 50,
+      roleHref: roleHref(ids.roleA1),
+      roleTitle: "Staff Engineer",
+      threadNumber: 2,
+    });
+    expect(JSON.stringify(view.view.model)).not.toContain(
+      sourcingFindMoreProposalFixture.pack.packId,
+    );
+  });
+
+  it("models feedback counts with bulk decisions apart and a total beside them", () => {
+    const view = toToolCallView(
+      okCall("sourcing_feedback", sourcingFeedbackFixture),
+    );
+    if (view.kind !== "sourcing_feedback" || view.view.state !== "ready")
+      throw new Error("expected ready feedback");
+    expect(view.view.model.rejected).toEqual({
+      agentBatch: 3,
+      oneByOne: 5,
+      total: 8,
+    });
+    expect(view.view.model.approved.total).toBe(4);
+    expect(view.view.model.standardReasons[0]).toEqual({
+      briefItem: "seniority",
+      code: "too_senior",
+      counts: { agentBatch: 3, oneByOne: 2, total: 5 },
+      direction: "lower",
+    });
+    expect(view.view.model.custom.total).toBe(1);
+    expect(view.view.model.runCount).toBe(2);
+  });
+
+  it("draws feedback with approvals only, and none at all as an empty result", () => {
+    expect(
+      toToolCallView(
+        okCall("sourcing_feedback", sourcingFeedbackApprovalsOnlyFixture),
+      ).view.state,
+    ).toBe("ready");
+    expect(
+      toToolCallView(okCall("sourcing_feedback", sourcingFeedbackEmptyFixture))
+        .view,
+    ).toEqual({
+      messageKey: "toolResult.empty.sourcingFeedback",
+      state: "empty",
+    });
+    expect(keyExists("toolResult.empty.sourcingFeedback.title")).toBe(true);
+  });
+
+  it("models a brief change as the brief with each changed item as it stood and as it stands", () => {
+    const view = toToolCallView(
+      okCall("sourcing_brief", sourcingBriefChangedFixture),
+    );
+    if (view.kind !== "sourcing_brief" || view.view.state !== "ready")
+      throw new Error("expected a ready brief");
+    const { change } = view.view.model;
+    expect(change).not.toBeNull();
+    expect(change?.fromVersion).toBe(7);
+    expect(change?.toVersion).toBe(8);
+    const [item] = change?.items ?? [];
+    expect(item?.key).toBe("seniority");
+    expect(item?.direction).toBe("lower");
+    expect(item?.before.items.seniority.answer?.levels).toEqual([
+      "senior",
+      "lead",
+    ]);
+    expect(item?.after.items.seniority.answer?.levels).toEqual([
+      "mid",
+      "senior",
+    ]);
+    // The other items are the brief's own, so the card words them the same way.
+    expect(item?.before.items.location).toEqual(
+      sourcingBriefChangedFixture.brief.items.location,
+    );
+  });
+
+  it("models a brief with no change as no change", () => {
+    const view = toToolCallView(
+      okCall("sourcing_brief", sourcingBriefReadyFixture),
+    );
+    if (view.kind !== "sourcing_brief" || view.view.state !== "ready")
+      throw new Error("expected a ready brief");
+    expect(view.view.model.change).toBeNull();
+  });
+
+  it.each([
+    ["brief_changed_since_search", "briefChangedSinceSearch"],
+    ["no_search", "noSearch"],
+    ["not_newest_pack", "notNewestPack"],
+    ["pack_not_finished", "packNotFinished"],
+    ["plan_exhausted", "planExhausted"],
+    ["search_not_approved", "searchNotApproved"],
+  ])(
+    "says why Find more was refused for %s without drawing the reason",
+    (reason, key) => {
+      const view = toToolCallView(
+        stateCall("sourcing_find_more_proposal", {
+          code: "state_conflict",
+          reason,
+          status: "refused",
+        }),
+      );
+      expect(view).toEqual({
+        kind: "sourcing_find_more_proposal",
+        view: {
+          messageKey: `notices.refused.findMore.${key}`,
+          state: "refused",
+        },
+      });
+      expect(keyExists(`notices.refused.findMore.${key}`)).toBe(true);
+      expect(JSON.stringify(view)).not.toContain(reason);
+    },
+  );
+
+  it("keeps the generic words for any other Find more refusal and for other kinds", () => {
+    const refused = (
+      kind: "sourcing_find_more_proposal" | "sourcing_search_proposal",
+      code: "invalid_input" | "state_conflict",
+      reason: string,
+    ) => toToolCallView(stateCall(kind, { code, reason, status: "refused" }));
+
+    expect(
+      refused("sourcing_find_more_proposal", "state_conflict", "run_active"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+    expect(
+      refused("sourcing_find_more_proposal", "invalid_input", "plan_exhausted"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.invalidInput" } });
+    expect(
+      refused("sourcing_search_proposal", "state_conflict", "plan_exhausted"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
   });
 });

@@ -1,4 +1,5 @@
 import {
+  candidateReviewStandardReasonCodes,
   roleDashboardFilters,
   roleLifecycleStatuses,
   sourcingBriefItemKeys,
@@ -44,6 +45,8 @@ export const toolResultKinds = Object.freeze([
   "company_lookup_results",
   "candidate_profile",
   "sourcing_search_proposal",
+  "sourcing_find_more_proposal",
+  "sourcing_feedback",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -180,6 +183,20 @@ const searchProposalCompanies = z.strictObject({
   quantifier: z.enum(sourcingBriefQuantifiers),
   total: z.int().min(0).max(50),
 });
+
+/**
+ * How many decisions came from each way of deciding. A decision the agent
+ * proposed for several candidates at once and the Member confirmed counts in
+ * `agentBatch`; a decision made one candidate at a time counts in `oneByOne`.
+ * They are reported apart so a bulk confirmation does not read as many
+ * separate judgements.
+ */
+const feedbackCounts = z.strictObject({
+  agentBatch: z.int().min(0),
+  oneByOne: z.int().min(0),
+});
+
+const feedbackBrainReasonTextMaximum = 200;
 
 const company = z.strictObject({
   companyId: z.guid(),
@@ -331,6 +348,64 @@ export const toolResultDataSchemas = Object.freeze({
         searchProposalMaximumBytes,
       { message: "The proposal is too large for its card." },
     ),
+  /**
+   * The paid continuation of a search the agent proposes: the next searches of
+   * the same plan, as a new pack that carries the pack it continues. Nothing
+   * runs until the Member confirms the card.
+   */
+  sourcing_find_more_proposal: z.strictObject({
+    briefVersionNumber: z.int().min(1),
+    companyName: z.string(),
+    costCapMicroUsd: z.int().min(0),
+    expiresAt: z.iso.datetime({ offset: true }),
+    pack: z.strictObject({
+      matches: z.int().min(0),
+      nearMisses: z.int().min(0),
+      packId: z.guid(),
+      runNumber: z.int().min(1),
+      threadNumber: z.int().min(1),
+    }),
+    proposalId: z.guid(),
+    requestedMatchCount: z.int().min(1),
+    roleId: z.guid(),
+    roleTitle: z.string(),
+  }),
+  /**
+   * The reasons the Member gave for the rejections of a search's pack and the
+   * packs it continued, as counts. A standard reason carries the brief item it
+   * points at and the way that answer leans. A Role Brain reason carries the
+   * Brain's own text. Custom wording and notes are Member-written and about a
+   * candidate, so only their count is reported.
+   */
+  sourcing_feedback: z.strictObject({
+    brainReasons: z
+      .array(
+        z.strictObject({
+          counts: feedbackCounts,
+          itemId: z.guid(),
+          text: z.string().min(1).max(feedbackBrainReasonTextMaximum),
+        }),
+      )
+      .max(10),
+    customCounts: feedbackCounts,
+    decided: z.strictObject({
+      approved: feedbackCounts,
+      rejected: feedbackCounts,
+    }),
+    packId: z.guid(),
+    roleId: z.guid(),
+    runCount: z.int().min(1),
+    standardReasons: z
+      .array(
+        z.strictObject({
+          briefItem: z.enum(sourcingBriefItemKeys),
+          code: z.enum(candidateReviewStandardReasonCodes),
+          counts: feedbackCounts,
+          direction: z.enum(["higher", "lower"]).nullable(),
+        }),
+      )
+      .max(candidateReviewStandardReasonCodes.length),
+  }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
     focus: z.strictObject({
@@ -649,6 +724,12 @@ export const toolResultSchemas = Object.freeze({
   ),
   sourcing_search_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.sourcing_search_proposal,
+  ),
+  sourcing_find_more_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_find_more_proposal,
+  ),
+  sourcing_feedback: toolResultEnvelopeSchema(
+    toolResultDataSchemas.sourcing_feedback,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

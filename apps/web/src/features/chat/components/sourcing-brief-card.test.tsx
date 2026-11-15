@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   okCall,
+  sourcingBriefChangedFixture,
   sourcingBriefEmptyFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
@@ -103,5 +104,28 @@ describe("SourcingBriefCard", () => {
     renderWithIntl(<SourcingBriefCard model={modelOf(sourcingBriefFixture)} />);
 
     expect(screen.getByRole("list", { name: "Brief items" })).toBeVisible();
+  });
+
+  it("draws no change block for a brief that changed nothing already answered", () => {
+    renderWithIntl(
+      <SourcingBriefCard model={modelOf(sourcingBriefReadyFixture)} />,
+    );
+    expect(screen.queryByText("What changed")).toBeNull();
+  });
+
+  it("shows an answer that changed as Before and After, with the way it moved said in words", () => {
+    renderWithIntl(
+      <SourcingBriefCard model={modelOf(sourcingBriefChangedFixture)} />,
+    );
+
+    const change = screen.getByRole("region", { name: "What changed" });
+    expect(change).toBeVisible();
+    expect(
+      within(change).getByText("Brief version 7 to version 8"),
+    ).toBeVisible();
+    expect(within(change).getByText("Seniority")).toBeVisible();
+    expect(change).toHaveTextContent("Before: Senior and Lead");
+    expect(change).toHaveTextContent("After: Mid-level and Senior");
+    expect(within(change).getByText("Lower than before")).toBeVisible();
   });
 });

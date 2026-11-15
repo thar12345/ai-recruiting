@@ -45,6 +45,9 @@ import {
   sourcingPackListEmptyFixture,
   sourcingPackListFixture,
   sourcingRunProposalFixture,
+  sourcingFeedbackEmptyFixture,
+  sourcingFeedbackFixture,
+  sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
@@ -78,6 +81,8 @@ const readyCalls = [
   okCall("candidate_profile", candidateProfileFixture),
   okCall("sourcing_run_proposal", sourcingRunProposalFixture),
   okCall("sourcing_search_proposal", sourcingSearchProposalFixture),
+  okCall("sourcing_find_more_proposal", sourcingFindMoreProposalFixture),
+  okCall("sourcing_feedback", sourcingFeedbackFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -104,6 +109,8 @@ const readyText: Record<
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
   sourcing_search_proposal: "Run this search",
+  sourcing_find_more_proposal: "Find more people",
+  sourcing_feedback: "What you decided",
 };
 
 const noop = () => undefined;
@@ -295,6 +302,75 @@ describe("tool result components", () => {
     ).toBeVisible();
     expect(within(region).getByText("Spends at most $2.50")).toBeVisible();
     expect(within(region).getByText("2 web searches")).toBeVisible();
+  });
+
+  it("draws an empty feedback read as an empty result", () => {
+    renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_feedback", sourcingFeedbackEmptyFixture)}
+      />,
+    );
+    expect(screen.getByText("No decisions to read yet")).toBeVisible();
+  });
+
+  it("frames a proposed Find more in the card that confirms it", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall(
+          "sourcing_find_more_proposal",
+          sourcingFindMoreProposalFixture,
+        )}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByRole("button", { name: "Confirm" }),
+    ).toBeVisible();
+    expect(within(region).getByText("Spends at most $2.50")).toBeVisible();
+  });
+
+  it("says why Find more was refused from a closed reason, and keeps any other reason to itself", () => {
+    const refused = renderWithIntl(
+      <ToolResultView
+        call={stateCall("sourcing_find_more_proposal", {
+          code: "state_conflict",
+          reason: "plan_exhausted",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(screen.getByText(/no searches left in its plan/u)).toBeVisible();
+    expect(document.body).not.toHaveTextContent("plan_exhausted");
+    refused.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("sourcing_find_more_proposal", {
+          code: "state_conflict",
+          reason: "something_internal",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("That can't be done in its current state."),
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent("something_internal");
   });
 
   it("explains a refusal from its code and never draws the reason", () => {

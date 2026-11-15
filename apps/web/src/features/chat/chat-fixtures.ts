@@ -351,6 +351,47 @@ export const sourcingBriefReadyFixture: ToolResultData<"sourcing_brief"> = {
   versionNumber: 7,
 };
 
+/** A save that moved an answered seniority lower, as the brief card draws it. */
+export const sourcingBriefChangedFixture: ToolResultData<"sourcing_brief"> = {
+  ...sourcingBriefReadyFixture,
+  brief: briefWith({
+    ...sourcingBriefReadyFixture.brief.items,
+    seniority: briefAnswer({
+      any: false,
+      leadsTeam: null,
+      levels: ["mid", "senior"],
+      maxYears: 10,
+      minYears: 5,
+    }),
+  }),
+  change: {
+    fromVersion: 7,
+    items: [
+      {
+        after: briefAnswer({
+          any: false,
+          leadsTeam: null,
+          levels: ["mid", "senior"],
+          maxYears: 10,
+          minYears: 5,
+        }),
+        before: briefAnswer({
+          any: false,
+          leadsTeam: true,
+          levels: ["senior", "lead"],
+          maxYears: 12,
+          minYears: 6,
+        }),
+        direction: "lower",
+        item: "seniority",
+      },
+    ],
+    toVersion: 8,
+  },
+  source: "agent",
+  versionNumber: 8,
+};
+
 const questionToolCallId = "00000000-0000-4000-8000-000000000e91";
 
 /** A required question about location, as the agent asks it with two suggestions. */
@@ -741,6 +782,82 @@ export const sourcingRunProposalUntitledFixture: ToolResultData<"sourcing_run_pr
   {
     ...sourcingRunProposalFixture,
     thread: { number: 1, title: null },
+  };
+
+export const sourcingFindMoreProposalFixture: ToolResultData<"sourcing_find_more_proposal"> =
+  {
+    briefVersionNumber: 7,
+    companyName: "Northwind Synthetic",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    pack: {
+      matches: 12,
+      nearMisses: 2,
+      packId: chatFixtureIds.packA1,
+      runNumber: 3,
+      threadNumber: 2,
+    },
+    proposalId: "00000000-0000-4000-8000-000000000e02",
+    requestedMatchCount: 50,
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+  };
+
+/** Eight rejections, three confirmed in bulk, with every kind of reason. */
+export const sourcingFeedbackFixture: ToolResultData<"sourcing_feedback"> = {
+  brainReasons: [
+    {
+      counts: { agentBatch: 0, oneByOne: 1 },
+      itemId: "00000000-0000-4000-8000-000000000e41",
+      text: "No agency recruiters",
+    },
+  ],
+  customCounts: { agentBatch: 0, oneByOne: 1 },
+  decided: {
+    approved: { agentBatch: 0, oneByOne: 4 },
+    rejected: { agentBatch: 3, oneByOne: 5 },
+  },
+  packId: chatFixtureIds.packA1,
+  roleId: chatFixtureIds.roleA1,
+  runCount: 2,
+  standardReasons: [
+    {
+      briefItem: "seniority",
+      code: "too_senior",
+      counts: { agentBatch: 3, oneByOne: 2 },
+      direction: "lower",
+    },
+    {
+      briefItem: "target_companies",
+      code: "wrong_industry",
+      counts: { agentBatch: 0, oneByOne: 1 },
+      direction: null,
+    },
+  ],
+};
+
+/** Approved people and no rejections: nothing to refine from. */
+export const sourcingFeedbackApprovalsOnlyFixture: ToolResultData<"sourcing_feedback"> =
+  {
+    ...sourcingFeedbackFixture,
+    brainReasons: [],
+    customCounts: { agentBatch: 0, oneByOne: 0 },
+    decided: {
+      approved: { agentBatch: 0, oneByOne: 4 },
+      rejected: { agentBatch: 0, oneByOne: 0 },
+    },
+    standardReasons: [],
+  };
+
+/** No decisions at all: the card is the empty state. */
+export const sourcingFeedbackEmptyFixture: ToolResultData<"sourcing_feedback"> =
+  {
+    ...sourcingFeedbackApprovalsOnlyFixture,
+    decided: {
+      approved: { agentBatch: 0, oneByOne: 0 },
+      rejected: { agentBatch: 0, oneByOne: 0 },
+    },
+    runCount: 1,
   };
 
 export const sourcingSearchProposalFixture: ToolResultData<"sourcing_search_proposal"> =
