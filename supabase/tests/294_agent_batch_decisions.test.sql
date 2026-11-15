@@ -175,7 +175,7 @@ where id = '00000000-0000-4000-8000-000000294441';
 
 set local role provena_web;
 select outcome, conversation_id, turn_id, runner_token from private.request_agent_turn(
-  '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001', null,
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401', null,
   'Reject the near misses from big banks', null, null, pg_catalog.gen_random_uuid(), null,
   pg_catalog.gen_random_uuid()) \gset t_
 select is(:'t_outcome'::text, 'started', 'the Member starts a chat turn');
@@ -183,20 +183,20 @@ select is(:'t_outcome'::text, 'started', 'the Member starts a chat turn');
 \set call1 '00000000-0000-4000-8000-000000294451'
 \set call2 '00000000-0000-4000-8000-000000294452'
 select is((select outcome from private.begin_agent_tool_call(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'t_turn_id'::uuid, :'t_runner_token'::uuid, :'call1'::uuid, 'call-1',
     'sourcing_propose_decisions', 1, 'candidate_decision', 'none', '{"roleId": "x"}')),
   'begun', 'the first decision proposal begins as a candidate decision tool call');
 select is((select outcome from private.begin_agent_tool_call(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'t_turn_id'::uuid, :'t_runner_token'::uuid, :'call2'::uuid, 'call-2',
     'sourcing_propose_decisions', 1, 'candidate_decision', 'none', '{"roleId": "x"}')),
   'begun', 'the second decision proposal begins too');
 
 select outcome, proposal_id, proposal_sha256 from private.create_agent_proposed_action(
-  '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
   :'t_turn_id'::uuid, :'t_runner_token'::uuid, :'call1'::uuid, 'candidate_decision',
-  pg_catalog.jsonb_build_object('roleId', '00000000-0000-4000-8000-000000029031',
+  pg_catalog.jsonb_build_object('roleId', '00000000-0000-4000-8000-000000029431',
     'items', pg_catalog.jsonb_build_array(
       pg_catalog.jsonb_build_object('key', '00000000-0000-4000-8000-0000002945a1'),
       pg_catalog.jsonb_build_object('key', '00000000-0000-4000-8000-0000002945a2'),
@@ -204,22 +204,22 @@ select outcome, proposal_id, proposal_sha256 from private.create_agent_proposed_
   '{"title": "Reject near misses"}', '[]') \gset p1_
 select is(:'p1_outcome'::text, 'created', 'a candidate decision proposal is created with item keys');
 select outcome, proposal_id, proposal_sha256 from private.create_agent_proposed_action(
-  '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
   :'t_turn_id'::uuid, :'t_runner_token'::uuid, :'call2'::uuid, 'candidate_decision',
-  pg_catalog.jsonb_build_object('roleId', '00000000-0000-4000-8000-000000029031',
+  pg_catalog.jsonb_build_object('roleId', '00000000-0000-4000-8000-000000029431',
     'items', pg_catalog.jsonb_build_array(
       pg_catalog.jsonb_build_object('key', '00000000-0000-4000-8000-0000002945b1'))),
   '{"title": "Another batch"}', '[]') \gset p2_
 select is(:'p2_outcome'::text, 'created', 'a second proposal nobody confirms is created');
 select is((select outcome from private.settle_agent_tool_call(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'t_turn_id'::uuid, :'t_runner_token'::uuid, :'call1'::uuid, 'proposed', null,
     'candidate_decision_proposal',
     pg_catalog.jsonb_build_object('status', 'proposed', 'proposalId', :'p1_proposal_id'::uuid, 'data', '{}'::jsonb),
     pg_catalog.jsonb_build_object('proposalId', :'p1_proposal_id'::uuid, 'status', 'proposed'), null)),
   'settled', 'the first tool call settles as proposed');
 select is((select outcome from private.settle_agent_tool_call(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'t_turn_id'::uuid, :'t_runner_token'::uuid, :'call2'::uuid, 'proposed', null,
     'candidate_decision_proposal',
     pg_catalog.jsonb_build_object('status', 'proposed', 'proposalId', :'p2_proposal_id'::uuid, 'data', '{}'::jsonb),
@@ -229,7 +229,7 @@ select is((select outcome from private.settle_agent_tool_call(
 -- The Member confirms the first proposal and leaves the second alone.
 \set k1 '00000000-0000-4000-8000-0000002945c1'
 select is((select outcome from private.begin_agent_proposed_action(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'p1_proposal_id'::uuid, :'p1_proposal_sha256', '{}', :'k1'::uuid)),
   'begun', 'the Member begins confirming the first proposal');
 
@@ -237,19 +237,19 @@ select is((select pg_catalog.jsonb_build_array(
     loaded.proposal_json ->> 'turnId', loaded.proposal_json ->> 'toolCallId',
     loaded.proposal_json ?| array['payload', 'payloadJson', 'display', 'displayJson'])
   from private.load_agent_proposed_action(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'p1_proposal_id'::uuid) as loaded),
   pg_catalog.jsonb_build_array(:'t_turn_id'::text, :'call1'::text, false),
   'the card read names the turn and tool call of the first proposal row and never its payload');
 select is((select pg_catalog.jsonb_build_array(
     loaded.proposal_json ->> 'turnId', loaded.proposal_json ->> 'toolCallId')
   from private.load_agent_proposed_action(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
     :'p2_proposal_id'::uuid) as loaded),
   pg_catalog.jsonb_build_array(:'t_turn_id'::text, :'call2'::text),
   'the second proposal row names its own tool call under the same turn');
 
-\set cb1 '{"schemaVersion":5,"view":"agent_batch","conversationId":"__CONV__","turnId":"__TURN__","toolCallId":"__CALL1__","cardOrdinal":1,"cardsShown":3,"band":"near_miss","promptVersionId":"00000000-0000-4000-8000-000000029071","dwellMs":null,"dialogOpenMs":null,"firstReasonCode":"too_senior","source":"agent_proposal","proposedActionId":"__PROP1__"}'
+\set cb1 '{"schemaVersion":5,"view":"agent_batch","conversationId":"__CONV__","turnId":"__TURN__","toolCallId":"__CALL1__","cardOrdinal":1,"cardsShown":3,"band":"near_miss","promptVersionId":"00000000-0000-4000-8000-000000029471","dwellMs":null,"dialogOpenMs":null,"firstReasonCode":"too_senior","source":"agent_proposal","proposedActionId":"__PROP1__"}'
 select pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(:'cb1',
   '__CONV__', :'t_conversation_id'), '__TURN__', :'t_turn_id'), '__CALL1__', :'call1'), '__PROP1__', :'p1_proposal_id') as ctx \gset cb1_
 select pg_catalog.jsonb_build_object('v', 1, 'kind', 'proposal', 'proposedActionId', :'p1_proposal_id'::uuid,
@@ -262,9 +262,9 @@ select pg_catalog.jsonb_build_object('v', 1, 'kind', 'proposal', 'proposedAction
 -- 5. The reject door under the confirming proposal's context.
 select pg_catalog.set_config('provena.agent_context', :'pc1_ctx', true);
 select outcome, receipt_json from private.reject_reviewed_candidate(
-  '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
-  '00000000-0000-4000-8000-000000029031', :'a_completed_run_id'::uuid, :'a1_id'::uuid,
-  :'a1_cand'::uuid, :'a1_snap'::uuid, '00000000-0000-4000-8000-000000029071', :'a1_lock'::bigint,
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+  '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid, :'a1_id'::uuid,
+  :'a1_cand'::uuid, :'a1_snap'::uuid, '00000000-0000-4000-8000-000000029471', :'a1_lock'::bigint,
   'pending', '00000000-0000-4000-8000-0000002945a1', pg_catalog.gen_random_uuid(),
   'standard', 'too_senior', 1, null, null, null, :'cb1_ctx'::jsonb, null) \gset rj_
 select is(:'rj_outcome'::text, 'rejected', 'Reject stores an agent batch decision under the confirming proposal');
@@ -275,16 +275,16 @@ select is((select decision_context_json from app.review_actions where sourcing_r
 select is((select decision_context_json ->> 'view' from app.review_actions where sourcing_run_result_id = :'a1_id'::uuid and action = 'reject'), 'agent_batch', 'the stored view tells a confirmed batch from a panel click');
 select is((select pg_catalog.jsonb_build_array(audit.agent_proposed_action_id = :'p1_proposal_id'::uuid, audit.agent_turn_id, audit.agent_tool_call_id, audit.actor_kind::text, audit.member_id)
   from app.audit_events as audit where audit.action = 'candidate_review.rejected' and audit.resource_id = :'a1_id'::uuid),
-  pg_catalog.jsonb_build_array(true, null, null, 'member', '00000000-0000-4000-8000-000000029011'::uuid),
+  pg_catalog.jsonb_build_array(true, null, null, 'member', '00000000-0000-4000-8000-000000029411'::uuid),
   'the rejection''s audit row names the proposal, with no turn or call, and its actor is the confirming Member');
 
 -- 6. The approve door under the same proposal.
 set local role provena_web;
 select pg_catalog.set_config('provena.agent_context', :'pc1_ctx', true);
 select outcome, receipt_json from private.approve_reviewed_candidate(
-  '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
-  '00000000-0000-4000-8000-000000029031', :'a_completed_run_id'::uuid, :'a2_id'::uuid,
-  :'a2_cand'::uuid, :'a2_snap'::uuid, '00000000-0000-4000-8000-000000029071', :'a2_lock'::bigint,
+  '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+  '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid, :'a2_id'::uuid,
+  :'a2_cand'::uuid, :'a2_snap'::uuid, '00000000-0000-4000-8000-000000029471', :'a2_lock'::bigint,
   'pending', '00000000-0000-4000-8000-0000002945a2', pg_catalog.gen_random_uuid(),
   (:'cb1_ctx'::jsonb || '{"cardOrdinal":2,"band":"match","firstReasonCode":"strong_trajectory"}'::jsonb),
   array['strong_trajectory'], 2, null, null::jsonb) \gset ap_
@@ -294,16 +294,16 @@ select pg_catalog.set_config('provena.agent_context', '', true);
 -- 7. The same item key replays after the candidate moved; a new key conflicts.
 select pg_catalog.set_config('provena.agent_context', :'pc1_ctx', true);
 select is((select outcome from private.reject_reviewed_candidate(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
-    '00000000-0000-4000-8000-000000029031', :'a_completed_run_id'::uuid, :'a1_id'::uuid,
-    :'a1_cand'::uuid, :'a1_snap'::uuid, '00000000-0000-4000-8000-000000029071', :'a1_lock'::bigint,
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid, :'a1_id'::uuid,
+    :'a1_cand'::uuid, :'a1_snap'::uuid, '00000000-0000-4000-8000-000000029471', :'a1_lock'::bigint,
     'pending', '00000000-0000-4000-8000-0000002945a1', pg_catalog.gen_random_uuid(),
     'standard', 'too_senior', 1, null, null, null, :'cb1_ctx'::jsonb, null)),
   'replayed', 'the same item key and context replay after the candidate was decided');
 select is((select outcome from private.reject_reviewed_candidate(
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
-    '00000000-0000-4000-8000-000000029031', :'a_completed_run_id'::uuid, :'a1_id'::uuid,
-    :'a1_cand'::uuid, :'a1_snap'::uuid, '00000000-0000-4000-8000-000000029071', :'a1_lock'::bigint,
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    '00000000-0000-4000-8000-000000029431', :'a_completed_run_id'::uuid, :'a1_id'::uuid,
+    :'a1_cand'::uuid, :'a1_snap'::uuid, '00000000-0000-4000-8000-000000029471', :'a1_lock'::bigint,
     'pending', '00000000-0000-4000-8000-0000002945a9', pg_catalog.gen_random_uuid(),
     'standard', 'too_senior', 1, null, null, null, :'cb1_ctx'::jsonb, null)),
   'state_conflict', 'a new key on a candidate that moved is a state conflict');
@@ -314,17 +314,17 @@ select pg_catalog.set_config('provena.agent_context', :'pc2_ctx', true);
 select throws_ok(pg_catalog.format($sql$select outcome from private.reject_reviewed_candidate(
     %L, %L, %L, %L, %L, %L, %L, %L, %s::bigint, 'pending', %L, pg_catalog.gen_random_uuid(),
     'standard', 'too_senior', 1, null, null, null, %L::jsonb, null)$sql$,
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
-    '00000000-0000-4000-8000-000000029031', :'a_completed_run_id', :'a3_id', :'a3_cand', :'a3_snap',
-    '00000000-0000-4000-8000-000000029071', :'a3_lock', '00000000-0000-4000-8000-0000002945a3', :'cb1_ctx'),
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    '00000000-0000-4000-8000-000000029431', :'a_completed_run_id', :'a3_id', :'a3_cand', :'a3_snap',
+    '00000000-0000-4000-8000-000000029471', :'a3_lock', '00000000-0000-4000-8000-0000002945a3', :'cb1_ctx'),
   '42501', 'agent_context_rejected', 'a proposal nobody is confirming cannot stamp a decision');
 select pg_catalog.set_config('provena.agent_context', :'pc3_ctx', true);
 select throws_ok(pg_catalog.format($sql$select outcome from private.reject_reviewed_candidate(
     %L, %L, %L, %L, %L, %L, %L, %L, %s::bigint, 'pending', %L, pg_catalog.gen_random_uuid(),
     'standard', 'too_senior', 1, null, null, null, %L::jsonb, null)$sql$,
-    '00000000-0000-4000-8000-000000029011', '00000000-0000-4000-8000-000000029001',
-    '00000000-0000-4000-8000-000000029031', :'a_completed_run_id', :'a3_id', :'a3_cand', :'a3_snap',
-    '00000000-0000-4000-8000-000000029071', :'a3_lock', '00000000-0000-4000-8000-0000002945a3', :'cb1_ctx'),
+    '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401',
+    '00000000-0000-4000-8000-000000029431', :'a_completed_run_id', :'a3_id', :'a3_cand', :'a3_snap',
+    '00000000-0000-4000-8000-000000029471', :'a3_lock', '00000000-0000-4000-8000-0000002945a3', :'cb1_ctx'),
   '42501', 'agent_context_rejected', 'another confirm key cannot stamp a decision either');
 select pg_catalog.set_config('provena.agent_context', '', true);
 
@@ -345,8 +345,8 @@ select is((select pg_catalog.count(*)::integer from app.audit_events as audit
   'no other decision row of the batch lacks the proposal');
 set local role provena_web;
 select is((select pg_catalog.count(*)::integer
-  from private.load_agent_turn_audit('00000000-0000-4000-8000-000000029011',
-    '00000000-0000-4000-8000-000000029001', :'t_turn_id'::uuid) as audit,
+  from private.load_agent_turn_audit('00000000-0000-4000-8000-000000029411',
+    '00000000-0000-4000-8000-000000029401', :'t_turn_id'::uuid) as audit,
     pg_catalog.jsonb_array_elements(audit.actions_json) as entry(value)
   where entry.value ->> 'via' = 'proposal'
     and entry.value ->> 'action' in ('candidate_review.approved', 'candidate_review.rejected')
