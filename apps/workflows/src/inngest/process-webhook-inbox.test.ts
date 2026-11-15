@@ -122,6 +122,7 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     Awaited<ReturnType<SendingFactStore["loadCompletionSnapshot"]>>
   >["enrollmentStatus"] = "active";
   throwOnObservation = false;
+  ignoreObservation = false;
   hardBounceAnswer: unknown = {
     campaignMembershipId: membershipId,
     contactMethodId,
@@ -197,6 +198,7 @@ class FakeDatabase implements ProcessWebhookInboxDatabase {
     request: Parameters<SendingWebhookStore["recordSendingObservation"]>[0],
   ) => {
     if (this.throwOnObservation) throw new Error("private database detail");
+    if (this.ignoreObservation) return { outcome: "ignored" as const };
     this.observations.push(request);
     return {
       ...this.observationRecord,
@@ -481,6 +483,28 @@ describe("process webhook inbox", () => {
       ]);
     },
   );
+
+  it("finalizes privacy-rejected legacy mail without message or classification side effects", async () => {
+    database.ignoreObservation = true;
+    database.deliveries = [
+      claimed({
+        eventType: "reply_received",
+        payload: payload("reply_received"),
+      }),
+    ];
+    const result = await run();
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({
+      informational: 1,
+      applied: 0,
+      pendingConsumer: 0,
+    });
+    expect(database.replies).toEqual([]);
+    expect(database.unattributed).toEqual([]);
+    expect(database.contentAttachments).toEqual([]);
+    expect(database.alerts).toEqual([]);
+    expect(database.finalized[0]).toMatchObject({ outcome: "informational" });
+  });
 
   it("records a bounce campaign as routing evidence, not a message identifier", async () => {
     database.deliveries = [

@@ -1,5 +1,6 @@
 import type {
   HardBounceEvidenceStore,
+  InboundObservationRecord,
   SendingFactStore,
   SendingIdentityResolution,
   SendingObservationKind,
@@ -20,7 +21,7 @@ export type AcceptedSendingWebhook =
       webhookInboxId: string;
     }>
   | Readonly<{
-      outcome: "connection_not_found";
+      outcome: "connection_not_found" | "ignored";
     }>
   | Readonly<{
       outcome: "duplicate";
@@ -54,6 +55,10 @@ export interface SendingWebhookStore
       correlationId: string;
       dedupeKey: string;
       eventType: string;
+      mailboxAddress: string | null;
+      leadEmail: string | null;
+      replySenderEmail: string | null;
+      occurredAt: Date;
       payload: unknown;
       payloadSha256: string;
       receivedAt: Date;
@@ -118,15 +123,7 @@ export interface SendingWebhookStore
         subject: string | null;
       }> | null;
     }>,
-  ) => Promise<
-    Readonly<{
-      applicationState: "applied" | "not_applicable" | "pending";
-      kind: SendingObservationKind;
-      observationId: string;
-      outcome: "attribution_pending" | "conflict" | "duplicate" | "recorded";
-      sequenceEnrollmentId: string | null;
-    }>
-  >;
+  ) => Promise<InboundObservationRecord>;
   readonly recordSendingWebhookFailure: (
     request: Readonly<{
       claimToken: string;
@@ -277,8 +274,15 @@ export function createSendingWebhookRepository(
       input: Parameters<SendingWebhookStore["acceptInstantlyWebhook"]>[0],
     ) {
       const publicId = uuid(input.connectionPublicId);
+
       const correlationId = uuid(input.correlationId);
       if (
+        !date(input.occurredAt) ||
+        (input.mailboxAddress !== null &&
+          observedEmail(input.mailboxAddress) === null) ||
+        (input.leadEmail !== null && observedEmail(input.leadEmail) === null) ||
+        (input.replySenderEmail !== null &&
+          observedEmail(input.replySenderEmail) === null) ||
         publicId === null ||
         correlationId === null ||
         !date(input.authenticatedAt) ||
@@ -297,8 +301,7 @@ export function createSendingWebhookRepository(
           accepted.outcome,
           accepted.webhook_inbox_id::text as "webhookInboxId",
           accepted.outbox_event_id::text as "outboxEventId"
-        from private.accept_webhook_event(
-          'instantly'::pg_catalog.text,
+        from private.accept_instantly_webhook(
           ${publicId}::pg_catalog.uuid,
           ${input.eventType}::pg_catalog.text,
           ${input.payload}::pg_catalog.jsonb,
@@ -306,13 +309,19 @@ export function createSendingWebhookRepository(
           ${input.dedupeKey}::pg_catalog.text,
           ${input.authenticatedAt}::pg_catalog.timestamptz,
           ${input.receivedAt}::pg_catalog.timestamptz,
-          ${correlationId}::pg_catalog.uuid
+          ${correlationId}::pg_catalog.uuid,
+          ${observedEmail(input.mailboxAddress)}::pg_catalog.text,
+          ${observedEmail(input.leadEmail)}::pg_catalog.text,
+          ${observedEmail(input.replySenderEmail)}::pg_catalog.text,
+          ${input.occurredAt}::pg_catalog.timestamptz
         ) as accepted
       `,
       );
       const row = oneRow(rows, createError);
-      if (row.outcome === "connection_not_found") {
-        return Object.freeze({ outcome: "connection_not_found" as const });
+      if (row.outcome === "connection_not_found" || row.outcome === "ignored") {
+        if (row.webhookInboxId !== null || row.outboxEventId !== null)
+          throw createError("invalid_result");
+        return Object.freeze({ outcome: row.outcome });
       }
       const webhookInboxId = uuid(row.webhookInboxId);
       if (webhookInboxId === null) throw createError("invalid_result");
@@ -657,12 +666,22 @@ export function createSendingWebhookRepository(
           ${input.replyContent?.replySenderAddress ?? null}::pg_catalog.text,
           ${input.replyContent?.addressDiffers ?? null}::pg_catalog.bool
         ) as recorded
-        cross join lateral private.load_sending_observation_route(
+        left join lateral private.load_sending_observation_route(
           recorded.observation_id
-        ) as route
+        ) as route on true
       `,
       );
       const row = oneRow(rows, createError);
+      if (row.outcome === "ignored") {
+        if (
+          row.observationId !== null ||
+          row.applicationState !== null ||
+          row.kind !== null ||
+          row.sequenceEnrollmentId !== null
+        )
+          throw createError("invalid_result");
+        return Object.freeze({ outcome: "ignored" as const });
+      }
       const observationId = uuid(row.observationId);
       const sequenceEnrollmentId =
         row.sequenceEnrollmentId === null

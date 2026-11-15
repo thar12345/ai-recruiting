@@ -1,0 +1,5 @@
+{
+  "status": "error",
+  "error": "account_exists",
+  "error_description": "Account already exists in another workspace"
+}

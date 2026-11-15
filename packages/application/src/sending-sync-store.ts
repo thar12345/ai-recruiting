@@ -124,6 +124,7 @@ export type ConnectionState = Readonly<{
 
 export type SyncBatchQuery = Readonly<{
   limit: number;
+  onlyUnobservedClientConnections?: boolean;
 }>;
 
 export type ProvisionedMailbox = Readonly<{
@@ -211,7 +212,12 @@ export function isValidSyncBatchQuery(query: SyncBatchQuery): boolean {
   return (
     Number.isInteger(query.limit) &&
     query.limit >= 1 &&
-    query.limit <= maximumSyncBatchSize
+    query.limit <=
+      (query.onlyUnobservedClientConnections === true
+        ? 10
+        : maximumSyncBatchSize) &&
+    (query.onlyUnobservedClientConnections === undefined ||
+      typeof query.onlyUnobservedClientConnections === "boolean")
   );
 }
 

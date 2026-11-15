@@ -29,7 +29,7 @@ function executor() {
     if (sql.includes("private.has_instantly_webhook_connection")) {
       return [{ exists: true }];
     }
-    if (sql.includes("private.accept_webhook_event")) {
+    if (sql.includes("private.accept_instantly_webhook")) {
       return [
         {
           outcome: "accepted",
@@ -174,6 +174,51 @@ describe("sending webhook repository", () => {
     ]);
   });
 
+  it("passes normalized evidence to admission and returns ignored without an inbox identity", async () => {
+    const execute = vi.fn(async () => [
+      { outcome: "ignored", webhookInboxId: null, outboxEventId: null },
+    ]);
+    const repository = createSendingWebhookRepository(execute);
+    await expect(
+      repository.acceptInstantlyWebhook({
+        occurredAt: now,
+        mailboxAddress: "sender@example.com",
+        leadEmail: "candidate@example.com",
+        replySenderEmail: "candidate@example.com",
+        authenticatedAt: now,
+        connectionPublicId: publicId,
+        correlationId,
+        dedupeKey: "a".repeat(64),
+        eventType: "reply_received",
+        payload: {
+          event_type: "reply_received",
+          timestamp: now.toISOString(),
+          email_account: " Sender@Example.com ",
+          lead_email: "Candidate@Example.com",
+          email: "Candidate@Example.com",
+          reply_text: "Synthetic private mail",
+        },
+        payloadSha256: "b".repeat(64),
+        receivedAt: now,
+      }),
+    ).resolves.toEqual({ outcome: "ignored" });
+    expect(execute).toHaveBeenCalledWith(
+      expect.anything(),
+      publicId,
+      "reply_received",
+      expect.anything(),
+      "b".repeat(64),
+      "a".repeat(64),
+      now,
+      now,
+      correlationId,
+      "sender@example.com",
+      "candidate@example.com",
+      "candidate@example.com",
+      now,
+    );
+  });
+
   it("maps the complete durable intake and processing contract", async () => {
     const execute = executor();
     const repository = createSendingWebhookRepository(execute);
@@ -188,7 +233,16 @@ describe("sending webhook repository", () => {
         correlationId,
         dedupeKey: "a".repeat(64),
         eventType: "email_sent",
-        payload: { event_type: "email_sent" },
+        occurredAt: now,
+        mailboxAddress: "sender@example.com",
+        leadEmail: "candidate@example.com",
+        replySenderEmail: null,
+        payload: {
+          event_type: "email_sent",
+          timestamp: now.toISOString(),
+          email_account: "sender@example.com",
+          lead_email: "candidate@example.com",
+        },
         payloadSha256: "b".repeat(64),
         receivedAt: now,
       }),

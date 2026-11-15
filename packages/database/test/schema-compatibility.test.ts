@@ -649,10 +649,10 @@ describe("schema compatibility", () => {
     // fields require the matching web and worker runtimes.
     // Inbound admission adds an ignored result; both runtimes must understand
     // the restrictive privacy boundary before retaining client mailbox content.
-    expect(MAX_SCHEMA_REVISION).toBe("20261115004812");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261115004812");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261115004812");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261115004812");
+    expect(MAX_SCHEMA_REVISION).toBe("20261115010335");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261115010335");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261115010335");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261115010335");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

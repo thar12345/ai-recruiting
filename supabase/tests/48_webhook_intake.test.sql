@@ -167,6 +167,17 @@ insert into app.provider_connections(
   (pg_temp.wh(30), 'instantly', 'global', 'global', 'Synthetic sending', 'connected', now(), '{}', '{}', null),
   (pg_temp.wh(31), 'instantly', 'workspace', 'revoked-workspace', 'Synthetic revoked', 'disconnected', now(), '{}', '{}', pg_temp.wh(11)),
   (pg_temp.wh(33), 'instantly', 'workspace', 'malformed-workspace', 'Malformed workspace proof', 'connected', now(), '{}', '{}', pg_temp.wh(11));
+create function pg_temp.known_mailbox(connection_id uuid, n integer) returns void language plpgsql as $fn$
+begin
+  insert into app.roles(id, company_id, title, status, time_zone, created_by_member_id)
+  values (pg_temp.wh(1000+n), pg_temp.wh(20), 'Intake mailbox ' || n, 'active', 'UTC', pg_temp.wh(11));
+  insert into app.sending_domains(id, company_id, role_id, domain_name, created_by_member_id, provider_connection_id)
+  values (pg_temp.wh(2000+n), pg_temp.wh(20), pg_temp.wh(1000+n), 'intake-' || n || '.example.test', pg_temp.wh(11), connection_id);
+  insert into app.sending_inboxes(id, sending_domain_id, company_id, local_part, email, first_name, last_name, title, provider_connection_id)
+  values (pg_temp.wh(3000+n), pg_temp.wh(2000+n), pg_temp.wh(20), 'sender', 'sender@intake-' || n || '.example.test', 'Synthetic', 'Sender', 'Recruiter', connection_id);
+end $fn$;
+select pg_temp.known_mailbox(pg_temp.wh(30), 30);
+
 update app.provider_connections
 set status = 'revoked', revoked_at = now() where id = pg_temp.wh(31);
 
@@ -227,7 +238,7 @@ from private.accept_webhook_event(
   'instantly',
   (select public_id from wh_conn where label = 'live'),
   'email_sent',
-  '{"event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test","workspace":"workspace-48"}'::jsonb,
+  '{"timestamp":"2026-09-10T12:00:00Z","email_account":"sender@intake-30.example.test","event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test","workspace":"workspace-48"}'::jsonb,
   pg_temp.sha('payload-one'),
   pg_temp.sha('delivery-one'),
   now() - interval '10 minutes',
@@ -256,8 +267,8 @@ select is(
   'workspace-48',
   'the first authenticated callback persists its non-secret workspace identity on the existing connection');
 
-select is((select outcome from wh_result where label = 'malformed-workspace'), 'accepted',
-  'an authenticated unknown event remains durable even when inert fields have future shapes');
+select is((select outcome from wh_result where label = 'malformed-workspace'), 'ignored',
+  'an authenticated unknown event without known mailbox identity is ignored before retention');
 select is(
   (select config_json ->> 'workspace_id' from app.provider_connections where id = pg_temp.wh(33)),
   null,
@@ -349,7 +360,7 @@ from private.accept_webhook_event(
   'instantly',
   (select public_id from wh_conn where label = 'live'),
   'email_sent',
-  '{"event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test","workspace":"workspace-48"}'::jsonb,
+  '{"timestamp":"2026-09-10T12:00:00Z","email_account":"sender@intake-30.example.test","event_type":"email_sent","campaign_id":"c-1","lead_email":"lead@example.test","workspace":"workspace-48"}'::jsonb,
   pg_temp.sha('payload-one'),
   pg_temp.sha('delivery-one'),
   -- A different receipt time and a different correlation id: the transport
@@ -389,6 +400,7 @@ insert into app.provider_connections(
   config_json, capabilities_json, created_by_member_id)
 values (pg_temp.wh(32), 'instantly', 'workspace', 'expiry-proof', 'Expiry proof',
   'connected', now(), '{}', '{}', pg_temp.wh(11));
+select pg_temp.known_mailbox(pg_temp.wh(32), 32);
 insert into wh_conn
 select 'expiry', public_id from app.provider_connections where id = pg_temp.wh(32);
 
@@ -397,7 +409,7 @@ insert into wh_result
 select 'expiry-first', accepted.outcome, accepted.webhook_inbox_id, accepted.outbox_event_id
 from private.accept_webhook_event(
   'instantly', (select public_id from wh_conn where label = 'expiry'), 'email_sent',
-  '{"event_type":"email_sent","workspace":"workspace-expiry"}'::jsonb,
+  '{"timestamp":"2026-09-10T12:00:00Z","email_account":"sender@intake-32.example.test","event_type":"email_sent","workspace":"workspace-expiry"}'::jsonb,
   pg_temp.sha('expiry-payload'), pg_temp.sha('expiry-delivery'), now(),
   now(), pg_temp.wh(920)) as accepted;
 set local role provena_migrator;
@@ -415,7 +427,7 @@ insert into wh_result
 select 'expiry-reuse', accepted.outcome, accepted.webhook_inbox_id, accepted.outbox_event_id
 from private.accept_webhook_event(
   'instantly', (select public_id from wh_conn where label = 'expiry'), 'email_sent',
-  '{"event_type":"email_sent","workspace":"workspace-expiry"}'::jsonb,
+  '{"timestamp":"2026-09-10T12:00:00Z","email_account":"sender@intake-32.example.test","event_type":"email_sent","workspace":"workspace-expiry"}'::jsonb,
   pg_temp.sha('expiry-payload'), pg_temp.sha('expiry-delivery'), now(), now(), pg_temp.wh(921)) as accepted;
 set local role provena_migrator;
 
@@ -432,6 +444,9 @@ update app.webhook_dedupe_keys set latest_webhook_inbox_id = null
 where provider_connection_id = pg_temp.wh(32);
 delete from app.webhook_inbox where provider_connection_id = pg_temp.wh(32);
 delete from app.webhook_dedupe_keys where provider_connection_id = pg_temp.wh(32);
+delete from app.sending_inboxes where id = pg_temp.wh(3032);
+delete from app.sending_domains where id = pg_temp.wh(2032);
+delete from app.roles where id = pg_temp.wh(1032);
 delete from app.provider_connections where id = pg_temp.wh(32);
 
 -- The control for the three assertions above: different content under the same
@@ -443,7 +458,7 @@ from private.accept_webhook_event(
   'instantly',
   (select public_id from wh_conn where label = 'live'),
   'email_bounced',
-  '{"event_type":"email_bounced","campaign_id":"c-1","lead_email":"lead@example.test"}'::jsonb,
+  '{"timestamp":"2026-09-10T12:00:00Z","email_account":"sender@intake-30.example.test","event_type":"email_bounced","campaign_id":"c-1","lead_email":"lead@example.test"}'::jsonb,
   pg_temp.sha('payload-two'),
   pg_temp.sha('delivery-two'),
   now(), now(),
@@ -524,7 +539,8 @@ cross join lateral private.accept_webhook_event(
   'instantly',
   (select public_id from wh_conn where label = 'live'),
   'email_sent',
-  pg_catalog.jsonb_build_object('event_type', 'email_sent', 'campaign_id', 'c-' || n),
+  pg_catalog.jsonb_build_object('event_type', 'email_sent', 'campaign_id', 'c-' || n,
+    'email_account', 'sender@intake-30.example.test', 'timestamp', '2026-09-10T12:00:00Z'),
   pg_temp.sha('bulk-payload-' || n), pg_temp.sha('bulk-delivery-' || n),
   now(), now(), '48000000-0000-4000-8000-000000000906') as accepted;
 set local role provena_migrator;

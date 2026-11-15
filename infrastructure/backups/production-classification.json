@@ -94,6 +94,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.client_mailbox_invitations",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.client_mailbox_oauth_sessions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.companies",
       "disposition": "exported"
     },

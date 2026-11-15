@@ -1,4 +1,8 @@
 import {
+  resolveSendingInboxDailyCap,
+  type SendingInboxOrigin,
+} from "./sending-inbox-origin.ts";
+import {
   evaluateInboxWarmupGate,
   type InboxWarmupGateResult,
   type SendingPolicy,
@@ -136,6 +140,9 @@ export const outreachSetupStates = Object.freeze([
 ] as const satisfies readonly OutreachSetupState[]);
 
 export type SendingInboxSnapshot = Readonly<{
+  origin: SendingInboxOrigin;
+  clientConnectionStatus: "connected" | "disconnecting" | "disconnected" | null;
+  haltedAt: Date | null;
   email: string;
   healthScore: number | null;
   /**
@@ -157,9 +164,8 @@ export type SendingInboxSnapshot = Readonly<{
   lastHealthSyncAt: Date | null;
   localPart: string;
   /**
-   * The cap the provider reports for this mailbox. Display only: Provena's own
-   * per-mailbox figure is the policy value, and a disagreement between the two
-   * is meant to be visible rather than resolved here. Null until reported.
+   * The cap the provider reports for this mailbox. Connected inboxes must
+   * have a valid observed cap and never exceed it. Null until reported.
    */
   providerReportedDailyCap: number | null;
   retiredAt: Date | null;
@@ -183,9 +189,8 @@ export type SendingInboxSnapshot = Readonly<{
 
 export type SendingInboxReadiness = Readonly<{
   /**
-   * What Provena will send from this mailbox a day. The same for every mailbox,
-   * and true whether or not it can send yet: a warming mailbox is ramping
-   * toward this number rather than lacking one.
+   * The mailbox's sending ceiling. Connected inboxes additionally honor the
+   * provider's observed capacity; unknown provider capacity resolves to zero.
    */
   effectiveDailyCap: number;
   gate: InboxWarmupGateResult;
@@ -196,7 +201,13 @@ export type SendingInboxReadiness = Readonly<{
 }>;
 
 export type InboxUnusableReason =
-  "retired" | "warmup_disabled" | "warmup_failed" | "warmup_paused";
+  | "retired"
+  | "halted"
+  | "warmup_disabled"
+  | "warmup_failed"
+  | "warmup_paused"
+  | "account_unavailable"
+  | "provider_capacity_unknown";
 
 export type CampaignLaunchGate =
   | "client_review"
@@ -315,12 +326,38 @@ export type SendingDomainStateInput = Readonly<{
 
 function unusableReason(
   inbox: SendingInboxSnapshot,
+  now: Date,
 ): InboxUnusableReason | null {
   if (inbox.retiredAt !== null || inbox.warmupStatus === "retired") {
     return "retired";
   }
+  if (inbox.haltedAt !== null) return "halted";
   if (inbox.warmupStatus === "failed") return "warmup_failed";
   if (inbox.warmupStatus === "paused") return "warmup_paused";
+  if (inbox.origin === "client_connected") {
+    if (
+      inbox.clientConnectionStatus !== "connected" ||
+      inbox.slowRampEnabled ||
+      inbox.healthStatus !== "healthy" ||
+      inbox.warmupStatus !== "ready" ||
+      inbox.lastHealthSyncAt === null ||
+      !Number.isFinite(now.getTime()) ||
+      !Number.isFinite(inbox.lastHealthSyncAt.getTime()) ||
+      inbox.lastHealthSyncAt.getTime() < now.getTime() - 30 * 60_000 ||
+      inbox.lastHealthSyncAt.getTime() > now.getTime() + 60_000
+    ) {
+      return "account_unavailable";
+    }
+    if (
+      inbox.providerReportedDailyCap === null ||
+      !Number.isInteger(inbox.providerReportedDailyCap) ||
+      inbox.providerReportedDailyCap < 1 ||
+      inbox.providerReportedDailyCap > 32_767
+    ) {
+      return "provider_capacity_unknown";
+    }
+    return null;
+  }
   // PRD V1-OUT-5: warm-up stays on permanently, so an inbox with it switched
   // off is not one V1 sends from.
   if (!inbox.warmupEnabled) return "warmup_disabled";
@@ -332,18 +369,38 @@ export function evaluateSendingInbox(
   policy: SendingPolicy,
   now: Date,
 ): SendingInboxReadiness {
-  const gate = evaluateInboxWarmupGate(
-    { healthScore: inbox.healthScore, warmupStartedAt: inbox.warmupStartedAt },
-    policy,
-    now,
-  );
-  const reason = unusableReason(inbox);
+  const gate: InboxWarmupGateResult =
+    inbox.origin === "client_connected"
+      ? Object.freeze({
+          elapsedHours: null,
+          healthScore: null,
+          ready: true,
+          safeToSendAt: null,
+          unmet: Object.freeze([]),
+        })
+      : evaluateInboxWarmupGate(
+          {
+            healthScore: inbox.healthScore,
+            warmupStartedAt: inbox.warmupStartedAt,
+          },
+          policy,
+          now,
+        );
+  const reason = unusableReason(inbox, now);
 
   return Object.freeze({
-    // Provena's figure, not the provider's. Every mailbox may send the same
-    // number, so this is the policy value rather than anything read off the
-    // row.
-    effectiveDailyCap: policy.inboxDailySendCap,
+    effectiveDailyCap:
+      inbox.origin === "client_connected"
+        ? Math.min(
+            resolveSendingInboxDailyCap(inbox.origin, policy),
+            inbox.providerReportedDailyCap !== null &&
+              Number.isInteger(inbox.providerReportedDailyCap) &&
+              inbox.providerReportedDailyCap > 0 &&
+              inbox.providerReportedDailyCap <= 32_767
+              ? inbox.providerReportedDailyCap
+              : 0,
+          )
+        : resolveSendingInboxDailyCap(inbox.origin, policy),
     gate,
     inbox,
     sendable:
@@ -368,17 +425,24 @@ export function evaluateSendingInbox(
  * to deliver. A Role with nothing sendable has no capacity rather than a
  * capacity of zero-by-default, which is why this is null rather than 0.
  *
- * The provider's own reported cap is deliberately not consulted. Provena owns
- * this number; the provider's figure is carried for display so a disagreement
- * is visible rather than silently resolved.
+ * Connected inboxes contribute their own smaller ceiling and valid provider
+ * capacity; provisioned inboxes retain the stored policy ceiling.
  */
 export function resolveRoleSendingCapacity(
   inboxes: readonly SendingInboxReadiness[],
   policy: SendingPolicy,
 ): number | null {
-  const sendable = inboxes.filter((candidate) => candidate.sendable).length;
-  if (sendable === 0) return null;
-  return policy.inboxDailySendCap * sendable;
+  const sendable = inboxes.filter((candidate) => candidate.sendable);
+  if (sendable.length === 0) return null;
+  return sendable.reduce(
+    (total, candidate) =>
+      total +
+      Math.min(
+        candidate.effectiveDailyCap,
+        resolveSendingInboxDailyCap(candidate.inbox.origin, policy),
+      ),
+    0,
+  );
 }
 
 /**
@@ -448,11 +512,17 @@ export function deriveOutreachSetupState(
   if (input.campaignStatus === "launched") return "live";
   if (input.campaignStatus === "paused") return "paused";
   if (input.campaignStatus === "archived") return "stopped";
-  const domainState = deriveSendingDomainState({
-    anySendable: input.inboxes.some((candidate) => candidate.sendable),
-    domainStatus: input.domainStatus,
-    inboxCount: input.inboxes.length,
-  });
+  const connectedMailboxReady = input.inboxes.some(
+    (candidate) =>
+      candidate.inbox.origin === "client_connected" && candidate.sendable,
+  );
+  const domainState = connectedMailboxReady
+    ? "ready"
+    : deriveSendingDomainState({
+        anySendable: input.inboxes.some((candidate) => candidate.sendable),
+        domainStatus: input.domainStatus,
+        inboxCount: input.inboxes.length,
+      });
   if (domainState !== "ready") return domainState;
   return countOutreachMembers(input.memberCounts) > 0 ? "published" : "ready";
 }

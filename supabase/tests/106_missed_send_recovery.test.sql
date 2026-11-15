@@ -224,7 +224,7 @@ select is((select sent_count from app.mailbox_send_ledger where sending_inbox_id
 select is((select outcome from private.recover_outbound_history_send(
   pg_temp.s15(51),'wrong-mailbox','wrong-message',pg_temp.s15(91)::text,
   'different@example.test','ada@example.test','2026-09-10T15:00:00Z','2026-09-10T15:00:05Z',
-  repeat('1',64),pg_temp.s15(119))),'conflict','wrong mailbox never adopts a known recipient');
+  repeat('1',64),pg_temp.s15(119))),'ignored','wrong mailbox never adopts a known recipient');
 select is((select sent_count from app.mailbox_send_ledger where sending_inbox_id=pg_temp.s15(61)),3,
   'identity conflict changes no physical-send counters');
 select observation_id into temporary table staged_before_fix from private.record_sending_observation(

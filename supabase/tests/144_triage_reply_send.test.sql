@@ -31,7 +31,7 @@
 --   same way);
 -- - an elapsed lease and a send queued a day ago (time passing).
 begin;
-select plan(166);
+select plan(184);
 grant provena_web, provena_worker, provena_release_operator to postgres with inherit false, set true;
 set local time zone 'UTC';
 
@@ -246,7 +246,7 @@ begin
   where id = p_send;
 end $fn$;
 
-create function pg_temp.slot(p_slot integer) returns void language plpgsql as $fn$
+create function pg_temp.slot(p_slot integer,p_origin text default 'provisioned') returns void language plpgsql as $fn$
 declare
   company uuid := pg_temp.tid(20);
   person uuid := pg_temp.tid(9000 + p_slot);
@@ -313,9 +313,17 @@ begin
     values (did, company, rid, domain_name, 'ready', pg_temp.tid(11), pg_temp.tid(30));
   insert into app.sending_inboxes(
     id, sending_domain_id, company_id, local_part, email, first_name, last_name,
-    title, provider_connection_id)
-    values (iid, did, company, local_part, local_part || '@' || domain_name,
-      'Sender', 'Synthetic' || p_slot, 'Head of Talent', pg_temp.tid(30));
+    title, provider_connection_id,origin,warmup_status,warmup_enabled,health_status,last_health_sync_at,
+    slow_ramp_enabled,provider_reported_daily_cap,client_connection_status)
+    values (iid,case when p_origin='client_connected' then null else did end, company, local_part, local_part || '@' || domain_name,
+      'Sender', 'Synthetic' || p_slot, 'Head of Talent', pg_temp.tid(30),p_origin,
+      case when p_origin='client_connected' then 'ready'::app.inbox_warmup_status else 'not_started'::app.inbox_warmup_status end,
+      p_origin<>'client_connected','healthy',now(),false,150,
+      case when p_origin='client_connected' then 'connected' end);
+  if p_origin='client_connected' then
+    insert into app.client_mailbox_assignments(sending_inbox_id,company_id,role_id,created_by_member_id)
+    values(iid,company,rid,pg_temp.tid(11));
+  end if;
   insert into app.provider_object_mappings(
     id, provider_connection_id, object_type, internal_type, internal_id,
     external_id, metadata_json, first_seen_at)
@@ -2252,6 +2260,89 @@ select ok(pg_temp.dv('source-note-claim','outcome')='claimed'
  and not exists(select 1 from jsonb_array_elements_text(pg_temp.d('source-note-claim')#>'{input_json,candidateMessages}') body
  where btrim(body,E' \t\n'||U&'\00A0\FEFF')=''),
  'submission claim filters legacy blank sources without losing available older content');
+
+
+-- Shared budget proof uses the same production request/claim/settlement doors
+-- as ordinary replies, with sequence usage already consuming 74 of 75 units.
+set local role provena_worker;
+select private.record_provider_connection_probe('instantly','connected',null);
+set local role provena_migrator;
+select pg_temp.slot(99,'client_connected');
+update app.sending_policy set inbox_daily_send_cap=150,send_weekdays=array[1,2,3,4,5,6,7]::smallint[] where id;
+set local role provena_worker;
+select private.record_sending_inbox_provisioned(pg_temp.s(99,'inbox_id'),(select mailbox_address from ts where slot=99));
+set local role provena_migrator;
+insert into triage_identity_fixture select id,identity_revision,provider_mapping_id,email::text,first_name,last_name
+from app.sending_inboxes where id=pg_temp.s(99,'inbox_id');
+set local role provena_worker;
+select private.record_sending_mailbox_identity_observation(id,identity_revision,provider_mapping_id,
+ email,first_name,last_name,clock_timestamp()) from triage_identity_fixture where id=pg_temp.s(99,'inbox_id');
+select pg_temp.reply(99,'capacity-reply','A synthetic budget question.',now());
+set local role provena_migrator;
+select pg_temp.outbound(99,'capacity-reply');
+select pg_temp.keep_thread('capacity-thread',pg_temp.conv(pg_temp.m('capacity-reply')));
+select private.ensure_mailbox_send_ledger(pg_temp.s(99,'provider_campaign_id'),now());
+update app.mailbox_send_ledger set total_allowance=75,sent_count=74
+where sending_inbox_id=pg_temp.s(99,'inbox_id');
+set local role provena_web;
+insert into tr select 'capacity-request',to_jsonb(r) from private.request_triage_reply_send(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('capacity-thread'),pg_temp.kn('capacity-thread'),
+ pg_temp.tid(15001),pg_temp.tid(900),'Synthetic reply within the shared budget.',null,true) r;
+set local role provena_worker;
+insert into tr select 'capacity-claim',to_jsonb(r) from private.claim_triage_reply_send(pg_temp.du('capacity-request','send_id')) r;
+set local role provena_migrator;
+select is(pg_temp.dv('capacity-claim','outcome'),'claimed','the 75th unit can be reserved by a reply');
+select is(private.sending_day_outstanding(pg_temp.s(99,'inbox_id'),(now() at time zone (select send_time_zone from app.sending_policy where id))::date),1,
+ 'sequence release sees the reply reservation immediately');
+select ok((select budget_policy_day is not null and budget_time_zone is not null
+ from app.triage_reply_sends where id=pg_temp.du('capacity-request','send_id')),'claim persists its day and time zone before provider dispatch');
+select is(private.triage_reply_day_usage(pg_temp.s(99,'inbox_id'),current_date+1,null),1,
+ 'an uncertain in-flight claim consumes future headroom too');
+set local role provena_worker;
+insert into tr select 'capacity-busy',to_jsonb(r) from private.claim_triage_reply_send(pg_temp.du('capacity-request','send_id')) r;
+set local role provena_migrator;
+select is(pg_temp.dv('capacity-busy','outcome'),'busy','a claim retry cannot reserve or send twice');
+select is(private.triage_reply_day_usage(pg_temp.s(99,'inbox_id'),current_date+1,null),1,
+ 'retry leaves one shared reservation');
+set local role provena_worker;
+select * from private.settle_triage_reply_send(pg_temp.du('capacity-request','send_id'),pg_temp.du('capacity-claim','claim_token'),'ambiguous','provider_timeout');
+set local role provena_migrator;
+select is(private.triage_reply_day_usage(pg_temp.s(99,'inbox_id'),current_date+1,null),1,
+ 'provider uncertainty does not refund capacity');
+set local role provena_worker;
+select * from private.record_ambiguous_triage_reply_sent(pg_temp.du('capacity-request','send_id'),
+ 'Synthetic delivered budget reply.','capacity-confirmed-email','capacity-confirmed-thread',now());
+set local role provena_migrator;
+select is(private.triage_reply_day_usage(pg_temp.s(99,'inbox_id'),(now() at time zone (select send_time_zone from app.sending_policy where id))::date,null),1,
+ 'confirmed replies remain counted on their send day');
+select is(private.triage_reply_day_usage(pg_temp.s(99,'inbox_id'),current_date+1,null),0,
+ 'a confirmed reply does not consume the following day');
+select pg_temp.keep_thread('capacity-thread',pg_temp.k('capacity-thread'));
+set local role provena_web;
+insert into tr select 'capacity-over-request',to_jsonb(r) from private.request_triage_reply_send(
+ pg_temp.tid(11),pg_temp.tid(1),pg_temp.k('capacity-thread'),pg_temp.kn('capacity-thread'),
+ pg_temp.tid(15002),pg_temp.tid(900),'Synthetic reply beyond the shared budget.',null,true) r;
+set local role provena_worker;
+insert into tr select 'capacity-over-claim',to_jsonb(r) from private.claim_triage_reply_send(pg_temp.du('capacity-over-request','send_id')) r;
+set local role provena_migrator;
+select is(pg_temp.dv('capacity-over-claim','refusal_code'),'mailbox_daily_limit','a 76th message is refused before provider dispatch');
+select ok(not exists(select 1 from app.idempotency_records where scope='provider_effect:instantly'
+ and idempotency_key='v1|instantly_email_reply|'||pg_temp.du('capacity-over-request','send_id')::text),
+ 'capacity refusal creates no provider effect');
+select is(private.triage_reply_day_usage(pg_temp.s(99,'inbox_id'),current_date+1,null),0,
+ 'a proven refusal reserves no future capacity');
+update app.sending_inboxes set provider_reported_daily_cap=40 where id=pg_temp.s(99,'inbox_id');
+select is(private.triage_reply_capacity_refusal(pg_temp.du('capacity-over-request','send_id')),'mailbox_daily_limit',
+ 'a tighter provider limit is honored');
+select is(private.sending_inbox_daily_cap(pg_temp.s(1,'inbox_id')),150,'provisioned accounts retain a 150 product cap');
+select is(private.sending_inbox_daily_cap(pg_temp.s(99,'inbox_id')),75,'client accounts retain a 75 product cap');
+select ok(not has_function_privilege('provena_web','private.triage_reply_day_usage(uuid,date,uuid)','execute')
+ and not has_function_privilege('provena_worker','private.triage_reply_capacity_refusal(uuid)','execute'),
+ 'runtime callers cannot reserve budget outside the fenced claim');
+select ok(exists(select 1 from app.schema_revisions where revision='20261115004812'
+ and minimum_runtime_revision='20261115004812'),'new named refusal raises the compatibility floor');
+select is(private.sending_day_outstanding(pg_temp.s(99,'inbox_id'),(now() at time zone (select send_time_zone from app.sending_policy where id))::date),1,
+ 'refused retries cannot erase the confirmed send debit');
 
 select * from finish();
 rollback;

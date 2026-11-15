@@ -1,5 +1,6 @@
 "use client";
 
+import type { ClientMailboxesData } from "@/features/outreach/client-mailbox-view";
 import type {
   CompanySendingDomainSnapshot,
   CompanySuppressionListEntry,
@@ -15,6 +16,8 @@ import { addCompanySuppressionAction } from "@/features/companies/suppression-ac
 import { toSuppressionEntries } from "@/features/companies/suppression-entries";
 
 export type CompanyOperationsIslandProps = Readonly<{
+  clientMailboxes?: ClientMailboxesData;
+  mailboxRoles?: readonly Readonly<{ roleId: string; title: string }>[] | null;
   companyId: string;
   companyName: string;
   companySlug: string;
@@ -23,6 +26,8 @@ export type CompanyOperationsIslandProps = Readonly<{
 }>;
 
 export function CompanyOperationsIsland({
+  clientMailboxes,
+  mailboxRoles,
   companyId,
   companyName,
   companySlug,
@@ -37,6 +42,8 @@ export function CompanyOperationsIsland({
 
   return (
     <CompanyOperationsPanel
+      {...(clientMailboxes === undefined ? {} : { clientMailboxes })}
+      {...(mailboxRoles === undefined ? {} : { mailboxRoles })}
       companyId={companyId}
       companyName={companyName}
       domains={domains}

@@ -13,13 +13,15 @@ import {
   type SendingObservationKind,
 } from "./observation-router.ts";
 
-export type InboundObservationRecord = Readonly<{
-  applicationState: "applied" | "not_applicable" | "pending";
-  kind: SendingObservationKind;
-  observationId: string;
-  outcome: "attribution_pending" | "conflict" | "duplicate" | "recorded";
-  sequenceEnrollmentId: string | null;
-}>;
+export type InboundObservationRecord =
+  | Readonly<{ outcome: "ignored" }>
+  | Readonly<{
+      applicationState: "applied" | "not_applicable" | "pending";
+      kind: SendingObservationKind;
+      observationId: string;
+      outcome: "attribution_pending" | "conflict" | "duplicate" | "recorded";
+      sequenceEnrollmentId: string | null;
+    }>;
 
 /**
  * `private.record_reply_content`. `attached` is the only outcome that writes;
@@ -113,7 +115,7 @@ export interface InboundObservationStorePort {
 export type InboundObservationReductionResult =
   | Readonly<{
       observationPersisted: boolean;
-      outcome: "applied" | "durably_unresolved";
+      outcome: "applied" | "durably_unresolved" | "ignored";
       reasonCode: string | null;
     }>
   | Readonly<{
@@ -159,7 +161,7 @@ export type InboundObservationReducerPorts = Readonly<{
 async function raiseRefusedObservation(
   alerts: OperatorAlertPort,
   input: InboundObservationReductionInput,
-  observation: InboundObservationRecord,
+  observation: Exclude<InboundObservationRecord, { outcome: "ignored" }>,
   reasonCode: "reply_observation_mismatch" | "reply_owner_conflict",
 ): Promise<void> {
   await alerts.raise({
@@ -280,6 +282,13 @@ export async function reduceInboundObservation(
     source: input.source,
     stepOrdinal: input.envelope.stepOrdinal,
   });
+  if (observation.outcome === "ignored") {
+    return Object.freeze({
+      observationPersisted: false,
+      outcome: "ignored" as const,
+      reasonCode: null,
+    });
+  }
   const observationPersisted = observation.outcome !== "duplicate";
 
   const contentUnavailable =

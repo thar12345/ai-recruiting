@@ -39,6 +39,9 @@ after capture is in [triage.md](triage.md).
    domain from the Role's Company. It creates a separate Role setup and queues
    only mailbox orders, which provisioning sends as `extra_accounts` without
    changing forwarding.
+   A Company can also connect an existing Google mailbox while provisioning
+   continues. Connection and assignment are independent of purchased domains
+   and do not launch a campaign.
 5. **Warm-up and identity.** `reconcile-provider-v1` syncs provider accounts and
    warm-up analytics for provisioned accounts into `sending_inboxes`. Provisioned
    launch requires the warm-up floor and health threshold from
@@ -104,7 +107,7 @@ after capture is in [triage.md](triage.md).
 
 | Area                  | Tables                                                                                                                                                                                                                                       |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Mailboxes and domains | `company_sending_domains`, `sending_domains`, `sending_inboxes`, `client_mailbox_assignments`, `sending_warmup_policy`, `sending_policy`                                                                                                     |
+| Mailboxes and domains | `company_sending_domains`, `sending_domains`, `sending_inboxes`, `client_mailbox_assignments`, `client_mailbox_invitations`, `client_mailbox_oauth_sessions`, `sending_warmup_policy`, `sending_policy`                                      |
 | Campaign and copy     | `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `campaign_batch_dismissals`, `campaign_bounce_acknowledgements`                                          |
 | Contacts              | `contact_methods`, `contact_bounce_applications`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                         |
 | Enrichment            | `enrichment_policy`, `enrichment_work_items`, `enrichment_attempts`, `enrichment_call_gate`                                                                                                                                                  |
@@ -118,6 +121,48 @@ after capture is in [triage.md](triage.md).
 | Release authority     | `sending_release_capability_evidence`, `sending_release_authorizations`, `sending_release_authorization_revocations`, `sending_release_effect_admissions`                                                                                    |
 | Scoped acceptance     | `scoped_sending_*` tables, `sending_mailbox_identity_alignments`                                                                                                                                                                             |
 | Local acceptance      | `local_outreach_acceptance_*`, operator-only and local                                                                                                                                                                                       |
+
+## Client mailbox connection
+
+1. An active Member creates an invitation for one Company and expected email
+   through `private.command_client_mailbox`. A destination Role is optional.
+   It expires after seven days.
+   Independent connect and admin capabilities use random 256-bit tokens; only
+   their SHA-256 hashes are stored. The admin capability exposes setup help,
+   never a Google authorization URL or permission to connect.
+2. The public connect action admits durable work before any provider call.
+   `connect-client-mailboxes-v1` claims, calls and settles private OAuth state.
+   Only an exact email match imports a Company-owned mailbox. A Role invitation
+   also creates its assignment; a Company invitation leaves the inbox unassigned.
+   Revocation, expiry and active Company and Role scope are checked at settlement.
+3. The worker observes newly imported accounts before they become usable.
+   Ordinary client review, Launch, sending approval and suppression still apply.
+4. A Member attaches an available inbox to a Role through the `attach` command.
+   Under the mailbox lock, it requires a connected, unassigned inbox and the
+   expected revision. A competing assignment returns `mailbox_in_use` or
+   `state_conflict`. Attachment creates no new OAuth session and does not launch.
+   Reassignment within the Company uses a separate `assign` command without
+   another OAuth flow. It requires an explicit `finish` or `stop` choice for old
+   follow-ups. Finish preserves them; stop records enrollment Stop intent. The
+   current assignment permits new outreach only for the new Role. Existing
+   enrollments, provider campaigns and historical reply ownership stay intact.
+5. Disconnect refuses pending, active, paused or stopping enrollments and
+   unresolved reply sends. It ends the current assignment and sets
+   `disconnecting` before durable provider deletion. Reconnect is blocked until
+   deletion settles. Retryable deletion uncertainty keeps the fence and retries
+   the same account; a definitive failure raises an operator task.
+6. Interrupted or ambiguous OAuth consumption is not replayed. Wrong-address,
+   revoked, expired or ownership-conflicting success retains scoped remediation
+   evidence and raises an operator task. A Member records whether the provider
+   account was removed or was preexisting and retained before retrying consent.
+   The attempt must be terminal and any issued Google URL must have expired
+   before that receipt is accepted, preventing late consent after cleanup.
+   This receipt makes no provider call; the system never blindly deletes a
+   possibly preexisting account in the shared workspace.
+
+The application contract is `packages/application/src/client-mailbox.ts`.
+The lifecycle doors are in
+`supabase/migrations/20261115004817_add_client_mailbox_connection_lifecycle.sql`.
 
 ## Sending policy
 
@@ -170,6 +215,15 @@ A lower observed provider limit constrains allowance until readback observes the
 change. Client observations require explicit `slowRampEnabled = false`; an
 unknown value blocks readiness and requests correction even when the cap is 75.
 Observe-only sync never configures accounts.
+
+The client readiness projection in `packages/domain/src/outreach-setup.ts`
+bypasses the warm-up clock and score only. It still requires healthy account
+observation, confirmed disabled slow ramp, a valid provider cap, verified
+identity, a connected lifecycle state and no halt or retirement. Health evidence
+must be at most 30 minutes old and no more than one minute in the future.
+Launch, late mailbox joining, release and positive controls enforce these
+checks through `private.sending_inbox_is_usable`; current assignment is required
+for new outreach. Readiness does not grant campaign activation authority.
 
 Day allowance logic is `deriveSendingDayAllowance` and `deriveSendingRampCeiling`
 in `packages/domain/src/sending/day-policy.ts`, with `calendar.ts`. Provider
@@ -257,13 +311,34 @@ The functions of this subsystem are in the sending section of the inventory in
 [background-functions.md](background-functions.md). Concurrency keys: Role for provisioning,
 drafting and provider commands, record for launch and stop, work item for
 enrichment. Release, renewal, reconciliation and redaction run with
-environment-wide concurrency 1.
+environment-wide concurrency 1. `connect-client-mailboxes-v1` also runs with
+concurrency 1 and no Inngest retries. Its minute cron advances at most ten durable
+attempts per invocation, then observes unobserved client connections in a
+separate step.
+OAuth URLs, session secrets and addresses remain inside the steps; results are
+counts and identifiers. Provider execution requires the Instantly key and gate
+and is unavailable under scoped acceptance configuration.
 
 ## Web surface
 
 - The page `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/outreach/page.tsx`
   loads sending, sequence, campaign state, mailbox health and members data and
   renders `apps/web/src/features/roles/components/outreach-screen.tsx`.
+- Role Outreach uses one Add mailbox dialog for a new Google connection, an
+  already connected unassigned Company inbox, or an additional provisioned inbox.
+  The available picker excludes inboxes with an active Role assignment; SQL
+  rechecks eligibility during attachment. The dialog is in
+  `apps/web/src/features/outreach/components/client-mailbox-dialogs.tsx`.
+- The Company Sending infrastructure panel has Connect email and a compact
+  Company mailbox inventory. Company invitations have no destination Role.
+  Explicit transfer chooses a Role and finish-or-stop policy; invitation
+  revocation, remediation and disconnect share the inventory.
+  `apps/web/src/features/companies/components/company-operations-panel.tsx`
+  composes it with the domain register.
+- Public routes under
+  `apps/web/src/app/connect/email/` require their respective token capabilities,
+  not a Provena login. GET is read-only; the connect POST writes durable intent.
+  They use no-store, no-referrer and noindex protections.
 - The export download route is
   `apps/web/src/app/(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts`.
   It serves immutable HeyReach CSV bytes from Storage. Regenerating a prior

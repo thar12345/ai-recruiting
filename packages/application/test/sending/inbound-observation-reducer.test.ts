@@ -118,6 +118,28 @@ function harness(): InboundObservationReducerPorts & {
 }
 
 describe("reduceInboundObservation", () => {
+  it.each(["reconcile", "webhook"] as const)(
+    "drops privacy-rejected %s mail before messages, handoffs or classification",
+    async (source) => {
+      const ports = harness();
+      vi.mocked(ports.store.recordInboundObservation).mockResolvedValue({
+        outcome: "ignored",
+      });
+      await expect(
+        reduceInboundObservation(ports, input({ source })),
+      ).resolves.toEqual({
+        observationPersisted: false,
+        outcome: "ignored",
+        reasonCode: null,
+      });
+      expect(ports.replies.ensureConversation).not.toHaveBeenCalled();
+      expect(ports.recordReply).not.toHaveBeenCalled();
+      expect(ports.recordReplyContent).not.toHaveBeenCalled();
+      expect(ports.recordUnattributed).not.toHaveBeenCalled();
+      expect(ports.alerts.raise).not.toHaveBeenCalled();
+    },
+  );
+
   it("reduces reconciliation evidence through reply, handoff, and stop ownership with null delivery provenance", async () => {
     const ports = harness();
 

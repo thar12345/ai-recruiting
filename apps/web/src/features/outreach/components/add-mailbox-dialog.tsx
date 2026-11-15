@@ -126,11 +126,15 @@ function AddMailboxFeedback({
 
 export function AddMailboxDialog({
   defaultOpen = false,
+  hideTrigger = false,
+  onClosed,
   domainName,
   onAdded,
   roleId,
 }: Readonly<{
   defaultOpen?: boolean;
+  hideTrigger?: boolean;
+  onClosed?: () => void;
   domainName: string;
   /**
    * A recorded mailbox may be the Role's third, which stops the card offering
@@ -163,6 +167,7 @@ export function AddMailboxDialog({
         setIdempotencyKey(crypto.randomUUID());
         onAdded?.();
         setOpen(false);
+        onClosed?.();
       }
       return result;
     },
@@ -224,11 +229,19 @@ export function AddMailboxDialog({
   }, [fieldId, refusedField, state]);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button size="sm" variant="outline" />}>
-        <PlusIcon data-icon="inline-start" aria-hidden="true" />
-        {t("addMailbox.trigger")}
-      </DialogTrigger>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) onClosed?.();
+      }}
+    >
+      {!hideTrigger ? (
+        <DialogTrigger render={<Button size="sm" variant="outline" />}>
+          <PlusIcon data-icon="inline-start" aria-hidden="true" />
+          {t("addMailbox.trigger")}
+        </DialogTrigger>
+      ) : null}
       <DialogContent
         className="sm:max-w-lg"
         closeLabel={t("actions.closeDialog")}

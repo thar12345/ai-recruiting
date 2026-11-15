@@ -1,5 +1,8 @@
 import type { RoleOutreachSetup } from "@provena/application";
-import type { SendingInboxReadiness } from "@provena/domain";
+import type {
+  SendingInboxReadiness,
+  SendingInboxOrigin,
+} from "@provena/domain";
 import {
   classifySendingFailure,
   isSendingFailureCode,
@@ -38,6 +41,7 @@ export type OutreachInboxGateCode =
 export const healthSyncStaleAfterMs = 30 * 60_000;
 
 export type OutreachInboxView = Readonly<{
+  origin: SendingInboxOrigin;
   /** "First Last": the From name the provider composes from the two names. */
   sendsAs: string;
   /** The two parts the provider stores, so a correction can edit each one. */
@@ -206,6 +210,7 @@ function toInboxView(
 ): OutreachInboxView {
   const lastHealthSyncAt = readiness.inbox.lastHealthSyncAt;
   return Object.freeze({
+    origin: readiness.inbox.origin,
     sendsAs: `${readiness.inbox.firstName} ${readiness.inbox.lastName}`,
     firstName: readiness.inbox.firstName,
     lastName: readiness.inbox.lastName,
@@ -226,18 +231,23 @@ function toInboxView(
     localPart: readiness.inbox.localPart,
     providerReportedDailyCap: readiness.inbox.providerReportedDailyCap,
     safeToSendAt: toIsoString(
-      projectSafeToSendAt(readiness.inbox.warmupStartedAt, setup.policy),
+      readiness.inbox.origin === "client_connected"
+        ? null
+        : projectSafeToSendAt(readiness.inbox.warmupStartedAt, setup.policy),
     ),
     sendable: readiness.sendable,
     slowRampEnabled: readiness.inbox.slowRampEnabled,
-    timeProgress: warmupTimeProgress(
-      {
-        healthScore: readiness.inbox.healthScore,
-        warmupStartedAt: readiness.inbox.warmupStartedAt,
-      },
-      setup.policy,
-      now,
-    ),
+    timeProgress:
+      readiness.inbox.origin === "client_connected"
+        ? null
+        : warmupTimeProgress(
+            {
+              healthScore: readiness.inbox.healthScore,
+              warmupStartedAt: readiness.inbox.warmupStartedAt,
+            },
+            setup.policy,
+            now,
+          ),
     unmet: gateCodes(setup, readiness.inbox.id),
     unusableReason: readiness.unusableReason,
     warmupStatus: readiness.inbox.warmupStatus,

@@ -32,6 +32,10 @@ const mocks = vi.hoisted(() => ({
   triageInboxEnabled: vi.fn(() => false),
 }));
 
+vi.mock("@/features/outreach/client-mailbox-data", () => ({
+  loadClientMailboxesData: vi.fn(async () => ({ status: "unavailable" })),
+}));
+
 vi.mock("@/features/outreach/campaign-runtime-availability.server", () => ({
   campaignReleaseRuntimeAvailable: mocks.campaignReleaseRuntimeAvailable,
 }));

@@ -1,3 +1,11 @@
+import {
+  createClientMailboxRepository,
+  createClientMailboxWorkerRepository,
+} from "./client-mailbox-repository.ts";
+import type {
+  ClientMailboxPort,
+  ClientMailboxWorkerPort,
+} from "@provena/application";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
@@ -511,6 +519,8 @@ export interface Database
     MessageDraftStatePort,
     TriageReplySendStorePort,
     HistoricalReplyReviewPort,
+    ClientMailboxPort,
+    ClientMailboxWorkerPort,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -1175,6 +1185,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const triageDrafts = createTriageDraftRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientMailboxes = createClientMailboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientMailboxWorker = createClientMailboxWorkerRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2421,6 +2439,50 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageDrafts.loadMessageDraftState(...arguments_);
+    },
+    commandClientMailbox: async (
+      ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.commandClientMailbox(...args);
+    },
+    loadClientMailboxes: async (
+      ...args: Parameters<ClientMailboxPort["loadClientMailboxes"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.loadClientMailboxes(...args);
+    },
+    loadClientMailboxRemediation: async (
+      ...args: Parameters<ClientMailboxPort["loadClientMailboxRemediation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.loadClientMailboxRemediation(...args);
+    },
+    loadClientMailboxInvitation: async (
+      ...args: Parameters<ClientMailboxPort["loadClientMailboxInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.loadClientMailboxInvitation(...args);
+    },
+    requestClientMailboxConnection: async (
+      ...args: Parameters<ClientMailboxPort["requestClientMailboxConnection"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.requestClientMailboxConnection(...args);
+    },
+    claimClientMailboxWork: async (
+      ...args: Parameters<ClientMailboxWorkerPort["claimClientMailboxWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientMailboxWorker.claimClientMailboxWork(...args);
+    },
+    settleClientMailboxWork: async (
+      ...args: Parameters<ClientMailboxWorkerPort["settleClientMailboxWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientMailboxWorker.settleClientMailboxWork(...args);
     },
     loadHistoricalReplyReviews: async (
       ...args: Parameters<

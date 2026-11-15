@@ -1,3 +1,5 @@
+import { loadClientMailboxesData } from "@/features/outreach/client-mailbox-data";
+import { loadCompanyRolesPanelData } from "@/features/company-brain/company-brain-data";
 import { useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -16,7 +18,11 @@ export async function CompanyOperationsSlot({
   companyId,
   slug,
 }: Readonly<{ companyId: string; slug: string }>) {
-  const state = await loadCompanyOperationsData(slug);
+  const [state, clientMailboxes, roles] = await Promise.all([
+    loadCompanyOperationsData(slug),
+    loadClientMailboxesData({ companyId, roleId: null }),
+    loadCompanyRolesPanelData(companyId),
+  ]);
   if (
     state.status !== "ready" ||
     state.view.companyId !== companyId ||
@@ -26,6 +32,14 @@ export async function CompanyOperationsSlot({
   }
   return (
     <CompanyOperationsIsland
+      clientMailboxes={clientMailboxes}
+      mailboxRoles={
+        roles.status === "ready"
+          ? roles.roles
+              .filter((role) => role.status !== "archived")
+              .map(({ roleId, title }) => ({ roleId, title }))
+          : null
+      }
       companyId={state.view.companyId}
       companyName={state.view.name}
       companySlug={state.view.slug}

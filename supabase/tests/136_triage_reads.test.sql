@@ -247,16 +247,21 @@ select pg_temp.reply(5, 't5', '', true, now() - interval '2 hours');
 -- Recipient evidence resolves this one to slot 1's Role; the other resolves nowhere.
 select pg_temp.unmatched('u1', (select mailbox_address from ts where slot = 1),
   'stranger-one@example.test', now() - interval '50 minutes');
-select pg_temp.unmatched('u2', 'nobody@unrouted.example.test', 'stranger-two@example.test',
+select pg_temp.unmatched('u2', (select mailbox_address from ts where slot = 2), 'stranger-two@example.test',
   now() - interval '40 minutes');
-select pg_temp.unmatched('order-b', 'nobody@unrouted.example.test', 'order-b@example.test',
+select pg_temp.unmatched('order-b', (select mailbox_address from ts where slot = 2), 'order-b@example.test',
   now() - interval '20 seconds');
-select pg_temp.unmatched('order-a', 'nobody@unrouted.example.test', 'order-a@example.test',
+select pg_temp.unmatched('order-a', (select mailbox_address from ts where slot = 2), 'order-a@example.test',
   now() - interval '10 seconds');
-select pg_temp.unmatched('pager-' || n, 'nobody@unrouted.example.test',
+select pg_temp.unmatched('pager-' || n, (select mailbox_address from ts where slot = 2),
   'pager-' || n || '@example.test', now() - interval '20 hours' + n * interval '1 minute')
 from pg_catalog.generate_series(1, 51) as n;
 set local role provena_migrator;
+
+-- Retained legacy rows can lack mailbox linkage; current admission requires a known inbox.
+update app.message_participants set sending_inbox_id = null, actor_kind = 'system'
+where role = 'to' and message_id in (select message_id from tm
+  where label = 'u2' or label like 'order-%' or label like 'pager-%');
 
 insert into tc
 select tm.label, message.conversation_id from tm join app.messages as message on message.id = tm.message_id;
