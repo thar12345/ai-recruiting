@@ -67,6 +67,9 @@ test.describe("the chat sourcing journey", () => {
     page,
     syntheticSession,
   }, testInfo) => {
+    // It runs 17 to 19 s on a quiet machine, and CI runs it once with no retry:
+    // the default 30 s would fail it on a slow runner, not on a regression.
+    test.setTimeout(90_000);
     const journey = await beginJourney(
       chat,
       page,
