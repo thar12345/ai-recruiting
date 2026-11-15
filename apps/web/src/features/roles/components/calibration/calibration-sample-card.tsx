@@ -23,14 +23,14 @@ import {
 import { labelSourcingSampleAction } from "@/features/roles/sourcing-calibration-actions";
 import type { SourcingCalibrationSampleView } from "@/features/roles/sourcing-calibration-view-model";
 
-import { CandidateProfileCard } from "./candidate-profile-card";
+import { CandidateProfileCard } from "@/features/roles/components/candidate-review/candidate-profile-card";
 import {
   CalibrationVerdictPicker,
   calibrationAnswersComplete,
   emptyCalibrationAnswers,
   type CalibrationAnswers,
 } from "./calibration-verdict-picker";
-import { useSourcingPollHold } from "./sourcing-status-poller";
+import { useSourcingPollHold } from "@/features/roles/components/sourcing/sourcing-status-poller";
 
 const errorKey = {
   already_labelled: "errors.alreadyLabelled",

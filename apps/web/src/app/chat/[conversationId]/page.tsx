@@ -7,7 +7,7 @@ import { requireChatPilot } from "@/features/chat/chat-pilot.server";
 import { ConversationView } from "@/features/chat/components/conversation-view";
 import { loadConversationData } from "@/features/chat/conversation-data";
 import { loadJobWatchData } from "@/features/chat/job-watch-data";
-import { loadSourcingReviewActor } from "@/features/roles/sourcing-chat-cards-data";
+import { loadSourcingReviewActor } from "@/features/roles/sourcing-cards-data";
 import { SourcingBriefProvider } from "@/features/chat/sourcing-brief-context";
 import { loadSourcingBriefData } from "@/features/chat/sourcing-brief-data";
 import { toConversationView } from "@/features/chat/conversation-view-model";

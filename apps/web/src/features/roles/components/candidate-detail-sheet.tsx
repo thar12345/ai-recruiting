@@ -33,7 +33,7 @@ import { CandidateTierBadge } from "@/features/roles/components/candidate-tier-b
 import {
   CandidateEducation,
   CandidateExperience,
-} from "@/features/roles/components/sourcing/candidate-profile-card";
+} from "@/features/roles/components/candidate-review/candidate-profile-card";
 import { useCandidateDetail } from "@/features/roles/components/use-candidate-detail";
 import {
   candidatePipelineStateBadgeVariant,

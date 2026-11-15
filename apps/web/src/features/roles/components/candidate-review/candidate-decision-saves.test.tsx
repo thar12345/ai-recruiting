@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   pollHold: vi.fn<(pending: boolean) => void>(),
   reject: vi.fn(),
 }));
-vi.mock("./sourcing-status-poller", () => ({
+vi.mock("@/features/roles/components/sourcing/sourcing-status-poller", () => ({
   useSourcingPollHold: (pending: boolean) => mocks.pollHold(pending),
 }));
 vi.mock("@/features/roles/candidate-decision-actions", () => ({

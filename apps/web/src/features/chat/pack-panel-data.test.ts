@@ -23,7 +23,7 @@ vi.mock("@provena/application", async () => {
     sourcingRequirementVerdict: actual.sourcingRequirementVerdict,
   };
 });
-vi.mock("@/features/roles/sourcing-chat-cards-data", () => ({
+vi.mock("@/features/roles/sourcing-cards-data", () => ({
   readSourcingCardsPage: mocks.readSourcingCardsPage,
 }));
 

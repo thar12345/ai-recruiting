@@ -87,7 +87,7 @@ import {
   type PackPanelFixtureOptions,
 } from "@/features/chat/pack-panel-fixtures";
 import type { PackPanelRow } from "@/features/chat/pack-panel-contract";
-import { CandidateDecisionSavesProvider } from "@/features/roles/components/sourcing/candidate-decision-saves";
+import { CandidateDecisionSavesProvider } from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
 import {
   ProposedActionCardView,

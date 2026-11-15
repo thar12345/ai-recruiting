@@ -29,7 +29,7 @@ import {
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 
-import { useSourcingPollHold } from "./sourcing-status-poller";
+import { useSourcingPollHold } from "@/features/roles/components/sourcing/sourcing-status-poller";
 
 export type CandidateDecisionVariant = "approve" | "reject";
 

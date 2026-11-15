@@ -7,7 +7,7 @@ import {
   reviewRun,
   row,
   run,
-} from "@/features/roles/components/sourcing/results-test-fixtures";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
 
 import {
   sourcingCardProfilePath,

@@ -19,7 +19,7 @@ import {
   loadSourcingActivationData,
   type SourcingActivationData,
 } from "@/features/roles/sourcing-activation-data";
-import { CalibrationSlot } from "@/features/roles/components/sourcing/calibration-slot";
+import { CalibrationSlot } from "@/features/roles/components/calibration/calibration-slot";
 import { CalibrationRowSkeleton } from "@/features/roles/components/sourcing/sourcing-skeleton";
 import {
   loadSourcingCalibrationData,
@@ -43,10 +43,8 @@ import {
 } from "@/features/roles/linkedin-import-data";
 import { toLinkedInImportDisplays } from "@/features/roles/linkedin-import-view-model";
 import { parseScopedId } from "@/features/roles/scoped-id";
-import {
-  loadSourcingChatCardsData,
-  loadSourcingReviewActor,
-} from "@/features/roles/sourcing-chat-cards-data";
+import { loadSourcingReviewActor } from "@/features/roles/sourcing-cards-data";
+import { loadSourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 import { requireMember } from "@/lib/auth/require-member";
 
 /**

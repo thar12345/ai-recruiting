@@ -8,7 +8,7 @@ import {
 import { candidateReviewApprovalReasonLabels } from "@provena/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import englishMessages from "../../../../messages/en.json";
+import englishMessages from "../../../../../messages/en.json";
 import { renderWithIntl } from "@/test/render-with-intl";
 import { CandidateDecisionDialog } from "./candidate-decision-dialog";
 

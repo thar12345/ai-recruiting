@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({ label: vi.fn() }));
 vi.mock("@/features/roles/sourcing-calibration-actions", () => ({
   labelSourcingSampleAction: mocks.label,
 }));
-vi.mock("./sourcing-status-poller", () => ({
+vi.mock("@/features/roles/components/sourcing/sourcing-status-poller", () => ({
   useSourcingPollHold: () => undefined,
 }));
 

@@ -630,7 +630,7 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   2,000 characters with `reason_too_long`. The rejection standards keep catalogue
   version 1 on the reject door and the facets door.
 - The decision components open one decision dialog for each of approve and reject
-  (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
+  (`apps/web/src/features/roles/components/candidate-review/candidate-decision-dialog.tsx`).
   The approve dialog preselects nothing, keeps Approve disabled until a tag is
   picked, and confirms with Enter. The facets door projects the saved reason for
   either action, so the decision caption reads an approval like a rejection.
@@ -697,7 +697,7 @@ humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,
   `candidate_changed`.
 - The experience list in
-  `apps/web/src/features/roles/components/sourcing/candidate-profile-card.tsx`
+  `apps/web/src/features/roles/components/candidate-review/candidate-profile-card.tsx`
   shows each employer's icon. The browser loads it from Google's favicon
   service by `employerDomain`, with no referrer, and nothing stores it. An
   employer with no domain, or whose image fails to load, keeps its initials.

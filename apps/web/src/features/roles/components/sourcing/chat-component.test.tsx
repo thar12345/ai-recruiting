@@ -23,7 +23,7 @@ import {
   row,
   run,
   threadId,
-} from "./results-test-fixtures";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
 
 vi.mock("@/features/roles/sourcing-actions", () => ({
   answerSourcingChatQuestionsAction: vi.fn(),

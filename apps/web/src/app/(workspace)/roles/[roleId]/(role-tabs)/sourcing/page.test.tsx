@@ -128,6 +128,8 @@ vi.mock("@/features/roles/role-workspace-data", () => ({
 }));
 vi.mock("@/features/roles/sourcing-chat-cards-data", () => ({
   loadSourcingChatCardsData: mocks.loadSourcingChatCardsData,
+}));
+vi.mock("@/features/roles/sourcing-cards-data", () => ({
   loadSourcingReviewActor: mocks.loadSourcingReviewActor,
 }));
 vi.mock("@/features/roles/sourcing-activation-data", () => ({
@@ -148,7 +150,7 @@ vi.mock("@/features/roles/components/sourcing/sourcing-skeleton", () => ({
   CalibrationRowSkeleton: () => null,
   SourcingSkeleton: () => null,
 }));
-vi.mock("@/features/roles/components/sourcing/calibration-slot", () => ({
+vi.mock("@/features/roles/components/calibration/calibration-slot", () => ({
   CalibrationSlot: () => null,
 }));
 vi.mock("@/lib/auth/require-member", () => ({

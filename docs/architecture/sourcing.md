@@ -374,7 +374,7 @@ in flight to its end.
 
 A candidate decision renders before the server has recorded it.
 `CandidateDecisionSavesProvider`
-(`apps/web/src/features/roles/components/sourcing/candidate-decision-saves.tsx`)
+(`apps/web/src/features/roles/components/candidate-review/candidate-decision-saves.tsx`)
 holds the queue, and each `candidate_cards` component mounts one with its own
 rows. On confirm it shows the decision through
 `useOptimistic`, counts it in the run's decided and undecided figures, and queues

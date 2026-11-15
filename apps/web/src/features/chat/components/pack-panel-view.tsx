@@ -31,7 +31,7 @@ import {
   outreachSuggestion,
   packPanelTabModels,
 } from "@/features/chat/pack-panel-view-model";
-import { CardsBanner } from "@/features/roles/components/sourcing/candidate-cards-component";
+import { CardsBanner } from "@/features/roles/components/candidate-review/cards-banner";
 import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourcing-results-view-model";
 import { cn } from "@/lib/utils";
 

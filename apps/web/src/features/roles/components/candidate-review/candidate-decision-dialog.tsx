@@ -46,7 +46,7 @@ import type {
   SourcingResultsDecisionView,
   SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
-import type { CandidateDecisionActor } from "./sourcing/candidate-decision-saves";
+import type { CandidateDecisionActor } from "./candidate-decision-saves";
 
 type Common = Readonly<{
   roleId: string;

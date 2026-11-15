@@ -31,7 +31,7 @@ import type { CandidateDetailResponse } from "@/features/roles/candidate-detail-
 /** What the route sends, before the browser parses it. */
 type DetailBody = Omit<CandidateDetailResponse, "profile"> &
   Readonly<{ profile: SourcingReviewFacetsProfile | null }>;
-import { riverProfile } from "./sourcing/results-test-fixtures";
+import { riverProfile } from "@/features/roles/components/candidate-review/results-test-fixtures";
 import { CandidatesTable } from "./candidates-table";
 import { CandidatesScreen, CandidatesTableSkeleton } from "./candidates-screen";
 

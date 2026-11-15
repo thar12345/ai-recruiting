@@ -33,7 +33,7 @@ import type {
   SourcingResultsReviewRunView,
 } from "@/features/roles/sourcing-results-view-model";
 
-import { CandidateDecisionDialog } from "../candidate-decision-dialog";
+import { CandidateDecisionDialog } from "./candidate-decision-dialog";
 import { useCandidateDecisionRefusalCopy } from "./candidate-decision-refusal";
 import {
   useCandidateDecisionSaves,

@@ -24,7 +24,7 @@ import {
   toolCallTurns,
   usePackPanelHost,
 } from "@/features/chat/pack-panel-host";
-import type { CandidateDecisionActor } from "@/features/roles/components/sourcing/candidate-decision-saves";
+import type { CandidateDecisionActor } from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import type {
   ConversationTurnView,
   ConversationView as ConversationViewModel,

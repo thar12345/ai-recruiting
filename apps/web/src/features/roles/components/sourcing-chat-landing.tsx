@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CalibrationLabelsProvider } from "@/features/roles/components/sourcing/calibration-labels";
+import { CalibrationLabelsProvider } from "@/features/roles/components/calibration/calibration-labels";
 import type { SourcingChatLandingView } from "@/features/roles/sourcing-chat-landing-view-model";
 
 /**

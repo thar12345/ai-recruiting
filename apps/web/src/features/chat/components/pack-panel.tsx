@@ -50,7 +50,7 @@ import {
   useCandidateDecisionSaves,
   type CandidateDecisionActions,
   type CandidateDecisionActor,
-} from "@/features/roles/components/sourcing/candidate-decision-saves";
+} from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourcing-results-view-model";
 
 const packActions: CandidateDecisionActions = Object.freeze({

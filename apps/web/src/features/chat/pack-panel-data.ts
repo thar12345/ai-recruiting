@@ -17,7 +17,7 @@ import {
   type PackPanelRow,
   type PackPanelTab,
 } from "@/features/chat/pack-panel-contract";
-import { readSourcingCardsPage } from "@/features/roles/sourcing-chat-cards-data";
+import { readSourcingCardsPage } from "@/features/roles/sourcing-cards-data";
 import type { SourcingResultsRowView } from "@/features/roles/sourcing-results-view-model";
 
 type Actor = Readonly<{ authUserId: string; id: string }>;

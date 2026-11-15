@@ -27,16 +27,16 @@ import { candidateCareerFigures } from "@provena/domain";
 import {
   CandidateDecisionBadge,
   CandidateDecisionControls,
-} from "@/features/roles/components/sourcing/candidate-decision-controls";
-import { useCandidateDecisionSaves } from "@/features/roles/components/sourcing/candidate-decision-saves";
-import { CandidateExperience } from "@/features/roles/components/sourcing/candidate-profile-card";
+} from "@/features/roles/components/candidate-review/candidate-decision-controls";
+import { useCandidateDecisionSaves } from "@/features/roles/components/candidate-review/candidate-decision-saves";
+import { CandidateExperience } from "@/features/roles/components/candidate-review/candidate-profile-card";
 import {
   CandidateStatus,
   CandidateStatusIcon,
   ChecklistEvidenceList,
-} from "@/features/roles/components/sourcing/results-evidence";
-import { useCriterionCorrections } from "@/features/roles/components/sourcing/use-criterion-corrections";
-import { useSourcingCardProfile } from "@/features/roles/components/sourcing/use-sourcing-card-profile";
+} from "@/features/roles/components/candidate-review/results-evidence";
+import { useCriterionCorrections } from "@/features/roles/components/candidate-review/use-criterion-corrections";
+import { useSourcingCardProfile } from "@/features/roles/components/candidate-review/use-sourcing-card-profile";
 import {
   candidateStatus,
   decisionControlsShown,

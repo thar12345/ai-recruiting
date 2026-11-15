@@ -12,7 +12,7 @@ type DetailBody = Omit<CandidateDetailResponse, "profile"> &
   Readonly<{ profile: SourcingReviewFacetsProfile | null }>;
 import type { CandidateRowView } from "@/features/roles/role-candidates-view-model";
 import { CandidateDetailSheet } from "./candidate-detail-sheet";
-import { riverProfile } from "./sourcing/results-test-fixtures";
+import { riverProfile } from "@/features/roles/components/candidate-review/results-test-fixtures";
 
 const copy = englishMessages.Product.Role.candidates;
 const detailCopy = copy.detail;

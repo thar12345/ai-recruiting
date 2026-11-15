@@ -18,9 +18,9 @@ import type {
   SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
-import { approveThroughDialog } from "./approve-through-dialog";
+import { approveThroughDialog } from "@/features/roles/components/candidate-review/approve-through-dialog";
 import { CandidateCard } from "./candidate-card";
-import { WithDecisionSaves } from "./results-test-harness";
+import { WithDecisionSaves } from "@/features/roles/components/candidate-review/results-test-harness";
 import {
   loaded,
   reviewRow,
@@ -30,7 +30,7 @@ import {
   row,
   run,
   threadId,
-} from "./results-test-fixtures";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
 
 const riverRow: SourcingResultsRowView = {
   ...row,

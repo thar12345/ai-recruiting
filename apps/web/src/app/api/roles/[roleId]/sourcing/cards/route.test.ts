@@ -17,10 +17,8 @@ vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
-vi.mock("@/features/roles/sourcing-chat-cards-data", async (original) => ({
-  ...(await original<
-    typeof import("@/features/roles/sourcing-chat-cards-data")
-  >()),
+vi.mock("@/features/roles/sourcing-cards-data", async (original) => ({
+  ...(await original<typeof import("@/features/roles/sourcing-cards-data")>()),
   readRunRequirementLabels: mocks.readRunRequirementLabels,
   readSourcingCardsPage: mocks.readSourcingCardsPage,
 }));
@@ -30,7 +28,7 @@ import {
   reviewRow,
   row as fixtureRow,
   run as fixtureRun,
-} from "@/features/roles/components/sourcing/results-test-fixtures";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
 import { sourcingCardsPageResponseSchema } from "@/features/roles/sourcing-cards-contract";
 
 import { GET, runtime } from "./route";

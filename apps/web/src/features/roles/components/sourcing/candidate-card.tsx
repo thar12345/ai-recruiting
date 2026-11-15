@@ -30,16 +30,16 @@ import {
 } from "@/features/roles/sourcing-results-view-model";
 import { cn } from "@/lib/utils";
 
-import { CandidateDecisionControls } from "./candidate-decision-controls";
-import { useCandidateDecisionSaves } from "./candidate-decision-saves";
+import { CandidateDecisionControls } from "@/features/roles/components/candidate-review/candidate-decision-controls";
+import { useCandidateDecisionSaves } from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import {
   CandidateEducation,
   CandidateExperience,
-} from "./candidate-profile-card";
+} from "@/features/roles/components/candidate-review/candidate-profile-card";
 import {
   useCriterionCorrections,
   type RowCriterionCorrections,
-} from "./use-criterion-corrections";
+} from "@/features/roles/components/candidate-review/use-criterion-corrections";
 import {
   CandidateStatus,
   CandidateStatusIcon,
@@ -54,11 +54,11 @@ import {
   trajectoryText,
   type Translate,
   unconfirmedLabels,
-} from "./results-evidence";
+} from "@/features/roles/components/candidate-review/results-evidence";
 import {
   useSourcingCardProfile,
   type SourcingCardProfileState,
-} from "./use-sourcing-card-profile";
+} from "@/features/roles/components/candidate-review/use-sourcing-card-profile";
 
 export type CandidateCardProps = Readonly<{
   row: SourcingResultsRowView;
