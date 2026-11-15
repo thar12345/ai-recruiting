@@ -94,7 +94,6 @@ import {
 } from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
-import { SourcingFeedbackCard } from "@/features/chat/components/sourcing-feedback-card";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";

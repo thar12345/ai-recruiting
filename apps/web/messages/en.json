@@ -429,8 +429,8 @@
         "briefChange": {
           "heading": "What changed",
           "versions": "Brief version {from, number} to version {to, number}",
-          "before": "Before",
-          "after": "After",
+          "beforeLine": "Before: {answer}",
+          "afterLine": "After: {answer}",
           "notAnswered": "Not answered",
           "direction": {
             "lower": "Lower than before",

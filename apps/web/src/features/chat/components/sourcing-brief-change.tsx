@@ -57,12 +57,10 @@ export function SourcingBriefChange({
                 {tb(`item.${briefItemMessageKey[item.key]}`)}
               </span>
               <p className="type-caption break-words">
-                <span className="text-muted-foreground">{t("before")}: </span>
-                {answer("before")}
+                {t("beforeLine", { answer: answer("before") })}
               </p>
               <p className="type-caption break-words">
-                <span className="text-muted-foreground">{t("after")}: </span>
-                {answer("after")}
+                {t("afterLine", { answer: answer("after") })}
               </p>
               {item.direction === null ? null : (
                 <p className="inline-flex items-center gap-1 type-caption text-muted-foreground">

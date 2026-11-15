@@ -4,7 +4,11 @@ import {
   appendConcurrentStrategyVersion,
   createSourcingFixture,
 } from "./sourcing-fixture";
-import { exaChecklistSpec } from "./sourcing-cards-fixture";
+import {
+  exaCardRows,
+  exaChecklistSpec,
+  seedExaCardsChat,
+} from "./sourcing-cards-fixture";
 import type { ChatFixture } from "./chat-fixture";
 
 /**
@@ -395,4 +399,215 @@ export async function readWatchFootprint(
     [chatId],
   );
   return [...watches.map((row) => row.row), ...notes.map((row) => row.text)];
+}
+
+/**
+ * A chat whose search has finished: an approved Exa search of an active Role
+ * holding five candidates, with searches left in its plan, linked to the chat
+ * the way the agent's own search is, and a brief built through the brief tool
+ * that the search's version was compiled from. Find more and revising from the
+ * Member's decisions both start here.
+ */
+export type SearchedChatFixture = Readonly<{
+  briefId: string;
+  chatId: string;
+  companyId: string;
+  companyName: string;
+  memberId: string;
+  /** The finished search, which the chat's pack card names. */
+  parentRunId: string;
+  roleId: string;
+  roleTitle: string;
+  strategyId: string;
+  versionId: string;
+}>;
+
+const seniorityAnswers = Object.freeze({
+  lowered: Object.freeze({
+    ...emptyAnswer,
+    levels: ["mid", "senior"],
+    maxYears: 10,
+    minYears: 5,
+  }),
+  original: Object.freeze({
+    ...emptyAnswer,
+    levels: ["senior", "lead"],
+    maxYears: 15,
+    minYears: 8,
+  }),
+});
+
+/** The brief tool's change for seniority, as the Member first answered it or lowered. */
+export function seniorityChange(which: "lowered" | "original") {
+  return {
+    answer: seniorityAnswers[which],
+    educationRequiredBy: null,
+    item: "seniority",
+    origin: "member",
+    roleBrainOrdinal: null,
+    status: "answered",
+  };
+}
+
+export const searchedCandidates = Object.freeze([
+  ...exaCardRows("Match Person", "match", 3),
+  ...exaCardRows("Near Person", "near_miss", 2),
+]);
+
+export async function seedSearchedChat(
+  chat: ChatFixture,
+  memberId: string,
+): Promise<SearchedChatFixture> {
+  const role = await createSourcingFixture(memberId);
+  const cards = await seedExaCardsChat(
+    role.roleId,
+    memberId,
+    searchedCandidates,
+    { moreAvailable: true },
+  );
+  const focus = { companyId: role.companyId, roleId: role.roleId };
+  const turn = await chat.worker.scriptedTurn({
+    actor: chat.actor,
+    conversationId: null,
+    focus,
+    message: "Let's find more people for this role",
+    openGates: ["exa_search"],
+    script: [
+      {
+        toolCalls: [
+          {
+            input: {
+              changes: requiredItems.map((item) => ({
+                answer:
+                  item === "seniority"
+                    ? seniorityAnswers.original
+                    : { ...emptyAnswer, any: true },
+                educationRequiredBy: null,
+                item,
+                origin: "member",
+                roleBrainOrdinal: null,
+                status: "answered",
+              })),
+              expectedVersion: 0,
+              roleId: role.roleId,
+            },
+            toolName: "sourcing_update_brief",
+          },
+        ],
+      },
+      {
+        toolCalls: [
+          { input: { packId: cards.runId }, toolName: "sourcing_get_pack" },
+        ],
+      },
+      { text: ["Your brief is ready and here is the pack."] },
+    ],
+  });
+  const briefs = await chat.queryOwner<{ id: string }>(
+    `select id from app.agent_sourcing_briefs
+     where conversation_id = $1::uuid and role_id = $2::uuid
+     order by version_number desc limit 1`,
+    [turn.conversationId, role.roleId],
+  );
+  const briefId = briefs[0]?.id;
+  if (briefId === undefined) throw new Error("Synthetic brief is missing.");
+  // The thread and its version belong to this chat, and the version was built
+  // from the brief the chat holds, as `sourcing_propose_search` leaves them.
+  await chat.queryOwner(
+    `update app.strategies set agent_conversation_id = $2::uuid where id = $1::uuid`,
+    [cards.strategyId, turn.conversationId],
+  );
+  await chat.queryOwner(
+    `update app.strategy_versions set agent_sourcing_brief_id = $2::uuid where id = $1::uuid`,
+    [cards.versionId, briefId],
+  );
+  return Object.freeze({
+    briefId,
+    chatId: turn.conversationId,
+    companyId: role.companyId,
+    companyName: role.companyName,
+    memberId,
+    parentRunId: cards.runId,
+    roleId: role.roleId,
+    roleTitle: role.roleTitle,
+    strategyId: cards.strategyId,
+    versionId: cards.versionId,
+  });
+}
+
+/** The Member rejects `count` of the finished search's candidates as too senior, through the review rows the reject door writes. */
+export async function rejectAsTooSenior(
+  chat: ChatFixture,
+  searched: SearchedChatFixture,
+  count: number,
+): Promise<void> {
+  await chat.queryOwner(
+    `with picked as (
+       select result_row.id as result_id, result_row.candidacy_id,
+         pg_catalog.gen_random_uuid() as feedback_id,
+         pg_catalog.gen_random_uuid() as action_id
+       from app.sourcing_run_results as result_row
+       where result_row.sourcing_run_id = $1::uuid
+         and result_row.review_disposition = 'pending'
+       order by result_row.match_rank nulls last, result_row.id
+       limit $3::int
+     ), feedback as (
+       insert into app.feedback_events (
+         id, company_id, role_id, candidacy_id, strategy_version_id, kind,
+         reason_code, structured_feedback_json, actor_kind, actor_member_id,
+         occurred_at, source_type, source_id)
+       select picked.feedback_id, $4::uuid, $5::uuid, picked.candidacy_id,
+         $6::uuid, 'cpl_rejection'::app.feedback_kind, 'too_senior',
+         '{"schemaVersion": 1, "sourceKind": "standard", "sourceCode": "too_senior", "sourceText": "Too senior", "note": null}'::pg_catalog.jsonb,
+         'member'::app.actor_kind, $2::uuid, pg_catalog.clock_timestamp(),
+         'review_action', picked.action_id
+       from picked returning id
+     ), actions as (
+       insert into app.review_actions (
+         id, sourcing_run_result_id, candidacy_id, action, actor_member_id,
+         feedback_event_id, occurred_at)
+       select picked.action_id, picked.result_id, picked.candidacy_id,
+         'reject'::app.review_action, $2::uuid, picked.feedback_id,
+         pg_catalog.clock_timestamp()
+       from picked returning sourcing_run_result_id
+     )
+     update app.sourcing_run_results as result_row
+     set review_disposition = 'rejected', reviewed_at = pg_catalog.clock_timestamp()
+     where result_row.id in (select sourcing_run_result_id from actions)`,
+    [
+      searched.parentRunId,
+      searched.memberId,
+      count,
+      searched.companyId,
+      searched.roleId,
+      searched.versionId,
+    ],
+  );
+}
+
+/** The runs of the Role with the lineage the request door gave them. */
+export async function readRunLineage(
+  chat: ChatFixture,
+  roleId: string,
+): Promise<
+  readonly Readonly<{
+    id: string;
+    lineageKind: string | null;
+    parentRunId: string | null;
+    runNumber: number;
+    status: string;
+  }>[]
+> {
+  return chat.queryOwner<{
+    id: string;
+    lineageKind: string | null;
+    parentRunId: string | null;
+    runNumber: number;
+    status: string;
+  }>(
+    `select id, lineage_kind as "lineageKind", parent_run_id as "parentRunId",
+       run_number as "runNumber", status::text as status
+     from app.sourcing_runs where role_id = $1::uuid order by run_number`,
+    [roleId],
+  );
 }
