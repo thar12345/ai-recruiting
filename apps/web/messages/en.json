@@ -458,6 +458,7 @@
             "noSearch": "This chat has no finished search to continue yet.",
             "notNewestPack": "That isn't the newest run of this search, so I didn't continue it.",
             "packNotFinished": "That run hasn't finished yet, so there is nothing to continue.",
+            "packVersionChanged": "That run was made with an earlier version of this search, so I didn't continue it. Ask for a new search for the latest version instead.",
             "planExhausted": "This search has no searches left in its plan. Ask for a new search for the same brief instead.",
             "searchNotApproved": "The latest version of this search is waiting for your confirmation, so I can't continue the earlier one."
           }

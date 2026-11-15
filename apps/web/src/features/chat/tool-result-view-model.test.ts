@@ -1305,6 +1305,7 @@ describe("the Find more and revision views", () => {
     ["no_search", "noSearch"],
     ["not_newest_pack", "notNewestPack"],
     ["pack_not_finished", "packNotFinished"],
+    ["pack_version_changed", "packVersionChanged"],
     ["plan_exhausted", "planExhausted"],
     ["search_not_approved", "searchNotApproved"],
   ])(

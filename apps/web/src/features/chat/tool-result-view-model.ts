@@ -1156,6 +1156,7 @@ const findMoreRefusalKeys = {
   no_search: "notices.refused.findMore.noSearch",
   not_newest_pack: "notices.refused.findMore.notNewestPack",
   pack_not_finished: "notices.refused.findMore.packNotFinished",
+  pack_version_changed: "notices.refused.findMore.packVersionChanged",
   plan_exhausted: "notices.refused.findMore.planExhausted",
   search_not_approved: "notices.refused.findMore.searchNotApproved",
 } as const;

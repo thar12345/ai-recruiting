@@ -200,23 +200,13 @@ describe("sourcing_find_more", () => {
     expect(proposal.display).toEqual(shown);
   });
 
-  it("accepts the newest pack by id and a pack whose pool may have changed", async () => {
-    for (const options of [
-      { input: { ...request, packId: pack.runId }, workspace: {} },
-      {
-        input: request,
-        workspace: {
-          latestRun: latestRun({ findMoreReason: "pool_changed_possible" }),
-        },
-      },
-    ]) {
-      const { outcome, proposals } = findMore(
-        { workspace: options.workspace },
-        options.input,
-      );
-      expect((await outcome).result.status).toBe("proposed");
-      expect(proposals.created).toHaveLength(1);
-    }
+  it("accepts the newest pack by id", async () => {
+    const { outcome, proposals } = findMore(
+      {},
+      { ...request, packId: pack.runId },
+    );
+    expect((await outcome).result.status).toBe("proposed");
+    expect(proposals.created).toHaveLength(1);
   });
 
   it("hands the model its proposal id and nothing else", async () => {
@@ -471,6 +461,34 @@ describe("sourcing_find_more", () => {
           { code: "state_conflict", reason: "plan_exhausted" },
         );
       }
+    });
+
+    it("a plan whose cursor is past its last search, which the workspace calls unavailable with no reason", async () => {
+      await refusedWith(
+        {
+          workspace: {
+            latestRun: latestRun({
+              findMoreAvailable: false,
+              findMoreReason: "none",
+            }),
+          },
+        },
+        { code: "state_conflict", reason: "plan_exhausted" },
+      );
+    });
+
+    it("a pack made on an earlier version of the search, which the request door always refuses", async () => {
+      await refusedWith(
+        {
+          workspace: {
+            latestRun: latestRun({
+              findMoreAvailable: false,
+              findMoreReason: "pool_changed_possible",
+            }),
+          },
+        },
+        { code: "state_conflict", reason: "pack_version_changed" },
+      );
     });
 
     it("a pack that cannot be read", async () => {

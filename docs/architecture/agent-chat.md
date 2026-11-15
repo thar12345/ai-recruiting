@@ -286,7 +286,10 @@ lists are in `packages/agent-tools/src/contract.ts`.
   (`brief_changed_since_search`), a Role that is not active, a Role Brain no longer
   approved, a search running, a pack that is not the newest (`not_newest_pack`)
   or not finished (`pack_not_finished`), a current version nobody approved
-  (`search_not_approved`) and a plan with no search left (`plan_exhausted`). The
+  (`search_not_approved`), a pack made on an earlier version of the search
+  (`pack_version_changed`, which the request door always refuses) and a plan with
+  no search left (`plan_exhausted`, which includes a cursor at or past the end of
+  the plan, where the workspace says unavailable with no reason). The
   proposal binds the brief id and version, the thread's version and lock version
   and the parent run, and the result is the same `{jobId, runId, runNumber,
 wasReplayed}` the search tool's proposal settles with.

@@ -121,6 +121,12 @@ export type AgentToolFakeWorkspace = Readonly<{
    * the fake's runs for a pack read to find it.
    */
   latestRun: Readonly<{
+    /**
+     * What the workspace's `findMore.available` says; left out, it is true
+     * exactly when the reason is none. The real door can say false with reason
+     * none: a cursor at or past the end of the plan.
+     */
+    findMoreAvailable?: boolean;
     findMoreReason: SourcingRunFindMoreUnavailableReason | "none";
     runId: string;
     runNumber: number;
@@ -877,7 +883,9 @@ export class FakeAgentToolPorts implements AgentToolPorts {
               creditsUsedMilli: null,
               failureCode: null,
               findMore: {
-                available: workspace.latestRun.findMoreReason === "none",
+                available:
+                  workspace.latestRun.findMoreAvailable ??
+                  workspace.latestRun.findMoreReason === "none",
                 reason: workspace.latestRun.findMoreReason,
               },
               hiddenCount: 0,

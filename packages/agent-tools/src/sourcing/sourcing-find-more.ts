@@ -85,7 +85,8 @@ function conflict(reason: string): ToolResult<never> {
  * writes no search version and compiles nothing, so it is only for a search the
  * brief still describes, and every refusal it can foresee comes before a card:
  * a brief edited since, a search nobody approved, a pack that is not the newest
- * or not finished, a plan with no search left, a search already running. It
+ * or not finished, a plan with no search left, a pack made on an earlier version of the search, a
+ * search already running. It
  * starts nothing; the run starts only when the conversation's owner confirms the
  * card, through the confirmation subpath no tool reaches.
  */
@@ -170,11 +171,17 @@ export const sourcingFindMore = defineAgentTool({
         return conflict("plan_exhausted");
       case "not_approved":
         return conflict("search_not_approved");
-      // The door settles whether the pool changed, when the Member confirms.
+      // The request door refuses a continuation of a pack made on another
+      // version of the search, so a card for it could never run.
       case "pool_changed_possible":
+        return conflict("pack_version_changed");
+      // The door still settles whether the pool itself changed, when the Member
+      // confirms.
       case "none":
         break;
     }
+    // `none` with nothing available is a cursor at or past the end of the plan.
+    if (!parent.findMore.available) return conflict("plan_exhausted");
 
     const pack = await loadSourcingPackFrame(ctx.ports, {
       ...ctx.actor,
