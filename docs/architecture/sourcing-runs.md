@@ -652,8 +652,13 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   version 5: `view: "pack_panel"`, the conversation, the agent turn and the tool
   call whose card opened the panel, the row's 1-based place in the tab's list,
   how many rows the list showed, its band and the strategy version, with
-  `source: "member"`. The panel's own actions
-  (`apps/web/src/features/chat/pack-decision-actions.ts`) write it and the
+  `source: "member"`. A decision the Member confirms from a batch the agent
+  proposed is also version 5, with `view: "agent_batch"`, `source: "agent_proposal"` and the proposal id,
+  written by the `sourcing_propose_decisions` executor through the same doors as a
+  fourth writer, one decision at a time under the proposal's audit context, so
+  each `candidate_review.*` audit row carries `agent_proposed_action_id`. The
+  panel's own actions
+  (`apps/web/src/features/chat/pack-decision-actions.ts`) write the panel's version and the
   Sourcing tab's actions refuse it, as the panel's refuse version 2 and 3. The
   panel's Skip writes nothing, because no door stores a skip. A run's status turn leaves the transcript window
   the chat loads (about 20 messages) after enough later messages, and a decision

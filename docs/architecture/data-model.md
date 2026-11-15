@@ -252,8 +252,12 @@ side panel. Its `view` is `pack_panel`, and it is version 4 plus `conversationId
 and `toolCallId`, with `turnId` the agent turn that made the tool call whose card
 opened the panel (`private.review_decision_context_v5_valid`, exactly fourteen
 keys). The Member's own click is `source: "member"` with a null
-`proposedActionId`. The approve and reject doors store it like any other
-version and the web's pack actions write it.
+`proposedActionId`. A Member's confirmation of a batch the agent proposed is
+`view: "agent_batch"` with `source: "agent_proposal"` and the proposal id. The
+view and the source are paired both ways, so a panel click is never a proposal
+and a batch is never a click. The approve and reject doors store it like any
+other version; the web's pack actions write the first and the confirmed
+`sourcing_propose_decisions` executor writes the second.
 
 `feedback_events.kind` includes `cpl_approval`, written by the approve door. The
 check `feedback_events_cpl_approval_shape_check` requires a Member actor, a

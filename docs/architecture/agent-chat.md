@@ -135,19 +135,20 @@ doors are in [data-model.md](data-model.md#agent-chat) and
 The catalogue is `packages/agent-tools/src/catalogue.ts`. The tier and scope
 lists are in `packages/agent-tools/src/contract.ts`.
 
-| Tool                                                                              | Tier            | Scope   | Personal data | Gate         |
-| --------------------------------------------------------------------------------- | --------------- | ------- | ------------- | ------------ |
-| `whoami`                                                                          | `read`          | none    | none          | None.        |
-| `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none    | none          | None.        |
-| `company_lookup`                                                                  | `ai_work`       | none    | none          | `exa_search` |
-| `roles_list_open`                                                                 | `read`          | company | none          | None.        |
-| `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`          | role    | none          | None.        |
-| `sourcing_get_feedback`                                                           | `read`          | role    | none          | None.        |
-| `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role    | candidate     | None.        |
-| `focus_set`, `conversation_rename`                                                | `internal_edit` | none    | none          | None.        |
-| `roles_create_draft`                                                              | `internal_edit` | company | none          | None.        |
-| `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit` | role    | none          | None.        |
-| `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`         | role    | none          | `exa_search` |
+| Tool                                                                              | Tier                 | Scope   | Personal data | Gate         |
+| --------------------------------------------------------------------------------- | -------------------- | ------- | ------------- | ------------ |
+| `whoami`                                                                          | `read`               | none    | none          | None.        |
+| `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`               | none    | none          | None.        |
+| `company_lookup`                                                                  | `ai_work`            | none    | none          | `exa_search` |
+| `roles_list_open`                                                                 | `read`               | company | none          | None.        |
+| `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`               | role    | none          | None.        |
+| `sourcing_get_feedback`                                                           | `read`               | role    | none          | None.        |
+| `sourcing_get_pack`, `candidate_get_profile`                                      | `read`               | role    | candidate     | None.        |
+| `focus_set`, `conversation_rename`                                                | `internal_edit`      | none    | none          | None.        |
+| `roles_create_draft`                                                              | `internal_edit`      | company | none          | None.        |
+| `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit`      | role    | none          | None.        |
+| `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`              | role    | none          | `exa_search` |
+| `sourcing_propose_decisions`                                                      | `candidate_decision` | role    | candidate     | None.        |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -155,6 +156,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
 - `defineAgentTool` in `packages/agent-tools/src/runner.ts` fixes the order of one
   call: the gate, the input schema, the focus and target check, `run`, the output
   schema, and a model projection of at most 4 KiB. A refusal reason is a token.
+  A proposed result gives the model the tool's own projection, which must name
+  the proposal and say `proposed`, so a result never reads as an action that
+  happened.
   A tool that returns candidate or contact data declares `personalData` and a
   `subjects` function, and the runner keeps the lowercase person ids, at most 500.
 - `focus_set` and `conversation_rename` change the conversation itself. Both read
@@ -262,6 +266,23 @@ lists are in `packages/agent-tools/src/contract.ts`.
   criteria, and a judgement over 300 characters, all before any write. It then
   saves one unapproved version through `private.save_agent_sourcing_search` and
   writes a `spend` proposal.
+- `sourcing_propose_decisions` proposes approving or rejecting people of a pack.
+  The agent gives a pack, an action, one catalogue reason (one standard code to
+  reject; one to three tags, never `other`, to approve) and who: a band, plus
+  employer names, the numbers of the requirements a person is short on (as
+  `sourcing_get_pack` shows them, never a protected one) or candidate ids, with
+  at least one of the three. It never reads an employer or a name. Code resolves
+  the selection in `loadSourcingPackDecisionCandidates`
+  (`packages/application/src/sourcing-packs.ts`): the undecided rows of the band
+  the Sourcing tab reads, an employer match by `employerNameMatches`, and the
+  review facets door for each person's Candidacy, saved profile, strategy
+  version and lock version. A suppressed, already decided or unreviewable person
+  is counted as left out and never offered. The tool refuses a draft Role, a pack
+  still running, a superseded pack, an unapproved Role Brain, an empty selection
+  and more than 50 people, all before any write. It writes a `candidate_decision`
+  proposal whose payload holds each person under a key derived from the tool call
+  and the result, and tells the model the proposal id, how many people and how
+  many were left out. It holds no decision port.
 - The save door keeps one open thread per chat and Role
   (`strategies.agent_conversation_id`). Its version carries the brief it was
   compiled from (`strategy_versions.agent_sourcing_brief_id`). Only open threads
@@ -332,8 +353,13 @@ wasReplayed}` the search tool's proposal settles with.
   proposal or a refusal. Version 4
   (`20261114100800_agent_chat_turn_prompt_v4.sql`) is version 3 plus two more:
   when to continue the search with `sourcing_find_more` and what each refusal
-  asks for, and how to revise a search from the Member's decisions. Nothing
-  activates versions 2 to 4; a reviewed rollout does, with
+  asks for, and how to revise a search from the Member's decisions. Version 5
+  (`20261114101000_agent_chat_turn_prompt_v5.sql`) is version 4 plus three
+  paragraphs: how to call `sourcing_propose_decisions` for the newest pack of the
+  search, what to say after a batch proposal or a refusal, and that a result
+  shown as a stub is refreshed with a read tool and never by repeating a write, a
+  spend or a proposal. Nothing activates versions 2 to 5; a reviewed rollout
+  does, with
   `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
@@ -367,7 +393,8 @@ turn's fence, so the runner token never reaches tool code.
   4. `private.settle_agent_proposed_action` records the outcome. When the
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
-- The executors are `sourcing_propose_search` and `sourcing_find_more`, in
+- The executors are `sourcing_propose_search`, `sourcing_find_more` and
+  `sourcing_propose_decisions`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
   executor never runs. Their payloads bind the brief id and version as well as
   the strategy version. The payload hash covers what the tool wrote, not a brief
@@ -382,6 +409,26 @@ turn's fence, so the runner token never reaches tool code.
   like `sourcing_run_conflict`, `sourcing_run_continuation_unavailable` or
   `run_active`, because its queued child is now the thread's newest run), and is
   the outcome whatever the present checks would say.
+- The `sourcing_propose_decisions` executor
+  (`packages/agent-tools/src/confirmation/candidate-decisions-executor.ts`)
+  decides each remaining person in order through the approve or reject door, as
+  the confirming Member. The Member can remove people before confirming through
+  the proposal's excluded item keys, which the hash does not cover, so the
+  executor sees only the kept people. Each person has the key the proposal gave
+  them as the door's idempotency key and a version 5 decision context built only
+  from the payload (`view: "agent_batch"`, `source: "agent_proposal"`, the
+  proposal id, and the conversation, turn and tool call the payload names). The
+  payload must name the conversation the proposal row belongs to. A person who
+  changed after the proposal is refused by the door and never decided over. The
+  result is `{decision, counts, items}` with one outcome token per person
+  (`decided`, `changed`, `suppressed`, `superseded`, `blocked`, `failed`), and it
+  carries no `runId`, so the settle door opens no job watch. The batch settles
+  `executed` when everyone was decided, `partially_executed` when some were,
+  `stale` when nobody was and everyone changed, was superseded or is suppressed,
+  and `failed` otherwise. A door that throws settles nothing, so a takeover after
+  the lease replays the people already decided under their keys and decides the
+  rest. The card draws the outcome of each person in words. A batch is limited
+  to 50 people so that the sequential door calls fit inside the 60 second lease.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
