@@ -14,9 +14,7 @@ import type { SourcingBriefItemKey } from "./sourcing-brief.ts";
 
 /** The rejection reasons a Member can give besides a standard code. */
 export type SourcingRejectionReasonKey =
-  | CandidateReviewStandardReasonCode
-  | "role_brain_anti_pattern"
-  | "custom";
+  CandidateReviewStandardReasonCode | "role_brain_anti_pattern" | "custom";
 
 export type SourcingRejectionReasonBriefHint = Readonly<{
   /** The way the item's answer should move when the reason repeats, if it has one. */
