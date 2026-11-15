@@ -263,9 +263,13 @@ lists are in `packages/agent-tools/src/contract.ts`.
   writes a `spend` proposal.
 - The save door keeps one open thread per chat and Role
   (`strategies.agent_conversation_id`). Its version carries the brief it was
-  compiled from (`strategy_versions.agent_sourcing_brief_id`). Only chat-linked
-  open threads count toward the 10-thread limit (`thread_limit`), so threads of
-  the Sourcing tab do not hold a chat search back. The door refuses a brief that
+  compiled from (`strategy_versions.agent_sourcing_brief_id`). Only open threads
+  of chats that are not archived count toward the 10-thread limit
+  (`thread_limit`), so threads of the Sourcing tab and threads of archived chats
+  do not hold a chat search back; a chat restored from the archive counts again.
+  Restoring an archived thread on the Sourcing tab is refused as
+  `conversation_thread_open` (shown as the tab's conflict message) when its chat
+  has since opened another thread for the Role. The door refuses a brief that
   is not the chat's newest, an unapproved Role Brain and a Role with a search that
   has not finished, and it answers a repeat of the same tool call with the
   version it wrote.

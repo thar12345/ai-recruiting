@@ -53,7 +53,7 @@ alter table app.strategy_versions
     references app.agent_sourcing_briefs (id) on delete restrict;
 
 comment on column app.strategies.agent_conversation_id is
-  'PRO-586. The agent chat that opened the thread through private.save_agent_sourcing_search; null for a thread opened on the Sourcing tab. At most one open thread per chat and Role. Only chat-linked open threads count toward the chat search''s ten-thread limit.';
+  'PRO-586. The agent chat that opened the thread through private.save_agent_sourcing_search; null for a thread opened on the Sourcing tab. At most one open thread per chat and Role. Only open threads of chats that are not archived count toward the chat search''s ten-thread limit.';
 comment on column app.strategy_versions.agent_sourcing_brief_id is
   'PRO-586. The version of the Role''s search brief in an agent chat that this version was compiled from; null for a version written any other way. The brief row is append-only, so the link always names the answers the search was built on.';
 
@@ -260,14 +260,27 @@ begin
   end if;
 
   -- Every company the spec names must come from a lookup of this conversation.
+  -- A criterion that names none holds a JSON null, which is not an id (a lax
+  -- `[*]` would wrap it as one); a value that is neither null nor an array, and
+  -- an element that is not a grounded string, are refused.
   if exists (
     select 1
-    from pg_catalog.jsonb_path_query(p_spec, 'lax $.**.companyIds[*]') as company(value)
-    where pg_catalog.jsonb_typeof(company.value) is distinct from 'string'
-      or not exists (
-        select 1
-        from private.agent_conversation_grounded_companies(p_conversation_id) as grounded
-        where grounded.provider_company_id = company.value #>> '{}'
+    from pg_catalog.jsonb_path_query(p_spec, 'lax $.**.companyIds') as ids(value)
+    left join lateral pg_catalog.jsonb_array_elements(
+      case when pg_catalog.jsonb_typeof(ids.value) = 'array'
+        then ids.value else '[]'::pg_catalog.jsonb end
+    ) as company(value) on true
+    where pg_catalog.jsonb_typeof(ids.value) not in ('null', 'array')
+      or (
+        company.value is not null
+        and (
+          pg_catalog.jsonb_typeof(company.value) is distinct from 'string'
+          or not exists (
+            select 1
+            from private.agent_conversation_grounded_companies(p_conversation_id) as grounded
+            where grounded.provider_company_id = company.value #>> '{}'
+          )
+        )
       )
   ) then
     return query select 'company_ungrounded'::text, null::uuid, null::uuid,
@@ -306,13 +319,17 @@ begin
   end if;
 
   if strategy_record.id is null then
-    -- Only threads a chat opened count: the Sourcing tab's own threads have
-    -- their own limit and do not hold a chat search back.
+    -- Only threads of live chats count: the Sourcing tab's own threads have
+    -- their own limit and do not hold a chat search back, and archiving a chat
+    -- frees its thread's place (the thread stays open and counts again if the
+    -- chat is restored).
     select pg_catalog.count(*)::integer into open_chat_thread_count
     from app.strategies as thread_row
+    join app.agent_conversations as thread_conversation
+      on thread_conversation.id = thread_row.agent_conversation_id
     where thread_row.role_id = p_role_id
-      and thread_row.agent_conversation_id is not null
-      and thread_row.archived_at is null;
+      and thread_row.archived_at is null
+      and thread_conversation.archived_at is null;
     if open_chat_thread_count >= 10 then
       return query select 'thread_limit'::text, null::uuid, null::uuid,
         null::integer, null::bigint;
@@ -381,7 +398,7 @@ end
 $function$;
 
 comment on function private.save_agent_sourcing_search(uuid, uuid, uuid, uuid, uuid, uuid, integer, jsonb, text, text, text, uuid) is
-  'PRO-586. Saves one unapproved version of the Role''s search for an agent chat, compiled from the chat''s newest search brief (p_brief_id, which must be the newest version of that conversation and Role and is kept on the version). Finds or opens the one open thread of this chat and Role (strategies.agent_conversation_id; at most ten open chat-linked threads per Role count toward thread_limit, Sourcing-tab threads do not), appends a prompt_generated version with the spec, its query plan and the persona text under the Role''s approved Role Brain, and moves the thread''s current version and lock version. It never approves and never starts a run. The owner only, for the Role in focus, an active Role, from a running sourcing_propose_search call of a running turn; every company id in the spec must come from an ok company_lookup call of this conversation. A repeat of the same tool call answers replayed with the version it wrote. Audited as agent.sourcing_search_saved with ids and counts only. Outcomes: saved, replayed, actor_forbidden, invalid_request, not_found, conversation_archived, role_not_in_focus, role_locked, role_not_active, stale, brief_changed, company_ungrounded, role_brain_not_approved, run_active, thread_limit. Web only.';
+  'PRO-586. Saves one unapproved version of the Role''s search for an agent chat, compiled from the chat''s newest search brief (p_brief_id, which must be the newest version of that conversation and Role and is kept on the version). Finds or opens the one open thread of this chat and Role (strategies.agent_conversation_id; at most ten open threads of unarchived chats per Role count toward thread_limit, Sourcing-tab threads and threads of archived chats do not), appends a prompt_generated version with the spec, its query plan and the persona text under the Role''s approved Role Brain, and moves the thread''s current version and lock version. It never approves and never starts a run. The owner only, for the Role in focus, an active Role, from a running sourcing_propose_search call of a running turn; every company id in the spec must come from an ok company_lookup call of this conversation. A repeat of the same tool call answers replayed with the version it wrote. Audited as agent.sourcing_search_saved with ids and counts only. Outcomes: saved, replayed, actor_forbidden, invalid_request, not_found, conversation_archived, role_not_in_focus, role_locked, role_not_active, stale, brief_changed, company_ungrounded, role_brain_not_approved, run_active, thread_limit. Web only.';
 
 revoke all privileges on function
   private.save_agent_sourcing_search(uuid, uuid, uuid, uuid, uuid, uuid, integer, jsonb, text, text, text, uuid)
@@ -432,6 +449,63 @@ grant execute on function
   private.settle_agent_proposed_action(uuid, uuid, uuid, uuid, text, text, jsonb, uuid)
 to provena_web;
 
+-- ---------------------------------------------------------------------------
+-- Restoring an archived chat thread must not clash with the one open thread per
+-- chat and Role: when the same chat opened a newer thread after this one was
+-- archived, the restore is refused by name instead of failing on the index.
+-- ---------------------------------------------------------------------------
+
+do $patch_restore$
+declare
+  definition text;
+  marker constant text := $marker$  select pg_catalog.count(*)::integer into open_thread_count$marker$;
+  occurrences integer;
+begin
+  select pg_catalog.pg_get_functiondef(
+    'private.restore_sourcing_chat_thread(uuid, uuid, uuid, uuid, uuid)'::pg_catalog.regprocedure
+  ) into strict definition;
+  occurrences := (pg_catalog.length(definition)
+    - pg_catalog.length(pg_catalog.replace(definition, marker, '')))
+    / pg_catalog.length(marker);
+  if occurrences <> 1 then
+    raise exception 'Unexpected definition of restore_sourcing_chat_thread: found % occurrences of the thread count marker.',
+      occurrences;
+  end if;
+  execute pg_catalog.replace(
+    definition,
+    marker,
+    $replacement$  -- One open thread per chat and Role (strategies_agent_conversation_role_open_key):
+  -- the Role lock above serializes this with the chat opening a thread, so the
+  -- check cannot be overtaken by it.
+  if strategy_record.agent_conversation_id is not null and exists (
+    select 1
+    from app.strategies as open_thread
+    where open_thread.agent_conversation_id = strategy_record.agent_conversation_id
+      and open_thread.role_id = strategy_record.role_id
+      and open_thread.archived_at is null
+      and open_thread.id <> strategy_record.id
+  ) then
+    return query select 'conversation_thread_open'::text, strategy_record.id,
+      strategy_record.lock_version;
+    return;
+  end if;
+
+  select pg_catalog.count(*)::integer into open_thread_count$replacement$
+  );
+end
+$patch_restore$;
+
+comment on function private.restore_sourcing_chat_thread(uuid, uuid, uuid, uuid, uuid) is
+  'PRO-326, PRO-586. Active-Member door. Reopens an archived thread under the same Role lock as creation, refusing thread_limit above ten open threads, and conversation_thread_open when the thread belongs to an agent chat that has since opened another open thread for the same Role (one open thread per chat and Role). Restoring an open thread changes nothing.';
+
+revoke all privileges on function
+  private.restore_sourcing_chat_thread(uuid, uuid, uuid, uuid, uuid)
+from public, anon, authenticated, service_role, authenticator, supabase_auth_admin,
+  provena_web, provena_worker, provena_release_operator, provena_backup;
+grant execute on function
+  private.restore_sourcing_chat_thread(uuid, uuid, uuid, uuid, uuid)
+to provena_web;
+
 do $check$
 begin
   if pg_catalog.to_regprocedure('private.save_agent_sourcing_search(uuid,uuid,uuid,uuid,uuid,uuid,integer,jsonb,text,text,text,uuid)') is null
@@ -451,6 +525,9 @@ begin
     or pg_catalog.pg_get_functiondef(
       'private.settle_agent_proposed_action(uuid, uuid, uuid, uuid, text, text, jsonb, uuid)'::pg_catalog.regprocedure
     ) not like '%sourcing_propose_search%'
+    or pg_catalog.pg_get_functiondef(
+      'private.restore_sourcing_chat_thread(uuid, uuid, uuid, uuid, uuid)'::pg_catalog.regprocedure
+    ) not like '%conversation_thread_open%'
   then
     raise exception 'Agent sourcing search objects are incomplete.';
   end if;

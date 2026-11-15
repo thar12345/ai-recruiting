@@ -7,8 +7,10 @@ import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import {
   changeBriefAfterProposal,
   countSearchRuns,
+  proposedPreference,
   proposedSearches,
   readProposal,
+  readSavedRanking,
   seedProposal,
   type ProposalFixture,
 } from "./chat-proposal-fixture";
@@ -82,7 +84,9 @@ test.describe("proposing the paid search from a ready brief", () => {
       syntheticSession,
     }, testInfo) => {
       await page.setViewportSize(viewport);
-      const proposal = await seedProposal(chat, syntheticSession.ids.memberId);
+      const proposal = await seedProposal(chat, syntheticSession.ids.memberId, [
+        proposedPreference,
+      ]);
       const confirm = await openCard(page, proposal);
       const region = card(page);
 
@@ -114,6 +118,18 @@ test.describe("proposing the paid search from a ready brief", () => {
       ).toBeVisible();
       expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
       expect(await approvedVersionOf(chat, proposal.strategyId)).toBeNull();
+      expect(await readSavedRanking(chat, proposal.versionId)).toEqual([
+        {
+          companyIds: null,
+          kind: "judgement",
+          max: null,
+          min: null,
+          signal: null,
+          text: proposedPreference,
+          values: null,
+          weight: "medium",
+        },
+      ]);
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-search-proposal-${viewport.name}-axe`,

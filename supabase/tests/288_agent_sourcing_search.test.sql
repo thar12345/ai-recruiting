@@ -4,7 +4,7 @@
 -- stamp, and the settle door that opens a watch for the new tool's run.
 begin;
 
-select plan(79);
+select plan(94);
 
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
@@ -112,6 +112,15 @@ create function pg_temp.spec(
     'notes', pg_catalog.jsonb_build_object('assumptions', '[]'::pg_catalog.jsonb, 'answers', '[]'::pg_catalog.jsonb))
 $$;
 
+-- The spec with one more ranking criterion, a preference as the compiler writes
+-- it: a judgement that names no company, so its company ids are a JSON null.
+create function pg_temp.pref(spec jsonb) returns jsonb language sql immutable as $$
+  select pg_catalog.jsonb_set($1, '{ranking}',
+    ($1 -> 'ranking') || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'kind', 'judgement', 'signal', null, 'companyIds', null, 'values', null,
+      'weight', 'medium', 'min', null, 'max', null, 'text', 'Has led a team of ten.')))
+$$;
+
 -- Saves for call n of the labelled turn, under that turn's audit context when asked,
 -- and returns the outcome, the version number and the lock version as one token.
 create function pg_temp.sv(
@@ -155,6 +164,14 @@ create function pg_temp.vcount(c uuid, role uuid) returns integer language sql s
   where s.agent_conversation_id = $1 and s.role_id = $2 $$;
 create function pg_temp.sid(c uuid) returns uuid language sql stable security definer as $$
   select s.id from app.strategies as s where s.agent_conversation_id = $1 and s.archived_at is null $$;
+-- The chat's thread of a Role that was archived, and the restore door as a Member calls it.
+create function pg_temp.old_thread(c uuid, role uuid) returns uuid language sql stable security definer as $$
+  select s.id from app.strategies as s
+  where s.agent_conversation_id = $1 and s.role_id = $2 and s.archived_at is not null
+  order by s.thread_number limit 1 $$;
+create function pg_temp.rst(m uuid, role uuid, strategy uuid) returns text language sql as $$
+  select outcome from private.restore_sourcing_chat_thread(
+    $1, pg_temp.au($1), $2, $3, pg_catalog.gen_random_uuid()) $$;
 create function pg_temp.tcount(c uuid, role uuid) returns integer language sql stable security definer as $$
   select pg_catalog.count(*)::integer from app.strategies as s
   where s.agent_conversation_id = $1 and s.role_id = $2 $$;
@@ -546,6 +563,57 @@ select is((select thread_number from app.strategies
   'the new thread takes the next number');
 set local role provena_web;
 
+-- A preference names no company ----------------------------------------------
+
+-- Call 4 only ever fails below, so it is still running when the last save of this
+-- block uses it. A turn begins at most 16 calls, so the saves reuse calls.
+select is(pg_temp.sv('t1', 4, pg_temp.cnv('t1'), pg_temp.fid(31), pg_temp.fid3(109), 2,
+    pg_temp.pref(pg_temp.spec(pg_catalog.jsonb_build_array('exa-404')))),
+  'company_ungrounded - -', 'a preference does not hide an ungrounded company in a requirement');
+select is(pg_temp.sv('t1', 4, pg_temp.cnv('t1'), pg_temp.fid(31), pg_temp.fid3(109), 2,
+    pg_temp.pref(pg_temp.spec(null, '[1]'::jsonb))),
+  'company_ungrounded - -', 'a company id that is not a string is refused');
+select is(pg_temp.sv('t1', 4, pg_temp.cnv('t1'), pg_temp.fid(31), pg_temp.fid3(109), 2,
+    pg_temp.pref(pg_temp.spec(null, '["exa-1", null]'::jsonb))),
+  'company_ungrounded - -', 'so is a null among the ids');
+select is(pg_temp.sv('t1', 4, pg_temp.cnv('t1'), pg_temp.fid(31), pg_temp.fid3(109), 2,
+    pg_catalog.jsonb_set(pg_temp.pref(pg_temp.spec()), '{ranking,0,companyIds}', '"exa-1"')),
+  'company_ungrounded - -', 'and company ids that are not an array');
+select is(pg_temp.vcount(pg_temp.cnv('t1'), pg_temp.fid(31)), 5, 'no refusal wrote a version');
+select is(pg_temp.sv('t1', 4, pg_temp.cnv('t1'), pg_temp.fid(31), pg_temp.fid3(109), 2,
+    pg_temp.pref(pg_temp.spec(pg_catalog.jsonb_build_array('exa-1')))),
+  'saved 2 2', 'a ranking criterion whose company ids are null saves, beside a grounded company');
+set local role provena_migrator;
+select is((select version_row.filters_json -> 'ranking' -> 0 -> 'companyIds'
+  from app.strategy_versions as version_row where version_row.id = pg_temp.ver(4)),
+  'null'::jsonb, 'the preference is stored with its null company ids');
+set local role provena_web;
+
+-- Restoring an archived thread of a chat that has since opened a newer one --------
+
+select is(pg_temp.rst(pg_temp.a(), pg_temp.fid(31), pg_temp.old_thread(pg_temp.cnv('t1'), pg_temp.fid(31))),
+  'conversation_thread_open', 'the restore is refused by name, not by the unique index');
+set local role provena_migrator;
+select is((select pg_catalog.count(*)::integer from app.strategies
+  where id = pg_temp.old_thread(pg_temp.cnv('t1'), pg_temp.fid(31))), 1,
+  'the older thread is still archived');
+select is((select pg_catalog.count(*)::integer from app.audit_events
+  where action = 'sourcing.chat_thread_restored'
+    and resource_id = pg_temp.old_thread(pg_temp.cnv('t1'), pg_temp.fid(31))), 0,
+  'and the refusal audited no restore');
+update app.strategies
+set archived_at = pg_catalog.transaction_timestamp(), archived_by_member_id = pg_temp.fid(11)
+where agent_conversation_id = pg_temp.cnv('t1') and role_id = pg_temp.fid(31) and archived_at is null;
+set local role provena_web;
+select is(pg_temp.rst(pg_temp.a(), pg_temp.fid(31), pg_temp.old_thread(pg_temp.cnv('t1'), pg_temp.fid(31))),
+  'restored', 'once the newer thread is archived the older one restores');
+set local role provena_migrator;
+select is((select pg_catalog.count(*)::integer from (
+    select 1 from app.strategies
+    where agent_conversation_id = pg_temp.cnv('t1') and role_id = pg_temp.fid(31) and archived_at is null)
+  as open_thread), 1, 'the chat has one open thread for the Role');
+set local role provena_web;
+
 -- 4. The thread limit counts chat threads only ------------------------------------
 
 set local role provena_migrator;
@@ -568,6 +636,15 @@ select is((select pg_catalog.count(*)::integer from app.strategies
   'Role 37 holds ten open chat threads');
 set local role provena_web;
 
+-- A thread the Sourcing tab opened restores as before: the chat check does not touch it.
+set local role provena_migrator;
+update app.strategies
+set archived_at = pg_catalog.transaction_timestamp(), archived_by_member_id = pg_temp.fid(11)
+where id = pg_temp.fid3(301);
+set local role provena_web;
+select is(pg_temp.rst(pg_temp.a(), pg_temp.fid(35), pg_temp.fid3(301)), 'restored',
+  'a Sourcing tab thread restores without a chat check');
+
 set local role provena_migrator;
 update app.agent_conversations set role_id = pg_temp.fid(35) where id = pg_temp.cnv('t1');
 set local role provena_web;
@@ -589,6 +666,31 @@ select is(pg_temp.sv('t1', 19, pg_temp.cnv('t1'), pg_temp.fid(37), pg_temp.fid3(
   'saved 1 1', 'an archived chat thread no longer counts');
 select is(pg_temp.sv('t1', 20, pg_temp.cnv('t1'), pg_temp.fid(37), pg_temp.fid3(106), 1, pg_temp.spec()),
   'saved 2 2', 'a chat that already has its thread saves again without counting itself');
+
+-- Archiving a chat frees its thread's place in the limit: Role 36 holds ten open
+-- threads of ten chats, first live and then archived.
+set local role provena_migrator;
+update app.agent_conversations set role_id = pg_temp.fid(36) where id = pg_temp.cnv('t1');
+insert into app.agent_sourcing_briefs (
+  id, conversation_id, company_id, role_id, version_number, brief_json, source, created_by_member_id
+) values (pg_temp.fid3(110), pg_temp.cnv('t1'), pg_temp.fid(21), pg_temp.fid(36), 1,
+  '{"schemaVersion": 1}'::jsonb, 'member', pg_temp.fid(11));
+insert into app.agent_conversations (id, owner_member_id)
+select pg_temp.fid3(220 + chat_number), pg_temp.fid(12)
+from pg_catalog.generate_series(1, 10) as chat_number;
+insert into app.strategies (id, role_id, agent_conversation_id)
+select pg_temp.fid3(340 + chat_number), pg_temp.fid(36), pg_temp.fid3(220 + chat_number)
+from pg_catalog.generate_series(1, 10) as chat_number;
+set local role provena_web;
+select is(pg_temp.sv('t1', 4, pg_temp.cnv('t1'), pg_temp.fid(36), pg_temp.fid3(110), 1, pg_temp.spec()),
+  'thread_limit - -', 'ten open threads of live chats still block a new one');
+set local role provena_migrator;
+update app.agent_conversations
+set archived_at = pg_catalog.transaction_timestamp(), archived_by_member_id = pg_temp.fid(12)
+where id in (select pg_temp.fid3(220 + chat_number) from pg_catalog.generate_series(1, 10) as chat_number);
+set local role provena_web;
+select is(pg_temp.sv('t1', 14, pg_temp.cnv('t1'), pg_temp.fid(36), pg_temp.fid3(110), 1, pg_temp.spec()),
+  'saved 1 1', 'the same ten threads, their chats archived, do not');
 
 -- The old doors keep their own limit.
 select is((select outcome from private.create_sourcing_chat_thread(

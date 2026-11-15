@@ -951,7 +951,7 @@ export async function verifyAgentTurnRuntime(
             toolCalls: [
               {
                 input: {
-                  preferences: [],
+                  preferences: ["Has led a team of ten."],
                   roleId,
                   summary: "Synthetic engineers for the runtime lane.",
                   variants: [
@@ -988,11 +988,13 @@ export async function verifyAgentTurnRuntime(
         agent_sourcing_brief_id: string | null;
         approved: string | null;
         lock_version: string;
+        preferences: unknown;
         prompt_text: string | null;
         query_variants: number;
         source: string;
       }>(
         `select version_row.source::text as source,
+           version_row.filters_json -> 'ranking' as preferences,
            version_row.agent_sourcing_brief_id, version_row.prompt_text,
            pg_catalog.jsonb_array_length(version_row.query_plan_json -> 'variants')::integer as query_variants,
            strategy_row.latest_approved_version_id::text as approved,
@@ -1022,6 +1024,22 @@ export async function verifyAgentTurnRuntime(
           ],
         ],
         "one unapproved version holds the plan and the brief it was built from",
+      );
+      assert.deepEqual(
+        versions[0]?.preferences,
+        [
+          {
+            companyIds: null,
+            kind: "judgement",
+            max: null,
+            min: null,
+            signal: null,
+            text: "Has led a team of ten.",
+            values: null,
+            weight: "medium",
+          },
+        ],
+        "a preference, whose company ids are null, is saved as a ranking criterion",
       );
       const proposals = await read<{
         status: string;

@@ -69,9 +69,19 @@ export const proposedSearches = Object.freeze([
   },
 ]);
 
+/**
+ * A preference a seeded proposal can carry. The compiler turns it into a
+ * ranking criterion that names no company, whose company ids are a JSON null:
+ * the save door must accept it. A proposal has none unless asked, because the
+ * helpers that settle a run by hand write verdicts for the requirement only, and
+ * a run with a ranking criterion would stay judging.
+ */
+export const proposedPreference = "Has led a team of ten.";
+
 export async function seedProposal(
   chat: ChatFixture,
   memberId: string,
+  preferences: readonly string[] = [],
 ): Promise<ProposalFixture> {
   const role = await createSourcingFixture(memberId);
   const turn = await chat.worker.scriptedTurn({
@@ -104,7 +114,7 @@ export async function seedProposal(
         toolCalls: [
           {
             input: {
-              preferences: [],
+              preferences,
               roleId: role.roleId,
               summary: "Synthetic account executives for an analytics company.",
               variants: proposedSearches,
@@ -147,6 +157,23 @@ export async function seedProposal(
     strategyId: versions[0]?.strategyId ?? "",
     versionId: versions[0]?.versionId ?? "",
   });
+}
+
+/** The ranking criteria a saved version holds, as the save door stored them. */
+export async function readSavedRanking(
+  chat: ChatFixture,
+  versionId: string,
+): Promise<ReadonlyArray<Readonly<Record<string, unknown>>>> {
+  const rows = await chat.queryOwner<{
+    ranking: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  }>(
+    `select filters_json -> 'ranking' as ranking
+     from app.strategy_versions where id = $1::uuid`,
+    [versionId],
+  );
+  const ranking = rows[0]?.ranking;
+  if (ranking === undefined) throw new Error("Synthetic version is missing.");
+  return ranking;
 }
 
 export type ProposalRow = Readonly<{
