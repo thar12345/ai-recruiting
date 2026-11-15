@@ -201,12 +201,27 @@ async function executeGuarded<I, O, M>(
         subjects,
         focus,
       )
-    : run(
-        Object.freeze({ ...result, data: output.data }),
-        { proposalId: result.proposalId, status: "proposed" },
-        null,
-        subjects,
-      );
+    : isProposedProjection(model, result.proposalId)
+      ? run(
+          Object.freeze({ ...result, data: output.data }),
+          model,
+          null,
+          subjects,
+        )
+      : unavailable("tool_output_invalid", null);
+}
+
+/**
+ * What the model reads of a proposal: the tool's own projection, which can add
+ * counts, but must always name the proposal and say it is only proposed, so the
+ * model can never take a proposal for an action that happened.
+ */
+function isProposedProjection(model: JsonValue, proposalId: string): boolean {
+  if (typeof model !== "object" || model === null || Array.isArray(model)) {
+    return false;
+  }
+  const fields = model as Readonly<Record<string, JsonValue>>;
+  return fields.proposalId === proposalId && fields.status === "proposed";
 }
 
 /** The focus an `ok` result moves to, null when none, undefined when invalid. */
