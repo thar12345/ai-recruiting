@@ -124,7 +124,8 @@ describe("PackPanelHostProvider", () => {
       </PackPanelHostProvider>,
     );
     await press("open");
-    const back = vi.spyOn(history, "back");
+    // jsdom's own back() is asynchronous and would land in the next test.
+    const back = vi.spyOn(history, "back").mockImplementation(() => undefined);
     await press("close");
     expect(back).toHaveBeenCalledOnce();
   });
