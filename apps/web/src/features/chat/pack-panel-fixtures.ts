@@ -236,6 +236,7 @@ export type PackPanelFixtureOptions = Readonly<{
   approvedCount?: number;
   approvedSuppressedCount?: number;
   counts?: Partial<PackPanelResponse["counts"]>;
+  pagination?: Partial<PackPanelResponse["pagination"]>;
   readOnly?: boolean;
   review?: Partial<PackPanelResponse["review"]>;
   rows?: readonly PackPanelRow[];
@@ -287,6 +288,7 @@ export function packPanelFixture(
       rangeStart: rows.length === 0 ? 0 : 1,
       totalCount: rows.length,
       totalPages: rows.length === 0 ? 0 : 1,
+      ...options.pagination,
     },
     readOnly: options.readOnly ?? false,
     requirements: packPanelRequirements,

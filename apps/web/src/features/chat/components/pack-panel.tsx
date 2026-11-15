@@ -146,6 +146,10 @@ export function PackPanel({
   const [load, setLoad] = useState<Load>(loadingState);
   const [silentTick, setSilentTick] = useState(0);
   const lastKey = useRef<string | null>(null);
+  // The page "Show more" is reading, so an answer that arrives after the panel
+  // moved to another pack or tab (or closed) is dropped, not added to the new view.
+  const moreRead = useRef<AbortController | null>(null);
+  useEffect(() => () => moreRead.current?.abort(), []);
 
   const packId = location?.packId ?? null;
   const roleId = location?.roleId ?? null;
@@ -156,7 +160,10 @@ export function PackPanel({
     if (packId === null || roleId === null) return;
     const keyChanged = lastKey.current !== key;
     lastKey.current = key;
-    if (keyChanged) setLoad(loadingState);
+    if (keyChanged) {
+      moreRead.current?.abort();
+      setLoad(loadingState);
+    }
     const controller = new AbortController();
     void fetchTab(
       packPanelPath(conversationId, packId, { page: 1, roleId, tab }),
@@ -201,14 +208,18 @@ export function PackPanel({
     const { data } = load;
     if (!data.pagination.hasNext || load.loadMore === "loading") return;
     setLoad({ ...load, loadMore: "loading" });
+    moreRead.current?.abort();
+    const read = new AbortController();
+    moreRead.current = read;
     void fetchTab(
       packPanelPath(conversationId, packId, {
         page: data.pagination.page + 1,
         roleId,
         tab,
       }),
-      new AbortController().signal,
+      read.signal,
     ).then((answer) => {
+      if (read.signal.aborted) return;
       setLoad((current) =>
         current.status !== "ready" || current.data.packId !== data.packId
           ? current

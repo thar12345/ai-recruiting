@@ -226,6 +226,95 @@ describe("reading a pack", () => {
   });
 });
 
+describe("showing more candidates", () => {
+  const moreText = "Show more";
+
+  it("adds the next page of the tab to the list", async () => {
+    openAt();
+    answers.matches = {
+      counts: { matches: 4 },
+      pagination: { hasNext: true, totalCount: 4, totalPages: 2 },
+    };
+    const first = globalThis.fetch;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).includes("page=2")
+          ? Response.json(
+              packPanelFixture({
+                pagination: { hasNext: false, page: 2, totalCount: 4 },
+                rows: [packPanelRowFixture(8)],
+              }),
+            )
+          : first(input, init),
+      ),
+    );
+    renderPanel();
+    const list = await ready();
+    expect(within(list).getAllByRole("button")).toHaveLength(3);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: moreText }));
+    });
+    await waitFor(() =>
+      expect(within(list).getAllByRole("button")).toHaveLength(4),
+    );
+  });
+
+  it("drops an answer that lands after the Member moved to another tab", async () => {
+    openAt();
+    answers.matches = {
+      counts: { matches: 4 },
+      pagination: { hasNext: true, totalCount: 4, totalPages: 2 },
+    };
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = globalThis.fetch;
+    // The stub ignores the abort signal, as a response already on the wire does.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!String(input).includes("page=2")) return first(input, init);
+        await gate;
+        return Response.json(
+          packPanelFixture({
+            pagination: { hasNext: false, page: 2, totalCount: 4 },
+            rows: [packPanelRowFixture(8)],
+            tab: "matches",
+          }),
+        );
+      }),
+    );
+    renderPanel();
+    await ready();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: moreText }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("tab", { name: "Approved (1)" }));
+    });
+    const approved = await screen.findByRole("tab", {
+      name: tabNames("approved"),
+    });
+    await waitFor(() =>
+      expect(approved).toHaveAttribute("aria-selected", "true"),
+    );
+    await ready();
+
+    await act(async () => {
+      release();
+      await gate;
+    });
+    expect(
+      screen.getByRole("tab", { name: tabNames("approved") }),
+    ).toHaveAttribute("aria-selected", "true");
+    const list = screen.getByRole("list", { name: "Candidates" });
+    expect(within(list).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: moreText })).toBeNull();
+  });
+});
+
 describe("a pack that cannot be shown", () => {
   it.each([
     [409, "This search isn't finished"],
