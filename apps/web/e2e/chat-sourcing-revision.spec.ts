@@ -182,6 +182,14 @@ test.describe("revising a search from the Member's rejections", () => {
         testInfo,
         `pro588-revision-${String(viewport.width)}.png`,
       );
+      await page
+        .getByText(feedback.label, { exact: true })
+        .scrollIntoViewIfNeeded();
+      await shoot(
+        page,
+        testInfo,
+        `pro588-feedback-card-${String(viewport.width)}.png`,
+      );
     });
   }
 });
