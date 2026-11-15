@@ -286,7 +286,7 @@ select is((select pg_catalog.array_agg(origin.outcome order by origin.outcome)
       '00000000-0000-4000-8000-000000029411', '00000000-0000-4000-8000-000000029401', null)) as origin),
   array['actor_forbidden', 'actor_forbidden', 'invalid_request', 'not_found', 'not_found'],
   'the origin door refuses a non-owner, a mismatched session, a revoked Member, an unknown proposal and a null one');
-reset role;
+set local role provena_migrator;
 update app.agent_conversations set visibility = 'link' where id = :'t_conversation_id'::uuid;
 set local role provena_web;
 select is((select pg_catalog.jsonb_build_array(origin.outcome, origin.origin_json)
@@ -295,7 +295,7 @@ select is((select pg_catalog.jsonb_build_array(origin.outcome, origin.origin_jso
     :'p1_proposal_id'::uuid) as origin),
   pg_catalog.jsonb_build_array('not_found', null),
   'a reader of a link chat still gets no origin');
-reset role;
+set local role provena_migrator;
 update app.agent_conversations set visibility = 'private' where id = :'t_conversation_id'::uuid;
 set local role provena_web;
 select is((select pg_catalog.jsonb_build_object(
