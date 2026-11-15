@@ -91,12 +91,12 @@ The summary (`summarizeEvalRun`) gives pass rate over every scored turn, kind mi
 
 ## Agent chat fixture
 
-`scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios, a stored brief, a company lookup scenario, earlier turns), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Eighteen cases are `live` and four are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.
+`scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios, a stored brief, a company lookup scenario, earlier turns), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Twenty-nine cases are `live` and ten are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.
 
 - `expect` is written from what the request implies, never from what a recording did. It never matches reply wording.
 - The replay hard-fails, naming the case, when the prompt hash differs from the pin, a called tool's name, version, result status or result kind changed, or the step count changed. A change in the tools offered only warns.
 - The replay runs through `runAgentEvalTurn` in `packages/testkit/src/agent-chat-eval.ts` over `FakeAgentToolPorts`, so a case sees the synthetic Companies and Roles of `agentToolFakeIds`.
-- `maxRefusals` counts a refused call under its closed code (`invalid_input`) and under its closed reason (`item_answered`, `query_protected_attribute`), so either one can be the key. A key that is neither, such as a tool name, never counts anything.
+- `maxRefusals` counts a refused call under its closed code (`invalid_input`) and under its closed reason (`item_answered`, `query_protected_attribute`), so either one can be the key. A key that is neither, such as a tool name, never counts anything, so the fixture test rejects a limit named after an offered tool.
 
 ### The history world
 

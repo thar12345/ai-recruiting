@@ -1,13 +1,20 @@
+import type { Page, TestInfo } from "@playwright/test";
+
 import { test as authenticatedTest } from "./authenticated-test";
 import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import {
   answerRequiredQuestions,
+  approveFirstMatch,
+  confirmSearch,
+  followSearchToDone,
+  openPack,
   pickRole,
   startFromHome,
   type Journey,
 } from "./chat-sourcing-journey-steps";
 import { installChatTurnHarness } from "./chat-turn-harness";
 import { createSourcingFixture } from "./sourcing-fixture";
+import type { SyntheticSession } from "./synthetic-member-session";
 
 const test = authenticatedTest.extend<{ chat: ChatFixture }>({
   chat: async ({ syntheticSession }, provide) => {
@@ -33,27 +40,70 @@ test.beforeEach(async ({ chat }) => {
   await chat.enroll();
 });
 
+/** A Member with an active Role and an approved Role Brain, on a page of the given size. */
+async function beginJourney(
+  chat: ChatFixture,
+  page: Page,
+  session: SyntheticSession,
+  testInfo: TestInfo,
+  viewport: (typeof viewports)[number],
+): Promise<Journey> {
+  await page.setViewportSize(viewport);
+  const role = await createSourcingFixture(session.ids.memberId);
+  return {
+    chat,
+    harness: await installChatTurnHarness(page, chat),
+    page,
+    role,
+    testInfo,
+    viewportName: viewport.name,
+  };
+}
+
 test.describe("the chat sourcing journey", () => {
+  // The blocking smoke: home to a confirmed search whose status card is queued.
+  test("takes a Member from home to a confirmed search with a live status card", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const journey = await beginJourney(
+      chat,
+      page,
+      syntheticSession,
+      testInfo,
+      viewports[1],
+    );
+
+    const chatId = await startFromHome(journey);
+    await pickRole(journey);
+    await answerRequiredQuestions(journey, chatId);
+    await confirmSearch(journey, chatId);
+  });
+
   for (const viewport of viewports) {
-    test(`builds a ready search brief from home at ${String(viewport.width)} px`, async ({
+    test(`finds, opens and approves a candidate from chat at ${String(viewport.width)} px`, async ({
       chat,
       page,
       syntheticSession,
     }, testInfo) => {
-      await page.setViewportSize(viewport);
-      const role = await createSourcingFixture(syntheticSession.ids.memberId);
-      const journey: Journey = {
+      // Four questions, a confirmed search and a decision in one story.
+      test.setTimeout(240_000);
+      const journey = await beginJourney(
         chat,
-        harness: await installChatTurnHarness(page, chat),
         page,
-        role,
+        syntheticSession,
         testInfo,
-        viewportName: viewport.name,
-      };
+        viewport,
+      );
 
       const chatId = await startFromHome(journey);
       await pickRole(journey);
       await answerRequiredQuestions(journey, chatId);
+      const search = await confirmSearch(journey, chatId);
+      await followSearchToDone(journey, search);
+      await openPack(journey);
+      await approveFirstMatch(journey, chatId);
     });
   }
 });

@@ -1,10 +1,33 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
+import {
+  approvalTags,
+  openApprovalDialog,
+  submitApproval,
+} from "./candidate-decision";
 import type { ChatFixture } from "./chat-fixture";
+import {
+  countSearchRuns,
+  moveRun,
+  proposedSearches,
+  readProposal,
+  readStartedRun,
+} from "./chat-proposal-fixture";
 import type { ChatTurnHarness } from "./chat-turn-harness";
 import { expectHydrated } from "./hydration";
+import {
+  exaCardRows,
+  readRunRequirementId,
+  settleExaScanRun,
+} from "./sourcing-cards-fixture";
+import { readCandidateDecisionContexts } from "./sourcing-fixture";
 
 /**
  * The steps of the chat sourcing journey, one function each, so the journey
@@ -18,6 +41,10 @@ const shell = chatCopy.shell;
 const picker = chatCopy.toolResult.roleChoice;
 const brief = chatCopy.sourcingBrief;
 const question = brief.question;
+const proposalCopy = chatCopy.proposal;
+const searchCopy = proposalCopy.sourcingSearch;
+const jobCopy = chatCopy.job;
+const panelCopy = chatCopy.packPanel;
 
 /** The Company and active Role the journey searches for. */
 export type JourneyRole = Readonly<{
@@ -391,4 +418,333 @@ export async function answerRequiredQuestions(
       version: 8,
     },
   ]);
+}
+
+/** The people the finished search holds: three matches and two near misses. */
+const foundPeople = Object.freeze([
+  ...exaCardRows("Match Person", "match", 3),
+  ...exaCardRows("Near Person", "near_miss", 2),
+]);
+
+/** The search the Member confirmed: its proposal, its run and the chat's first status card. */
+export type ConfirmedSearch = Readonly<{
+  proposalId: string;
+  runId: string;
+  runNumber: number;
+}>;
+
+/** The status card of search `number`, named by its heading. */
+export function statusCard(page: Page, number: number): Locator {
+  return page.getByRole("group", {
+    exact: true,
+    name: jobCopy.headingNumbered.replace("{number, number}", String(number)),
+  });
+}
+
+function statusStep(page: Page, number: number, label: string): Locator {
+  return statusCard(page, number)
+    .getByRole("list", { name: jobCopy.stepsLabel })
+    .getByRole("listitem")
+    .filter({ hasText: label });
+}
+
+/**
+ * Step 4. The Member agrees, the agent proposes the paid search once, and the
+ * card says what it requires, runs and costs before anything is spent. The
+ * Member confirms it from the card: the real executor starts one run and the
+ * chat gets its status card, still queued.
+ */
+export async function confirmSearch(
+  journey: Journey,
+  chatId: string,
+): Promise<ConfirmedSearch> {
+  const { chat, harness, page, role } = journey;
+  const log = conversationLog(page);
+  const box = page.getByRole("textbox", { name: shell.composer.label });
+
+  harness.enqueue(
+    [
+      {
+        toolCalls: [
+          {
+            input: {
+              preferences: [],
+              roleId: role.roleId,
+              summary: "Synthetic payments engineers for a fintech company.",
+              variants: proposedSearches,
+            },
+            toolName: "sourcing_propose_search",
+          },
+        ],
+      },
+      { text: ["I proposed the search. Confirm the card to run it."] },
+    ],
+    { openGates: ["exa_search"] },
+  );
+  await box.fill("Yes, propose the search");
+  await box.press("Enter");
+
+  const card = log.getByRole("group", { name: proposalCopy.heading });
+  await expect(card.getByText(searchCopy.title)).toBeVisible();
+  await expect(card.getByText(role.roleTitle)).toBeVisible();
+  const requirements = card.getByRole("list", {
+    name: searchCopy.requirementsLabel,
+  });
+  await expect(requirements).toContainText(brief.summary.location.any);
+  await expect(requirements).toContainText(brief.summary.seniority.any);
+  await expect(requirements).toContainText(brief.summary.companies.anyTarget);
+  await expect(requirements).toContainText(brief.summary.companies.anyExcluded);
+  await expect(card.getByText("2 web searches")).toBeVisible();
+  await expect(card.getByText("Spends at most $2.50")).toBeVisible();
+  await expect(card.getByText("Looks for up to 50 matches")).toBeVisible();
+  // Nothing is spent or started by a proposal, or by the Member saying yes.
+  expect(await countSearchRuns(chat, role.roleId)).toBe(0);
+  await checkState(journey, "proposal");
+
+  const proposals = await chat.queryOwner<{ id: string }>(
+    "select id from app.agent_proposed_actions where conversation_id = $1::uuid",
+    [chatId],
+  );
+  expect(proposals).toHaveLength(1);
+  const proposalId = proposals[0]?.id ?? "";
+
+  const confirm = card.getByRole("button", {
+    exact: true,
+    name: proposalCopy.confirm,
+  });
+  await expectHydrated(confirm);
+  await confirm.click();
+
+  await expect(
+    card.getByRole("status").filter({
+      hasText: proposalCopy.state.executed.replace("{number, number}", "1"),
+    }),
+  ).toBeVisible();
+  // Nothing runs a worker in this suite, so the search waits in the queue.
+  await expect(statusStep(page, 1, jobCopy.steps.queued)).toContainText(
+    jobCopy.stepState.current,
+  );
+  expect(await countSearchRuns(chat, role.roleId)).toBe(1);
+  expect(await readProposal(chat, proposalId)).toMatchObject({
+    confirmedBy: journey.chat.actor.memberId,
+    outcomeCode: "run_requested",
+    status: "executed",
+  });
+  await checkState(journey, "search-queued");
+  return { proposalId, ...(await readStartedRun(chat, proposalId)) };
+}
+
+/**
+ * Step 5. The search moves through its states and the card follows without a
+ * reload, then the search settles through the worker's own doors with people
+ * found, and the card says how it ended.
+ */
+export async function followSearchToDone(
+  journey: Journey,
+  search: ConfirmedSearch,
+): Promise<void> {
+  const { chat, page, role } = journey;
+  // A reload fires `load` again; a refresh of the page's data does not.
+  let loads = 0;
+  page.on("load", () => {
+    loads += 1;
+  });
+
+  await moveRun(chat, search.runId, { status: "running" });
+  await expect(statusStep(page, 1, jobCopy.steps.searching)).toContainText(
+    jobCopy.stepState.current,
+    { timeout: 15_000 },
+  );
+  await moveRun(chat, search.runId, { scannedCount: 40, status: "running" });
+  await expect(
+    statusStep(
+      page,
+      1,
+      jobCopy.steps.reading.replace(/\{.*\}/u, "40 profiles"),
+    ),
+  ).toContainText(jobCopy.stepState.current, { timeout: 15_000 });
+  await moveRun(chat, search.runId, { scannedCount: 40, status: "evaluating" });
+  await expect(statusStep(page, 1, jobCopy.steps.judging)).toContainText(
+    jobCopy.stepState.current,
+    { timeout: 15_000 },
+  );
+  await checkState(journey, "search-judging");
+
+  // The worker claims a running search's page, so the state goes back to it
+  // before the rows it found are written the way the worker writes them.
+  await moveRun(chat, search.runId, { status: "running" });
+  await settleExaScanRun(search.runId, foundPeople, {
+    requirementId: await readRunRequirementId(search.runId),
+  });
+
+  const counts = await chat.queryOwner<{ matches: number }>(
+    "select match_count as matches from app.sourcing_runs where id = $1::uuid",
+    [search.runId],
+  );
+  const matches = counts[0]?.matches ?? 0;
+  expect(matches).toBe(3);
+  const card = statusCard(page, 1);
+  await expect(card.locator('[data-slot="alert-description"]')).toContainText(
+    `Done: ${String(matches)} matches`,
+    { timeout: 15_000 },
+  );
+  await expect(
+    card.getByRole("list", { name: jobCopy.stepsLabel }),
+  ).toHaveCount(0);
+  await expect(
+    card.getByRole("link", { name: jobCopy.openSourcing }),
+  ).toHaveAttribute("href", `/roles/${role.roleId}/sourcing`);
+  expect(loads).toBe(0);
+  await checkState(journey, "search-done");
+}
+
+/** The panel docks beside the chat from 1280 px; below that it is a dialog. */
+function isDocked(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 0) >= 1280;
+}
+
+/** The docked panel at desktop width, or the dialog the sheet is below it. */
+function packPanel(page: Page, docked: boolean): Locator {
+  return docked
+    ? page.getByRole("complementary", { name: /^Run \d+ candidates$/u })
+    : page.getByRole("dialog", { name: /^Run \d+ candidates$/u });
+}
+
+function candidateList(panel: Locator): Locator {
+  return panel.getByRole("list", { name: panelCopy.listLabel });
+}
+
+function packTab(panel: Locator, name: string): Locator {
+  return panel.getByRole("tab", { name });
+}
+
+function candidateHeading(panel: Locator, name: string): Locator {
+  return panel.getByRole("heading", { level: 3, name });
+}
+
+/** Step 6. The finished search's status card opens its pack beside the chat, or over it on a phone. */
+export async function openPack(journey: Journey): Promise<Locator> {
+  const { page, testInfo, viewportName } = journey;
+  const docked = isDocked(page);
+  const open = statusCard(page, 1).getByRole("button", {
+    name: jobCopy.openPack,
+  });
+  await expectHydrated(open);
+  await open.click();
+
+  const panel = packPanel(page, docked);
+  await expect(candidateList(panel)).toBeVisible();
+  await expect(packTab(panel, "Matches (3)")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(packTab(panel, "Near misses (2)")).toBeVisible();
+  await expect(panel.locator('[aria-busy="true"]')).toHaveCount(0);
+  if (docked) {
+    // The chat stays usable beside the panel.
+    await expect(
+      page.getByRole("textbox", { name: shell.composer.label }),
+    ).toBeEnabled();
+  } else {
+    const box = await panel.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(
+      (page.viewportSize()?.width ?? 0) - 1,
+    );
+  }
+  await expectNoHorizontalOverflow(page);
+  await expectNoAccessibilityViolations({
+    attachmentName: `chat-sourcing-journey-pack-${viewportName}-axe`,
+    include: docked ? '[role="complementary"]' : '[role="dialog"]',
+    page,
+    testInfo,
+  });
+  await page.screenshot({
+    path: testInfo.outputPath(`sourcing-journey-pack-${viewportName}.png`),
+  });
+  return panel;
+}
+
+/**
+ * Step 7. The Member approves the first match with a reason: the row leaves
+ * Matches, Approved grows by one, the stored decision names the chat, the turn
+ * and the tool call that started the search, and the panel survives a reload.
+ * The person is then on the Role's candidates.
+ */
+export async function approveFirstMatch(
+  journey: Journey,
+  chatId: string,
+): Promise<void> {
+  const { chat, page, role, testInfo, viewportName } = journey;
+  const docked = isDocked(page);
+  const panel = packPanel(page, docked);
+  const first = candidateList(panel).getByRole("button", {
+    name: /Match Person 1/u,
+  });
+  await expect(first).toBeVisible();
+
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.startsWith("/chat/"),
+  );
+  saved.catch(() => undefined);
+  let dialog: Locator;
+  if (docked) {
+    // A opens the approve dialog from the list, with no pointer.
+    await first.focus();
+    await page.keyboard.press("a");
+    dialog = page.getByRole("dialog", { name: /./u });
+    await expect(dialog).toBeVisible();
+  } else {
+    await first.click();
+    await expect(candidateHeading(panel, "Match Person 1")).toBeVisible();
+    dialog = await openApprovalDialog(
+      page,
+      panel.getByRole("button", { exact: true, name: /^Approve/u }),
+    );
+  }
+  await submitApproval(dialog, { tags: [approvalTags.strong_trajectory] });
+  await expect(dialog).toBeHidden();
+  await saved;
+
+  await expect(packTab(panel, "Matches (2)")).toBeVisible();
+  await expect(packTab(panel, "Approved (1)")).toBeVisible();
+  await expect(
+    candidateList(panel).getByRole("button", { name: /Match Person 1/u }),
+  ).toHaveCount(0);
+
+  const contexts = await readCandidateDecisionContexts(role.roleId);
+  expect(contexts).toHaveLength(1);
+  expect(contexts[0]).toMatchObject({
+    band: "match",
+    conversationId: chatId,
+    proposedActionId: null,
+    schemaVersion: 5,
+    source: "member",
+    view: "pack_panel",
+  });
+  const context = contexts[0] as Record<string, unknown>;
+  const calls = await chat.queryOwner<{ id: string; turn_id: string }>(
+    `select id, turn_id from app.agent_tool_calls
+     where conversation_id = $1::uuid and tool_name = 'sourcing_propose_search'`,
+    [chatId],
+  );
+  expect(calls).toHaveLength(1);
+  expect(context["toolCallId"]).toBe(calls[0]?.id);
+  expect(context["turnId"]).toBe(calls[0]?.turn_id);
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({
+    path: testInfo.outputPath(`sourcing-journey-approved-${viewportName}.png`),
+  });
+
+  // The panel is in the URL, so a reload keeps it open on the same decisions.
+  await page.reload();
+  // A phone's panel comes back on the candidate it was showing, not the list.
+  const reloaded = packPanel(page, docked);
+  await expect(packTab(reloaded, "Approved (1)")).toBeVisible();
+  await expect(packTab(reloaded, "Matches (2)")).toBeVisible();
+
+  await page.goto(`/roles/${role.roleId}/candidates`);
+  await expect(page.getByText("Match Person 1").first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 }
