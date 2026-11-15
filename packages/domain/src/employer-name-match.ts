@@ -6,8 +6,11 @@
  *
  * Both names are lowercased, stripped of accents and punctuation, and cut of
  * trailing legal words (Inc, LLC, Group, Holdings and the like). They match when
- * the rest is equal or one is a whole-word prefix of the other, so "Goldman
- * Sachs" meets "Goldman Sachs Group, Inc." and "Goldman", and never "Gold".
+ * the profile's employer equals the requested name or extends it by whole words,
+ * so a request for "Goldman Sachs" meets "Goldman Sachs Group, Inc." and
+ * "Goldman Sachs Asset Management", and never "Gold". The reverse never holds:
+ * a request for "Google DeepMind" does not select a profile whose employer is
+ * only "Google", and "Apple Bank for Savings" does not select "Apple Inc.".
  */
 
 const legalSuffixes: ReadonlySet<string> = new Set([
@@ -48,10 +51,10 @@ function employerWords(name: string): readonly string[] {
 }
 
 function startsWithWords(
-  longer: readonly string[],
-  shorter: readonly string[],
+  words: readonly string[],
+  prefix: readonly string[],
 ): boolean {
-  return shorter.every((word, index) => longer[index] === word);
+  return prefix.every((word, index) => words[index] === word);
 }
 
 export function employerNameMatches(
@@ -67,7 +70,7 @@ export function employerNameMatches(
   ) {
     return false;
   }
-  return profile.length >= requested.length
-    ? startsWithWords(profile, requested)
-    : startsWithWords(requested, profile);
+  return (
+    profile.length >= requested.length && startsWithWords(profile, requested)
+  );
 }

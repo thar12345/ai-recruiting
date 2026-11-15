@@ -435,6 +435,25 @@ describe("sourcing_propose_decisions", () => {
         "Person 7",
       ]);
     });
+
+    it("does not select a person whose employer is only the first word of the one asked for", async () => {
+      const result = await proposed(
+        { ...rejectBanks, employers: ["Google DeepMind"] },
+        {
+          runs: [
+            runOf([
+              person(30, { currentCompanyName: "Google" }),
+              person(31, { currentCompanyName: "Google DeepMind" }),
+              person(32, { currentCompanyName: "Google DeepMind Ltd." }),
+            ]),
+          ],
+        },
+      );
+      expect(result.data.items.map((item) => item.fullName)).toEqual([
+        "Person 31",
+        "Person 32",
+      ]);
+    });
   });
 
   describe("reasons", () => {

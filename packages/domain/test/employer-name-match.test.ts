@@ -8,18 +8,23 @@ describe("employerNameMatches", () => {
     ["Goldman Sachs Group, Inc.", "Goldman Sachs"],
     ["Goldman Sachs", "goldman sachs group inc"],
     ["Goldman Sachs", "Goldman"],
+    ["Goldman Sachs Asset Management", "Goldman Sachs"],
     ["JPMorgan Chase & Co.", "JPMorgan Chase"],
     ["JPMorgan Chase & Co.", "jpmorgan"],
     ["Société Générale S.A.", "Societe Generale"],
     ["Barclays PLC", "Barclays"],
     ["AT&T Inc.", "at&t"],
     ["  Morgan   Stanley ", "morgan stanley"],
-    ["Stripe", "Stripe Ventures"],
+    ["Stripe Ventures", "Stripe"],
   ])("matches %j with %j", (profile, requested) => {
     expect(employerNameMatches(profile, requested)).toBe(true);
   });
 
   it.each([
+    ["Google", "Google DeepMind"],
+    ["Apple Inc.", "Apple Bank for Savings"],
+    ["Stripe", "Stripe Ventures"],
+    ["Goldman Sachs", "Goldman Sachs Asset Management"],
     ["Goldman Sachs", "Gold"],
     ["Goldman Sachs", "Sachs"],
     ["Goldman Sachs", "Morgan Stanley"],
