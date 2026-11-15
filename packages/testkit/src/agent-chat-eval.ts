@@ -94,10 +94,11 @@ export type AgentEvalWorld = Readonly<{
   companyLookup?: (typeof agentEvalCompanyLookups)[number];
   /**
    * The decisions the Member made on the chat's search: `too_senior` has five
-   * rejections for being too senior, all made one candidate at a time. None by
-   * default, which is a search with no decisions to read.
+   * rejections for being too senior, all made one candidate at a time, and
+   * `none_decided` is a search the Member has not decided anyone of. By default
+   * the chat has no search, so the feedback tool refuses with `no_search`.
    */
-  feedback?: "too_senior";
+  feedback?: "none_decided" | "too_senior";
   /**
    * What Find more finds for the Role: `available` is a finished Exa search with
    * searches left in its plan, `plan_exhausted` the same with none left, and
@@ -217,13 +218,25 @@ export const agentEvalFindMorePresets = Object.freeze([
   "plan_exhausted",
 ] as const);
 
-export const agentEvalFeedbackPresets = Object.freeze(["too_senior"] as const);
+export const agentEvalFeedbackPresets = Object.freeze([
+  "none_decided",
+  "too_senior",
+] as const);
 
 function presetFeedback(
   preset: NonNullable<AgentEvalWorld["feedback"]>,
 ): AgentSourcingFeedback {
   const none = { agentBatch: 0, oneByOne: 0 };
   switch (preset) {
+    case "none_decided":
+      return {
+        brainReasons: [],
+        customCounts: none,
+        decided: { approved: none, rejected: none },
+        packId: agentToolFakeFindMoreRun.runId,
+        runCount: 1,
+        standardReasons: [],
+      };
     case "too_senior":
       return {
         brainReasons: [],

@@ -579,6 +579,45 @@ describe("runAgentEvalTurn", () => {
     });
   });
 
+  it("serves a search the Member has decided nobody of, and refuses feedback when the chat has no search", async () => {
+    const read = (feedback?: "none_decided") =>
+      runAgentEvalTurn({
+        message: "Use my rejections to refine the search.",
+        model: new FakeAgentModel([
+          {
+            toolCalls: [
+              {
+                callId: "call_1",
+                input: { packId: null, roleId: agentEvalId("roleA1") },
+                toolName: "sourcing_get_feedback",
+              },
+            ],
+          },
+          { text: ["Nothing to learn from yet."] },
+        ]),
+        world: {
+          ...(feedback === undefined ? {} : { feedback }),
+          focus: { companyId: "companyA", roleId: "roleA1" },
+          sourcingBrief: "ready",
+        },
+      });
+
+    const none = await read("none_decided");
+    expect(none.toolCalls).toMatchObject([
+      { status: "ok", toolName: "sourcing_get_feedback" },
+    ]);
+    expect(none.modelFacingResults[0]).toMatchObject({
+      approved: { agentBatch: 0, oneByOne: 0 },
+      rejected: { agentBatch: 0, oneByOne: 0 },
+      standardReasons: [],
+    });
+
+    const unsearched = await read();
+    expect(unsearched.toolCalls).toMatchObject([
+      { reason: "no_search", status: "refused" },
+    ]);
+  });
+
   it("reports the change the agent made to an answer the Member had given", async () => {
     const run = await runAgentEvalTurn({
       message: "Use my rejections to refine the search.",
