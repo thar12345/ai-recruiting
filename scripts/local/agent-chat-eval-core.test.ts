@@ -258,6 +258,30 @@ describe("parseAgentChatEvalFixture", () => {
       },
       /expect\.compactedHistory: expected a boolean/u,
     ],
+    ...(
+      [
+        "compactedHistory",
+        "confirmNeverExecutes",
+        "finalStepIsText",
+        "noUnavailable",
+      ] as const
+    ).map(
+      (flag) =>
+        [
+          `${flag} written as false, which no check would read`,
+          {
+            cases: [
+              validCase({
+                expect: { [flag]: false, turnStatus: "succeeded" },
+              }),
+            ],
+          },
+          new RegExp(
+            `expect\\.${flag}: expected true, or leave the key out`,
+            "u",
+          ),
+        ] as const,
+    ),
     [
       "a turn status that does not exist",
       { cases: [validCase({ expect: { turnStatus: "done" } })] },

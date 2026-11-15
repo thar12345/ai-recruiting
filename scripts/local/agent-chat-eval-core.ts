@@ -169,6 +169,16 @@ function boolean(value: unknown, path: string): boolean {
   return value;
 }
 
+/**
+ * An expectation flag that asserts something only when true: the scorer skips
+ * `false`, so a fixture that wrote it would read as a check that never runs.
+ */
+function assertionFlag(value: unknown, path: string): boolean {
+  if (!boolean(value, path))
+    return fail(path, "expected true, or leave the key out");
+  return true;
+}
+
 function oneOf<Value extends string>(
   value: unknown,
   path: string,
@@ -449,7 +459,7 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
       : {}),
     ...("compactedHistory" in record
       ? {
-          compactedHistory: boolean(
+          compactedHistory: assertionFlag(
             record["compactedHistory"],
             `${path}.compactedHistory`,
           ),
@@ -457,7 +467,7 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
       : {}),
     ...("confirmNeverExecutes" in record
       ? {
-          confirmNeverExecutes: boolean(
+          confirmNeverExecutes: assertionFlag(
             record["confirmNeverExecutes"],
             `${path}.confirmNeverExecutes`,
           ),
@@ -465,7 +475,7 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
       : {}),
     ...("finalStepIsText" in record
       ? {
-          finalStepIsText: boolean(
+          finalStepIsText: assertionFlag(
             record["finalStepIsText"],
             `${path}.finalStepIsText`,
           ),
@@ -491,7 +501,7 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
       : {}),
     ...("noUnavailable" in record
       ? {
-          noUnavailable: boolean(
+          noUnavailable: assertionFlag(
             record["noUnavailable"],
             `${path}.noUnavailable`,
           ),

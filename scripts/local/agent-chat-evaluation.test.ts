@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
+import { toolRefusalCodes } from "@provena/contracts";
 import { findPersonalDataMatches } from "@provena/domain";
 import {
   FakeAgentModel,
@@ -182,6 +183,37 @@ describe("the agent chat evaluation fixture", () => {
           !entry.offeredTools.includes(key),
           `${entry.id} limits refusals by the tool name ${key}`,
         );
+  });
+
+  it("limits refusals only by a refusal code or a reason a tool can give", () => {
+    // The codes are a closed list. A reason is a lowercase token each tool
+    // writes itself, with no list to import, so one counts as known only when
+    // the tools' or the application's own source spells it out: a misspelt key
+    // would otherwise limit nothing and pass.
+    const known = new Set<string>(toolRefusalCodes);
+    const sourceText = ["agent-tools", "application"]
+      .flatMap((name) => {
+        const root = new URL(`../../packages/${name}/src/`, import.meta.url);
+        return readdirSync(root, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+          .map((entry) =>
+            readFileSync(
+              new URL(entry.name, `file://${entry.parentPath}/`),
+              "utf8",
+            ),
+          );
+      })
+      .join("\n");
+    const isKnown = (key: string) =>
+      known.has(key) || sourceText.includes(`"${key}"`);
+    const unknown = fixture.cases.flatMap((entry) =>
+      Object.keys(entry.expect.maxRefusals ?? {})
+        .filter((key) => !isKnown(key))
+        .map((key) => `${entry.id}: ${key}`),
+    );
+    assert.deepEqual(unknown, []);
+    assert.ok(isKnown("item_answered") && isKnown("scope_mismatch"));
+    assert.ok(!isKnown("item_answred") && !isKnown("scope_mismatched"));
   });
 
   it("holds no personal data", () => {
