@@ -89,6 +89,9 @@ async function main(): Promise<void> {
     await owner.query(
       "grant provena_worker to postgres with inherit false, set true",
     );
+    await owner.query(
+      "grant provena_web to postgres with inherit false, set true",
+    );
     await owner.query("begin");
     await owner.query("set constraints all deferred");
     await owner.query("insert into auth.users(id) values($1)", [authUserId]);
@@ -1053,12 +1056,17 @@ async function main(): Promise<void> {
           (error: unknown) => ({ error, result: null }),
         );
 
+      // Intake now takes the provider connection before external identity.
+      // The first writer may hold that ancestor while waiting on our identity
+      // lock, so prove either direct blocking or that exact transitive chain.
       let secondBlocked = false;
       for (let attempt = 0; attempt < 100; attempt += 1) {
         const waiting = await owner.query<{ blocked: boolean }>(
-          `select coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)
+          `select coalesce($1::integer = any(pg_blocking_pids($3::integer)), false)
+             or (coalesce($2::integer = any(pg_blocking_pids($3::integer)), false)
+               and coalesce($1::integer = any(pg_blocking_pids($2::integer)), false))
              as blocked`,
-          [ownerPid, workerBPid],
+          [ownerPid, workerAPid, workerBPid],
         );
         if (waiting.rows[0]?.blocked) {
           secondBlocked = true;
@@ -1316,9 +1324,13 @@ async function main(): Promise<void> {
         unmatched_blocked: boolean;
       }>(
         `select
-         coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)
+         (coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)
+           or (coalesce($3::integer = any(pg_blocking_pids($2::integer)), false)
+             and coalesce($1::integer = any(pg_blocking_pids($3::integer)), false)))
            as matched_blocked,
-         coalesce($1::integer = any(pg_blocking_pids($3::integer)), false)
+         (coalesce($1::integer = any(pg_blocking_pids($3::integer)), false)
+           or (coalesce($2::integer = any(pg_blocking_pids($3::integer)), false)
+             and coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)))
            as unmatched_blocked`,
         [ownerPid, workerAPid, workerBPid],
       );
@@ -1450,8 +1462,12 @@ async function main(): Promise<void> {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const waiting = await owner.query<{ direct: boolean; poll: boolean }>(
         `select
-         coalesce($1::integer = any(pg_blocking_pids($2::integer)), false) as direct,
-         coalesce($1::integer = any(pg_blocking_pids($3::integer)), false) as poll`,
+         (coalesce($1::integer = any(pg_blocking_pids($2::integer)), false)
+           or (coalesce($3::integer = any(pg_blocking_pids($2::integer)), false)
+             and coalesce($1::integer = any(pg_blocking_pids($3::integer)), false))) as direct,
+         (coalesce($1::integer = any(pg_blocking_pids($3::integer)), false)
+           or (coalesce($2::integer = any(pg_blocking_pids($3::integer)), false)
+             and coalesce($1::integer = any(pg_blocking_pids($2::integer)), false))) as poll`,
         [ownerPid, workerAPid, workerBPid],
       );
       if (waiting.rows[0]?.direct && waiting.rows[0]?.poll) {
@@ -1518,6 +1534,142 @@ async function main(): Promise<void> {
       pollState: "applied",
     });
 
+    // A forwarded reply was routed before another ordinary release claimed
+    // its actual sender address. The locked writer must refuse, and recovery
+    // must serialize two retries into one ownerless message and one audit.
+    const ownershipRaceEmail = `ownership-race-${randomUUID()}`;
+    const ownershipRaceSender = `forwarder-${randomUUID()}@example.test`;
+    const ownershipRaceAt = new Date();
+    const competingEnrollment = randomUUID();
+    await owner.query("begin");
+    await owner.query("set local role provena_worker");
+    const ownershipObservation = (
+      await owner.query<{ observation_id: string }>(
+        `select observation_id from private.record_sending_observation(
+          $1,'reply','reconcile',null,'email',$2,$3,$3,$4,$5,null,$6,
+          null,$7,$8,$9,null,$2,null,'Forwarded body',false,'Re: forwarding',$10,true)`,
+        [
+          connectionId,
+          ownershipRaceEmail,
+          ownershipRaceAt,
+          randomUUID().replaceAll("-", "").repeat(2),
+          reply.enrollment,
+          correlationId,
+          providerCampaignExternalId,
+          mailboxAddress,
+          leadEmail,
+          ownershipRaceSender,
+        ],
+      )
+    ).rows[0]?.observation_id;
+    assert.ok(ownershipObservation !== undefined);
+    await owner.query("commit");
+    await workerA.query("begin");
+    await workerA.query("set local role provena_migrator");
+    await workerA.query(
+      "select 1 from app.provider_connections where id=$1 for no key update",
+      [connectionId],
+    );
+    await workerA.query(
+      "select 1 from app.companies where id=$1 for no key update",
+      [reply.company],
+    );
+    await workerA.query(
+      `insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+        candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+        company_id,sending_inbox_id,enrolled_at,completed_at,idempotency_key)
+       select $1::uuid,campaign_membership_id,campaign_version_id,candidacy_id,person_id,
+        channel,contact_method_id,'completed_no_response',provider_connection_id,company_id,
+        sending_inbox_id,now(),now(),$1::uuid::text from app.sequence_enrollments where id=$2`,
+      [competingEnrollment, reply.enrollment],
+    );
+    await workerA.query(
+      `insert into app.sending_address_ownership(sending_inbox_id,company_id,
+        normalized_email,person_id,provider_campaign_id,sequence_enrollment_id)
+       values($1,$2,$3,$4,$5,$6)`,
+      [
+        reply.inbox,
+        reply.company,
+        ownershipRaceSender,
+        reply.person,
+        reply.providerCampaign,
+        competingEnrollment,
+      ],
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const racedReply = workerB.query<{ outcome: string }>(
+      `select outcome from private.record_reply(
+        $1,$2,$3,$4,$5,$6,null,$7,null,'Forwarded body',false,
+        'Re: forwarding',$8,true,null,$9,$10)`,
+      [
+        reply.enrollment,
+        ownershipObservation,
+        connectionId,
+        reply.providerCampaign,
+        leadEmail,
+        mailboxAddress,
+        ownershipRaceEmail,
+        ownershipRaceAt,
+        correlationId,
+        ownershipRaceSender,
+      ],
+    );
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.equal((await racedReply).rows[0]?.outcome, "observation_mismatch");
+    await workerB.query("commit");
+    const recoverOwnershipSql = `select outcome from private.record_unattributed_inbound(
+      $1,$2,null,'Forwarded body',false,'Re: forwarding',$3,$4,$5,$6,false)`;
+    const recoverOwnershipArgs = [
+      ownershipObservation,
+      ownershipRaceEmail,
+      ownershipRaceSender,
+      mailboxAddress,
+      ownershipRaceAt,
+      correlationId,
+    ];
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    assert.equal(
+      (
+        await workerA.query<{ outcome: string }>(
+          recoverOwnershipSql,
+          recoverOwnershipArgs,
+        )
+      ).rows[0]?.outcome,
+      "recorded",
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const replayOwnership = workerB.query<{ outcome: string }>(
+      recoverOwnershipSql,
+      recoverOwnershipArgs,
+    );
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.equal((await replayOwnership).rows[0]?.outcome, "duplicate");
+    await workerB.query("commit");
+    const recoveredOwnership = await owner.query<{
+      messages: number;
+      audits: number;
+      state: string;
+    }>(
+      `select
+      (select count(*)::int from app.messages where provider_connection_id=$1
+        and external_message_id=$2 and company_id is null and role_id is null) as messages,
+      (select count(*)::int from app.audit_events where resource_id=$3
+        and action='sending.reply_ownership_conflict') as audits,
+      (select kind || ':' || association_state || ':' || application_state
+        from app.sending_observations where id=$3 and sequence_enrollment_id is null) as state`,
+      [connectionId, ownershipRaceEmail, ownershipObservation],
+    );
+    assert.deepEqual(recoveredOwnership.rows[0], {
+      messages: 1,
+      audits: 1,
+      state: "reply:conflict:applied",
+    });
+
     const historyResourceId = randomUUID();
     const historyOccurredAt = new Date(replyOccurredAt.valueOf() + 86_400_000);
     const historyArgs = [
@@ -1565,8 +1717,474 @@ async function main(): Promise<void> {
     );
     assert.deepEqual(recoveredSend.rows[0], { observations: 1, deliveries: 1 });
 
+    // A dispatched Resume keeps its actual ordinal owner/effect claim while
+    // two ownerless observations race. Only settlement may queue compensation.
+    const holdEnrollment = randomUUID();
+    const holdProvider = randomUUID();
+    const holdMapping = randomUUID();
+    const holdResume = randomUUID();
+    const holdOwnerToken = randomUUID();
+    const holdEffectToken = randomUUID();
+    const holdExternalCampaign = `hold-campaign-${randomUUID()}`;
+    const holdExternalMessage = `hold-message-${randomUUID()}`;
+    const holdOccurredAt = new Date();
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "update app.provider_campaigns set retired_at=now() where id=$1",
+      [reply.providerCampaign],
+    );
+    await owner.query(
+      `insert into app.provider_object_mappings(id,provider_connection_id,
+      object_type,internal_type,internal_id,external_id,metadata_json,first_seen_at)
+      values($1,$2,'campaign','provider_campaign',$3,$4,'{}',now())`,
+      [holdMapping, connectionId, holdProvider, holdExternalCampaign],
+    );
+    await owner.query(
+      `insert into app.provider_campaigns(id,campaign_id,role_id,company_id,
+      sending_inbox_id,provider_connection_id,provider_mapping_id)
+      values($1,$2,$3,$4,$5,$6,$7)`,
+      [
+        holdProvider,
+        reply.campaign,
+        reply.role,
+        reply.company,
+        reply.inbox,
+        connectionId,
+        holdMapping,
+      ],
+    );
+    await owner.query(
+      `insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,
+      candidacy_id,person_id,channel,contact_method_id,status,provider_connection_id,
+      company_id,sending_inbox_id,enrolled_at,idempotency_key)
+      select $1::uuid,campaign_membership_id,campaign_version_id,candidacy_id,person_id,
+      channel,contact_method_id,'paused',provider_connection_id,company_id,sending_inbox_id,
+      now(),$1::uuid::text from app.sequence_enrollments where id=$2`,
+      [holdEnrollment, reply.enrollment],
+    );
+    await owner.query(
+      `insert into app.sending_address_ownership(sending_inbox_id,company_id,
+      normalized_email,person_id,provider_campaign_id,sequence_enrollment_id)
+      values($1,$2,$3,$4,$5,$6)`,
+      [
+        reply.inbox,
+        reply.company,
+        leadEmail,
+        reply.person,
+        holdProvider,
+        holdEnrollment,
+      ],
+    );
+    await owner.query(
+      `insert into app.enrollment_control_transitions(id,sequence_enrollment_id,
+      provider_campaign_id,campaign_id,role_id,company_id,campaign_membership_id,person_id,
+      contact_method_id,kind,cause,control_generation,desired_target,request_hash,actor_kind)
+      values($1,$2,$3,$4,$5,$6,$7,$8,$9,'resume','mailbox_unusable',1,'active',repeat('e',64),'system')`,
+      [
+        holdResume,
+        holdEnrollment,
+        holdProvider,
+        reply.campaign,
+        reply.role,
+        reply.company,
+        reply.membership,
+        reply.person,
+        reply.contact,
+      ],
+    );
+    await owner.query("select private.append_enrollment_control_event($1,$2)", [
+      holdResume,
+      correlationId,
+    ]);
+    const actualClaim = await owner.query<{
+      outcome: string;
+      effect_generation: string;
+      mode: string;
+    }>(
+      `select claim.* from app.enrollment_control_transitions transition
+      cross join lateral private.claim_provider_campaign_control(transition.control_request_id,$2,$3,120) claim
+      where transition.id=$1`,
+      [holdResume, holdOwnerToken, holdEffectToken],
+    );
+    assert.equal(actualClaim.rows[0]?.outcome, "claimed");
+    await owner.query(
+      `update app.enrollment_control_transitions transition set state='running',
+      claimed_by='synthetic-dispatched-resume',claim_token=$2,lease_expires_at=request.lease_expires_at,
+      owner_claim_generation=request.claim_generation,effect_claim_token=$3,effect_claim_generation=$4,
+      claim_mode=$5,dispatched_at=now()
+      from app.provider_campaign_control_requests request
+      where transition.id=$1 and request.id=transition.control_request_id`,
+      [
+        holdResume,
+        holdOwnerToken,
+        holdEffectToken,
+        actualClaim.rows[0]?.effect_generation,
+        actualClaim.rows[0]?.mode,
+      ],
+    );
+    await owner.query("set local role provena_worker");
+    const holdObservation = (
+      await owner.query<{ observation_id: string }>(
+        `select observation_id from private.record_sending_observation($1,'reply','reconcile',null,'email',
+       $2,$3,$3,$4,$5,null,$6,null,$7,$8,$9,null,$2,null,'Ambiguous body',false,null,$9,false)`,
+        [
+          connectionId,
+          holdExternalMessage,
+          holdOccurredAt,
+          randomUUID().replaceAll("-", "").repeat(2),
+          holdEnrollment,
+          correlationId,
+          holdExternalCampaign,
+          mailboxAddress,
+          leadEmail,
+        ],
+      )
+    ).rows[0]?.observation_id;
+    assert.ok(holdObservation);
+    await owner.query("commit");
+    const holdWriteSql = `select outcome from private.record_unattributed_inbound(
+      $1,$2,null,'Ambiguous body',false,null,$3,$4,$5,$6,false)`;
+    const holdWriteArgs = [
+      holdObservation,
+      holdExternalMessage,
+      leadEmail,
+      mailboxAddress,
+      holdOccurredAt,
+      correlationId,
+    ];
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query("select 1 from app.campaigns where id=$1 for update", [
+      reply.campaign,
+    ]);
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    const simultaneousResume = workerA.query<{ outcome: string }>(
+      "select private.resume_enrollment($1,$2,$3,$4,$5)->>'outcome' outcome",
+      [memberId, authUserId, reply.role, holdEnrollment, correlationId],
+    );
+    await waitForCompletionBlock(ownerPid, workerAPid);
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const simultaneousCapture = workerB.query<{ outcome: string }>(
+      holdWriteSql,
+      holdWriteArgs,
+    );
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await owner.query("commit");
+    assert.equal((await simultaneousResume).rows[0]?.outcome, "held");
+    await workerA.query("commit");
+    assert.equal((await simultaneousCapture).rows[0]?.outcome, "recorded");
+    await workerB.query("commit");
+
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    assert.equal(
+      (await workerA.query<{ outcome: string }>(holdWriteSql, holdWriteArgs))
+        .rows[0]?.outcome,
+      "duplicate",
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const holdReplay = workerB.query<{ outcome: string }>(
+      holdWriteSql,
+      holdWriteArgs,
+    );
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.equal((await holdReplay).rows[0]?.outcome, "duplicate");
+    await workerB.query("commit");
+    const holdSnapshot = await owner.query<{
+      status: string;
+      obligations: number;
+      stops: number;
+      claim: string;
+    }>(
+      `select enrollment.status,
+       (select count(*)::int from app.reply_ownership_hold_obligations where sequence_enrollment_id=$1) obligations,
+       (select count(*)::int from app.enrollment_control_transitions where sequence_enrollment_id=$1 and kind='stop') stops,
+       (select claim_token from app.enrollment_control_transitions where id=$2) claim
+       from app.sequence_enrollments enrollment where enrollment.id=$1`,
+      [holdEnrollment, holdResume],
+    );
+    assert.deepEqual(holdSnapshot.rows[0], {
+      status: "stopping",
+      obligations: 1,
+      stops: 0,
+      claim: holdOwnerToken,
+    });
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    const settleHoldSql = `select private.record_enrollment_control_failure($1,$2,'synthetic_timeout',false) outcome`;
+    assert.equal(
+      (
+        await workerA.query<{ outcome: string }>(settleHoldSql, [
+          holdResume,
+          holdOwnerToken,
+        ])
+      ).rows[0]?.outcome,
+      "retry",
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const settleReplay = workerB.query<{ outcome: string }>(settleHoldSql, [
+      holdResume,
+      holdOwnerToken,
+    ]);
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.equal((await settleReplay).rows[0]?.outcome, "stale_claim");
+    await workerB.query("commit");
+    const compensatedHold = await owner.query<{
+      state: string;
+      stops: number;
+      obligations: number;
+    }>(
+      `select transition.state,
+      (select count(*)::int from app.enrollment_control_transitions where sequence_enrollment_id=$1
+       and kind='stop' and cause='reply_ownership_ambiguous' and outbox_event_id is not null) stops,
+      (select count(*)::int from app.reply_ownership_hold_obligations where sequence_enrollment_id=$1
+       and resolved_at is null) obligations
+      from app.enrollment_control_transitions transition where id=$2`,
+      [holdEnrollment, holdResume],
+    );
+    assert.deepEqual(compensatedHold.rows[0], {
+      state: "superseded",
+      stops: 1,
+      obligations: 1,
+    });
+
+    // A provider thread merge may replace the exact enrollment conversation
+    // after review discovers it. The review must refuse the stale target before
+    // resolving any obligation, rather than linking through its old snapshot.
+    const reviewExternalId = `historical-review-race-${randomUUID()}`;
+    const reviewAt = new Date();
+    await owner.query("begin");
+    await owner.query("set local role provena_worker");
+    const reviewObservation = await owner.query<{ observation_id: string }>(
+      `select observation_id from private.record_sending_observation(
+        $1,'unattributed_inbound','reconcile',null,'email',$2,$3,null,$4,
+        null,null,$5,null,null,$6,null,null,$2,null,'Review target race',false,null,$7,false)`,
+      [
+        connectionId,
+        reviewExternalId,
+        reviewAt,
+        randomUUID().replaceAll("-", "").repeat(2),
+        correlationId,
+        mailboxAddress,
+        leadEmail,
+      ],
+    );
+    assert.ok(reviewObservation.rows[0]?.observation_id);
+    const reviewCapture = await owner.query<{
+      outcome: string;
+      message_id: string;
+    }>(
+      `select outcome,message_id from private.record_unattributed_inbound(
+        $1,$2,null,'Review target race',false,null,$3,$4,$5,$6,false)`,
+      [
+        reviewObservation.rows[0].observation_id,
+        reviewExternalId,
+        leadEmail,
+        mailboxAddress,
+        reviewAt,
+        correlationId,
+      ],
+    );
+    assert.equal(reviewCapture.rows[0]?.outcome, "recorded");
+    const reviewMessageId = reviewCapture.rows[0]?.message_id;
+    assert.ok(reviewMessageId);
+    const reviewTarget = await owner.query<{ conversation_id: string }>(
+      `select conversation_id from private.ensure_enrollment_conversation($1,$2)`,
+      [holdEnrollment, correlationId],
+    );
+    const discoveredReviewTarget = reviewTarget.rows[0]?.conversation_id;
+    assert.ok(discoveredReviewTarget);
+    const canonicalReviewTarget = await owner.query<{
+      conversation_id: string;
+    }>(
+      `select conversation_id from private.ensure_enrollment_conversation($1,$2)`,
+      [reply.enrollment, correlationId],
+    );
+    const canonicalReviewConversation =
+      canonicalReviewTarget.rows[0]?.conversation_id;
+    assert.ok(canonicalReviewConversation);
+    assert.notEqual(canonicalReviewConversation, discoveredReviewTarget);
+    await owner.query("set local role provena_migrator");
+    const canonicalReviewIdentity = await owner.query<{
+      external_thread_id: string | null;
+    }>(`select external_thread_id from app.conversations where id=$1`, [
+      canonicalReviewConversation,
+    ]);
+    assert.ok(canonicalReviewIdentity.rows[0]);
+    const reviewCanonicalThread =
+      canonicalReviewIdentity.rows[0].external_thread_id ??
+      `historical-review-canonical-${randomUUID()}`;
+    if (canonicalReviewIdentity.rows[0].external_thread_id === null) {
+      await owner.query("set local role provena_worker");
+      assert.equal(
+        (
+          await owner.query<{ outcome: string }>(
+            `select outcome from private.bind_sending_conversation_thread($1,$2,$3)`,
+            [canonicalReviewConversation, reviewCanonicalThread, connectionId],
+          )
+        ).rows[0]?.outcome,
+        "bound",
+      );
+      await owner.query("set local role provena_migrator");
+    }
+    const reviewHandoff = await owner.query<{ dispatch_generation: number }>(
+      `select dispatch_generation from app.reply_classification_handoffs where message_id=$1`,
+      [reviewMessageId],
+    );
+    assert.ok(reviewHandoff.rows[0]);
+    await owner.query("set local role provena_worker");
+    assert.equal(
+      (
+        await owner.query<{ outcome: string }>(
+          `select outcome from private.accept_reply_handoff($1,$2,false,now(),$3)`,
+          [
+            reviewMessageId,
+            reviewHandoff.rows[0].dispatch_generation,
+            correlationId,
+          ],
+        )
+      ).rows[0]?.outcome,
+      "accepted",
+    );
+    await owner.query("set local role provena_migrator");
+    const reviewSource = await owner.query<{
+      conversation_id: string;
+      triage_lock_version: string;
+    }>(
+      `select message.conversation_id,conversation.triage_lock_version
+       from app.messages message join app.conversations conversation on conversation.id=message.conversation_id
+       where message.id=$1`,
+      [reviewMessageId],
+    );
+    const sourceReviewThread = reviewSource.rows[0];
+    assert.ok(sourceReviewThread);
+    await owner.query("commit");
+
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "select 1 from app.conversations where id=$1 for update",
+      [discoveredReviewTarget],
+    );
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    const concurrentReview = workerA.query<{ outcome: string }>(
+      `select private.review_historical_reply($1,$2,$3,$4,$5,'link',null,$6,$7,$8,false)->>'outcome' outcome`,
+      [
+        memberId,
+        authUserId,
+        sourceReviewThread.conversation_id,
+        reviewMessageId,
+        holdEnrollment,
+        sourceReviewThread.triage_lock_version,
+        randomUUID(),
+        correlationId,
+      ],
+    );
+    await waitForCompletionBlock(ownerPid, workerAPid);
+    await owner.query("set local role provena_worker");
+    assert.equal(
+      (
+        await owner.query<{ outcome: string }>(
+          `select outcome from private.bind_sending_conversation_thread($1,$2,$3)`,
+          [discoveredReviewTarget, reviewCanonicalThread, connectionId],
+        )
+      ).rows[0]?.outcome,
+      "merged",
+    );
+    await owner.query("commit");
+    assert.equal((await concurrentReview).rows[0]?.outcome, "triage_conflict");
+    await workerA.query("commit");
+    const reviewedRaceState = await owner.query<{
+      conversation_id: string;
+      mapped_conversation_id: string;
+      old_target_exists: boolean;
+      pending_obligations: number;
+      resolved_obligations: number;
+      match_status: string;
+      decisions: number;
+    }>(
+      `select message.conversation_id,reply.match_status,
+       (select conversation_id from app.enrollment_conversations where sequence_enrollment_id=$2) mapped_conversation_id,
+       exists(select 1 from app.conversations where id=$3) old_target_exists,
+       (select count(*)::int from app.reply_ownership_hold_obligations where message_id=$1 and resolved_at is null) pending_obligations,
+       (select count(*)::int from app.reply_ownership_hold_obligations where message_id=$1 and resolved_at is not null) resolved_obligations,
+       (select count(*)::int from app.audit_events where resource_id=$1 and action='triage.historical_reply_reviewed') decisions
+       from app.messages message join app.replies reply on reply.message_id=message.id where message.id=$1`,
+      [reviewMessageId, holdEnrollment, discoveredReviewTarget],
+    );
+    assert.deepEqual(reviewedRaceState.rows[0], {
+      conversation_id: sourceReviewThread.conversation_id,
+      mapped_conversation_id: canonicalReviewConversation,
+      old_target_exists: false,
+      pending_obligations: 1,
+      resolved_obligations: 0,
+      match_status: "unmatched",
+      decisions: 0,
+    });
+
+    // A retry can miss the uncommitted receipt, then wait behind the original
+    // ownership lane. It must replay before matched-message candidate discovery.
+    const reviewCommandId = randomUUID();
+    const reviewCommandSql = `select private.review_historical_reply($1,$2,$3,$4,$5,'link',null,$6,$7,$8,false) result`;
+    const reviewCommandArgs = [
+      memberId,
+      authUserId,
+      sourceReviewThread.conversation_id,
+      reviewMessageId,
+      holdEnrollment,
+      sourceReviewThread.triage_lock_version,
+      reviewCommandId,
+      correlationId,
+    ];
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    const firstReview = await workerA.query<{
+      result: { outcome: string; conversationId: string; wasReplayed: boolean };
+    }>(reviewCommandSql, reviewCommandArgs);
+    assert.equal(firstReview.rows[0]?.result.outcome, "reviewed");
+    assert.equal(firstReview.rows[0]?.result.wasReplayed, false);
+    await workerB.query("begin");
+    await workerB.query("set local role provena_web");
+    const replayReview = workerB.query<{
+      result: { outcome: string; conversationId: string; wasReplayed: boolean };
+    }>(reviewCommandSql, reviewCommandArgs);
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.deepEqual((await replayReview).rows[0]?.result, {
+      ...firstReview.rows[0]?.result,
+      wasReplayed: true,
+    });
+    await workerB.query("commit");
+    const replayReviewState = await owner.query<{
+      match_status: string;
+      pending_obligations: number;
+      decisions: number;
+      receipts: number;
+    }>(
+      `select reply.match_status,
+       (select count(*)::int from app.reply_ownership_hold_obligations where message_id=$1 and resolved_at is null) pending_obligations,
+       (select count(*)::int from app.audit_events where resource_id=$1 and action='triage.historical_reply_reviewed') decisions,
+       (select count(*)::int from app.idempotency_records where scope='historical_reply:'||$1::text and idempotency_key=$2::text) receipts
+       from app.replies reply where reply.message_id=$1`,
+      [reviewMessageId, reviewCommandId],
+    );
+    assert.deepEqual(replayReviewState.rows[0], {
+      match_status: "manually_matched",
+      pending_obligations: 0,
+      decisions: 1,
+      receipts: 1,
+    });
+
     process.stdout.write(
-      "SND-14 reply handoff, reply/day-control ordering and health/desired-state fencing, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, serialised late reply content, and concurrent missed-send replay verification passed.\n",
+      "SND-14 reply handoff, reply/day-control ordering and health/desired-state fencing, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, serialised late reply content, historical reply ownership recovery, ambiguous-reply obligations and in-flight Resume compensation, historical-review target binding conflicts and concurrent identical-link replay, concurrent missed-send replay verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

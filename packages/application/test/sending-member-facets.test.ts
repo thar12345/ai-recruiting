@@ -94,6 +94,44 @@ const facet = {
 };
 
 describe("Sending member facet boundary", () => {
+  it.each([true, false])(
+    "parses explicit reply review state (%s)",
+    (reviewPending) => {
+      const source = structuredClone(facet);
+      Object.assign(source.members[0]!.enrollment.activeHolds[0]!, {
+        cause: "reply_ownership_ambiguous",
+        reviewPending,
+      });
+      expect(
+        parseSendingMemberFacets(source, query)?.members[0]?.enrollment
+          ?.activeHolds[0],
+      ).toMatchObject({
+        cause: { kind: "known", value: "reply_ownership_ambiguous" },
+        reviewPending,
+      });
+    },
+  );
+
+  it.each(["false", null, 0])(
+    "rejects malformed reply review state (%s)",
+    (reviewPending) => {
+      const source = structuredClone(facet);
+      Object.assign(source.members[0]!.enrollment.activeHolds[0]!, {
+        cause: "reply_ownership_ambiguous",
+        reviewPending,
+      });
+      expect(parseSendingMemberFacets(source, query)).toBeNull();
+    },
+  );
+
+  it("rejects review state on unrelated hold causes", () => {
+    const source = structuredClone(facet);
+    Object.assign(source.members[0]!.enrollment.activeHolds[0]!, {
+      reviewPending: false,
+    });
+    expect(parseSendingMemberFacets(source, query)).toBeNull();
+  });
+
   it.each([
     null,
     [{ membershipId: id(10), baseStatus: "enrolled", summary: null }],

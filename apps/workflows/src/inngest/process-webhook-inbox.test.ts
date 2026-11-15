@@ -635,6 +635,7 @@ describe("process webhook inbox", () => {
 
   it("keeps a matched reply claim recoverable after an observation mismatch", async () => {
     database.replyAnswer = { outcome: "observation_mismatch" };
+    database.unattributedAnswer = "observation_mismatch";
     database.deliveries = [
       claimed({
         eventType: "reply_received",
@@ -651,10 +652,42 @@ describe("process webhook inbox", () => {
     expect(result.result).toMatchObject({ pendingConsumer: 1 });
     expect(database.finalized).toEqual([]);
     expect(database.failures).toEqual([]);
-    expect(database.alerts).toEqual([
-      expect.objectContaining({ reasonCode: "reply_observation_mismatch" }),
-    ]);
+    expect(database.unattributed).toHaveLength(1);
+    const refusal = expect.objectContaining({
+      dedupeKey: `reply_observation_mismatch:${observationId}`,
+      reasonCode: "reply_observation_mismatch",
+    });
+    expect(database.alerts).toEqual([refusal, refusal]);
   });
+
+  it.each(["recorded", "duplicate"] as const)(
+    "finalizes a historical ownership conflict after ownerless recovery returns %s",
+    async (recoveryOutcome) => {
+      database.replyAnswer = { outcome: "observation_mismatch" };
+      database.unattributedAnswer = recoveryOutcome;
+      database.deliveries = [
+        claimed({
+          eventType: "reply_received",
+          payload: {
+            ...payload("reply_received"),
+            email: "candidate@example.com",
+            reply_text: "Interested",
+          },
+        }),
+      ];
+
+      const result = await run();
+
+      expect(result.result).toMatchObject({ pendingConsumer: 0, unmatched: 1 });
+      expect(database.unattributed).toEqual([
+        expect.objectContaining({ correlationId, observationId }),
+      ]);
+      expect(database.finalized).toEqual([
+        expect.objectContaining({ id: inboxId, outcome: "unmatched" }),
+      ]);
+      expect(database.failures).toEqual([]);
+    },
+  );
 
   it("attaches the body of an already-applied reply redelivered with one", async () => {
     database.observationRecord = {

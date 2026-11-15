@@ -1,4 +1,7 @@
-import type { SendingControlIntent } from "@provena/domain";
+import {
+  isSendingInboxOrigin,
+  type SendingControlIntent,
+} from "@provena/domain";
 import type {
   SendingControlStore,
   ReleaseCampaign,
@@ -311,20 +314,24 @@ export function createScopedSendingRepository(
     async listScopedSendingSyncMailboxes(input) {
       inputScope(input);
       return rows(
-        await execute`select sending_inbox_id as "sendingInboxId",sending_domain_id as "sendingDomainId",email,
+        await execute`select sending_inbox_id as "sendingInboxId",sending_domain_id as "sendingDomainId",origin,email,
         first_name as "firstName",last_name as "lastName",title,warmup_status as "warmupStatus",has_sent as "hasSent",
         identity_revision::text as "identityRevision",provider_mapping_id as "providerMappingId",last_health_sync_at as "lastHealthSyncAt"
         from private.list_scoped_sending_sync_mailboxes(${input.grantId}::uuid,${input.providerCredentialSha256})`,
       ).map((r) => {
         if (
+          !isSendingInboxOrigin(r.origin) ||
+          (r.origin === "client_connected") !== (r.sendingDomainId === null) ||
           typeof r.hasSent !== "boolean" ||
           !inboxWarmupStatuses.some((value) => value === r.warmupStatus)
         )
           throw invalid();
         return {
+          origin: r.origin,
           identityRevision: text(r.identityRevision),
           sendingInboxId: uuid(r.sendingInboxId),
-          sendingDomainId: uuid(r.sendingDomainId),
+          sendingDomainId:
+            r.sendingDomainId === null ? null : uuid(r.sendingDomainId),
           email: text(r.email),
           firstName: text(r.firstName),
           lastName: text(r.lastName),

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createSendingWebhookRepository } from "../src/sending-webhook-repository.ts";
+import {
+  createSendingWebhookRepository,
+  type SendingWebhookQueryExecutor,
+} from "../src/sending-webhook-repository.ts";
 
 const publicId = "11111111-1111-4111-8111-111111111111";
 const connectionId = "22222222-2222-4222-8222-222222222222";
@@ -138,6 +141,39 @@ function executor() {
 }
 
 describe("sending webhook repository", () => {
+  it("does not fall back to campaign matching when reply history is ambiguous", async () => {
+    const execute = vi.fn<SendingWebhookQueryExecutor>(async () => [
+      { outcome: "conflict" },
+    ]);
+    const repository = createSendingWebhookRepository(execute);
+    await expect(
+      repository.findSendingEnrollment({
+        kind: "reply",
+        leadEmail: "candidate@example.com",
+        mailboxAddress: "sender@example.com",
+        providerCampaignId: campaignExternalId,
+        providerConnectionId: connectionId,
+        provenaEnrollmentId: enrollmentId,
+        replySenderEmail: "candidate@example.com",
+        workspaceId: "workspace-1",
+      }),
+    ).resolves.toEqual({
+      state: "conflict",
+      reasonCode: "database_identity_conflict",
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    const [strings, ...values] = vi.mocked(execute).mock.calls[0]!;
+    expect(strings.join("?")).toContain("private.find_enrollment_for_reply");
+    expect(values).toEqual([
+      connectionId,
+      campaignExternalId,
+      "candidate@example.com",
+      enrollmentId,
+      "sender@example.com",
+      "candidate@example.com",
+    ]);
+  });
+
   it("maps the complete durable intake and processing contract", async () => {
     const execute = executor();
     const repository = createSendingWebhookRepository(execute);
@@ -195,11 +231,13 @@ describe("sending webhook repository", () => {
 
     await expect(
       repository.findSendingEnrollment({
+        kind: "send",
         leadEmail: "candidate@example.com",
         mailboxAddress: "sender@example.com",
         providerCampaignId: campaignExternalId,
         providerConnectionId: connectionId,
         provenaEnrollmentId: enrollmentId,
+        replySenderEmail: null,
         workspaceId: "workspace-1",
       }),
     ).resolves.toMatchObject({

@@ -13,7 +13,11 @@ import {
   type SendingSyncStore,
   type SyncMailboxCandidate,
 } from "@provena/application";
-import { inboxWarmupStatuses, type InboxWarmupStatus } from "@provena/domain";
+import {
+  isSendingInboxOrigin,
+  inboxWarmupStatuses,
+  type InboxWarmupStatus,
+} from "@provena/domain";
 
 export type SendingSyncQueryExecutor = (
   query: TemplateStringsArray,
@@ -70,6 +74,7 @@ const connectionStatusSet: ReadonlySet<string> = new Set(connectionStatuses);
 
 const candidateKeys = Object.freeze([
   "email",
+  "origin",
   "identityRevision",
   "firstName",
   "hasSent",
@@ -208,7 +213,15 @@ function mapCandidate(
   createError: ErrorFactory,
   row: Record<string, unknown>,
 ): SyncMailboxCandidate {
+  if (
+    !isSendingInboxOrigin(row.origin) ||
+    (row.origin === "provisioned" && row.sendingDomainId === null) ||
+    (row.origin === "client_connected" && row.sendingDomainId !== null)
+  ) {
+    throw createError("invalid_result");
+  }
   return Object.freeze({
+    origin: row.origin,
     identityRevision: readText(createError, row.identityRevision),
     email: readText(createError, row.email),
     firstName: readText(createError, row.firstName),
@@ -216,7 +229,7 @@ function mapCandidate(
     lastHealthSyncAt: readNullableDate(createError, row.lastHealthSyncAt),
     lastName: readText(createError, row.lastName),
     providerMappingId: readNullableUuid(createError, row.providerMappingId),
-    sendingDomainId: readUuid(createError, row.sendingDomainId),
+    sendingDomainId: readNullableUuid(createError, row.sendingDomainId),
     sendingInboxId: readUuid(createError, row.sendingInboxId),
     title: readText(createError, row.title),
     warmupStatus: readMember<InboxWarmupStatus>(
@@ -273,11 +286,13 @@ export function createSendingSyncRepository(
       if (!isValidSyncBatchQuery(query)) throw createError("invalid_input");
       const rows = await runQuery(
         createError,
-        () => execute`
+        () =>
+          execute`
           select
             listed.sending_inbox_id as "sendingInboxId",
             listed.sending_domain_id as "sendingDomainId",
             listed.email as "email",
+            listed.origin as "origin",
             listed.identity_revision::text as "identityRevision",
             listed.first_name as "firstName",
             listed.last_name as "lastName",
@@ -371,12 +386,21 @@ export function createSendingSyncRepository(
         `,
       );
       const row = singleRow(createError, rows, observationKeys);
+      if (
+        (write.origin === "client_connected") !==
+        (row.domainStatus === null)
+      ) {
+        throw createError("invalid_result");
+      }
       return Object.freeze({
-        domainStatus: readMember<SendingDomainStatus>(
-          createError,
-          row.domainStatus,
-          domainStatuses,
-        ),
+        domainStatus:
+          row.domainStatus === null
+            ? null
+            : readMember<SendingDomainStatus>(
+                createError,
+                row.domainStatus,
+                domainStatuses,
+              ),
         inboxStatus: readMember<InboxWarmupStatus>(
           createError,
           row.inboxStatus,

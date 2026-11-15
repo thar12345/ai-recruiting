@@ -148,6 +148,36 @@ describe("loadTriageInbox", () => {
     ]);
   });
 
+  it("keeps a handled row with pending exact-message review when closed threads are hidden", async () => {
+    const row = inboxRow({
+      pendingHistoricalReplyReview: true,
+      unread: false,
+      facts: facts({
+        triageState: "handled",
+        handledAt: at,
+        closeOutcome: "declined",
+      }),
+    });
+    const { port } = repository(inboxDocument({ rows: [row] }));
+    await expect(port.loadTriageInbox(inboxQuery)).resolves.toMatchObject({
+      outcome: "loaded",
+      rows: [row],
+    });
+  });
+  it.each([false, null, "true", 1, undefined])(
+    "rejects malformed pending review marker %j",
+    async (marker) => {
+      const { port } = repository(
+        inboxDocument({
+          rows: [inboxRow({ pendingHistoricalReplyReview: marker })],
+        }),
+      );
+      await expect(port.loadTriageInbox(inboxQuery)).rejects.toThrow(
+        safeDatabaseError,
+      );
+    },
+  );
+
   it("sends a cursor back with exactly its six keys", async () => {
     const { execute, port } = repository(inboxDocument());
 

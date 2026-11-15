@@ -76,40 +76,52 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Campaigns, sequences and sending
 
-| Table                                                                                                   | Purpose and key foreign keys                                        | Status                                              |
-| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------- |
-| `campaigns` -> `campaign_versions` -> `campaign_steps`                                                  | One per Role. Versions are immutable and pin Brain and JD versions. | **status** draft, ready, launched, paused, archived |
-| `campaign_copy_drafts`                                                                                  | AI sequence drafts.                                                 | `work_status` vocabulary                            |
-| `campaign_publication_batches` -> `campaign_memberships`                                                | Published candidates.                                               | **status** pending_enrichment to completed          |
-| `sequence_enrollments`                                                                                  | A candidate in a sequence. `sending_inbox_id`, `release_batch_id`.  | **status** `sequence_status`                        |
-| `sequence_step_executions`, `sequence_send_plans`, `enrollment_control_transitions`, `enrollment_holds` | Per-step state, stop or resume intents, holds.                      | transition **state** pending to superseded          |
-| `company_sending_domains` -> `sending_domains` -> `sending_inboxes`                                     | Company domain, Role setup and exclusive mailboxes.                 | domain **status**; inbox **warmup_status**          |
-| `sending_policy`, `sending_warmup_policy`                                                               | Singleton policy rows.                                              | none                                                |
-| `mailbox_send_ledger`, `send_release_batches`, `send_execution_reservations`                            | Day plan and immutable release batches.                             | batch **state** prepared to settled                 |
-| `sending_history_corrections`                                                                           | Immutable correction: observation/message pairs, ledger and actor.  | none                                                |
-| `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_control_requests`             | Provider-side campaign state and ordered controls.                  | `launch_state`, `desired_state`, `observed_state`   |
-| `sending_release_*`, `scoped_sending_*`                                                                 | Release authority and scoped acceptance ledgers.                    | grants and receipts                                 |
+| Table                                                                                                   | Purpose and key foreign keys                                                                  | Status                                              |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `campaigns` -> `campaign_versions` -> `campaign_steps`                                                  | One per Role. Versions are immutable and pin Brain and JD versions.                           | **status** draft, ready, launched, paused, archived |
+| `campaign_copy_drafts`                                                                                  | AI sequence drafts.                                                                           | `work_status` vocabulary                            |
+| `campaign_publication_batches` -> `campaign_memberships`                                                | Published candidates.                                                                         | **status** pending_enrichment to completed          |
+| `sequence_enrollments`                                                                                  | A candidate in a sequence. `sending_inbox_id`, `release_batch_id`.                            | **status** `sequence_status`                        |
+| `sequence_step_executions`, `sequence_send_plans`, `enrollment_control_transitions`, `enrollment_holds` | Per-step state, stop or resume intents, holds.                                                | transition **state** pending to superseded          |
+| `company_sending_domains` -> `sending_domains` -> `sending_inboxes`                                     | Company domain and Role setup for provisioned mailboxes.                                      | domain **status**; inbox **warmup_status**          |
+| `client_mailbox_assignments`                                                                            | Company-scoped client mailbox history. `sending_inbox_id`, `role_id`, `created_by_member_id`. | `ended_at`; one active assignment per inbox         |
+| `sending_policy`, `sending_warmup_policy`                                                               | Singleton policy rows.                                                                        | none                                                |
+| `mailbox_send_ledger`, `send_release_batches`, `send_execution_reservations`                            | Day plan and immutable release batches.                                                       | batch **state** prepared to settled                 |
+| `sending_history_corrections`                                                                           | Immutable correction: observation/message pairs, ledger and actor.                            | none                                                |
+| `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_control_requests`             | Provider-side campaign state and ordered controls.                                            | `launch_state`, `desired_state`, `observed_state`   |
+| `sending_release_*`, `scoped_sending_*`                                                                 | Release authority and scoped acceptance ledgers.                                              | grants and receipts                                 |
 
 `company_sending_domains` owns the unique physical domain and its Company.
 Role setups reference it through a Company-and-name-scoped foreign key; reuse
 creates new inboxes and extra-account intent, without another domain purchase.
 
-`sending_inboxes.released_at` is null while a Role holds a mailbox. Archiving the
-Role sets it on each live mailbox. The row keeps its setup, address, history and
-warm-up, and the address stays claimed.
+`sending_inboxes.origin` is immutable: `provisioned` requires a purchased
+sending domain; `client_connected` has no sending domain and keeps warm-up
+disabled. Company and address cannot change. Client assignments retain the
+original Role and creator, allow only a first `ended_at`, and cannot be deleted.
+Company-scoped foreign keys and an active-assignment index prevent cross-Company
+assignment and concurrent Role ownership. The active-Member reader
+`private.load_role_sending_inboxes` includes only the requested
+Role's purchased setup and current client assignments. The schema is defined in
+`supabase/migrations/20261114221513_add_client_mailbox_origin_and_capacity.sql`.
+
+For provisioned inboxes, `sending_inboxes.released_at` is null while a Role holds
+the mailbox. Archiving the Role sets it on each live mailbox. The row keeps its
+setup, address, history and warm-up, and the address stays claimed.
 
 ### Messaging and triage
 
-| Table                                                                                                   | Purpose and key foreign keys                                                                          | Status                                                      |
-| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| `conversations`                                                                                         | Thread. `company_id`, `role_id`, `candidacy_id`, `campaign_id`, `submission_id`.                      | **triage_state** unread, open, handled; `close_outcome`     |
-| `messages`, `message_participants`, `message_delivery_events`, `message_revisions`                      | Bodies and delivery facts.                                                                            | `delivery_status`                                           |
-| `replies`                                                                                               | Keyed by `message_id`.                                                                                | **triage_status**, **classification_state**                 |
-| `reply_label_events`, `reply_classification_jobs`, `reply_classification_handoffs`, `triage_edge_cases` | Label history, fenced jobs, handoff generations.                                                      | job **status**                                              |
-| `message_draft_jobs`, `message_drafts`                                                                  | Reply and note drafts.                                                                                | draft **status** suggested to discarded                     |
-| `triage_reply_sends`                                                                                    | Frozen outbound reply.                                                                                | **status** queued to failed                                 |
-| `interested_reply_notifications`                                                                        | One internal Slack alert per conversation. `conversation_id` unique, `reply_message_id`, `ai_run_id`. | **status** pending, posted, skipped, refused, dead_lettered |
-| `webhook_inbox`, `webhook_dedupe_keys`, `sending_observations`                                          | Provider intake.                                                                                      | inbox **status**                                            |
+| Table                                                                                                   | Purpose and key foreign keys                                                                                                                  | Status                                                                |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `conversations`                                                                                         | Thread. `company_id`, `role_id`, `candidacy_id`, `campaign_id`, `submission_id`.                                                              | **triage_state** unread, open, handled; `close_outcome`               |
+| `messages`, `message_participants`, `message_delivery_events`, `message_revisions`                      | Bodies and delivery facts.                                                                                                                    | `delivery_status`                                                     |
+| `replies`                                                                                               | Keyed by `message_id`.                                                                                                                        | **triage_status**, **classification_state**                           |
+| `reply_ownership_hold_obligations`                                                                      | One obligation per unmatched reply and plausible live enrollment. `message_id -> replies`, `sequence_enrollment_id`, `resolved_by_member_id`. | Set-once `resolved_at` and resolver; resolution never resumes sending |
+| `reply_label_events`, `reply_classification_jobs`, `reply_classification_handoffs`, `triage_edge_cases` | Label history, fenced jobs, handoff generations.                                                                                              | job **status**                                                        |
+| `message_draft_jobs`, `message_drafts`                                                                  | Reply and note drafts.                                                                                                                        | draft **status** suggested to discarded                               |
+| `triage_reply_sends`                                                                                    | Frozen outbound reply.                                                                                                                        | **status** queued to failed                                           |
+| `webhook_inbox`, `webhook_dedupe_keys`, `sending_observations`                                          | Provider intake.                                                                                                                              | inbox **status**                                                      |
+| `interested_reply_notifications`                                                                        | One internal Slack alert per conversation. `conversation_id` unique, `reply_message_id`, `ai_run_id`.                                         | **status** pending, posted, skipped, refused, dead_lettered           |
 
 ### Client approval and tasks
 

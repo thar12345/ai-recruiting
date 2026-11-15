@@ -66,11 +66,13 @@ export type SendingIdentityResolution =
 export interface SendingIdentityResolverPort {
   readonly findEnrollment: (
     request: Readonly<{
+      kind: SendingObservationKind;
       leadEmail: string | null;
       mailboxAddress: string | null;
       providerCampaignId: string | null;
       providerConnectionId: string;
       provenaEnrollmentId: string | null;
+      replySenderEmail: string | null;
       workspaceId: string | null;
     }>,
   ) => Promise<SendingIdentityResolution>;
@@ -191,11 +193,13 @@ export function createSendingObservationRouter(
       }
 
       const resolution = await identity.findEnrollment({
+        kind,
         leadEmail: envelope.leadEmail,
         mailboxAddress: envelope.mailboxAddress,
         providerCampaignId: envelope.providerCampaignId,
         providerConnectionId: context.providerConnectionId,
         provenaEnrollmentId: envelope.provenaEnrollmentId,
+        replySenderEmail: envelope.replySenderEmail,
         workspaceId: envelope.workspaceId,
       });
 

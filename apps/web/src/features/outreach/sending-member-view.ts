@@ -68,6 +68,8 @@ export type SendingMemberView =
           | "mailbox_unusable"
           | "mailbox_health"
           | "replied_on_other_role"
+          | "reply_ownership_pending"
+          | "reply_ownership_reviewed"
           | "other";
         otherRoleTitle: string | null;
       }>)
@@ -370,18 +372,39 @@ export function projectSendingMember(
     holds.length === 1 && holds[0]?.cause.kind === "known"
       ? holds[0].cause.value
       : null;
-  const reason = codes.includes("mailbox_health")
-    ? "mailbox_health"
-    : codes.includes("mailbox_unusable")
-      ? "mailbox_unusable"
-      : codes.includes("replied_on_other_role")
-        ? "replied_on_other_role"
-        : "other";
+  const ownershipHold = holds.find(
+    (hold) =>
+      hold.cause.kind === "known" &&
+      hold.cause.value === "reply_ownership_ambiguous",
+  );
+  const ownershipReviewPending =
+    ownershipHold !== undefined && ownershipHold.reviewPending !== false;
+  const reason =
+    ownershipHold !== undefined
+      ? ownershipReviewPending
+        ? "reply_ownership_pending"
+        : "reply_ownership_reviewed"
+      : codes.includes("mailbox_health")
+        ? "mailbox_health"
+        : codes.includes("mailbox_unusable")
+          ? "mailbox_unusable"
+          : codes.includes("replied_on_other_role")
+            ? "replied_on_other_role"
+            : "other";
+  const reviewedReplyHoldPair =
+    holds.length === 2 &&
+    ownershipHold !== undefined &&
+    !ownershipReviewPending &&
+    codes.includes("replied_on_other_role");
   const canResumeCause =
+    reviewedReplyHoldPair ||
     singleKnown === "mailbox_unusable" ||
-    singleKnown === "replied_on_other_role";
+    singleKnown === "replied_on_other_role" ||
+    (singleKnown === "reply_ownership_ambiguous" && !ownershipReviewPending);
   const resume =
-    reason === "mailbox_unusable" || reason === "replied_on_other_role"
+    reason === "mailbox_unusable" ||
+    reason === "replied_on_other_role" ||
+    reason === "reply_ownership_reviewed"
       ? {
           disabledReason: !canResumeCause
             ? ("other_hold" as const)

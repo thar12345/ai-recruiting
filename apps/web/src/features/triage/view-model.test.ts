@@ -1109,6 +1109,7 @@ describe("§F action row, §C label control and §K footer", () => {
       ["send_expired", "expired"],
       ["provider_lost_no_evidence", "lost"],
       ["provider_request_invalid", "provider_refused"],
+      ["mailbox_daily_limit", "mailbox_daily_limit"],
       ["mailbox_unusable", "mailbox_unusable"],
       ["recipient_unverified", "recipient_unverified"],
       ["thread_closed", "thread_closed"],

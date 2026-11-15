@@ -1,3 +1,4 @@
+import englishMessages from "../../../../messages/en.json";
 import type { TriageInboxRow } from "@provena/application";
 import type { TriageThreadFacts } from "@provena/domain";
 import { screen } from "@testing-library/react";
@@ -253,4 +254,32 @@ describe("isTriageNameFragment (decision 7)", () => {
   ])("%s → %s", (name, expected) => {
     expect(isTriageNameFragment(name)).toBe(expected);
   });
+});
+
+it("names pending historical review without reopening a handled row", () => {
+  const source = row(
+    { pendingHistoricalReplyReview: true, unread: false },
+    {
+      status: "unmatched",
+      triageState: "handled",
+      handledAt: generatedAt,
+      closeOutcome: "dismissed",
+    },
+  );
+  renderRow(source, { showClosed: true });
+  expect(screen.getByRole("link")).toHaveAccessibleName(
+    expect.stringContaining(
+      englishMessages.Product.Triage.list.row.pendingHistoricalReview,
+    ),
+  );
+  expect(
+    screen.getByText(
+      englishMessages.Product.Triage.list.row.pendingHistoricalReview,
+    ),
+  ).toBeVisible();
+  expect(source.facts.triageState).toBe("handled");
+  expect(source.facts.closeOutcome).toBe("dismissed");
+  expect(
+    screen.queryByText(englishMessages.Product.Triage.list.row.unread),
+  ).not.toBeInTheDocument();
 });

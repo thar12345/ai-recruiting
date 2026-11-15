@@ -642,6 +642,8 @@ function databaseHandle(
     loadTriageCounts: vi.fn(),
     loadTriageBadge: vi.fn(),
     loadTriageThread: vi.fn(),
+    loadHistoricalReplyReviews: vi.fn(),
+    reviewHistoricalReply: vi.fn(),
     declineTriageThread: vi.fn(),
     closeTriageThreadNotInterested: vi.fn(),
     submitFromTriage: vi.fn(),

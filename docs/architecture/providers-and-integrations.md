@@ -97,8 +97,8 @@ Rate and credit handling in code:
   against `@provena/contracts` schemas.
 - Slack: every Web API method is parsed against its contract. Ingress checks body
   bound, signature and parse in that order.
-- Instantly webhooks: secret, connection, body bound, UTF-8, schema, then storage
-  with a hash and dedupe key. `process-webhook-inbox.ts` parses again and
+- Instantly webhooks: secret, connection, body bound, UTF-8 and schema before
+  storage with a hash and dedupe key. `process-webhook-inbox.ts` parses again and
   dead-letters mismatches.
 - JD extraction: URL policy, DNS-pinned destination policy, bounded decompression.
 - Slack image check: `packages/integrations/src/slack/image-check/index.ts` reads
@@ -110,6 +110,13 @@ Rate and credit handling in code:
   accept the exact literal `1`. Placeholder secrets are rejected outside local.
 
 ## Side-effect safety
+
+- Mailbox configuration uses persisted origin: client-connected accounts receive
+  a 75-email daily cap and disabled slow ramp, with no name, signature or warm-up
+  changes. Provisioned accounts retain their 150-email configuration and warm-up.
+  `packages/application/src/sync-sending-infrastructure.ts` keeps configuration
+  behind durable effects and verifies ambiguous outcomes through readback.
+  Client account health reads do not depend on warm-up analytics.
 
 - `executeProviderEffect` claims, performs outside any transaction, then
   completes, fails or releases. See [background-jobs.md](background-jobs.md).
@@ -168,8 +175,8 @@ Rate and credit handling in code:
 - Enrichment: `enrichment_work_items`, `enrichment_attempts`, `enrichment_call_gate`.
   Only personal-email observations are kept. A safe request id is retained as
   `privateRequestId`.
-- Webhooks: `webhook_inbox.payload_json` is redacted after retention. Dedupe keys
-  expire.
+- Webhooks: `webhook_inbox.payload_json` is redacted after retention.
+  Dedupe keys expire.
 - AI: `store: false` on every call. Runs, prompts and sources are persisted. Intake
   transcripts live in `intake_transcripts`, `transcript_lines` and the private
   Storage bucket.

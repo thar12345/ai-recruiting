@@ -13,9 +13,9 @@ A positive, spend-increasing provider effect needs all of the following:
 2. A Member's durable intent: Launch or Resume after client review of the exact
    version, by an active Member (`requireActiveMember`). The scoped policy accepts
    only grant Members.
-3. Product eligibility, checked in SQL under locks: launch gates, warm-up,
-   identity, no halt, day window and allowance, suppression, and a verified
-   personal contact.
+3. Product eligibility, checked in SQL under locks: launch gates, origin-specific
+   mailbox readiness, identity, no halt, day window and allowance, suppression,
+   and a verified personal contact.
 4. Effect admission, checked immediately before the HTTP call.
    - General policy: `private.admit_sending_release_effect`, created in
      `supabase/migrations/20260913161000_sending_release_effect_admission.sql`. It
@@ -152,7 +152,7 @@ Neither migrations nor workers invoke it automatically.
 - Dedupe: a content-derived key (`deriveInstantlyDeliveryKey`) plus the payload
   SHA-256 in `webhook_dedupe_keys` for a bounded window, because retries carry the
   original timestamps.
-- Storage: the raw payload goes to `webhook_inbox.payload_json`. After retention,
+- Storage: raw payloads go to `webhook_inbox.payload_json`. After retention,
   `redact-webhook-payloads-v1` replaces it with a redaction marker and keeps the
   hash, routing and outcome. Pending rows past retention dead-letter first.
   Outbound evidence acknowledgements are redacted on a longer window.
@@ -166,6 +166,34 @@ Neither migrations nor workers invoke it automatically.
   `packages/application/src/sending/`: `send-observation.ts`, `bounce-application.ts`,
   `complaint-application.ts`, `reply-capture.ts` and `observation-router.ts`.
   Attribution reads only the version stored on the execution.
+- Replies use `private.find_enrollment_for_reply` to compare the provider match
+  with all historical owners of that mailbox and recipient on the connection,
+  including any owner of a different actual reply sender address.
+  Completed enrollments and retired campaigns remain plausible owners; only a
+  settled before-dispatch refusal excludes a historical claim. Provider campaign,
+  thread and echoed enrollment identifiers cannot resolve multiple owners.
+  Ambiguous replies retain their message evidence in the unmatched Triage path.
+  `private.record_reply` rechecks under canonical locks. A rejected pending reply
+  recovers through `record_unattributed_inbound`: it rechecks historical conflict,
+  clears only derived attribution and audits identifiers. Original evidence and
+  digest survive; retries preserve late bodies and deduplicate provider emails.
+  Send, bounce and stop evidence continues through the ordinary campaign matcher.
+- Ownerless capture locks historical ownership before the observation and reply.
+  First capture snapshots per-reply live-owner obligations in
+  `reply_ownership_hold_obligations` and a `reply_ownership_ambiguous` hold.
+  Duplicate capture cannot add later owners or recreate resolved obligations.
+  Terminal history and unrelated recipients stay untouched. Unsent steps cancel.
+  Stop intent marks work `stopping`; readback alone confirms `paused`. Missing
+  provider scope raises an operator task and retains Stop intent.
+- Authenticated Triage linking or dismissal resolves only that reply's
+  obligations. Explicit Member Resume requires all obligations resolved, a
+  confirmed pause and ordinary sending eligibility. A reviewed ambiguity hold
+  may collapse into a provider-applied `replied_on_other_role` hold; that exact
+  pair can Resume together. Other holds and unresolved obligations block it.
+  See `supabase/migrations/20261114222927_add_reply_ownership_followup_holds.sql`.
+- A hold during Resume preserves the exact in-flight effect claim and blocks
+  new Resume dispatch. Release or settlement queues a compensating Stop through
+  `private.queue_reply_stop_after_resume`; ambiguous outcomes need readback.
 - History budget: the inbound, outbound and attribution scanners and Triage share
   one admission ledger per provider connection. It allows a bounded number of
   `emails.list` admissions per rolling minute plus a cooldown. A reservation is

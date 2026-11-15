@@ -90,6 +90,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.client_mailbox_assignments",
+      "disposition": "exported"
+    },
+    {
       "name": "app.companies",
       "disposition": "exported"
     },
@@ -399,6 +403,10 @@
     },
     {
       "name": "app.reply_label_events",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.reply_ownership_hold_obligations",
       "disposition": "exported"
     },
     {

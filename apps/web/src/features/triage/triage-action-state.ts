@@ -1,3 +1,8 @@
+import type { HistoricalReplyReview } from "@provena/application";
+export type {
+  HistoricalReplyReview,
+  HistoricalReplyReviewCandidate,
+} from "@provena/application";
 import type {
   TriageInboxCursor,
   TriageSubmissionCardPreview,
@@ -560,3 +565,38 @@ export function toTriageThreadConflict(
 ): TriageThreadConflict {
   return Object.freeze({ changedByDisplayName: state.lastActorDisplayName });
 }
+
+export type HistoricalReplyReviewsState =
+  | Readonly<{
+      status: "ready";
+      triageLockVersion: number;
+      replies: readonly HistoricalReplyReview[];
+    }>
+  | Readonly<{ status: "unavailable" }>;
+
+export type ReviewHistoricalReplyInput = Readonly<{
+  conversationId: string;
+  replyMessageId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+  decision:
+    | Readonly<{ kind: "link"; enrollmentId: string }>
+    | Readonly<{ kind: "dismiss"; note: string | null }>;
+}>;
+
+export type ReviewHistoricalReplyActionState =
+  | Readonly<{
+      status: "reviewed";
+      conversationId: string;
+      triageLockVersion: number;
+      decision: "link" | "dismiss";
+    }>
+  | TriageConflictActionState
+  | TriageStaleActionState
+  | Refusal<
+      | CommonRefusalCode
+      | "invalid"
+      | "candidate_not_eligible"
+      | "owner_inactive"
+      | "idempotency_conflict"
+    >;

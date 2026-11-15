@@ -51,6 +51,7 @@ function write(
   overrides: Partial<Omit<InboxWarmupWrite, "sendingInboxId">>,
 ): Omit<InboxWarmupWrite, "sendingInboxId"> {
   return Object.freeze({
+    origin: "provisioned",
     healthStatus: "warming",
     observedAt: new Date("2026-09-10T12:00:00.000Z"),
     providerReportedDailyCap: 30,

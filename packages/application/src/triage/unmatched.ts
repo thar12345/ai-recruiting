@@ -178,3 +178,78 @@ export interface UnmatchedReplyReadPort {
     query: SearchUnmatchedLinkCandidatesQuery,
   ) => Promise<SearchUnmatchedLinkCandidatesResult>;
 }
+
+/** Exact-message review never changes the thread's latest-reply identity. */
+export type HistoricalReplyReviewCandidate = Readonly<{
+  enrollmentId: string;
+  candidacyId: string;
+  roleId: string;
+  roleTitle: string;
+  companyName: string;
+  candidateName: string;
+  enrolledAt: string | null;
+}>;
+
+export type HistoricalReplyReview = Readonly<{
+  replyMessageId: string;
+  receivedAt: string;
+  senderAddress: string | null;
+  mailboxAddress: string | null;
+  candidates: readonly HistoricalReplyReviewCandidate[];
+}>;
+
+export type LoadHistoricalReplyReviewsQuery = Readonly<{
+  actor: TriageActor;
+  conversationId: string;
+}>;
+
+export type LoadHistoricalReplyReviewsResult =
+  | Readonly<{
+      outcome: "loaded";
+      conversationId: string;
+      triageLockVersion: number;
+      replies: readonly HistoricalReplyReview[];
+    }>
+  | Readonly<{ outcome: "actor_forbidden" | "invalid_request" | "not_found" }>;
+
+export type ReviewHistoricalReplyCommand = Readonly<{
+  actor: TriageActor;
+  conversationId: string;
+  replyMessageId: string;
+  expectedLockVersion: number;
+  idempotencyKey: string;
+  correlationId: string;
+  classifierEnabled: boolean;
+  decision:
+    | Readonly<{ kind: "link"; enrollmentId: string }>
+    | Readonly<{ kind: "dismiss"; note: string | null }>;
+}>;
+
+export type ReviewHistoricalReplyResult =
+  | Readonly<{
+      outcome: "reviewed";
+      conversationId: string;
+      triageLockVersion: number;
+      wasReplayed: boolean;
+      decision: "link" | "dismiss";
+    }>
+  | TriageConflictResult
+  | Readonly<{
+      outcome:
+        | "actor_forbidden"
+        | "invalid_request"
+        | "not_found"
+        | "not_pending"
+        | "owner_inactive"
+        | "candidate_not_eligible"
+        | "idempotency_conflict";
+    }>;
+
+export interface HistoricalReplyReviewPort {
+  loadHistoricalReplyReviews(
+    query: LoadHistoricalReplyReviewsQuery,
+  ): Promise<LoadHistoricalReplyReviewsResult>;
+  reviewHistoricalReply(
+    command: ReviewHistoricalReplyCommand,
+  ): Promise<ReviewHistoricalReplyResult>;
+}

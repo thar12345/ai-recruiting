@@ -12,6 +12,7 @@ import { requireActiveMember } from "@/lib/auth/require-member";
 
 import type {
   DismissUnmatchedReplyActionState,
+  ReviewHistoricalReplyActionState,
   LinkUnmatchedReplyActionState,
   SearchUnmatchedLinkCandidatesActionState,
 } from "./triage-action-state";
@@ -257,6 +258,86 @@ export async function dismissUnmatchedReplyAction(
     (state.status === "error" && state.code === "not_found")
   ) {
     refreshTriage();
+  }
+  return state;
+}
+
+const historicalReviewSchema = z
+  .object({
+    conversationId: z.guid(),
+    replyMessageId: z.guid(),
+    expectedLockVersion: lockVersionSchema,
+    idempotencyKey: z.guid(),
+    decision: z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("link"), enrollmentId: z.guid() }).strict(),
+      z
+        .object({
+          kind: z.literal("dismiss"),
+          note: z
+            .string()
+            .max(8000)
+            .transform((value) => value.trim())
+            .refine((value) => [...value].length <= 2000)
+            .nullable(),
+        })
+        .strict(),
+    ]),
+  })
+  .strict();
+
+export async function reviewHistoricalReplyAction(
+  input: unknown,
+): Promise<ReviewHistoricalReplyActionState> {
+  if (!triageInboxEnabled()) return notEnabled;
+  const member = await requireActiveMember();
+  const parsed = historicalReviewSchema.safeParse(input);
+  if (!parsed.success) return refused("invalid");
+  const state = await runTriageCommand<ReviewHistoricalReplyActionState>(
+    member,
+    "review_historical_reply",
+    async (database, actor, correlationId) => {
+      const result = await database.reviewHistoricalReply({
+        ...parsed.data,
+        actor,
+        correlationId,
+        classifierEnabled: triageClassifierEnabled(),
+      });
+      switch (result.outcome) {
+        case "reviewed":
+          return Object.freeze({
+            status: "reviewed",
+            conversationId: result.conversationId,
+            triageLockVersion: result.triageLockVersion,
+            decision: result.decision,
+          });
+        case "triage_conflict":
+          return Object.freeze({
+            status: "conflict",
+            lastActorDisplayName: result.lastActorDisplayName,
+            triageLockVersion: result.triageLockVersion,
+          });
+        case "not_pending":
+          return stale;
+        case "invalid_request":
+          return refused("invalid");
+        case "not_found":
+        case "candidate_not_eligible":
+        case "owner_inactive":
+        case "idempotency_conflict":
+          return refused(result.outcome);
+        case "actor_forbidden":
+          return refused("unavailable");
+      }
+    },
+    refused("unavailable"),
+  );
+  if (state.status === "reviewed" || state.status === "stale") {
+    // A refresh failure must not turn a committed review into an apparent failure.
+    try {
+      refreshTriage();
+    } catch {
+      /* The next read still sees the stored decision. */
+    }
   }
   return state;
 }

@@ -61,7 +61,11 @@ function toWarmupAnalytics(
 
 /** Omitted settings and account signatures are left unchanged. */
 function toPatchBody(input: MailboxConfiguration) {
-  if (input.dailyLimit !== undefined && input.dailyLimit !== 150)
+  if (
+    input.dailyLimit !== undefined &&
+    input.dailyLimit !== 75 &&
+    input.dailyLimit !== 150
+  )
     throw new RequiredError("dailyLimit", "provider_request_invalid");
   return {
     ...(input.dailyLimit === undefined

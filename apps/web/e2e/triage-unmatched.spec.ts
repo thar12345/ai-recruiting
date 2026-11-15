@@ -7,6 +7,10 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
 import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
+  createHistoricalReplyReviewFixture,
+  readHistoricalReplyReviewState,
+} from "./historical-reply-review-fixture";
+import {
   blockLinkableMembership,
   createOtherTriageMember,
   createTriageFixture,
@@ -29,6 +33,8 @@ import {
  * Locators are roles and accessible names from `en.json`, scoped through the
  * workspace landmark, the thread's named region or the dialog.
  */
+
+test.use({ video: { mode: "on", size: { width: 1440, height: 900 } } });
 
 const triage = englishMessages.Product.Triage;
 const unmatchedCopy = triage.unmatched;
@@ -470,5 +476,197 @@ test.describe("Triage unmatched replies", () => {
       }),
     );
     await expect(row).toContainText(triage.pills.closed.dismissed);
+  });
+});
+
+test.describe("historical reply ownership review", () => {
+  for (const width of [1440, 320]) {
+    test(`reviews an older reply on a handled thread without clearing another reply at ${width}px`, async ({
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      const fixture = await createHistoricalReplyReviewFixture(
+        syntheticSession.ids.memberId,
+      );
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/triage?tab=unmatched");
+      await waitForLandmark(workspaceMain(page));
+      const pendingRow = listRegion(page)
+        .getByRole("link")
+        .filter({ hasText: fixture.senderAddress });
+      await expect(pendingRow).toContainText(
+        triage.list.row.pendingHistoricalReview,
+      );
+      await testInfo.attach(`historical-review-pending-row-${width}.png`, {
+        body: await pendingRow.screenshot(),
+        contentType: "image/png",
+      });
+      await testInfo.attach(`historical-review-holds-before-${width}.json`, {
+        body: JSON.stringify(
+          await readHistoricalReplyReviewState(fixture),
+          null,
+          2,
+        ),
+        contentType: "application/json",
+      });
+      await pendingRow.click();
+      const olderMessage = workspaceMain(page)
+        .getByRole("listitem")
+        .filter({ hasText: fixture.olderBody });
+      const newerMessage = workspaceMain(page)
+        .getByRole("listitem")
+        .filter({ hasText: fixture.newerBody });
+      await expect(
+        olderMessage.getByText(fixture.olderBody, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        newerMessage.getByRole("button", {
+          name: triage.historicalReview.open,
+          exact: true,
+        }),
+      ).toBeVisible();
+      await olderMessage
+        .getByRole("button", {
+          name: triage.historicalReview.open,
+          exact: true,
+        })
+        .click();
+      const choices = olderMessage.getByRole("list", {
+        name: triage.historicalReview.candidates,
+        exact: true,
+      });
+      await expect(choices.getByRole("listitem")).toHaveCount(2);
+      await expect(choices).toContainText(fixture.roleTitle);
+      await audit(page, testInfo, `historical-review-${width}`);
+      await testInfo.attach(`historical-review-${width}.png`, {
+        body: await page.screenshot({ fullPage: true }),
+        contentType: "image/png",
+      });
+      await olderMessage
+        .getByRole("button", { name: unmatchedCopy.notACandidate, exact: true })
+        .click();
+      const dialog = page.getByRole("dialog", {
+        name: unmatchedCopy.dismiss.title,
+        exact: true,
+      });
+      await dialog
+        .getByRole("textbox", {
+          name: unmatchedCopy.dismiss.noteLabel,
+          exact: true,
+        })
+        .fill("Reviewed the earlier synthetic reply only.");
+      await dialog
+        .getByRole("button", {
+          name: unmatchedCopy.dismiss.confirm,
+          exact: true,
+        })
+        .click();
+      await expect
+        .poll(() => readHistoricalReplyReviewState(fixture))
+        .toMatchObject({
+          olderPending: 0,
+          newerPending: 1,
+          triageState: "handled",
+        });
+      await page.reload();
+      await waitForLandmark(workspaceMain(page));
+      await expect(
+        olderMessage.getByRole("button", {
+          name: triage.historicalReview.open,
+          exact: true,
+        }),
+      ).toHaveCount(0);
+      await expect(
+        newerMessage.getByRole("button", {
+          name: triage.historicalReview.open,
+          exact: true,
+        }),
+      ).toBeVisible();
+      await testInfo.attach(
+        `historical-review-exact-reply-dismissed-${width}.png`,
+        {
+          body: await page.screenshot({ fullPage: true }),
+          contentType: "image/png",
+        },
+      );
+      await testInfo.attach(`historical-review-holds-after-${width}.json`, {
+        body: JSON.stringify(
+          await readHistoricalReplyReviewState(fixture),
+          null,
+          2,
+        ),
+        contentType: "application/json",
+      });
+    });
+  }
+
+  test("links an older reply to the selected historical enrollment on a handled thread", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createHistoricalReplyReviewFixture(
+      syntheticSession.ids.memberId,
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/triage?thread=${fixture.conversationId}&closed=1`);
+    await waitForLandmark(workspaceMain(page));
+    const olderMessage = workspaceMain(page)
+      .getByRole("listitem")
+      .filter({ hasText: fixture.olderBody });
+    await olderMessage
+      .getByRole("button", { name: triage.historicalReview.open, exact: true })
+      .click();
+    const choices = olderMessage.getByRole("list", {
+      name: triage.historicalReview.candidates,
+      exact: true,
+    });
+    await expect(choices.getByRole("listitem")).toHaveCount(2);
+    await choices
+      .getByRole("listitem")
+      .first()
+      .getByRole("button", {
+        name: message(triage.historicalReview.link, {
+          name: fixture.candidateName,
+          role: fixture.roleTitle,
+        }),
+        exact: true,
+      })
+      .click();
+    const dialog = linkDialog(page, fixture.candidateName);
+    await expect(dialog).toContainText(fixture.roleTitle);
+    await audit(page, testInfo, "historical-review-link-confirm");
+    await testInfo.attach("historical-review-link-confirm.png", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+    await dialog
+      .getByRole("button", { name: unmatchedCopy.link.confirm, exact: true })
+      .click();
+    await expect
+      .poll(() => readHistoricalReplyReviewState(fixture))
+      .toMatchObject({
+        olderPending: 0,
+        newerPending: 1,
+        olderEnrollmentId: fixture.enrollmentIds[0],
+      });
+    await expect(
+      page.getByRole("link", {
+        name: unmatchedCopy.link.openThread,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await testInfo.attach("historical-review-linked-result.png", {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+    await testInfo.attach("historical-review-linked-holds.json", {
+      body: JSON.stringify(
+        await readHistoricalReplyReviewState(fixture),
+        null,
+        2,
+      ),
+      contentType: "application/json",
+    });
   });
 });

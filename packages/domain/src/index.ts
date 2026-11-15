@@ -889,3 +889,11 @@ export {
   type SlackTranscriptLine,
 } from "./slack/transcript.ts";
 export { resolveCandidateNames } from "./candidate-names.ts";
+
+export {
+  clientConnectedInboxDailySendCap,
+  isSendingInboxOrigin,
+  sendingInboxOrigins,
+  resolveSendingInboxDailyCap,
+  type SendingInboxOrigin,
+} from "./sending-inbox-origin.ts";

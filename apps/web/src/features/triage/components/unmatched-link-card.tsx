@@ -180,6 +180,15 @@ function CandidateRow({
   );
 }
 
+export type HistoricalLinkConfirmation = Readonly<{
+  enrollmentId: string;
+  expectedLockVersion: number;
+  description: string;
+  submit: (
+    input: LinkUnmatchedReplyInput,
+  ) => Promise<LinkUnmatchedReplyActionState>;
+}>;
+
 function LinkConfirmForm({
   candidate,
   model,
@@ -190,6 +199,7 @@ function LinkConfirmForm({
   onReload,
   pending,
   replyMessageId,
+  historical,
 }: {
   candidate: UnmatchedLinkCandidate;
   model: TriageThreadViewModel;
@@ -200,11 +210,14 @@ function LinkConfirmForm({
   onReload: () => void;
   pending: boolean;
   replyMessageId: string;
+  historical?: HistoricalLinkConfirmation;
 }) {
   const t = useTranslations("Product.Triage");
   const [error, setError] = useState<InlineError | null>(null);
   const intent = useRef<{ discriminator: string; key: string } | null>(null);
   const { thread } = model;
+  const lockVersion =
+    historical?.expectedLockVersion ?? thread.triageLockVersion;
   const role = thread.roleTitle ?? t("people.thisRole");
   const first =
     triageCandidateFirstName(candidate.name) ?? t("people.theCandidate");
@@ -218,7 +231,8 @@ function LinkConfirmForm({
   function intentKey(): string {
     const discriminator = JSON.stringify([
       replyMessageId,
-      thread.triageLockVersion,
+      historical?.enrollmentId ?? candidate.candidacyId,
+      lockVersion,
     ]);
     if (intent.current?.discriminator !== discriminator) {
       intent.current = { discriminator, key: crypto.randomUUID() };
@@ -230,9 +244,9 @@ function LinkConfirmForm({
     if (pending || conflicted) return;
     setError(null);
     onPendingChange(true);
-    const state = await link({
+    const state = await (historical?.submit ?? link)({
       candidacyId: candidate.candidacyId,
-      expectedLockVersion: thread.triageLockVersion,
+      expectedLockVersion: lockVersion,
       idempotencyKey: intentKey(),
       replyMessageId,
     });
@@ -281,7 +295,8 @@ function LinkConfirmForm({
           {t("unmatched.link.confirmTitle", { name: candidate.name })}
         </DialogTitle>
         <DialogDescription className="break-words">
-          {t("unmatched.link.confirmDescription", { first })}
+          {historical?.description ??
+            t("unmatched.link.confirmDescription", { first })}
         </DialogDescription>
       </DialogHeader>
       {error === null ? null : (
@@ -338,7 +353,7 @@ function LinkConfirmForm({
   );
 }
 
-function LinkConfirmDialog({
+export function LinkConfirmDialog({
   candidate,
   onClose,
   returnFocusRef,
@@ -375,7 +390,10 @@ function LinkConfirmDialog({
           <LinkConfirmForm
             {...props}
             candidate={candidate.candidate}
-            key={candidate.candidate.candidacyId}
+            key={JSON.stringify([
+              candidate.replyMessageId,
+              props.historical?.enrollmentId ?? candidate.candidate.candidacyId,
+            ])}
             replyMessageId={candidate.replyMessageId}
             onClose={onClose}
             onPendingChange={setPending}
