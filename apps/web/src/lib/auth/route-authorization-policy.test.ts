@@ -338,7 +338,8 @@ describe("web authorization inventory", () => {
     const config = source.indexOf("dependencies.loadConfig()");
     const database = source.indexOf("dependencies.openDatabase(");
     const owner = source.indexOf("await loadAgentConversationHead(");
-    const pack = source.indexOf("await dependencies.readPack(");
+    const pack = source.indexOf("dependencies.readPack(");
+    const provenance = source.indexOf("dependencies.readProvenance(");
     expect(member).toBeGreaterThan(-1);
     expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
       1,
@@ -350,6 +351,7 @@ describe("web authorization inventory", () => {
     expect(config).toBeLessThan(database);
     expect(database).toBeLessThan(owner);
     expect(owner).toBeLessThan(pack);
+    expect(owner).toBeLessThan(provenance);
     expect(source).toContain("readMember: readActiveMember");
     expect(source).toContain("readPilot: readChatPilot");
     const route = readFileSync(
@@ -365,19 +367,24 @@ describe("web authorization inventory", () => {
     expect(route).not.toContain("export async function POST(");
   });
 
-  it("checks the Member, the pilot and the owner of an open chat before a pack decision is made", () => {
+  it("checks the Member, the pilot, the owner of an open chat and the chat's record of the pack before a pack decision is made", () => {
     const source = readFileSync(
       path.join(sourceDirectory, "features/chat/pack-decision-actions.ts"),
       "utf8",
     );
     const member = source.indexOf("await requireActiveMember()");
     const pilot = source.indexOf("await assertChatPilot(");
-    const owner = source.indexOf("await readOwnOpenConversation(");
+    const owner = source.indexOf("await readDecidable(");
+    const head = source.indexOf("await loadAgentConversationHead(");
+    const provenance = source.indexOf("await verifyAgentPackProvenance(");
     const decide = source.indexOf("return submit(formData, packOptions)");
     expect(member).toBeGreaterThan(-1);
     expect(member).toBeLessThan(pilot);
     expect(pilot).toBeLessThan(owner);
     expect(owner).toBeLessThan(decide);
+    // Inside that read the owner is answered before the chat's record is read.
+    expect(head).toBeGreaterThan(-1);
+    expect(head).toBeLessThan(provenance);
     expect(source).toContain(
       'import { requireActiveMember } from "@/lib/auth/require-member";',
     );
