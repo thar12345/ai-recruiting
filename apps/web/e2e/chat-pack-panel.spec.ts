@@ -71,7 +71,7 @@ async function seedPackChat(
   chat: ChatFixture,
   session: SyntheticSession,
   rows: readonly ExaCardRow[],
-  options: Readonly<{ judged?: boolean }> = {},
+  options: Readonly<{ alsoListRoles?: boolean; judged?: boolean }> = {},
 ): Promise<PackChat> {
   const fixture = await createSourcingFixture(session.ids.memberId);
   const cards = await seedExaCardsChat(
@@ -96,6 +96,14 @@ async function seedPackChat(
       {
         toolCalls: [
           { input: { packId: cards.runId }, toolName: "sourcing_get_pack" },
+          ...(options.alsoListRoles === true
+            ? [
+                {
+                  input: { companyId: null, status: null },
+                  toolName: "roles_list",
+                },
+              ]
+            : []),
         ],
       },
       { text: ["Here is the pack."] },
@@ -275,6 +283,41 @@ test.describe("reviewing a pack beside the chat", () => {
     await expect(page).toHaveURL(`/roles/${seeded.fixture.roleId}/outreach`);
     await page.goto(`/roles/${seeded.fixture.roleId}/candidates`);
     await expect(page.getByText("Match Person 1").first()).toBeVisible();
+  });
+
+  test("opens a pack to read, and decides nothing, when the URL names a tool call that never showed it", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople, {
+      alsoListRoles: true,
+    });
+    // A call of the Member's own chat, in a turn it holds, but not the one that
+    // read this pack: the URL is the Member's to edit, the server is the judge.
+    const other = await chat.queryOwner<{ id: string }>(
+      `select id from app.agent_tool_calls
+       where conversation_id = $1::uuid and tool_name = 'roles_list'`,
+      [seeded.chatId],
+    );
+    expect(other).toHaveLength(1);
+    await page.goto(
+      `/chat/${seeded.chatId}?pack=${seeded.runId}&role=${seeded.fixture.roleId}&call=${other[0]?.id ?? ""}`,
+    );
+    const region = panel(page, true);
+    await expect(candidateList(region)).toBeVisible();
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+    await expect(region.getByText(panelCopy.banner.noTurn)).toBeVisible();
+    await expect(
+      region.getByRole("button", { exact: true, name: /^Approve/u }),
+    ).toHaveCount(0);
+    await expect(
+      region.getByRole("button", { exact: true, name: /^Reject/u }),
+    ).toHaveCount(0);
+    expect(
+      await readCandidateDecisionContexts(seeded.fixture.roleId),
+    ).toHaveLength(0);
   });
 
   test("rejects with a standard reason, skips without writing, and keeps its place across a reload and Back", async ({

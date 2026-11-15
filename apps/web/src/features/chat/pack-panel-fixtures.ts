@@ -235,6 +235,7 @@ const reviewRun = Object.freeze({
 export type PackPanelFixtureOptions = Readonly<{
   approvedCount?: number;
   approvedSuppressedCount?: number;
+  bound?: boolean;
   counts?: Partial<PackPanelResponse["counts"]>;
   pagination?: Partial<PackPanelResponse["pagination"]>;
   readOnly?: boolean;
@@ -267,6 +268,7 @@ export function packPanelFixture(
             ));
   return packPanelResponseSchema.parse({
     asOfUtc: "2026-11-14",
+    bound: options.bound ?? true,
     counts: {
       approved: 1,
       matches: 3,

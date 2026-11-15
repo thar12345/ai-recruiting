@@ -403,6 +403,23 @@ describe("what a candidate may be offered", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
+  it("offers no decision for a pack the server did not tie to the tool call, and asks with that call", async () => {
+    answers = { matches: { bound: false } };
+    openAt();
+    renderPanel();
+    await ready();
+    expect(
+      requests.some((url) => url.includes(`call=${packPanelIds.toolCall}`)),
+    ).toBe(true);
+    expect(
+      screen.getByText(
+        "These candidates can't be decided from here. Review them on the Sourcing tab.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
   it("offers no decision for a tool call this chat does not hold, and links the Sourcing tab", async () => {
     openAt();
     renderPanel(new Map());

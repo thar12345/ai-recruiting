@@ -1,6 +1,9 @@
 import {
   loadAgentConversationHead,
+  verifyAgentPackProvenance,
   type AgentConversationPort,
+  type AgentPackProvenancePort,
+  type VerifyAgentPackProvenanceResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -35,6 +38,11 @@ import { webLogger } from "@/observability";
  * pack itself is read through the Member- and Role-scoped doors by
  * `readPackPanel`. The answer is the card rows the Sourcing tab reads, so a
  * Member sees here what that tab shows; it is never cached.
+ *
+ * The URL names the tool call the panel was opened from and a Member can edit
+ * it, so the answer also says whether the chat's own record shows this pack at
+ * that call (`bound`): a pack the call never showed is still the Member's to
+ * read, but opens with no decision controls.
  */
 const answerHeaders = { "Cache-Control": "private, no-store" } as const;
 const idSchema = z.uuid();
@@ -43,6 +51,7 @@ export type ChatPackPanelDatabase = Pick<
   AgentConversationPort,
   "loadAgentConversationHead"
 > &
+  AgentPackProvenancePort &
   Readonly<{ close: () => Promise<void> }>;
 
 export type ChatPackPanelConfig = Readonly<{ databaseUrl: string }>;
@@ -77,6 +86,17 @@ export type ChatPackPanelHandlerDependencies<
   readPilot: (
     member: Extract<ActiveMemberRead, { status: "active" }>["member"],
   ) => Promise<ChatPilotRead>;
+  /** Whether the chat's record shows the pack at the tool call. */
+  readProvenance: (
+    database: Db,
+    member: Readonly<{ authUserId: string; id: string }>,
+    input: Readonly<{
+      conversationId: string;
+      packId: string;
+      roleId: string;
+      toolCallId: string;
+    }>,
+  ) => Promise<VerifyAgentPackProvenanceResult>;
 }>;
 
 const statusByCode: Readonly<Record<PackPanelRefusalCode, number>> = {
@@ -168,6 +188,7 @@ export function createChatPackPanelHandler<Db extends ChatPackPanelDatabase>(
       const database = dependencies.openDatabase(config.databaseUrl);
       let archived: boolean;
       let pack: PackPanelRead;
+      let provenance: VerifyAgentPackProvenanceResult;
       try {
         const head = await loadAgentConversationHead(database, {
           actorAuthUserId: member.authUserId,
@@ -179,12 +200,20 @@ export function createChatPackPanelHandler<Db extends ChatPackPanelDatabase>(
         // The owner's own chat, or nothing: a teammate's chat is not found.
         if (head.outcome !== "loaded") return refused("not_found");
         archived = head.head.archivedAt !== null;
-        pack = await dependencies.readPack(database, member, {
-          packId: packId.data,
-          page: Number(query.page),
-          roleId: query.role,
-          tab: query.tab,
-        });
+        [pack, provenance] = await Promise.all([
+          dependencies.readPack(database, member, {
+            packId: packId.data,
+            page: Number(query.page),
+            roleId: query.role,
+            tab: query.tab,
+          }),
+          dependencies.readProvenance(database, member, {
+            conversationId: conversationId.data,
+            packId: packId.data,
+            roleId: query.role,
+            toolCallId: query.call,
+          }),
+        ]);
       } catch {
         return refused("unavailable");
       } finally {
@@ -204,8 +233,16 @@ export function createChatPackPanelHandler<Db extends ChatPackPanelDatabase>(
         }
       }
 
+      // Anything but a clear yes opens the pack to read: a read that could not
+      // be made is not a pack the call showed.
+      if (provenance.outcome === "actor_forbidden")
+        return refused("actor_forbidden");
+      if (provenance.outcome === "invalid_request")
+        return refused("invalid_request");
+
       const body: PackPanelResponse = packPanelResponseSchema.parse({
         ...pack.data,
+        bound: provenance.outcome === "bound",
         readOnly: archived,
         status: "ok",
       });
@@ -228,4 +265,11 @@ export const productionChatPackPanelDependencies: ChatPackPanelHandlerDependenci
     readMember: readActiveMember,
     readPack: readPackPanel,
     readPilot: readChatPilot,
+    readProvenance: (database, member, input) =>
+      verifyAgentPackProvenance(database, {
+        actorAuthUserId: member.authUserId,
+        actorMemberId: member.id,
+        ...input,
+        turnId: null,
+      }),
   });

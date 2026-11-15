@@ -106,6 +106,12 @@ export {
   type StopAgentTurnResult,
 } from "./agent-conversation.ts";
 export {
+  verifyAgentPackProvenance,
+  type AgentPackProvenancePort,
+  type VerifyAgentPackProvenanceCommand,
+  type VerifyAgentPackProvenanceResult,
+} from "./agent-pack-provenance.ts";
+export {
   agentJobWatchFailureCodes,
   agentJobWatchLimits,
   agentJobWatchSettledStates,

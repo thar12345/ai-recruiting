@@ -7,7 +7,9 @@ const mocks = vi.hoisted(() => ({
   assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadAgentConversation: vi.fn(),
   loadAgentConversationHead: vi.fn(),
+  loadAgentJobWatches: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
   loadWebServerConfig: vi.fn(),
   refresh: vi.fn(),
@@ -117,11 +119,59 @@ const receipt = {
   occurredAt: new Date("2026-11-14T12:00:01.000Z"),
 };
 
+const packResult = (packId: string, roleId: string) => ({
+  data: {
+    createdAt: "2026-11-14T10:00:00.000Z",
+    matchCandidates: [],
+    matches: 0,
+    nearMissCandidates: [],
+    nearMisses: 0,
+    packId,
+    requirements: [],
+    roleId,
+    runNumber: 1,
+    status: "completed",
+    threadId: id(60),
+    threadNumber: 1,
+  },
+  replayed: false,
+  status: "ok",
+});
+
+/** The chat's page, holding one tool call. By default it is the
+ * `sourcing_get_pack` call that read the pack the forms below decide in. */
+function chatHolding(call: Record<string, unknown> = {}) {
+  mocks.loadAgentConversation.mockResolvedValue({
+    outcome: "loaded",
+    page: {
+      hasMore: false,
+      items: [
+        {
+          id: toolCallId,
+          kind: "tool_call",
+          redactedAt: null,
+          result: packResult(id(202), id(201)),
+          status: "ok",
+          toolName: "sourcing_get_pack",
+          turnId,
+          ...call,
+        },
+      ],
+      turns: [],
+    },
+  });
+  mocks.loadAgentJobWatches.mockResolvedValue({
+    outcome: "loaded",
+    watches: [],
+  });
+}
+
 function ownOpenChat() {
   mocks.loadAgentConversationHead.mockResolvedValue({
     head: { archivedAt: null, id: conversationId },
     outcome: "loaded",
   });
+  chatHolding();
 }
 
 beforeEach(() => {
@@ -136,7 +186,9 @@ beforeEach(() => {
   mocks.createDatabase.mockReturnValue({
     approveReviewedCandidate: mocks.approveReviewedCandidate,
     close: mocks.close,
+    loadAgentConversation: mocks.loadAgentConversation,
     loadAgentConversationHead: mocks.loadAgentConversationHead,
+    loadAgentJobWatches: mocks.loadAgentJobWatches,
     loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
     rejectReviewedCandidate: mocks.rejectReviewedCandidate,
   });
@@ -388,6 +440,123 @@ describe("approveCandidateFromPackAction", () => {
       }),
     );
   });
+});
+
+describe("where the decision claims to come from", () => {
+  const proposal = {
+    result: { status: "proposed" },
+    status: "proposed",
+    toolName: "sourcing_propose_search",
+  };
+  const watch = {
+    roleId: id(201),
+    runId: id(202),
+    state: "done",
+    toolCallId,
+  };
+
+  it("reads the chat's page and job watches as the Member before it decides", async () => {
+    await approveCandidateFromPackAction(idle, approvalForm());
+    expect(mocks.loadAgentConversation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        conversationId,
+      }),
+    );
+  });
+
+  it.each([
+    [
+      "a pack the tool call's result does not name",
+      { runId: id(299) },
+      () => chatHolding(),
+    ],
+    [
+      "a Role the tool call's result does not name",
+      { roleId: id(299) },
+      () => chatHolding(),
+    ],
+    [
+      "a tool call from another conversation",
+      {},
+      () => chatHolding({ id: id(598) }),
+    ],
+    [
+      "a turn that is not the tool call's turn",
+      { contextTurnId: id(499) },
+      () => chatHolding(),
+    ],
+    [
+      "a proposal whose job watch is another run",
+      {},
+      () => {
+        chatHolding(proposal);
+        mocks.loadAgentJobWatches.mockResolvedValue({
+          outcome: "loaded",
+          watches: [{ ...watch, runId: id(299) }],
+        });
+      },
+    ],
+    [
+      "a proposal whose job has not finished",
+      {},
+      () => {
+        chatHolding(proposal);
+        mocks.loadAgentJobWatches.mockResolvedValue({
+          outcome: "loaded",
+          watches: [{ ...watch, state: "searching" }],
+        });
+      },
+    ],
+  ])("refuses %s, and writes nothing", async (_label, override, arrange) => {
+    arrange();
+    await expect(
+      approveCandidateFromPackAction(idle, approvalForm(override)),
+    ).resolves.toEqual({ code: "forbidden", status: "error" });
+    await expect(
+      rejectCandidateFromPackAction(idle, rejectionForm(override)),
+    ).resolves.toEqual({ code: "forbidden", status: "error" });
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+    expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledTimes(2);
+  });
+
+  it("admits the proposal whose finished job watch is that run", async () => {
+    chatHolding(proposal);
+    mocks.loadAgentJobWatches.mockResolvedValue({
+      outcome: "loaded",
+      watches: [watch],
+    });
+    await expect(
+      approveCandidateFromPackAction(idle, approvalForm()),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(mocks.approveReviewedCandidate).toHaveBeenCalledOnce();
+  });
+
+  it("is unavailable, and writes nothing, when the chat's record cannot be read", async () => {
+    mocks.loadAgentConversation.mockRejectedValue(new Error("db down"));
+    await expect(
+      approveCandidateFromPackAction(idle, approvalForm()),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a tool call", { contextToolCallId: "call" }],
+    ["no tool call", { contextToolCallId: "" }],
+    ["a turn", { contextTurnId: "turn" }],
+    ["a run", { runId: "run" }],
+    ["a Role", { roleId: "role" }],
+  ])(
+    "refuses %s that is not an id before the Member is read",
+    async (_label, override) => {
+      await expect(
+        approveCandidateFromPackAction(idle, approvalForm(override)),
+      ).resolves.toEqual({ code: "invalid", status: "error" });
+      expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("rejectCandidateFromPackAction", () => {

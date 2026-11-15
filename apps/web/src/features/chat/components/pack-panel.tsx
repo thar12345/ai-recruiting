@@ -154,10 +154,11 @@ export function PackPanel({
   const packId = location?.packId ?? null;
   const roleId = location?.roleId ?? null;
   const tab = location?.tab ?? "matches";
-  const key = `${conversationId}|${packId}|${roleId}|${tab}`;
+  const toolCallId = location?.toolCallId ?? null;
+  const key = `${conversationId}|${packId}|${roleId}|${toolCallId}|${tab}`;
 
   useEffect(() => {
-    if (packId === null || roleId === null) return;
+    if (packId === null || roleId === null || toolCallId === null) return;
     const keyChanged = lastKey.current !== key;
     lastKey.current = key;
     if (keyChanged) {
@@ -166,7 +167,12 @@ export function PackPanel({
     }
     const controller = new AbortController();
     void fetchTab(
-      packPanelPath(conversationId, packId, { page: 1, roleId, tab }),
+      packPanelPath(conversationId, packId, {
+        page: 1,
+        roleId,
+        tab,
+        toolCallId,
+      }),
       controller.signal,
     ).then((answer) => {
       if (answer === null) return;
@@ -178,7 +184,7 @@ export function PackPanel({
       setLoad({ data: answer.data, loadMore: "idle", status: "ready" });
     });
     return () => controller.abort();
-  }, [conversationId, key, packId, roleId, silentTick, tab]);
+  }, [conversationId, key, packId, roleId, silentTick, tab, toolCallId]);
 
   // A docked panel does not take focus the way a sheet does, so the first
   // reading of a pack moves it to the chosen candidate: the keys work from there.
@@ -204,7 +210,13 @@ export function PackPanel({
   const reload = useCallback(() => setSilentTick((tick) => tick + 1), []);
 
   const showMore = useCallback(() => {
-    if (load.status !== "ready" || packId === null || roleId === null) return;
+    if (
+      load.status !== "ready" ||
+      packId === null ||
+      roleId === null ||
+      toolCallId === null
+    )
+      return;
     const { data } = load;
     if (!data.pagination.hasNext || load.loadMore === "loading") return;
     setLoad({ ...load, loadMore: "loading" });
@@ -216,6 +228,7 @@ export function PackPanel({
         page: data.pagination.page + 1,
         roleId,
         tab,
+        toolCallId,
       }),
       read.signal,
     ).then((answer) => {
@@ -232,7 +245,7 @@ export function PackPanel({
             : { ...current, loadMore: "failed" },
       );
     });
-  }, [conversationId, load, packId, roleId, tab]);
+  }, [conversationId, load, packId, roleId, tab, toolCallId]);
 
   if (host === null || location === null) return null;
   const title =
@@ -364,7 +377,7 @@ function PackPanelBody({
   const location = host?.location ?? null;
   const turnId =
     location === null ? null : (host?.turnIdOf(location.toolCallId) ?? null);
-  const canDecide = !data.readOnly && turnId !== null;
+  const canDecide = !data.readOnly && data.bound && turnId !== null;
   const suppressed = useMemo(
     () => new Set(data.suppressedResultIds),
     [data.suppressedResultIds],
@@ -500,7 +513,7 @@ function PackPanelBody({
         loading: loadMore === "loading",
         onLoadMore: data.pagination.hasNext ? onShowMore : null,
       }}
-      noTurn={!data.readOnly && turnId === null}
+      noTurn={!data.readOnly && (!data.bound || turnId === null)}
       onBack={() => setDetailOpen(false)}
       onConfirm={afterDecision}
       onSelect={(resultId) => select(resultId, false)}

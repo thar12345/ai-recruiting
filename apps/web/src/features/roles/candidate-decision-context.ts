@@ -197,8 +197,11 @@ function clientClock(value: string): number | null {
  * `strategyVersionId` is the one the same form fences the decision to: a chat
  * card's `promptVersionId` names the strategy version its run was pinned to, so
  * a form that names another version is not a card the Member decided and is
- * refused. The turn id is checked by its shape alone; no read confirms that the
- * turn exists.
+ * refused. A version 3 turn id is checked by its shape alone. A version 5 turn
+ * and tool call are checked here by shape too, and the pack panel's action reads
+ * the chat's record before this runs to confirm that the tool call is in the
+ * conversation, belongs to the turn and shows the pack
+ * (`verifyAgentPackProvenance`).
  */
 export function toCandidateDecisionContext(
   fields: CandidateDecisionContextFields,

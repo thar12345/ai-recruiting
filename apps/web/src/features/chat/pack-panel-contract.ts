@@ -81,6 +81,10 @@ export const packPanelResponseSchema = z.strictObject({
     approvedCount: count,
     approvedSuppressedCount: count,
   }),
+  /** Whether the chat's own record shows this pack at the tool call the panel
+   * was opened from. A URL names the call and the Member can edit it, so a pack
+   * that is not bound opens to read, with no decision controls. */
+  bound: z.boolean(),
   packId: uuid,
   pagination: sourcingCardsPageResponseSchema.shape.pagination,
   /** An archived chat opens its pack to read, with no decision controls. */
@@ -103,16 +107,19 @@ export const packPanelResponseSchema = z.strictObject({
 });
 export type PackPanelResponse = z.infer<typeof packPanelResponseSchema>;
 
-/** What a read of a pack knows; the route adds the status and whether the chat
- * is archived. */
+/** What a read of a pack knows; the route adds the status, whether the chat is
+ * archived and whether the tool call shows the pack. */
 export const packPanelDataSchema = packPanelResponseSchema.omit({
+  bound: true,
   readOnly: true,
   status: true,
 });
 export type PackPanelData = z.infer<typeof packPanelDataSchema>;
 
-/** The query the route accepts: the Role the pack belongs to, the tab and the page. */
+/** The query the route accepts: the tool call the panel was opened from, the
+ * page, the Role the pack belongs to and the tab. */
 export const packPanelQuerySchema = z.strictObject({
+  call: uuid,
   page: z.string().regex(/^[1-9][0-9]{0,5}$/u),
   role: uuid,
   tab: z.enum(packPanelTabs),
@@ -121,9 +128,15 @@ export const packPanelQuerySchema = z.strictObject({
 export function packPanelPath(
   conversationId: string,
   packId: string,
-  query: Readonly<{ page: number; roleId: string; tab: PackPanelTab }>,
+  query: Readonly<{
+    page: number;
+    roleId: string;
+    tab: PackPanelTab;
+    toolCallId: string;
+  }>,
 ): string {
   const params = new URLSearchParams({
+    call: query.toolCallId,
     page: String(query.page),
     role: query.roleId,
     tab: query.tab,

@@ -9,7 +9,10 @@ vi.mock("@provena/config/web-server", () => ({ loadWebServerConfig: vi.fn() }));
 vi.mock("@provena/database", () => ({ createDatabase: vi.fn() }));
 vi.mock("@/features/chat/pack-panel-data", () => ({ readPackPanel: vi.fn() }));
 
-import type { LoadAgentConversationHeadResult } from "@provena/application";
+import type {
+  LoadAgentConversationHeadResult,
+  VerifyAgentPackProvenanceResult,
+} from "@provena/application";
 import type { ActiveMember } from "@provena/domain";
 import { findPersonalDataLeaks, syntheticPersonalData } from "@provena/testkit";
 
@@ -51,7 +54,9 @@ const head = (archivedAt: Date | null): LoadAgentConversationHeadResult => ({
 });
 
 const fixtureData: Record<string, unknown> = { ...packPanelFixture() };
-// A read knows neither the answer's status nor whether the chat is archived.
+// A read knows neither the answer's status, nor whether the chat is archived,
+// nor whether the tool call shows the pack.
+delete fixtureData.bound;
 delete fixtureData.readOnly;
 delete fixtureData.status;
 const loaded: PackPanelRead = {
@@ -64,6 +69,7 @@ function setup(
     head?: LoadAgentConversationHeadResult | Error;
     overrides?: Partial<ChatPackPanelHandlerDependencies>;
     pack?: PackPanelRead | Error;
+    provenance?: VerifyAgentPackProvenanceResult | Error;
   }> = {},
 ) {
   const logs: ChatPackPanelLogFields[] = [];
@@ -74,6 +80,11 @@ function setup(
   });
   const readPack = vi.fn(async () => {
     const result = options.pack ?? loaded;
+    if (result instanceof Error) throw result;
+    return result;
+  });
+  const readProvenance = vi.fn(async () => {
+    const result = options.provenance ?? { outcome: "bound" as const };
     if (result instanceof Error) throw result;
     return result;
   });
@@ -89,18 +100,30 @@ function setup(
         close: async () => {
           closed += 1;
         },
+        loadAgentConversation: vi.fn(),
         loadAgentConversationHead: loadHead,
+        loadAgentJobWatches: vi.fn(),
       };
     },
     readMember: async () => ({ member, status: "active" }),
     readPack,
     readPilot: async () => "enrolled",
+    readProvenance,
     ...options.overrides,
   });
-  return { closed: () => closed, handle, loadHead, logs, opened, readPack };
+  return {
+    closed: () => closed,
+    handle,
+    loadHead,
+    logs,
+    opened,
+    readPack,
+    readProvenance,
+  };
 }
 
-const url = (query = `role=${packPanelIds.role}&tab=matches&page=1`) =>
+const call = `call=${packPanelIds.toolCall}`;
+const url = (query = `${call}&role=${packPanelIds.role}&tab=matches&page=1`) =>
   `https://app.example.test/api/chat/conversations/${conversationId}/packs/${packId}?${query}`;
 const request = (query?: string) => new Request(url(query));
 const ids = { conversationId, packId };
@@ -154,7 +177,7 @@ describe("reading a pack tab", () => {
     async (tab) => {
       const { handle, readPack } = setup();
       const response = await handle(
-        request(`role=${packPanelIds.role}&tab=${tab}&page=2`),
+        request(`${call}&role=${packPanelIds.role}&tab=${tab}&page=2`),
         ids,
       );
       expect(response.status).toBe(200);
@@ -165,6 +188,33 @@ describe("reading a pack tab", () => {
       );
     },
   );
+
+  it("asks whether the chat's record shows the pack at the tool call the URL names, and says so", async () => {
+    const { handle, readProvenance } = setup();
+    const body = packPanelResponseSchema.parse(
+      await (await handle(request(), ids)).json(),
+    );
+    expect(body.bound).toBe(true);
+    expect(readProvenance).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      member,
+      {
+        conversationId,
+        packId,
+        roleId: packPanelIds.role,
+        toolCallId: packPanelIds.toolCall,
+      },
+    );
+  });
+
+  it("opens a pack the tool call never showed to read, still answering its rows", async () => {
+    const { handle } = setup({ provenance: { outcome: "unbound" } });
+    const response = await handle(request(), ids);
+    expect(response.status).toBe(200);
+    const body = packPanelResponseSchema.parse(await response.json());
+    expect(body).toMatchObject({ bound: false, readOnly: false });
+    expect(body.rows).not.toHaveLength(0);
+  });
 
   it("opens an archived chat's pack read-only", async () => {
     const { handle } = setup({ head: head(new Date("2026-11-01T00:00:00Z")) });
@@ -246,26 +296,31 @@ describe("refusing a read", () => {
   });
 
   it.each([
-    ["no Role", `tab=matches&page=1`],
-    ["a Role that is not an id", `role=role&tab=matches&page=1`],
-    ["no tab", `role=${packPanelIds.role}&page=1`],
+    ["no tool call", `role=${packPanelIds.role}&tab=matches&page=1`],
+    [
+      "a tool call that is not an id",
+      `call=call&role=${packPanelIds.role}&tab=matches&page=1`,
+    ],
+    ["no Role", `${call}&tab=matches&page=1`],
+    ["a Role that is not an id", `${call}&role=role&tab=matches&page=1`],
+    ["no tab", `${call}&role=${packPanelIds.role}&page=1`],
     [
       "a tab outside the vocabulary",
-      `role=${packPanelIds.role}&tab=all&page=1`,
+      `${call}&role=${packPanelIds.role}&tab=all&page=1`,
     ],
-    ["no page", `role=${packPanelIds.role}&tab=matches`],
-    ["page zero", `role=${packPanelIds.role}&tab=matches&page=0`],
+    ["no page", `${call}&role=${packPanelIds.role}&tab=matches`],
+    ["page zero", `${call}&role=${packPanelIds.role}&tab=matches&page=0`],
     [
       "a page that is not a number",
-      `role=${packPanelIds.role}&tab=matches&page=x`,
+      `${call}&role=${packPanelIds.role}&tab=matches&page=x`,
     ],
     [
       "a repeated key",
-      `role=${packPanelIds.role}&role=${packPanelIds.role}&tab=matches&page=1`,
+      `${call}&role=${packPanelIds.role}&role=${packPanelIds.role}&tab=matches&page=1`,
     ],
     [
       "a key the route does not read",
-      `role=${packPanelIds.role}&tab=matches&page=1&band=all`,
+      `${call}&role=${packPanelIds.role}&tab=matches&page=1&band=all`,
     ],
   ])("answers invalid request for %s", async (_label, query) => {
     const { handle, opened } = setup();
@@ -315,10 +370,24 @@ describe("refusing a read", () => {
     },
   );
 
+  it.each([
+    ["actor_forbidden", 403, "actor_forbidden"],
+    ["invalid_request", 400, "invalid_request"],
+  ] as const)(
+    "answers %s when the provenance read refuses so",
+    async (outcome, status, code) => {
+      const { handle } = setup({ provenance: { outcome } });
+      const response = await handle(request(), ids);
+      expect(response.status).toBe(status);
+      expect(await refusal(response)).toEqual({ code, status: "refused" });
+    },
+  );
+
   it("answers unavailable, and closes the database, when a read throws", async () => {
     for (const options of [
       { head: new Error("db down") },
       { pack: new Error("db down") },
+      { provenance: new Error("db down") },
     ]) {
       const { closed, handle } = setup(options);
       const response = await handle(request(), ids);
