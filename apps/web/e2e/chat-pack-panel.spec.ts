@@ -575,7 +575,7 @@ test.describe("the pack panel as a sheet below the docked width", () => {
     chat,
     page,
     syntheticSession,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize({ height: 800, width: 1024 });
     const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
     await openChat(page, seeded.chatId);
@@ -586,6 +586,10 @@ test.describe("the pack panel as a sheet below the docked width", () => {
       .getByRole("button", { name: /Match Person 1/u })
       .click();
     await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+    await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-sheet-1024.png"),
+    });
     await page.keyboard.press("j");
     await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
     await page.keyboard.press("k");
