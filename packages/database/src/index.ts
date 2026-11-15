@@ -34,8 +34,10 @@ export {
 export {
   createAgentRoleBriefRepository,
   createAgentPackSuppressionRepository,
+  createAgentSourcingFeedbackRepository,
   createAgentSourcingPacksRepository,
   createAgentSourcingResultsRepository,
+  createAgentSourcingThreadRepository,
   type AgentSourcingReadQueryExecutor,
 } from "./agent-sourcing-read-repository.ts";
 export {

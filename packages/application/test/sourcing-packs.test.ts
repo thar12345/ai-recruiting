@@ -4,6 +4,7 @@ import type { SourcingChecklistEvidence } from "../src/sourcing-run.ts";
 import type { SourcingCardProfilesPort } from "../src/sourcing-card-profiles.ts";
 import type {
   AgentPackSuppressionOutcome,
+  AgentSourcingFeedback,
   AgentSourcingPackRow,
   AgentSourcingPacksOutcome,
   AgentSourcingResultsOutcome,
@@ -13,6 +14,8 @@ import {
   candidateInitials,
   listSourcingPacks,
   loadAgentPackSuppression,
+  loadAgentSourcingFeedback,
+  loadAgentSourcingThread,
   loadSourcingCandidate,
   loadSourcingPack,
   loadSourcingPackFrame,
@@ -1058,5 +1061,123 @@ describe("loadSourcingPackFrame", () => {
       error: { code },
       ok: false,
     });
+  });
+});
+
+describe("loadAgentSourcingThread", () => {
+  const conversationId = "00000000-0000-4000-8000-0000000000c1";
+  const query = { ...actor, conversationId, roleId: ids.roleId };
+
+  it("passes the named ids to the door and returns what it loaded", async () => {
+    const loadThread = vi.fn(async () => ({
+      currentVersionBriefId: null,
+      currentVersionId: ids.versionId,
+      outcome: "loaded" as const,
+      strategyId: ids.threadId,
+    }));
+    const outcome = await loadAgentSourcingThread(
+      { loadAgentSourcingThread: loadThread },
+      { ...query, extra: "ignored" } as typeof query,
+    );
+    expect(loadThread).toHaveBeenCalledWith(query);
+    expect(outcome).toEqual({
+      currentVersionBriefId: null,
+      currentVersionId: ids.versionId,
+      outcome: "loaded",
+      strategyId: ids.threadId,
+    });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "no_thread",
+    "not_found",
+    "role_not_found",
+  ] as const)("returns the door's %s", async (refusal) => {
+    expect(
+      await loadAgentSourcingThread(
+        { loadAgentSourcingThread: async () => ({ outcome: refusal }) },
+        query,
+      ),
+    ).toEqual({ outcome: refusal });
+  });
+
+  it("refuses a malformed id without asking the door", async () => {
+    const loadThread = vi.fn();
+    for (const bad of [
+      { ...query, conversationId: "not-an-id" },
+      { ...query, roleId: "" },
+      { ...query, actorMemberId: "x" },
+      { ...query, actorAuthUserId: "x" },
+    ]) {
+      expect(
+        await loadAgentSourcingThread(
+          { loadAgentSourcingThread: loadThread },
+          bad,
+        ),
+      ).toEqual({ outcome: "invalid_request" });
+    }
+    expect(loadThread).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadAgentSourcingFeedback", () => {
+  const conversationId = "00000000-0000-4000-8000-0000000000c1";
+  const query = { ...actor, conversationId, roleId: ids.roleId, runId: null };
+  const counts = { agentBatch: 0, oneByOne: 0 };
+  const feedback: AgentSourcingFeedback = {
+    brainReasons: [],
+    customCounts: counts,
+    decided: { approved: counts, rejected: { agentBatch: 2, oneByOne: 3 } },
+    packId: ids.packId,
+    runCount: 1,
+    standardReasons: [
+      { code: "too_senior", counts: { agentBatch: 2, oneByOne: 3 } },
+    ],
+  };
+
+  it("passes the ids and the run to the door and returns the counts", async () => {
+    const load = vi.fn(async () => ({ feedback, outcome: "loaded" as const }));
+    for (const runId of [null, ids.packId]) {
+      expect(
+        await loadAgentSourcingFeedback(
+          { loadAgentSourcingFeedback: load },
+          { ...query, runId },
+        ),
+      ).toEqual({ feedback, outcome: "loaded" });
+      expect(load).toHaveBeenLastCalledWith({ ...query, runId });
+    }
+  });
+
+  it.each([
+    "actor_forbidden",
+    "no_search",
+    "not_found",
+    "role_not_found",
+    "run_not_found",
+  ] as const)("returns the door's %s", async (refusal) => {
+    expect(
+      await loadAgentSourcingFeedback(
+        { loadAgentSourcingFeedback: async () => ({ outcome: refusal }) },
+        query,
+      ),
+    ).toEqual({ outcome: refusal });
+  });
+
+  it("refuses a malformed id or run without asking the door", async () => {
+    const load = vi.fn();
+    for (const bad of [
+      { ...query, conversationId: "nope" },
+      { ...query, runId: "nope" },
+      { ...query, roleId: "nope" },
+    ]) {
+      expect(
+        await loadAgentSourcingFeedback(
+          { loadAgentSourcingFeedback: load },
+          bad,
+        ),
+      ).toEqual({ outcome: "invalid_request" });
+    }
+    expect(load).not.toHaveBeenCalled();
   });
 });

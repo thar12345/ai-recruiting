@@ -661,8 +661,13 @@ describe("schema compatibility", () => {
     // pack's suppression. The web build writes version 5 and calls the read, so
     // the web minimum moves to it. The worker minimum and the ledger floor stay
     // put: nothing a worker runs touches either.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100600");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100600");
+    // The agent sourcing find more revision adds two web-only reads (the thread
+    // of a chat's search and the decisions made on it) and widens the settle
+    // door's tool-name check once more. The web build calls the reads, so the
+    // web minimum moves to it. The worker minimum and the ledger floor stay put:
+    // a worker never calls either door.
+    expect(MAX_SCHEMA_REVISION).toBe("20261114100700");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100700");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

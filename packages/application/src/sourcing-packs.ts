@@ -20,6 +20,7 @@ import {
 } from "@provena/contracts";
 import { candidateCareerFigures } from "@provena/domain";
 
+import { isUuid } from "./agent-conversation.ts";
 import type { SourcingCardProfilesPort } from "./sourcing-card-profiles.ts";
 import {
   loadSourcingRunResultsPage,
@@ -695,5 +696,137 @@ export async function loadAgentPackSuppression(
     approvedSuppressedCount: result.approvedSuppressedCount,
     ok: true as const,
     suppressedResultIds: Object.freeze([...result.suppressedResultIds]),
+  });
+}
+
+/**
+ * PRO-588. The one search thread an agent chat keeps for the Role in its focus,
+ * and the brief row its current version was compiled from. Find more reads it to
+ * learn that the search still matches the brief, and the feedback read to scope
+ * itself to the chat's own search.
+ */
+export type AgentSourcingThreadCommand = AgentSourcingActor &
+  Readonly<{ conversationId: string; roleId: string }>;
+
+export type AgentSourcingThreadRefusal =
+  | "actor_forbidden"
+  | "invalid_request"
+  | "no_thread"
+  | "not_found"
+  | "role_not_found";
+
+export type AgentSourcingThreadOutcome =
+  | Readonly<{
+      /** The brief row the current version was built from; null when it has none. */
+      currentVersionBriefId: string | null;
+      currentVersionId: string | null;
+      outcome: "loaded";
+      strategyId: string;
+    }>
+  | Readonly<{ outcome: AgentSourcingThreadRefusal }>;
+
+export interface AgentSourcingThreadPort {
+  loadAgentSourcingThread(
+    command: AgentSourcingThreadCommand,
+  ): Promise<AgentSourcingThreadOutcome>;
+}
+
+/**
+ * How many decisions came one candidate at a time and how many were confirmed
+ * from an agent proposal for several candidates at once. Both count in full;
+ * they are kept apart so a bulk confirmation is not read as many judgements.
+ */
+export type AgentSourcingDecisionCounts = Readonly<{
+  agentBatch: number;
+  oneByOne: number;
+}>;
+
+export type AgentSourcingFeedback = Readonly<{
+  /** Role Brain items a rejection cited, with the item's own text. */
+  brainReasons: readonly Readonly<{
+    counts: AgentSourcingDecisionCounts;
+    itemId: string;
+    text: string;
+  }>[];
+  /** Rejections whose reason is the Member's own wording; only counted. */
+  customCounts: AgentSourcingDecisionCounts;
+  decided: Readonly<{
+    approved: AgentSourcingDecisionCounts;
+    rejected: AgentSourcingDecisionCounts;
+  }>;
+  /** The search the counts are for: the one asked for, else the thread's newest. */
+  packId: string;
+  /** How many searches the counts cover: that search and the ones it continued. */
+  runCount: number;
+  standardReasons: readonly Readonly<{
+    code: string;
+    counts: AgentSourcingDecisionCounts;
+  }>[];
+}>;
+
+export type AgentSourcingFeedbackCommand = AgentSourcingThreadCommand &
+  Readonly<{ runId: string | null }>;
+
+export type AgentSourcingFeedbackRefusal =
+  | Exclude<AgentSourcingThreadRefusal, "no_thread">
+  | "no_search"
+  | "run_not_found";
+
+export type AgentSourcingFeedbackOutcome =
+  | Readonly<{ feedback: AgentSourcingFeedback; outcome: "loaded" }>
+  | Readonly<{ outcome: AgentSourcingFeedbackRefusal }>;
+
+export interface AgentSourcingFeedbackPort {
+  loadAgentSourcingFeedback(
+    command: AgentSourcingFeedbackCommand,
+  ): Promise<AgentSourcingFeedbackOutcome>;
+}
+
+function wellFormedThreadQuery(query: AgentSourcingThreadCommand): boolean {
+  return (
+    isUuid(query.actorMemberId) &&
+    isUuid(query.actorAuthUserId) &&
+    isUuid(query.conversationId) &&
+    isUuid(query.roleId)
+  );
+}
+
+/** The thread of this chat's search for the Role, or why there is none. */
+export async function loadAgentSourcingThread(
+  port: AgentSourcingThreadPort,
+  query: AgentSourcingThreadCommand,
+): Promise<AgentSourcingThreadOutcome> {
+  if (!wellFormedThreadQuery(query)) {
+    return Object.freeze({ outcome: "invalid_request" as const });
+  }
+  return port.loadAgentSourcingThread({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    conversationId: query.conversationId,
+    roleId: query.roleId,
+  });
+}
+
+/**
+ * The decisions the Member made on a search of this chat and the searches it
+ * continued, as counts of reasons. A run is named only to read an earlier
+ * search; none reads the newest.
+ */
+export async function loadAgentSourcingFeedback(
+  port: AgentSourcingFeedbackPort,
+  query: AgentSourcingFeedbackCommand,
+): Promise<AgentSourcingFeedbackOutcome> {
+  if (
+    !wellFormedThreadQuery(query) ||
+    (query.runId !== null && !isUuid(query.runId))
+  ) {
+    return Object.freeze({ outcome: "invalid_request" as const });
+  }
+  return port.loadAgentSourcingFeedback({
+    actorAuthUserId: query.actorAuthUserId,
+    actorMemberId: query.actorMemberId,
+    conversationId: query.conversationId,
+    roleId: query.roleId,
+    runId: query.runId,
   });
 }

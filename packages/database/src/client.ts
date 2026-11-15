@@ -59,6 +59,8 @@ import type {
   SourcingVersionRequirementLabelsPort,
   SourcingPacksPort,
   AgentPackSuppressionPort,
+  AgentSourcingFeedbackPort,
+  AgentSourcingThreadPort,
   SourcingBriefPort,
   AgentSourcingSearchPort,
   SourcingHiddenVerdictsPort,
@@ -224,7 +226,9 @@ import { createSourcingVersionRequirementLabelsRepository } from "./sourcing-ver
 import {
   createAgentRoleBriefRepository,
   createAgentPackSuppressionRepository,
+  createAgentSourcingFeedbackRepository,
   createAgentSourcingPacksRepository,
+  createAgentSourcingThreadRepository,
   createAgentSourcingResultsRepository,
 } from "./agent-sourcing-read-repository.ts";
 import { type SourcingExaRunStore } from "./sourcing-exa-run-repository.ts";
@@ -458,6 +462,8 @@ export interface Database
     SourcingVersionRequirementLabelsPort,
     SourcingPacksPort,
     AgentPackSuppressionPort,
+    AgentSourcingThreadPort,
+    AgentSourcingFeedbackPort,
     AgentRoleBriefPort,
     SourcingStatusPort,
     CandidateStagePort,
@@ -1000,6 +1006,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const agentPackSuppression = createAgentPackSuppressionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentSourcingThread = createAgentSourcingThreadRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const agentSourcingFeedback = createAgentSourcingFeedbackRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4199,6 +4213,22 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return agentPackSuppression.loadAgentPackSuppression(...arguments_);
+    },
+    loadAgentSourcingThread: async (
+      ...arguments_: Parameters<
+        AgentSourcingThreadPort["loadAgentSourcingThread"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingThread.loadAgentSourcingThread(...arguments_);
+    },
+    loadAgentSourcingFeedback: async (
+      ...arguments_: Parameters<
+        AgentSourcingFeedbackPort["loadAgentSourcingFeedback"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return agentSourcingFeedback.loadAgentSourcingFeedback(...arguments_);
     },
     loadAgentRoleBrief: async (
       ...arguments_: Parameters<AgentRoleBriefPort["loadAgentRoleBrief"]>

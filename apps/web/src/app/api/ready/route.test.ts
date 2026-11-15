@@ -489,6 +489,12 @@ function databaseHandle(
     loadAgentPackSuppression: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentSourcingThread: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentSourcingFeedback: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     listAgentConversations: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
