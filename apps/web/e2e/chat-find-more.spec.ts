@@ -56,7 +56,7 @@ async function shoot(
   // The repository's evidence folder, two levels above the web app.
   const evidenceDirectory = path.resolve(
     testInfo.config.rootDir,
-    "../../.provena-agent/evidence",
+    "../../../.provena-agent/evidence",
   );
   mkdirSync(evidenceDirectory, { recursive: true });
   await page.screenshot({ path: path.join(evidenceDirectory, name) });

@@ -449,6 +449,13 @@ export function seniorityChange(which: "lowered" | "original") {
   };
 }
 
+function uuidOf(value: string): string {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(value)) {
+    throw new Error("Synthetic fixture id is not a uuid.");
+  }
+  return value;
+}
+
 export const searchedCandidates = Object.freeze([
   ...exaCardRows("Match Person", "match", 3),
   ...exaCardRows("Near Person", "near_miss", 2),
@@ -517,9 +524,16 @@ export async function seedSearchedChat(
     `update app.strategies set agent_conversation_id = $2::uuid where id = $1::uuid`,
     [cards.strategyId, turn.conversationId],
   );
+  // A version is immutable history, so the fixture writes the link past the
+  // trigger the way the other fixtures do: with the trigger off, for this one
+  // statement, on ids it has just read.
   await chat.queryOwner(
-    `update app.strategy_versions set agent_sourcing_brief_id = $2::uuid where id = $1::uuid`,
-    [cards.versionId, briefId],
+    `reset role;
+     set local session_replication_role = replica;
+     set local role provena_migrator;
+     update app.strategy_versions
+     set agent_sourcing_brief_id = '${uuidOf(briefId)}'::uuid
+     where id = '${uuidOf(cards.versionId)}'::uuid`,
   );
   return Object.freeze({
     briefId,

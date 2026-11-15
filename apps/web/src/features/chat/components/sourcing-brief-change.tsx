@@ -1,4 +1,5 @@
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
+import { useId } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -19,18 +20,16 @@ export function SourcingBriefChange({
   const t = useTranslations("Product.Chat.toolResult.briefChange");
   const tb = useTranslations("Product.Chat.sourcingBrief");
   const summarise = useSourcingBriefSummary();
+  const headingId = useId();
   return (
     <section
-      aria-labelledby="brief-change-heading"
+      aria-labelledby={headingId}
       className="flex min-w-0 flex-col gap-1.5"
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <h3
-          className="type-label text-muted-foreground"
-          id="brief-change-heading"
-        >
+        <p className="type-label text-muted-foreground" id={headingId}>
           {t("heading")}
-        </h3>
+        </p>
         <p className="type-caption text-muted-foreground">
           {t("versions", { from: change.fromVersion, to: change.toVersion })}
         </p>
