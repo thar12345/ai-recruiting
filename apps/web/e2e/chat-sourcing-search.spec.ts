@@ -72,10 +72,6 @@ async function approvedVersionOf(chat: ChatFixture, strategyId: string) {
   return rows[0]?.approved ?? null;
 }
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 test.describe("proposing the paid search from a ready brief", () => {
   for (const viewport of viewports) {
     test(`shows what the search requires, runs and costs, and starts it from the keyboard at ${String(viewport.width)} px`, async ({

@@ -4,8 +4,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
-import { test as authenticatedTest } from "./authenticated-test";
-import { createChatFixture, type ChatFixture } from "./chat-fixture";
+import { test } from "./authenticated-test";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
 import {
@@ -31,19 +30,6 @@ const copy = sourcing.calibration;
 const landingCopy = sourcing.landing;
 const verdict = sourcing.results.why.verdict;
 
-const test = authenticatedTest.extend<{ chat: ChatFixture }>({
-  chat: async ({ syntheticSession }, provide) => {
-    const chat = await createChatFixture(syntheticSession);
-    try {
-      await provide(chat);
-    } finally {
-      await chat.dispose();
-    }
-  },
-});
-
-// One chat prompt is active at a time, and a fixture activates its own when the
-// database has none, so these stories run one after another.
 test.describe.configure({ mode: "serial" });
 
 function hasHorizontalOverflow(page: Page): Promise<boolean> {
@@ -109,14 +95,9 @@ function rowName(remaining: number): string {
   return `Calibration (${String(remaining)} to label)`;
 }
 
-/** The Sourcing tab of a Member who gets the chat: the landing, with the
+/** The Sourcing tab: the landing, with the
  * Calibration row below it. */
-async function openSourcing(
-  page: Page,
-  chat: ChatFixture,
-  roleId: string,
-): Promise<void> {
-  await chat.enroll();
+async function openSourcing(page: Page, roleId: string): Promise<void> {
   await page.goto(`/roles/${roleId}/sourcing`);
   await waitForLandmark(
     page.getByRole("region", { exact: true, name: landingCopy.title }),
@@ -125,7 +106,6 @@ async function openSourcing(
 
 test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
   test("labels a sampled profile from the Calibration card and stores independent labels", async ({
-    chat,
     page,
     syntheticSession,
   }, testInfo) => {
@@ -138,7 +118,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
     const pipelineBefore = await readSourcingPipelineFootprint(fixture.roleId);
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openSourcing(page, chat, fixture.roleId);
+    await openSourcing(page, fixture.roleId);
 
     // The card sits below the landing and is closed until asked for.
     const region = await waitForLandmark(calibrationRegion(page));
@@ -359,7 +339,6 @@ test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
   });
 
   test("shows an empty state, not an error, before the draw and once every profile is redacted", async ({
-    chat,
     page,
     syntheticSession,
   }, testInfo) => {
@@ -367,7 +346,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
     const fixture = await roleWithSearch(syntheticSession.ids.memberId);
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openSourcing(page, chat, fixture.roleId);
+    await openSourcing(page, fixture.roleId);
     await expect(calibrationRow(page)).toHaveText(rowName(0));
     await calibrationRow(page).click();
     let region = calibrationRegion(page);
@@ -406,7 +385,6 @@ test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
   });
 
   test("withholds a suppressed person's sample and leaves the others to label", async ({
-    chat,
     page,
     syntheticSession,
   }) => {
@@ -423,7 +401,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
     );
 
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openSourcing(page, chat, fixture.roleId);
+    await openSourcing(page, fixture.roleId);
     await expect(calibrationRow(page)).toHaveText(rowName(sampled.length - 1));
     await calibrationRow(page).click();
     const region = calibrationRegion(page);
@@ -438,7 +416,6 @@ test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
   });
 
   test("opens as a sheet at phone width, traps focus and returns it on Escape, with no horizontal overflow and no axe violations", async ({
-    chat,
     page,
     syntheticSession,
   }, testInfo) => {
@@ -448,7 +425,7 @@ test.describe("the Calibration card on the Sourcing tab (PRO-491)", () => {
     const sampled = await readSourcingSampleNames(fixture.roleId);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await openSourcing(page, chat, fixture.roleId);
+    await openSourcing(page, fixture.roleId);
     const row = page.getByRole("button", { name: rowName(sampled.length) });
     await expect(row).toBeVisible();
     await expectHydrated(row);

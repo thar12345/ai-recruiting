@@ -36,10 +36,6 @@ const viewports = [
   { height: 900, name: "desktop", width: 1440 },
 ] as const;
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 /** A Member with an active Role and an approved Role Brain, on a page of the given size. */
 async function beginJourney(
   chat: ChatFixture,

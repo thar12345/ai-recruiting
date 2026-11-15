@@ -3,7 +3,6 @@ import { getTranslations } from "next-intl/server";
 
 import { DocumentTitle } from "@/components/document-title";
 import { loadChatFocusOptions } from "@/features/chat/chat-focus-options-data";
-import { requireChatPilot } from "@/features/chat/chat-pilot.server";
 import { nextFocus, withFocus } from "@/features/chat/chat-shell-view-model";
 import { loadChatWaitingData } from "@/features/chat/chat-waiting-data";
 import { toWaitingView } from "@/features/chat/chat-waiting-view-model";
@@ -22,7 +21,6 @@ const noFocus = { companyId: null, roleId: null };
  */
 export default async function ChatHomePage(props: PageProps<"/chat">) {
   await requireMember();
-  await requireChatPilot();
   const t = await getTranslations("Product.Chat.shell");
   const [options, waiting, searchParams] = await Promise.all([
     loadChatFocusOptions(),

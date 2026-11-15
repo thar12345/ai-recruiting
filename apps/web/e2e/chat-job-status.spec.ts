@@ -138,10 +138,6 @@ async function confirmSearch(page: Page, seeded: ProposalFixture) {
   await confirm.click();
 }
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 test.describe("a search confirmed from a chat", () => {
   for (const viewport of viewports) {
     test(`shows a status card that advances without a reload at ${String(viewport.width)} px`, async ({

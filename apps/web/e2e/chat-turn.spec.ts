@@ -31,10 +31,6 @@ const test = authenticatedTest.extend<{ chat: ChatFixture }>({
 // database has none, so these stories run one after another.
 test.describe.configure({ mode: "serial" });
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 async function openHome(page: Page) {
   await page.goto("/chat");
   const box = page.getByRole("textbox", { name: shell.composer.label });

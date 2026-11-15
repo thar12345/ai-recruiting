@@ -170,6 +170,7 @@ anonymousTest(
     for (const path of [
       "/",
       "/roles",
+      "/chat",
       `/roles/${crypto.randomUUID()}/sourcing`,
       "/settings",
       "/does-not-exist",
@@ -263,15 +264,15 @@ anonymousTest(
 );
 
 authenticatedTest(
-  "redirects an authenticated login visit to roles",
+  "redirects an authenticated login visit to the chat",
   async ({ page }) => {
     await page.goto("/login");
 
-    await expect(page).toHaveURL("/roles");
+    await expect(page).toHaveURL("/chat");
     await expect(
       page.getByRole("heading", {
         level: 1,
-        name: englishMessages.Product.Roles.title,
+        name: englishMessages.Product.Chat.shell.home.heading,
       }),
     ).toBeVisible();
   },
@@ -353,6 +354,9 @@ authenticatedTest(
     await expect(
       page.getByRole("navigation", { name: shell.navigationLabel }),
     ).toHaveCount(0);
+
+    await page.goto("/chat");
+    await expect(page).toHaveURL("/not-authorized");
 
     await page.goto("/does-not-exist");
     await expect(page).toHaveURL("/not-authorized");

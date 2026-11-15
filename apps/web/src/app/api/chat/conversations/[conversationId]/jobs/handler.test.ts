@@ -84,7 +84,6 @@ function setup(
       };
     },
     readMember: async () => ({ member, status: "active" }),
-    readPilot: async () => "enrolled",
     ...overrides,
   });
   return { closed: () => closed, handle, load, logs, opened };
@@ -205,35 +204,17 @@ describe("refusals", () => {
       ["unauthenticated", "unauthenticated", 401],
       ["forbidden", "actor_forbidden", 403],
     ] as const) {
-      const readPilot = vi.fn(async () => "enrolled" as const);
       const { handle, opened } = setup({
         readMember: async () => ({ status }),
-        readPilot,
       });
       const response = await handle(request(), id(3));
       expect(response.status).toBe(expected);
       expect(await refusal(response)).toEqual({ code, status: "refused" });
-      expect(readPilot).not.toHaveBeenCalled();
       expect(opened).toEqual([]);
     }
   });
 
-  it("answers 404 for a Member who is not enrolled, before the id is read or a database opened", async () => {
-    const { handle, load, logs, opened } = setup({
-      readPilot: async () => "not_enrolled",
-    });
-    const response = await handle(request(), "not-a-uuid");
-    expect(response.status).toBe(404);
-    expect(await refusal(response)).toEqual({
-      code: "not_found",
-      status: "refused",
-    });
-    expect(opened).toEqual([]);
-    expect(load).not.toHaveBeenCalled();
-    expect(logs).toMatchObject([{ code: "not_found", outcome: "refused" }]);
-  });
-
-  it("answers 503 when the Member check, the pilot or the configuration cannot run", async () => {
+  it("answers 503 when the Member check or the configuration cannot run", async () => {
     for (const overrides of [
       {
         readMember: async () => ({
@@ -241,7 +222,6 @@ describe("refusals", () => {
           status: "unavailable" as const,
         }),
       },
-      { readPilot: async () => "unavailable" as const },
       {
         loadConfig: () => {
           throw new Error("missing");

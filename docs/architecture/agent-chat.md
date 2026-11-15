@@ -117,8 +117,8 @@ doors are in [data-model.md](data-model.md#agent-chat) and
 | `app.agent_proposed_actions` | One action the agent proposed, with its payload hash and status.                                                   |
 | `app.agent_job_watches`      | A chat's watch on a background job it started.                                                                     |
 | `app.agent_sourcing_briefs`  | Append-only versions of one Role's search brief in one chat.                                                       |
-| `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                                                            |
-| `app.chat_rollout_policy`    | The one row that turns the chat on for every active Member. Off by default.                                        |
+| `app.chat_pilot_members`     | The Members enrolled in the chat pilot. No web code reads it: every active Member gets the chat.                   |
+| `app.chat_rollout_policy`    | The one row that turned the chat on for every active Member. No web code reads it.                                 |
 
 - Focus is an optional Company and Role pair. The Member sets it through
   `private.set_agent_conversation_focus`, and the agent sets it with `focus_set`.
@@ -402,7 +402,7 @@ turn's fence, so the runner token never reaches tool code.
   and sets an expiry of 30 minutes. The call then settles `proposed`.
 - The card's actions are load, confirm and dismiss, in
   `apps/web/src/features/chat/proposal-actions.ts`. Each rechecks the active
-  Member and the chat pilot.
+  Member.
 - Confirm runs `executeProposedAction` in
   `packages/agent-tools/src/confirmation/execute-proposed-action.ts`:
   1. The gate is checked before the begin door, so a closed gate leaves the
@@ -495,7 +495,7 @@ reading a shared chat keeps the link to the Role's Candidates tab.
 
 - `GET /api/chat/conversations/[id]/packs/[packId]` reads one tab. The handler is
   `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts`.
-  It checks the active Member, the chat pilot and then `private.load_agent_conversation_head`,
+  It checks the active Member and then `private.load_agent_conversation_head`,
   which answers the owner alone, so a teammate's chat is not found. An archived
   chat answers with `readOnly`. The URL names the tool call the panel was opened
   from, and the answer says whether that call shows the pack (`bound`, below).
@@ -512,7 +512,7 @@ reading a shared chat keeps the link to the Role's Candidates tab.
 - Decisions go through `approveCandidateFromPackAction` and
   `rejectCandidateFromPackAction` in
   `apps/web/src/features/chat/pack-decision-actions.ts`. Each checks the active
-  Member, the pilot and that the conversation in the form is the Member's own and
+  Member and that the conversation in the form is the Member's own and
   not archived, and that the chat shows the pack at the tool call the form names
   (see "Provenance" below), then runs the shared submission
   (`apps/web/src/features/roles/candidate-decision-submission.ts`) with decision
@@ -546,14 +546,14 @@ reading a shared chat keeps the link to the Role's Candidates tab.
 
 ## Gates and authority
 
-| Gate                                                                         | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Active Member                                                                | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Chat pilot or everyone (`app.chat_pilot_members`, `app.chat_rollout_policy`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop, through `private.load_chat_pilot_enrollment`: a pilot row, or the switch to everyone, after the active-Member check. A missing policy row means pilot only. No conversation door reads it, and `private.request_agent_turn` does not check it.                                                                                                  |
-| Pack panel read and decisions                                                | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat (pilot or everyone) and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
-| `OPENAI_API_KEY`                                                             | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                     |
-| Active `agent_chat_turn` prompt                                              | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                     |
-| `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                                            |
+| Gate                            | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Active Member                   | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Every active Member             | `apps/web/src/app/chat/layout.tsx`, the chat routes and the web actions check the active Member and nothing more: the chat is open to every active Member, and no web code reads `app.chat_pilot_members`, `app.chat_rollout_policy` or `private.load_chat_pilot_enrollment`. Those tables, the door and the operator commands stay in the database with no web caller. Neither `private.request_agent_turn` nor any conversation door checks them. |
+| Pack panel read and decisions   | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences.                                              |
+| `OPENAI_API_KEY`                | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Active `agent_chat_turn` prompt | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                                    |
+| `exa_search`                    | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                                                           |
 
 ## Evaluation
 

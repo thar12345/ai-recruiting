@@ -34,10 +34,6 @@ const test = authenticatedTest.extend<{ chat: ChatFixture }>({
 
 test.describe.configure({ mode: "serial" });
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 const viewports = [
   { height: 844, name: "phone", width: 390 },
   { height: 900, name: "desktop", width: 1440 },

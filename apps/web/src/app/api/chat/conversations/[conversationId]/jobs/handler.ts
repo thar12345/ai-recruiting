@@ -8,10 +8,6 @@ import { createDatabase } from "@provena/database";
 import { z } from "zod";
 
 import {
-  readChatPilot,
-  type ChatPilotRead,
-} from "@/features/chat/chat-pilot.server";
-import {
   chatJobWatchesResponseSchema,
   isJobWatchSettled,
   toChatJobWatch,
@@ -52,9 +48,6 @@ export type ChatJobsHandlerDependencies = Readonly<{
   log: (fields: ChatJobsLogFields) => void;
   openDatabase: (databaseUrl: string) => ChatJobsDatabase;
   readMember: () => Promise<ActiveMemberRead>;
-  readPilot: (
-    member: Extract<ActiveMemberRead, { status: "active" }>["member"],
-  ) => Promise<ChatPilotRead>;
 }>;
 
 type RefusalCode =
@@ -113,10 +106,6 @@ export function createChatJobsHandler(
       if (read.status === "unavailable") return refused("unavailable");
       const member = read.member;
 
-      const pilot = await dependencies.readPilot(member);
-      if (pilot === "not_enrolled") return refused("not_found");
-      if (pilot === "unavailable") return refused("unavailable");
-
       const conversationId = conversationIdSchema.safeParse(rawConversationId);
       if (!conversationId.success) return refused("not_found");
 
@@ -168,5 +157,4 @@ export const productionChatJobsDependencies: ChatJobsHandlerDependencies =
     openDatabase: (databaseUrl: string): ChatJobsDatabase =>
       createDatabase(databaseUrl, { runtime: "web" }),
     readMember: readActiveMember,
-    readPilot: readChatPilot,
   });

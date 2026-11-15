@@ -3,7 +3,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   redirect: vi.fn(),
@@ -20,9 +19,6 @@ vi.mock("@provena/config/web-server", () => ({
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  assertChatPilot: mocks.assertChatPilot,
-}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
@@ -46,7 +42,6 @@ describe("searchChatFocusCompaniesAction", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.requireActiveMember.mockResolvedValue(actor);
-    mocks.assertChatPilot.mockResolvedValue(undefined);
     mocks.createDatabase.mockReturnValue(database);
     mocks.close.mockResolvedValue(undefined);
     mocks.redirect.mockImplementation((path: string) => {
@@ -58,12 +53,11 @@ describe("searchChatFocusCompaniesAction", () => {
     });
   });
 
-  it("searches active Companies for the chat pilot Member and returns only ids and names", async () => {
+  it("searches active Companies for the active Member and returns only ids and names", async () => {
     await expect(searchChatFocusCompaniesAction("  Gamma ")).resolves.toEqual({
       companies: [{ companyId: company.companyId, name: "Gamma Systems" }],
       status: "loaded",
     });
-    expect(mocks.assertChatPilot).toHaveBeenCalledExactlyOnceWith(actor);
     expect(mocks.searchActiveRoleCompanies).toHaveBeenCalledExactlyOnceWith(
       database,
       {
@@ -101,15 +95,6 @@ describe("searchChatFocusCompaniesAction", () => {
       "redirect:/login",
     );
     expect(mocks.createDatabase).not.toHaveBeenCalled();
-  });
-
-  it("fails closed for a Member outside the chat pilot", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("not found"));
-    await expect(searchChatFocusCompaniesAction("Gamma")).rejects.toThrow(
-      "not found",
-    );
-    expect(mocks.createDatabase).not.toHaveBeenCalled();
-    expect(mocks.searchActiveRoleCompanies).not.toHaveBeenCalled();
   });
 
   it("sends a Member the read forbids to the not-authorized page", async () => {

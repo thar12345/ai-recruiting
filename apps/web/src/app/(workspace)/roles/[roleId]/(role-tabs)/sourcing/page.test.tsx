@@ -47,13 +47,9 @@ const mocks = vi.hoisted(() => ({
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
-  readCurrentMemberChatPilot: vi.fn(),
   requireMember: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  readCurrentMemberChatPilot: mocks.readCurrentMemberChatPilot,
-}));
 vi.mock("@/features/roles/role-chat-conversation-data", () => ({
   loadRoleChatConversation: mocks.loadRoleChatConversation,
 }));
@@ -64,9 +60,6 @@ vi.mock("@/features/roles/components/sourcing-chat-landing", () => ({
     type: "sourcing-chat-landing-stub",
   }),
   SourcingChatLandingSkeleton: () => null,
-}));
-vi.mock("@/features/roles/components/sourcing-unavailable-card", () => ({
-  SourcingUnavailableCard: () => null,
 }));
 vi.mock("@/features/roles/sourcing-calibration-data", () => ({
   loadSourcingCalibrationData: mocks.loadSourcingCalibrationData,
@@ -116,7 +109,6 @@ async function renderLandingSection() {
 
 describe("Role Sourcing route", () => {
   beforeEach(() => {
-    mocks.readCurrentMemberChatPilot.mockResolvedValue("enrolled");
     mocks.loadRoleWorkspaceData.mockResolvedValue(readyWorkspace);
     mocks.loadRoleChatConversation.mockResolvedValue({
       conversationId,
@@ -124,14 +116,12 @@ describe("Role Sourcing route", () => {
     });
     mocks.loadSourcingCalibrationData.mockClear();
     mocks.requireMember.mockClear();
-    mocks.readCurrentMemberChatPilot.mockClear();
   });
 
-  it("requires an active Member and reads the chat state once, before anything else", async () => {
+  it("requires an active Member", async () => {
     await renderPage();
 
     expect(mocks.requireMember).toHaveBeenCalledOnce();
-    expect(mocks.readCurrentMemberChatPilot).toHaveBeenCalledOnce();
   });
 
   it("wraps the landing in a Suspense boundary with its skeleton", async () => {
@@ -208,23 +198,4 @@ describe("Role Sourcing route", () => {
       "Role workspace data is unavailable.",
     );
   });
-
-  it.each(["not_enrolled", "unavailable"])(
-    "shows the unavailable card and starts no read for a chat state of %s",
-    async (pilot) => {
-      mocks.readCurrentMemberChatPilot.mockResolvedValue(pilot);
-      mocks.loadRoleWorkspaceData.mockClear();
-      mocks.loadRoleChatConversation.mockClear();
-
-      const page = await renderPage();
-
-      expect(Children.toArray(page.props.children)).toHaveLength(1);
-      expect(
-        (Children.toArray(page.props.children)[0] as ReactElement).type,
-      ).not.toBe(Suspense);
-      expect(mocks.loadRoleWorkspaceData).not.toHaveBeenCalled();
-      expect(mocks.loadRoleChatConversation).not.toHaveBeenCalled();
-      expect(mocks.loadSourcingCalibrationData).not.toHaveBeenCalled();
-    },
-  );
 });

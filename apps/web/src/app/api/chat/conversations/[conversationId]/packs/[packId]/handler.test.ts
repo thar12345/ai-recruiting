@@ -107,7 +107,6 @@ function setup(
     },
     readMember: async () => ({ member, status: "active" }),
     readPack,
-    readPilot: async () => "enrolled",
     readProvenance,
     ...options.overrides,
   });
@@ -260,30 +259,6 @@ describe("refusing a read", () => {
       expect(readPack).not.toHaveBeenCalled();
     },
   );
-
-  it("answers not found to a Member outside the pilot, and reads nothing", async () => {
-    const { handle, loadHead, opened, readPack } = setup({
-      overrides: { readPilot: async () => "not_enrolled" },
-    });
-    const response = await handle(request(), ids);
-    expect(response.status).toBe(404);
-    expect(await refusal(response)).toEqual({
-      code: "not_found",
-      status: "refused",
-    });
-    expect([opened, loadHead.mock.calls, readPack.mock.calls]).toEqual([
-      [],
-      [],
-      [],
-    ]);
-  });
-
-  it("answers unavailable when the pilot cannot be read", async () => {
-    const { handle } = setup({
-      overrides: { readPilot: async () => "unavailable" },
-    });
-    expect((await handle(request(), ids)).status).toBe(503);
-  });
 
   it.each([
     ["a conversation that is not an id", { conversationId: "chat", packId }],

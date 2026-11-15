@@ -104,15 +104,19 @@ async function countOldChatRows(
   return rows[0] ?? { runs: "-", strategies: "-", turns: "-" };
 }
 
-test.describe("the Sourcing tab of a Member who gets the chat", () => {
-  test("is a landing with no composer, and keeps Calibration", async ({
+test.describe("the Sourcing tab of every active Member", () => {
+  test("is a landing with no composer, and keeps Calibration, for a Member with no chat enrollment", async ({
     chat,
     page,
     syntheticSession,
   }, testInfo) => {
     test.slow();
     const role = await roleWithOldSearch(syntheticSession.ids.memberId);
-    await chat.enroll();
+    const enrollment = await chat.queryOwner<{ count: string }>(
+      "select count(*)::text as count from app.chat_pilot_members where member_id = $1::uuid",
+      [syntheticSession.ids.memberId],
+    );
+    expect(enrollment[0]?.count).toBe("0");
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await openSourcingTab(page, role.roleId);
@@ -172,7 +176,6 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
   }) => {
     test.slow();
     const role = await roleWithOldSearch(syntheticSession.ids.memberId);
-    await chat.enroll();
     await page.setViewportSize({ width: 1280, height: 900 });
 
     await openSourcingTab(page, role.roleId);
@@ -234,7 +237,6 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
   });
 
   test("keeps the old chat's candidates, with the chat that found them named as text", async ({
-    chat,
     page,
     syntheticSession,
   }) => {
@@ -252,7 +254,6 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
         },
       ],
     );
-    await chat.enroll();
     await page.setViewportSize({ width: 1280, height: 900 });
 
     await candidatesTab(page, found);
@@ -265,7 +266,7 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
     await expect(page.locator('a[href*="/sourcing?thread="]')).toHaveCount(0);
   });
 
-  test("shows the unavailable card, with every old chat row kept, when the Member is withdrawn", async ({
+  test("keeps every old chat row when the tab is opened", async ({
     chat,
     page,
     syntheticSession,
@@ -276,21 +277,9 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
     expect(Number(before.strategies)).toBeGreaterThan(0);
     expect(Number(before.runs)).toBeGreaterThan(0);
 
-    await chat.enroll();
     await page.setViewportSize({ width: 1280, height: 900 });
     await openSourcingTab(page, role.roleId);
     await landing(page);
-    expect(await countOldChatRows(chat, role.roleId)).toEqual(before);
-
-    await chat.withdraw();
-    await openSourcingTab(page, role.roleId);
-    await expect(
-      page.getByText(sourcing.unavailableTitle, { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(
-      page.getByRole("region", { exact: true, name: landingCopy.title }),
-    ).toHaveCount(0);
     expect(await countOldChatRows(chat, role.roleId)).toEqual(before);
   });
 });

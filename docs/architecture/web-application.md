@@ -7,61 +7,56 @@ and `OPENAI_API_KEY`.
 
 ## App Router structure
 
-| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                                                                                                                                                                                                |
-| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`                                                  | `page.tsx`                                                | `requireMember()`, then `/chat` for a Member who gets the chat (a pilot Member, or everyone once the switch is on) and `/roles` for everyone else, including when the read fails. `/login` for a signed-in Member and the OAuth callback both go here. |
-| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                                                                                                                                                                                                   |
-| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                                                                                                                                                                                         |
-| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                                                                                                                                                                                                       |
-| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                                                                                                                                                                                              |
-| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs. For a Member who gets the chat the Sourcing tab is a landing, and the Candidates tab names the chat that found a candidate as text.                                                                                                         |
-| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                                                                                                                                                                                                |
-| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                                                                                                                                                                                                     |
-| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                                                                                                                                                                                                 |
-| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                                                                                                                                                                                                 |
-| `/chat`, `/chat/[conversationId]`                    | `chat/page.tsx`, `chat/[conversationId]/page.tsx`         | Chat home and one conversation, behind the chat gate. `/chat?role=<id>` preselects that Role. See below.                                                                                                                                               |
-| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                                                                                                                                                                                             |
-| `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                                                                                                                                                                                  |
-| `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [agent-chat.md](agent-chat.md).                                                                                                                                                         |
-| `/api/chat/conversations`                            | `api/chat/conversations/`                                 | POST only: the Member's own chats, recent or archived, optionally searched. The query is in the body and never logged.                                                                                                                                 |
-| `/api/chat/conversations/[id]/packs/[packId]`        | `api/chat/conversations/[conversationId]/packs/[packId]/` | GET only: one tab of a candidate pack for the pack side panel, owner only. See [agent-chat.md](agent-chat.md#pack-panel).                                                                                                                              |
-| `/api/chat/conversations/[id]/jobs`                  | `api/chat/conversations/[conversationId]/jobs/`           | GET only: where the background searches a chat started are, for the status card's poll. Ids, tokens, counts and times.                                                                                                                                 |
-| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                                                                                                            |
-| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                                                                                                                                                                                  |
-| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.                                                                                                                                                                                 |
-| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                                                                                                                                                                                         |
-| `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                 | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md).                                                                                           |
-| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                                                                                                                                                                                           |
-| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                                                                                                                                                                               |
+| Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                                                                                                      |
+| ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`                                                  | `page.tsx`                                                | `requireMember()`, then `/chat` for every active Member. `/login` for a signed-in Member and the OAuth callback both go here.                                |
+| `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                                                                                                         |
+| `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                                                                                               |
+| `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                                                                                                             |
+| `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                                                                                                    |
+| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs. For a Member who gets the chat the Sourcing tab is a landing, and the Candidates tab names the chat that found a candidate as text.               |
+| `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                                                                                                      |
+| `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                                                                                                           |
+| `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                                                                                                       |
+| `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                                                                                                       |
+| `/chat`, `/chat/[conversationId]`                    | `chat/page.tsx`, `chat/[conversationId]/page.tsx`         | Chat home and one conversation, behind the chat gate. `/chat?role=<id>` preselects that Role. See below.                                                     |
+| `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                                                                                                   |
+| `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                                                                                        |
+| `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [agent-chat.md](agent-chat.md).                                                               |
+| `/api/chat/conversations`                            | `api/chat/conversations/`                                 | POST only: the Member's own chats, recent or archived, optionally searched. The query is in the body and never logged.                                       |
+| `/api/chat/conversations/[id]/packs/[packId]`        | `api/chat/conversations/[conversationId]/packs/[packId]/` | GET only: one tab of a candidate pack for the pack side panel, owner only. See [agent-chat.md](agent-chat.md#pack-panel).                                    |
+| `/api/chat/conversations/[id]/jobs`                  | `api/chat/conversations/[conversationId]/jobs/`           | GET only: where the background searches a chat started are, for the status card's poll. Ids, tokens, counts and times.                                       |
+| `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                  |
+| `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                                                                                        |
+| `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.                                                                                       |
+| `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                                                                                               |
+| `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                 | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md). |
+| `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                                                                                                 |
+| `/api/slack/events`                                  | `api/slack/events/`                                       | Slack ingress. See [slack-client-approval.md](slack-client-approval.md).                                                                                     |
 
-Chat pilot:
+Chat:
 
 The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
 
-- `app.chat_pilot_members` holds the Members who see the chat, and the one row of
-  `app.chat_rollout_policy` turns it on for every active Member. The web runtime
-  reads both only through `private.load_chat_pilot_enrollment`, which answers
-  after the active-Member check, so a revoked Member stays forbidden. A missing
-  or null policy row means pilot only. An operator switches a Member with
-  `pnpm members:chat-pilot` and everyone with `pnpm members:chat-rollout`, and
-  production runs only through `chat-rollout-production.yml`.
-- The Sourcing tab reads that state first. For a Member who gets the chat it is
-  `SourcingChatLanding`: a link to the Member's newest chat about the Role
-  (`private.find_agent_conversation_for_role`) or to `/chat?role=<id>`, a notice
-  for an archived Role, and Calibration. Any other Member, and a state that
-  cannot be read, sees the unavailable card: the tab holds no composer, list of
-  chats or status route of its own. The Candidates tab
-  words the chat that found a candidate as text for every Member.
-- `chat/layout.tsx` gates the whole segment with `requireChatPilot()`: a Member
-  who is not enrolled gets the not-found page, and an unreadable pilot state
-  raises. It mounts one runtime provider for the segment, which keeps each
+- Every active Member gets the chat. The web reads neither
+  `app.chat_pilot_members` nor `app.chat_rollout_policy`, so the pilot
+  enrollment commands and the switch to everyone (`pnpm members:chat-pilot`,
+  `pnpm members:chat-rollout`) change rows nothing in the web reads. The tables,
+  `private.load_chat_pilot_enrollment` and the operator tooling stay in place
+  until a later change removes them.
+- The Sourcing tab is `SourcingChatLanding` for every active Member: a link to the
+  Member's newest chat about the Role (`private.find_agent_conversation_for_role`)
+  or to `/chat?role=<id>`, a notice for an archived Role, and Calibration. When
+  the chat lookup fails the landing offers to start a chat. The tab holds no
+  composer, list of chats or status route of its own. The Candidates tab words the
+  chat that found a candidate as text.
+- `chat/layout.tsx` mounts one runtime provider for the segment, which keeps each
   conversation's live turn, notice and idempotency key apart, so a turn started on
   `/chat` keeps streaming while the page moves to `/chat/[id]`, a turn in one chat
   neither blocks nor is stopped by another, and the server's per-Member limit is
-  the only cap. It renders the chat sidebar. The turn route, the list route and every conversation action
-  check the pilot too and answer not found, and only Stop is exempt, because
-  stopping can only reduce spend. A teammate who is not enrolled cannot open a
-  shared chat.
+  the only cap. It renders the chat sidebar. The pages, the turn route, the list
+  route and every conversation action check the active Member. Who may open a
+  shared chat is decided by the conversation doors, not by the web.
 - A confirmed paid search is followed under its proposal card. The conversation
   page reads the chat's job watches
   (`apps/web/src/features/chat/job-watch-data.ts`) and mounts one poller for the
@@ -259,7 +254,7 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
   a strict response schema. It never throws and a fault returns `unverified`.
 - The chat's proposal card has three Server Actions in
   `apps/web/src/features/chat/proposal-actions.ts`: load its live state, confirm
-  and dismiss. Each re-checks the active Member and the chat pilot and takes
+  and dismiss. Each re-checks the active Member and takes
   exact form keys. Confirm is the only caller of the confirmation subpath of
   `@provena/agent-tools`: it reads the runtime gates from configuration, runs
   `executeProposedAction` and wakes the outbox for a run it requested. The

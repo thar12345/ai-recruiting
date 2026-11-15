@@ -67,13 +67,8 @@ async function waitForTurnRows(
     .toBe(status);
 }
 
-test.describe("the pilot", () => {
-  test("lands an enrolled Member on the chat after sign-in", async ({
-    chat,
-    page,
-  }) => {
-    await chat.enroll();
-
+test.describe("the chat for every active Member", () => {
+  test("lands a Member on the chat after sign-in", async ({ page }) => {
     await page.goto("/login");
 
     await expect(page).toHaveURL("/chat");
@@ -81,55 +76,9 @@ test.describe("the pilot", () => {
       page.getByRole("heading", { level: 1, name: shell.home.heading }),
     ).toBeVisible();
   });
-
-  test("keeps everyone else on the roles page and answers not found for chat", async ({
-    chat,
-    page,
-  }) => {
-    await page.goto("/login");
-
-    await expect(page).toHaveURL("/roles");
-
-    await page.goto("/chat");
-    await expectNotFoundPage(page);
-    await page.goto(`/chat/${chat.titled.chatId}`);
-    await expectNotFoundPage(page);
-    await page.goto(`/chat/${chat.teammate.linkChatId}`);
-    await expectNotFoundPage(page);
-  });
-
-  test("refuses a turn from a Member who is not enrolled", async ({
-    chat,
-    page,
-  }) => {
-    await page.goto("/roles");
-    const status = await page.evaluate(async () => {
-      const response = await fetch("/api/chat/turns", {
-        body: JSON.stringify({
-          conversationId: null,
-          focus: null,
-          idempotencyKey: crypto.randomUUID(),
-          message: "Hello",
-          retryOfTurnId: null,
-        }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      });
-      return response.status;
-    });
-    expect(status).toBe(404);
-    const rows = await chat.queryOwner<{ count: string }>(
-      "select count(*)::text as count from app.agent_messages where text = 'Hello'",
-    );
-    expect(rows[0]?.count).toBe("0");
-  });
 });
 
 test.describe("the home", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
-  });
-
   test("finds a Company beyond the first page by typing and says when none matches", async ({
     chat,
     page,
@@ -265,6 +214,7 @@ test.describe("the home", () => {
   });
 
   test("fills the box from a suggestion and lists the active roles", async ({
+    chat,
     page,
   }) => {
     const box = await openHome(page);
@@ -275,7 +225,7 @@ test.describe("the home", () => {
     await expect(box).toBeFocused();
     await expect(
       page.getByRole("region", { name: shell.home.activeRoles.heading }),
-    ).toContainText("Founding Engineer");
+    ).toContainText(chat.acmeRole.title);
     await expect(
       page.getByRole("region", { name: shell.home.waiting.heading }),
     ).toContainText(shell.home.waiting.empty);
@@ -283,10 +233,6 @@ test.describe("the home", () => {
 });
 
 test.describe("history", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
-  });
-
   test("finds a chat by its title or the Member's own words, never by a tool result", async ({
     chat,
     page,
@@ -372,8 +318,6 @@ test.describe("sharing", () => {
     chat,
     page,
   }, testInfo) => {
-    await chat.enroll();
-
     await page.goto(`/chat/${chat.teammate.linkChatId}`);
 
     await expect(
@@ -402,10 +346,6 @@ test.describe("sharing", () => {
 });
 
 test.describe("stopping and retrying", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
-  });
-
   test("stops a running answer from the keyboard", async ({ chat, page }) => {
     await page.goto(`/chat/${chat.running.chatId}`);
     const box = page.getByRole("textbox", { name: shell.composer.label });
@@ -460,7 +400,6 @@ test.describe("the keyboard", () => {
     chat,
     page,
   }) => {
-    await chat.enroll();
     const harness = await installChatTurnHarness(page, chat);
     harness.enqueue([{ text: ["Hello from the keyboard."] }]);
     await openHome(page);
@@ -494,10 +433,6 @@ test.describe("the keyboard", () => {
 });
 
 test.describe("small screens and themes", () => {
-  test.beforeEach(async ({ chat }) => {
-    await chat.enroll();
-  });
-
   test("opens and closes the sidebar drawer, fills the screen with the panel and never overflows", async ({
     chat,
     page,
@@ -568,10 +503,16 @@ test.describe("small screens and themes", () => {
     });
   });
 
-  test("keeps the home legible in dark mode", async ({ page }, testInfo) => {
+  test("keeps the home legible in dark mode", async ({
+    chat,
+    page,
+  }, testInfo) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.setViewportSize({ width: 1280, height: 900 });
     await openHome(page);
+    await expect(
+      page.getByRole("region", { name: shell.home.activeRoles.heading }),
+    ).toContainText(chat.acmeRole.title);
     await expectNoAccessibilityViolations({
       attachmentName: "chat-home-dark-axe",
       page,

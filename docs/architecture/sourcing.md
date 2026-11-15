@@ -201,13 +201,11 @@ Contact enrichment is not part of sourcing. See
 ## Web surface
 
 The Sourcing tab (`apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`)
-holds no chat. For a Member who gets the chat (a pilot Member, or everyone once
-the switch is on) it draws `SourcingChatLanding`: a link to the Member's newest
+holds no chat. For every active Member it draws `SourcingChatLanding`: a link to the Member's newest
 chat about the Role (`private.find_agent_conversation_for_role`, read by
 `role-chat-conversation-data.ts`), or to `/chat?role=<id>` when there is none, a
-notice for an archived Role, and Calibration. A Member who does not get the chat,
-and a chat state that cannot be read, see `SourcingUnavailableCard`. The page
-starts no read of the Role's earlier Sourcing chats. See
+notice for an archived Role, and Calibration. When the chat lookup fails the
+landing offers to start a chat. The page starts no read of the Role's earlier Sourcing chats. See
 [web-application.md](web-application.md#app-router-structure) and
 [agent-chat.md](agent-chat.md#gates-and-authority).
 

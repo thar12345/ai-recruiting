@@ -30,10 +30,6 @@ import {
   readActiveMember,
   type ActiveMemberRead,
 } from "@/lib/auth/require-member";
-import {
-  readChatPilot,
-  type ChatPilotRead,
-} from "@/features/chat/chat-pilot.server";
 import { requestAgentCompanyLookup } from "@/lib/workflows/company-lookup-client";
 import { webLogger } from "@/observability";
 import { agentChatModelFor } from "@/server/agent-chat-model";
@@ -101,10 +97,6 @@ export type ChatTurnsHandlerDependencies = Readonly<{
   openDatabase: (databaseUrl: string) => ChatTurnDatabase;
   openGates: () => readonly RuntimeGate[];
   readMember: () => Promise<ActiveMemberRead>;
-  /** Whether the Member is in the chat pilot; a Member who is not gets not found. */
-  readPilot: (
-    member: Extract<ActiveMemberRead, { status: "active" }>["member"],
-  ) => Promise<ChatPilotRead>;
   /** Keeps the run alive after the response, as Next's `after` does. */
   schedule: (task: () => Promise<unknown>) => void;
 }>;
@@ -208,10 +200,6 @@ export function createChatTurnsHandler(
       if (read.status === "forbidden") return refused("actor_forbidden");
       if (read.status === "unavailable") return refused("unavailable");
       const member = read.member;
-      const pilot = await dependencies.readPilot(member);
-      if (pilot === "not_enrolled") return refused("not_found");
-      if (pilot === "unavailable") return refused("unavailable");
-
       let config: ChatTurnsConfig;
       try {
         config = dependencies.loadConfig();
@@ -396,5 +384,4 @@ export const productionChatTurnsDependencies: Omit<
     createDatabase(databaseUrl, { runtime: "web" }),
   openGates: () => openAgentRuntimeGates(loadWebServerConfig),
   readMember: readActiveMember,
-  readPilot: readChatPilot,
 });

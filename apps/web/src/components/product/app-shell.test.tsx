@@ -257,7 +257,7 @@ describe("AppShell Tasks badge", () => {
   beforeEach(() => {
     navigationState.pathname = "/roles";
   });
-  it("adds the fifth entry only when enabled and announces its open count", () => {
+  it("adds the sixth entry only when enabled and announces its open count", () => {
     const view = renderWithIntl(
       <AppShell member={member} triageEnabled={false} triageUnread={null}>
         <p>content</p>
@@ -279,7 +279,7 @@ describe("AppShell Tasks badge", () => {
     );
     const link = navigation().getByRole("link", { name: "My Tasks, 4 open" });
     expect(link).toHaveAttribute("href", "/tasks");
-    expect(navigation().getAllByRole("link")).toHaveLength(5);
+    expect(navigation().getAllByRole("link")).toHaveLength(6);
     expect(
       link.parentElement?.querySelector('[data-sidebar="menu-badge"]'),
     ).toHaveAttribute("aria-hidden", "true");
@@ -378,24 +378,9 @@ describe("AppShell Chat entry", () => {
     navigationState.pathname = "/roles";
   });
 
-  it("adds the Chat entry first, and only for an enrolled Member", () => {
-    const view = renderWithIntl(
+  it("puts the Chat entry first for every Member", () => {
+    renderWithIntl(
       <AppShell member={member} triageEnabled={false} triageUnread={null}>
-        <p>content</p>
-      </AppShell>,
-    );
-    expect(
-      navigation().queryByRole("link", { name: "Chat" }),
-    ).not.toBeInTheDocument();
-    expect(navigation().getAllByRole("link")).toHaveLength(4);
-
-    view.rerender(
-      <AppShell
-        member={member}
-        chatEnabled
-        triageEnabled={false}
-        triageUnread={null}
-      >
         <p>content</p>
       </AppShell>,
     );
@@ -403,18 +388,14 @@ describe("AppShell Chat entry", () => {
       "href",
       "/chat",
     );
+    expect(navigation().getAllByRole("link")).toHaveLength(5);
     expect(navigation().getAllByRole("link")[0]).toHaveAccessibleName("Chat");
   });
 
   it("marks Chat current on a conversation", () => {
     navigationState.pathname = "/chat/0b1c2d3e";
     renderWithIntl(
-      <AppShell
-        member={member}
-        chatEnabled
-        triageEnabled={false}
-        triageUnread={null}
-      >
+      <AppShell member={member} triageEnabled={false} triageUnread={null}>
         <p>content</p>
       </AppShell>,
     );

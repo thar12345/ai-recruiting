@@ -13,7 +13,6 @@ import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { assertChatPilot } from "@/features/chat/chat-pilot.server";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 import { openAgentRuntimeGates } from "@/server/agent-runtime-gates";
@@ -96,7 +95,6 @@ export async function loadProposedActionAction(
   const actor = await requireActiveMember();
   const input = loadSchema.safeParse(readFields(formData, ["proposalId"]));
   if (!input.success) return { code: "not_found", status: "error" };
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     loadAgentProposedAction(database, {
@@ -154,7 +152,6 @@ export async function confirmProposedActionAction(
     ]),
   );
   if (!input.success) return { code: "invalid", status: "error" };
-  await assertChatPilot(actor);
 
   const correlationId = randomUUID();
   const result = await withDatabase((database) =>
@@ -225,7 +222,6 @@ export async function dismissProposedActionAction(
     readFields(formData, ["expectedLockVersion", "proposalId"]),
   );
   if (!input.success) return { code: "invalid", status: "error" };
-  await assertChatPilot(actor);
 
   const result = await withDatabase((database) =>
     dismissAgentProposedAction(database, {

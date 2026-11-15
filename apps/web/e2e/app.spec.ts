@@ -25,10 +25,21 @@ async function selectApplicationTheme(page: Page, themeName: string) {
 }
 
 test.describe("application shell", () => {
-  test("redirects home into the accessible roles workspace", async ({
-    page,
-  }, testInfo) => {
+  test("redirects home into the chat", async ({ page }) => {
     const response = await page.goto("/");
+
+    expect(response?.status()).toBe(200);
+    await expect(page).toHaveURL("/chat");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Chat.shell.home.heading,
+      }),
+    ).toBeVisible();
+  });
+
+  test("renders the accessible roles workspace", async ({ page }, testInfo) => {
+    const response = await page.goto("/roles");
 
     expect(response?.status()).toBe(200);
     await expect(page).toHaveURL("/roles");
@@ -253,22 +264,6 @@ test.describe("application shell", () => {
     await expect(
       page.getByRole("heading", { name: create.title, exact: true }),
     ).toBeHidden();
-  });
-
-  test("tells a Member who does not get the chat that sourcing is not available on the tab", async ({
-    page,
-    syntheticSession,
-  }) => {
-    const role = englishMessages.Product.Role;
-    const storedRole = await createStoredRoleFixture(
-      syntheticSession.ids.memberId,
-    );
-
-    await page.goto(`/roles/${storedRole.roleId}/sourcing`);
-    await expect(
-      page.getByText(role.sourcing.unavailableTitle, { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("textbox")).toHaveCount(0);
   });
 
   test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({

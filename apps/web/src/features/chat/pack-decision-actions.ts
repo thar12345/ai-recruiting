@@ -10,7 +10,6 @@ import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { z } from "zod";
 
-import { assertChatPilot } from "@/features/chat/chat-pilot.server";
 import type { CandidateDecisionActionState } from "@/features/roles/candidate-decision-action-state";
 import {
   submitCandidateApproval,
@@ -124,7 +123,6 @@ async function decideFromPack(
   )
     return { status: "error", code: "invalid" };
   const actor = await requireActiveMember();
-  await assertChatPilot(actor);
   const decidable = await readDecidable(actor, {
     conversationId: claim.conversationId.data,
     packId: claim.packId.data,

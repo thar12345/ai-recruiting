@@ -216,13 +216,12 @@ describe("web authorization inventory", () => {
     expect(route).toContain("after(task)");
   });
 
-  it("authenticates the chat list before the pilot, the body or any database", () => {
+  it("authenticates the chat list before the body or any database", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/chat/conversations/handler.ts"),
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const config = source.indexOf("dependencies.loadConfig()");
     const origin = source.indexOf('request.headers.get("origin")');
     const contentType = source.indexOf('request.headers.get("content-type")');
@@ -233,15 +232,13 @@ describe("web authorization inventory", () => {
     expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
       1,
     );
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(config);
+    expect(member).toBeLessThan(config);
     expect(config).toBeLessThan(origin);
     expect(origin).toBeLessThan(contentType);
     expect(contentType).toBeLessThan(body);
     expect(body).toBeLessThan(database);
     expect(database).toBeLessThan(list);
     expect(source).toContain("readMember: readActiveMember");
-    expect(source).toContain("readPilot: readChatPilot");
     const route = readFileSync(
       path.join(appDirectory, "api/chat/conversations/route.ts"),
       "utf8",
@@ -252,7 +249,7 @@ describe("web authorization inventory", () => {
     expect(route).not.toContain("export async function GET(");
   });
 
-  it("authenticates the job watch read before the pilot, the id or any database", () => {
+  it("authenticates the job watch read before the id or any database", () => {
     const source = readFileSync(
       path.join(
         appDirectory,
@@ -261,7 +258,6 @@ describe("web authorization inventory", () => {
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const id = source.indexOf("conversationIdSchema.safeParse(");
     const config = source.indexOf("dependencies.loadConfig()");
     const database = source.indexOf("dependencies.openDatabase(");
@@ -270,13 +266,11 @@ describe("web authorization inventory", () => {
     expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
       1,
     );
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(id);
+    expect(member).toBeLessThan(id);
     expect(id).toBeLessThan(config);
     expect(config).toBeLessThan(database);
     expect(database).toBeLessThan(load);
     expect(source).toContain("readMember: readActiveMember");
-    expect(source).toContain("readPilot: readChatPilot");
     const route = readFileSync(
       path.join(
         appDirectory,
@@ -290,7 +284,7 @@ describe("web authorization inventory", () => {
     expect(route).not.toContain("export async function POST(");
   });
 
-  it("authenticates the pack panel read before the pilot, the ids, any database or the owner check", () => {
+  it("authenticates the pack panel read before the ids, any database or the owner check", () => {
     const source = readFileSync(
       path.join(
         appDirectory,
@@ -299,7 +293,6 @@ describe("web authorization inventory", () => {
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const ids = source.indexOf("idSchema.safeParse(ids.conversationId)");
     const query = source.indexOf("readQuery(request.url)");
     const config = source.indexOf("dependencies.loadConfig()");
@@ -311,8 +304,7 @@ describe("web authorization inventory", () => {
     expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
       1,
     );
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(ids);
+    expect(member).toBeLessThan(ids);
     expect(ids).toBeLessThan(query);
     expect(query).toBeLessThan(config);
     expect(config).toBeLessThan(database);
@@ -320,7 +312,6 @@ describe("web authorization inventory", () => {
     expect(owner).toBeLessThan(pack);
     expect(owner).toBeLessThan(provenance);
     expect(source).toContain("readMember: readActiveMember");
-    expect(source).toContain("readPilot: readChatPilot");
     const route = readFileSync(
       path.join(
         appDirectory,
@@ -334,20 +325,18 @@ describe("web authorization inventory", () => {
     expect(route).not.toContain("export async function POST(");
   });
 
-  it("checks the Member, the pilot, the owner of an open chat and the chat's record of the pack before a pack decision is made", () => {
+  it("checks the Member, the owner of an open chat and the chat's record of the pack before a pack decision is made", () => {
     const source = readFileSync(
       path.join(sourceDirectory, "features/chat/pack-decision-actions.ts"),
       "utf8",
     );
     const member = source.indexOf("await requireActiveMember()");
-    const pilot = source.indexOf("await assertChatPilot(");
     const owner = source.indexOf("await readDecidable(");
     const head = source.indexOf("await loadAgentConversationHead(");
     const provenance = source.indexOf("await verifyAgentPackProvenance(");
     const decide = source.indexOf("return submit(formData, packOptions)");
     expect(member).toBeGreaterThan(-1);
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(owner);
+    expect(member).toBeLessThan(owner);
     expect(owner).toBeLessThan(decide);
     // Inside that read the owner is answered before the chat's record is read.
     expect(head).toBeGreaterThan(-1);
@@ -358,17 +347,15 @@ describe("web authorization inventory", () => {
     expect(source).not.toContain("refresh(");
   });
 
-  it("checks the chat pilot right after the Member on the turn route", () => {
+  it("checks the Member before the configuration on the turn route", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/chat/turns/handler.ts"),
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const config = source.indexOf("dependencies.loadConfig()");
-    expect(pilot).toBeGreaterThan(member);
-    expect(pilot).toBeLessThan(config);
-    expect(source).toContain("readPilot: readChatPilot");
+    expect(member).toBeGreaterThan(-1);
+    expect(member).toBeLessThan(config);
   });
 
   it("guards the shell badges read once, before any gate or the database", () => {

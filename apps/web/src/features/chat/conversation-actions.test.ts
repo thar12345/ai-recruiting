@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   archiveAgentConversation: vi.fn(),
-  assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadWebServerConfig: vi.fn(),
@@ -32,9 +31,6 @@ vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: mocks.loadWebServerConfig,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  assertChatPilot: mocks.assertChatPilot,
-}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
@@ -129,7 +125,6 @@ describe("conversation actions", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.requireActiveMember.mockResolvedValue(actor);
-    mocks.assertChatPilot.mockResolvedValue(undefined);
     mocks.loadWebServerConfig.mockReturnValue({
       databaseUrl: "postgresql://synthetic-only",
     });
@@ -172,33 +167,19 @@ describe("conversation actions", () => {
       });
     });
 
-    it("checks the Member, then the input, then the pilot, before any database", async () => {
+    it("checks the Member, then the input, before any database", async () => {
       mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
       await expect(action(idle, form(fields))).rejects.toThrow("redirect");
-      expect(mocks.assertChatPilot).not.toHaveBeenCalled();
       expect(mocks.createDatabase).not.toHaveBeenCalled();
 
       mocks.requireActiveMember.mockResolvedValue(actor);
       await expect(
         action(idle, form({ ...fields, conversationId: "nope" })),
       ).resolves.toEqual({ code: "invalid", status: "error" });
-      expect(mocks.assertChatPilot).not.toHaveBeenCalled();
       expect(mocks.createDatabase).not.toHaveBeenCalled();
     });
 
-    it("answers not found and writes nothing for a Member who is not enrolled", async () => {
-      mocks.assertChatPilot.mockRejectedValue(
-        new Error("NEXT_HTTP_ERROR_FALLBACK;404"),
-      );
-      await expect(action(idle, form(fields))).rejects.toThrow(
-        "NEXT_HTTP_ERROR_FALLBACK;404",
-      );
-      expect(mocks.assertChatPilot).toHaveBeenCalledExactlyOnceWith(actor);
-      expect(mocks.createDatabase).not.toHaveBeenCalled();
-      expect(command).not.toHaveBeenCalled();
-    });
-
-    it("refuses extra, missing and repeated fields before the pilot or the database", async () => {
+    it("refuses extra, missing and repeated fields before the database", async () => {
       const extra = form({ ...fields, extra: "x" });
       const missing = form(Object.fromEntries(Object.entries(fields).slice(1)));
       const repeated = form(fields);
@@ -209,7 +190,6 @@ describe("conversation actions", () => {
           status: "error",
         });
       }
-      expect(mocks.assertChatPilot).not.toHaveBeenCalled();
       expect(command).not.toHaveBeenCalled();
     });
 
@@ -354,7 +334,6 @@ describe("markConversationViewedAction", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.requireActiveMember.mockResolvedValue(actor);
-    mocks.assertChatPilot.mockResolvedValue(undefined);
     mocks.loadWebServerConfig.mockReturnValue({
       databaseUrl: "postgresql://synthetic-only",
     });
@@ -392,14 +371,10 @@ describe("markConversationViewedAction", () => {
     ).resolves.toEqual(expected);
   });
 
-  it("refuses bad input and a Member who is not enrolled before the database", async () => {
+  it("refuses bad input before the database", async () => {
     await expect(
       markConversationViewedAction(form({ conversationId: "nope" })),
     ).resolves.toEqual({ code: "invalid", status: "error" });
-    mocks.assertChatPilot.mockRejectedValue(new Error("404"));
-    await expect(
-      markConversationViewedAction(form({ conversationId })),
-    ).rejects.toThrow("404");
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 

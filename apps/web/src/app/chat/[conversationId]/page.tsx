@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 
 import { loadChatFocusOptions } from "@/features/chat/chat-focus-options-data";
-import { requireChatPilot } from "@/features/chat/chat-pilot.server";
 import { ConversationView } from "@/features/chat/components/conversation-view";
 import { loadConversationData } from "@/features/chat/conversation-data";
 import { loadJobWatchData } from "@/features/chat/job-watch-data";
@@ -18,7 +17,6 @@ export default async function ConversationPage(
   props: PageProps<"/chat/[conversationId]">,
 ) {
   await requireMember();
-  await requireChatPilot();
   const { conversationId } = await props.params;
   const id = z.uuid().safeParse(conversationId);
   if (!id.success) notFound();

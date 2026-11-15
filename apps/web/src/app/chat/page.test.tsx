@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   loadChatFocusOptions: vi.fn(),
   loadChatWaitingData: vi.fn(),
-  requireChatPilot: vi.fn(),
   requireMember: vi.fn(),
 }));
 vi.mock("next-intl/server", () => ({
@@ -15,9 +14,6 @@ vi.mock("next-intl/server", () => ({
 vi.mock("@/components/document-title", () => ({ DocumentTitle: () => null }));
 vi.mock("@/features/chat/chat-focus-options-data", () => ({
   loadChatFocusOptions: mocks.loadChatFocusOptions,
-}));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  requireChatPilot: mocks.requireChatPilot,
 }));
 vi.mock("@/features/chat/chat-waiting-data", () => ({
   loadChatWaitingData: mocks.loadChatWaitingData,
@@ -77,10 +73,9 @@ describe("the chat home page", () => {
     mocks.loadChatWaitingData.mockResolvedValue({});
   });
 
-  it("checks the Member and the pilot before reading anything", async () => {
+  it("checks the Member before reading anything", async () => {
     await render({});
     expect(mocks.requireMember).toHaveBeenCalledOnce();
-    expect(mocks.requireChatPilot).toHaveBeenCalledOnce();
   });
 
   it("starts on no focus without a role parameter", async () => {

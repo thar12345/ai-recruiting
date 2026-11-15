@@ -10,10 +10,6 @@ import { createDatabase, type Database } from "@provena/database";
 import { z } from "zod";
 
 import {
-  readChatPilot,
-  type ChatPilotRead,
-} from "@/features/chat/chat-pilot.server";
-import {
   packPanelQuerySchema,
   packPanelResponseSchema,
   type PackPanelRefusalCode,
@@ -33,8 +29,8 @@ import { webLogger } from "@/observability";
 /**
  * `GET /api/chat/conversations/[conversationId]/packs/[packId]`: one tab of a
  * candidate pack for the chat's side panel. Only the owner of the chat reads it:
- * the head door answers `not_found` to anyone else, and a Member outside the
- * pilot gets the same. An archived chat answers its pack with `readOnly`. The
+ * the head door answers `not_found` to anyone else. An archived chat answers its
+ * pack with `readOnly`. The
  * pack itself is read through the Member- and Role-scoped doors by
  * `readPackPanel`. The answer is the card rows the Sourcing tab reads, so a
  * Member sees here what that tab shows; it is never cached.
@@ -83,9 +79,6 @@ export type ChatPackPanelHandlerDependencies<
       tab: PackPanelTab;
     }>,
   ) => Promise<PackPanelRead>;
-  readPilot: (
-    member: Extract<ActiveMemberRead, { status: "active" }>["member"],
-  ) => Promise<ChatPilotRead>;
   /** Whether the chat's record shows the pack at the tool call. */
   readProvenance: (
     database: Db,
@@ -165,10 +158,6 @@ export function createChatPackPanelHandler<Db extends ChatPackPanelDatabase>(
       if (read.status === "forbidden") return refused("actor_forbidden");
       if (read.status === "unavailable") return refused("unavailable");
       const member = read.member;
-
-      const pilot = await dependencies.readPilot(member);
-      if (pilot === "not_enrolled") return refused("not_found");
-      if (pilot === "unavailable") return refused("unavailable");
 
       const conversationId = idSchema.safeParse(ids.conversationId);
       const packId = idSchema.safeParse(ids.packId);
@@ -264,7 +253,6 @@ export const productionChatPackPanelDependencies: ChatPackPanelHandlerDependenci
       createDatabase(databaseUrl, { runtime: "web" }),
     readMember: readActiveMember,
     readPack: readPackPanel,
-    readPilot: readChatPilot,
     readProvenance: (database, member, input) =>
       verifyAgentPackProvenance(database, {
         actorAuthUserId: member.authUserId,

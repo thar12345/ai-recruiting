@@ -1500,9 +1500,6 @@
         }
       },
       "sourcing": {
-        "chat": {
-          "title": "Sourcing agent"
-        },
         "results": {
           "columns": {
             "match": "Match",
@@ -1789,8 +1786,6 @@
           "archived": "This Role is archived, so there is nothing to search for.",
           "unavailable": "We couldn't check for an earlier chat about this Role. You can still start a new one."
         },
-        "unavailableTitle": "The Sourcing tab isn't available right now",
-        "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
         "threads": {
           "untitled": "New chat"
         },

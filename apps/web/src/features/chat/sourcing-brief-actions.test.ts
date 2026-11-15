@@ -3,7 +3,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadSourcingBrief: vi.fn(),
@@ -21,9 +20,6 @@ vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: mocks.loadWebServerConfig,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  assertChatPilot: mocks.assertChatPilot,
-}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
@@ -69,7 +65,6 @@ const loaded = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.requireActiveMember.mockResolvedValue(actor);
-  mocks.assertChatPilot.mockResolvedValue(undefined);
   mocks.loadWebServerConfig.mockReturnValue({
     databaseUrl: "postgresql://synthetic",
   });
@@ -153,7 +148,6 @@ describe("saveSourcingBriefAnswerAction", () => {
       status: "error",
     });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
-    expect(mocks.assertChatPilot).not.toHaveBeenCalled();
   });
 
   it("refuses an answer code cannot build: any on compensation, skip of a required item", async () => {
@@ -229,10 +223,10 @@ describe("saveSourcingBriefAnswerAction", () => {
     });
   });
 
-  it("requires the chat pilot before it reads or writes anything", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("not enrolled"));
+  it("requires the Member before it reads or writes anything", async () => {
+    mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
     await expect(saveSourcingBriefAnswerAction(form())).rejects.toThrow(
-      "not enrolled",
+      "redirect",
     );
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
