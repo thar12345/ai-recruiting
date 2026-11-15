@@ -336,7 +336,7 @@ export function createClientMailboxWorkerRepository(
     },
     async settleClientMailboxWork(claim, providerResult) {
       try {
-        await execute`select private.settle_client_mailbox_work(${identifier(claim.id)}::uuid,${identifier(claim.claimToken)}::uuid,${JSON.stringify(providerResult)}::jsonb)`;
+        await execute`select private.settle_client_mailbox_work(${identifier(claim.id)}::uuid,${identifier(claim.claimToken)}::uuid,${JSON.stringify(providerResult)}::jsonb)::text`;
       } catch {
         throw createError();
       }

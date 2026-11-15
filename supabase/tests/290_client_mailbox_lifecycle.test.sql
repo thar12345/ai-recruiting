@@ -1,5 +1,5 @@
 begin;
-select plan(85);
+select plan(108);
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.tid(n integer) returns uuid language sql immutable as $fn$
  select ('27800000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
@@ -228,6 +228,162 @@ select ok((select completed_at is not null and provider_expires_at>now() and rem
 update app.provider_connections set status='connected',revoked_at=null where id=pg_temp.tid(41);
 set local role provena_web;
 select is(private.request_client_mailbox_connection(repeat('3',64))->>'outcome','unavailable','reenabling provider cannot bypass pending-consent remediation');
+
+set local role provena_migrator;
+insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values
+ (pg_temp.tid(33),pg_temp.tid(21),'Finish handoff role','active','UTC',pg_temp.tid(11)),
+ (pg_temp.tid(34),pg_temp.tid(21),'Stop handoff role','active','UTC',pg_temp.tid(11));
+insert into app.sending_inboxes(id,company_id,local_part,email,first_name,last_name,title,
+ provider_connection_id,origin,warmup_enabled,client_connection_status)
+values(pg_temp.tid(3000),pg_temp.tid(21),'handoff','handoff@business.example.test',
+ 'Synthetic','Sender','Recruiter',pg_temp.tid(41),'client_connected',false,'connected');
+insert into app.client_mailbox_assignments(sending_inbox_id,company_id,role_id,created_by_member_id)
+values(pg_temp.tid(3000),pg_temp.tid(21),pg_temp.tid(31),pg_temp.tid(11));
+create function pg_temp.pending_enrollment(slot integer, enrollment_status app.sequence_status)
+returns void language plpgsql as $fn$
+declare
+ base integer:=3000+slot*100;
+ candidacy uuid;
+ role_id_value uuid:=pg_temp.tid(30+slot);
+begin
+ insert into app.campaigns(id,company_id,role_id,created_by_member_id)
+ values(pg_temp.tid(base+1),pg_temp.tid(21),role_id_value,pg_temp.tid(11));
+ insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,
+  created_by_member_id,origin,content_hash)
+ values(pg_temp.tid(base+2),pg_temp.tid(base+1),pg_temp.tid(21),1,1,pg_temp.tid(11),'cpl_edited',repeat('a',64));
+ insert into app.people(id,full_name) values(pg_temp.tid(base+3),'Synthetic pending recipient '||slot);
+ insert into app.contact_methods(id,person_id,classification,value,normalized_value,
+  verification_status,verified_at,first_seen_at,last_seen_at)
+ values(pg_temp.tid(base+4),pg_temp.tid(base+3),'personal','pending-'||slot||'@example.test',
+  'pending-'||slot||'@example.test','verified',now(),now(),now());
+ select opened.candidacy_id into candidacy from private.open_candidacy(role_id_value,
+  pg_temp.tid(base+3),'system',null,null,null,null,'handoff_fixture',null,now(),null,null) opened;
+ perform * from private.transition_candidate(candidacy,'cpl_approved','member',pg_temp.tid(11),
+  null,null,null,'review_action',null,null,null,now(),null,null,null);
+ insert into app.campaign_publication_batches(id,campaign_id,campaign_version_id,published_by_member_id,
+  idempotency_key,confirmed_at,request_hash)
+ values(pg_temp.tid(base+5),pg_temp.tid(base+1),pg_temp.tid(base+2),pg_temp.tid(11),
+  'handoff-pending-batch-'||slot,now(),private.campaign_publication_request_hash(array[candidacy]));
+ insert into app.campaign_memberships(id,campaign_id,campaign_version_id,publication_batch_id,
+  candidacy_id,role_id,person_id,status,published_at,selected_contact_method_id)
+ values(pg_temp.tid(base+6),pg_temp.tid(base+1),pg_temp.tid(base+2),pg_temp.tid(base+5),
+  candidacy,role_id_value,pg_temp.tid(base+3),'email_eligible',now(),pg_temp.tid(base+4));
+ perform * from private.transition_candidate(candidacy,'published','member',pg_temp.tid(11),
+  null,null,null,'campaign_membership',pg_temp.tid(base+6),null,null,now(),null,null,null);
+ insert into app.sequence_enrollments(id,campaign_membership_id,campaign_version_id,candidacy_id,
+  person_id,channel,contact_method_id,status,provider_connection_id,company_id,sending_inbox_id,
+  enrolled_at,idempotency_key)
+ values(pg_temp.tid(base+7),pg_temp.tid(base+6),pg_temp.tid(base+2),candidacy,pg_temp.tid(base+3),
+  'email',pg_temp.tid(base+4),enrollment_status,pg_temp.tid(41),pg_temp.tid(21),pg_temp.tid(3000),
+  now(),'handoff-pending-enrollment-'||slot);
+end
+$fn$;
+create function pg_temp.pending_provider(slot integer) returns void language plpgsql as $fn$
+declare base integer:=3000+slot*100;
+begin
+ insert into app.provider_object_mappings(id,provider_connection_id,object_type,internal_type,
+  internal_id,external_id,metadata_json,first_seen_at)
+ values(pg_temp.tid(base+8),pg_temp.tid(41),'campaign','provider_campaign',pg_temp.tid(base+9),
+  'handoff-pending-provider-'||slot,'{}',now());
+ insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+  provider_connection_id,provider_mapping_id)
+ values(pg_temp.tid(base+9),pg_temp.tid(base+1),pg_temp.tid(30+slot),pg_temp.tid(21),
+  pg_temp.tid(3000),pg_temp.tid(41),pg_temp.tid(base+8));
+end
+$fn$;
+select pg_temp.pending_enrollment(1,'pending');
+select pg_temp.pending_enrollment(2,'paused');
+select pg_temp.pending_provider(1);
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('assign',pg_temp.tid(3000),300,0,32))->>'outcome',
+ 'accepted','fixture records role B ownership before creating its provider campaign');
+set local role provena_migrator;
+select pg_temp.pending_provider(2);
+update app.provider_campaigns set retired_at=now() where id=pg_temp.tid(3209);
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('disconnect',pg_temp.tid(3000),301,1,32))->>'outcome',
+ 'mailbox_in_use','disconnect refuses real pending and paused enrollments');
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('assign',pg_temp.tid(3000),302,1,33))->>'outcome',
+ 'accepted','finish handoff accepts an inbox with unfinished enrollments');
+set local role provena_migrator;
+select results_eq($$select id,status::text,sending_inbox_id from app.sequence_enrollments where id in (pg_temp.tid(3107),pg_temp.tid(3207)) order by id$$,
+ $$select * from (values(pg_temp.tid(3107),'pending'::text,pg_temp.tid(3000)),(pg_temp.tid(3207),'paused'::text,pg_temp.tid(3000))) as expected(id,status,sending_inbox_id) order by id$$,
+ 'finish preserves pending and paused enrollments on their original inbox');
+select is((select count(*)::integer from app.enrollment_control_transitions where sequence_enrollment_id in (pg_temp.tid(3107),pg_temp.tid(3207))),
+ 0,'finish creates no stop controls');
+select is((select role_id from app.client_mailbox_assignments where sending_inbox_id=pg_temp.tid(3000) and ended_at is null),
+ pg_temp.tid(33),'finish changes only the owner of new outreach');
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('assign',pg_temp.tid(3000),303,2,34)||'{"followupPolicy":"stop"}'::jsonb)->>'outcome',
+ 'mailbox_in_use','stop handoff refuses when a later enrollment has no active provider campaign');
+set local role provena_migrator;
+select is((select status::text from app.sequence_enrollments where id=pg_temp.tid(3107)),'pending',
+ 'failed handoff rolls back the earlier enrollment stop');
+select is((select count(*)::integer from app.enrollment_control_transitions where sequence_enrollment_id in (pg_temp.tid(3107),pg_temp.tid(3207))),
+ 0,'failed handoff rolls back all stop controls');
+select is((select count(*)::integer from app.enrollment_holds where sequence_enrollment_id in (pg_temp.tid(3107),pg_temp.tid(3207))),
+ 0,'failed handoff rolls back all enrollment holds');
+select is((select count(*)::integer from app.audit_events where action='enrollment.stop_requested' and resource_id=pg_temp.tid(3107)),
+ 0,'failed handoff rolls back the earlier stop audit');
+select ok((select client_connection_lock_version=2 and client_connection_status='connected' from app.sending_inboxes where id=pg_temp.tid(3000)),
+ 'failed handoff preserves the mailbox version and connection');
+select is((select role_id from app.client_mailbox_assignments where sending_inbox_id=pg_temp.tid(3000) and ended_at is null),
+ pg_temp.tid(33),'failed handoff preserves the current role assignment');
+update app.provider_campaigns set retired_at=null where id=pg_temp.tid(3209);
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('assign',pg_temp.tid(3000),303,2,34)||'{"followupPolicy":"stop"}'::jsonb)->>'outcome',
+ 'accepted','same stop request can succeed once every old enrollment is stoppable');
+set local role provena_migrator;
+select is((select count(*)::integer from app.sequence_enrollments where id in (pg_temp.tid(3107),pg_temp.tid(3207)) and status='stopping'),
+ 2,'successful stop handoff fences both old follow-up enrollments');
+select is((select count(*)::integer from app.enrollment_control_transitions where sequence_enrollment_id in (pg_temp.tid(3107),pg_temp.tid(3207))
+ and kind='stop' and desired_target='stopped' and outbox_event_id is not null),2,'successful handoff persists both provider stop intents');
+select is((select role_id from app.client_mailbox_assignments where sending_inbox_id=pg_temp.tid(3000) and ended_at is null),
+ pg_temp.tid(34),'successful stop handoff assigns new outreach to the destination');
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('disconnect',pg_temp.tid(3000),304,3,34))->>'outcome',
+ 'mailbox_in_use','disconnect remains fenced until requested stops settle');
+set local role provena_migrator;
+update app.sequence_enrollments set status='stopped',completed_at=now() where id in (pg_temp.tid(3107),pg_temp.tid(3207));
+insert into app.conversations(id,company_id,role_id,candidacy_id,campaign_id,channel,provider_connection_id)
+select pg_temp.tid(3300),pg_temp.tid(21),pg_temp.tid(31),candidacy_id,pg_temp.tid(3101),'email',pg_temp.tid(41)
+from app.sequence_enrollments where id=pg_temp.tid(3107);
+insert into app.messages(id,conversation_id,company_id,role_id,candidacy_id,person_id,channel,direction,
+ sender_actor_kind,sender_person_id,subject,body_text,external_message_id,provider_connection_id,delivery_status,occurred_at)
+select pg_temp.tid(3301),pg_temp.tid(3300),pg_temp.tid(21),pg_temp.tid(31),candidacy_id,person_id,'email','inbound',
+ 'person',person_id,'Synthetic reply','Synthetic reply body','handoff-inbound',pg_temp.tid(41),'received',now()
+from app.sequence_enrollments where id=pg_temp.tid(3107);
+insert into app.replies(message_id,campaign_id,match_status,received_at,last_activity_at,address_differs)
+values(pg_temp.tid(3301),pg_temp.tid(3101),'matched',now(),now(),false);
+insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,payload_schema_version,idempotency_key,correlation_id)
+values(pg_temp.tid(3302),'triage_reply_send',pg_temp.tid(3303),'triage.reply.send.requested','{}',1,'handoff-reply-send',pg_temp.tid(50));
+insert into app.triage_reply_sends(id,company_id,role_id,candidacy_id,reply_to_message_id,reply_to_external_email_id,
+ sending_inbox_id,provider_connection_id,subject,body_text,requested_by_member_id,outbox_event_id,correlation_id)
+select pg_temp.tid(3303),pg_temp.tid(21),pg_temp.tid(31),candidacy_id,pg_temp.tid(3301),'handoff-inbound',
+ pg_temp.tid(3000),pg_temp.tid(41),'Synthetic reply','Synthetic response',pg_temp.tid(11),pg_temp.tid(3302),pg_temp.tid(50)
+from app.sequence_enrollments where id=pg_temp.tid(3107);
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('disconnect',pg_temp.tid(3000),305,3,34))->>'outcome',
+ 'mailbox_in_use','an old-role queued reply prevents disconnect after reassignment');
+set local role provena_migrator;
+update app.triage_reply_sends set status='claimed',claim_token=pg_temp.tid(3304),lease_expires_at=now()+interval '2 minutes',first_claimed_at=now(),claim_count=1 where id=pg_temp.tid(3303);
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('disconnect',pg_temp.tid(3000),306,3,34))->>'outcome',
+ 'mailbox_in_use','a claimed reply prevents disconnect');
+set local role provena_migrator;
+update app.triage_reply_sends set status='ambiguous',claim_token=null,lease_expires_at=null,ambiguous_at=now(),ambiguous_code='provider_timeout' where id=pg_temp.tid(3303);
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('disconnect',pg_temp.tid(3000),307,3,34))->>'outcome',
+ 'mailbox_in_use','an ambiguous reply prevents disconnect');
+set local role provena_migrator;
+update app.triage_reply_sends set status='failed',error_code='provider_outcome_unknown',completed_at=now() where id=pg_temp.tid(3303);
+set local role provena_web;
+select is(private.command_client_mailbox(pg_temp.tid(11),pg_temp.tid(1),pg_temp.command('disconnect',pg_temp.tid(3000),308,3,34))->>'outcome',
+ 'mailbox_in_use','a terminal reply with unknown provider outcome still prevents disconnect');
+set local role provena_migrator;
+select is((select count(*)::integer from app.client_mailbox_oauth_sessions where sending_inbox_id=pg_temp.tid(3000) and operation='disconnect'),
+ 0,'refused disconnects never create provider deletion work');
+
 reset role;
 select * from finish();
 rollback;
