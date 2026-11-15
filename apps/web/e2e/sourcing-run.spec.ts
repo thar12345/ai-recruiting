@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
+import { sourcingStatusResponseSchema } from "../src/features/roles/sourcing-status-contract";
 import { test } from "./authenticated-test";
 import {
   approvalTags,
@@ -78,19 +79,32 @@ test.describe("the Sourcing chat's finished search", () => {
       strategy.strategyId,
       null,
     );
-    await page.clock.install();
     await openSourcingChat(page, fixture.roleId);
     await expect(
       page.getByRole("region", { name: /people match/u }),
     ).toHaveCount(0);
 
-    // Freeze the clock so a poll cannot read the settlement half written.
-    const now = await page.evaluate(() => Date.now());
-    // A second ahead, so the time that passes between reading the clock and
-    // pausing it can never put the pause in the past.
-    await page.clock.pauseAt(new Date(now + 1_000));
-    await settleExaScanRun(runId, exaCardRows("Match Person", "match", 3));
-    await page.clock.runFor(statusPollIntervalMilliseconds + 100);
+    // The settlement is atomic; wait for the browser to observe its completion
+    // before checking the cards refreshed by that poll.
+    await Promise.all([
+      page.waitForResponse(async (response) => {
+        if (
+          new URL(response.url()).pathname !==
+            `/api/roles/${fixture.roleId}/sourcing/status` ||
+          !response.ok()
+        ) {
+          return false;
+        }
+        const status = sourcingStatusResponseSchema.parse(
+          await response.json(),
+        );
+        return (
+          status.viewedThreadRun?.id === runId &&
+          status.viewedThreadRun.status === "completed"
+        );
+      }),
+      settleExaScanRun(runId, exaCardRows("Match Person", "match", 3)),
+    ]);
 
     await expect(cardsRegion(page, matchesHeading(3))).toBeVisible();
     await expect(
