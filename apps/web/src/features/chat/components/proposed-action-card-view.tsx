@@ -551,7 +551,7 @@ function CompanyOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
             {t("state.executed")}
             {created === null ? null : (
               <ChatLink
-                className="mt-1 w-fit font-medium break-words text-primary"
+                className="mt-1 block w-fit font-medium break-words text-primary"
                 href={created.companyHref}
               >
                 {t("state.open")}
