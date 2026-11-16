@@ -57,6 +57,7 @@ export const toolResultKinds = Object.freeze([
   "candidate_decision_proposal",
   "role_activation_proposal",
   "role_archive_proposal",
+  "company_create_proposal",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -543,6 +544,19 @@ export const toolResultDataSchemas = Object.freeze({
      */
     truncated: z.boolean(),
   }),
+  /**
+   * A new client Company the agent proposes: the name, the domain the research
+   * will use and whether the client's agreement lets Provena train on its
+   * hiring decisions. Nothing is created and no research starts until the
+   * Member confirms the card.
+   */
+  company_create_proposal: z.strictObject({
+    expiresAt: z.iso.datetime({ offset: true }),
+    name: z.string().min(1).max(200),
+    primaryDomain: z.string().min(4).max(253).nullable(),
+    proposalId: z.guid(),
+    trainingUse: z.enum(["allowed", "denied"]),
+  }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
     focus: z.strictObject({
@@ -877,6 +891,9 @@ export const toolResultSchemas = Object.freeze({
   ),
   role_archive_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.role_archive_proposal,
+  ),
+  company_create_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.company_create_proposal,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

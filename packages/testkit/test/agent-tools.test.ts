@@ -453,9 +453,12 @@ describe("agent read tool results against the contract schemas", () => {
     // selection and refusals, in agent-sourcing-propose-decisions-tool.test.ts.
     // roles_propose_activation and roles_propose_archive propose a Role status
     // change and have their own refusals, in agent-roles-propose-*-tool.test.ts.
+    // companies_create proposes a Company and has its own domain, name and
+    // refusal cases, in agent-companies-create-tool.test.ts.
     expect(
       new Set([
         ...okCalls.map(([name]) => name),
+        "companies_create",
         "sourcing_find_more",
         "sourcing_get_feedback",
         "sourcing_propose_search",

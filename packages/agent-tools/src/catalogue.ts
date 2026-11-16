@@ -1,4 +1,5 @@
 import type { AgentTool } from "./contract.ts";
+import { companiesCreate } from "./companies/companies-create.ts";
 import { companiesGet } from "./companies/companies-get.ts";
 import { companiesGetBrain } from "./companies/companies-get-brain.ts";
 import { companiesSearch } from "./companies/companies-search.ts";
@@ -51,4 +52,5 @@ export const agentToolCatalogue: readonly AgentTool[] = Object.freeze([
   sourcingGetFeedback,
   sourcingFindMore,
   sourcingProposeDecisions,
+  companiesCreate,
 ]);

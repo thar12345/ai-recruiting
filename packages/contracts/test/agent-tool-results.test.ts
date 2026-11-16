@@ -395,6 +395,13 @@ const samples = {
     roleStatus: "active",
     roleTitle: "Staff Engineer",
   },
+  company_create_proposal: {
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    name: "Warp Synthetic",
+    primaryDomain: "warp-synthetic.test",
+    proposalId: guid,
+    trainingUse: "denied",
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -513,6 +520,20 @@ describe("tool result data schemas", () => {
         proposal.safeParse({ ...samples.sourcing_run_proposal, ...changed })
           .success,
       ).toBe(false);
+  });
+
+  it("bounds a Company proposal: a name, a domain or none, and a decided training use", () => {
+    const proposal = toolResultDataSchemas.company_create_proposal;
+    const sample = samples.company_create_proposal;
+    const parse = (value: unknown) => proposal.safeParse(value).success;
+    expect(parse(sample)).toBe(true);
+    expect(parse({ ...sample, primaryDomain: null })).toBe(true);
+    expect(parse({ ...sample, trainingUse: "allowed" })).toBe(true);
+    expect(parse({ ...sample, trainingUse: "unknown" })).toBe(false);
+    expect(parse({ ...sample, name: "" })).toBe(false);
+    expect(parse({ ...sample, name: "n".repeat(201) })).toBe(false);
+    expect(parse({ ...sample, primaryDomain: "d".repeat(254) })).toBe(false);
+    expect(parse({ ...sample, extra: 1 })).toBe(false);
   });
 
   it("bounds a decision proposal: its people, its reason and its size", () => {

@@ -55,6 +55,7 @@ import {
   sourcingRunProposalFixture,
   candidateDecisionApprovalProposalFixture,
   candidateDecisionProposalFixture,
+  companyCreateProposalFixture,
   sourcingBriefChangedFixture,
   sourcingFeedbackApprovalsOnlyFixture,
   sourcingFeedbackEmptyFixture,
@@ -104,6 +105,7 @@ import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { RoleActivationProposalSummary } from "@/features/chat/components/role-activation-proposal-summary";
 import { RoleArchiveProposalSummary } from "@/features/chat/components/role-archive-proposal-summary";
+import { CompanyCreateProposalSummary } from "@/features/chat/components/company-create-proposal-summary";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
 import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
@@ -155,6 +157,7 @@ type GroupId =
   | "sourcingBrief"
   | "sourcingFeedback"
   | "sourcingFindMore"
+  | "companyCreateProposal"
   | "sourcingQuestion"
   | "sourcingPack"
   | "sourcingPackList"
@@ -180,6 +183,9 @@ type StateId =
   | "refusedNotDraft"
   | "changed"
   | "failedPlanExhausted"
+  | "refusedCompanyExists"
+  | "failedCompanyExists"
+  | "executedCompany"
   | "refusedPlanExhausted"
   | "packApproved"
   | "packEmptyTab"
@@ -901,6 +907,79 @@ function ToolResults() {
           <RoleArchiveProposalSummary
             model={toolResultViews.role_archive_proposal.toModel(
               roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="companyCreateProposal">
+        <Sample state="loading">{loading("company_create_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "company_create_proposal",
+              companyCreateProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedCompanyExists">
+          <ToolResultView
+            call={stateCall("company_create_proposal", {
+              code: "state_conflict",
+              reason: "company_already_exists",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample outcomeKind="company" state="pending">
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="company"
+          state="executedCompany"
+          view={{
+            canConfirm: false,
+            outcomeCode: "company_created",
+            result: {
+              companyId: "00000000-0000-4000-8000-000000000e52",
+              companySlug: "warp-synthetic",
+              replayed: false,
+            },
+            status: "executed",
+          }}
+        >
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="company"
+          state="failedCompanyExists"
+          view={{
+            canConfirm: false,
+            outcomeCode: "company_already_exists",
+            status: "failed",
+          }}
+        >
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="company"
+          state="dismissed"
+          view={{ canConfirm: false, status: "dismissed" }}
+        >
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
             )}
           />
         </CardSample>

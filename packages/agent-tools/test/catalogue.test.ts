@@ -170,6 +170,11 @@ const schemaPins = [
     sha256: "861933a99c043653c5f67a9bdec532f71e4eb46560f24193e837e7acde716612",
     version: 1,
   },
+  {
+    name: "companies_create",
+    sha256: "23787f74544811f148b3db5e99cc209a2ba0fa8cc603722e7284e2151e258b19",
+    version: 1,
+  },
 ] as const;
 
 /**
@@ -325,6 +330,7 @@ const declarations = [
 const confirmTierTools = [
   "roles_propose_activation",
   "roles_propose_archive",
+  "companies_create",
   "sourcing_find_more",
   "sourcing_propose_search",
   "sourcing_propose_decisions",
@@ -539,6 +545,41 @@ describe("the agent tool catalogue", () => {
       expect(
         names({ companyId: ids.companyA, roleId: ids.roleA }, gates),
       ).toContain("sourcing_propose_decisions");
+    }
+  });
+
+  it("declares companies_create as a gate-free hard-to-undo tool that needs no focus", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "companies_create",
+    );
+
+    expect(tool).toMatchObject({
+      gates: [],
+      personalData: "none",
+      resultKind: "company_create_proposal",
+      scope: "none",
+      tier: "hard_to_undo",
+    });
+    expect(tool?.description.length).toBeLessThan(200);
+  });
+
+  it("offers companies_create with any focus and every runtime gate closed or open", () => {
+    const focuses: readonly ToolFocus[] = [
+      { companyId: null, roleId: null },
+      { companyId: ids.companyA, roleId: null },
+      { companyId: null, roleId: ids.roleA },
+      { companyId: ids.companyA, roleId: ids.roleA },
+    ];
+    for (const focus of focuses) {
+      for (const gates of [[], runtimeGates]) {
+        expect(
+          selectOfferedTools({
+            catalogue: agentToolCatalogue,
+            focus,
+            gates,
+          }).map((tool) => tool.name),
+        ).toContain("companies_create");
+      }
     }
   });
 

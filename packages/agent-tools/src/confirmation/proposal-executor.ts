@@ -2,6 +2,7 @@ import type {
   AgentJsonObject,
   ApproveAndRunSourcingProposalPort,
   CandidateReviewPort,
+  CompanyCreationPort,
   RequestedSourcingRunLookupPort,
   RoleActivationPort,
   RoleDashboardPort,
@@ -14,6 +15,7 @@ import type { RuntimeGate, ToolActor } from "../contract.ts";
 /** The ports an executor needs; the database satisfies all of them. */
 export type ProposalExecutorPorts = ApproveAndRunSourcingProposalPort &
   RequestedSourcingRunLookupPort &
+  Pick<CompanyCreationPort, "createCompany"> &
   Pick<SourcingBriefPort, "loadAgentSourcingBrief"> &
   Pick<RoleActivationPort, "activateRole"> &
   Pick<RoleDashboardPort, "archiveRole"> &

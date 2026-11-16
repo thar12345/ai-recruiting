@@ -53,6 +53,7 @@ import {
   sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
   candidateDecisionProposalFixture,
+  companyCreateProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
 import { loadProposedActionAction } from "@/features/chat/proposal-actions";
@@ -91,6 +92,7 @@ const readyCalls = [
   okCall("candidate_decision_proposal", candidateDecisionProposalFixture),
   okCall("role_activation_proposal", roleActivationProposalFixture),
   okCall("role_archive_proposal", roleArchiveProposalFixture),
+  okCall("company_create_proposal", companyCreateProposalFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -123,6 +125,7 @@ const readyText: Record<
   candidate_decision_proposal: "Reject these candidates",
   role_activation_proposal: "Activate this Role",
   role_archive_proposal: "Archive this Role",
+  company_create_proposal: "Create this Company",
 };
 
 const noop = () => undefined;
@@ -476,6 +479,75 @@ describe("tool result components", () => {
       expect(document.body).not.toHaveTextContent(reason);
     },
   );
+
+  it("draws a proposed Company on a card whose outcome speaks of the Company", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: false,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "1",
+        outcomeCode: "company_created",
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: {
+          companyId: "00000000-0000-4000-8000-000000000e52",
+          companySlug: "warp-synthetic",
+          replayed: false,
+        },
+        status: "executed",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall(
+          "company_create_proposal",
+          companyCreateProposalFixture,
+        )}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByText(/Company was created/u),
+    ).toBeVisible();
+    expect(within(region).getByText("Warp Synthetic")).toBeVisible();
+    expect(
+      within(region).getByRole("link", { name: "Open the Company" }),
+    ).toHaveAttribute("href", "/companies/warp-synthetic");
+    expect(within(region).queryByText(/Search/u)).toBeNull();
+  });
+
+  it("says a Company of that name exists from the closed reason, and keeps any other reason to itself", () => {
+    const refused = renderWithIntl(
+      <ToolResultView
+        call={stateCall("company_create_proposal", {
+          code: "state_conflict",
+          reason: "company_already_exists",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(
+      screen.getByText(/A Company with that name already exists/u),
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent("company_already_exists");
+    refused.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("company_create_proposal", {
+          code: "state_conflict",
+          reason: "something_internal",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("That can't be done in its current state."),
+    ).toBeVisible();
+  });
 
   it("names each proposed candidate on the card, with the band and what they are short on, and lets the Member remove one by name", async () => {
     const data = candidateDecisionProposalFixture;

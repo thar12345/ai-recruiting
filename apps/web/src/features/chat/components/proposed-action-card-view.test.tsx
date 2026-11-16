@@ -676,3 +676,83 @@ describe("ProposedActionCardView for a Role archive", () => {
     expect(screen.getByRole("status")).toHaveTextContent(words);
   });
 });
+
+describe("a Company proposal's outcome", () => {
+  const company = (view: Partial<ProposedActionView>) =>
+    setup({
+      outcomeKind: "company",
+      view: { canConfirm: false, ...view },
+    });
+
+  it("says the Company was created and links to it from the result's slug", () => {
+    company({
+      outcomeCode: "company_created",
+      result: {
+        companyId: "00000000-0000-4000-8000-000000000e52",
+        companySlug: "warp-synthetic",
+        replayed: false,
+      },
+      status: "executed",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. The Company was created and its research has started.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Open the Company" }),
+    ).toHaveAttribute("href", "/companies/warp-synthetic");
+    expect(screen.queryByText(/Search/u)).toBeNull();
+  });
+
+  it.each([
+    ["a result of another shape", { runId: "x" }],
+    [
+      "a slug that is not a path segment",
+      {
+        companyId: "00000000-0000-4000-8000-000000000e52",
+        companySlug: "../roles",
+        replayed: false,
+      },
+    ],
+    ["no result", null],
+  ])("draws no link from %s", (_name, result) => {
+    company({ result, status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. The Company was created",
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it.each([
+    [
+      "company_already_exists",
+      "A Company with that name already exists, so none was created.",
+    ],
+    [
+      "company_inactive",
+      "A Company with that name exists but isn't active, so none was created.",
+    ],
+    ["actor_forbidden", "You don't have access to create Companies."],
+    [
+      "something_internal",
+      "This didn't go through, and no Company was created.",
+    ],
+    [null, "This didn't go through, and no Company was created."],
+  ])("words the failure %s for a Company", (outcomeCode, text) => {
+    company({ outcomeCode, status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+    expect(document.body).not.toHaveTextContent("something_internal");
+  });
+
+  it.each([
+    ["expired", "This expired after 30 minutes, and no Company was created."],
+    ["dismissed", "You dismissed this. No Company was created."],
+    [
+      "stale",
+      "What this was based on changed after I proposed it, so no Company was created.",
+    ],
+    ["confirming", "Confirming now. This updates when it finishes."],
+  ] as const)("words %s for a Company, not for a search", (status, text) => {
+    company({ status });
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+  });
+});

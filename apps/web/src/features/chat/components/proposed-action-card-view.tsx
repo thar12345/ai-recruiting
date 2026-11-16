@@ -14,10 +14,12 @@ import type { CandidateDecisionBatchOutcome } from "@provena/contracts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ChatLink } from "@/features/chat/components/chat-link";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
 import {
   candidateDecisionBatchResultOf,
   candidateDecisionOutcomesOf,
+  companyCreationResultOf,
 } from "@/features/chat/tool-result-view-model";
 import type {
   ConfirmProposedActionCode,
@@ -37,10 +39,15 @@ export type ProposedActionCardLoad =
 /**
  * Whose words say how a proposal ended. The search's are the default; a batch
  * of candidate decisions counts people, not searches, and says what became of
- * each; a Role's activation or archiving says what became of the Role.
+ * each; a Role's activation or archiving says what became of the Role; a
+ * Company proposal says whether the Company exists.
  */
 export type ProposedActionOutcomeKind =
-  "candidate_decisions" | "role_activation" | "role_archive" | "search";
+  | "candidate_decisions"
+  | "company"
+  | "role_activation"
+  | "role_archive"
+  | "search";
 
 export type ProposedActionCardViewProps = Readonly<{
   /** The proposed change, drawn by the kind that proposed it. */
@@ -502,6 +509,96 @@ function RoleArchiveOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
   );
 }
 
+const knownCompanyFailures = [
+  "actor_forbidden",
+  "company_already_exists",
+  "company_inactive",
+] as const;
+type KnownCompanyFailure = (typeof knownCompanyFailures)[number];
+
+function isKnownCompanyFailure(
+  code: string | null,
+): code is KnownCompanyFailure {
+  return knownCompanyFailures.some((known) => known === code);
+}
+
+/**
+ * How a Company proposal ended, in words about the Company and never a search.
+ * An executed proposal links to the Company only when its result names a path
+ * the executor could have written.
+ */
+function CompanyOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
+  const t = useTranslations("Product.Chat.proposal.company");
+  const generic = useTranslations("Product.Chat.proposal.state");
+  const created = companyCreationResultOf(view.result);
+  switch (view.status) {
+    case "confirming":
+      return (
+        <p
+          aria-busy="true"
+          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          role="status"
+        >
+          <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          {t("state.confirming")}
+        </p>
+      );
+    case "executed":
+      return (
+        <Alert role="status" variant="success">
+          <CircleCheckIcon aria-hidden="true" />
+          <AlertDescription>
+            {t("state.executed")}
+            {created === null ? null : (
+              <ChatLink
+                className="mt-1 w-fit font-medium break-words text-primary"
+                href={created.companyHref}
+              >
+                {t("state.open")}
+              </ChatLink>
+            )}
+          </AlertDescription>
+        </Alert>
+      );
+    case "partially_executed":
+      return (
+        <Alert role="status" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{generic("partiallyExecuted")}</AlertDescription>
+        </Alert>
+      );
+    case "failed":
+      return (
+        <Alert role="status" variant="destructive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertDescription>
+            {isKnownCompanyFailure(view.outcomeCode)
+              ? t(`failure.${view.outcomeCode}`)
+              : t("state.failed")}
+          </AlertDescription>
+        </Alert>
+      );
+    case "stale":
+    case "expired":
+      return (
+        <Alert role="status" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{t(`state.${view.status}`)}</AlertDescription>
+        </Alert>
+      );
+    case "dismissed":
+    case "cancelled":
+      return (
+        <Alert role="status" variant="info">
+          <InfoIcon aria-hidden="true" />
+          <AlertDescription>{t(`state.${view.status}`)}</AlertDescription>
+        </Alert>
+      );
+    case "pending":
+      return null;
+  }
+}
+
 function EndedOutcome({
   kind,
   view,
@@ -512,6 +609,8 @@ function EndedOutcome({
   switch (kind) {
     case "candidate_decisions":
       return <DecisionOutcome view={view} />;
+    case "company":
+      return <CompanyOutcome view={view} />;
     case "role_activation":
       return <RoleActivationOutcome view={view} />;
     case "role_archive":

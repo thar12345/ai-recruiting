@@ -166,6 +166,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`              | role    | none          | `exa_search` |
 | `sourcing_propose_decisions`                                                      | `candidate_decision` | role    | candidate     | None.        |
 | `roles_propose_activation`, `roles_propose_archive`                               | `hard_to_undo`       | role    | none          | None.        |
+| `companies_create`                                                                | `hard_to_undo`       | none    | none          | None.        |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -227,7 +228,26 @@ lists are in `packages/agent-tools/src/contract.ts`.
   malformed. The whole call, gate waits included, has a 20-second budget counted
   from the route's start; the web client waits 22 seconds and the route's
   `maxDuration` is 25 seconds. The result lists each company's
-  `providerCompanyId` and name, which are the only companies a brief may name.
+  `providerCompanyId` and name, which are the only companies a brief may name,
+  and each company's own `domain` when the result names one. The Exa adapter
+  keeps the result's `url`, and `runAgentCompanyLookup` reduces it to a bare host
+  with `normalizeCompanyWebsiteDomain`. A host that is an aggregator, a link
+  shortener, an IP literal or longer than 100 characters becomes null, so the
+  model is never handed a profile page as a company's website. The field is
+  optional in the contract, so a stored result from before it still parses.
+- `companies_create` proposes a new client Company from a name, an optional
+  domain and a training-use answer of `allowed` or `denied`. It writes nothing
+  itself: no door archives a Company or edits its name or domain, and the domain
+  steers paid Company Brain research, so the tool is `hard_to_undo` and only
+  proposes. It reduces the domain to a bare host, validates name, domain and
+  training use with `normalizeRoleCompanySelection`
+  (`packages/domain/src/role-intake.ts`), and refuses `state_conflict`
+  (`company_already_exists`) when `searchActiveRoleCompanies` finds an active
+  Company of the same name. That check is advisory; the Company door decides.
+  The card shows exactly the name, domain and training use the payload holds.
+  Training use is never defaulted by the tool: its input requires `allowed` or
+  `denied`, and the Company page can change the stored answer later. The tool
+  needs no focus and has no gate.
 - The search brief is the answers a search needs before one is proposed: target
   and excluded companies, location, seniority, education, compensation and
   must-haves (`packages/domain/src/sourcing-brief.ts`,
@@ -476,8 +496,8 @@ turn's fence, so the runner token never reaches tool code.
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
 - The executors are `sourcing_propose_search`, `sourcing_find_more`,
-  `sourcing_propose_decisions`, `roles_propose_activation` and
-  `roles_propose_archive`, in
+  `sourcing_propose_decisions`, `roles_propose_activation`,
+  `roles_propose_archive` and `companies_create`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
   executor never runs. Their payloads bind the brief id and version as well as
   the strategy version. The payload hash covers what the tool wrote, not a brief
@@ -492,6 +512,20 @@ turn's fence, so the runner token never reaches tool code.
   like `sourcing_run_conflict`, `sourcing_run_continuation_unavailable` or
   `run_active`, because its queued child is now the thread's newest run), and is
   the outcome whatever the present checks would say.
+- The `companies_create` executor
+  (`packages/agent-tools/src/confirmation/companies-create-executor.ts`) runs
+  `createCompany` (`packages/application/src/company-creation.ts`), the command
+  behind the New company dialog, as the confirming Member and with the proposal id
+  as the idempotency key. `private.create_company` writes the Company, its
+  `onboarding_clause` data-use policy, the Company Brain job and outbox event and
+  the `company.created` audit row in one transaction, and that row carries the
+  proposal. A repeated click or a takeover replays the Company and creates no
+  second one. The settled result is `{companyId, companySlug, replayed}`, and the
+  outbox event wakes the worker. `company_already_exists`, `company_inactive`,
+  `actor_forbidden` and `idempotency_conflict` settle `failed` under those codes,
+  an `invalid_request` settles `failed` as `payload_invalid`, and the card words
+  the first three and says only that it failed for the rest. The executor does not move the conversation's focus:
+  the card links to the Company.
 - The `sourcing_propose_decisions` executor
   (`packages/agent-tools/src/confirmation/candidate-decisions-executor.ts`)
   decides each remaining person in order through the approve or reject door, as

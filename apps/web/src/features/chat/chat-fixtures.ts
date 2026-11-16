@@ -864,6 +864,22 @@ export const roleArchiveProposalFixture: ToolResultData<"role_archive_proposal">
     roleTitle: "Staff Engineer",
   };
 
+export const companyCreateProposalFixture: ToolResultData<"company_create_proposal"> =
+  {
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    name: "Warp Synthetic",
+    primaryDomain: "warp-synthetic.test",
+    proposalId: "00000000-0000-4000-8000-000000000e51",
+    trainingUse: "denied",
+  };
+
+export const companyCreateProposalNoDomainFixture: ToolResultData<"company_create_proposal"> =
+  {
+    ...companyCreateProposalFixture,
+    primaryDomain: null,
+    trainingUse: "allowed",
+  };
+
 /** Eight rejections, three confirmed in bulk, with every kind of reason. */
 export const sourcingFeedbackFixture: ToolResultData<"sourcing_feedback"> = {
   brainReasons: [

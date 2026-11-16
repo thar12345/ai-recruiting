@@ -418,6 +418,14 @@
           "notEnoughEvidence": "Not enough evidence {count, number}",
           "protected": "{count, plural, one {# requirement is} other {# requirements are}} counted but not shown, because it tests a protected attribute."
         },
+        "companyCreateProposal": {
+          "title": "Create this Company",
+          "factsLabel": "What will be created",
+          "domain": "Website: {domain}",
+          "noDomain": "No website given",
+          "trainingUse": "Training use: {use}. You can change this on the Company page.",
+          "research": "Company research starts when you confirm."
+        },
         "findMore": {
           "title": "Find more people",
           "company": "At {company}",
@@ -492,6 +500,7 @@
           "title": "I couldn't do that",
           "invalidInput": "That request wasn't valid, so I didn't run it.",
           "jobDescriptionUnreadable": "I couldn't read that link, so I didn't create a Role. Paste the job description text instead.",
+          "companyAlreadyExists": "A Company with that name already exists, so I didn't propose a new one.",
           "actorForbidden": "You don't have access to that.",
           "notFound": "I couldn't find that.",
           "scopeMismatch": "That is outside what this chat is focused on.",
@@ -604,6 +613,23 @@
           "not_found": "I couldn't find this proposal.",
           "stale": "This proposal is out of date. Ask me to propose it again.",
           "unavailable": "That didn't go through. Try again."
+        },
+        "company": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. The Company was created and its research has started.",
+            "failed": "This didn't go through, and no Company was created.",
+            "stale": "What this was based on changed after I proposed it, so no Company was created.",
+            "expired": "This expired after 30 minutes, and no Company was created.",
+            "dismissed": "You dismissed this. No Company was created.",
+            "cancelled": "This was withdrawn before you could confirm it.",
+            "open": "Open the Company"
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to create Companies.",
+            "company_already_exists": "A Company with that name already exists, so none was created.",
+            "company_inactive": "A Company with that name exists but isn't active, so none was created."
+          }
         },
         "sourcingRun": {
           "title": "Run the saved search",
@@ -5423,6 +5449,7 @@
         "sourcingFindMore": "Find more proposal",
         "roleActivationProposal": "Role activation proposal",
         "roleArchiveProposal": "Role archive proposal",
+        "companyCreateProposal": "Company proposal",
         "sourcingFeedback": "Rejection feedback card",
         "companyBrain": "Company Brain card",
         "roleBrief": "Role context card",
@@ -5543,6 +5570,9 @@
         "approvalsOnly": "Approvals only, no reasons",
         "refusedPlanExhausted": "Refused, no searches left",
         "failedPlanExhausted": "Failed, no searches left",
+        "refusedCompanyExists": "Refused, name already taken",
+        "failedCompanyExists": "Failed, name already taken",
+        "executedCompany": "Created, with a link to the Company",
         "approvalBatch": "Approval batch",
         "partiallyExecutedBatch": "Partly decided, with an outcome per person",
         "staleBatch": "Everyone changed",

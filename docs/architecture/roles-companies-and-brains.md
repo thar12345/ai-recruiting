@@ -58,7 +58,10 @@
   Companies and replays under the `company.create` idempotency scope. It calls
   `private.record_company_data_use_policy` and
   `private.start_company_brain_generation` in the same transaction. It creates
-  no Role.
+  no Role. The New company dialog and a confirmed `companies_create` proposal
+  from the chat both reach it through `createCompany`
+  (`packages/application/src/company-creation.ts`); the chat path is described in
+  [agent-chat.md](agent-chat.md#approvals).
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.

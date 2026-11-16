@@ -13,6 +13,7 @@ import {
   companyLookupEmptyFixture,
   companyLookupFixture,
   candidateDecisionProposalFixture,
+  companyCreateProposalFixture,
   sourcingRunVerdictsEmptyFixture,
   sourcingRunVerdictsFixture,
   conflictFixture,
@@ -66,6 +67,7 @@ import {
 import {
   candidateDecisionBatchResultOf,
   candidateDecisionOutcomesOf,
+  companyCreationResultOf,
   companyHref,
   conflictMessageKey,
   parseToolCallPart,
@@ -1242,6 +1244,73 @@ describe("pack openers", () => {
         toolCallId: listCall.toolCallId,
       })),
     );
+  });
+});
+
+describe("the Company proposal view", () => {
+  it("models a Company proposal for its card without the proposal id", () => {
+    const view = toToolCallView(
+      proposedCall("company_create_proposal", companyCreateProposalFixture),
+    );
+    if (
+      view.kind !== "company_create_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed Company");
+    expect(view.view.model).toEqual({
+      name: "Warp Synthetic",
+      primaryDomain: "warp-synthetic.test",
+      trainingUse: "denied",
+    });
+    expect(JSON.stringify(view.view.model)).not.toContain(
+      companyCreateProposalFixture.proposalId,
+    );
+  });
+
+  it("reads where a confirmed proposal put the Company only from the exact result the executor writes", () => {
+    const written = {
+      companyId: ids.companyA,
+      companySlug: "warp-synthetic",
+      replayed: true,
+    };
+    expect(companyCreationResultOf(written)).toEqual({
+      companyHref: companyHref("warp-synthetic"),
+    });
+    for (const bad of [
+      null,
+      {},
+      { ...written, extra: 1 },
+      { ...written, companySlug: "Warp Synthetic" },
+      { ...written, companySlug: "a/b" },
+      { ...written, companyId: "nope" },
+      { ...written, replayed: "no" },
+    ]) {
+      expect(companyCreationResultOf(bad)).toBeNull();
+    }
+  });
+
+  it("says a Company of that name exists from the closed reason only", () => {
+    expect(
+      toToolCallView(
+        stateCall("company_create_proposal", {
+          code: "state_conflict",
+          reason: "company_already_exists",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({
+      view: { messageKey: "notices.refused.companyAlreadyExists" },
+    });
+    expect(keyExists("notices.refused.companyAlreadyExists")).toBe(true);
+    expect(
+      toToolCallView(
+        stateCall("company_create_proposal", {
+          code: "state_conflict",
+          reason: "something_internal",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
   });
 });
 

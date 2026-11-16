@@ -419,6 +419,17 @@ export type RoleArchiveProposalModel = Readonly<{
   roleTitle: string;
 }>;
 
+/**
+ * The Company a proposal card asks the Member to confirm: what will be written
+ * and what the training-use answer will be. The domain is shown as text, since
+ * it came from the Member or from a web lookup and has not been checked.
+ */
+export type CompanyCreateProposalModel = Readonly<{
+  name: string;
+  primaryDomain: string | null;
+  trainingUse: "allowed" | "denied";
+}>;
+
 /** How many decisions were made one candidate at a time and how many in bulk. */
 export type SourcingFeedbackCountsModel = Readonly<{
   agentBatch: number;
@@ -487,6 +498,7 @@ export type ToolResultModels = {
   company_brain: CompanyBrainModel;
   company_detail: CompanyDetailModel;
   company_list: CompanyListModel;
+  company_create_proposal: CompanyCreateProposalModel;
   company_lookup_results: CompanyLookupModel;
   member_identity: MemberIdentityModel;
   role_brief: RoleBriefModel;
@@ -995,6 +1007,16 @@ function toRoleArchiveProposalModel(
   };
 }
 
+function toCompanyCreateProposalModel(
+  data: ToolResultData<"company_create_proposal">,
+): CompanyCreateProposalModel {
+  return {
+    name: data.name,
+    primaryDomain: data.primaryDomain,
+    trainingUse: data.trainingUse,
+  };
+}
+
 function feedbackCounts(
   counts: Readonly<{ agentBatch: number; oneByOne: number }>,
 ): SourcingFeedbackCountsModel {
@@ -1159,6 +1181,27 @@ export function candidateDecisionOutcomesOf(
   );
 }
 
+const companyCreationResultSchema = z.strictObject({
+  companyId: z.guid(),
+  companySlug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
+  replayed: z.boolean(),
+});
+
+/**
+ * Where a confirmed Company proposal put the Company, read strictly: a result
+ * that is not exactly what the executor writes gives no link, so the card never
+ * points at a path it cannot vouch for.
+ */
+export function companyCreationResultOf(
+  result: Readonly<Record<string, unknown>> | null,
+): Readonly<{ companyHref: Route }> | null {
+  if (result === null) return null;
+  const parsed = companyCreationResultSchema.safeParse(result);
+  return parsed.success
+    ? { companyHref: companyHref(parsed.data.companySlug) }
+    : null;
+}
+
 type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
   /** The copy for a result with nothing in it, or null when it is never empty. */
   empty: (data: ToolResultData<K>) => EmptyMessageKey | null;
@@ -1287,6 +1330,11 @@ export const toolResultViews = {
     shape: "card",
     toModel: toRoleArchiveProposalModel,
   },
+  company_create_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCompanyCreateProposalModel,
+  },
   sourcing_pack: {
     empty: (data) =>
       data.matches === 0 &&
@@ -1377,10 +1425,17 @@ function roleStatusRefusalKey(reason: string): RoleStatusRefusalKey | null {
   return entry === undefined ? null : entry[1];
 }
 
+/**
+ * A Company proposal refuses a state conflict for one reason only: a Company of
+ * that name exists. The reason is never drawn.
+ */
+const companyAlreadyExistsKey = "notices.refused.companyAlreadyExists" as const;
+
 export type RefusalMessageKey =
   | (typeof refusalMessageKey)[ToolRefusalCode]
   | FindMoreRefusalKey
   | RoleStatusRefusalKey
+  | typeof companyAlreadyExistsKey
   | typeof jobDescriptionUnreadableKey;
 
 function refusalKeyOf(
@@ -1393,6 +1448,13 @@ function refusalKeyOf(
     jobDescriptionRefusalReasons.has(refusal.reason)
   ) {
     return jobDescriptionUnreadableKey;
+  }
+  if (
+    kind === "company_create_proposal" &&
+    refusal.code === "state_conflict" &&
+    refusal.reason === "company_already_exists"
+  ) {
+    return companyAlreadyExistsKey;
   }
   if (
     kind === "sourcing_find_more_proposal" &&
@@ -1615,6 +1677,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.role_archive_proposal),
+      };
+    case "company_create_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.company_create_proposal),
       };
     case "sourcing_pack":
       return {

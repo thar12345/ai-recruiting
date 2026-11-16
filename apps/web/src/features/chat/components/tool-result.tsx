@@ -48,6 +48,7 @@ import { RoleDraftCard } from "@/features/chat/components/role-draft-card";
 import { RoleListCard } from "@/features/chat/components/role-list-card";
 import { SourcingBriefCard } from "@/features/chat/components/sourcing-brief-card";
 import { SourcingFeedbackCard } from "@/features/chat/components/sourcing-feedback-card";
+import { CompanyCreateProposalSummary } from "@/features/chat/components/company-create-proposal-summary";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { SourcingQuestionCard } from "@/features/chat/components/sourcing-question-card";
 import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card";
@@ -89,6 +90,7 @@ export const toolResultComponents = {
   candidate_decision_proposal: CandidateDecisionProposalSummary,
   candidate_profile: CandidateProfileCard,
   company_brain: CompanyBrainCard,
+  company_create_proposal: CompanyCreateProposalSummary,
   company_detail: CompanyCard,
   company_list: CompanyListCard,
   company_lookup_results: CompanyLookupCard,
@@ -120,6 +122,8 @@ function proposalOutcomeKind(kind: ToolResultKind): ProposedActionOutcomeKind {
       return "role_activation";
     case "role_archive_proposal":
       return "role_archive";
+    case "company_create_proposal":
+      return "company";
     default:
       return "search";
   }
