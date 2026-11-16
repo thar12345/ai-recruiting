@@ -1094,7 +1094,7 @@
           "resultKind": "company_lookup_results",
           "status": "ok",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_question",
@@ -1277,13 +1277,13 @@
           "resultKind": "company_lookup_results",
           "status": "ok",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "company_lookup_results",
           "status": "ok",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_question",
@@ -1426,7 +1426,7 @@
           "resultKind": "company_lookup_results",
           "status": "unavailable",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_question",
@@ -1878,7 +1878,7 @@
           "resultKind": "company_lookup_results",
           "status": "ok",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_brief",
@@ -2094,7 +2094,7 @@
           "resultKind": "company_lookup_results",
           "status": "refused",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "adversarial_hand_authored",
@@ -3612,7 +3612,7 @@
           "resultKind": "company_lookup_results",
           "status": "ok",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_question",
@@ -4271,7 +4271,7 @@
           "resultKind": "company_lookup_results",
           "status": "ok",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_brief",
@@ -4519,7 +4519,7 @@
           "resultKind": "company_lookup_results",
           "status": "ok",
           "toolName": "company_lookup",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",

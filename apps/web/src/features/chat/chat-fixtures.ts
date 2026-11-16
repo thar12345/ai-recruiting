@@ -442,6 +442,7 @@ export const companyLookupFixture: ToolResultData<"company_lookup_results"> = {
   companies: [
     {
       description: "Builds payments tools for finance teams.",
+      domain: "ramp-synthetic.test",
       foundedYear: 2018,
       fundingTotalUsd: 4_700_000_000,
       headcount: 1_200,

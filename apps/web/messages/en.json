@@ -401,6 +401,7 @@
           "label": "Companies found on the web",
           "query": "Searched for: {query}",
           "listLabel": "Companies found",
+          "domain": "Website: {domain}",
           "headcount": "{count, number} people",
           "founded": "Founded {year}",
           "round": "Latest round: {round}",

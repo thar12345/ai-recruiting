@@ -36,8 +36,11 @@ describe("CompanyLookupCard", () => {
     expect(
       within(ramp!).getByText("Builds payments tools for finance teams."),
     ).toBeVisible();
+    expect(
+      within(ramp!).getByText("Website: ramp-synthetic.test"),
+    ).toBeVisible();
     expect(within(brex!).getByText("Brex")).toBeVisible();
-    expect(within(brex!).queryByText(/people|Founded/u)).toBeNull();
+    expect(within(brex!).queryByText(/people|Founded|Website/u)).toBeNull();
   });
 
   it("says how many results were left out and draws no link", () => {

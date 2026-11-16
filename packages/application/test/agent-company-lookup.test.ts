@@ -38,6 +38,7 @@ const row = (
   logoUrl: "https://example.test/logo.png",
   name: "Northwind Synthetic",
   providerCompanyId: "northwind",
+  website: "https://www.northwind-synthetic.example.test/about",
   ...overrides,
 });
 
@@ -130,6 +131,7 @@ describe("runAgentCompanyLookup", () => {
       companies: [
         {
           description: "Builds payments tools for finance teams.",
+          domain: "northwind-synthetic.example.test",
           foundedYear: 2018,
           fundingTotalUsd: 4_000_000,
           headcount: 120,
@@ -148,6 +150,39 @@ describe("runAgentCompanyLookup", () => {
       ok: true,
     });
   });
+
+  it.each([
+    ["https://www.warp-synthetic.test/about", "warp-synthetic.test"],
+    ["HTTP://Shop.Warp-Synthetic.test/", "shop.warp-synthetic.test"],
+    ["warp-synthetic.test/careers", "warp-synthetic.test"],
+    ["https://www.linkedin.com/company/warp-synthetic", null],
+    ["https://uk.linkedin.com/company/warp-synthetic", null],
+    ["https://en.wikipedia.org/wiki/Warp", null],
+    ["https://www.crunchbase.com/organization/warp", null],
+    ["https://notlinkedin.com/", "notlinkedin.com"],
+    ["https://bit.ly/warp", null],
+    [`https://${"a".repeat(60)}.${"b".repeat(60)}.test/`, null],
+    ["https://127.0.0.1/", null],
+    ["https://localhost/", null],
+    ["not a url", null],
+    [null, null],
+  ])(
+    "reports the company's own domain from the result address %j as %j",
+    async (website, expected) => {
+      const result = await runAgentCompanyLookup(
+        setup({ outcome: accepted([row({ website })]) }).dependencies,
+        command,
+      );
+      expect(result.ok && result.companies[0]?.domain).toBe(expected);
+      expect(
+        agentCompanyLookupResponseSchema.safeParse({
+          companies: result.ok ? result.companies : [],
+          droppedCount: 0,
+          outcome: "found",
+        }).success,
+      ).toBe(true);
+    },
+  );
 
   it("refuses a query that asks for an age or a gender before anything else runs", async () => {
     const fixture = setup();
@@ -422,6 +457,7 @@ describe("runAgentCompanyLookup", () => {
     );
     expect(result.ok && result.companies[0]).toEqual({
       description: "d".repeat(300),
+      domain: "northwind-synthetic.example.test",
       foundedYear: null,
       fundingTotalUsd: null,
       headcount: null,

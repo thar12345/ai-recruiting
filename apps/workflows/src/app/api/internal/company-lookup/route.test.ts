@@ -66,6 +66,7 @@ const accepted: SourcingCompanyLookupOutcome = {
       latestRound: null,
       name: secretName,
       providerCompanyId: "northwind",
+      website: "https://www.northwind-synthetic.example.test/about",
     },
   ],
 };
@@ -169,7 +170,13 @@ describe("the company lookup route", () => {
     const body: unknown = await response.json();
     expect(agentCompanyLookupResponseSchema.parse(body)).toEqual(body);
     expect(body).toMatchObject({
-      companies: [{ name: secretName, providerCompanyId: "northwind" }],
+      companies: [
+        {
+          domain: "northwind-synthetic.example.test",
+          name: secretName,
+          providerCompanyId: "northwind",
+        },
+      ],
       droppedCount: 0,
       outcome: "found",
     });

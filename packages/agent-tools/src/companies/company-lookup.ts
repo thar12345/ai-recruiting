@@ -24,6 +24,7 @@ const failures = {
 
 const modelCompany = z.strictObject({
   description: z.string().nullable(),
+  domain: z.string().nullable(),
   foundedYear: z.int().nullable(),
   headcount: z.int().nullable(),
   headquarters: z.string().nullable(),
@@ -49,6 +50,7 @@ function modelCompanyOf(company: Company, descriptionBytes: number) {
       descriptionBytes === 0 || company.description === null
         ? null
         : cutToJsonBytes(company.description, descriptionBytes),
+    domain: company.domain ?? null,
     foundedYear: company.foundedYear,
     headcount: company.headcount,
     headquarters: place === "" ? null : boundedText(place, 40),
@@ -92,8 +94,10 @@ function toModel(data: z.infer<typeof output>): ModelOutput {
 
 /**
  * Searches companies on the web through the workflows app and returns the
- * provider's id and name for each, which are the only companies a search brief
- * may name. It acts freely and its cost is recorded against the call: at most ten
+ * provider's id, name and, when the result names the company's own site, its
+ * domain, which is what a Company created from the chat may take as its own.
+ * The provider's id and name are the only companies a search brief may name.
+ * It acts freely and its cost is recorded against the call: at most ten
  * lookups reach the provider in a turn, and a call is never sent twice.
  *
  * It has no gate, so it is offered whatever the `exa_search` flag says, which
@@ -146,5 +150,5 @@ export const companyLookup = defineAgentTool({
   scope: "none",
   tier: "ai_work",
   toModel,
-  version: 1,
+  version: 2,
 });

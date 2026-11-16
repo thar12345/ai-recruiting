@@ -60,13 +60,18 @@ describe("company_lookup", () => {
   });
 
   it("returns what the lookup found, with the query, and the model reads ids and names", async () => {
-    const { context, lookup } = setup();
+    const { context, lookup } = setup({
+      companies: [fakeLookedUpCompany({ domain: "northwind-synthetic.test" })],
+      droppedCount: 0,
+      outcome: "found",
+    });
     const outcome = await run(context, request);
     expect(lookup.requests).toEqual([request]);
     expect(outcome.result).toMatchObject({
       data: {
         companies: [
           {
+            domain: "northwind-synthetic.test",
             name: "Northwind Synthetic",
             providerCompanyId: "northwind-synthetic",
           },
@@ -80,6 +85,7 @@ describe("company_lookup", () => {
     expect(outcome.model).toMatchObject({
       companies: [
         {
+          domain: "northwind-synthetic.test",
           headquarters: "Austin, United States",
           latestRound: "Series B",
           name: "Northwind Synthetic",
@@ -95,6 +101,7 @@ describe("company_lookup", () => {
     const companies = Array.from({ length: 10 }, (_, index) =>
       fakeLookedUpCompany({
         description: "d".repeat(300),
+        domain: `${"d".repeat(60)}.${"e".repeat(34)}.test`,
         headquarters: { city: "C".repeat(100), country: "K".repeat(100) },
         latestRound: { amountUsd: 1, date: "2025-01", name: "R".repeat(100) },
         name: `Company ${String(index)} ${"n".repeat(180)}`,
@@ -111,6 +118,12 @@ describe("company_lookup", () => {
       new TextEncoder().encode(JSON.stringify(outcome.model)).length,
     ).toBeLessThanOrEqual(modelOutputByteLimit);
     expect(outcome.model).toMatchObject({ truncated: true });
+  });
+
+  it("gives the model a null domain for a company whose result named none, so a v1 result still reads", async () => {
+    const { context } = setup();
+    const outcome = await run(context, request);
+    expect(outcome.model).toMatchObject({ companies: [{ domain: null }] });
   });
 
   it("refuses a query that asks for an age or a gender without calling the port", async () => {

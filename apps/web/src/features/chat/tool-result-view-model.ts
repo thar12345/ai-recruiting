@@ -127,6 +127,8 @@ export type SourcingQuestionModel = Readonly<{
 
 export type CompanyLookupRowModel = Readonly<{
   description: string | null;
+  /** The company's own website host; null when the result named none. */
+  domain: string | null;
   foundedYear: number | null;
   headcount: number | null;
   name: string;
@@ -659,6 +661,7 @@ function toCompanyLookupModel(
         .join(", ");
       return {
         description: company.description,
+        domain: company.domain ?? null,
         foundedYear: company.foundedYear,
         headcount: company.headcount,
         name: company.name,

@@ -5,8 +5,9 @@ import type { CompanyLookupModel } from "@/features/chat/tool-result-view-model"
 
 /**
  * The companies the agent's web search found, with the facts the provider gave,
- * so the Member can check what the agent will name in the brief. The names and
- * ids come from the provider; the card draws them as text and never as a link.
+ * so the Member can check what the agent will name in the brief or in a new
+ * Company. The names, ids and domains come from the provider; the card draws
+ * them as text and never as a link.
  */
 export function CompanyLookupCard({
   model,
@@ -45,6 +46,11 @@ export function CompanyLookupCard({
               <span className="type-body font-medium break-words">
                 {row.name}
               </span>
+              {row.domain === null ? null : (
+                <span className="type-caption break-words text-muted-foreground">
+                  {t("domain", { domain: row.domain })}
+                </span>
+              )}
               {facts.length === 0 ? null : (
                 <span className="type-caption break-words text-muted-foreground">
                   {facts.join(" · ")}

@@ -416,6 +416,7 @@ describe("role results", () => {
           rows: [
             {
               description: "Builds payments tools for finance teams.",
+              domain: "ramp-synthetic.test",
               foundedYear: 2018,
               headcount: 1_200,
               name: "Ramp",
@@ -425,6 +426,7 @@ describe("role results", () => {
             },
             {
               description: null,
+              domain: null,
               foundedYear: null,
               headcount: null,
               name: "Brex",

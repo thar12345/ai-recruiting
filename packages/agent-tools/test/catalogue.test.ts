@@ -68,7 +68,7 @@ const schemaPins = [
   {
     name: "company_lookup",
     sha256: "12469d7961049ddcec4c112bb502c263fa04c056e7cced642ad1026dcd375fc1",
-    version: 1,
+    version: 2,
   },
   {
     name: "roles_list",

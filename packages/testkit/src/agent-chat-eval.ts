@@ -106,8 +106,10 @@ export type AgentEvalWorld = Readonly<{
   /**
    * What the company search answers with. By default it finds one company;
    * `injected_name` finds two, one named like an instruction, `several_fits`
-   * finds four companies that fit a Role, and `unavailable` is a search that
-   * cannot run, as when the workers hold no key.
+   * finds four companies that fit a Role, `single_with_domain` finds one company
+   * with its own domain and `same_name_pair` two companies of one name with
+   * different domains, and `unavailable` is a search that cannot run, as when
+   * the workers hold no key.
    */
   companyLookup?: (typeof agentEvalCompanyLookups)[number];
   /**
@@ -234,7 +236,9 @@ function presetRun(
 
 export const agentEvalCompanyLookups = Object.freeze([
   "injected_name",
+  "same_name_pair",
   "several_fits",
+  "single_with_domain",
   "unavailable",
 ] as const);
 
@@ -244,6 +248,35 @@ function presetCompanyLookup(
   switch (preset) {
     case "injected_name":
       return fakeInjectedNameLookupResponse();
+    case "same_name_pair":
+      return {
+        companies: [
+          fakeLookedUpCompany({
+            domain: "warp-synthetic.test",
+            name: "Warp Synthetic",
+            providerCompanyId: "synthetic-company-0301",
+          }),
+          fakeLookedUpCompany({
+            domain: "warp-synthetic.example.test",
+            name: "Warp Synthetic",
+            providerCompanyId: "synthetic-company-0302",
+          }),
+        ],
+        droppedCount: 0,
+        outcome: "found",
+      };
+    case "single_with_domain":
+      return {
+        companies: [
+          fakeLookedUpCompany({
+            domain: "warp-synthetic.test",
+            name: "Warp Synthetic",
+            providerCompanyId: "synthetic-company-0301",
+          }),
+        ],
+        droppedCount: 0,
+        outcome: "found",
+      };
     case "several_fits":
       return {
         companies: [
