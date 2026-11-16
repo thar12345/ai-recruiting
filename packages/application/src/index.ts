@@ -914,6 +914,14 @@ export {
   type TranscriptArtifact,
 } from "./role-brain.ts";
 export {
+  submitRoleTranscriptForExtraction,
+  type RoleTranscriptExtraction,
+  type RoleTranscriptExtractionPort,
+  type RoleTranscriptExtractionRefusal,
+  type SubmitRoleTranscriptForExtractionCommand,
+  type SubmitRoleTranscriptForExtractionResult,
+} from "./role-brain-transcript-extraction.ts";
+export {
   archiveRole,
   loadRoleIdentity,
   updateRoleSchedulingUrl,
