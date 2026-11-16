@@ -1105,6 +1105,100 @@ describe("parseToolCallPart", () => {
     });
   });
 
+  it("draws a stored version 1 brief result, change included, as the version 2 one with the same rows", () => {
+    const v1Item = (item: object) =>
+      Object.fromEntries(
+        Object.entries(item).filter(
+          ([field]) => field !== "citations" && field !== "skipReason",
+        ),
+      );
+    const { brief } = sourcingBriefChangedFixture;
+    const v1Brief = {
+      items: Object.fromEntries(
+        Object.entries(brief.items)
+          .filter(([key]) => key !== "company_type")
+          .map(([key, item]) => [key, v1Item(item)]),
+      ),
+      pendingQuestion: null,
+      roleBrainVersionId: brief.roleBrainVersionId,
+      schemaVersion: 1,
+    };
+    const [changed] = sourcingBriefChangedFixture.change?.items ?? [];
+    const v1State = {
+      data: {
+        ...sourcingBriefChangedFixture,
+        brief: v1Brief,
+        change: {
+          ...sourcingBriefChangedFixture.change,
+          items: [
+            {
+              ...changed,
+              after: v1Item(changed?.after ?? {}),
+              before: v1Item(changed?.before ?? {}),
+            },
+          ],
+        },
+      },
+      replayed: false,
+      status: "ok",
+    };
+    const part = parseToolCallPart(call("sourcing_brief", v1State));
+    expect(part.type).toBe("tool");
+    const viewOfV1 = toToolCallView(
+      okCall("sourcing_brief", sourcingBriefChangedFixture),
+    );
+    if (part.type !== "tool") return;
+    expect(toToolCallView(part.call)).toEqual(viewOfV1);
+  });
+
+  it("leaves a question result the card does not draw yet unsupported", () => {
+    const ok = (data: unknown) => ({ data, replayed: false, status: "ok" });
+    const cardForm = {
+      kind: "card",
+      questions: [
+        {
+          itemKey: "seniority",
+          kind: "choice",
+          options: [
+            {
+              answer: {
+                any: true,
+                leadsTeam: null,
+                levels: [],
+                maxYears: null,
+                minYears: null,
+              },
+              label: "Any",
+              recommended: true,
+            },
+          ],
+          recommendedFrom: { source: "agent" },
+          required: true,
+          text: "How senior?",
+        },
+      ],
+      roleId: ids.roleA1,
+      toolCallId: sourcingQuestionLocationFixture.toolCallId,
+      versionNumber: 2,
+    };
+    expect(parseToolCallPart(call("sourcing_question", ok(cardForm)))).toEqual(
+      unsupported,
+    );
+    expect(
+      parseToolCallPart(
+        call(
+          "sourcing_question",
+          ok({ ...sourcingQuestionLocationFixture, itemKey: "company_type" }),
+        ),
+      ),
+    ).toEqual(unsupported);
+    expect(
+      parseToolCallPart(
+        call("sourcing_question", ok(sourcingQuestionLocationFixture)),
+      ),
+    ).toMatchObject({ call: { kind: "sourcing_question" }, type: "tool" });
+  });
+
   it("returns a typed call for a pack and refuses one whose verdicts do not match its requirements", () => {
     const state = {
       data: sourcingPackFixture,

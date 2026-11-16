@@ -1,7 +1,7 @@
 import {
   emptySourcingBrief,
   sourcingChecklistRequirementV2Schema,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import { describe, expect, it } from "vitest";
 
@@ -18,9 +18,9 @@ import {
 
 const versionId = "11111111-1111-4111-8111-111111111111";
 
-type Items = SourcingBriefV1["items"];
+type Items = SourcingBrief["items"];
 
-function briefWith(items: Partial<Items>): SourcingBriefV1 {
+function briefWith(items: Partial<Items>): SourcingBrief {
   const empty = emptySourcingBrief(versionId);
   return { ...empty, items: { ...empty.items, ...items } };
 }
@@ -41,6 +41,8 @@ describe("sourcing brief grounding", () => {
   const brief = briefWith({
     excluded_companies: {
       answer: companies([["exa-9", "Initech"]]),
+      citations: [],
+      skipReason: null,
       source: "member",
       status: "answered",
     },
@@ -49,6 +51,8 @@ describe("sourcing brief grounding", () => {
         ["exa-1", "acme (guess)"],
         ["exa-2", "Globex"],
       ]),
+      citations: [],
+      skipReason: null,
       source: "member",
       status: "answered",
     },
@@ -82,6 +86,8 @@ describe("sourcing brief grounding", () => {
             `Company ${String(index)}`,
           ]),
         ),
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -109,6 +115,8 @@ describe("sourcing brief protected attributes", () => {
     briefWith({
       must_haves: {
         answer: { mustHaves: [{ origin, text: "Under 30 and female" }] },
+        citations: [],
+        skipReason: null,
         source: origin,
         status: "answered",
       },
@@ -144,6 +152,8 @@ describe("sourcing brief protected attributes", () => {
             { origin: "agent", text: "Five years of payments experience" },
           ],
         },
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -157,6 +167,8 @@ describe("sourcing brief protected attributes", () => {
     const brief = briefWith({
       compensation: {
         answer: { currency: null, max: null, min: null, note: "women only" },
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -167,6 +179,8 @@ describe("sourcing brief protected attributes", () => {
           schools: [],
         },
         requiredBecause: null,
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -178,11 +192,15 @@ describe("sourcing brief protected attributes", () => {
           relocationOk: null,
           workMode: "any",
         },
+        citations: [],
+        skipReason: null,
         source: "role_brain",
         status: "answered",
       },
       target_companies: {
         answer: { ...companies([]), description: "teams of men under 35" },
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -205,6 +223,8 @@ describe("sourcing brief protected attributes", () => {
         answer: {
           mustHaves: [{ origin: "agent", text: "10+ years of experience" }],
         },
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -218,6 +238,8 @@ describe("sourcing brief protected attributes", () => {
     const brief = briefWith({
       target_companies: {
         answer: companies([["exa-7", "Young & Rubicam"]]),
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -246,9 +268,9 @@ describe("sourcing brief education requirement", () => {
     versionId,
   };
   const required = (
-    requiredBecause: SourcingBriefV1["items"]["education"]["requiredBecause"],
+    requiredBecause: SourcingBrief["items"]["education"]["requiredBecause"],
     briefVersion: string | null = versionId,
-  ): SourcingBriefV1 => {
+  ): SourcingBrief => {
     const empty = emptySourcingBrief(briefVersion);
     return {
       ...empty,
@@ -341,12 +363,22 @@ describe("sourcing brief code requirements", () => {
     const brief = briefWith({
       excluded_companies: {
         answer: anyAnswer,
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
-      location: { answer: anyLocation, source: "member", status: "answered" },
+      location: {
+        answer: anyLocation,
+        citations: [],
+        skipReason: null,
+        source: "member",
+        status: "answered",
+      },
       target_companies: {
         answer: anyAnswer,
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
@@ -358,6 +390,8 @@ describe("sourcing brief code requirements", () => {
     const brief = briefWith({
       excluded_companies: {
         answer: { ...companies([["exa-9", "Initech"]]), quantifier: "current" },
+        citations: [],
+        skipReason: null,
         source: "agent",
         status: "answered",
       },
@@ -369,6 +403,8 @@ describe("sourcing brief code requirements", () => {
           relocationOk: null,
           workMode: "hybrid",
         },
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
@@ -380,6 +416,8 @@ describe("sourcing brief code requirements", () => {
           ]),
           quantifier: "current",
         },
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
@@ -429,11 +467,15 @@ describe("sourcing brief code requirements", () => {
           relocationOk: null,
           workMode: "any",
         },
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
       target_companies: {
         answer: { ...companies([]), description: "seed-stage fintechs" },
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
@@ -450,6 +492,8 @@ describe("sourcing brief code requirements", () => {
             `A synthetic company named number ${String(index)}`,
           ]),
         ),
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },

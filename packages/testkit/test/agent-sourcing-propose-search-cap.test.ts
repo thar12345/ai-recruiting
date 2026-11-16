@@ -26,6 +26,8 @@ import {
 
 const answered = <A>(answer: A) => ({
   answer,
+  citations: [],
+  skipReason: null,
   source: "member" as const,
   status: "answered" as const,
 });

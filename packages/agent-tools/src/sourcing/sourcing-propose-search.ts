@@ -14,7 +14,7 @@ import {
   sourcingQueryPlanMaximumResultsPerVariant,
   sourcingSearchProposalMaximumQueryLength,
   toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
   type ToolResultData,
 } from "@provena/contracts";
 import { z } from "zod";
@@ -108,7 +108,7 @@ const maximumNameLength = 100;
 const maximumMustHaveLength = 200;
 
 function companiesSummary(
-  item: SourcingBriefV1["items"]["target_companies"],
+  item: SourcingBrief["items"]["target_companies"],
 ): ToolResultData<"sourcing_search_proposal">["brief"]["targetCompanies"] {
   const answer = item.answer;
   if (answer === null) {
@@ -133,7 +133,7 @@ function companiesSummary(
 
 /** The brief as the card says it: only what the search was built from. */
 function briefSummary(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   versionNumber: number,
 ): ToolResultData<"sourcing_search_proposal">["brief"] {
   const { education, location, must_haves: mustHaves, seniority } = brief.items;

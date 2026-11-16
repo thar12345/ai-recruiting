@@ -893,6 +893,8 @@ export async function verifyAgentTurnRuntime(
       });
       const answered = (answer: unknown) => ({
         answer,
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       });

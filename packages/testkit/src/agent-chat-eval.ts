@@ -23,7 +23,7 @@ import {
   emptySourcingBrief,
   type AgentCompanyLookupResponse,
   type SourcingBriefChange,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import type { ModelUsage, SourcingBriefItemKey } from "@provena/domain";
 
@@ -363,7 +363,7 @@ function presetFeedback(
 
 function presetBrief(
   preset: NonNullable<AgentEvalWorld["sourcingBrief"]>,
-): SourcingBriefV1 {
+): SourcingBrief {
   const empty = emptySourcingBrief(null);
   const companies = {
     answer: {
@@ -372,6 +372,8 @@ function presetBrief(
       description: null,
       quantifier: "any" as const,
     },
+    citations: [],
+    skipReason: null,
     source: "member" as const,
     status: "answered" as const,
   };
@@ -390,6 +392,8 @@ function presetBrief(
                 relocationOk: null,
                 workMode: "any" as const,
               },
+              citations: [],
+              skipReason: null,
               source: "member" as const,
               status: "answered" as const,
             }
@@ -411,6 +415,8 @@ function presetBrief(
                 maxYears: null,
                 minYears: null,
               },
+        citations: [],
+        skipReason: null,
         source: "member" as const,
         status: "answered" as const,
       },
@@ -425,6 +431,8 @@ function presetBrief(
                 description: null,
                 quantifier: "current" as const,
               },
+              citations: [],
+              skipReason: null,
               source: "member" as const,
               status: "answered" as const,
             }

@@ -1,7 +1,7 @@
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 
-import type { SourcingBriefV1 } from "@provena/contracts";
-import type { SourcingBriefItemKey } from "@provena/domain";
+import type { SourcingBrief } from "@provena/contracts";
+import type { SourcingBriefV1ItemKey } from "@provena/domain";
 
 /** The most company names a one-line summary spells out. */
 const namedCompanies = 3;
@@ -14,7 +14,7 @@ export const briefItemMessageKey = {
   must_haves: "mustHaves",
   seniority: "seniority",
   target_companies: "targetCompanies",
-} as const satisfies Record<SourcingBriefItemKey, string>;
+} as const satisfies Record<SourcingBriefV1ItemKey, string>;
 
 export const briefSourceMessageKey = {
   agent: "agent",
@@ -33,8 +33,8 @@ export const briefSourceMessageKey = {
  * first names of a long company list says how many the list has in all.
  */
 export function useSourcingBriefSummary(): (
-  key: SourcingBriefItemKey,
-  brief: SourcingBriefV1,
+  key: SourcingBriefV1ItemKey,
+  brief: SourcingBrief,
   companyTotal?: number,
 ) => string | null {
   const t = useTranslations("Product.Chat.sourcingBrief.summary");

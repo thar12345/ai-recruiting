@@ -11,17 +11,18 @@ import {
   sourcingBriefMaximumMustHaves,
   sourcingBriefMaximumPlaces,
   sourcingBriefMaximumTextLength,
+  sourcingBriefPendingItemKeys,
   sourcingBriefSeniorityLevels,
   sourcingBriefWorkModes,
   sourcingBriefQuantifiers,
   toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import {
-  sourcingBriefItemKeys,
+  sourcingBriefV1ItemKeys,
   sourcingBriefSkipRefusal,
   sourcingBriefSources,
-  type SourcingBriefItemKey,
+  type SourcingBriefV1ItemKey,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -99,7 +100,7 @@ const change = z.strictObject({
   educationRequiredBy: z
     .enum(["member", "not_required", "role_brain"])
     .nullable(),
-  item: z.enum(sourcingBriefItemKeys),
+  item: z.enum(sourcingBriefV1ItemKeys),
   origin: z.enum(sourcingBriefSources),
   roleBrainOrdinal: z.number().int().min(0).max(200).nullable(),
   status: z.enum(["answered", "open", "skipped"]),
@@ -113,7 +114,7 @@ const input = z.strictObject({
 });
 
 const fieldsByItem: Readonly<
-  Record<SourcingBriefItemKey, readonly (keyof Answer)[]>
+  Record<SourcingBriefV1ItemKey, readonly (keyof Answer)[]>
 > = {
   compensation: ["currency", "max", "min", "note"],
   education: ["any", "degreeLevels", "fields", "schools"],
@@ -135,7 +136,7 @@ const answerFieldsText = Object.entries(fieldsByItem)
  * the mix only as a generic invalid brief.
  */
 const detailFieldsByItem: Readonly<
-  Partial<Record<SourcingBriefItemKey, readonly (keyof Answer)[]>>
+  Partial<Record<SourcingBriefV1ItemKey, readonly (keyof Answer)[]>>
 > = {
   education: ["degreeLevels", "fields", "schools"],
   excluded_companies: ["companies", "description"],
@@ -146,7 +147,7 @@ const detailFieldsByItem: Readonly<
 
 /** The item's own answer from the flat one, or why the flat one cannot be it. */
 function answerFor(
-  item: SourcingBriefItemKey,
+  item: SourcingBriefV1ItemKey,
   flat: Answer,
 ):
   | Readonly<{ answer: unknown; ok: true }>
@@ -227,7 +228,7 @@ function answerFor(
 }
 
 type Applied =
-  | Readonly<{ brief: SourcingBriefV1; ok: true }>
+  | Readonly<{ brief: SourcingBrief; ok: true }>
   | Readonly<{ ok: false; reason: string }>;
 
 /**
@@ -264,7 +265,7 @@ function educationIsFromMember(
 
 /** One change on a brief. The `brief` it is given is never modified. */
 function applyChange(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   entry: Change,
   roleBrainVersionId: string | null,
   memberMessage: string | null,
@@ -364,11 +365,29 @@ function applyChange(
       // is educationRequiredBy not_required.
       return { ok: false, reason: "required_education_needs_details" };
     }
-    stored = { answer: built.answer, source: entry.origin, status: "answered" };
+    stored = {
+      answer: built.answer,
+      citations: [],
+      skipReason: null,
+      source: entry.origin,
+      status: "answered",
+    };
   } else if (entry.status === "skipped") {
-    stored = { answer: null, source: entry.origin, status: "skipped" };
+    stored = {
+      answer: null,
+      citations: [],
+      skipReason: "no_preference",
+      source: entry.origin,
+      status: "skipped",
+    };
   } else {
-    stored = { answer: null, source: null, status: "open" };
+    stored = {
+      answer: null,
+      citations: [],
+      skipReason: null,
+      source: null,
+      status: "open",
+    };
   }
   const next = {
     ...brief,
@@ -379,11 +398,12 @@ function applyChange(
           ? { ...(stored as object), requiredBecause }
           : stored,
     },
-  } as SourcingBriefV1;
+  } as SourcingBrief;
   const resolved = entry.status !== "open";
   return {
     brief:
-      resolved && next.pendingQuestion?.itemKey === item
+      resolved &&
+      sourcingBriefPendingItemKeys(next.pendingQuestion).includes(item)
         ? { ...next, pendingQuestion: null }
         : next,
     ok: true,

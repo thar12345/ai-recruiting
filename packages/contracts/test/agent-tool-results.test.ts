@@ -1012,11 +1012,11 @@ describe("tool result envelope schemas", () => {
 describe("the sourcing_brief result", () => {
   const schema = toolResultDataSchemas.sourcing_brief;
 
-  it("refuses a brief that is not a version 1 brief and a readiness that names no item", () => {
+  it("refuses a brief of an unknown version and a readiness that names no item", () => {
     expect(
       schema.safeParse({
         ...samples.sourcing_brief,
-        brief: { ...samples.sourcing_brief.brief, schemaVersion: 2 },
+        brief: { ...samples.sourcing_brief.brief, schemaVersion: 3 },
       }).success,
     ).toBe(false);
     expect(
@@ -1027,6 +1027,109 @@ describe("the sourcing_brief result", () => {
     ).toBe(false);
     expect(
       schema.safeParse({ ...samples.sourcing_brief, source: "system" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("the sourcing_brief result of a stored version 1 brief", () => {
+  const schema = toolResultDataSchemas.sourcing_brief;
+
+  it("reads a version 1 brief as version 2 with the same answers", () => {
+    const answer = {
+      any: false,
+      countryCodes: ["US"],
+      places: [],
+      relocationOk: null,
+      workMode: "remote",
+    };
+    const open = { answer: null, source: null, status: "open" };
+    const v1 = {
+      items: {
+        compensation: open,
+        education: { ...open, requiredBecause: null },
+        excluded_companies: open,
+        location: { answer, source: "member", status: "answered" },
+        must_haves: open,
+        seniority: { answer: null, source: "member", status: "skipped" },
+        target_companies: open,
+      },
+      pendingQuestion: { itemKey: "location", toolCallId: guid, turnId: guid },
+      roleBrainVersionId: null,
+      schemaVersion: 1,
+    };
+    const parsed = schema.parse({ ...samples.sourcing_brief, brief: v1 });
+    expect(parsed.brief.schemaVersion).toBe(2);
+    expect(parsed.brief.items.location.answer).toEqual(answer);
+    expect(parsed.brief.items.seniority).toMatchObject({
+      skipReason: "no_preference",
+      status: "skipped",
+    });
+    expect(parsed.brief.pendingQuestion).toEqual({
+      itemKey: "location",
+      kind: "item",
+      toolCallId: guid,
+      turnId: guid,
+    });
+  });
+});
+
+describe("the sourcing_question result", () => {
+  const schema = toolResultDataSchemas.sourcing_question;
+  const card = {
+    kind: "card",
+    questions: [
+      {
+        itemKey: "company_type",
+        kind: "choice",
+        options: [
+          {
+            answer: {
+              any: false,
+              description: null,
+              fundingStages: ["series_b"],
+              highGrowth: null,
+              industries: ["Fintech"],
+              minTotalRaisedUsd: null,
+            },
+            label: "Fintech, Series B+",
+            recommended: true,
+          },
+        ],
+        recommendedFrom: { source: "job_description" },
+        required: false,
+        text: "What kind of companies?",
+      },
+    ],
+    roleId: guid,
+    toolCallId: guid,
+    versionNumber: 2,
+  };
+
+  it("reads the one-item form and the card form", () => {
+    expect(schema.safeParse(samples.sourcing_question).success).toBe(true);
+    expect(schema.safeParse(card).success).toBe(true);
+  });
+
+  it("refuses a card without a question, with a stray key, or with a question missing `required`", () => {
+    expect(schema.safeParse({ ...card, questions: [] }).success).toBe(false);
+    expect(schema.safeParse({ ...card, extra: true }).success).toBe(false);
+    const unrequired = { ...card.questions[0], required: undefined };
+    expect(schema.safeParse({ ...card, questions: [unrequired] }).success).toBe(
+      false,
+    );
+    expect(
+      schema.safeParse({
+        ...card,
+        questions: [
+          {
+            ...card.questions[0],
+            options: [
+              ...(card.questions[0]?.options ?? []),
+              { ...card.questions[0]?.options[0], label: "Another" },
+            ],
+          },
+        ],
+      }).success,
     ).toBe(false);
   });
 });
@@ -1063,6 +1166,40 @@ describe("the sourcing_brief change", () => {
     expect(schema.safeParse(samples.sourcing_brief).success).toBe(true);
     expect(
       schema.safeParse({ ...samples.sourcing_brief, change }).success,
+    ).toBe(true);
+  });
+
+  it("reads version 1 items of a stored change as version 2 items, and takes version 2 items as they are", () => {
+    const parsed = schema.parse({ ...samples.sourcing_brief, change });
+    expect(parsed.change?.items[0]?.after).toMatchObject({
+      citations: [],
+      skipReason: null,
+      status: "answered",
+    });
+    const v2 = (item: Record<string, unknown>) => ({
+      ...item,
+      citations: [],
+      skipReason: null,
+    });
+    const current = {
+      ...change,
+      items: [
+        {
+          ...change.items[0],
+          after: v2(levels(["mid"])),
+          before: v2(levels(["senior"])),
+        },
+      ],
+    };
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, change: current }).success,
+    ).toBe(true);
+    const mixed = {
+      ...current,
+      items: [{ ...current.items[0], before: levels(["senior"]) }],
+    };
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, change: mixed }).success,
     ).toBe(true);
   });
 

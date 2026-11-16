@@ -11,18 +11,18 @@ import {
   type CandidateDecisionBatchReasonCode,
   type CandidateDecisionBatchResult,
   type SourcingBriefChange,
-  type SourcingBriefV1,
+  type SourcingBrief,
   type SourcingRequirementVerdict,
   type ToolRefusalCode,
   type ToolResultData,
   type ToolResultKind,
 } from "@provena/contracts";
 import {
-  sourcingBriefItemKeys,
+  sourcingBriefV1ItemKeys,
   sourcingBriefItemRequired,
   type RoleDashboardFilter,
   type RoleLifecycleStatus,
-  type SourcingBriefItemKey,
+  type SourcingBriefV1ItemKey,
 } from "@provena/domain";
 
 import type { CompanyAvatarProps } from "@/features/companies/components/company-avatar";
@@ -114,8 +114,8 @@ export type SourcingQuestionSuggestionModel = Readonly<{
 
 /** One question about one brief item, and what the card needs to ask it. */
 export type SourcingQuestionModel = Readonly<{
-  itemKey: SourcingBriefItemKey;
-  progress: ToolResultData<"sourcing_question">["progress"];
+  itemKey: SourcingBriefV1ItemKey;
+  progress: ToolResultData<"sourcing_brief">["progress"];
   required: boolean;
   roleId: string;
   skippable: boolean;
@@ -173,7 +173,10 @@ export type SourcingBriefModel = Readonly<{
   brief: ToolResultData<"sourcing_brief">["brief"];
   /** What this save changed in an answer already given, or null. */
   change: SourcingBriefChangeModel | null;
-  items: readonly Readonly<{ key: SourcingBriefItemKey; required: boolean }>[];
+  items: readonly Readonly<{
+    key: SourcingBriefV1ItemKey;
+    required: boolean;
+  }>[];
   progress: ToolResultData<"sourcing_brief">["progress"];
   ready: boolean;
   roleId: string;
@@ -186,10 +189,10 @@ export type SourcingBriefModel = Readonly<{
  * words it uses for every answer. `direction` is only ever set for seniority.
  */
 export type SourcingBriefChangeItemModel = Readonly<{
-  after: SourcingBriefV1;
-  before: SourcingBriefV1;
+  after: SourcingBrief;
+  before: SourcingBrief;
   direction: "higher" | "lower" | null;
-  key: SourcingBriefItemKey;
+  key: SourcingBriefV1ItemKey;
 }>;
 
 export type SourcingBriefChangeModel = Readonly<{
@@ -361,7 +364,7 @@ export type SourcingRunProposalModel = Readonly<{
  * items are open, and `rowKeys` names the rows worth drawing.
  */
 export type SourcingSearchProposalModel = Readonly<{
-  briefAnswers: SourcingBriefV1;
+  briefAnswers: SourcingBrief;
   briefVersionNumber: number;
   companyName: string;
   /** How many companies each list names in all; the brief holds the first few. */
@@ -375,7 +378,7 @@ export type SourcingSearchProposalModel = Readonly<{
   roleHref: Route;
   roleTitle: string;
   /** The brief rows worth drawing, in the order the brief asks. */
-  rowKeys: readonly SourcingBriefItemKey[];
+  rowKeys: readonly SourcingBriefV1ItemKey[];
   searches: readonly Readonly<{ numResults: number; query: string }>[];
 }>;
 
@@ -467,7 +470,7 @@ export type SourcingFeedbackModel = Readonly<{
   /** How many searches the counts cover: the search and the ones it continued. */
   runCount: number;
   standardReasons: readonly Readonly<{
-    briefItem: SourcingBriefItemKey;
+    briefItem: SourcingBriefV1ItemKey;
     code: ToolResultData<"sourcing_feedback">["standardReasons"][number]["code"];
     counts: SourcingFeedbackCountsModel;
     direction: "higher" | "lower" | null;
@@ -737,8 +740,13 @@ function toSourcingRunVerdictsModel(
 function toSourcingQuestionModel(
   data: ToolResultData<"sourcing_question">,
 ): SourcingQuestionModel {
+  const itemKey = "kind" in data ? null : v1ItemKey(data.itemKey);
+  if ("kind" in data || itemKey === null) {
+    // parseKnown refuses these until the question card draws them.
+    throw new Error("This question result has no view yet.");
+  }
   return {
-    itemKey: data.itemKey,
+    itemKey,
     progress: data.progress,
     required: data.required,
     roleId: data.roleId,
@@ -755,12 +763,14 @@ function toSourcingQuestionModel(
 
 /** The brief with one changed item as it stood, or as it stands. */
 function briefWithChangedItem(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   change: SourcingBriefChange["items"][number],
   side: "after" | "before",
-): SourcingBriefV1 {
+): SourcingBrief {
   const { items } = brief;
   switch (change.item) {
+    case "company_type":
+      return { ...brief, items: { ...items, company_type: change[side] } };
     case "compensation":
       return { ...brief, items: { ...items, compensation: change[side] } };
     case "education":
@@ -782,18 +792,27 @@ function briefWithChangedItem(
 }
 
 function toSourcingBriefChangeModel(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   change: SourcingBriefChange | undefined,
 ): SourcingBriefChangeModel | null {
   if (change === undefined) return null;
+  // The card has no row for company_type until the brief asks about it.
+  const items = change.items.flatMap((item) =>
+    item.item === "company_type"
+      ? []
+      : [
+          {
+            after: briefWithChangedItem(brief, item, "after"),
+            before: briefWithChangedItem(brief, item, "before"),
+            direction: item.direction,
+            key: item.item,
+          },
+        ],
+  );
+  if (items.length === 0) return null;
   return {
     fromVersion: change.fromVersion,
-    items: change.items.map((item) => ({
-      after: briefWithChangedItem(brief, item, "after"),
-      before: briefWithChangedItem(brief, item, "before"),
-      direction: item.direction,
-      key: item.item,
-    })),
+    items,
     toVersion: change.toVersion,
   };
 }
@@ -804,7 +823,7 @@ function toSourcingBriefModel(
   return {
     brief: data.brief,
     change: toSourcingBriefChangeModel(data.brief, data.change),
-    items: sourcingBriefItemKeys
+    items: sourcingBriefV1ItemKeys
       // Education is shown once it matters: required, or already answered.
       .filter(
         (key) =>
@@ -1092,6 +1111,8 @@ function toSourcingSearchProposalModel(
       description: summary.description,
       quantifier: summary.quantifier,
     },
+    citations: [],
+    skipReason: null,
     source: "member" as const,
     status: "answered" as const,
   });
@@ -1104,6 +1125,8 @@ function toSourcingSearchProposalModel(
           requiredBecause: brief.educationRequired
             ? { kind: "member" as const }
             : null,
+          citations: [],
+          skipReason: null,
           source: "member" as const,
           status: "answered" as const,
         };
@@ -1117,6 +1140,8 @@ function toSourcingSearchProposalModel(
               text,
             })),
           },
+          citations: [],
+          skipReason: null,
           source: "member" as const,
           status: "answered" as const,
         };
@@ -1129,12 +1154,16 @@ function toSourcingSearchProposalModel(
         excluded_companies: companies(brief.excludedCompanies),
         location: {
           answer: brief.location,
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },
         must_haves: mustHaves,
         seniority: {
           answer: brief.seniority,
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },
@@ -1148,7 +1177,7 @@ function toSourcingSearchProposalModel(
       target_companies: brief.targetCompanies.total,
     },
     costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
-    rowKeys: sourcingBriefItemKeys.filter(
+    rowKeys: sourcingBriefV1ItemKeys.filter(
       (key) =>
         key !== "compensation" &&
         (key !== "education" || brief.education !== null) &&
@@ -1757,6 +1786,28 @@ const webStateSchema = z.discriminatedUnion("status", [
 
 const unsupportedPart: ChatPart = Object.freeze({ type: "unsupported" });
 
+function v1ItemKey(key: string): SourcingBriefV1ItemKey | null {
+  return sourcingBriefV1ItemKeys.find((candidate) => candidate === key) ?? null;
+}
+
+/**
+ * A `sourcing_question` result no view draws yet: the card form, or a question
+ * about an item the brief does not ask.
+ */
+function isUndrawableQuestionResult(state: unknown): boolean {
+  if (typeof state !== "object" || state === null || !("data" in state)) {
+    return false;
+  }
+  const { data } = state;
+  if (typeof data !== "object" || data === null) return false;
+  if ("kind" in data && data.kind === "card") return true;
+  return (
+    "itemKey" in data &&
+    typeof data.itemKey === "string" &&
+    v1ItemKey(data.itemKey) === null
+  );
+}
+
 function parseKnown<K extends ToolResultKind>(
   kind: K,
   toolCallId: string,
@@ -1765,6 +1816,9 @@ function parseKnown<K extends ToolResultKind>(
   const own = webStateSchema.safeParse(state);
   const parsed = own.success ? own : toolResultSchemas[kind].safeParse(state);
   if (!parsed.success) return unsupportedPart;
+  if (kind === "sourcing_question" && isUndrawableQuestionResult(parsed.data)) {
+    return unsupportedPart;
+  }
   // `safeParse` over a union of schemas widens the state to the union of every
   // kind; the schema was picked by `kind`, so the pair is the one `K` names.
   return {

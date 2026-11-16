@@ -13,7 +13,7 @@ import {
   sourcingChecklistDefaultAllowance,
   sourcingChecklistSpecV2Schema,
   textMentionsProtectedAttribute,
-  type SourcingBriefV1,
+  type SourcingBrief,
   type SourcingChecklistCriterionV2,
   type SourcingChecklistRequirementV2,
   type SourcingChecklistSpecV2,
@@ -127,7 +127,7 @@ function judgementRequirement(
 
 /** What a person's seniority answer asks, as one sentence; null when it asks nothing of a judge. */
 function seniorityJudgementText(
-  answer: NonNullable<SourcingBriefV1["items"]["seniority"]["answer"]>,
+  answer: NonNullable<SourcingBrief["items"]["seniority"]["answer"]>,
 ): string | null {
   const level =
     answer.levels.length === 0
@@ -146,7 +146,7 @@ function seniorityJudgementText(
 }
 
 function educationJudgementText(
-  answer: NonNullable<SourcingBriefV1["items"]["education"]["answer"]>,
+  answer: NonNullable<SourcingBrief["items"]["education"]["answer"]>,
 ): string | null {
   const degree =
     answer.degreeLevels.length === 0
@@ -165,7 +165,7 @@ function educationJudgementText(
  * The requirements and the preferences a brief states, and nothing the agent
  * chose. Null when the brief asks for more than one search holds.
  */
-function briefRequirements(brief: SourcingBriefV1): Readonly<{
+function briefRequirements(brief: SourcingBrief): Readonly<{
   preferences: readonly string[];
   requirements: readonly SourcingChecklistRequirementV2[];
 }> | null {
@@ -305,7 +305,7 @@ function preferenceCriterion(text: string): SourcingChecklistCriterionV2 {
  * pay, so it stays in the brief for the Member and the recruiter to read.
  */
 export function compileSourcingBriefSearch(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   input: SourcingBriefSearchModelInput,
   context: Readonly<{
     grounded: ReadonlyMap<string, string>;

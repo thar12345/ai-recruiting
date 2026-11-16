@@ -1,7 +1,7 @@
 import {
   emptySourcingBrief,
   type ConflictRef,
-  type SourcingBriefV1,
+  type SourcingBrief,
   type ToolResultData,
   type ToolResultKind,
 } from "@provena/contracts";
@@ -250,11 +250,15 @@ export const roleTranscriptRefineRequestFixture: ToolResultData<"role_transcript
 const briefAnswer = <A>(
   answer: A,
   source: "agent" | "member" | "role_brain" = "member",
-) => ({ answer, source, status: "answered" as const });
+) => ({
+  answer,
+  citations: [],
+  skipReason: null,
+  source,
+  status: "answered" as const,
+});
 
-const briefWith = (
-  items: Partial<SourcingBriefV1["items"]>,
-): SourcingBriefV1 => {
+const briefWith = (items: Partial<SourcingBrief["items"]>): SourcingBrief => {
   const empty = emptySourcingBrief(null);
   return { ...empty, items: { ...empty.items, ...items } };
 };
@@ -289,7 +293,13 @@ export const sourcingBriefEmptyFixture: ToolResultData<"sourcing_brief"> = {
 /** Half answered: companies and location are in, seniority and the exclusions are open. */
 export const sourcingBriefFixture: ToolResultData<"sourcing_brief"> = {
   brief: briefWith({
-    compensation: { answer: null, source: "member", status: "skipped" },
+    compensation: {
+      answer: null,
+      citations: [],
+      skipReason: "no_preference",
+      source: "member",
+      status: "skipped",
+    },
     location: briefAnswer(briefLocation),
     target_companies: briefAnswer({
       any: false,

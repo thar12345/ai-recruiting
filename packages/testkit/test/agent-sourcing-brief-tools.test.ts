@@ -11,8 +11,9 @@ import {
 } from "@provena/agent-tools";
 import {
   emptySourcingBrief,
+  sourcingBriefQuestionSchema,
   toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 
 import {
@@ -93,7 +94,7 @@ const update = (changes: readonly unknown[], expectedVersion = 0) => ({
 const anyAnswer = { any: true };
 
 function stored(
-  items: Partial<SourcingBriefV1["items"]>,
+  items: Partial<SourcingBrief["items"]>,
   source: "agent" | "member" = "member",
 ) {
   const empty = emptySourcingBrief(testUuid(9412));
@@ -105,6 +106,8 @@ function stored(
 
 const answered = <A>(answer: A, source = "member" as const) => ({
   answer,
+  citations: [],
+  skipReason: null,
   source,
   status: "answered" as const,
 });
@@ -131,6 +134,152 @@ describe("the brief tools' model input schemas", () => {
       expect(strictModelSchemaProblems(toModelJsonSchema(tool))).toEqual([]);
     },
   );
+});
+
+describe("sourcing_get_brief over a stored version 1 brief", () => {
+  const location = {
+    any: false,
+    countryCodes: ["US"],
+    places: [],
+    relocationOk: null,
+    workMode: "remote" as const,
+  };
+  const v1Json = (() => {
+    const upgraded = stored({
+      compensation: {
+        answer: null,
+        citations: [],
+        skipReason: "no_preference",
+        source: "member",
+        status: "skipped",
+      },
+      location: answered(location),
+    }).briefJson;
+    const items = Object.fromEntries(
+      Object.entries(upgraded.items)
+        .filter(([key]) => key !== "company_type")
+        .map(([key, item]) => [
+          key,
+          Object.fromEntries(
+            Object.entries(item).filter(
+              ([field]) => field !== "citations" && field !== "skipReason",
+            ),
+          ),
+        ]),
+    );
+    return {
+      items,
+      pendingQuestion: {
+        itemKey: "seniority",
+        toolCallId: testUuid(9990),
+        turnId: testUuid(9991),
+      },
+      roleBrainVersionId: upgraded.roleBrainVersionId,
+      schemaVersion: 1,
+    };
+  })();
+
+  it("reads it as version 2 and shows the model what it showed for version 1: seven items, no new fields", async () => {
+    const { context } = setup({
+      sourcingBriefVersions: [{ briefJson: v1Json as never, source: "member" }],
+    });
+    const run = await call("sourcing_get_brief", context, {
+      roleId: ids.roleA1,
+    });
+    const data = dataOf(run);
+    expect(data.brief.schemaVersion).toBe(2);
+    expect(data.brief.items.location.answer).toEqual(location);
+    expect(data.brief.items.compensation.skipReason).toBe("no_preference");
+    expect(Object.keys(run.model as object).sort()).toEqual([
+      "items",
+      "openRequiredItems",
+      "pendingQuestion",
+      "progress",
+      "ready",
+      "roleId",
+      "truncated",
+      "versionNumber",
+    ]);
+    const model = run.model as {
+      items: Record<string, Record<string, unknown>>;
+      pendingQuestion: unknown;
+    };
+    expect(Object.keys(model.items).sort()).toEqual([
+      "compensation",
+      "education",
+      "excluded_companies",
+      "location",
+      "must_haves",
+      "seniority",
+      "target_companies",
+    ]);
+    for (const item of Object.values(model.items)) {
+      expect(item).not.toHaveProperty("citations");
+      expect(item).not.toHaveProperty("skipReason");
+    }
+    expect(model.pendingQuestion).toBe("seniority");
+  });
+
+  it("names the first question of a pending card, and no item the brief does not ask", async () => {
+    const base = stored({});
+    const card = (itemKeys: readonly ("company_type" | "location")[]) => ({
+      kind: "card" as const,
+      questions: itemKeys.map((itemKey) =>
+        sourcingBriefQuestionSchema.parse({
+          itemKey,
+          kind: "choice",
+          options: [
+            {
+              answer:
+                itemKey === "location"
+                  ? {
+                      any: true,
+                      countryCodes: [],
+                      places: [],
+                      relocationOk: null,
+                      workMode: "any",
+                    }
+                  : {
+                      any: true,
+                      description: null,
+                      fundingStages: [],
+                      highGrowth: null,
+                      industries: [],
+                      minTotalRaisedUsd: null,
+                    },
+              label: "Any",
+              recommended: true,
+            },
+          ],
+          recommendedFrom: { source: "agent" },
+          text: "Question?",
+        }),
+      ),
+      toolCallId: testUuid(9990),
+      turnId: testUuid(9991),
+    });
+    const pendingOf = async (pending: unknown) => {
+      const { context } = setup({
+        sourcingBriefVersions: [
+          {
+            ...base,
+            briefJson: { ...base.briefJson, pendingQuestion: pending as never },
+          },
+        ],
+      });
+      const run = await call("sourcing_get_brief", context, {
+        roleId: ids.roleA1,
+      });
+      return (run.model as { pendingQuestion: unknown }).pendingQuestion;
+    };
+    expect(await pendingOf(card(["location", "company_type"]))).toBe(
+      "location",
+    );
+    expect(await pendingOf(card(["company_type", "location"]))).toBe(
+      "location",
+    );
+    expect(await pendingOf(card(["company_type"]))).toBeNull();
+  });
 });
 
 describe("sourcing_get_brief", () => {
@@ -329,6 +478,8 @@ describe("sourcing_update_brief", () => {
         relocationOk: null,
         workMode: "any",
       },
+      citations: [],
+      skipReason: null,
       source: "member",
       status: "answered",
     });
@@ -441,6 +592,8 @@ describe("sourcing_update_brief", () => {
     );
     expect(skipped.brief.items.compensation).toEqual({
       answer: null,
+      citations: [],
+      skipReason: "no_preference",
       source: "member",
       status: "skipped",
     });
@@ -469,6 +622,8 @@ describe("sourcing_update_brief", () => {
     );
     expect(data.brief.items.location).toEqual({
       answer: null,
+      citations: [],
+      skipReason: null,
       source: null,
       status: "open",
     });
@@ -634,6 +789,8 @@ describe("sourcing_update_brief", () => {
         description: null,
         quantifier: "any",
       },
+      citations: [],
+      skipReason: null,
       source: "member",
       status: "answered",
     });
@@ -999,6 +1156,8 @@ describe("sourcing_update_brief", () => {
       expect(data.brief.items.education).toEqual({
         answer: { degreeLevels: [], fields: [], schools: [] },
         requiredBecause: null,
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       });
@@ -1104,6 +1263,8 @@ describe("sourcing_update_brief", () => {
     for (const item of ["compensation", "must_haves"] as const) {
       expect(skipped.brief.items[item], item).toEqual({
         answer: null,
+        citations: [],
+        skipReason: "no_preference",
         source: "member",
         status: "skipped",
       });
@@ -1132,7 +1293,9 @@ describe("sourcing_update_brief", () => {
     const required = stored({
       education: {
         answer: null,
+        citations: [],
         requiredBecause: { kind: "member" },
+        skipReason: null,
         source: null,
         status: "open",
       },
@@ -1169,6 +1332,8 @@ describe("sourcing_update_brief", () => {
     expect(dropped.brief.items.education).toEqual({
       answer: { degreeLevels: [], fields: [], schools: [] },
       requiredBecause: null,
+      citations: [],
+      skipReason: null,
       source: "member",
       status: "answered",
     });
@@ -1177,6 +1342,7 @@ describe("sourcing_update_brief", () => {
   it("clears the pending question when its item is answered or skipped", async () => {
     const pending = {
       itemKey: "compensation" as const,
+      kind: "item" as const,
       toolCallId: testUuid(9990),
       turnId: testUuid(9991),
     };

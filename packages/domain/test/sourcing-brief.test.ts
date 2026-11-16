@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  sourcingBriefAnswerModes,
   sourcingBriefItemKeys,
   sourcingBriefOpenItems,
   sourcingBriefProgress,
   sourcingBriefReadiness,
+  sourcingBriefRecommendationSources,
+  sourcingBriefSkipReasons,
   sourcingBriefSkipRefusal,
+  sourcingBriefV1ItemKeys,
   type SourcingBriefItemKey,
   type SourcingBriefItemStatus,
   type SourcingBriefRuleInput,
@@ -30,6 +34,7 @@ function brief(
   };
   return {
     items: {
+      company_type: item("company_type"),
       compensation: item("compensation"),
       education: {
         ...item("education"),
@@ -213,5 +218,69 @@ describe("open items and progress", () => {
     );
     const progress = sourcingBriefProgress(brief(every, { kind: "member" }));
     expect(progress).toEqual({ aboutTotal: 7, questionNumber: 7 });
+  });
+});
+
+describe("sourcing brief v2 vocabulary", () => {
+  it("lists company_type after target_companies and keeps the v1 keys in their old order", () => {
+    expect(sourcingBriefItemKeys).toEqual([
+      "target_companies",
+      "company_type",
+      "excluded_companies",
+      "location",
+      "seniority",
+      "education",
+      "compensation",
+      "must_haves",
+    ]);
+    expect(sourcingBriefV1ItemKeys).toEqual(
+      sourcingBriefItemKeys.filter((key) => key !== "company_type"),
+    );
+  });
+
+  it("names the skip reasons, recommendation sources and answer modes", () => {
+    expect(sourcingBriefSkipReasons).toEqual(["no_preference", "unknown"]);
+    expect(sourcingBriefRecommendationSources).toEqual([
+      "role_brain",
+      "company_brain",
+      "job_description",
+      "agent",
+    ]);
+    expect(sourcingBriefAnswerModes).toEqual([
+      "any",
+      "skip",
+      "unknown",
+      "companies",
+      "recommended",
+      "option",
+    ]);
+  });
+});
+
+describe("the company_type item", () => {
+  it("is never required, so readiness does not name it", () => {
+    expect(sourcingBriefReadiness(brief()).openRequiredItems).not.toContain(
+      "company_type",
+    );
+    expect(
+      sourcingBriefReadiness(
+        brief({ ...requiredAnswered, company_type: { status: "open" } }),
+      ).ready,
+    ).toBe(true);
+  });
+
+  it("is not an open item and does not move the progress", () => {
+    expect(sourcingBriefOpenItems(brief())).not.toContain("company_type");
+    expect(sourcingBriefProgress(brief())).toEqual(
+      sourcingBriefProgress(brief({ company_type: { status: "answered" } })),
+    );
+    expect(sourcingBriefProgress(brief())).toEqual({
+      aboutTotal: 6,
+      questionNumber: 1,
+    });
+  });
+
+  it("may be skipped", () => {
+    expect(sourcingBriefSkipRefusal(brief(), "company_type")).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import {
   sourcingBriefSeniorityLevels,
   type SourcingBriefChange,
   type SourcingBriefSeniorityAnswer,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import type { SourcingBriefItemKey } from "@provena/domain";
 
@@ -81,10 +81,19 @@ function moved(
 
 const itemBuilders: Readonly<{
   [Key in SourcingBriefItemKey]: (
-    before: SourcingBriefV1,
-    after: SourcingBriefV1,
+    before: SourcingBrief,
+    after: SourcingBrief,
   ) => ChangeItem | null;
 }> = {
+  company_type: (before, after) =>
+    moved(before.items.company_type, after.items.company_type)
+      ? {
+          after: after.items.company_type,
+          before: before.items.company_type,
+          direction: null,
+          item: "company_type",
+        }
+      : null,
   compensation: (before, after) =>
     moved(before.items.compensation, after.items.compensation)
       ? {
@@ -161,8 +170,8 @@ const itemBuilders: Readonly<{
  * brief asks its questions, or null when none changed.
  */
 export function sourcingBriefChanges(
-  before: SourcingBriefV1,
-  after: SourcingBriefV1,
+  before: SourcingBrief,
+  after: SourcingBrief,
   versions: Readonly<{ fromVersion: number; toVersion: number }>,
 ): SourcingBriefChange | null {
   if (versions.fromVersion < 1 || versions.toVersion <= versions.fromVersion) {
@@ -171,6 +180,7 @@ export function sourcingBriefChanges(
   const items: ChangeItem[] = [];
   for (const build of [
     itemBuilders.target_companies,
+    itemBuilders.company_type,
     itemBuilders.excluded_companies,
     itemBuilders.location,
     itemBuilders.seniority,

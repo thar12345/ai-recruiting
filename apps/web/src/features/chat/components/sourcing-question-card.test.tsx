@@ -7,7 +7,11 @@ vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: mocks.save,
 }));
 
-import { emptySourcingBrief, type SourcingBriefV1 } from "@provena/contracts";
+import {
+  emptySourcingBrief,
+  sourcingBriefPendingQuestionSchema,
+  type SourcingBrief,
+} from "@provena/contracts";
 
 import {
   chatFixtureIds as ids,
@@ -36,9 +40,9 @@ function modelOf(data: Parameters<typeof okCall<"sourcing_question">>[1]) {
 }
 
 function briefWith(
-  items: Partial<SourcingBriefV1["items"]>,
+  items: Partial<SourcingBrief["items"]>,
   pendingItem: "compensation" | "location" | "target_companies" | null,
-): SourcingBriefV1 {
+): SourcingBrief {
   const empty = emptySourcingBrief(null);
   return {
     ...empty,
@@ -48,6 +52,7 @@ function briefWith(
         ? null
         : {
             itemKey: pendingItem,
+            kind: "item" as const,
             toolCallId: sourcingQuestionToolCallId,
             turnId: "00000000-0000-4000-8000-000000000e92",
           },
@@ -55,7 +60,7 @@ function briefWith(
 }
 
 function context(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   overrides: Partial<SourcingBriefContextValue> = {},
 ): SourcingBriefContextValue {
   return {
@@ -112,6 +117,40 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
       screen.getByRole("group", { name: "Suggestions for Location" }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "United States" })).toBeVisible();
+    expect(screen.getByLabelText("Or answer in your own words")).toBeVisible();
+  });
+
+  it("also waits when the brief's pending question is a card that carries the same call", () => {
+    const card = sourcingBriefPendingQuestionSchema.parse({
+      kind: "card",
+      questions: [
+        {
+          itemKey: "location",
+          kind: "choice",
+          options: [
+            {
+              answer: {
+                any: true,
+                countryCodes: [],
+                places: [],
+                relocationOk: null,
+                workMode: "any",
+              },
+              label: "Any",
+              recommended: true,
+            },
+          ],
+          recommendedFrom: { source: "agent" },
+          text: "Where should they live?",
+        },
+      ],
+      toolCallId: sourcingQuestionToolCallId,
+      turnId: "00000000-0000-4000-8000-000000000e92",
+    });
+    renderCard(
+      sourcingQuestionLocationFixture,
+      context({ ...briefWith({}, null), pendingQuestion: card }),
+    );
     expect(screen.getByLabelText("Or answer in your own words")).toBeVisible();
   });
 
@@ -316,6 +355,8 @@ describe("SourcingQuestionCard once the item is settled", () => {
             relocationOk: null,
             workMode: "remote",
           },
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },
@@ -358,7 +399,13 @@ describe("SourcingQuestionCard once the item is settled", () => {
       context(
         briefWith(
           {
-            compensation: { answer: null, source: "member", status: "skipped" },
+            compensation: {
+              answer: null,
+              citations: [],
+              skipReason: "no_preference",
+              source: "member",
+              status: "skipped",
+            },
           },
           null,
         ),

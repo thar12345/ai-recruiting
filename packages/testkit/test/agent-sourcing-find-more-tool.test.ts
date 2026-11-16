@@ -10,7 +10,7 @@ import {
 import {
   emptySourcingBrief,
   toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 
 import {
@@ -33,6 +33,8 @@ const tool = agentToolCatalogue.find(
 
 const answered = <A>(answer: A) => ({
   answer,
+  citations: [],
+  skipReason: null,
   source: "member" as const,
   status: "answered" as const,
 });
@@ -43,7 +45,7 @@ const anyCompanies = {
   quantifier: "any" as const,
 };
 
-function readyBrief(): { briefJson: SourcingBriefV1; source: "member" } {
+function readyBrief(): { briefJson: SourcingBrief; source: "member" } {
   const empty = emptySourcingBrief(testUuid(9412));
   return {
     briefJson: {

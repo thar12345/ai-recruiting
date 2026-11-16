@@ -2,7 +2,7 @@ import {
   emptySourcingBrief,
   sourcingChecklistSpecV2Schema,
   sourcingRunDefaultCostCapMicroUsd,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import { describe, expect, it } from "vitest";
 
@@ -12,13 +12,21 @@ import {
 } from "../src/index.ts";
 
 const versionId = "11111111-1111-4111-8111-111111111111";
-type Items = SourcingBriefV1["items"];
+type Items = SourcingBrief["items"];
 
 const answered = <T>(
   answer: T,
   source: "agent" | "member" = "member",
-): Readonly<{ answer: T; source: "agent" | "member"; status: "answered" }> => ({
+): Readonly<{
+  answer: T;
+  citations: [];
+  skipReason: null;
+  source: "agent" | "member";
+  status: "answered";
+}> => ({
   answer,
+  citations: [],
+  skipReason: null,
   source,
   status: "answered",
 });
@@ -43,7 +51,7 @@ const anyCompanies = {
   quantifier: "any" as const,
 };
 
-function readyBrief(overrides: Partial<Items> = {}): SourcingBriefV1 {
+function readyBrief(overrides: Partial<Items> = {}): SourcingBrief {
   const empty = emptySourcingBrief(versionId);
   return {
     ...empty,
@@ -93,7 +101,7 @@ const context = {
   maximumCostMicroUsd: sourcingRunDefaultCostCapMicroUsd,
 };
 
-function compiled(brief: SourcingBriefV1, model = input()) {
+function compiled(brief: SourcingBrief, model = input()) {
   const result = compileSourcingBriefSearch(brief, model, context);
   if (!result.ok) throw new Error(`refused: ${result.refusal.reason}`);
   return result;
@@ -227,6 +235,8 @@ describe("compiling a brief into a search", () => {
             schools: ["Synthetic University"],
           },
           requiredBecause: { kind: "member" },
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },
@@ -252,6 +262,8 @@ describe("compiling a brief into a search", () => {
             schools: ["Synthetic University"],
           },
           requiredBecause: null,
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },
@@ -399,6 +411,8 @@ describe("compiling a brief into a search", () => {
         education: {
           answer: { degreeLevels: [], fields, schools: [] },
           requiredBecause: { kind: "member" },
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },
@@ -491,6 +505,8 @@ describe("compiling a brief into a search", () => {
         education: {
           answer: { degreeLevels: [], fields: [], schools: ["A | B"] },
           requiredBecause: { kind: "member" },
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },

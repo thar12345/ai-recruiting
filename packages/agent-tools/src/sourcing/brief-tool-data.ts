@@ -8,14 +8,16 @@ import {
 } from "@provena/application";
 import {
   emptySourcingBrief,
+  sourcingBriefPendingItemKeys,
   toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import {
-  sourcingBriefItemKeys,
+  sourcingBriefV1ItemKeys,
   sourcingBriefProgress,
   sourcingBriefReadiness,
   type SourcingBriefItemKey,
+  type SourcingBriefV1ItemKey,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -30,7 +32,7 @@ export type SourcingBriefData = z.infer<
 
 /** What the tools build a `sourcing_brief` result from. */
 export type StoredBrief = Readonly<{
-  brief: SourcingBriefV1;
+  brief: SourcingBrief;
   briefId: string | null;
   source: SourcingBriefWriter | null;
   versionNumber: number;
@@ -194,8 +196,8 @@ export const modelBriefOutput = z.strictObject({
     seniority: modelItem,
     target_companies: modelItem,
   }),
-  openRequiredItems: z.array(z.enum(sourcingBriefItemKeys)).max(7),
-  pendingQuestion: z.enum(sourcingBriefItemKeys).nullable(),
+  openRequiredItems: z.array(z.enum(sourcingBriefV1ItemKeys)).max(7),
+  pendingQuestion: z.enum(sourcingBriefV1ItemKeys).nullable(),
   progress: z.strictObject({
     aboutTotal: z.int().min(0),
     questionNumber: z.int().min(0),
@@ -206,6 +208,21 @@ export const modelBriefOutput = z.strictObject({
   versionNumber: z.int().min(0),
 });
 export type ModelBrief = z.infer<typeof modelBriefOutput>;
+
+/**
+ * The item the model is told the brief waits on: the one a pending question
+ * asks, or the first a card asks. An item the brief does not ask yet is not
+ * named.
+ */
+function pendingItemKey(
+  pending: SourcingBrief["pendingQuestion"],
+): SourcingBriefV1ItemKey | null {
+  return sourcingBriefPendingItemKeys(pending).find(isV1ItemKey) ?? null;
+}
+
+function isV1ItemKey(key: SourcingBriefItemKey): key is SourcingBriefV1ItemKey {
+  return (sourcingBriefV1ItemKeys as readonly string[]).includes(key);
+}
 
 type Level = Readonly<{ list: number; text: number }>;
 /** Tighter limits on lists and text, tried in order until the projection fits. */
@@ -280,8 +297,8 @@ export function modelBrief(data: SourcingBriefData): ModelBrief {
         seniority: modelItemOf(items.seniority, level, cut),
         target_companies: modelItemOf(items.target_companies, level, cut),
       },
-      openRequiredItems: data.readiness.openRequiredItems,
-      pendingQuestion: data.brief.pendingQuestion?.itemKey ?? null,
+      openRequiredItems: data.readiness.openRequiredItems.filter(isV1ItemKey),
+      pendingQuestion: pendingItemKey(data.brief.pendingQuestion),
       progress: data.progress,
       ready: data.readiness.ready,
       roleId: data.roleId,
@@ -318,8 +335,8 @@ export function modelBrief(data: SourcingBriefData): ModelBrief {
         cut,
       ),
     },
-    openRequiredItems: data.readiness.openRequiredItems,
-    pendingQuestion: data.brief.pendingQuestion?.itemKey ?? null,
+    openRequiredItems: data.readiness.openRequiredItems.filter(isV1ItemKey),
+    pendingQuestion: pendingItemKey(data.brief.pendingQuestion),
     progress: data.progress,
     ready: data.readiness.ready,
     roleId: data.roleId,
@@ -328,4 +345,4 @@ export function modelBrief(data: SourcingBriefData): ModelBrief {
   };
 }
 
-export type { SourcingBriefItemKey };
+export type { SourcingBriefV1ItemKey };

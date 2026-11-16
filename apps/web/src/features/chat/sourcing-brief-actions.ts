@@ -12,7 +12,7 @@ import {
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
-import { sourcingBriefItemKeys } from "@provena/domain";
+import { sourcingBriefV1ItemKeys } from "@provena/domain";
 import { z } from "zod";
 
 import { assertChatPilot } from "@/features/chat/chat-pilot.server";
@@ -52,7 +52,7 @@ const schema = z
     companyIds,
     conversationId: z.uuid(),
     expectedVersion: z.string().regex(/^[1-9]\d{0,8}$/u),
-    itemKey: z.enum(sourcingBriefItemKeys),
+    itemKey: z.enum(sourcingBriefV1ItemKeys),
     mode: z.enum(sourcingBriefAnswerModes),
     quantifier: z.enum(["any", "current"]),
     roleId: z.uuid(),

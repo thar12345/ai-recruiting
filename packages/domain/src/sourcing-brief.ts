@@ -6,8 +6,10 @@
  * rules; the stored shape and its limits live in `@provena/contracts`.
  */
 
+/** Every item of the brief, in the order the questions are asked. */
 export const sourcingBriefItemKeys = Object.freeze([
   "target_companies",
+  "company_type",
   "excluded_companies",
   "location",
   "seniority",
@@ -17,6 +19,22 @@ export const sourcingBriefItemKeys = Object.freeze([
 ] as const);
 export type SourcingBriefItemKey = (typeof sourcingBriefItemKeys)[number];
 
+/**
+ * The items of a schemaVersion 1 brief. The rules, the tools and the card still
+ * ask about these only: `company_type` is stored but never asked, counted or
+ * required until the brief rules adopt it.
+ */
+export const sourcingBriefV1ItemKeys = Object.freeze([
+  "target_companies",
+  "excluded_companies",
+  "location",
+  "seniority",
+  "education",
+  "compensation",
+  "must_haves",
+] as const);
+export type SourcingBriefV1ItemKey = (typeof sourcingBriefV1ItemKeys)[number];
+
 export const sourcingBriefItemStatuses = Object.freeze([
   "open",
   "answered",
@@ -24,6 +42,34 @@ export const sourcingBriefItemStatuses = Object.freeze([
 ] as const);
 export type SourcingBriefItemStatus =
   (typeof sourcingBriefItemStatuses)[number];
+
+/** Why an item was skipped: the Member has no preference, or does not know. */
+export const sourcingBriefSkipReasons = Object.freeze([
+  "no_preference",
+  "unknown",
+] as const);
+export type SourcingBriefSkipReason = (typeof sourcingBriefSkipReasons)[number];
+
+/** Where a recommended answer came from. */
+export const sourcingBriefRecommendationSources = Object.freeze([
+  "role_brain",
+  "company_brain",
+  "job_description",
+  "agent",
+] as const);
+export type SourcingBriefRecommendationSource =
+  (typeof sourcingBriefRecommendationSources)[number];
+
+/** How a Member answers one question of a question card. */
+export const sourcingBriefAnswerModes = Object.freeze([
+  "any",
+  "skip",
+  "unknown",
+  "companies",
+  "recommended",
+  "option",
+] as const);
+export type SourcingBriefAnswerMode = (typeof sourcingBriefAnswerModes)[number];
 
 /** Who an answer came from: the Member, the agent on their say-so, or a Brain. */
 export const sourcingBriefSources = Object.freeze([
@@ -77,14 +123,14 @@ export function sourcingBriefItemRequired(
 /** The items the brief asks about, in the order they are asked. */
 function inPlayItemKeys(
   brief: SourcingBriefRuleInput,
-): readonly SourcingBriefItemKey[] {
-  return sourcingBriefItemKeys.filter(
+): readonly SourcingBriefV1ItemKey[] {
+  return sourcingBriefV1ItemKeys.filter(
     (key) => key !== "education" || sourcingBriefItemRequired(brief, key),
   );
 }
 
 export type SourcingBriefReadiness = Readonly<{
-  openRequiredItems: readonly SourcingBriefItemKey[];
+  openRequiredItems: readonly SourcingBriefV1ItemKey[];
   ready: boolean;
 }>;
 
@@ -96,7 +142,7 @@ export type SourcingBriefReadiness = Readonly<{
 export function sourcingBriefReadiness(
   brief: SourcingBriefRuleInput,
 ): SourcingBriefReadiness {
-  const openRequiredItems = sourcingBriefItemKeys.filter(
+  const openRequiredItems = sourcingBriefV1ItemKeys.filter(
     (key) =>
       sourcingBriefItemRequired(brief, key) &&
       brief.items[key].status !== "answered",
@@ -110,7 +156,7 @@ export function sourcingBriefReadiness(
 /** Every item still unresolved, required ones first, in the order asked. */
 export function sourcingBriefOpenItems(
   brief: SourcingBriefRuleInput,
-): readonly SourcingBriefItemKey[] {
+): readonly SourcingBriefV1ItemKey[] {
   const open = inPlayItemKeys(brief).filter(
     (key) => brief.items[key].status === "open",
   );

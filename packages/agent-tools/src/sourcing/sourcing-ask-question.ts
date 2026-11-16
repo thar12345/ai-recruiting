@@ -1,16 +1,16 @@
 import { saveSourcingBrief } from "@provena/application";
 import {
+  sourcingQuestionItemResultSchema,
   textMentionsProtectedAttribute,
-  toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import {
   projectSourcingUnlock,
-  sourcingBriefItemKeys,
+  sourcingBriefV1ItemKeys,
   sourcingBriefItemRequired,
   sourcingBriefOpenItems,
   sourcingBriefProgress,
-  type SourcingBriefItemKey,
+  type SourcingBriefV1ItemKey,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -26,7 +26,7 @@ const maximumLabelLength = 100;
 const maximumWhyLength = 160;
 
 const input = z.strictObject({
-  itemKey: z.enum(sourcingBriefItemKeys),
+  itemKey: z.enum(sourcingBriefV1ItemKeys),
   roleId: z.uuid(),
   suggestions: z
     .array(
@@ -41,11 +41,14 @@ const input = z.strictObject({
   whyAsking: z.string().max(maximumWhyLength),
 });
 
-const output = toolResultDataSchemas.sourcing_question;
+const output = sourcingQuestionItemResultSchema;
 
 const modelOutput = z.strictObject({
-  asked: z.enum(sourcingBriefItemKeys),
-  progress: output.shape.progress,
+  asked: z.enum(sourcingBriefV1ItemKeys),
+  progress: z.strictObject({
+    aboutTotal: z.int().min(0),
+    questionNumber: z.int().min(0),
+  }),
   required: z.boolean(),
   skippable: z.boolean(),
 });
@@ -55,7 +58,7 @@ const refusedConflict = (reason: string) =>
 const refusedInput = (reason: string) =>
   ({ code: "invalid_input", reason, status: "refused" }) as const;
 
-function isCompanyItem(itemKey: SourcingBriefItemKey): boolean {
+function isCompanyItem(itemKey: SourcingBriefV1ItemKey): boolean {
   return itemKey === "target_companies" || itemKey === "excluded_companies";
 }
 
@@ -175,10 +178,11 @@ export const sourcingAskQuestion = defineAgentTool({
       );
     }
 
-    const next: SourcingBriefV1 = {
+    const next: SourcingBrief = {
       ...brief,
       pendingQuestion: {
         itemKey,
+        kind: "item",
         toolCallId: ctx.agent.toolCallId,
         turnId: ctx.agent.turnId,
       },

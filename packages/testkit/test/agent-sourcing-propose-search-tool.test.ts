@@ -12,7 +12,7 @@ import { agentSourcingSearchRefusals } from "@provena/application";
 import {
   emptySourcingBrief,
   toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 
 import {
@@ -32,6 +32,8 @@ const tool = agentToolCatalogue.find(
 
 const answered = <A>(answer: A, source = "member" as const) => ({
   answer,
+  citations: [],
+  skipReason: null,
   source,
   status: "answered" as const,
 });
@@ -56,7 +58,7 @@ const anySeniority = {
   minYears: null,
 };
 
-function storedBrief(items: Partial<SourcingBriefV1["items"]> = {}) {
+function storedBrief(items: Partial<SourcingBrief["items"]> = {}) {
   const empty = emptySourcingBrief(testUuid(9412));
   return {
     briefJson: {
@@ -110,7 +112,7 @@ function propose(
   };
 }
 
-const withBrief = (items: Partial<SourcingBriefV1["items"]>) => ({
+const withBrief = (items: Partial<SourcingBrief["items"]>) => ({
   sourcingBriefVersions: [storedBrief(items)],
 });
 

@@ -4,6 +4,7 @@ import {
   roleDashboardFilters,
   roleLifecycleStatuses,
   sourcingBriefItemKeys,
+  sourcingBriefV1ItemKeys,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -17,7 +18,8 @@ import {
   sourcingBriefLocationAnswerSchema,
   sourcingBriefQuantifiers,
   sourcingBriefSeniorityAnswerSchema,
-  sourcingBriefV1Schema,
+  sourcingBriefStoredSchema,
+  sourcingQuestionResultCardSchema,
 } from "./sourcing-brief.ts";
 import {
   candidateDecisionBatchDecisions,
@@ -237,6 +239,47 @@ const roleSetup = z.strictObject({
   schedulingConfigured: z.boolean(),
   slackChannelConfigured: z.boolean(),
   weeklyApprovalTarget: z.int().min(0),
+});
+
+/**
+ * One question about one brief item, the form the ask tool returns.
+ * `suggestions` are labels the agent proposes; one that names a company carries
+ * the provider id of a company a lookup in this chat returned.
+ */
+export const sourcingQuestionItemResultSchema = z.strictObject({
+  itemKey: z.enum(sourcingBriefItemKeys),
+  progress: z.strictObject({
+    aboutTotal: z.int().min(0),
+    questionNumber: z.int().min(0),
+  }),
+  required: z.boolean(),
+  roleId: z.guid(),
+  skippable: z.boolean(),
+  suggestions: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1).max(100),
+        providerCompanyId: z.string().min(1).max(64).nullable(),
+      }),
+    )
+    .max(6),
+  toolCallId: z.guid(),
+  versionNumber: z.int().min(1),
+  whyAsking: z.string().min(1).max(160),
+});
+
+/**
+ * A card of one to three questions, each about a different item with its
+ * options, its recommended answer and where the recommendation came from.
+ * `toolCallId` names the call that asked it, so the card knows whether it is
+ * the question the brief is waiting on.
+ */
+export const sourcingQuestionCardResultSchema = z.strictObject({
+  kind: z.literal("card"),
+  questions: sourcingQuestionResultCardSchema,
+  roleId: z.guid(),
+  toolCallId: z.guid(),
+  versionNumber: z.int().min(1),
 });
 
 /**
@@ -492,7 +535,7 @@ export const toolResultDataSchemas = Object.freeze({
     standardReasons: z
       .array(
         z.strictObject({
-          briefItem: z.enum(sourcingBriefItemKeys),
+          briefItem: z.enum(sourcingBriefV1ItemKeys),
           code: z.enum(candidateReviewStandardReasonCodes),
           counts: feedbackCounts,
           direction: z.enum(["higher", "lower"]).nullable(),
@@ -643,7 +686,7 @@ export const toolResultDataSchemas = Object.freeze({
    * `progress`.
    */
   sourcing_brief: z.strictObject({
-    brief: sourcingBriefV1Schema,
+    brief: sourcingBriefStoredSchema,
     briefId: z.guid().nullable(),
     /**
      * What this save changed in an answer that was already given. Left out when
@@ -655,7 +698,9 @@ export const toolResultDataSchemas = Object.freeze({
       questionNumber: z.int().min(0),
     }),
     readiness: z.strictObject({
-      openRequiredItems: z.array(z.enum(sourcingBriefItemKeys)).max(7),
+      openRequiredItems: z
+        .array(z.enum(sourcingBriefItemKeys))
+        .max(sourcingBriefItemKeys.length),
       ready: z.boolean(),
     }),
     roleId: z.guid(),
@@ -675,33 +720,14 @@ export const toolResultDataSchemas = Object.freeze({
     query: z.string().min(1).max(200),
   }),
   /**
-   * One question about one brief item, which the chat draws as a card the
-   * Member answers. `toolCallId` names the call that asked it, so the card knows
-   * whether it is the question the brief is waiting on. `suggestions` are labels
-   * the agent proposes; one that names a company carries the provider id of a
-   * company a lookup in this chat returned.
+   * What the brief asks the Member, which the chat draws as a card: one
+   * question about one item, or a card of up to three questions with a
+   * recommended answer each.
    */
-  sourcing_question: z.strictObject({
-    itemKey: z.enum(sourcingBriefItemKeys),
-    progress: z.strictObject({
-      aboutTotal: z.int().min(0),
-      questionNumber: z.int().min(0),
-    }),
-    required: z.boolean(),
-    roleId: z.guid(),
-    skippable: z.boolean(),
-    suggestions: z
-      .array(
-        z.strictObject({
-          label: z.string().min(1).max(100),
-          providerCompanyId: z.string().min(1).max(64).nullable(),
-        }),
-      )
-      .max(6),
-    toolCallId: z.guid(),
-    versionNumber: z.int().min(1),
-    whyAsking: z.string().min(1).max(160),
-  }),
+  sourcing_question: z.union([
+    sourcingQuestionItemResultSchema,
+    sourcingQuestionCardResultSchema,
+  ]),
   /**
    * How many of a run's judged Hidden people each requirement hid, by the
    * judge's verdict. Counts only: no person, no explanation, and no label for a

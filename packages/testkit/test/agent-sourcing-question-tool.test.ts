@@ -9,8 +9,8 @@ import {
 } from "@provena/agent-tools";
 import {
   emptySourcingBrief,
-  toolResultDataSchemas,
-  type SourcingBriefV1,
+  sourcingQuestionItemResultSchema,
+  type SourcingBrief,
 } from "@provena/contracts";
 
 import {
@@ -44,7 +44,7 @@ const ask = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-function stored(items: Partial<SourcingBriefV1["items"]>, pending = false) {
+function stored(items: Partial<SourcingBrief["items"]>, pending = false) {
   const empty = emptySourcingBrief(testUuid(9412));
   return {
     briefJson: {
@@ -53,6 +53,7 @@ function stored(items: Partial<SourcingBriefV1["items"]>, pending = false) {
       pendingQuestion: pending
         ? {
             itemKey: "location" as const,
+            kind: "item" as const,
             toolCallId: testUuid(9990),
             turnId: ids.turnId,
           }
@@ -64,6 +65,8 @@ function stored(items: Partial<SourcingBriefV1["items"]>, pending = false) {
 
 const answered = <A>(answer: A, source = "member" as const) => ({
   answer,
+  citations: [],
+  skipReason: null,
   source,
   status: "answered" as const,
 });
@@ -100,7 +103,7 @@ function dataOf(outcome: Awaited<ReturnType<typeof run>>) {
   if (outcome.result.status !== "ok") {
     throw new Error(`Expected ok, got ${JSON.stringify(outcome.result)}.`);
   }
-  return toolResultDataSchemas.sourcing_question.parse(outcome.result.data);
+  return sourcingQuestionItemResultSchema.parse(outcome.result.data);
 }
 
 describe("sourcing_ask_question", () => {
@@ -136,6 +139,7 @@ describe("sourcing_ask_question", () => {
     expect(ports.sourcingBriefVersions).toHaveLength(1);
     expect(ports.sourcingBriefVersions[0]?.briefJson.pendingQuestion).toEqual({
       itemKey: "location",
+      kind: "item",
       toolCallId: ids.toolCallId,
       turnId: ids.turnId,
     });
@@ -189,7 +193,13 @@ describe("sourcing_ask_question", () => {
     const { context } = setup({
       sourcingBriefVersions: [
         stored({
-          compensation: { answer: null, source: "member", status: "skipped" },
+          compensation: {
+            answer: null,
+            citations: [],
+            skipReason: "no_preference",
+            source: "member",
+            status: "skipped",
+          },
         }),
       ],
     });
@@ -214,6 +224,7 @@ describe("sourcing_ask_question", () => {
             ...earlier.briefJson,
             pendingQuestion: {
               itemKey: "location" as const,
+              kind: "item" as const,
               toolCallId: testUuid(9990),
               turnId: testUuid(9991),
             },
@@ -249,10 +260,22 @@ describe("sourcing_ask_question", () => {
     const { context } = setup({
       sourcingBriefVersions: [
         stored({
-          compensation: { answer: null, source: "member", status: "skipped" },
+          compensation: {
+            answer: null,
+            citations: [],
+            skipReason: "no_preference",
+            source: "member",
+            status: "skipped",
+          },
           excluded_companies: anyCompanies,
           location,
-          must_haves: { answer: null, source: "member", status: "skipped" },
+          must_haves: {
+            answer: null,
+            citations: [],
+            skipReason: "no_preference",
+            source: "member",
+            status: "skipped",
+          },
           seniority,
           target_companies: anyCompanies,
         }),

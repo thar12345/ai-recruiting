@@ -40,7 +40,7 @@ import {
   sourcingSearchSpecSchema,
   type AgentCompanyLookupCompany,
   type AgentCompanyLookupResponse,
-  type SourcingBriefV1,
+  type SourcingBrief,
   type SourcingRunFindMoreUnavailableReason,
 } from "@provena/contracts";
 import {
@@ -89,7 +89,7 @@ export type AgentToolFakeConversation = Readonly<{
 
 /** One stored version of the focused Role's search brief. */
 export type AgentToolFakeBriefVersion = Readonly<{
-  briefJson: SourcingBriefV1;
+  briefJson: SourcingBrief;
   source: "agent" | "member";
 }>;
 
