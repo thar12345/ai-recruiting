@@ -14,6 +14,8 @@ import {
   companyLookupFixture,
   candidateDecisionProposalFixture,
   companyCreateProposalFixture,
+  roleTranscriptRefineRequestFixture,
+  roleTranscriptRequestFixture,
   sourcingRunVerdictsEmptyFixture,
   sourcingRunVerdictsFixture,
   conflictFixture,
@@ -1311,6 +1313,75 @@ describe("the Company proposal view", () => {
         }),
       ),
     ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+  });
+});
+
+describe("the transcript request view", () => {
+  it("models the Role and its Company for the card, with links and what submitting does", () => {
+    expect(
+      toToolCallView(
+        okCall("role_transcript_request", roleTranscriptRequestFixture),
+      ),
+    ).toEqual({
+      kind: "role_transcript_request",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          mode: "extract",
+          roleHref: `/roles/${ids.roleA1}`,
+          roleId: ids.roleA1,
+          title: "Staff Engineer",
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("role_transcript_request", roleTranscriptRefineRequestFixture),
+      ),
+    ).toMatchObject({ view: { model: { mode: "refine" } } });
+  });
+
+  it("is never an empty result", () => {
+    expect(
+      toToolCallView(
+        okCall("role_transcript_request", roleTranscriptRequestFixture),
+      ),
+    ).not.toMatchObject({ view: { state: "empty" } });
+  });
+
+  it("says the Role is archived from the closed reason only", () => {
+    expect(
+      toToolCallView(
+        stateCall("role_transcript_request", {
+          code: "state_conflict",
+          reason: "role_archived",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({ view: { messageKey: "notices.refused.roleArchived" } });
+    expect(keyExists("notices.refused.roleArchived")).toBe(true);
+    expect(
+      toToolCallView(
+        stateCall("role_transcript_request", {
+          code: "state_conflict",
+          reason: "something_internal",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+    expect(
+      toToolCallView(
+        stateCall("role_transcript_request", {
+          code: "scope_mismatch",
+          reason: "role_outside_focus",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({ view: { messageKey: "notices.refused.scopeMismatch" } });
   });
 });
 

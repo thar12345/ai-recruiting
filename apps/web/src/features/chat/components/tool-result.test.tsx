@@ -10,6 +10,9 @@ vi.mock("@/features/chat/conversation-actions", () => ({
 vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: vi.fn(),
 }));
+vi.mock("@/features/chat/role-transcript-actions", () => ({
+  submitChatRoleTranscriptAction: vi.fn(),
+}));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
   dismissProposedActionAction: vi.fn(),
@@ -54,6 +57,7 @@ import {
   sourcingSearchProposalFixture,
   candidateDecisionProposalFixture,
   companyCreateProposalFixture,
+  roleTranscriptRequestFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
 import { loadProposedActionAction } from "@/features/chat/proposal-actions";
@@ -93,6 +97,7 @@ const readyCalls = [
   okCall("role_activation_proposal", roleActivationProposalFixture),
   okCall("role_archive_proposal", roleArchiveProposalFixture),
   okCall("company_create_proposal", companyCreateProposalFixture),
+  okCall("role_transcript_request", roleTranscriptRequestFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -126,6 +131,7 @@ const readyText: Record<
   role_activation_proposal: "Activate this Role",
   role_archive_proposal: "Archive this Role",
   company_create_proposal: "Create this Company",
+  role_transcript_request: "Add a transcript",
 };
 
 const noop = () => undefined;

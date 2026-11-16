@@ -167,6 +167,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `sourcing_propose_decisions`                                                      | `candidate_decision` | role    | candidate     | None.        |
 | `roles_propose_activation`, `roles_propose_archive`                               | `hard_to_undo`       | role    | none          | None.        |
 | `companies_create`                                                                | `hard_to_undo`       | none    | none          | None.        |
+| `roles_request_transcript`                                                        | `read`               | role    | none          | None.        |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -248,6 +249,52 @@ lists are in `packages/agent-tools/src/contract.ts`.
   Training use is never defaulted by the tool: its input requires `allowed` or
   `denied`, and the Company page can change the stored answer later. The tool
   needs no focus and has no gate.
+- `roles_request_transcript` shows the Member a card where they paste or upload a
+  Role's intake transcript. It takes only the Role id and writes nothing. It
+  reads the Role's identity and the state of its Role Brain, refuses an archived
+  Role (`state_conflict`, `role_archived`) and a Role whose Company is inactive
+  (the brief read answers not found), and answers `mode` `extract` when the Role
+  has no Role Brain and `refine` otherwise. The result holds the Role, its
+  Company, the mode and the Role Brain state, never a transcript, and the model
+  reads the same with `status` `awaiting_member_submission`, so it cannot take
+  the card for an added transcript. The tool is offered only while a Role is in
+  focus, and a Role other than the focused one is refused `role_outside_focus`.
+- The transcript card
+  (`apps/web/src/features/chat/components/role-transcript-card.tsx`) is the
+  Member's own action and their confirmation, so there is no proposal. Submit
+  calls `submitChatRoleTranscriptAction`
+  (`apps/web/src/features/chat/role-transcript-actions.ts`), which re-checks the
+  active Member and the chat pilot, takes exact form keys, requires a
+  conversation that is the Member's own and not archived (the head door answers
+  its owner alone), and for a file reads the Role and refuses an archived Role or
+  an inactive Company before anything reaches Storage. It parses with the Role
+  page's parser and limits, then runs `submitRoleTranscriptForExtraction`
+  (`packages/application/src/role-brain-transcript-extraction.ts`). A teammate
+  reading a shared chat, and anyone reading an archived one, sees the card
+  without a form. The transcript goes from the browser to the action, the record
+  door and, for a file, the private bucket; it is never a chat message, a tool
+  input or result, a proposal, an event or a log line, and the card never sends a
+  message of its own.
+- `submitRoleTranscriptForExtraction` records the transcript through
+  `recordRoleTranscript`, reads the Role Brain workspace afterwards so the lock
+  version is current, then requests `generate-role-brain-v1` when the Role has no
+  current Role Brain and a `generate-role-brain-diff-v1` comparison against the
+  current version otherwise. Both write a job and an outbox event and call no
+  provider, and the action wakes the outbox. A transcript that is recorded while
+  the extraction is not queued (no active prompt, a job already running, a
+  Role Brain that changed) is returned as `not_requested` with its code and the
+  recorded version stays; the card says the transcript was added but extraction
+  did not start. The card holds two client keys: the transcript key replays one
+  version and the extraction key one job. New content renews both, and Try
+  extraction again renews only the extraction key.
+- The card follows the extraction through `GET /api/roles/[roleId]/role-brain/status`
+  (`apps/web/src/app/api/roles/[roleId]/role-brain/status/route.ts`), which
+  projects the Role Brain and comparison workspaces the Role page reads into
+  tokens and counts: approval state, current version number, item count and the
+  newest job and comparison with their status and error code. The poll follows
+  `apps/web/src/lib/poll-schedule.ts` and stops at done, failed, replaced by a
+  newer transcript, a refusal or its ceiling. The Role Brain is approved on the
+  Role's page, and the agent is not told when an extraction finishes.
 - The search brief is the answers a search needs before one is proposed: target
   and excluded companies, location, seniority, education, compensation and
   must-haves (`packages/domain/src/sourcing-brief.ts`,
@@ -712,6 +759,7 @@ reading a shared chat keeps the link to the Sourcing tab.
 | Active Member                                                                | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Chat pilot or everyone (`app.chat_pilot_members`, `app.chat_rollout_policy`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop, through `private.load_chat_pilot_enrollment`: a pilot row, or the switch to everyone, after the active-Member check. A missing policy row means pilot only. No conversation door reads it, and `private.request_agent_turn` does not check it.                                                                                                  |
 | Pack panel read and decisions                                                | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat (pilot or everyone) and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
+| Transcript card submit                                                       | `apps/web/src/features/chat/role-transcript-actions.ts`: the active Member, the chat (pilot or everyone) and the owner of a conversation that is not archived, then for a file the Role (not archived, Company active) before Storage. The record and request doors keep their own fences.                                                                                                                                           |
 | `OPENAI_API_KEY`                                                             | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                     |
 | Active `agent_chat_turn` prompt                                              | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                     |
 | `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `sourcing_find_more`, not `company_lookup`.                                                                                                                                                                                                                        |

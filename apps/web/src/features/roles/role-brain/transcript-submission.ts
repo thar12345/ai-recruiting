@@ -72,7 +72,7 @@ export function exactFormData(
 
 export function failedTranscriptAction(
   code: TranscriptActionErrorCode,
-): TranscriptActionState {
+): Extract<TranscriptActionState, { status: "error" }> {
   return Object.freeze({ code, status: "error" });
 }
 
@@ -98,7 +98,7 @@ export function mapTranscriptCommandFailure(
   error: Readonly<{
     kind: "conflict" | "forbidden" | "not_found" | "validation";
   }>,
-): TranscriptActionState {
+): Extract<TranscriptActionState, { status: "error" }> {
   switch (error.kind) {
     case "conflict":
       return failedTranscriptAction("conflict");
