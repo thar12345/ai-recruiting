@@ -2702,16 +2702,16 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261116100300",
   }),
   Object.freeze({
-    filename: "20261114100400_agent_sourcing_search.sql",
+    filename: "20261116100400_agent_sourcing_search.sql",
     name: "agent_sourcing_search",
     statements: Object.freeze(["select 402"]),
-    version: "20261114100400",
+    version: "20261116100400",
   }),
   Object.freeze({
-    filename: "20261114100500_agent_chat_turn_prompt_v3.sql",
+    filename: "20261116100500_agent_chat_turn_prompt_v3.sql",
     name: "agent_chat_turn_prompt_v3",
     statements: Object.freeze(["select 403"]),
-    version: "20261114100500",
+    version: "20261116100500",
   }),
 ]);
 
@@ -4559,7 +4559,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261114100500");
+    assert.equal(MAX_SCHEMA_REVISION, "20261116100500");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

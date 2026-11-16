@@ -662,9 +662,9 @@ describe("schema compatibility", () => {
     // writes either column.
     // The agent chat prompt v3 revision seeds an inactive prompt row and nothing
     // else, so neither runtime minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100500");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100400");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
+    expect(MAX_SCHEMA_REVISION).toBe("20261116100500");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116100400");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
