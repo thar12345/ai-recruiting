@@ -665,6 +665,15 @@ describe("sourcing_update_brief", () => {
       "compensation uses currency, max, min, note",
     );
     expect(tool.description).toContain(
+      "education uses any, degreeLevels, fields, schools",
+    );
+    expect(tool.description).toContain(
+      "for education it means no education requirement",
+    );
+    expect(tool.description).toContain(
+      'compensation and must_haves have no any: their "no preference" is status skipped',
+    );
+    expect(tool.description).toContain(
       "An answered or skipped item needs origin member",
     );
     expect(tool.description).toContain(
@@ -969,6 +978,200 @@ describe("sourcing_update_brief", () => {
     );
     expect(off.brief.items.education.requiredBecause).toBeNull();
     expect(off.readiness.openRequiredItems).not.toContain("education");
+  });
+
+  it.each([
+    "Education: No degree requirement",
+    "Education: No education preference",
+    "Education: no preference",
+    "No school preference",
+  ])(
+    "records %j as an education answer of any, meaning no requirement",
+    async (message) => {
+      const { context, ports } = setup({}, message);
+      const data = dataOf(
+        await call(
+          "sourcing_update_brief",
+          context,
+          update([change("education", "answered", anyAnswer)]),
+        ),
+      );
+      expect(data.brief.items.education).toEqual({
+        answer: { degreeLevels: [], fields: [], schools: [] },
+        requiredBecause: null,
+        source: "member",
+        status: "answered",
+      });
+      expect(data.readiness.openRequiredItems).not.toContain("education");
+      expect(ports.briefSaves).toHaveLength(1);
+    },
+  );
+
+  it("still needs the Member's own words about education for an education answer", async () => {
+    const { context, ports } = setup({}, "Remote only, please.");
+    const run = await call(
+      "sourcing_update_brief",
+      context,
+      update([change("education", "answered", anyAnswer)]),
+    );
+    expect(run.result).toMatchObject({ reason: "member_words_required" });
+    expect(ports.briefSaves).toHaveLength(0);
+  });
+
+  it("refuses any: true beside details of the same item by name", async () => {
+    const { context, ports } = setup(
+      { groundedCompanies: groundedAcme },
+      "Education: no preference, whether Finance or MIT.",
+    );
+    const cases: readonly Readonly<[string, Overrides]>[] = [
+      ["education", { degreeLevels: ["bachelor"] }],
+      ["education", { fields: ["Finance"] }],
+      ["education", { schools: ["MIT"] }],
+      ["target_companies", { companies: groundedAcme }],
+      ["excluded_companies", { description: "Early-stage fintechs" }],
+      ["location", { countryCodes: ["US"] }],
+      ["location", { places: ["Austin"] }],
+      ["seniority", { levels: ["senior"] }],
+      ["seniority", { minYears: 3 }],
+      ["seniority", { leadsTeam: false }],
+    ];
+    for (const [item, details] of cases) {
+      const run = await call(
+        "sourcing_update_brief",
+        context,
+        update([change(item, "answered", { ...anyAnswer, ...details })]),
+      );
+      expect(run.result, `${item} ${JSON.stringify(details)}`).toMatchObject({
+        code: "invalid_input",
+        reason: "any_with_details",
+      });
+    }
+    expect(ports.briefSaves).toHaveLength(0);
+
+    const withFalse = await call(
+      "sourcing_update_brief",
+      context,
+      update([
+        change("education", "answered", {
+          any: false,
+          degreeLevels: ["bachelor"],
+        }),
+      ]),
+    );
+    expect(dataOf(withFalse).brief.items.education.answer).toEqual({
+      degreeLevels: ["bachelor"],
+      fields: [],
+      schools: [],
+    });
+  });
+
+  it("answers no preference on compensation and must_haves by skipping, and says so when any: true is sent", async () => {
+    const { context, ports } = setup(
+      {},
+      "Compensation: no preference. Must-haves: no additional must-haves.",
+    );
+    for (const item of ["compensation", "must_haves"]) {
+      const refused = await call(
+        "sourcing_update_brief",
+        context,
+        update([change(item, "answered", anyAnswer)]),
+      );
+      expect(refused.result, item).toMatchObject({
+        code: "invalid_input",
+        reason: "no_preference_is_a_skip",
+      });
+    }
+    const strayToo = await call(
+      "sourcing_update_brief",
+      context,
+      update([change("must_haves", "answered", { ...anyAnswer, note: "x" })]),
+    );
+    expect(strayToo.result).toMatchObject({
+      reason: "no_preference_is_a_skip",
+    });
+    expect(ports.briefSaves).toHaveLength(0);
+
+    const skipped = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([
+          change("compensation", "skipped", null),
+          change("must_haves", "skipped", null),
+        ]),
+      ),
+    );
+    for (const item of ["compensation", "must_haves"] as const) {
+      expect(skipped.brief.items[item], item).toEqual({
+        answer: null,
+        source: "member",
+        status: "skipped",
+      });
+    }
+  });
+
+  it("keeps answer_field_not_for_item for any other stray field on compensation and must_haves", async () => {
+    const { context } = setup();
+    for (const [item, stray] of [
+      ["compensation", { any: false }],
+      ["compensation", { levels: ["senior"], min: 1 }],
+      ["must_haves", { note: "x" }],
+    ] as const) {
+      const run = await call(
+        "sourcing_update_brief",
+        context,
+        update([change(item, "answered", stray)]),
+      );
+      expect(run.result, item).toMatchObject({
+        reason: "answer_field_not_for_item",
+      });
+    }
+  });
+
+  it("names the refusal when a required education is answered with no requirement, and drops it with not_required", async () => {
+    const required = stored({
+      education: {
+        answer: null,
+        requiredBecause: { kind: "member" },
+        source: null,
+        status: "open",
+      },
+    });
+    const { context, ports } = setup(
+      { sourcingBriefVersions: [required] },
+      "Education: no preference",
+    );
+    const refused = await call(
+      "sourcing_update_brief",
+      context,
+      update([change("education", "answered", anyAnswer)], 1),
+    );
+    expect(refused.result).toMatchObject({
+      code: "invalid_input",
+      reason: "required_education_needs_details",
+    });
+    expect(ports.briefSaves).toHaveLength(0);
+
+    const dropped = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update(
+          [
+            change("education", "answered", anyAnswer, {
+              educationRequiredBy: "not_required",
+            }),
+          ],
+          1,
+        ),
+      ),
+    );
+    expect(dropped.brief.items.education).toEqual({
+      answer: { degreeLevels: [], fields: [], schools: [] },
+      requiredBecause: null,
+      source: "member",
+      status: "answered",
+    });
   });
 
   it("clears the pending question when its item is answered or skipped", async () => {

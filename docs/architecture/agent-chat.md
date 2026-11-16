@@ -270,7 +270,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `private.save_agent_sourcing_brief`, which repeats the grounding, compares the
   version the writer read and writes `agent.sourcing_brief_saved` with the version
   and source only. An agent write must come from a running call of the update
-  tool, and a Member's write is refused while a turn runs.
+  tool, and a Member's write is refused while a turn runs. Every call runs inside
+  `withAgentContext`, so the audit row names the turn and the call.
 - The agent records only the Member's answers. `sourcing_update_brief` refuses an
   answered or skipped item whose origin is not `member`
   (`member_answer_required`) and any answer on a turn without a Member message
@@ -283,8 +284,13 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `education_required_by_only_for_education` and
   `role_brain_ordinal_only_for_education` for an education citation on another
   item, and `role_brain_ordinal_without_requirement` for a citation that requires
-  nothing. Every call runs inside
-  `withAgentContext`, so the audit row names the turn and the call.
+  nothing. A "no preference" answer has one form per item: `any: true` on target
+  and excluded companies, location and seniority; `any: true` on education,
+  stored as an answer with no degree, field or school; and a skip on
+  compensation and must-haves, which have no `any` (`no_preference_is_a_skip`).
+  `any: true` beside the item's details is `any_with_details`, and an empty
+  answer to an education a Role Brain or the Member requires is
+  `required_education_needs_details`: the Member drops the requirement instead.
 - `saveSourcingBrief` reads the Role through `loadAgentRoleBrief` before any other
   port call and fails closed. An archived Role is `sourcing_brief_role_archived`.
   Otherwise `projectSourcingUnlock` in `packages/domain/src/role-readiness.ts`
@@ -302,7 +308,10 @@ lists are in `packages/agent-tools/src/contract.ts`.
   retried turn). Age or gender wording with origin `member`, an education
   requirement set or dropped as the Member's, and education details with origin
   `member` are accepted only when that message contains the wording, or mentions
-  education and holds every school and field named. Wording the stored brief
+  education and holds every school and field named. Mentioning education means
+  degree wording or the words education or school, so a card answer such as
+  "Education: no preference" counts; the Role Brain test for an education
+  must-have reads degree wording only. Wording the stored brief
   already holds is left alone when its item is unchanged. A Member's own write
   through the card needs no message.
 - `sourcing_ask_question` asks one question about one open brief item and writes
