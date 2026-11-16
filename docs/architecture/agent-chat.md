@@ -461,7 +461,18 @@ wasReplayed}` the search tool's proposal settles with.
   draft until the card is confirmed, never that it is active) and what each
   refusal asks of the Member. It also says how to propose archiving a Role and
   what to say about it, and that pausing or resuming is not available from chat.
-  Nothing activates versions 2 to 7; a reviewed rollout does, with
+  Version 8 (`20261116101600_agent_chat_turn_prompt_v8.sql`) is version 7 plus
+  one paragraph before the plain-text rule, on adding a Company. The agent
+  searches Companies first and focuses one that already exists instead of
+  creating another. It uses the website the Member gave, otherwise looks the name
+  up once with `company_lookup` and uses the domain it returns, and asks for the
+  website when the lookup is unavailable, fails or returns no domain. It asks
+  which company is meant, or for its website, when more than one result has the
+  name, and in each of those cases proposes nothing. Unless the Member already
+  said, it asks whether the client's signed agreement allows training use and
+  never assumes allowed. It then calls `companies_create` once and says the card
+  must be confirmed before the Company is created, never that it was created.
+  Nothing activates versions 2 to 8; a reviewed rollout does, with
   `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in

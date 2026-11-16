@@ -698,7 +698,9 @@ describe("schema compatibility", () => {
     // either door and nothing an older build reads or writes changes.
     // The agent chat prompt v7 revision seeds an inactive prompt row and nothing
     // else, so the head alone advances.
-    expect(MAX_SCHEMA_REVISION).toBe("20261116101500");
+    // The agent chat prompt v8 revision does the same, and adds no door, so the
+    // web minimum stays at the Role activation revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261116101600");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101400");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

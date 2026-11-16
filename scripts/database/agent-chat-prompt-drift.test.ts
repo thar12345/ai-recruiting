@@ -181,9 +181,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000007'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000008'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000007");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000008");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -194,15 +194,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 7, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 8, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 7);
+  assert.equal(pinned!.version, 8);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261116101500', '20261101021046', null\)/u,
+    /values \('20261116101600', '20261101021046', null\)/u,
   );
 });
 
@@ -401,7 +401,8 @@ test("version 7 is version 6 with the draft sentence replaced and one Role statu
   const before = templateOf(
     "20261116101300_agent_chat_turn_prompt_v6.sql",
   ).split("\n\n");
-  const after = template!.split("\n\n");
+  const v7Template = templateOf("20261116101500_agent_chat_turn_prompt_v7.sql");
+  const after = v7Template.split("\n\n");
   assert.equal(after.length, before.length + 1);
   const afterSearch = before.findIndex((paragraph) =>
     paragraph.startsWith(
@@ -419,7 +420,7 @@ test("version 7 is version 6 with the draft sentence replaced and one Role statu
     before[afterSearch]!.replace(oldSentence, newSentence),
   );
   assert.doesNotMatch(
-    template!,
+    v7Template,
     /a draft Role cannot be searched from chat yet/u,
   );
   const added = after.slice(before.length - 1, before.length);
@@ -464,6 +465,58 @@ test("version 7 is version 6 with the draft sentence replaced and one Role statu
     ),
   );
   assert.match(after.at(-1)!, /^Answer in plain text/u);
+});
+
+test("version 8 is version 7 plus one Company creation paragraph before the last one", () => {
+  const before = templateOf(
+    "20261116101500_agent_chat_turn_prompt_v7.sql",
+  ).split("\n\n");
+  const after = template!.split("\n\n");
+  assert.equal(after.length, before.length + 1);
+  const added = after[before.length - 1]!;
+  assert.deepEqual(
+    [...after.slice(0, before.length - 1), ...after.slice(-1)],
+    before,
+  );
+  assert.match(
+    added,
+    /^When the Member asks to add or create a Company: search Companies first with companies_search\./u,
+  );
+  assert.match(
+    added,
+    /If a Company of that name exists, focus it with focus_set and say so instead of creating another\./u,
+  );
+  assert.match(
+    added,
+    /If they gave none, look the name up once with company_lookup and use the domain it returns\./u,
+  );
+  assert.match(
+    added,
+    /If the lookup is unavailable, fails or returns no domain, ask for the website\./u,
+  );
+  assert.match(
+    added,
+    /If more than one result has that name, ask which company they mean or for its website\. In each of those cases propose nothing and stop\./u,
+  );
+  assert.match(
+    added,
+    /ask whether the client's signed agreement allows Provena to use its hiring decisions to train models, and stop; never assume allowed\./u,
+  );
+  assert.match(
+    added,
+    /Propose denied when they say no or do not know, and say it can be changed on the Company page\./u,
+  );
+  assert.match(added, /call companies_create once\./u);
+  assert.match(
+    added,
+    /Say the card must be confirmed before the Company is created and its research starts, never say it was created, and do not call it again for the same Company\./u,
+  );
+  assert.match(
+    added,
+    /If it refuses because a Company of that name already exists, say so and offer to focus it\.$/u,
+  );
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
+  assert.equal(after[before.length - 2], before[before.length - 2]);
 });
 
 test("the shared price table has a price for the model", () => {

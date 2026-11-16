@@ -7059,9 +7059,9 @@
   ],
   "recording": {
     "model": "gpt-6-sol",
-    "promptVersion": 7,
+    "promptVersion": 8,
     "reasoningEffort": "low",
     "status": "provisional_hand_authored",
-    "templateHash": "e6ae88209ab8ae6d88028c81519638dec284150f7dabfd551ca63489d7f86011"
+    "templateHash": "15ddcf5a871b17079ab1943e48564517dfec114a838f8a2c6b76a5e26e5df435"
   }
 }
