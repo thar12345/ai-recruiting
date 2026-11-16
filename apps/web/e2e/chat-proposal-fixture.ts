@@ -276,7 +276,7 @@ export async function changeBriefAfterProposal(
        brief_row.version_number + 1,
        pg_catalog.jsonb_set(brief_row.brief_json,
          '{items,must_haves}',
-         '{"answer": {"mustHaves": [{"origin": "member", "text": "Has sold to banks"}]}, "source": "member", "status": "answered"}'::pg_catalog.jsonb),
+         '{"answer": {"mustHaves": [{"origin": "member", "text": "Has sold to banks"}]}, "citations": [], "skipReason": null, "source": "member", "status": "answered"}'::pg_catalog.jsonb),
        'member', brief_row.created_by_member_id
      from app.agent_sourcing_briefs as brief_row
      where brief_row.conversation_id = $1::uuid
