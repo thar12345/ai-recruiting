@@ -10,6 +10,9 @@ import {
   normalizeRoleIntake,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
+  roleWeeklyApprovalTargetDefault,
+  roleWeeklyApprovalTargetMaximum,
+  roleWeeklyApprovalTargetMinimum,
 } from "../src/index.js";
 
 describe("Role Company selection normalization", () => {
@@ -483,6 +486,20 @@ describe("Role intake normalization", () => {
       ok: false,
     });
     expect(JSON.stringify(result)).not.toContain(String(schedulingUrl));
+  });
+
+  it("starts a Role on a default target the normalizer accepts", () => {
+    expect(roleWeeklyApprovalTargetDefault).toBe(3);
+    expect(roleWeeklyApprovalTargetDefault).toBeGreaterThanOrEqual(
+      roleWeeklyApprovalTargetMinimum,
+    );
+    expect(roleWeeklyApprovalTargetDefault).toBeLessThanOrEqual(
+      roleWeeklyApprovalTargetMaximum,
+    );
+    expect(
+      normalized({ weeklyApprovalTarget: roleWeeklyApprovalTargetDefault })
+        .weeklyApprovalTarget,
+    ).toBe(roleWeeklyApprovalTargetDefault);
   });
 
   it.each([1, 3, 50])("accepts weekly target %i", (weeklyApprovalTarget) => {

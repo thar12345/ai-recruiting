@@ -19,9 +19,11 @@ import type {
   ChatDisplayComponent,
   ChatPart,
 } from "@/features/chat/chat-part-contract";
+import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
 import { CandidateProfileCard } from "@/features/chat/components/candidate-profile-card";
 import { CompanyCard } from "@/features/chat/components/company-card";
 import { CompanyListCard } from "@/features/chat/components/company-list-card";
+import { CompanyLookupCard } from "@/features/chat/components/company-lookup-card";
 import { ConflictNotice } from "@/features/chat/components/conflict-notice";
 import { ConversationFocusLine } from "@/features/chat/components/conversation-focus-line";
 import { ConversationTitleResult } from "@/features/chat/components/conversation-title-result";
@@ -37,22 +39,40 @@ import { MemberIdentityLine } from "@/features/chat/components/member-identity-l
 import { ProposedActionCard } from "@/features/chat/components/proposed-action-card";
 import { RoleBriefCard } from "@/features/chat/components/role-brief-card";
 import { RoleCard } from "@/features/chat/components/role-card";
+import { RoleChoiceCard } from "@/features/chat/components/role-choice-card";
+import { RoleDraftCard } from "@/features/chat/components/role-draft-card";
 import { RoleListCard } from "@/features/chat/components/role-list-card";
+import { SourcingBriefCard } from "@/features/chat/components/sourcing-brief-card";
+import { SourcingFeedbackCard } from "@/features/chat/components/sourcing-feedback-card";
+import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
+import { SourcingQuestionCard } from "@/features/chat/components/sourcing-question-card";
 import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card";
 import { SourcingPackListCard } from "@/features/chat/components/sourcing-pack-list-card";
+import { SourcingRunVerdictsCard } from "@/features/chat/components/sourcing-run-verdicts-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
+import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
 import {
   toolResultViews,
   toToolCallView,
+  type CandidateDecisionProposalModel,
   type EmptyMessageKey,
   type ToolCallView,
   type ToolResultModels,
 } from "@/features/chat/tool-result-view-model";
 
+/**
+ * A result component takes its model, and the chat's send for the few that ask
+ * the agent something; one that needs neither simply declares fewer props.
+ */
 type ToolResultComponent<K extends ToolResultKind> = ComponentType<
-  Readonly<{ model: ToolResultModels[K] }>
+  Readonly<{
+    model: ToolResultModels[K];
+    onSend: (message: string) => void;
+    sendDisabled: boolean;
+  }>
 >;
 
 /**
@@ -62,14 +82,24 @@ type ToolResultComponent<K extends ToolResultKind> = ComponentType<
 export const toolResultComponents = {
   conversation_focus: ConversationFocusLine,
   conversation_title: ConversationTitleResult,
+  candidate_decision_proposal: CandidateDecisionProposalSummary,
   candidate_profile: CandidateProfileCard,
   company_detail: CompanyCard,
   company_list: CompanyListCard,
+  company_lookup_results: CompanyLookupCard,
   member_identity: MemberIdentityLine,
   role_brief: RoleBriefCard,
+  role_choice: RoleChoiceCard,
   role_detail: RoleCard,
+  role_draft: RoleDraftCard,
   role_list: RoleListCard,
+  sourcing_brief: SourcingBriefCard,
+  sourcing_feedback: SourcingFeedbackCard,
+  sourcing_find_more_proposal: SourcingFindMoreProposalSummary,
+  sourcing_question: SourcingQuestionCard,
+  sourcing_run_verdicts: SourcingRunVerdictsCard,
   sourcing_run_proposal: SourcingRunProposalSummary,
+  sourcing_search_proposal: SourcingSearchProposalSummary,
   sourcing_pack: SourcingPackCard,
   sourcing_pack_list: SourcingPackListCard,
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultComponent<K> };
@@ -116,19 +146,41 @@ function ToolCallBody<K extends ToolResultKind>({
   // model; the map is typed per kind, so the pair is the one `K` names.
   const Component = toolResultComponents[kind] as ToolResultComponent<K>;
 
+  // A batch of candidate decisions names its people on the card's item list.
+  // Every other kind draws as it always did.
+  const decision =
+    kind === "candidate_decision_proposal" && view.state === "proposed"
+      ? (view.model as unknown as CandidateDecisionProposalModel)
+      : null;
+  const itemLabels = useCandidateDecisionItemLabels(decision);
+
   switch (view.state) {
     case "loading":
       return <ToolResultSkeleton shape={toolResultViews[kind].shape} />;
     case "ready":
-      return <Component model={view.model} />;
+      return (
+        <Component
+          model={view.model}
+          onSend={onSend}
+          sendDisabled={sendDisabled}
+        />
+      );
     case "proposed":
       return (
         <ProposedActionCard
+          itemLabels={itemLabels}
           onSend={onSend}
+          outcomeKind={
+            decision === null ? "search" : ("candidate_decisions" as const)
+          }
           proposalId={view.proposalId}
           sendDisabled={sendDisabled}
         >
-          <Component model={view.model} />
+          <Component
+            model={view.model}
+            onSend={onSend}
+            sendDisabled={sendDisabled}
+          />
         </ProposedActionCard>
       );
     case "empty":

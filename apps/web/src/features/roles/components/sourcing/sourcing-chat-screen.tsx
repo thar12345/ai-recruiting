@@ -2,12 +2,10 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import type { SourcingWorkspaceData } from "@/features/roles/sourcing-data";
-import type {
-  SourcingChatCardsData,
-  SourcingReviewActor,
-} from "@/features/roles/sourcing-chat-cards-data";
+import type { SourcingReviewActor } from "@/features/roles/sourcing-cards-data";
+import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
+import { CalibrationLabelsProvider } from "@/features/roles/components/calibration/calibration-labels";
 
-import { CalibrationLabelsProvider } from "./calibration-labels";
 import { SourcingChat } from "./sourcing-chat";
 import { SourcingChatDrawer } from "./sourcing-chat-drawer";
 import { SourcingChatList } from "./sourcing-chat-list";

@@ -10,7 +10,7 @@
     "typecheck": "next typegen && NODE_OPTIONS=\"${NODE_OPTIONS:-} --max-old-space-size=4096\" tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release && pnpm test:e2e:slack && pnpm test:e2e:triage && pnpm test:e2e:triage-reply-gate-off",
+    "test:e2e": "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release && pnpm test:e2e:slack && pnpm test:e2e:triage && pnpm test:e2e:triage-reply-gate-off && pnpm test:e2e:chat-everyone",
     "test:e2e:production": "pnpm --workspace-root run build:test && playwright test",
     "test:e2e:development": "playwright test --config=playwright.dev.config.ts",
     "test:e2e:install": "playwright install --with-deps --no-shell chromium",
@@ -19,7 +19,8 @@
     "test:e2e:slack": "playwright test --config=playwright.slack.config.ts",
     "test:e2e:triage": "playwright test --config=playwright.triage.config.ts",
     "test:e2e:triage-reply-gate-off": "playwright test --config=playwright.triage-reply-gate-off.config.ts",
-    "test:e2e:ci": "pnpm --workspace-root run build:test && playwright test && playwright test --config=playwright.publish.config.ts && playwright test --config=playwright.sending-release.config.ts && playwright test --config=playwright.slack.config.ts && playwright test --config=playwright.triage.config.ts && playwright test --config=playwright.triage-reply-gate-off.config.ts && playwright test --config=playwright.dev.config.ts"
+    "test:e2e:chat-everyone": "playwright test --config=playwright.chat-everyone.config.ts",
+    "test:e2e:ci": "pnpm --workspace-root run build:test && playwright test && playwright test --config=playwright.publish.config.ts && playwright test --config=playwright.sending-release.config.ts && playwright test --config=playwright.slack.config.ts && playwright test --config=playwright.triage.config.ts && playwright test --config=playwright.triage-reply-gate-off.config.ts && playwright test --config=playwright.chat-everyone.config.ts && playwright test --config=playwright.dev.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

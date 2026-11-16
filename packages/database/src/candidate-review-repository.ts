@@ -34,14 +34,17 @@ function valid(command: CandidateReviewDecisionCommand) {
   );
 }
 /** The database validates the whole shape; this only keeps a value that is not
- * a version 1, 2 or 3 object from reaching the call, because the database
- * package cannot import the contracts that define it. Version 3 is a decision
- * made from a card in the sourcing chat. */
+ * a version 1 to 5 object from reaching the call, because the database package
+ * cannot import the contracts that define it. Version 3 is a decision made
+ * from a card in the sourcing chat, 4 adds its source, and 5 is a decision made
+ * in the pack side panel. */
 const contextValid = (value: unknown) =>
   rec(value) &&
   (value.schemaVersion === 1 ||
     value.schemaVersion === 2 ||
-    value.schemaVersion === 3);
+    value.schemaVersion === 3 ||
+    value.schemaVersion === 4 ||
+    value.schemaVersion === 5);
 const correctionVerdicts: ReadonlySet<unknown> = new Set(
   criterionVerdictCorrectionVerdicts,
 );

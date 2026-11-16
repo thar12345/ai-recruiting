@@ -62,13 +62,23 @@ export const agentModelScenarios = Object.freeze({
   providerFailure: Object.freeze<readonly FakeAgentStep[]>([
     { fail: { errorCode: "provider_unavailable", retryable: true } },
   ]),
-  /** A paid search is proposed for the focused Role, never started. */
+  /** A paid search is proposed for the focused Role's ready brief, never started. */
   proposePaidSearch: Object.freeze<readonly FakeAgentStep[]>([
     {
       toolCalls: [
         {
-          input: { roleId: ids.roleA1, threadId: null },
-          toolName: "sourcing_run_search",
+          input: {
+            preferences: [],
+            roleId: ids.roleA1,
+            summary: "Account executives for a synthetic analytics company.",
+            variants: [
+              {
+                numResults: 50,
+                query: "account executives selling analytics software",
+              },
+            ],
+          },
+          toolName: "sourcing_propose_search",
         },
       ],
     },

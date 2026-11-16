@@ -278,6 +278,16 @@ describe("ProposedActionCardView once it is no longer pending", () => {
     ["role_locked", "The Role isn't active."],
     ["run_active", "A search is already running for this Role."],
     ["turn_in_flight", "The search chat is busy. Try again in a moment."],
+    [
+      "continuation_unavailable",
+      "This search can't be continued any more. Ask me for a new one.",
+    ],
+    ["plan_exhausted", "The plan has no searches left to run."],
+    [
+      "pool_changed",
+      "The people this search draws from changed, so it can't be continued.",
+    ],
+    ["thread_archived", "This search was archived."],
   ])("explains a failure with the code %s", (outcomeCode, words) => {
     setup({ view: { canConfirm: false, outcomeCode, status: "failed" } });
     expect(screen.getByRole("status")).toHaveTextContent(words);
@@ -335,6 +345,177 @@ describe("ProposedActionCardView once it is no longer pending", () => {
     setup({ view: { canConfirm: false, status: "dismissed" } });
     expect(screen.getByRole("status")).toHaveTextContent(
       "You dismissed this. Nothing was started.",
+    );
+  });
+});
+
+describe("ProposedActionCardView for a batch of candidate decisions", () => {
+  const items = [{ key: "a1" }, { key: "a2" }, { key: "a3" }, { key: "a4" }];
+  const labels = {
+    a1: "Priya Synthetic, VP at Northbridge Bank. Near miss.",
+    a2: "Marcus Example. Near miss.",
+    a3: "Elena Sample. Near miss.",
+    a4: "Tomas Fixture. Near miss.",
+  };
+  const settled = (
+    decision: "approve" | "reject",
+    outcomes: readonly string[],
+  ) => ({
+    counts: {
+      blocked: 0,
+      changed: outcomes.filter((outcome) => outcome === "changed").length,
+      decided: outcomes.filter((outcome) => outcome === "decided").length,
+      failed: 0,
+      suppressed: outcomes.filter((outcome) => outcome === "suppressed").length,
+      superseded: 0,
+    },
+    decision,
+    items: outcomes.map((outcome, index) => ({
+      key: `a${String(index + 1)}`,
+      outcome,
+    })),
+  });
+  const batch = (view: Partial<ProposedActionView>) =>
+    setup({
+      itemLabels: labels,
+      outcomeKind: "candidate_decisions",
+      view: { canConfirm: false, items, ...view },
+    });
+
+  it("names each person and offers Remove for them by name while pending", () => {
+    setup({
+      itemLabels: labels,
+      outcomeKind: "candidate_decisions",
+      view: { items },
+    });
+    const list = screen.getByRole("list", { name: "Items" });
+    expect(
+      within(list).getByText(
+        "Priya Synthetic, VP at Northbridge Bank. Near miss.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(list).getByRole("button", {
+        name: "Remove Marcus Example. Near miss.",
+      }),
+    ).toBeVisible();
+  });
+
+  it("counts the people decided, and says what became of each, in words", () => {
+    batch({
+      outcomeCode: "candidate_decisions_executed",
+      result: settled("reject", ["decided", "decided", "decided", "decided"]),
+      status: "executed",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. 4 candidates were rejected.",
+    );
+    expect(screen.getAllByText("Rejected")).toHaveLength(4);
+    expect(screen.queryByText(/Search/u)).toBeNull();
+  });
+
+  it("says approved for an approval batch", () => {
+    batch({
+      result: settled("approve", ["decided", "decided", "decided", "decided"]),
+      status: "executed",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. 4 candidates were approved.",
+    );
+    expect(screen.getAllByText("Approved")).toHaveLength(4);
+  });
+
+  it("says one person was rejected in the singular", () => {
+    setup({
+      itemLabels: labels,
+      outcomeKind: "candidate_decisions",
+      view: {
+        canConfirm: false,
+        items: [{ key: "a1" }],
+        result: settled("reject", ["decided"]),
+        status: "executed",
+      },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. 1 candidate was rejected.",
+    );
+  });
+
+  it("shows a partly decided batch with an outcome on every person", () => {
+    batch({
+      outcomeCode: "candidate_decisions_partially_executed",
+      result: settled("reject", ["decided", "decided", "decided", "changed"]),
+      status: "partially_executed",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Partly done. 3 decided and 1 not. Each person below says which.",
+    );
+    expect(screen.getAllByText("Rejected")).toHaveLength(3);
+    expect(screen.getByText("Changed since proposed")).toBeVisible();
+  });
+
+  it("says no one was decided when everyone changed, and offers Propose again", () => {
+    const handlers = setup({
+      itemLabels: labels,
+      outcomeKind: "candidate_decisions",
+      sendDisabled: false,
+      view: {
+        canConfirm: false,
+        items,
+        result: settled("reject", [
+          "changed",
+          "changed",
+          "suppressed",
+          "changed",
+        ]),
+        status: "stale",
+      },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Everyone on this list changed after I proposed it, so no one was decided.",
+    );
+    expect(screen.getByText("Suppressed")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Propose again" }));
+    expect(handlers.onProposeAgain).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["failed", "This didn't go through, and no one was decided."],
+    ["expired", "This expired after 30 minutes, and no one was decided."],
+    ["dismissed", "You dismissed this. No one was decided."],
+  ] as const)("words %s for people, not for a search", (status, text) => {
+    batch({ status });
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+  });
+
+  it("keeps a removed person marked Removed and never gives them an outcome", () => {
+    setup({
+      itemLabels: labels,
+      outcomeKind: "candidate_decisions",
+      view: {
+        canConfirm: false,
+        excludedItemKeys: ["a4"],
+        items,
+        result: settled("reject", ["decided", "decided", "decided"]),
+        status: "executed",
+      },
+    });
+    expect(screen.getAllByText("Rejected")).toHaveLength(3);
+    expect(screen.getByText("Removed")).toBeVisible();
+  });
+
+  it("draws no outcome from a result that is not exactly what the executor writes", () => {
+    batch({
+      result: {
+        decision: "reject",
+        items: [{ key: "a1", outcome: "decided" }],
+        runId: "x",
+      },
+      status: "executed",
+    });
+    expect(screen.queryByText("Rejected")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. 4 candidates were rejected.",
     );
   });
 });

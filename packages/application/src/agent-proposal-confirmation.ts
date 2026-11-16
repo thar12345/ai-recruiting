@@ -90,7 +90,31 @@ export type SettleAgentProposedActionResult =
   | Readonly<{ outcome: "stale"; status: ProposedActionStatus | null }>
   | ActorRefusal;
 
+export type LoadAgentProposedActionOriginCommand = AgentConversationActor &
+  Readonly<{ proposalId: string }>;
+
+/** What the proposal row itself names; never the payload or the display. */
+export type AgentProposedActionOrigin = Readonly<{
+  conversationId: string;
+  /** The tool call whose result is the proposal. */
+  toolCallId: string;
+  /** The agent turn the proposal was made in. */
+  turnId: string;
+}>;
+
+export type LoadAgentProposedActionOriginResult =
+  | Readonly<{ origin: AgentProposedActionOrigin; outcome: "loaded" }>
+  | ActorRefusal;
+
 export interface AgentProposalConfirmationPort {
+  /**
+   * Where the proposal row was written, for the owner only. Read before a
+   * confirmation begins, so an executor can hold a payload to the chat, turn
+   * and tool call the row belongs to without trusting the payload's own claim.
+   */
+  readonly loadAgentProposedActionOrigin: (
+    command: LoadAgentProposedActionOriginCommand,
+  ) => Promise<LoadAgentProposedActionOriginResult>;
   readonly beginAgentProposedAction: (
     command: BeginAgentProposedActionCommand,
   ) => Promise<BeginAgentProposedActionResult>;
@@ -124,6 +148,14 @@ export async function beginAgentProposedAction(
   )
     return invalid;
   return port.beginAgentProposedAction(command);
+}
+
+export async function loadAgentProposedActionOrigin(
+  port: Pick<AgentProposalConfirmationPort, "loadAgentProposedActionOrigin">,
+  command: LoadAgentProposedActionOriginCommand,
+): Promise<LoadAgentProposedActionOriginResult> {
+  if (!isActor(command) || !isUuid(command.proposalId)) return invalid;
+  return port.loadAgentProposedActionOrigin(command);
 }
 
 export async function settleAgentProposedAction(

@@ -7,6 +7,9 @@ vi.mock("next/link", () => import("@/test/next-link-stub"));
 vi.mock("@/features/chat/conversation-actions", () => ({
   markConversationViewedAction: vi.fn(),
 }));
+vi.mock("@/features/chat/sourcing-brief-actions", () => ({
+  saveSourcingBriefAnswerAction: vi.fn(),
+}));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
   dismissProposedActionAction: vi.fn(),
@@ -27,14 +30,26 @@ import {
   proposedCall,
   candidateProfileFixture,
   roleBriefFixture,
+  roleChoiceEmptyFixture,
+  roleChoiceFixture,
   roleDetailIncompleteFixture,
+  roleDraftFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
   sourcingPackEmptyFixture,
+  sourcingBriefFixture,
+  companyLookupFixture,
+  sourcingQuestionLocationFixture,
+  sourcingRunVerdictsFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
   sourcingPackListFixture,
   sourcingRunProposalFixture,
+  sourcingFeedbackEmptyFixture,
+  sourcingFeedbackFixture,
+  sourcingFindMoreProposalFixture,
+  sourcingSearchProposalFixture,
+  candidateDecisionProposalFixture,
   stateCall,
 } from "@/features/chat/chat-fixtures";
 import { loadProposedActionAction } from "@/features/chat/proposal-actions";
@@ -55,11 +70,21 @@ const readyCalls = [
   okCall("company_detail", companyDetailFixture),
   okCall("role_list", roleListDashboardFixture),
   okCall("role_detail", roleDetailIncompleteFixture),
+  okCall("role_choice", roleChoiceFixture),
+  okCall("role_draft", roleDraftFixture),
   okCall("role_brief", roleBriefFixture),
   okCall("sourcing_pack_list", sourcingPackListFixture),
   okCall("sourcing_pack", sourcingPackFixture),
+  okCall("sourcing_brief", sourcingBriefFixture),
+  okCall("company_lookup_results", companyLookupFixture),
+  okCall("sourcing_question", sourcingQuestionLocationFixture),
+  okCall("sourcing_run_verdicts", sourcingRunVerdictsFixture),
   okCall("candidate_profile", candidateProfileFixture),
   okCall("sourcing_run_proposal", sourcingRunProposalFixture),
+  okCall("sourcing_search_proposal", sourcingSearchProposalFixture),
+  okCall("sourcing_find_more_proposal", sourcingFindMoreProposalFixture),
+  okCall("sourcing_feedback", sourcingFeedbackFixture),
+  okCall("candidate_decision_proposal", candidateDecisionProposalFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -73,11 +98,22 @@ const readyText: Record<
   company_list: "Contoso Synthetic",
   member_identity: "Signed in as Synthetic Owner",
   role_brief: "Role context",
+  role_choice: "Create a new Role",
   role_detail: "Weekly approval target: 3",
+  role_draft: "Draft Role created",
   role_list: "Data Scientist",
   sourcing_pack: "12 matches · 2 near misses",
+  sourcing_brief: "Search brief",
+  company_lookup_results: "Companies found on the web",
+  // Drawn with no brief to answer into, so only its title and a plain status.
+  sourcing_question: "Not answered in this chat",
+  sourcing_run_verdicts: "Who the judge left out",
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
+  sourcing_search_proposal: "Run this search",
+  sourcing_find_more_proposal: "Find more people",
+  sourcing_feedback: "What you decided",
+  candidate_decision_proposal: "Reject these candidates",
 };
 
 const noop = () => undefined;
@@ -169,6 +205,45 @@ describe("tool result components", () => {
     expect(screen.getByText("No roles to show")).toBeVisible();
   });
 
+  it("draws an empty Role picker as an empty result, and an unreadable link as a refusal that never draws its reason", () => {
+    const empty = renderWithIntl(
+      <ToolResultView call={okCall("role_choice", roleChoiceEmptyFixture)} />,
+    );
+    expect(screen.getByText("No open roles")).toBeVisible();
+    empty.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("role_draft", {
+          code: "invalid_input",
+          reason: "login_required",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(screen.getByText(/I couldn't read that link/u)).toBeVisible();
+    expect(document.body).not.toHaveTextContent("login_required");
+  });
+
+  it("sends a pick from a drawn Role picker through the chat's send", () => {
+    const onSend = vi.fn();
+    renderWithIntl(
+      <ChatToolResultView
+        call={okCall("role_choice", roleChoiceFixture)}
+        onSend={onSend}
+        sendDisabled={false}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use Product Designer, Draft" }),
+    );
+
+    expect(onSend).toHaveBeenCalledExactlyOnceWith(
+      "Use the Product Designer Role at Northwind Synthetic.",
+    );
+  });
+
   it("draws a proposed result as a proposal card that reads its own live state", async () => {
     vi.mocked(loadProposedActionAction).mockResolvedValue({
       proposal: {
@@ -198,6 +273,148 @@ describe("tool result components", () => {
     expect(within(region).getByText("Staff Engineer")).toBeVisible();
     expect(within(region).getByText("Waiting for confirmation")).toBeVisible();
     expect(loadProposedActionAction).toHaveBeenCalledOnce();
+  });
+
+  it("frames a proposed search from a brief in the card that confirms it", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall(
+          "sourcing_search_proposal",
+          sourcingSearchProposalFixture,
+        )}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByRole("button", { name: "Confirm" }),
+    ).toBeVisible();
+    expect(within(region).getByText("Spends at most $2.50")).toBeVisible();
+    expect(within(region).getByText("2 web searches")).toBeVisible();
+  });
+
+  it("draws an empty feedback read as an empty result", () => {
+    renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_feedback", sourcingFeedbackEmptyFixture)}
+      />,
+    );
+    expect(screen.getByText("No decisions to read yet")).toBeVisible();
+  });
+
+  it("frames a proposed Find more in the card that confirms it", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall(
+          "sourcing_find_more_proposal",
+          sourcingFindMoreProposalFixture,
+        )}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByRole("button", { name: "Confirm" }),
+    ).toBeVisible();
+    expect(within(region).getByText("Spends at most $2.50")).toBeVisible();
+  });
+
+  it("says why Find more was refused from a closed reason, and keeps any other reason to itself", () => {
+    const refused = renderWithIntl(
+      <ToolResultView
+        call={stateCall("sourcing_find_more_proposal", {
+          code: "state_conflict",
+          reason: "plan_exhausted",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(screen.getByText(/no searches left in its plan/u)).toBeVisible();
+    expect(document.body).not.toHaveTextContent("plan_exhausted");
+    refused.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={stateCall("sourcing_find_more_proposal", {
+          code: "state_conflict",
+          reason: "something_internal",
+          status: "refused",
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("That can't be done in its current state."),
+    ).toBeVisible();
+    expect(document.body).not.toHaveTextContent("something_internal");
+  });
+
+  it("names each proposed candidate on the card, with the band and what they are short on, and lets the Member remove one by name", async () => {
+    const data = candidateDecisionProposalFixture;
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: data.items.map((item) => ({ key: item.key })),
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall("candidate_decision_proposal", data)}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByText(
+        "Priya Synthetic, Vice President, Payments at Northbridge Bank. Near miss, short on Payments depth.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(region).getByText(
+        "Marcus Example, Director of Engineering at Northbridge Bank. Near miss.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(region).getByRole("button", {
+        name: "Remove Marcus Example, Director of Engineering at Northbridge Bank. Near miss.",
+      }),
+    ).toBeVisible();
+    expect(within(region).getByText("12 of 12 included")).toBeVisible();
   });
 
   it("explains a refusal from its code and never draws the reason", () => {

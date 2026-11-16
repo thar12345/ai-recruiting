@@ -17,15 +17,31 @@ default dollar cap, a batch size of 100, 50 requested matches, no credit cap, no
 provider query and no variant cap, so the door clamps the variants to the plan.
 The pool date is the UTC day by the command's clock, or the lineage's pinned date
 for Find more. The browser posts identifiers only.
-A fourth caller is a confirmed agent proposal. The `sourcing_run_search`
-executor (`packages/agent-tools/src/confirmation/sourcing-run-search-executor.ts`)
-calls `approveAndRunSourcingProposal` with `requireApprovedVersion`, so the
-command never approves a strategy or activates a Role and refuses a version that
-is not the approved current one. That flag also leaves the run-in-progress checks
-to the door. The executor's clock is the first confirmation time, so a takeover
+A fourth caller is a confirmed agent proposal. The `sourcing_propose_search`
+executor (`packages/agent-tools/src/confirmation/sourcing-propose-search-executor.ts`)
+calls `approveAndRunSourcingProposal` as the Sourcing tab does: the
+Member's confirmation is the approval of the version the card showed, which the
+chat saved unapproved, and the command refuses a version that is no longer the
+thread's current one. It reads the chat's brief first and settles the proposal
+stale when the brief is not the one the card was drawn from. The executor's clock is the first confirmation time, so a takeover
 after a crash hashes the same pool date, and it settles the proposal stale when
 the cap, batch size or match count the card showed differs from
 `sourcingProposalRunSettings`.
+A fifth caller is a confirmed Find more proposal. The `sourcing_find_more`
+executor (`packages/agent-tools/src/confirmation/sourcing-find-more-executor.ts`)
+runs `continueExaSourcingSearch` in
+`packages/application/src/sourcing-proposal-approval.ts`, which
+`findMoreSourcingMatchesAction` also calls: a completed Exa run that is still
+the thread's newest is continued into a child run under the lineage's pinned
+pool date. The agent's call also names the version and lock version its card
+showed, and a thread that moved on or whose current version was never approved is
+refused. The child is a new run id and a new pack. It carries every row of its
+parent with the parent's decisions, so once it completes the parent stays
+readable, and the chat panel opens it read-only under the same superseded
+banner as the Sourcing tab, and its undecided candidates are decided in the
+child. A plan with no variant left is refused (`plan_exhausted`) before a card;
+the agent then offers a new search for the same brief, which is a new root run
+and supersedes nothing.
 A takeover can follow a click that crashed after the door had started the
 search, and by then the command's prechecks or the door's own checks (a newer
 version, an archived thread, a Role Brain no longer approved, a pool date outside
@@ -36,7 +52,7 @@ Member requested for the Role and thread under the proposal id from the job run
 and run the door wrote. A run found is the outcome, settled `executed` with its
 ids, `wasReplayed: true` and no wake, whatever the checks would say now. Only
 when none exists does the normal path continue, and a lookup that cannot answer
-settles nothing and leaves the proposal held.
+settles nothing and leaves the proposal held. The lookup runs once more when the command or the door refuses because a search is already in progress (`run_active`): a first click that committed its run after the first lookup is then found and replayed, not settled `failed` beside a paid run.
 A confirmed proposal also opens a watch on its run for the chat that confirmed
 it. `private.settle_agent_proposed_action` inserts an `agent_job_watches` row in
 the settle transaction when the result names a search run of the proposal's Role,
@@ -265,7 +281,7 @@ Tables `app.company_facts` (key `provider_company_id`),
   does not report absence.
 - `CompanyFactsView.provider` lets the evaluator read a snapshot under the rules
   of the provider that wrote it. Evidence schema 7 records `provider` and
-  `profileSchemaVersion`; evaluator version 2 reads both Crust profiles (schemas
+  `profileSchemaVersion`; evaluator version 3 reads both Crust profiles (schemas
   3 and 4) and Exa profiles (schema 5). A version 1 spec still evaluates over
   either.
 
@@ -294,6 +310,19 @@ Tables `app.company_facts` (key `provider_company_id`),
   while any judged requirement is unconfirmed. A judged `not` or a failed code
   rule still hides. `private.rank_checklist_run_results` orders near misses by
   how few requirements are unverified, then by score times closeness.
+- A judged Hidden person keeps the judge's verdicts. The hidden branch of
+  `private.settle_sourcing_judgement_batch` stores
+  `sourcing_run_results.hidden_judgement_evidence_json`: for each requirement the
+  judge assessed, its id, code status, verdict and explanation, built by
+  `private.sourcing_hidden_judgement_evidence`. A row hidden by the code rules
+  alone, and every row that is not hidden, keeps it null, and a check allows it
+  only when `band` is `hidden`. When `private.redact_expired_filtered_profile_snapshots`
+  blanks a snapshot it also nulls the explanations of that snapshot's rows and
+  keeps the verdict words. `private.load_sourcing_run_hidden_verdicts` is the web's
+  read, per run and Role, by result id: person id, requirement label, status,
+  verdict and explanation, never profile text. The chat's `sourcing_explain_run`
+  sums it into counts per requirement through `loadSourcingHiddenVerdictSummary`
+  and names no person.
 - The judge's input is `toJudgeProfile` (`sourcing-profile-projection.ts`):
   `toModelPreviewSample` plus the stored `profileText` and the cached
   description of the person's current employer, each null when absent. Both are
@@ -323,7 +352,8 @@ Tables `app.company_facts` (key `provider_company_id`),
   `candidate_evaluations.checklist_evidence_json`, and the evaluation constraint
   requires a positive value on a stored v6 row. Older rows read back with a
   null `evaluatorVersion`. A change to either output must bump its constant,
-  and `sourcing-profile-projection.test.ts` pins the projection bytes.
+  and `sourcing-profile-projection.test.ts` pins the projection bytes. Version 3
+  added the `person_country` rule, which the Known gaps section describes; rows scored under version 2 keep it.
   `criterion_evaluations.evidence_json` stays `{"schemaVersion":1}`.
 - Blend: `sourcing-judgement-blend.ts` combines preference judgements with
   signals using weighted tiers.
@@ -600,7 +630,7 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   2,000 characters with `reason_too_long`. The rejection standards keep catalogue
   version 1 on the reject door and the facets door.
 - The decision components open one decision dialog for each of approve and reject
-  (`apps/web/src/features/roles/components/candidate-decision-dialog.tsx`).
+  (`apps/web/src/features/roles/components/candidate-review/candidate-decision-dialog.tsx`).
   The approve dialog preselects nothing, keeps Approve disabled until a tag is
   picked, and confirms with Enter. The facets door projects the saved reason for
   either action, so the decision caption reads an approval like a rejection.
@@ -618,7 +648,19 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   in `review_actions.decision_context_json` and refuse a malformed one with
   `invalid_request`. Version 3 names a turn by shape only: no foreign key checks
   that it exists, and the web action checks only that `promptVersionId` equals
-  the form's strategy version. A run's status turn leaves the transcript window
+  the form's strategy version. A decision made in the chat's pack side panel is
+  version 5: `view: "pack_panel"`, the conversation, the agent turn and the tool
+  call whose card opened the panel, the row's 1-based place in the tab's list,
+  how many rows the list showed, its band and the strategy version, with
+  `source: "member"`. A decision the Member confirms from a batch the agent
+  proposed is also version 5, with `view: "agent_batch"`, `source: "agent_proposal"` and the proposal id,
+  written by the `sourcing_propose_decisions` executor through the same doors as a
+  fourth writer, one decision at a time under the proposal's audit context, so
+  each `candidate_review.*` audit row carries `agent_proposed_action_id`. The
+  panel's own actions
+  (`apps/web/src/features/chat/pack-decision-actions.ts`) write the panel's version and the
+  Sourcing tab's actions refuse it, as the panel's refuse version 2 and 3. The
+  panel's Skip writes nothing, because no door stores a skip. A run's status turn leaves the transcript window
   the chat loads (about 20 messages) after enough later messages, and a decision
   on its cards then stores version 2; both shapes are valid and export. Version 2 adds `firstReasonCode`, the reason the Member
   picked first even if they unpicked it, and `dialogOpenMs`, how long the
@@ -655,7 +697,7 @@ humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
   `already_decided`, `role_inactive`, `role_brain_not_approved`, `ineligible`,
   `candidate_changed`.
 - The experience list in
-  `apps/web/src/features/roles/components/sourcing/candidate-profile-card.tsx`
+  `apps/web/src/features/roles/components/candidate-review/candidate-profile-card.tsx`
   shows each employer's icon. The browser loads it from Google's favicon
   service by `employerDomain`, with no referrer, and nothing stores it. An
   employer with no domain, or whose image fails to load, keeps its initials.
@@ -706,10 +748,10 @@ random sample from every completed run, and redaction honours it.
 The Calibration card lists up to five samples of a Role and stores a Member's
 labels. It closes the chat list column in every chat of the Role: a collapsed
 "Calibration (n to label)" row that opens in place from the `lg` breakpoint and
-as a sheet below it (`calibration-disclosure.tsx`). The page reads it once for
+as a sheet below it (`components/calibration/calibration-disclosure.tsx`). The landing a Member who gets the chat sees in place of that list draws the same row. The page reads it once for
 the Role (`loadSourcingCalibrationData`) inside a Suspense boundary of its own, so
 the queue read never holds up the transcript. The labels the Member gives are
-held above the list and the drawer (`calibration-labels.tsx`), and count against
+held above the list and the drawer (`components/calibration/calibration-labels.tsx`), and count against
 the door's own figures only while their sample is still listed. Samples are drawn from every completed
 run, so an Exa run's version 5 profiles are listed, decoded by
 `decodeCandidateReviewProfile`, and an import run is sampled like a search. Labels teach the judge and never reach the pipeline:
@@ -760,8 +802,11 @@ actor_member_id)` treats null as a value, so a Member labels a sample once and
 
 ## Known gaps
 
-- The status machine has no `location` rule for Exa profiles; location is
-  carried on the profile and not judged by code.
+- Location is judged by code only for a country: the `person_country` rule reads
+  the profile's free-text `location` through `personLocationCountry`
+  (`packages/domain/src/person-location.ts`), which knows US states, Canadian
+  provinces and a bounded list of countries. A city, a metro area or "Remote" is
+  `unverified`, never a fail, and no rule reads a city or a radius.
 - The `stopped` and judged `done` system turns, and a turn for a claim-level
   `ambiguous` outcome, are not recorded. The `done` turn of a run with no
   judgement has no detail count. The `judging` turn is written in SQL by

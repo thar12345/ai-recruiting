@@ -16,6 +16,8 @@ const fixtureRoot = fileURLToPath(new URL("./fixtures/", import.meta.url));
 /** Repeated literally in `eslint.config.mjs`; the checks below fail if it drifts. */
 const agentToolConfirmationNames = [
   "approveAndRunSourcingProposal",
+  "approveReviewedCandidate",
+  "rejectReviewedCandidate",
   "requestExaSourcingRun",
   "requestSourcingRun",
 ] as const;

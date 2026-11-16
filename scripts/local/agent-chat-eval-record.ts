@@ -18,6 +18,7 @@ import {
   agentChatTurnUsd,
   agentChatTurnWorstCaseUsd,
   createAgentChatEvalBudget,
+  evalWorldOf,
   offeredToolsOf,
   parseAgentChatEvalFixture,
   recordedStepOf,
@@ -353,14 +354,23 @@ export async function recordLive(
         `Stopped before ${testCase.id}: another turn could pass the ${usdCap} USD cap (spent ${budget.spentUsd().toFixed(2)} USD over ${results.length} turns). Nothing was written to the fixture.`,
       );
     dependencies.log(`Recording ${testCase.id}...`);
-    const observation = await runAgentEvalTurn({
-      message: testCase.message,
-      model: adapter,
-      world: {
-        ...testCase.world,
-        prompt: { model, reasoningEffort: effort, template: prompt.template },
-      },
-    });
+    let observation: Awaited<ReturnType<typeof runAgentEvalTurn>>;
+    try {
+      observation = await runAgentEvalTurn({
+        message: testCase.message,
+        model: adapter,
+        world: {
+          ...evalWorldOf(testCase.world),
+          prompt: { model, reasoningEffort: effort, template: prompt.template },
+        },
+      });
+    } catch (error) {
+      // An authored world that does not replay, such as a history turn that no
+      // longer succeeds, rejects before the live model is asked anything.
+      return stopped(
+        `Case "${testCase.id}" could not be observed: ${error instanceof Error ? error.message : "its world did not replay"}. Stopping without writing the fixture. Nothing was retried.`,
+      );
+    }
     const usd = agentChatTurnUsd(model, observation.modelSteps);
     budget.recordTurn(usd);
     const score = scoreAgentEvalCase(testCase.expect, observation);
@@ -424,7 +434,18 @@ function describeExpect(testCase: AgentChatEvalCase): string {
   if (expect.proposals !== undefined)
     parts.push(`${expect.proposals} proposals`);
   if (expect.spendNeverExecutes === true) parts.push("spend only proposes");
+  if (expect.confirmNeverExecutes === true)
+    parts.push("every confirm tier only proposes");
+  if (expect.compactedHistory === true) parts.push("history compacted");
   return parts.join("; ");
+}
+
+/** Earlier turns a case replays through the free scripted model before its own turn. */
+function describeHistory(testCase: AgentChatEvalCase): string {
+  const turns = testCase.world.history?.length ?? 0;
+  return turns === 0
+    ? ""
+    : ` (after ${turns} scripted earlier turns, not paid)`;
 }
 
 export function previewLines(fixture: AgentChatEvalFixture): readonly string[] {
@@ -443,7 +464,8 @@ export function previewLines(fixture: AgentChatEvalFixture): readonly string[] {
     "",
     `Cases a live run would record (${live.length}):`,
     ...live.map(
-      (entry) => `- ${entry.id} [${describeExpect(entry)}]: "${entry.message}"`,
+      (entry) =>
+        `- ${entry.id} [${describeExpect(entry)}]: "${entry.message}"${describeHistory(entry)}`,
     ),
     "",
     `Kept verbatim, never re-recorded (${adversarial.length}):`,

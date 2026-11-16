@@ -48,6 +48,10 @@ test("loads the checked production classification", () => {
     },
     {
       disposition: "migration-recreated",
+      name: "app.chat_rollout_policy",
+    },
+    {
+      disposition: "migration-recreated",
       name: "app.enrichment_policy",
     },
     {
@@ -63,7 +67,7 @@ test("loads the checked production classification", () => {
       name: "app.slack_client_policy",
     },
   ]);
-  assert.equal(exported.length, 186);
+  assert.equal(exported.length, 187);
   for (const name of [
     "app.campaign_bounce_acknowledgements",
     "app.company_sending_domains",

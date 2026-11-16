@@ -12,7 +12,7 @@ import {
 import {
   readRunRequirementLabels,
   readSourcingCardsPage,
-} from "@/features/roles/sourcing-chat-cards-data";
+} from "@/features/roles/sourcing-cards-data";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 export const runtime = "nodejs";

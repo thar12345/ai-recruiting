@@ -28,6 +28,12 @@ export type JobEnd =
 export type JobStatusModel = Readonly<{
   /** Set once the job has settled; the steps are then gone. */
   end: JobEnd | null;
+  /** Opens the finished search's pack in the side panel; null until it is done. */
+  opener: Readonly<{
+    packId: string;
+    roleId: string;
+    toolCallId: string;
+  }> | null;
   /** The Role's Sourcing tab, where the results and Stop live. */
   roleHref: Route | null;
   runNumber: number | null;
@@ -130,6 +136,14 @@ export function toJobStatusModel(watch: ChatJobWatch | null): JobStatusModel {
   const cost = watch?.costMicroUsd ?? 0;
   return {
     end,
+    opener:
+      watch !== null && watch.state === "done" && watch.roleId !== null
+        ? {
+            packId: watch.runId,
+            roleId: watch.roleId,
+            toolCallId: watch.toolCallId,
+          }
+        : null,
     roleHref:
       watch?.roleId === null || watch === null
         ? null

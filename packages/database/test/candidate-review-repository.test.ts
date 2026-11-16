@@ -174,7 +174,7 @@ describe("candidate approval database boundary", () => {
     { expectedLockVersion: "9223372036854775808" },
     { context: null },
     { context: [] },
-    { context: { ...decisionContext, schemaVersion: 4 } },
+    { context: { ...decisionContext, schemaVersion: 6 } },
     { context: undefined },
     { reason: { ...approvalReason, codes: [] } },
     { reason: { ...approvalReason, codes: ["invented"] } },
@@ -467,8 +467,8 @@ describe("candidate rejection database boundary", () => {
     },
   );
 
-  it.each([{ context: null }, { context: { schemaVersion: 4 } }])(
-    "refuses a rejection without a version 1, 2 or 3 decision context %# before SQL",
+  it.each([{ context: null }, { context: { schemaVersion: 6 } }])(
+    "refuses a rejection without a version 1 to 5 decision context %# before SQL",
     async (overrides) => {
       const { port, execute } = repository([]);
       await expect(
@@ -776,5 +776,60 @@ describe("decisions with a version 3 context", () => {
     await port.rejectReviewedCandidate({ ...rejectionCommand, context: v3 });
     expect(execute).toHaveBeenCalledOnce();
     expect(execute.mock.calls[0]?.slice(1)).toContain(JSON.stringify(v3));
+  });
+});
+
+describe("decisions with a version 4 or 5 context", () => {
+  const v4 = {
+    schemaVersion: 4 as const,
+    view: "chat" as const,
+    turnId: "00000000-0000-4000-8000-000000000501",
+    cardOrdinal: 3,
+    cardsShown: 6,
+    band: "match" as const,
+    promptVersionId: "00000000-0000-4000-8000-000000000502",
+    dwellMs: 4_000,
+    dialogOpenMs: 1_500,
+    firstReasonCode: "strong_trajectory",
+    source: "member" as const,
+    proposedActionId: null,
+  };
+  const v5 = {
+    ...v4,
+    schemaVersion: 5 as const,
+    view: "pack_panel" as const,
+    conversationId: "00000000-0000-4000-8000-000000000503",
+    toolCallId: "00000000-0000-4000-8000-000000000504",
+  };
+
+  it.each([
+    ["version 4", v4],
+    ["version 5", v5],
+  ])(
+    "passes a %s context through to the approve door",
+    async (_label, context) => {
+      const { port, execute } = repository([
+        { outcome: "approved", receiptJson: receipt() },
+      ]);
+      await port.approveReviewedCandidate({
+        ...approvalCommand,
+        context: context as unknown as typeof approvalCommand.context,
+      });
+      expect(execute.mock.calls[0]?.slice(13, 14)).toEqual([
+        JSON.stringify(context),
+      ]);
+    },
+  );
+
+  it("passes a version 5 context through to the reject door", async () => {
+    const { port, execute } = repository([
+      { outcome: "rejected", receiptJson: receipt() },
+    ]);
+    await port.rejectReviewedCandidate({
+      ...rejectionCommand,
+      context: v5 as unknown as typeof rejectionCommand.context,
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0]?.slice(1)).toContain(JSON.stringify(v5));
   });
 });

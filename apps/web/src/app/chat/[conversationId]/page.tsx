@@ -7,6 +7,9 @@ import { requireChatPilot } from "@/features/chat/chat-pilot.server";
 import { ConversationView } from "@/features/chat/components/conversation-view";
 import { loadConversationData } from "@/features/chat/conversation-data";
 import { loadJobWatchData } from "@/features/chat/job-watch-data";
+import { loadSourcingReviewActor } from "@/features/roles/sourcing-cards-data";
+import { SourcingBriefProvider } from "@/features/chat/sourcing-brief-context";
+import { loadSourcingBriefData } from "@/features/chat/sourcing-brief-data";
 import { toConversationView } from "@/features/chat/conversation-view-model";
 import { JobWatchPoller } from "@/features/chat/runtime/job-watch-poller";
 import { requireMember } from "@/lib/auth/require-member";
@@ -29,6 +32,13 @@ export default async function ConversationPage(
   // Only the owner can change the focus, so only the owner needs the choices.
   const options = view.isOwner ? await loadChatFocusOptions() : null;
   const jobs = await loadJobWatchData(id.data);
+  // Only the owner decides candidates in the pack panel, so only the owner needs the Member.
+  const reviewer = view.isOwner ? await loadSourcingReviewActor() : null;
+  const brief = await loadSourcingBriefData(
+    id.data,
+    data.page.conversation.roleId,
+    view.isOwner,
+  );
 
   return (
     <JobWatchPoller
@@ -36,13 +46,16 @@ export default async function ConversationPage(
       conversationId={view.id}
       initial={jobs.watches}
     >
-      <ConversationView
-        focusOptions={options?.status === "ready" ? options.options : null}
-        messageMaximumCharacters={
-          agentConversationLimits.memberMessageMaximumCharacters
-        }
-        view={view}
-      />
+      <SourcingBriefProvider value={brief}>
+        <ConversationView
+          focusOptions={options?.status === "ready" ? options.options : null}
+          messageMaximumCharacters={
+            agentConversationLimits.memberMessageMaximumCharacters
+          }
+          packReviewer={reviewer}
+          view={view}
+        />
+      </SourcingBriefProvider>
     </JobWatchPoller>
   );
 }

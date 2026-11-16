@@ -485,3 +485,72 @@ describe("the load door", () => {
       ).rejects.toThrow("runtime database error");
   });
 });
+
+describe("the origin door", () => {
+  const origin = {
+    conversationId: id(30),
+    toolCallId: id(31),
+    turnId: id(32),
+  };
+
+  it("passes the ids and reads the conversation, turn and tool call", async () => {
+    const fixture = setup([{ outcome: "loaded", originJson: origin }]);
+    await expect(
+      fixture.port.loadAgentProposedActionOrigin({
+        ...actor,
+        proposalId: id(7),
+      }),
+    ).resolves.toEqual({ origin, outcome: "loaded" });
+    expect(fixture.statements[0]).toContain(
+      "private.load_agent_proposed_action_origin(",
+    );
+    expect(fixture.values[0]).toEqual([id(1), id(2), id(7)]);
+  });
+
+  it("reads the refusals", async () => {
+    for (const outcome of ["actor_forbidden", "invalid_request", "not_found"])
+      await expect(
+        setup([
+          { outcome, originJson: null },
+        ]).port.loadAgentProposedActionOrigin({ ...actor, proposalId: id(7) }),
+      ).resolves.toEqual({ outcome });
+  });
+
+  it("refuses an origin with an extra key, a missing key or a bad value", async () => {
+    const without = (name: string) =>
+      Object.fromEntries(
+        Object.entries(origin).filter(([key]) => key !== name),
+      );
+    for (const originJson of [
+      { ...origin, payload: {} },
+      without("conversationId"),
+      without("turnId"),
+      without("toolCallId"),
+      { ...origin, turnId: null },
+      { ...origin, turnId: "turn" },
+      { ...origin, toolCallId: 7 },
+      { ...origin, toolCallId: "call" },
+      { ...origin, conversationId: "chat" },
+      null,
+      [],
+    ])
+      await expect(
+        setup([
+          { outcome: "loaded", originJson },
+        ]).port.loadAgentProposedActionOrigin({ ...actor, proposalId: id(7) }),
+      ).rejects.toThrow("runtime database error");
+  });
+
+  it("refuses a refusal that still carries an origin and an unknown outcome", async () => {
+    for (const row of [
+      { outcome: "not_found", originJson: origin },
+      { outcome: "denied", originJson: null },
+    ])
+      await expect(
+        setup([row]).port.loadAgentProposedActionOrigin({
+          ...actor,
+          proposalId: id(7),
+        }),
+      ).rejects.toThrow("runtime database error");
+  });
+});

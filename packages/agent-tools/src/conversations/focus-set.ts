@@ -8,26 +8,15 @@ import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
-import {
-  failureResult,
-  type CommandErrorCode,
-  type ToolFailure,
-} from "../outcome-map.ts";
+import { failureResult, type ToolFailure } from "../outcome-map.ts";
 import { defineAgentTool } from "../runner.ts";
 import { companyReadFailures } from "../companies/company-read-failures.ts";
+import { roleReadFailures } from "../roles/role-read-failures.ts";
 import {
   conversationConflict,
   conversationWriteFailures,
   readConversationHead,
 } from "./conversation-head.ts";
-
-const roleFailures = {
-  role_not_found: { code: "not_found", status: "refused" },
-  roles_dashboard_forbidden: { code: "actor_forbidden", status: "refused" },
-} as const satisfies Record<
-  CommandErrorCode<Awaited<ReturnType<typeof loadRoleIdentity>>>,
-  ToolFailure
->;
 
 const setFailures = {
   ...conversationWriteFailures,
@@ -63,7 +52,7 @@ const modelOutput = z.strictObject({
  */
 export const focusSet = defineAgentTool({
   description:
-    "Set what this chat is focused on: a Company, or a Company and one of its Roles, or both null to clear it. Call it when the Member's message clearly names a Company or Role, using ids you found with companies_search, companies_get or roles_list and never a guess. Tools for that Company and Role are offered from your next step. Then say in your reply which focus you set.",
+    "Set the chat's focus: a Company, a Company and one of its Roles, or both null to clear. Call it when the Member's message clearly names a Company or Role, with ids from companies_search, companies_get or roles_list, never a guess. Say which focus you set.",
   focusAfter: (data) => ({ companyId: data.companyId, roleId: data.roleId }),
   gates: [],
   input,
@@ -93,7 +82,7 @@ export const focusSet = defineAgentTool({
         ...ctx.actor,
         roleId: request.roleId,
       });
-      if (!role.ok) return failureResult(roleFailures, role.error.code);
+      if (!role.ok) return failureResult(roleReadFailures, role.error.code);
       roleTitle = role.identity.title;
     }
 

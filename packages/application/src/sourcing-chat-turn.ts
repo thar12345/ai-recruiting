@@ -19,6 +19,7 @@ import {
   sourcingChatTurnEstimateSchema,
   sourcingChecklistSpecV2Schema,
   sourcingCrustSearchSpecSchema,
+  sourcingRunDefaultCostCapMicroUsd,
   type SourcingChatAnswer,
   type SourcingChatComponent,
   type SourcingChatOptionQuestion,
@@ -1414,6 +1415,8 @@ async function runSearchProviderTurn(
       answeringQuestions: claim.answers !== null,
       baseSpec,
       grounded: grounded(),
+      // A proposal of this chat is run with the default cap, so it is held to it.
+      maximumCostMicroUsd: sourcingRunDefaultCostCapMicroUsd,
     });
 
   let answered: SourcingChatAgentOutcome;

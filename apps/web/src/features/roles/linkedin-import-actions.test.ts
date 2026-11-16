@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   loadSourcingWorkspace: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
+  refusesOldSourcingWrite: vi.fn(),
   requestLinkedInImport: vi.fn(),
   requireActiveMember: vi.fn(),
   scheduleCommittedOutboxWake: vi.fn(),
@@ -25,6 +26,13 @@ vi.mock("next/cache", () => ({ refresh: mocks.refresh }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
+}));
+vi.mock("@/features/roles/old-sourcing-write-guard", () => ({
+  oldSourcingWriteRefusal: Object.freeze({
+    code: "unavailable",
+    status: "error",
+  }),
+  refusesOldSourcingWrite: mocks.refusesOldSourcingWrite,
 }));
 vi.mock("@/server/a2-outbox-wake", () => ({
   scheduleCommittedOutboxWake: mocks.scheduleCommittedOutboxWake,
@@ -139,6 +147,7 @@ function form(
 describe("importLinkedInProfilesAction", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.refusesOldSourcingWrite.mockResolvedValue(false);
     mocks.requireActiveMember.mockResolvedValue(
       Object.freeze({ authUserId: actorAuthUserId, id: actorMemberId }),
     );
@@ -155,6 +164,20 @@ describe("importLinkedInProfilesAction", () => {
     mocks.redirect.mockImplementation((path: string) => {
       throw new Error(`NEXT_REDIRECT:${path}`);
     });
+  });
+
+  it("refuses a Member who is in the chat, or whose state is unreadable, and reads and writes nothing", async () => {
+    mocks.refusesOldSourcingWrite.mockResolvedValue(true);
+    await expect(
+      importLinkedInProfilesAction(idleLinkedInImportActionState, form()),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.refusesOldSourcingWrite).toHaveBeenCalledExactlyOnceWith({
+      authUserId: actorAuthUserId,
+      id: actorMemberId,
+    });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+    expect(mocks.requestLinkedInImport).not.toHaveBeenCalled();
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
   });
 
   it("requests the canonical URLs against the approved version it re-read, then wakes the outbox", async () => {

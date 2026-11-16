@@ -352,6 +352,18 @@ export const sourcingChecklistRuleKinds = Object.freeze([
 export type SourcingChecklistRuleKind =
   (typeof sourcingChecklistRuleKinds)[number];
 
+/**
+ * PRO-494. Rule kinds only a checklist v2 spec accepts. They stay out of
+ * `sourcingChecklistRuleKinds` and out of both hand-written model-facing JSON
+ * schemas, which `sourcing_chat_turn` prompt versions embed: the sourcing chat
+ * cannot write one, the agent chat's search brief compiles them in code.
+ */
+export const sourcingChecklistRuleKindsV2Only = Object.freeze([
+  "person_country",
+] as const);
+export type SourcingChecklistRuleKindV2Only =
+  (typeof sourcingChecklistRuleKindsV2Only)[number];
+
 export const sourcingChecklistEmployerQuantifiers = Object.freeze([
   "any",
   "current",
@@ -505,9 +517,20 @@ export interface SourcingChecklistJudgementRule {
   text: string;
 }
 
+/**
+ * PRO-494. The person's own location text reads as one of these ISO 3166
+ * alpha-2 countries. Spec v2 only: the Exa profile's `location` is a free-text
+ * string, and a location that does not name a country stays unverified.
+ */
+export interface SourcingChecklistPersonCountryRule {
+  kind: "person_country";
+  countryCodes: readonly string[];
+}
+
 export type SourcingChecklistPredicateRule<
   Id extends SourcingChecklistCompanyId = number,
 > =
+  | SourcingChecklistPersonCountryRule
   | SourcingChecklistEmployerRule<Id>
   | SourcingChecklistEmployerDefinitionRule
   | SourcingChecklistNumericRule
@@ -615,6 +638,27 @@ const yearsSinceGraduationRuleSchema = numericPredicateSchema(
   "years_since_graduation",
 );
 
+export const sourcingChecklistMaximumCountryCodes = 10;
+
+const personCountryRuleSchema = z
+  .object({
+    kind: z.literal("person_country"),
+    countryCodes: z
+      .array(z.string().regex(/^[A-Z]{2}$/u))
+      .min(1)
+      .max(sourcingChecklistMaximumCountryCodes),
+  })
+  .strict()
+  .superRefine((rule, context) => {
+    if (new Set(rule.countryCodes).size !== rule.countryCodes.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Country codes must be unique.",
+        path: ["countryCodes"],
+      });
+    }
+  });
+
 const inferredGenderRuleSchema = z
   .object({
     kind: z.literal("inferred_gender"),
@@ -683,6 +727,7 @@ const predicateKeysByKind: Readonly<Record<string, readonly string[]>> =
     years_since_graduation: ["kind", "min", "max"],
     inferred_gender: ["kind", "value"],
     judgement: ["kind", "text"],
+    person_country: ["kind", "countryCodes"],
   });
 
 /**
@@ -716,8 +761,9 @@ function dropUnusedNullPredicateKeys(value: unknown): unknown {
 function createChecklistRuleSchema<Id extends SourcingChecklistCompanyId>(
   companyId: z.ZodType<Id>,
   acceptNullPaddedPredicates: boolean,
+  acceptV2OnlyKinds: boolean,
 ): z.ZodType<SourcingChecklistRule<Id>> {
-  const strictPredicate = z.discriminatedUnion("kind", [
+  const sharedPredicates = [
     employerRuleSchemaFor(companyId),
     employerDefinitionRuleSchema,
     roleTenureMonthsRuleSchema,
@@ -730,7 +776,13 @@ function createChecklistRuleSchema<Id extends SourcingChecklistCompanyId>(
     yearsSinceGraduationRuleSchema,
     inferredGenderRuleSchema,
     judgementRuleSchema,
-  ]);
+  ] as const;
+  const strictPredicate = z.discriminatedUnion(
+    "kind",
+    acceptV2OnlyKinds
+      ? [personCountryRuleSchema, ...sharedPredicates]
+      : sharedPredicates,
+  );
   const predicate = acceptNullPaddedPredicates
     ? z.preprocess(dropUnusedNullPredicateKeys, strictPredicate)
     : strictPredicate;
@@ -760,10 +812,10 @@ function createChecklistRuleSchema<Id extends SourcingChecklistCompanyId>(
 }
 
 export const sourcingChecklistRuleSchema: z.ZodType<SourcingChecklistRule> =
-  createChecklistRuleSchema(numericCompanyIdSchema, false);
+  createChecklistRuleSchema(numericCompanyIdSchema, false, false);
 
 const sourcingChecklistRuleV2Schema: z.ZodType<SourcingChecklistRule<string>> =
-  createChecklistRuleSchema(sourcingProviderCompanyIdSchema, true);
+  createChecklistRuleSchema(sourcingProviderCompanyIdSchema, true, true);
 
 const allowanceSchema = z
   .object({
@@ -949,6 +1001,7 @@ export function sourcingChecklistAllowanceUnit<
   switch (rule.kind) {
     case "judgement":
     case "inferred_gender":
+    case "person_country":
       return "none";
     case "employer_definition":
       return "points";
@@ -988,6 +1041,7 @@ export function sourcingChecklistDefaultAllowance<
     case "school":
     case "judgement":
     case "inferred_gender":
+    case "person_country":
       return { min: null, max: null };
     case "employer_definition":
       return { min: defaultEmployerDefinitionAllowanceMin, max: null };
@@ -1966,9 +2020,10 @@ export type SourcingChecklistEvidenceV5 = z.infer<
  * `evaluatorVersion` into every fresh evidence envelope, so a stored decision
  * can be tied to the exact evaluator logic that scored it. Any change to the
  * evaluator that can change its output for the same inputs must bump this
- * constant.
+ * constant. Version 3 added the `person_country` rule, which turns a
+ * requirement that was unverified or absent into a pass or a fail.
  */
-export const sourcingChecklistEvaluatorVersion = 2 as const;
+export const sourcingChecklistEvaluatorVersion = 3 as const;
 
 /** The PRO-343 evidence envelope, which the database read boundary also
  * produces from a stored v1 to v5 row. Fresh evidence is v7

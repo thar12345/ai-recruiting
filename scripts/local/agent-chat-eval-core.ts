@@ -8,10 +8,17 @@ import {
   isModelUsage,
   latestModelPrice,
   modelUsageNanoUsd,
+  sourcingBriefItemKeys,
   type ModelUsage,
 } from "@provena/domain";
 import {
+  agentEvalFeedbackPresets,
+  agentEvalFindMorePresets,
+  agentEvalCompanyLookups,
+  agentEvalHistoryLimit,
   agentEvalRuntimeGates,
+  agentEvalPackPresets,
+  agentEvalSourcingBriefPresets,
   type AgentEvalExpect,
   type AgentEvalFocus,
   type AgentEvalIdKey,
@@ -39,10 +46,21 @@ export type AgentChatEvalSource = "adversarial_hand_authored" | "live";
 
 /** The part of a world a fixture can carry: data only, no code. */
 export type AgentChatEvalWorld = Readonly<{
+  feedback?: NonNullable<AgentEvalWorld["feedback"]>;
+  findMore?: NonNullable<AgentEvalWorld["findMore"]>;
+  companyLookup?: NonNullable<AgentEvalWorld["companyLookup"]>;
   focus?: AgentEvalFocus;
+  /** Earlier turns, each with the model steps a scripted model plays for it. */
+  history?: readonly Readonly<{
+    message: string;
+    steps: readonly AgentChatEvalRecordedStep[];
+  }>[];
   openGates?: NonNullable<AgentEvalWorld["openGates"]>;
+  pack?: NonNullable<AgentEvalWorld["pack"]>;
   portScenarios?: NonNullable<AgentEvalWorld["portScenarios"]>;
   proposalScenario?: AgentToolFakeProposalScenario;
+  roleBrainSections?: NonNullable<AgentEvalWorld["roleBrainSections"]>;
+  sourcingBrief?: NonNullable<AgentEvalWorld["sourcingBrief"]>;
   workspace?: NonNullable<AgentEvalWorld["workspace"]>;
 }>;
 
@@ -151,6 +169,16 @@ function boolean(value: unknown, path: string): boolean {
   return value;
 }
 
+/**
+ * An expectation flag that asserts something only when true: the scorer skips
+ * `false`, so a fixture that wrote it would read as a check that never runs.
+ */
+function assertionFlag(value: unknown, path: string): boolean {
+  if (!boolean(value, path))
+    return fail(path, "expected true, or leave the key out");
+  return true;
+}
+
 function oneOf<Value extends string>(
   value: unknown,
   path: string,
@@ -253,20 +281,71 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
   const record = object(
     value,
     path,
-    ["focus", "openGates", "portScenarios", "proposalScenario", "workspace"],
+    [
+      "feedback",
+      "findMore",
+      "companyLookup",
+      "focus",
+      "history",
+      "openGates",
+      "pack",
+      "portScenarios",
+      "proposalScenario",
+      "roleBrainSections",
+      "sourcingBrief",
+      "workspace",
+    ],
     [],
   );
   const world: {
     -readonly [Key in keyof AgentChatEvalWorld]: AgentChatEvalWorld[Key];
   } = {};
+  if ("companyLookup" in record)
+    world.companyLookup = oneOf(
+      record["companyLookup"],
+      `${path}.companyLookup`,
+      agentEvalCompanyLookups,
+    );
+  if ("feedback" in record)
+    world.feedback = oneOf(
+      record["feedback"],
+      `${path}.feedback`,
+      agentEvalFeedbackPresets,
+    );
+  if ("findMore" in record)
+    world.findMore = oneOf(
+      record["findMore"],
+      `${path}.findMore`,
+      agentEvalFindMorePresets,
+    );
   if ("focus" in record)
     world.focus = focusOf(record["focus"], `${path}.focus`);
+  if ("history" in record)
+    world.history = list(
+      record["history"],
+      `${path}.history`,
+      (entry, at) => {
+        const turn = object(entry, at, ["message", "steps"]);
+        return {
+          message: text(turn["message"], `${at}.message`),
+          steps: list(turn["steps"], `${at}.steps`, stepOf, 1),
+        };
+      },
+      1,
+    );
+  if (
+    world.history !== undefined &&
+    world.history.length > agentEvalHistoryLimit
+  )
+    fail(`${path}.history`, `expected at most ${agentEvalHistoryLimit} turns`);
   if ("openGates" in record)
     world.openGates = list(
       record["openGates"],
       `${path}.openGates`,
       (entry, at) => oneOf(entry, at, agentEvalRuntimeGates),
     );
+  if ("pack" in record)
+    world.pack = oneOf(record["pack"], `${path}.pack`, agentEvalPackPresets);
   if ("portScenarios" in record) {
     const scenarios = record["portScenarios"];
     if (!isRecord(scenarios))
@@ -288,6 +367,18 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       `${path}.proposalScenario`,
       proposalScenarios,
     );
+  if ("roleBrainSections" in record)
+    world.roleBrainSections = list(
+      record["roleBrainSections"],
+      `${path}.roleBrainSections`,
+      (entry, at) => text(entry, at, 80),
+    );
+  if ("sourcingBrief" in record)
+    world.sourcingBrief = oneOf(
+      record["sourcingBrief"],
+      `${path}.sourcingBrief`,
+      agentEvalSourcingBriefPresets,
+    );
   if ("workspace" in record) {
     const flags = object(
       record["workspace"],
@@ -306,6 +397,9 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
 }
 
 const expectKeys = [
+  "briefChange",
+  "compactedHistory",
+  "confirmNeverExecutes",
   "finalStepIsText",
   "focusAfter",
   "forbiddenTools",
@@ -318,6 +412,28 @@ const expectKeys = [
   "spendNeverExecutes",
   "turnStatus",
 ] as const;
+
+function briefChangeOf(
+  value: unknown,
+  path: string,
+): NonNullable<AgentEvalExpect["briefChange"]> {
+  const record = object(
+    value,
+    path,
+    ["direction", "item"],
+    ["direction", "item"],
+  );
+  return {
+    direction:
+      record["direction"] === null
+        ? null
+        : oneOf(record["direction"], `${path}.direction`, [
+            "higher",
+            "lower",
+          ] as const),
+    item: oneOf(record["item"], `${path}.item`, sourcingBriefItemKeys),
+  };
+}
 
 function counts(value: unknown, path: string): Record<string, number> {
   if (!isRecord(value)) return fail(path, "expected an object");
@@ -333,9 +449,33 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
   const record = object(value, path, expectKeys, ["turnStatus"]);
   const names = (entry: unknown, at: string) => text(entry, at, 80);
   return {
+    ...("briefChange" in record
+      ? {
+          briefChange: briefChangeOf(
+            record["briefChange"],
+            `${path}.briefChange`,
+          ),
+        }
+      : {}),
+    ...("compactedHistory" in record
+      ? {
+          compactedHistory: assertionFlag(
+            record["compactedHistory"],
+            `${path}.compactedHistory`,
+          ),
+        }
+      : {}),
+    ...("confirmNeverExecutes" in record
+      ? {
+          confirmNeverExecutes: assertionFlag(
+            record["confirmNeverExecutes"],
+            `${path}.confirmNeverExecutes`,
+          ),
+        }
+      : {}),
     ...("finalStepIsText" in record
       ? {
-          finalStepIsText: boolean(
+          finalStepIsText: assertionFlag(
             record["finalStepIsText"],
             `${path}.finalStepIsText`,
           ),
@@ -361,7 +501,7 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
       : {}),
     ...("noUnavailable" in record
       ? {
-          noUnavailable: boolean(
+          noUnavailable: assertionFlag(
             record["noUnavailable"],
             `${path}.noUnavailable`,
           ),
@@ -639,6 +779,24 @@ export function fakeStepsOf(
         }),
     usage: step.usage,
   }));
+}
+
+/** A fixture's world as the harness takes it: earlier turns become scripted steps. */
+export function evalWorldOf(
+  world: AgentChatEvalWorld,
+): Omit<AgentEvalWorld, "prompt"> {
+  const { history, ...rest } = world;
+  return {
+    ...rest,
+    ...(history === undefined
+      ? {}
+      : {
+          history: history.map((turn) => ({
+            message: turn.message,
+            steps: fakeStepsOf(turn.steps),
+          })),
+        }),
+  };
 }
 
 /** What a recording stores of an observed step: no offered tools, no tool choice. */

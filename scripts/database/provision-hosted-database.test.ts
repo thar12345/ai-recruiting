@@ -2677,6 +2677,78 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 397"]),
     version: "20261114185836",
   }),
+  Object.freeze({
+    filename: "20261116100000_agent_sourcing_briefs.sql",
+    name: "agent_sourcing_briefs",
+    statements: Object.freeze(["select 398"]),
+    version: "20261116100000",
+  }),
+  Object.freeze({
+    filename: "20261116100100_agent_company_lookup.sql",
+    name: "agent_company_lookup",
+    statements: Object.freeze(["select 399"]),
+    version: "20261116100100",
+  }),
+  Object.freeze({
+    filename: "20261116100200_agent_chat_turn_prompt_v2.sql",
+    name: "agent_chat_turn_prompt_v2",
+    statements: Object.freeze(["select 400"]),
+    version: "20261116100200",
+  }),
+  Object.freeze({
+    filename: "20261116100300_sourcing_hidden_judgement_verdicts.sql",
+    name: "sourcing_hidden_judgement_verdicts",
+    statements: Object.freeze(["select 401"]),
+    version: "20261116100300",
+  }),
+  Object.freeze({
+    filename: "20261116100400_agent_sourcing_search.sql",
+    name: "agent_sourcing_search",
+    statements: Object.freeze(["select 402"]),
+    version: "20261116100400",
+  }),
+  Object.freeze({
+    filename: "20261116100500_agent_chat_turn_prompt_v3.sql",
+    name: "agent_chat_turn_prompt_v3",
+    statements: Object.freeze(["select 403"]),
+    version: "20261116100500",
+  }),
+  Object.freeze({
+    filename: "20261116100600_agent_pack_review.sql",
+    name: "agent_pack_review",
+    statements: Object.freeze(["select 404"]),
+    version: "20261116100600",
+  }),
+  Object.freeze({
+    filename: "20261116100700_agent_sourcing_find_more.sql",
+    name: "agent_sourcing_find_more",
+    statements: Object.freeze(["select 405"]),
+    version: "20261116100700",
+  }),
+  Object.freeze({
+    filename: "20261116100800_agent_chat_turn_prompt_v4.sql",
+    name: "agent_chat_turn_prompt_v4",
+    statements: Object.freeze(["select 406"]),
+    version: "20261116100800",
+  }),
+  Object.freeze({
+    filename: "20261116100900_agent_batch_decision_context.sql",
+    name: "agent_batch_decision_context",
+    statements: Object.freeze(["select 407"]),
+    version: "20261116100900",
+  }),
+  Object.freeze({
+    filename: "20261116101000_agent_chat_turn_prompt_v5.sql",
+    name: "agent_chat_turn_prompt_v5",
+    statements: Object.freeze(["select 408"]),
+    version: "20261116101000",
+  }),
+  Object.freeze({
+    filename: "20261116101100_chat_rollout.sql",
+    name: "chat_rollout",
+    statements: Object.freeze(["select 409"]),
+    version: "20261116101100",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4523,7 +4595,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261114185836");
+    assert.equal(MAX_SCHEMA_REVISION, "20261116101100");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

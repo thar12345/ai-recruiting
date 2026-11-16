@@ -66,7 +66,10 @@ Schema, which a drift test compares byte for byte.
   grounding, a re-parse after names are regrounded, no age or gender word in any
   query variant (`queryPlanMentionsProtectedAttribute`), the same screen over the
   spec (`sourcingChecklistV2ProtectedAttributeFindings`), and a projected cost
-  no higher than the largest run cap. Age and gender the Member asked for are
+  no higher than the cap of the run the caller will start. The cap is a required
+  parameter: this chat passes `sourcingRunDefaultCostCapMicroUsd`, which
+  `sourcingProposalRunSettings` also uses, and the agent chat passes
+  `sourcingProposalRunSettings.costCapMicroUsd`. Age and gender the Member asked for are
   requirements with origin `member`, never query text. A requirement of any
   other origin may not use `estimated_age` or `inferred_gender` or a judgement
   text asking for an age or gender, and no preference may, because a preference
@@ -295,11 +298,3 @@ Question-bundle answers are rebuilt in SQL from stored options by
 
 - A failed sourcing chat turn is recorded with an unknown OpenAI cost, because
   its failure door takes no usage. See [ai-platform.md](ai-platform.md).
-- `checkSourcingProposalForSave` in `packages/application/src/sourcing-proposal-check.ts`
-  refuses a query plan only when its projected cost exceeds the cap it is given,
-  `sourcingRunMaximumCostCapMicroUsd` unless the caller holds a tighter one.
-  `sourcingProposalRunSettings` in `packages/application/src/sourcing-proposal-approval.ts`
-  starts every run at `sourcingRunDefaultCostCapMicroUsd`. The query plan schema's largest plan
-  projects less than the default cap, so no accepted plan exceeds it. A higher
-  variant or result limit would let a plan through that the scan stops early
-  with `credit_cap`.

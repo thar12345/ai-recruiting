@@ -517,6 +517,17 @@ export type AgentConversationHead = Readonly<{
 export type LoadAgentConversationHeadResult =
   Readonly<{ head: AgentConversationHead; outcome: "loaded" }> | ActorRefusal;
 
+export type FindAgentConversationForRoleCommand = AgentConversationActor &
+  Readonly<{ roleId: string }>;
+
+/**
+ * The actor's own newest chat about a Role that is not archived, or null when
+ * there is none. Another Member's chat is never returned.
+ */
+export type FindAgentConversationForRoleResult =
+  | Readonly<{ conversationId: string | null; outcome: "loaded" }>
+  | Refusal<"actor_forbidden" | "invalid_request" | "role_not_found">;
+
 export type LoadAgentTurnAuditCommand = AgentConversationActor &
   Readonly<{ turnId: string }>;
 
@@ -671,6 +682,9 @@ export interface AgentConversationPort {
   readonly loadAgentConversationHead: (
     command: LoadAgentConversationHeadCommand,
   ) => Promise<LoadAgentConversationHeadResult>;
+  readonly findAgentConversationForRole: (
+    command: FindAgentConversationForRoleCommand,
+  ) => Promise<FindAgentConversationForRoleResult>;
   readonly listAgentConversations: (
     command: ListAgentConversationsCommand,
   ) => Promise<ListAgentConversationsResult>;
@@ -1061,6 +1075,14 @@ export async function loadAgentConversationHead(
 ): Promise<LoadAgentConversationHeadResult> {
   if (!isActor(command) || !isUuid(command.conversationId)) return invalid;
   return port.loadAgentConversationHead(command);
+}
+
+export async function findAgentConversationForRole(
+  port: Pick<AgentConversationPort, "findAgentConversationForRole">,
+  command: FindAgentConversationForRoleCommand,
+): Promise<FindAgentConversationForRoleResult> {
+  if (!isActor(command) || !isUuid(command.roleId)) return invalid;
+  return port.findAgentConversationForRole(command);
 }
 
 export async function loadAgentTurnAudit(

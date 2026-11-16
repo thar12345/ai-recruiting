@@ -1,0 +1,119 @@
+name: Chat rollout in production
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: counts only reads row counts. enroll and withdraw use the Members in the CHAT_PILOT_MEMBER_EMAILS environment secret. everyone and pilot_only switch the chat for all Members.
+        required: true
+        type: choice
+        options:
+          - counts
+          - enroll
+          - withdraw
+          - everyone
+          - pilot_only
+      confirm_production_project_ref:
+        description: Type the production Supabase project ref to confirm the target
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-chat-rollout
+  cancel-in-progress: false
+
+jobs:
+  rollout:
+    name: Chat rollout in production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authorize the exact production target
+        env:
+          CONFIRM_PRODUCTION_PROJECT_REF: ${{ inputs.confirm_production_project_ref }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/production-release"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test "${GITHUB_REPOSITORY}" = "provena-eng/provena-os"
+          [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+          [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
+          test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
+          test "${SUPABASE_PROJECT_REF}" = "${PRODUCTION_SUPABASE_PROJECT_REF}"
+          test "${CONFIRM_PRODUCTION_PROJECT_REF}" = "${PRODUCTION_SUPABASE_PROJECT_REF}"
+          test "${SUPABASE_REGION}" = "us-east-1"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable repository-pinned pnpm
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+
+      - name: Restore pnpm store
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the chosen chat rollout action
+        env:
+          CHAT_PILOT_MEMBER_EMAILS: ${{ secrets.CHAT_PILOT_MEMBER_EMAILS }}
+          CHAT_ROLLOUT_ACTION: ${{ inputs.action }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.PRODUCTION_SUPABASE_PROJECT_REF }}
+          PROVENA_GITHUB_ENVIRONMENT: production
+          STAGING_SUPABASE_PROJECT_REF: ${{ vars.STAGING_SUPABASE_PROJECT_REF }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+        run: |
+          set -euo pipefail
+          before="${RUNNER_TEMP}/sourcing-counts-before.json"
+          case "${CHAT_ROLLOUT_ACTION}" in
+            counts)
+              pnpm db:sourcing-counts --environment production
+              ;;
+            enroll | withdraw)
+              test -n "${CHAT_PILOT_MEMBER_EMAILS}"
+              mapfile -t emails < <(printf '%s\n' "${CHAT_PILOT_MEMBER_EMAILS}" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | sed -e '/^$/d')
+              test "${#emails[@]}" -ge 1
+              pnpm db:sourcing-counts --environment production --write "${before}"
+              for email in "${emails[@]}"; do
+                pnpm members:chat-pilot --email "${email}" --environment production "--${CHAT_ROLLOUT_ACTION}"
+              done
+              pnpm db:sourcing-counts --environment production --compare "${before}"
+              ;;
+            everyone | pilot_only)
+              pnpm db:sourcing-counts --environment production --write "${before}"
+              pnpm members:chat-rollout --environment production "--${CHAT_ROLLOUT_ACTION//_/-}"
+              pnpm db:sourcing-counts --environment production --compare "${before}"
+              ;;
+            *)
+              exit 1
+              ;;
+          esac

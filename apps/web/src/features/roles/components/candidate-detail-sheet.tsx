@@ -33,7 +33,7 @@ import { CandidateTierBadge } from "@/features/roles/components/candidate-tier-b
 import {
   CandidateEducation,
   CandidateExperience,
-} from "@/features/roles/components/sourcing/candidate-profile-card";
+} from "@/features/roles/components/candidate-review/candidate-profile-card";
 import { useCandidateDetail } from "@/features/roles/components/use-candidate-detail";
 import {
   candidatePipelineStateBadgeVariant,
@@ -69,15 +69,24 @@ function SheetBadges({ header }: Readonly<{ header: CandidateSheetHeader }>) {
 
 function SheetFoundBy({
   foundBy,
+  linkFoundBy,
   roleId,
-}: Readonly<{ foundBy: CandidateFoundByView; roleId: string }>) {
+}: Readonly<{
+  foundBy: CandidateFoundByView;
+  linkFoundBy: boolean;
+  roleId: string;
+}>) {
   const t = useTranslations("Product.Role.candidates.foundBy");
 
   return (
     <dl className="flex flex-wrap gap-x-1.5 pt-1 type-caption text-muted-foreground">
       <dt>{t("column")}</dt>
       <dd className="min-w-0 break-words">
-        <CandidateFoundBy foundBy={foundBy} roleId={roleId} />
+        <CandidateFoundBy
+          foundBy={foundBy}
+          linkFoundBy={linkFoundBy}
+          roleId={roleId}
+        />
       </dd>
     </dl>
   );
@@ -85,10 +94,12 @@ function SheetFoundBy({
 
 function SheetIdentity({
   header,
+  linkFoundBy,
   profile,
   roleId,
 }: Readonly<{
   header: CandidateSheetHeader | null;
+  linkFoundBy: boolean;
   profile: CandidateReviewProfile | null;
   roleId: string;
 }>) {
@@ -154,7 +165,11 @@ function SheetIdentity({
             </p>
           )}
           <SheetBadges header={header} />
-          <SheetFoundBy foundBy={header.foundBy} roleId={roleId} />
+          <SheetFoundBy
+            foundBy={header.foundBy}
+            linkFoundBy={linkFoundBy}
+            roleId={roleId}
+          />
         </div>
       </div>
     </SheetHeader>
@@ -274,6 +289,8 @@ export type CandidateDetailSheetProps = Readonly<{
   candidacyId: string | null;
   /** Where focus goes when the sheet closes. */
   finalFocus?: ComponentProps<typeof SheetContent>["finalFocus"];
+  /** Whether the chat that found the candidate is a link; see CandidateFoundBy. */
+  linkFoundBy: boolean;
   onOpenChange: (open: boolean) => void;
   open: boolean;
   roleId: string;
@@ -290,6 +307,7 @@ export type CandidateDetailSheetProps = Readonly<{
 export function CandidateDetailSheet({
   candidacyId,
   finalFocus,
+  linkFoundBy,
   onOpenChange,
   open,
   roleId,
@@ -314,6 +332,7 @@ export function CandidateDetailSheet({
       >
         <SheetIdentity
           header={header}
+          linkFoundBy={linkFoundBy}
           profile={view?.profile ?? null}
           roleId={roleId}
         />

@@ -52,6 +52,8 @@ const fields = {
 const now = Date.parse("2026-10-11T12:00:00.000Z");
 const contextFields = {
   contextSchemaVersion: "2",
+  contextConversationId: "",
+  contextToolCallId: "",
   contextTurnId: "",
   contextCardOrdinal: "",
   contextCardsShown: "",
@@ -328,6 +330,36 @@ describe("approveCandidateFromResultsAction", () => {
       }),
     );
   });
+
+  it.each([
+    ["approve", approveCandidateFromResultsAction],
+    ["reject", rejectCandidateFromResultsAction],
+  ] as const)(
+    "refuses a pack-panel version 5 context on the Sourcing tab's %s action, before any database use",
+    async (kind, action) => {
+      const submitted =
+        kind === "approve"
+          ? approvalForm()
+          : rejectionForm({ kind: "custom", text: "Not the right problem" });
+      for (const [key, value] of Object.entries({
+        contextSchemaVersion: "5",
+        contextConversationId: "00000000-0000-4000-8000-000000000501",
+        contextToolCallId: "00000000-0000-4000-8000-000000000502",
+        contextTurnId: "00000000-0000-4000-8000-000000000401",
+        contextCardOrdinal: "1",
+        contextCardsShown: "1",
+        contextPromptVersionId: fields.strategyVersionId,
+        contextView: "pack_panel",
+      }))
+        submitted.set(key, value);
+      await expect(action(idle, submitted)).resolves.toEqual({
+        status: "error",
+        code: "invalid",
+      });
+      expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+      expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses a chat card whose prompt version is not the version the form fences, before any database use", async () => {
     await expect(

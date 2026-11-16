@@ -20,6 +20,9 @@ const runtime = vi.hoisted(() => {
     state,
   };
 });
+vi.mock("@/features/chat/chat-focus-search-actions", () => ({
+  searchChatFocusCompaniesAction: vi.fn(),
+}));
 vi.mock("next/link", () => import("@/test/next-link-stub"));
 vi.mock("@/features/chat/runtime/chat-runtime-provider", () => ({
   useChatRuntime: () => runtime.controller,
@@ -63,9 +66,11 @@ const nothingWaiting: WaitingView = { items: [], unavailable: false };
 function render(
   value: ChatFocusOptions | null = options,
   waiting: WaitingView = nothingWaiting,
+  initialFocus?: { companyId: string | null; roleId: string | null },
 ) {
   return renderWithIntl(
     <ChatHome
+      {...(initialFocus === undefined ? {} : { initialFocus })}
       messageMaximumCharacters={8000}
       options={value}
       waiting={waiting}
@@ -109,6 +114,32 @@ describe("ChatHome", () => {
       { onNotStarted: expect.anything() },
     );
     expect(screen.getByRole("textbox")).toHaveValue("");
+  });
+
+  it("starts on the Company and Role it was given and sends them with the first message", () => {
+    render(options, nothingWaiting, {
+      companyId: "company-a",
+      roleId: "role-a1",
+    });
+    expect(screen.getByRole("combobox", { name: "Company" })).toHaveValue(
+      "Acme",
+    );
+    expect(screen.getByRole("combobox", { name: "Role" })).toHaveTextContent(
+      "Founding Engineer",
+    );
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Find me engineers" },
+    });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(runtime.controller.send).toHaveBeenCalledExactlyOnceWith(
+      {
+        conversationId: null,
+        focus: { companyId: "company-a", roleId: "role-a1" },
+        message: "Find me engineers",
+        retryOfTurnId: null,
+      },
+      { onNotStarted: expect.anything() },
+    );
   });
 
   it("gives the words back when the turn does not start, and keeps newer ones", () => {

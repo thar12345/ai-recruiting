@@ -12,7 +12,7 @@ runs in `apps/workflows`.
    `apps/web/src/app/api/chat/turns/route.ts`. It runs on the Node runtime, is
    dynamic and sets `maxDuration` to 300 seconds.
 2. The handler `apps/web/src/app/api/chat/turns/handler.ts` checks, in order, the
-   active Member, the chat pilot, the configuration, the origin, the content
+   active Member, the chat gate, the configuration, the origin, the content
    type, the body and then `OPENAI_API_KEY`. A missing key is refused with
    `configuration_unavailable` before anything is written. Every refusal is a
    closed code with a fixed HTTP status.
@@ -56,7 +56,7 @@ the model never runs one. The limits are `agentTurnRuntimeLimits` in
 | One tool call       | 30 seconds, then the call settles `unavailable` with `tool_timeout`.                                                          |
 | Tool calls per turn | 16. The database holds the same cap on `app.ai_runs` and `app.agent_turns`.                                                   |
 | Concurrency         | Up to 4 `read` and `ai_work` calls at once. Every other tier runs alone, in order.                                            |
-| Replay window       | 6 earlier turns in full and 20 read. Older ones replay as stubs.                                                              |
+| Replay window       | 6 earlier turns in full and 20 read. Older ones replay as stubs. A stub says to reload only a read tool the turn is offered.  |
 | Replay budget       | An estimate of 48,000 tokens. Over it the oldest stubs go, then the oldest full turns down to 2, then `context_too_large`.    |
 | Member message      | 1 to 8,000 characters, checked by `private.request_agent_turn` and `app.agent_messages`.                                      |
 | Stored tool payload | Input at most 16 KiB. Result at most 256 KiB for the screen and 4 KiB for the model. `app.agent_tool_calls` checks all three. |
@@ -70,6 +70,13 @@ What the model sees:
   message before the Member's words: the newest ten database-written lines of ids
   and state words for a settled proposal or job.
 - Encrypted reasoning is replayed only inside the turn that produced it.
+- An older turn replays as a stub: the Member's words, the answer text and one
+  line per tool call, `[earlier: <tool> → <result kind or status>]`. The line ends with
+  `; call <tool> to reload` only for a tool that is at the `read` tier and is
+  offered to this turn, which the runner reads from the toolbox for the
+  conversation's focus. No other tier is hinted: a stub of an `ai_work`, write
+  or spend tool never invites a repeat, and a read tool the turn is not offered
+  is not hinted either.
 
 The model adapter is `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`.
 It makes one `streamText` call per step with `store: false` and offers no hosted
@@ -83,15 +90,15 @@ copies the turn's result to `app.ai_runs`. `scripts/operators/ai-spend.ts`, run 
 
 ## Components
 
-| Layer       | Files                                                                                                                                                                                                                       |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Application | `packages/application/src/agent-turn-runner.ts`, `agent-context.ts`, `agent-conversation.ts`, `agent-proposed-action.ts`, `agent-proposal-confirmation.ts`, `agent-job-watch.ts`, `agent-audit-context.ts`                  |
-| Tools       | `packages/agent-tools/src/`                                                                                                                                                                                                 |
-| Contracts   | `packages/contracts/src/agent-tool-results.ts`, `agent-chat-turn.ts`                                                                                                                                                        |
-| Adapter     | `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`                                                                                                                                                                |
-| Database    | `packages/database/src/agent-conversation-repository.ts`, `agent-proposed-action-repository.ts`, `agent-job-watch-repository.ts`, `agent-sourcing-read-repository.ts`, `agent-audit-context.ts`, `chat-pilot-repository.ts` |
-| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/`                                                                                                                                       |
-| Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                    |
+| Layer       | Files                                                                                                                                                                                                                                                             |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application | `packages/application/src/agent-turn-runner.ts`, `agent-context.ts`, `agent-conversation.ts`, `agent-proposed-action.ts`, `agent-proposal-confirmation.ts`, `agent-job-watch.ts`, `agent-audit-context.ts`, `sourcing-brief.ts`                                   |
+| Tools       | `packages/agent-tools/src/`                                                                                                                                                                                                                                       |
+| Contracts   | `packages/contracts/src/agent-tool-results.ts`, `agent-chat-turn.ts`                                                                                                                                                                                              |
+| Adapter     | `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`                                                                                                                                                                                                      |
+| Database    | `packages/database/src/agent-conversation-repository.ts`, `agent-proposed-action-repository.ts`, `agent-job-watch-repository.ts`, `agent-sourcing-read-repository.ts`, `agent-sourcing-brief-repository.ts`, `agent-audit-context.ts`, `chat-pilot-repository.ts` |
+| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/` (the pack panel is `pack-panel*.ts`, `pack-decision-actions.ts` and `components/pack-*.tsx`)                                                                                |
+| Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                                                          |
 
 ## Storage and retention
 
@@ -101,21 +108,30 @@ PostgreSQL holds every part of a chat. Each table is written only through its
 doors are in [data-model.md](data-model.md#agent-chat) and
 [data-model.md](data-model.md#state-machines-and-their-doors).
 
-| Table                        | Holds                                                                       |
-| ---------------------------- | --------------------------------------------------------------------------- |
-| `app.agent_conversations`    | A Member's chat: title, optional focus, visibility, archive state, version. |
-| `app.agent_turns`            | One request and its answer. Its runner token and lease are the fence.       |
-| `app.agent_messages`         | Member, assistant and system lines.                                         |
-| `app.agent_tool_calls`       | Each call's input, full result and model projection.                        |
-| `app.agent_proposed_actions` | One action the agent proposed, with its payload hash and status.            |
-| `app.agent_job_watches`      | A chat's watch on a background job it started.                              |
-| `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                     |
+| Table                        | Holds                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `app.agent_conversations`    | A Member's chat: title, optional focus, visibility, archive state, version.                                        |
+| `app.agent_turns`            | One request and its answer. Its runner token and lease are the fence.                                              |
+| `app.agent_messages`         | Member, assistant and system lines.                                                                                |
+| `app.agent_tool_calls`       | Each call's input, full result, model projection and, for a company lookup, when it was sent and what Exa charged. |
+| `app.agent_proposed_actions` | One action the agent proposed, with its payload hash and status.                                                   |
+| `app.agent_job_watches`      | A chat's watch on a background job it started.                                                                     |
+| `app.agent_sourcing_briefs`  | Append-only versions of one Role's search brief in one chat.                                                       |
+| `app.chat_pilot_members`     | The Members enrolled in the chat pilot.                                                                            |
+| `app.chat_rollout_policy`    | The one row that turns the chat on for every active Member. Off by default.                                        |
 
 - Focus is an optional Company and Role pair. The Member sets it through
   `private.set_agent_conversation_focus`, and the agent sets it with `focus_set`.
   An archive is refused while a turn runs.
 - Visibility is `private` or `link`. The doors let any active Member read a `link`
-  chat, and the web shows it only to a Member in the chat pilot.
+  chat, and the web shows it only to a Member who gets the chat.
+- `private.find_agent_conversation_for_role` gives the web the owner's newest chat
+  about a Role that is not archived, by `last_activity_at`, or none. It reads only
+  the actor's own conversations, whatever their visibility, and refuses a Role of
+  an inactive or archived Company with `role_not_found`. The Role's Sourcing tab
+  uses it to offer Continue or Start. Start links to `/chat?role=<id>`, which
+  preselects the Company and Role in the home's pickers when the Role is a focus
+  option and stores nothing until the first message names the focus.
 - No door deletes a conversation, a turn, a message or a tool call.
 - `private.redact_expired_agent_transcripts` redacts a tool call that touched
   personal data 12 months after it finished, and refuses a worker clock more than
@@ -134,21 +150,30 @@ doors are in [data-model.md](data-model.md#agent-chat) and
 The catalogue is `packages/agent-tools/src/catalogue.ts`. The tier and scope
 lists are in `packages/agent-tools/src/contract.ts`.
 
-| Tool                                                                              | Tier            | Scope | Personal data | Gate         |
-| --------------------------------------------------------------------------------- | --------------- | ----- | ------------- | ------------ |
-| `whoami`                                                                          | `read`          | none  | none          | None.        |
-| `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`          | none  | none          | None.        |
-| `sourcing_list_packs`                                                             | `read`          | role  | none          | None.        |
-| `sourcing_get_pack`, `candidate_get_profile`                                      | `read`          | role  | candidate     | None.        |
-| `focus_set`, `conversation_rename`                                                | `internal_edit` | none  | none          | None.        |
-| `sourcing_run_search`                                                             | `spend`         | role  | none          | `exa_search` |
+| Tool                                                                              | Tier                 | Scope   | Personal data | Gate         |
+| --------------------------------------------------------------------------------- | -------------------- | ------- | ------------- | ------------ |
+| `whoami`                                                                          | `read`               | none    | none          | None.        |
+| `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`               | none    | none          | None.        |
+| `company_lookup`                                                                  | `ai_work`            | none    | none          | `exa_search` |
+| `roles_list_open`                                                                 | `read`               | company | none          | None.        |
+| `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`               | role    | none          | None.        |
+| `sourcing_get_feedback`                                                           | `read`               | role    | none          | None.        |
+| `sourcing_get_pack`, `candidate_get_profile`                                      | `read`               | role    | candidate     | None.        |
+| `focus_set`, `conversation_rename`                                                | `internal_edit`      | none    | none          | None.        |
+| `roles_create_draft`                                                              | `internal_edit`      | company | none          | None.        |
+| `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit`      | role    | none          | None.        |
+| `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`              | role    | none          | `exa_search` |
+| `sourcing_propose_decisions`                                                      | `candidate_decision` | role    | candidate     | None.        |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
-  drops a tool whose gate is closed, and a `role` tool while the chat has no Role
-  in focus.
+  drops a tool whose gate is closed, a `company` tool while the chat has no
+  Company in focus and a `role` tool while it has no Role.
 - `defineAgentTool` in `packages/agent-tools/src/runner.ts` fixes the order of one
   call: the gate, the input schema, the focus and target check, `run`, the output
   schema, and a model projection of at most 4 KiB. A refusal reason is a token.
+  A proposed result gives the model the tool's own projection, which must name
+  the proposal and say `proposed`, so a result never reads as an action that
+  happened.
   A tool that returns candidate or contact data declares `personalData` and a
   `subjects` function, and the runner keeps the lowercase person ids, at most 500.
 - `focus_set` and `conversation_rename` change the conversation itself. Both read
@@ -156,6 +181,206 @@ lists are in `packages/agent-tools/src/contract.ts`.
   through the compare-and-set doors. `conversation_rename` never replaces a title
   the Member chose. `focus_set` names no target, so the focus check does not
   apply to it, and the runner applies the focus it returns once the call is saved.
+- `roles_list_open` and `roles_create_draft` are the first `company` tools. The
+  first lists the focused Company's draft, active and paused Roles as a picker.
+  The Member's pick is a chat message, and the agent then calls `focus_set`.
+- `roles_create_draft` runs `createDraftRole` from
+  `packages/application/src/role-intake.ts` for the focused Company, so the Role
+  is a `draft` assigned to the Member. A link is read through
+  `ToolContext.jobDescriptions`, which the handler fills with the resolver from
+  `apps/web/src/server/job-description-resolver.ts`, after the preflight door and
+  outside any transaction. An unreadable link refuses with `invalid_input` and
+  writes nothing, and a `timeout` is `unavailable` and retryable. The tool then
+  writes the new focus itself through the head and focus doors, because
+  `focusAfter` only changes the runner's copy. A lost lock leaves the focus and
+  reports it. No door discards a Role, so undoing it is archiving it from the Role
+  page.
+- `company_lookup` searches companies on the web, unlike `companies_search`,
+  which finds the client Companies in Provena. The web holds no Exa key, so the
+  handler binds `ToolContext.providers.companyLookup` to the turn and tool call and
+  sends it to the workflows app's internal company-lookup route. The route runs
+  `runAgentCompanyLookup` (`packages/application/src/agent-company-lookup.ts`): it
+  refuses a query that asks for an age or gender, waits at most three short
+  intervals for the shared Exa gate, calls `private.begin_agent_company_lookup`
+  (which takes the turn lock, marks the call dispatched and refuses an eleventh
+  lookup in a turn), makes one Exa call, records the cost with
+  `private.record_agent_company_lookup_cost`, and on a 429 records the cooldown
+  from Retry-After. A call is never retried, and a call already marked dispatched
+  is never sent again. A row with no id, an id over 64 characters or a name that
+  is not a plain label is dropped, and every text and number is held to the
+  response schema's own limits (UTF-16 units, never inside a surrogate pair;
+  a number past its range becomes null), so a paid answer is never rejected as
+  malformed. The whole call, gate waits included, has a 20-second budget counted
+  from the route's start; the web client waits 22 seconds and the route's
+  `maxDuration` is 25 seconds. The result lists each company's
+  `providerCompanyId` and name, which are the only companies a brief may name.
+- The search brief is the answers a search needs before one is proposed: target
+  and excluded companies, location, seniority, education, compensation and
+  must-haves (`packages/domain/src/sourcing-brief.ts`,
+  `packages/contracts/src/sourcing-brief.ts`). Code, not the model, decides which
+  items are required (the first four, and education only when a Role Brain
+  must-have it cites is about education or the Member says so), that a required
+  item cannot be skipped, that "any" is an answer and when the brief is ready.
+  Only the Role in the chat's focus has a brief, and an archived Role has none.
+- `sourcing_get_brief` and `sourcing_update_brief` read and write it through
+  `loadSourcingBrief` and `saveSourcingBrief` in
+  `packages/application/src/sourcing-brief.ts`. A save builds the whole next
+  version from the stored one, parses it, refuses age or gender wording the
+  Member did not write, checks an education citation against the Role Brain,
+  holds every company newly added to the ids an ok `company_lookup` of this chat
+  returned (a company the stored brief already holds stays valid, because the
+  grounded read returns only the newest 500), replaces each name with the
+  lookup's, and calls
+  `private.save_agent_sourcing_brief`, which repeats the grounding, compares the
+  version the writer read and writes `agent.sourcing_brief_saved` with the version
+  and source only. An agent write must come from a running call of the update
+  tool, and a Member's write is refused while a turn runs. Every call runs inside
+  `withAgentContext`, so the audit row names the turn and the call.
+- A claim that the Member said something is checked against what they said. The
+  tool context carries `memberMessage`, the words the turn answers (null for a
+  retried turn). Age or gender wording with origin `member`, an education
+  requirement set or dropped as the Member's, and education details with origin
+  `member` are accepted only when that message contains the wording, or mentions
+  education and holds every school and field named. Wording the stored brief
+  already holds is left alone when its item is unchanged. A Member's own write
+  through the card needs no message.
+- `sourcing_ask_question` asks one question about one open brief item and writes
+  it as the brief's `pendingQuestion` (the item, the turn and the call). It
+  refuses an item already answered (`item_answered`), a second question in the
+  same turn (`question_already_asked`), a brief with nothing open
+  (`brief_ready_no_open_items`), an item an approved Role Brain already answers
+  while it is still open (`brain_answers_item`: target company, location rule,
+  seniority and salary band sections cover the matching item), age or gender
+  wording in the reason or a suggestion, and a company suggestion that no lookup
+  of the chat returned. It returns the progress code computes ("Question n of
+  about N") and whether the item can be skipped.
+- The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
+  is a form while the brief's `pendingQuestion` names its call and the item is
+  open, and a one-line summary with an Edit button after that. The conversation
+  page reads the newest brief (`sourcing-brief-data.ts`) into
+  `SourcingBriefProvider`. An answer code can build exactly (any, a skip of an
+  optional item, companies a lookup returned) is saved by
+  `saveSourcingBriefAnswerAction` as the Member's own against the version the
+  card showed, and the card then sends a short message so the agent continues. Any
+  other answer is sent as the Member's message and the agent records it. Only the
+  owner answers, and the door refuses a save while a turn runs.
+- `sourcing_propose_search` proposes the paid search of a ready brief. The agent
+  writes a summary (at most 1,500 characters), 1 to 25 web searches (a query of at
+  most 240 characters and 1 to 100 results each) and up to 5 preferences. Code
+  builds every requirement from the brief in
+  `packages/application/src/sourcing-brief-search.ts`: the employer, excluded
+  employer and country rules from the brief's code rules, `years_of_experience`,
+  one judgement for seniority level and team lead, schools and a degree
+  judgement when education is required (a ranking preference when it is only
+  answered), and one judgement per must-have, each with the origin of its
+  answer. Compensation is not compiled. The spec then passes
+  `checkSourcingProposalForSave` with `sourcingProposalRunSettings.costCapMicroUsd`
+  as its cost limit. The tool refuses a draft Role (`role_not_active`), a missing
+  or unready brief, an ungrounded company, protected wording in the summary, a
+  search or a requirement the agent wrote, more than 12 requirements or judgement
+  criteria, and a judgement over 300 characters, all before any write. It then
+  saves one unapproved version through `private.save_agent_sourcing_search` and
+  writes a `spend` proposal.
+- `sourcing_propose_decisions` proposes approving or rejecting people of a pack.
+  The agent gives a pack, an action, one catalogue reason (one standard code to
+  reject; one to three tags, never `other`, to approve) and who: a band, plus
+  employer names, the numbers of the requirements a person is short on (as
+  `sourcing_get_pack` shows them, never a protected one) or candidate ids, with
+  at least one of the three. It never reads an employer or a name. Code resolves
+  the selection in `loadSourcingPackDecisionCandidates`
+  (`packages/application/src/sourcing-packs.ts`): the undecided rows of the band
+  the Sourcing tab reads, an employer match by `employerNameMatches`, and the
+  review facets door for each person's Candidacy, saved profile, strategy
+  version and lock version. A suppressed, already decided or unreviewable person
+  is counted as left out and never offered. The tool refuses a draft Role, a pack
+  still running, a superseded pack, an unapproved Role Brain, an empty selection
+  and more than 50 people, all before any write. It writes a `candidate_decision`
+  proposal whose payload holds each person under a key derived from the tool call
+  and the result, and tells the model the proposal id, how many people, how many
+  were left out and whether the read was truncated. The read takes at most 100
+  undecided people of a band, so a band with more is `truncated`: a proposal then
+  carries `truncated: true` on the card data and the model projection, and a
+  selection that matched nobody in the people read is refused as
+  `limit_reached` with `selection_exceeds_read_limit` instead of
+  `no_reviewable_candidates`. It holds no decision port.
+- The save door keeps one open thread per chat and Role
+  (`strategies.agent_conversation_id`). Its version carries the brief it was
+  compiled from (`strategy_versions.agent_sourcing_brief_id`). Only open threads
+  of chats that are not archived count toward the 10-thread limit
+  (`thread_limit`), so threads of the Sourcing tab and threads of archived chats
+  do not hold a chat search back; a chat restored from the archive counts again.
+  Restoring an archived thread on the Sourcing tab is refused as
+  `conversation_thread_open` (shown as the tab's conflict message) when its chat
+  has since opened another thread for the Role. The door refuses a brief that
+  is not the chat's newest, an unapproved Role Brain and a Role with a search that
+  has not finished, and it answers a repeat of the same tool call with the
+  version it wrote.
+- `sourcing_find_more` proposes more people from the search this chat already
+  ran: the next web searches of its plan, as a new pack that carries the pack it
+  continues. It writes no version and compiles nothing, so it is only for a brief
+  the search still describes. It reads the chat's thread through
+  `private.load_agent_sourcing_thread` (the open thread, its current version and
+  the brief row that version was compiled from), the brief, the Role and the
+  workspace of that thread, and it refuses before any card: no thread or no
+  Exa run (`no_search`), a brief that is missing or not ready, a brief that is
+  not the one the version was compiled from or a version written without one
+  (`brief_changed_since_search`), a Role that is not active, a Role Brain no longer
+  approved, a search running, a pack that is not the newest (`not_newest_pack`)
+  or not finished (`pack_not_finished`), a current version nobody approved
+  (`search_not_approved`), a pack made on an earlier version of the search
+  (`pack_version_changed`, which the request door always refuses) and a plan with
+  no search left (`plan_exhausted`, which includes a cursor at or past the end of
+  the plan, where the workspace says unavailable with no reason). The
+  proposal binds the brief id and version, the thread's version and lock version
+  and the parent run, and the result is the same `{jobId, runId, runNumber,
+wasReplayed}` the search tool's proposal settles with.
+- `sourcing_get_feedback` reads why the Member rejected people in this chat's
+  search and the searches it continued, through
+  `private.load_agent_sourcing_feedback`. It returns counts, never text: the
+  standard reasons with the brief item each points at and its direction
+  (`sourcingRejectionReasonBriefHints` in
+  `packages/domain/src/sourcing-brief-feedback.ts`), the Role Brain items a
+  rejection cited with the item's own text cut to 200 characters, and a count of
+  the Member's own wording, which is never returned, nor is any note or person.
+  Every count is split into `oneByOne` and `agentBatch`: a decision confirmed from
+  an agent proposal for several candidates (decision context `view`
+  `agent_batch`) counts in full but apart, so a bulk confirmation does not read as
+  many judgements. The scope is the lineage of the newest search (or the one
+  named), so a revised search, which starts a new lineage, does not count
+  feedback it already acted on, and each decision counts once because a
+  continuation's carried rows have no review action of their own. The model
+  sees at most five Role Brain reasons, each cut to 400 bytes of JSON so that
+  multi-byte text stays under the runner's model output limit.
+- `sourcing_update_brief` returns a `change` when its save changed an answer the
+  Member had already given (`sourcingBriefChanges` in
+  `packages/application/src/sourcing-brief-change.ts`), with the item before and
+  after and a direction for a seniority answer that moved one way. The agent, not
+  code, decides how far to move an answer; the Member's confirmation of the
+  revised search is the gate.
+- `sourcing_explain_run` takes a pack id and says how many people the judge hid
+  and, for each requirement that does not test a protected attribute, how many it
+  found met, partly met, not met or could not decide. It reads the verdicts kept
+  for Hidden people (see [sourcing-runs.md](sourcing-runs.md)) and returns counts
+  only: no person, no explanation. Its card is
+  `sourcing-run-verdicts-card.tsx`.
+- Prompt version 2 (`agent_chat_turn`, seeded inactive beside version 1 by
+  `20261116100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
+  agent to build the brief: read it, record what a Brain answers, ask one
+  question per turn, look every company up and never propose a search while a
+  required item is open. Version 1 says the agent can only read. Version 3
+  (`20261116100500_agent_chat_turn_prompt_v3.sql`) is version 2 plus two
+  paragraphs: how to call `sourcing_propose_search`, and what to say after a
+  proposal or a refusal. Version 4
+  (`20261116100800_agent_chat_turn_prompt_v4.sql`) is version 3 plus two more:
+  when to continue the search with `sourcing_find_more` and what each refusal
+  asks for, and how to revise a search from the Member's decisions. Version 5
+  (`20261116101000_agent_chat_turn_prompt_v5.sql`) is version 4 plus three
+  paragraphs: how to call `sourcing_propose_decisions` for the newest pack of the
+  search, what to say after a batch proposal or a refusal, and that a result
+  shown as a stub is refreshed with a read tool and never by repeating a write, a
+  spend or a proposal. Nothing activates versions 2 to 5; a reviewed rollout
+  does, with
+  `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
@@ -188,9 +413,48 @@ turn's fence, so the runner token never reaches tool code.
   4. `private.settle_agent_proposed_action` records the outcome. When the
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
-- The only executor is `sourcing_run_search`, in
+- The executors are `sourcing_propose_search`, `sourcing_find_more` and
+  `sourcing_propose_decisions`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
-  executor never runs.
+  executor never runs. Their payloads bind the brief id and version as well as
+  the strategy version. The payload hash covers what the tool wrote, not a brief
+  edited afterwards, so the executor reads the brief again and settles the
+  proposal stale (`brief_changed`) when the brief is not the one the card was
+  drawn from. The Member's confirmation is the approval of that version.
+  `sourcing_find_more` also binds the thread's lock version and the parent run,
+  and runs `continueExaSourcingSearch`
+  (`packages/application/src/sourcing-proposal-approval.ts`), the command the
+  Sourcing tab's Find more shares. A run the proposal id already started is found
+  first, and again after any refusal of the command (the run's own repeat looks
+  like `sourcing_run_conflict`, `sourcing_run_continuation_unavailable` or
+  `run_active`, because its queued child is now the thread's newest run), and is
+  the outcome whatever the present checks would say.
+- The `sourcing_propose_decisions` executor
+  (`packages/agent-tools/src/confirmation/candidate-decisions-executor.ts`)
+  decides each remaining person in order through the approve or reject door, as
+  the confirming Member. The Member can remove people before confirming through
+  the proposal's excluded item keys, which the hash does not cover, so the
+  executor sees only the kept people. Each person has the key the proposal gave
+  them as the door's idempotency key and a version 5 decision context built only
+  from the payload (`view: "agent_batch"`, `source: "agent_proposal"`, the
+  proposal id, and the conversation, turn and tool call the payload names). The
+  payload must name the conversation, the turn and the tool call the proposal
+  row was written under, which the web-only door
+  `private.load_agent_proposed_action_origin` returns to the owner (never the
+  payload or display) and `executeProposedAction` reads before the confirmation
+  begins, failing closed if it cannot; any other id is refused as
+  `payload_invalid` before anyone is decided. The card's own load door does not
+  carry these ids, because an older web build checks its key set exactly. A person who
+  changed after the proposal is refused by the door and never decided over. The
+  result is `{decision, counts, items}` with one outcome token per person
+  (`decided`, `changed`, `suppressed`, `superseded`, `blocked`, `failed`), and it
+  carries no `runId`, so the settle door opens no job watch. The batch settles
+  `executed` when everyone was decided, `partially_executed` when some were,
+  `stale` when nobody was and everyone changed, was superseded or is suppressed,
+  and `failed` otherwise. A door that throws settles nothing, so a takeover after
+  the lease replays the people already decided under their keys and decides the
+  rest. The card draws the outcome of each person in words. A batch is limited
+  to 50 people so that the sequential door calls fit inside the 60 second lease.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
@@ -209,7 +473,8 @@ adds a system note of ids and a state word when the run settles. The page polls
   `agent.proposed_action_dismissed`. Creating a proposal and the confirm click
   write no row of their own.
 - An audit row that a tool call causes carries `agent_turn_id` and
-  `agent_tool_call_id`. One that a confirmed executor causes carries
+  `agent_tool_call_id`, as `role.draft_created` does for `roles_create_draft`. One
+  that a confirmed executor causes carries
   `agent_proposed_action_id`. The actor stays the Member, and
   `audit_events_agent_shape_check` enforces it.
 - The before-insert trigger `private.stamp_audit_agent_context` fills those
@@ -222,19 +487,98 @@ adds a system note of ids and a state word when the run settles. The page polls
 - The log line `agent_chat_turn` holds ids, the outcome, a closed code, counts and
   the elapsed time, and no content.
 
+## Pack panel
+
+A pack card, a pack list row or a finished search's status card opens the pack in
+a side panel beside the chat. Only the owner of the chat gets one, and a teammate
+reading a shared chat keeps the link to the Sourcing tab.
+
+- `GET /api/chat/conversations/[id]/packs/[packId]` reads one tab. The handler is
+  `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts`.
+  It checks the active Member, the chat pilot and then `private.load_agent_conversation_head`,
+  which answers the owner alone, so a teammate's chat is not found. An archived
+  chat answers with `readOnly`. The URL names the tool call the panel was opened
+  from, and the answer says whether that call shows the pack (`bound`, below).
+  The pack is read through the Member- and
+  Role-scoped doors by `apps/web/src/features/chat/pack-panel-data.ts`: the pack
+  frame (`load_agent_sourcing_packs`), the tab's rows with the Sourcing tab's
+  results, facets and card-face doors, the undecided total of the band the tab
+  does not read, and `private.load_agent_pack_suppression`. A refusal of any of
+  them refuses the read. The answer is parsed with
+  `apps/web/src/features/chat/pack-panel-contract.ts` on both sides, and the log
+  line `agent_chat_pack_panel` holds a closed code, the tab and a row count.
+- The tabs are Matches and Near misses (undecided rows), Approved and Rejected
+  (every band). A page holds 50 rows.
+- Decisions go through `approveCandidateFromPackAction` and
+  `rejectCandidateFromPackAction` in
+  `apps/web/src/features/chat/pack-decision-actions.ts`. Each checks the active
+  Member, the pilot and that the conversation in the form is the Member's own and
+  not archived, and that the chat shows the pack at the tool call the form names
+  (see "Provenance" below), then runs the same submission as the Sourcing tab
+  (`apps/web/src/features/roles/candidate-decision-submission.ts`) with decision
+  context version 5 only and no page refresh. The approve and reject doors are
+  the ones the Sourcing tab calls, so the reasons, corrections and fences are the
+  same. A panel click is the Member's own action: no proposal is involved and no
+  audit stamp names the agent. The context records where it came from instead:
+  `conversationId`, the tool call whose card opened the panel (`toolCallId`) and
+  that call's agent turn (`turnId`). The call is a `sourcing_get_pack` or
+  `sourcing_list_packs` call, or the proposal whose job watch is the run, not
+  always a `sourcing_get_pack` call.
+- Provenance. The panel's place is a URL the Member can edit, so the database
+  validator checks the context's shape only and the web checks its truth.
+  `verifyAgentPackProvenance` (`packages/application/src/agent-pack-provenance.ts`)
+  reads the owner's newest conversation page and job watches, and binds a pack
+  only when the tool call is in that conversation, belongs to the named turn, and
+  its stored result names the pack and Role (a `sourcing_get_pack` result, or a
+  `sourcing_list_packs` result listing the pack) or it is the proposal whose
+  finished watch is that run. The actions refuse anything else as `forbidden`
+  before any write, and a read that fails is `unavailable`. The route runs the
+  same check without a turn and answers `bound`; a pack that is not bound opens to
+  read with the Sourcing tab link and no decision controls. A call older than the
+  newest page of the chat is not bound.
+- A suppressed person is labelled and offered no decision, and the outreach
+  suggestion counts only the approved people who are not suppressed. Skip and the
+  J and K keys move on and write nothing.
+- The panel docks beside the chat from `xl` and is a modal sheet below it, full
+  screen on a phone. The shortcuts J, K, A and R and Esc are handled on the
+  panel's own root and ignore typing, modifier keys and any dialog other than the
+  modal sheet that holds the panel below `xl`.
+
 ## Gates and authority
 
-| Gate                                  | Where it is checked                                                                                                                                              |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Active Member                         | The route and every door.                                                                                                                                        |
-| Chat pilot (`app.chat_pilot_members`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop. No door reads it, and `private.request_agent_turn` does not check it.       |
-| `OPENAI_API_KEY`                      | The handler, which answers 503 before any write.                                                                                                                 |
-| Active `agent_chat_turn` prompt       | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it. |
-| `exa_search`                          | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_run_search`.       |
+| Gate                                                                         | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Active Member                                                                | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Chat pilot or everyone (`app.chat_pilot_members`, `app.chat_rollout_policy`) | The turn route, `apps/web/src/app/chat/layout.tsx` and every web action except Stop, through `private.load_chat_pilot_enrollment`: a pilot row, or the switch to everyone, after the active-Member check. A missing policy row means pilot only. No conversation door reads it, and `private.request_agent_turn` does not check it.                                                                                                  |
+| Pack panel read and decisions                                                | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat (pilot or everyone) and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
+| `OPENAI_API_KEY`                                                             | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                     |
+| Active `agent_chat_turn` prompt                                              | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                     |
+| `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                                            |
 
 ## Evaluation
 
-The runner and the catalogue replay over testkit fakes with no provider. See
+The runner and the catalogue replay over testkit fakes with no provider. The
+fixture `scripts/local/agent-chat-evaluation.json` has cases for the brief: a
+vague request gets one question, an open required item refuses a search, a Brain
+answer is recorded and not asked, a named company is looked up before it is
+recorded, an ungrounded company id is refused and a lookup with age or gender
+wording is refused. It also has cases for the proposal: a ready brief ends in
+one proposal, an unready brief, a web search with age or gender wording and a
+brief naming an unlooked-up company are each refused before any write. Six more
+cover Find more and revising from the Member's rejections: Find more proposes
+once, a plan with no search left offers a new search, a brief edited since the
+search is refused, a closed gate offers no Find more, and five too-senior
+rejections lead to a lowered seniority (the expectation `briefChange`) and one
+revised proposal. Further cases cover a brief answer followed by the next
+question, a long chat whose oldest turns replay as stubs, a company name that
+reads as an instruction and picking or creating a Role. The world can preset a
+stored brief, the Role Brain sections, the decisions the Member made
+(`feedback`) and a finished search (`findMore`), and can carry up to 24 earlier
+turns that run first through the real runner and the same fakes, each played by
+its own scripted model. Only the last turn is observed, and a case can require
+that the context held at least one stub. Its recorded steps are hand-authored,
+so the recording stays `provisional_hand_authored` until a reviewed live
+recording replaces it. See
 [ai-platform.md](ai-platform.md#evaluation) and
 [testing-and-quality-gates.md](testing-and-quality-gates.md#testkit).
 
@@ -243,6 +587,9 @@ The runner and the catalogue replay over testkit fakes with no provider. See
 - `private.load_agent_turn_audit` has no caller in either app. Only
   `loadAgentTurnAudit` in `packages/application/src/agent-conversation.ts`, the
   repository and tests reference it.
+- What Exa charges for a company lookup is stored on the tool call
+  (`provider_cost_micro_usd`) and is not in `ai_runs`, so `pnpm ai:spend` does not
+  count it.
 - Spend is recorded and never capped. Redaction and erasure leave Member and
   assistant text in place. See [ai-platform.md](ai-platform.md#known-gaps) and
   [data-model.md](data-model.md#known-gaps).

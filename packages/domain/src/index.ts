@@ -200,6 +200,7 @@ export {
   normalizeRoleSchedulingUrl,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
+  roleWeeklyApprovalTargetDefault,
   roleWeeklyApprovalTargetMaximum,
   roleWeeklyApprovalTargetMinimum,
   type NormalizedRoleCompanySelection,
@@ -889,3 +890,33 @@ export {
   type SlackTranscriptLine,
 } from "./slack/transcript.ts";
 export { resolveCandidateNames } from "./candidate-names.ts";
+export { employerNameMatches } from "./employer-name-match.ts";
+export {
+  candidateCareerFigures,
+  type CandidateCareerFigures,
+} from "./candidate-career.ts";
+export {
+  sourcingBriefAlwaysRequiredItemKeys,
+  sourcingBriefItemKeys,
+  sourcingBriefItemRequired,
+  sourcingBriefItemStatuses,
+  sourcingBriefOpenItems,
+  sourcingBriefProgress,
+  sourcingBriefReadiness,
+  sourcingBriefSkipRefusal,
+  sourcingBriefSources,
+  type SourcingBriefItemKey,
+  type SourcingBriefItemStatus,
+  type SourcingBriefProgress,
+  type SourcingBriefReadiness,
+  type SourcingBriefRuleInput,
+  type SourcingBriefSkipRefusal,
+  type SourcingBriefSource,
+} from "./sourcing-brief.ts";
+export {
+  isSourcingRejectionStandardReason,
+  sourcingRejectionReasonBriefHints,
+  type SourcingRejectionReasonBriefHint,
+  type SourcingRejectionReasonKey,
+} from "./sourcing-brief-feedback.ts";
+export { personLocationCountry } from "./person-location.ts";

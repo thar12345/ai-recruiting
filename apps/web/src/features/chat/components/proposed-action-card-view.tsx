@@ -9,10 +9,16 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import type { CandidateDecisionBatchOutcome } from "@provena/contracts";
+
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
+import {
+  candidateDecisionBatchResultOf,
+  candidateDecisionOutcomesOf,
+} from "@/features/chat/tool-result-view-model";
 import type {
   ConfirmProposedActionCode,
   DismissProposedActionCode,
@@ -28,6 +34,13 @@ export type ProposedActionCardLoad =
   | Readonly<{ kind: "loading" }>
   | Readonly<{ kind: "loaded"; view: ProposedActionView }>;
 
+/**
+ * Whose words say how a proposal ended. The search's are the default; a batch
+ * of candidate decisions counts people, not searches, and says what became of
+ * each.
+ */
+export type ProposedActionOutcomeKind = "candidate_decisions" | "search";
+
 export type ProposedActionCardViewProps = Readonly<{
   /** The proposed change, drawn by the kind that proposed it. */
   children: ReactNode;
@@ -37,6 +50,8 @@ export type ProposedActionCardViewProps = Readonly<{
   itemLabels?: Readonly<Record<string, string>> | undefined;
   load: ProposedActionCardLoad;
   notice: ProposedActionNotice | null;
+  /** How the proposal's end is worded; the search's words when left out. */
+  outcomeKind?: ProposedActionOutcomeKind | undefined;
   onConfirm: () => void;
   onDismiss: () => void;
   onProposeAgain: () => void;
@@ -51,11 +66,15 @@ export type ProposedActionCardViewProps = Readonly<{
 const knownFailures = [
   "actor_forbidden",
   "company_inactive",
+  "continuation_unavailable",
   "other_thread_run_active",
+  "plan_exhausted",
   "plan_missing",
+  "pool_changed",
   "role_brain_not_approved",
   "role_locked",
   "run_active",
+  "thread_archived",
   "turn_in_flight",
 ] as const;
 type KnownFailure = (typeof knownFailures)[number];
@@ -80,18 +99,41 @@ function isoDuration(milliseconds: number): string {
   return `PT${String(Math.floor(seconds / 60))}M${String(seconds % 60)}S`;
 }
 
+/** The words for one person's end in a confirmed batch, never colour alone. */
+function outcomeKey(
+  outcome: CandidateDecisionBatchOutcome,
+  decision: "approve" | "reject",
+):
+  | "outcome.blocked"
+  | "outcome.changed"
+  | "outcome.decidedApprove"
+  | "outcome.decidedReject"
+  | "outcome.failed"
+  | "outcome.suppressed"
+  | "outcome.superseded" {
+  return outcome === "decided"
+    ? decision === "approve"
+      ? "outcome.decidedApprove"
+      : "outcome.decidedReject"
+    : (`outcome.${outcome}` as const);
+}
+
 function Items({
+  decision,
   excludedItemKeys,
   itemLabels,
   items,
   onToggleItem,
+  outcomes,
   submitting,
   toggleable,
 }: Readonly<{
+  decision: "approve" | "reject";
   excludedItemKeys: readonly string[];
   itemLabels: Readonly<Record<string, string>> | undefined;
   items: ProposedActionView["items"];
   onToggleItem: (key: string) => void;
+  outcomes: Readonly<Record<string, CandidateDecisionBatchOutcome>>;
   submitting: boolean;
   toggleable: boolean;
 }>) {
@@ -107,6 +149,7 @@ function Items({
         {items.map((item) => {
           const removed = excludedItemKeys.includes(item.key);
           const name = itemLabels?.[item.key] ?? item.key;
+          const outcome = outcomes[item.key];
           return (
             <li
               className="flex min-w-0 items-center gap-2 type-body"
@@ -124,7 +167,11 @@ function Items({
                 <span className="type-caption text-muted-foreground">
                   {t("removed")}
                 </span>
-              ) : null}
+              ) : outcome === undefined ? null : (
+                <span className="type-caption font-medium">
+                  {t(outcomeKey(outcome, decision))}
+                </span>
+              )}
               {toggleable ? (
                 <Button
                   className="ml-auto shrink-0"
@@ -231,6 +278,82 @@ function Outcome({ view }: Readonly<{ view: ProposedActionView }>) {
   }
 }
 
+/**
+ * How a batch of candidate decisions ended, in people and not in searches. The
+ * counts come from the result the executor wrote, read strictly: a result that
+ * is not exactly that shape is not counted, and the summary then says only what
+ * the status alone proves.
+ */
+function DecisionOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
+  const t = useTranslations("Product.Chat.proposal.candidateDecisions.state");
+  const batch = candidateDecisionBatchResultOf(view.result);
+  switch (view.status) {
+    case "confirming":
+      return (
+        <p
+          aria-busy="true"
+          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          role="status"
+        >
+          <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          {t("confirming")}
+        </p>
+      );
+    case "executed": {
+      const count = batch?.counts.decided ?? view.items.length;
+      return (
+        <Alert role="status" variant="success">
+          <CircleCheckIcon aria-hidden="true" />
+          <AlertDescription>
+            {batch?.decision === "approve"
+              ? t("executedApprove", { count })
+              : t("executedReject", { count })}
+          </AlertDescription>
+        </Alert>
+      );
+    }
+    case "partially_executed": {
+      const decided = batch?.counts.decided ?? 0;
+      return (
+        <Alert role="status" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>
+            {t("partiallyExecuted", {
+              decided,
+              others: (batch?.items.length ?? view.items.length) - decided,
+            })}
+          </AlertDescription>
+        </Alert>
+      );
+    }
+    case "failed":
+      return (
+        <Alert role="status" variant="destructive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertDescription>{t("failed")}</AlertDescription>
+        </Alert>
+      );
+    case "stale":
+    case "expired":
+      return (
+        <Alert role="status" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{t(view.status)}</AlertDescription>
+        </Alert>
+      );
+    case "dismissed":
+    case "cancelled":
+      return (
+        <Alert role="status" variant="info">
+          <InfoIcon aria-hidden="true" />
+          <AlertDescription>{t(view.status)}</AlertDescription>
+        </Alert>
+      );
+    case "pending":
+      return null;
+  }
+}
+
 /** Ended in a way another proposal can answer: the content moved on or time ran out. */
 function offersProposeAgain(status: ProposedActionView["status"]): boolean {
   return status === "stale" || status === "expired" || status === "cancelled";
@@ -252,6 +375,7 @@ export function ProposedActionCardView({
   onProposeAgain,
   onRetry,
   onToggleItem,
+  outcomeKind = "search",
   remainingMs,
   sendDisabled,
   submitting,
@@ -319,10 +443,14 @@ export function ProposedActionCardView({
     <ProposalCardShell actions={actions} state={pending ? "pending" : "ended"}>
       {children}
       <Items
+        decision={
+          candidateDecisionBatchResultOf(view.result)?.decision ?? "reject"
+        }
         excludedItemKeys={pending ? excludedItemKeys : view.excludedItemKeys}
         itemLabels={itemLabels}
         items={view.items}
         onToggleItem={onToggleItem}
+        outcomes={candidateDecisionOutcomesOf(view.result)}
         submitting={busy}
         toggleable={pending && view.canConfirm}
       />
@@ -332,6 +460,8 @@ export function ProposedActionCardView({
             {t("expiresIn", { time: formatRemaining(remainingMs) })}
           </time>
         </p>
+      ) : outcomeKind === "candidate_decisions" ? (
+        <DecisionOutcome view={view} />
       ) : (
         <Outcome view={view} />
       )}

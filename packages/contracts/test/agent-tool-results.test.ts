@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  emptySourcingBrief,
   isToolResultKind,
   toolRefusalCodes,
   toolResultDataSchemas,
@@ -160,6 +161,205 @@ const samples = {
     roleId: guid,
     total: 1,
   },
+  role_choice: {
+    company,
+    roles: [
+      { roleId: guid, status: "draft", title: "Payments Engineer" },
+      { roleId: guid, status: "paused", title: "Staff Engineer" },
+    ],
+    total: 2,
+  },
+  role_draft: {
+    company,
+    focus: { companyId: guid, roleId: guid },
+    focusMoved: true,
+    jobDescription: { sourceKind: "url", versionId: guid },
+    roleId: guid,
+    status: "draft",
+    title: "Payments Engineer",
+  },
+  company_lookup_results: {
+    companies: [
+      {
+        description: "Builds payments tools for finance teams.",
+        foundedYear: 2018,
+        fundingTotalUsd: 4_700_000_000,
+        headcount: 1_200,
+        headquarters: { city: "Austin", country: "United States" },
+        latestRound: {
+          amountUsd: 300_000_000,
+          date: "2025-03",
+          name: "Series D",
+        },
+        name: "Northwind Synthetic",
+        providerCompanyId: "northwind-synthetic",
+      },
+    ],
+    droppedCount: 1,
+    query: "payments infrastructure startups in Austin",
+  },
+  sourcing_question: {
+    itemKey: "target_companies",
+    progress: { aboutTotal: 6, questionNumber: 1 },
+    required: true,
+    roleId: guid,
+    skippable: false,
+    suggestions: [
+      { label: "Northwind Synthetic", providerCompanyId: "northwind" },
+    ],
+    toolCallId: guid,
+    versionNumber: 1,
+    whyAsking: "Your search needs named employers to look at first.",
+  },
+  sourcing_run_verdicts: {
+    countedPeople: 12,
+    countsAreSample: false,
+    hiddenCount: 12,
+    packId: guid,
+    protectedRequirementCount: 1,
+    requirements: [
+      {
+        id: "payments-infra",
+        label: "Worked on payments infrastructure",
+        met: 1,
+        notEnoughEvidence: 2,
+        notMet: 8,
+        partly: 1,
+      },
+    ],
+    roleId: guid,
+    runNumber: 3,
+  },
+  sourcing_brief: {
+    brief: emptySourcingBrief(null),
+    briefId: null,
+    progress: { aboutTotal: 6, questionNumber: 1 },
+    readiness: {
+      openRequiredItems: [
+        "target_companies",
+        "excluded_companies",
+        "location",
+        "seniority",
+      ],
+      ready: false,
+    },
+    roleId: guid,
+    source: null,
+    versionNumber: 0,
+  },
+  sourcing_search_proposal: {
+    brief: {
+      education: null,
+      educationRequired: false,
+      excludedCompanies: {
+        any: true,
+        description: null,
+        names: [],
+        quantifier: "any",
+        total: 0,
+      },
+      location: {
+        any: false,
+        countryCodes: ["US"],
+        places: [],
+        relocationOk: null,
+        workMode: "remote",
+      },
+      mustHaves: ["Has sold to banks"],
+      seniority: {
+        any: false,
+        leadsTeam: null,
+        levels: ["senior"],
+        maxYears: 8,
+        minYears: 5,
+      },
+      targetCompanies: {
+        any: false,
+        description: null,
+        names: ["Northwind Synthetic", "Globex"],
+        quantifier: "current",
+        total: 5,
+      },
+      versionNumber: 4,
+    },
+    companyName: "Northwind",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    proposalId: guid,
+    requestedMatchCount: 50,
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+    searches: [
+      { numResults: 50, query: "staff engineers building payments systems" },
+    ],
+  },
+  sourcing_find_more_proposal: {
+    briefVersionNumber: 4,
+    companyName: "Northwind",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    pack: {
+      matches: 12,
+      nearMisses: 8,
+      packId: guid,
+      runNumber: 3,
+      threadNumber: 2,
+    },
+    proposalId: guid,
+    requestedMatchCount: 50,
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+  },
+  sourcing_feedback: {
+    brainReasons: [
+      {
+        counts: { agentBatch: 0, oneByOne: 2 },
+        itemId: guid,
+        text: "Agencies",
+      },
+    ],
+    customCounts: { agentBatch: 0, oneByOne: 1 },
+    decided: {
+      approved: { agentBatch: 0, oneByOne: 4 },
+      rejected: { agentBatch: 3, oneByOne: 5 },
+    },
+    packId: guid,
+    roleId: guid,
+    runCount: 2,
+    standardReasons: [
+      {
+        briefItem: "seniority",
+        code: "too_senior",
+        counts: { agentBatch: 3, oneByOne: 2 },
+        direction: "lower",
+      },
+    ],
+  },
+  candidate_decision_proposal: {
+    companyName: "Northwind",
+    decision: "reject",
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    items: [
+      {
+        band: "near_miss",
+        currentCompanyName: "Synthetic Bank",
+        currentTitle: "Vice President",
+        fullName: "Alex Example",
+        key: "00000000-0000-4000-8000-0000000000a1",
+        personId: guid,
+        resultId: guid,
+        shortOn: ["Payments depth"],
+      },
+    ],
+    leftOut: { alreadyDecided: 1, notReviewable: 0, suppressed: 2 },
+    packId: guid,
+    proposalId: guid,
+    reasonCodes: ["wrong_industry"],
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+    runNumber: 2,
+    truncated: false,
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -278,6 +478,161 @@ describe("tool result data schemas", () => {
         proposal.safeParse({ ...samples.sourcing_run_proposal, ...changed })
           .success,
       ).toBe(false);
+  });
+
+  it("bounds a decision proposal: its people, its reason and its size", () => {
+    const proposal = toolResultDataSchemas.candidate_decision_proposal;
+    const sample = samples.candidate_decision_proposal;
+    const parse = (value: unknown) => proposal.safeParse(value).success;
+    const [item] = sample.items;
+    expect(parse(sample)).toBe(true);
+    expect(parse({ ...sample, items: [] })).toBe(false);
+    expect(parse({ ...sample, truncated: true })).toBe(true);
+    expect(
+      parse(
+        Object.fromEntries(
+          Object.entries(sample).filter(([key]) => key !== "truncated"),
+        ),
+      ),
+    ).toBe(false);
+    expect(parse({ ...sample, truncated: "yes" })).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        items: Array.from({ length: 50 }, (_, index) => ({
+          ...item,
+          key: `item-${String(index)}`,
+        })),
+      }),
+    ).toBe(true);
+    expect(
+      parse({
+        ...sample,
+        items: Array.from({ length: 51 }, (_, index) => ({
+          ...item,
+          key: `item-${String(index)}`,
+        })),
+      }),
+    ).toBe(false);
+    expect(parse({ ...sample, reasonCodes: [] })).toBe(false);
+    expect(parse({ ...sample, reasonCodes: ["other"] })).toBe(false);
+    expect(parse({ ...sample, reasonCodes: ["made_up"] })).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        decision: "approve",
+        reasonCodes: ["strong_trajectory", "exact_skill_match"],
+      }),
+    ).toBe(true);
+    expect(parse({ ...sample, decision: "skip" })).toBe(false);
+    expect(parse({ ...sample, items: [{ ...item, key: "Not A Key" }] })).toBe(
+      false,
+    );
+    expect(
+      parse({ ...sample, items: [{ ...item, fullName: "n".repeat(121) }] }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, items: [{ ...item, shortOn: Array(9).fill("x") }] }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, leftOut: { ...sample.leftOut, suppressed: -1 } }),
+    ).toBe(false);
+    expect(parse({ ...sample, runId: guid })).toBe(false);
+    // The widest card a schema allows still fits the 16 KiB the database keeps
+    // for a proposal's display and far under the tool result's own limit.
+    const widest = {
+      ...sample,
+      items: Array.from({ length: 50 }, (_, index) => ({
+        ...item,
+        currentCompanyName: "c".repeat(120),
+        currentTitle: "t".repeat(120),
+        fullName: "n".repeat(120),
+        key: `item-${String(index)}`,
+        shortOn: Array(8).fill("s".repeat(60)),
+      })),
+    };
+    expect(parse(widest)).toBe(true);
+    expect(JSON.stringify(widest).length).toBeLessThan(262_144);
+  });
+
+  it("bounds a search proposal: its searches, its names, its counts and its size", () => {
+    const proposal = toolResultDataSchemas.sourcing_search_proposal;
+    const sample = samples.sourcing_search_proposal;
+    const parse = (value: unknown) => proposal.safeParse(value).success;
+    const search = { numResults: 10, query: "synthetic engineers" };
+    expect(parse(sample)).toBe(true);
+    expect(parse({ ...sample, searches: [] })).toBe(false);
+    expect(parse({ ...sample, searches: Array(25).fill(search) })).toBe(true);
+    expect(parse({ ...sample, searches: Array(26).fill(search) })).toBe(false);
+    expect(
+      parse({ ...sample, searches: [{ ...search, numResults: 101 }] }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, searches: [{ ...search, query: "x".repeat(241) }] }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        brief: {
+          ...sample.brief,
+          targetCompanies: {
+            ...sample.brief.targetCompanies,
+            names: ["a", "b", "c", "d"],
+          },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      parse({ ...sample, brief: { ...sample.brief, versionNumber: 0 } }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...sample,
+        brief: { ...sample.brief, mustHaves: Array(11).fill("x") },
+      }),
+    ).toBe(false);
+    expect(parse({ ...sample, expiresAt: "tomorrow" })).toBe(false);
+    expect(parse({ ...sample, costCapMicroUsd: -1 })).toBe(false);
+    // The worst card a schema allows still fits the 16 KiB the database keeps.
+    const widest = {
+      ...sample,
+      brief: {
+        education: {
+          degreeLevels: ["bachelor", "master", "doctorate", "other"],
+          fields: Array(10).fill("f".repeat(100)),
+          schools: Array(10).fill("s".repeat(100)),
+        },
+        educationRequired: true,
+        excludedCompanies: {
+          any: false,
+          description: "d".repeat(300),
+          names: Array(3).fill("n".repeat(100)),
+          quantifier: "any",
+          total: 50,
+        },
+        location: {
+          any: false,
+          countryCodes: Array(10).fill("US"),
+          places: Array(10).fill("p".repeat(100)),
+          relocationOk: true,
+          workMode: "hybrid",
+        },
+        mustHaves: Array(10).fill("m".repeat(200)),
+        seniority: sample.brief.seniority,
+        targetCompanies: {
+          any: false,
+          description: "d".repeat(300),
+          names: Array(3).fill("n".repeat(100)),
+          quantifier: "current",
+          total: 50,
+        },
+        versionNumber: 99,
+      },
+      searches: Array(25).fill({ numResults: 100, query: "q".repeat(240) }),
+    };
+    expect(parse(widest)).toBe(true);
+    // The names are the only unbounded text, so they are what the size check catches.
+    expect(parse({ ...widest, companyName: "c".repeat(20_000) })).toBe(false);
   });
 
   it("holds a pack to one verdict per requirement for every candidate", () => {
@@ -418,6 +773,57 @@ describe("tool result data schemas", () => {
     ).toBe(false);
   });
 
+  it("bounds the Role choice and refuses a status outside the lifecycle", () => {
+    const choice = samples.role_choice;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.role_choice.safeParse(value).success;
+    const [row] = choice.roles;
+
+    expect(
+      parse({ ...choice, roles: Array.from({ length: 50 }, () => row) }),
+    ).toBe(true);
+    expect(
+      parse({ ...choice, roles: Array.from({ length: 51 }, () => row) }),
+    ).toBe(false);
+    expect(parse({ ...choice, roles: [{ ...row, status: "archived!" }] })).toBe(
+      false,
+    );
+    expect(parse({ ...choice, roles: [{ ...row, assignee: null }] })).toBe(
+      false,
+    );
+    expect(parse({ ...choice, total: -1 })).toBe(false);
+  });
+
+  it("holds a created draft to a draft status and a readable job description source", () => {
+    const draft = samples.role_draft;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.role_draft.safeParse(value).success;
+
+    expect(
+      parse({
+        ...draft,
+        focus: { companyId: null, roleId: null },
+        focusMoved: false,
+        jobDescription: { sourceKind: "pasted_text", versionId: null },
+      }),
+    ).toBe(true);
+    expect(parse({ ...draft, status: "active" })).toBe(false);
+    expect(
+      parse({
+        ...draft,
+        jobDescription: { sourceKind: "uploaded_file", versionId: guid },
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...draft,
+        jobDescription: { ...draft.jobDescription, text: "Pay band" },
+      }),
+    ).toBe(false);
+    expect(parse({ ...draft, roleId: "not-an-id" })).toBe(false);
+    expect(parse({ ...draft, focusMoved: "yes" })).toBe(false);
+  });
+
   it("refuses a status outside the Role lifecycle", () => {
     expect(
       toolResultDataSchemas.role_detail.safeParse({
@@ -491,5 +897,150 @@ describe("tool result envelope schemas", () => {
         status: "conflict",
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("the sourcing_brief result", () => {
+  const schema = toolResultDataSchemas.sourcing_brief;
+
+  it("refuses a brief that is not a version 1 brief and a readiness that names no item", () => {
+    expect(
+      schema.safeParse({
+        ...samples.sourcing_brief,
+        brief: { ...samples.sourcing_brief.brief, schemaVersion: 2 },
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({
+        ...samples.sourcing_brief,
+        readiness: { openRequiredItems: ["salary"], ready: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, source: "system" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("the sourcing_brief change", () => {
+  const schema = toolResultDataSchemas.sourcing_brief;
+  const answered = <A>(answer: A) => ({
+    answer,
+    source: "member" as const,
+    status: "answered" as const,
+  });
+  const levels = (levelNames: readonly string[]) =>
+    answered({
+      any: false,
+      leadsTeam: null,
+      levels: levelNames,
+      maxYears: null,
+      minYears: null,
+    });
+  const change = {
+    fromVersion: 3,
+    items: [
+      {
+        after: levels(["mid"]),
+        before: levels(["senior"]),
+        direction: "lower",
+        item: "seniority",
+      },
+    ],
+    toVersion: 4,
+  };
+
+  it("reads a result stored before the change existed, and one that carries it", () => {
+    expect(schema.safeParse(samples.sourcing_brief).success).toBe(true);
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, change }).success,
+    ).toBe(true);
+  });
+
+  it("refuses a change that is empty, backwards, unknown or holds a different item's answer", () => {
+    const parse = (value: unknown) =>
+      schema.safeParse({ ...samples.sourcing_brief, change: value }).success;
+    expect(parse({ ...change, items: [] })).toBe(false);
+    expect(parse({ ...change, fromVersion: 4, toVersion: 4 })).toBe(false);
+    expect(parse({ ...change, extra: true })).toBe(false);
+    expect(
+      parse({
+        ...change,
+        items: [{ ...change.items[0], item: "location" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...change,
+        items: [{ ...change.items[0], direction: "sideways" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...change,
+        items: [{ ...change.items[0], extra: true }],
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("the sourcing_find_more_proposal result", () => {
+  const schema = toolResultDataSchemas.sourcing_find_more_proposal;
+  const sample = samples.sourcing_find_more_proposal;
+
+  it("refuses an unreadable expiry, an empty pack, a bad count and an unknown key", () => {
+    for (const changed of [
+      { expiresAt: "tomorrow" },
+      { briefVersionNumber: 0 },
+      { requestedMatchCount: 0 },
+      { costCapMicroUsd: -1 },
+      { pack: { ...sample.pack, runNumber: 0 } },
+      { pack: { ...sample.pack, matches: -1 } },
+      { pack: { ...sample.pack, extra: true } },
+      { pack: { packId: guid } },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
+  });
+});
+
+describe("the sourcing_feedback result", () => {
+  const schema = toolResultDataSchemas.sourcing_feedback;
+  const sample = samples.sourcing_feedback;
+
+  it("reports bulk decisions apart from one-by-one decisions, in every count", () => {
+    expect(schema.safeParse(sample).success).toBe(true);
+    for (const counts of [
+      { oneByOne: 1 },
+      { agentBatch: 1 },
+      { agentBatch: -1, oneByOne: 0 },
+      { agentBatch: 0, oneByOne: 0, other: 1 },
+    ]) {
+      expect(
+        schema.safeParse({ ...sample, customCounts: counts }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("carries no free text: a reason is a standard code, a Brain item or a count", () => {
+    for (const changed of [
+      { customCounts: { agentBatch: 0, oneByOne: 1, text: "too loud" } },
+      {
+        standardReasons: [{ ...sample.standardReasons[0], code: "too_loud" }],
+      },
+      {
+        standardReasons: [{ ...sample.standardReasons[0], note: "x" }],
+      },
+      {
+        brainReasons: [{ ...sample.brainReasons[0], text: "x".repeat(201) }],
+      },
+      { brainReasons: [{ ...sample.brainReasons[0], text: "" }] },
+      {
+        brainReasons: Array.from({ length: 11 }, () => sample.brainReasons[0]),
+      },
+      { runCount: 0 },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
   });
 });
