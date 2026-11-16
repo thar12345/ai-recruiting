@@ -2762,6 +2762,15 @@ export {
   type SubmissionDeliveryCommandPort,
 } from "./slack-submission-web.ts";
 export {
+  activateRole,
+  loadRoleActivation,
+  type ActivateRoleCommand,
+  type ActivateRoleOutcome,
+  type RoleActivationActor,
+  type RoleActivationPort,
+  type RoleActivationSnapshot,
+} from "./role-activation.ts";
+export {
   activateRoleForSourcing,
   loadRoleSourcingActivation,
   type ActivateRoleForSourcingCommand,

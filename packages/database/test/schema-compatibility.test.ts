@@ -691,8 +691,13 @@ describe("schema compatibility", () => {
     // writes keep their contracts, so the head alone advances.
     // The agent chat prompt v6 revision seeds an inactive prompt row and nothing
     // else, so neither runtime minimum moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261116101300");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101100");
+    // The Role activation revision adds a web-only read and a web-only command
+    // that activate a draft Role without a sourcing strategy. The chat's
+    // confirm action in the web build calls them, so the web minimum moves to
+    // it. The worker minimum and the ledger floor stay put: no worker calls
+    // either door and nothing an older build reads or writes changes.
+    expect(MAX_SCHEMA_REVISION).toBe("20261116101400");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101400");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
