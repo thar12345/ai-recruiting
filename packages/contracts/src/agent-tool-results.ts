@@ -247,7 +247,7 @@ const roleSetup = z.strictObject({
  * the provider id of a company a lookup in this chat returned.
  */
 export const sourcingQuestionItemResultSchema = z.strictObject({
-  itemKey: z.enum(sourcingBriefItemKeys),
+  itemKey: z.enum(sourcingBriefV1ItemKeys),
   progress: z.strictObject({
     aboutTotal: z.int().min(0),
     questionNumber: z.int().min(0),

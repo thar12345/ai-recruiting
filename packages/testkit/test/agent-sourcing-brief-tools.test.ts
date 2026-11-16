@@ -1605,3 +1605,73 @@ const anyLocation = {
   relocationOk: null,
   workMode: "any" as const,
 };
+
+describe("sourcing_update_brief over a stored version 1 brief", () => {
+  const anyLocationItem = answered({
+    any: true,
+    countryCodes: [],
+    places: [],
+    relocationOk: null,
+    workMode: "any" as const,
+  });
+
+  /** The stored row as version 1 wrote it. */
+  function storedAsV1(items: Partial<SourcingBrief["items"]>) {
+    const { briefJson, source } = stored(items);
+    const v1Items = Object.fromEntries(
+      Object.entries(briefJson.items)
+        .filter(([key]) => key !== "company_type")
+        .map(([key, item]) => [
+          key,
+          Object.fromEntries(
+            Object.entries(item).filter(
+              ([field]) => field !== "citations" && field !== "skipReason",
+            ),
+          ),
+        ]),
+    );
+    return {
+      briefJson: {
+        items: v1Items,
+        pendingQuestion: null,
+        roleBrainVersionId: briefJson.roleBrainVersionId,
+        schemaVersion: 1,
+      } as never,
+      source,
+    };
+  }
+
+  it("stores a version 2 row and draws no change when the item it answers was open", async () => {
+    const { context, ports } = setup({
+      sourcingBriefVersions: [storedAsV1({ location: anyLocationItem })],
+    });
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([change("seniority", "answered", anyAnswer)], 1),
+      ),
+    );
+    expect(data.versionNumber).toBe(2);
+    expect("change" in data).toBe(false);
+    expect(ports.sourcingBriefVersions.at(-1)?.briefJson.schemaVersion).toBe(2);
+    expect(data.brief.items.location.answer).toEqual(anyLocationItem.answer);
+  });
+
+  it("reports a restatement as replayed at the stored version and writes nothing", async () => {
+    const { context, ports } = setup({
+      sourcingBriefVersions: [storedAsV1({ location: anyLocationItem })],
+    });
+    const run = await call(
+      "sourcing_update_brief",
+      context,
+      update([change("location", "answered", anyAnswer)], 1),
+    );
+    expect(run.result).toMatchObject({ replayed: true, status: "ok" });
+    const data = dataOf(run);
+    expect(data.versionNumber).toBe(1);
+    expect("change" in data).toBe(false);
+    expect(ports.sourcingBriefVersions).toHaveLength(1);
+    expect(ports.briefSaves).toHaveLength(0);
+  });
+});
