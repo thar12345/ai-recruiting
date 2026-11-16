@@ -395,9 +395,15 @@ wasReplayed}` the search tool's proposal settles with.
   paragraphs: how to call `sourcing_propose_decisions` for the newest pack of the
   search, what to say after a batch proposal or a refusal, and that a result
   shown as a stub is refreshed with a read tool and never by repeating a write, a
-  spend or a proposal. Nothing activates versions 2 to 5; a reviewed rollout
-  does, with
-  `scripts/local/ai-prompts.ts`.
+  spend or a proposal. Version 6
+  (`20261116101300_agent_chat_turn_prompt_v6.sql`) is version 5 plus one
+  paragraph after the company lookup rule: before it asks about target
+  companies, and only when `company_lookup` is offered, the agent looks them up
+  once or twice and offers up to six of the companies found as the question's
+  suggestions, each with its lookup id. When the lookup is not offered, finds
+  nothing or fails, it asks without suggestions. It never researches companies to
+  exclude and never records a suggestion itself. Nothing activates versions 2 to
+  6; a reviewed rollout does, with `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.

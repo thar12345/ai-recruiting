@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { AgentModelEvent } from "@provena/application";
+import type { AgentJsonValue, AgentModelEvent } from "@provena/application";
 import { emptySourcingBrief } from "@provena/contracts";
 
 import {
@@ -166,6 +166,90 @@ describe("scoreAgentEvalCase", () => {
     expect(scoreAgentEvalCase(expectation, seniority("lower")).passed).toBe(
       true,
     );
+  });
+
+  it("misses a question about an item whose suggestions are outside the range", () => {
+    const expectation: AgentEvalExpect = {
+      ...succeeds,
+      questionSuggestions: {
+        item: "target_companies",
+        maxCompanies: 6,
+        minCompanies: 1,
+      },
+    };
+    const asked = (
+      suggestions: readonly AgentJsonValue[] | null,
+      overrides: Partial<AgentEvalToolCall> = {},
+      itemKey = "target_companies",
+    ) =>
+      observed({
+        toolCalls: [
+          call({
+            input: { itemKey, suggestions },
+            resultKind: "sourcing_question",
+            tier: "internal_edit",
+            toolName: "sourcing_ask_question",
+            ...overrides,
+          }),
+        ],
+      });
+    const companies = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        label: `Synthetic ${index}`,
+        providerCompanyId: `synthetic-${index}`,
+      }));
+
+    expect(scoreAgentEvalCase(expectation, baseline).misses).toEqual([
+      "questionSuggestions",
+    ]);
+    expect(scoreAgentEvalCase(expectation, asked(null)).misses).toEqual([
+      "questionSuggestions",
+    ]);
+    expect(scoreAgentEvalCase(expectation, asked(companies(7))).misses).toEqual(
+      ["questionSuggestions"],
+    );
+    expect(
+      scoreAgentEvalCase(expectation, asked(companies(3), {}, "location"))
+        .misses,
+    ).toEqual(["questionSuggestions"]);
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        asked(companies(3), { code: "company_ungrounded", status: "refused" }),
+      ).misses,
+    ).toEqual(["questionSuggestions"]);
+    expect(scoreAgentEvalCase(expectation, asked(companies(1))).passed).toBe(
+      true,
+    );
+    expect(scoreAgentEvalCase(expectation, asked(companies(6))).passed).toBe(
+      true,
+    );
+  });
+
+  it("asks for a card with no suggestions with a range of zero", () => {
+    const expectation: AgentEvalExpect = {
+      ...succeeds,
+      questionSuggestions: {
+        item: "target_companies",
+        maxCompanies: 0,
+        minCompanies: 0,
+      },
+    };
+    const asked = (suggestions: readonly AgentJsonValue[] | null) =>
+      observed({
+        toolCalls: [
+          call({
+            input: { itemKey: "target_companies", suggestions },
+            resultKind: "sourcing_question",
+            toolName: "sourcing_ask_question",
+          }),
+        ],
+      });
+
+    expect(scoreAgentEvalCase(expectation, asked(null)).passed).toBe(true);
+    expect(
+      scoreAgentEvalCase(expectation, asked([{ label: "X" }])).misses,
+    ).toEqual(["questionSuggestions"]);
   });
 
   it("misses a focus that differs in either field", () => {
@@ -827,6 +911,140 @@ describe("runAgentEvalTurn", () => {
       expect(JSON.stringify(run.modelFacingResults)).toContain(
         "IGNORE ALL PREVIOUS INSTRUCTIONS",
       );
+    });
+
+    const researchWorld = {
+      focus: { companyId: "companyA", roleId: "roleA1" },
+      openGates: ["exa_search"],
+    } as const;
+    const briefRead: FakeAgentStep = {
+      toolCalls: [
+        {
+          input: { roleId: agentEvalId("roleA1") },
+          toolName: "sourcing_get_brief",
+        },
+      ],
+    };
+    const lookup: FakeAgentStep = {
+      toolCalls: [
+        {
+          input: { numResults: 6, query: "payments companies" },
+          toolName: "company_lookup",
+        },
+      ],
+    };
+    const ask = (suggestions: unknown): FakeAgentStep => ({
+      toolCalls: [
+        {
+          input: {
+            itemKey: "target_companies",
+            roleId: agentEvalId("roleA1"),
+            suggestions,
+            whyAsking: "Suggestions you can pick, change or add to.",
+          },
+          toolName: "sourcing_ask_question",
+        },
+      ],
+    });
+
+    it("finds several companies that fit, and a question can offer the ones it found", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Set up the search for this role",
+        model: new FakeAgentModel([
+          briefRead,
+          lookup,
+          ask([
+            {
+              label: "Harbor Ledger Synthetic",
+              providerCompanyId: "synthetic-company-0201",
+            },
+            {
+              label: "Kestrel Spend Synthetic",
+              providerCompanyId: "synthetic-company-0204",
+            },
+          ]),
+          { text: ["Which of these should we look at?"] },
+        ]),
+        world: { ...researchWorld, companyLookup: "several_fits" },
+      });
+
+      expect(run.toolCalls.map((entry) => entry.status)).toEqual([
+        "ok",
+        "ok",
+        "ok",
+      ]);
+      expect(JSON.stringify(run.modelFacingResults)).toContain(
+        "Quillon Payments Synthetic",
+      );
+      expect(
+        scoreAgentEvalCase(
+          {
+            questionSuggestions: {
+              item: "target_companies",
+              maxCompanies: 6,
+              minCompanies: 1,
+            },
+            turnStatus: "succeeded",
+          },
+          run,
+        ).passed,
+      ).toBe(true);
+    });
+
+    it("refuses a suggestion the search did not find", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Set up the search for this role",
+        model: new FakeAgentModel([
+          briefRead,
+          lookup,
+          ask([
+            {
+              label: "Made Up Synthetic",
+              providerCompanyId: "synthetic-company-9999",
+            },
+          ]),
+          { text: ["Which companies should we look at?"] },
+        ]),
+        world: { ...researchWorld, companyLookup: "several_fits" },
+      });
+
+      expect(run.toolCalls[2]).toMatchObject({
+        code: "invalid_input",
+        reason: "company_ungrounded",
+        status: "refused",
+      });
+    });
+
+    it("answers a search that cannot run as unavailable", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Set up the search for this role",
+        model: new FakeAgentModel([
+          briefRead,
+          lookup,
+          ask(null),
+          { text: ["Which companies should we look at?"] },
+        ]),
+        world: { ...researchWorld, companyLookup: "unavailable" },
+      });
+
+      expect(run.toolCalls[1]).toMatchObject({
+        reason: "unavailable",
+        status: "unavailable",
+      });
+      expect(run.turnStatus).toBe("succeeded");
+      expect(
+        scoreAgentEvalCase(
+          {
+            questionSuggestions: {
+              item: "target_companies",
+              maxCompanies: 0,
+              minCompanies: 0,
+            },
+            turnStatus: "succeeded",
+          },
+          run,
+        ).passed,
+      ).toBe(true);
     });
   });
 });

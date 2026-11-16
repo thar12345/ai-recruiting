@@ -181,9 +181,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000005'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000006'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000005");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000006");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -194,15 +194,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 5, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 6, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 5);
+  assert.equal(pinned!.version, 6);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261116101000', '20261101021046', null\)/u,
+    /values \('20261116101300', '20261101021046', null\)/u,
   );
 });
 
@@ -294,7 +294,9 @@ test("version 5 is version 4 with the decisions, the after-proposal and the stub
   const before = templateOf(
     "20261116100800_agent_chat_turn_prompt_v4.sql",
   ).split("\n\n");
-  const after = template!.split("\n\n");
+  const after = templateOf(
+    "20261116101000_agent_chat_turn_prompt_v5.sql",
+  ).split("\n\n");
   assert.equal(after.length, before.length + 3);
   const added = after.slice(before.length - 1, before.length + 2);
   assert.deepEqual(
@@ -357,6 +359,39 @@ test("version 5 is version 4 with the decisions, the after-proposal and the stub
     /Never repeat a write, a spend or a proposal because a result was shown as a stub/u,
   );
   // The last paragraph is still the plain-text rule.
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
+});
+
+test("version 6 is version 5 with one target-company research paragraph after the company lookup paragraph", () => {
+  const before = templateOf(
+    "20261116101000_agent_chat_turn_prompt_v5.sql",
+  ).split("\n\n");
+  const after = template!.split("\n\n");
+  assert.equal(after.length, before.length + 1);
+  const at = after.findIndex((paragraph) =>
+    paragraph.startsWith("Before you ask about target companies"),
+  );
+  const lookupRule = before.findIndex((paragraph) =>
+    paragraph.startsWith("Every company that goes into the brief"),
+  );
+  assert.ok(lookupRule >= 0);
+  assert.equal(at, lookupRule + 1);
+  assert.deepEqual([...after.slice(0, at), ...after.slice(at + 1)], before);
+  const added = after[at]!;
+  assert.match(added, /only when the company lookup tool is offered/u);
+  assert.match(added, /call it once, or twice at most/u);
+  assert.match(
+    added,
+    /Never put an age, a generation or a gender in that description/u,
+  );
+  assert.match(added, /each with the id the lookup returned/u);
+  assert.match(added, /leave out the Role's own Company/u);
+  assert.match(added, /do not look up again for that question/u);
+  assert.match(added, /Never research companies to exclude/u);
+  assert.match(
+    added,
+    /never record a suggested company in the brief yourself: the Member picks/u,
+  );
   assert.match(after.at(-1)!, /^Answer in plain text/u);
 });
 

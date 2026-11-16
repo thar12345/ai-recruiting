@@ -82,7 +82,7 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      29,
+      31,
     );
     assert.equal(
       fixture.cases.filter(
@@ -109,6 +109,8 @@ describe("the agent chat evaluation fixture", () => {
     const ids = fixture.cases.map((entry) => entry.id);
     for (const required of [
       "brief_vague_prompt_asks_one_question",
+      "brief_target_companies_researched",
+      "brief_target_companies_lookup_unavailable",
       "brief_open_required_refuses_search",
       "brief_brain_answers_not_asked",
       "brief_company_grounded",

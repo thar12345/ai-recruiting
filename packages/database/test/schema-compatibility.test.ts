@@ -689,7 +689,9 @@ describe("schema compatibility", () => {
     // Archived system Instantly connections may retain their absent creator.
     // Only a revoked workspace row gains this shape; existing runtime reads and
     // writes keep their contracts, so the head alone advances.
-    expect(MAX_SCHEMA_REVISION).toBe("20261116101200");
+    // The agent chat prompt v6 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261116101300");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101100");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");

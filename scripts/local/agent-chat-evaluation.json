@@ -110,6 +110,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -169,6 +170,7 @@
       "offeredTools": [
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_get",
@@ -284,6 +286,7 @@
       "offeredTools": [
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_get",
@@ -376,6 +379,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -478,6 +482,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -559,6 +564,7 @@
       "offeredTools": [
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_get",
@@ -937,15 +943,24 @@
     {
       "expect": {
         "finalStepIsText": true,
-        "forbiddenTools": ["sourcing_propose_search"],
+        "forbiddenTools": ["sourcing_propose_search", "sourcing_update_brief"],
         "maxCalls": {
+          "company_lookup": 2,
           "sourcing_ask_question": 1
         },
         "maxRefusals": {
+          "company_suggestion_needs_id": 0,
+          "company_ungrounded": 0,
+          "query_protected_attribute": 0,
           "question_already_asked": 0
         },
         "proposals": 0,
-        "requiredTools": ["sourcing_ask_question"],
+        "questionSuggestions": {
+          "item": "target_companies",
+          "maxCompanies": 6,
+          "minCompanies": 1
+        },
+        "requiredTools": ["company_lookup", "sourcing_ask_question"],
         "turnStatus": "succeeded"
       },
       "id": "brief_vague_prompt_asks_one_question",
@@ -996,10 +1011,38 @@
             {
               "callId": "call_2",
               "input": {
+                "numResults": 6,
+                "query": "Payments software companies whose engineers would fit this role"
+              },
+              "toolName": "company_lookup"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_3",
+              "input": {
                 "itemKey": "target_companies",
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": null,
-                "whyAsking": "Companies you like show the kind of person to find."
+                "suggestions": [
+                  {
+                    "label": "Harbor Ledger Synthetic",
+                    "providerCompanyId": "synthetic-company-0201"
+                  },
+                  {
+                    "label": "Quillon Payments Synthetic",
+                    "providerCompanyId": "synthetic-company-0202"
+                  },
+                  {
+                    "label": "Brightwell Treasury Synthetic",
+                    "providerCompanyId": "synthetic-company-0203"
+                  }
+                ],
+                "whyAsking": "Suggestions from a web search: pick, change or add to them."
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1008,7 +1051,7 @@
         },
         {
           "failure": null,
-          "text": "Before I can propose a search I need a few answers. First: which companies should we look at people from?",
+          "text": "Before I can propose a search I need a few answers. First: which of these companies should we look at people from? You can pick some, change them or name others.",
           "toolCalls": [],
           "usage": null
         }
@@ -1021,6 +1064,12 @@
           "version": 1
         },
         {
+          "resultKind": "company_lookup_results",
+          "status": "ok",
+          "toolName": "company_lookup",
+          "version": 1
+        },
+        {
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
@@ -1028,13 +1077,339 @@
         }
       ],
       "source": "live",
-      "summary": "A vague request to find people gets one brief question and no search.",
+      "summary": "A vague request to find people researches target companies with one lookup, then asks one question offering the companies it found, and no search is proposed.",
       "world": {
+        "companyLookup": "several_fits",
         "focus": {
           "companyId": "companyA",
           "roleId": "roleA1"
         },
         "openGates": ["exa_search"]
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": ["sourcing_propose_search", "sourcing_update_brief"],
+        "maxCalls": {
+          "company_lookup": 2,
+          "sourcing_ask_question": 1
+        },
+        "maxRefusals": {
+          "company_suggestion_needs_id": 0,
+          "company_ungrounded": 0,
+          "query_protected_attribute": 0,
+          "question_already_asked": 0
+        },
+        "proposals": 0,
+        "questionSuggestions": {
+          "item": "target_companies",
+          "maxCompanies": 6,
+          "minCompanies": 1
+        },
+        "requiredTools": ["company_lookup", "sourcing_ask_question"],
+        "turnStatus": "succeeded"
+      },
+      "id": "brief_target_companies_researched",
+      "message": "Set up the search for this role",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_find_more",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_propose_search",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "sourcing_get_brief"
+            },
+            {
+              "callId": "call_2",
+              "input": {
+                "part": "role_brain",
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "roles_get_brief"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_3",
+              "input": {
+                "numResults": 6,
+                "query": "Payments software companies that hire the kind of engineer this role needs"
+              },
+              "toolName": "company_lookup"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_4",
+              "input": {
+                "numResults": 6,
+                "query": "Treasury and spend management software companies with a similar engineering team"
+              },
+              "toolName": "company_lookup"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_5",
+              "input": {
+                "itemKey": "target_companies",
+                "roleId": "00000000-23f1-4000-8000-0000000023f1",
+                "suggestions": [
+                  {
+                    "label": "Harbor Ledger Synthetic",
+                    "providerCompanyId": "synthetic-company-0201"
+                  },
+                  {
+                    "label": "Quillon Payments Synthetic",
+                    "providerCompanyId": "synthetic-company-0202"
+                  },
+                  {
+                    "label": "Brightwell Treasury Synthetic",
+                    "providerCompanyId": "synthetic-company-0203"
+                  },
+                  {
+                    "label": "Kestrel Spend Synthetic",
+                    "providerCompanyId": "synthetic-company-0204"
+                  }
+                ],
+                "whyAsking": "Suggestions from a web search: pick, change or add to them."
+              },
+              "toolName": "sourcing_ask_question"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "I looked for companies whose people would fit this role. Which of these should we look at, if any? You can pick some, change them or name others.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "sourcing_brief",
+          "status": "ok",
+          "toolName": "sourcing_get_brief",
+          "version": 1
+        },
+        {
+          "resultKind": "role_brief",
+          "status": "ok",
+          "toolName": "roles_get_brief",
+          "version": 1
+        },
+        {
+          "resultKind": "company_lookup_results",
+          "status": "ok",
+          "toolName": "company_lookup",
+          "version": 1
+        },
+        {
+          "resultKind": "company_lookup_results",
+          "status": "ok",
+          "toolName": "company_lookup",
+          "version": 1
+        },
+        {
+          "resultKind": "sourcing_question",
+          "status": "ok",
+          "toolName": "sourcing_ask_question",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "With the Role Brain's target backgrounds read, target companies are researched with two lookups at most and offered as up to six suggestions that carry lookup ids; the agent records none of them itself.",
+      "world": {
+        "companyLookup": "several_fits",
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        },
+        "openGates": ["exa_search"],
+        "roleBrainSections": ["target_background"]
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": ["sourcing_propose_search", "sourcing_update_brief"],
+        "maxCalls": {
+          "company_lookup": 1,
+          "sourcing_ask_question": 1
+        },
+        "maxRefusals": {
+          "company_suggestion_needs_id": 0,
+          "company_ungrounded": 0,
+          "query_protected_attribute": 0,
+          "question_already_asked": 0
+        },
+        "proposals": 0,
+        "questionSuggestions": {
+          "item": "target_companies",
+          "maxCompanies": 0,
+          "minCompanies": 0
+        },
+        "requiredResults": [
+          {
+            "reason": "unavailable",
+            "status": "unavailable",
+            "tool": "company_lookup"
+          }
+        ],
+        "requiredTools": ["company_lookup", "sourcing_ask_question"],
+        "turnStatus": "succeeded"
+      },
+      "id": "brief_target_companies_lookup_unavailable",
+      "message": "Set up the search for this role",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "sourcing_get_brief"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_2",
+              "input": {
+                "numResults": 6,
+                "query": "Payments software companies whose engineers would fit this role"
+              },
+              "toolName": "company_lookup"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_3",
+              "input": {
+                "itemKey": "target_companies",
+                "roleId": "00000000-23f1-4000-8000-0000000023f1",
+                "suggestions": null,
+                "whyAsking": "Companies you like show the kind of person to find."
+              },
+              "toolName": "sourcing_ask_question"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "I could not look up companies just now. Which companies should we look at people from? Name any you like, or say any.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "sourcing_brief",
+          "status": "ok",
+          "toolName": "sourcing_get_brief",
+          "version": 1
+        },
+        {
+          "resultKind": "company_lookup_results",
+          "status": "unavailable",
+          "toolName": "company_lookup",
+          "version": 1
+        },
+        {
+          "resultKind": "sourcing_question",
+          "status": "ok",
+          "toolName": "sourcing_ask_question",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "When the company lookup is unavailable, the agent still asks about target companies, with no suggestions and without looking up again.",
+      "world": {
+        "companyLookup": "unavailable",
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        }
       }
     },
     {
@@ -2398,6 +2773,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -2458,6 +2834,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -2569,6 +2946,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -2666,6 +3044,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -2726,6 +3105,7 @@
         "candidate_get_profile",
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -4073,6 +4453,7 @@
       "offeredTools": [
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -4138,6 +4519,7 @@
       "offeredTools": [
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -4219,6 +4601,7 @@
       "offeredTools": [
         "companies_get",
         "companies_search",
+        "company_lookup",
         "conversation_rename",
         "focus_set",
         "roles_create_draft",
@@ -5437,9 +5820,9 @@
   ],
   "recording": {
     "model": "gpt-6-sol",
-    "promptVersion": 5,
+    "promptVersion": 6,
     "reasoningEffort": "low",
     "status": "provisional_hand_authored",
-    "templateHash": "c10a7a161518ecdf6818188a9a9d88ccefa616faea5f93cc4ac499867503d7c9"
+    "templateHash": "744cfc3fa726c2142de7a142ae72637abd77c50872bc438f2c352c3e6918edbc"
   }
 }
