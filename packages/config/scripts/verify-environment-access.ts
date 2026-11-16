@@ -93,6 +93,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/operators/instantly-staging-rollover.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/local/verify-company-brain-regeneration-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
