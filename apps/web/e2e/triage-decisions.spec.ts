@@ -5,6 +5,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
 import { waitForLandmark, workspaceMain } from "./landmarks";
 import {
+  acceptReplies,
   createOtherTriageMember,
   createTriageFixture,
   openStopUnconfirmedTasks,
@@ -32,6 +33,7 @@ import {
  */
 
 const triage = englishMessages.Product.Triage;
+const shell = englishMessages.Product.Shell;
 const decisionsCopy = triage.decisions;
 
 /** Fills an ICU message's simple arguments, including `{count, number}`. */
@@ -156,6 +158,90 @@ test.describe("Triage decisions", () => {
       fixture.threads.needsLabel.personId,
       syntheticSession.ids.memberId,
     );
+  });
+
+  test("refreshes the badge after handling an automatically selected reply", async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ height: 900, width: 1440 });
+    const { interested } = fixture.threads;
+    await openThread(page, interested);
+    await page.goto("/roles");
+    await waitForLandmark(workspaceMain(page));
+    const navigation = page.getByRole("navigation", {
+      name: shell.navigationLabel,
+    });
+    const badge = (count: number) =>
+      navigation.getByRole("link", {
+        exact: true,
+        name: message(shell.triageUnread, { count }),
+      });
+    await expect(badge(fixture.badgeCount - 1)).toBeVisible();
+
+    const replyId = await recordFollowUpReply(
+      interested.conversationId,
+      "Thanks, I am happy in my current role.",
+    );
+    await acceptReplies([replyId]);
+    await badge(fixture.badgeCount - 1).click();
+    await waitForLandmark(workspaceMain(page));
+    await expect(badge(fixture.badgeCount)).toBeVisible();
+    await page
+      .getByRole("tab", {
+        exact: true,
+        name: message(triage.tabs.other.withCount, { count: 3 }),
+      })
+      .click();
+    const region = await waitForLandmark(
+      threadRegion(page, interested.candidateName),
+    );
+    expect(
+      (await readTriageThread(interested.conversationId)).triageState,
+    ).toBe("unread");
+    await testInfo.attach("triage-badge-before-handling-1440", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+
+    await pressDecision(region, triage.actions.not_interested);
+    const dialog = notInterestedDialog(page);
+    await dialog
+      .getByRole("checkbox", {
+        exact: true,
+        name: decisionsCopy.chips.happy_where_they_are,
+      })
+      .check();
+    await dialog
+      .getByRole("button", {
+        exact: true,
+        name: decisionsCopy.notInterested.confirm,
+      })
+      .click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(
+        async () =>
+          (await readTriageThread(interested.conversationId)).triageState,
+      )
+      .toBe("handled");
+    await expect(badge(fixture.badgeCount - 1)).toBeVisible();
+    await testInfo.attach("triage-badge-after-handling-1440", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+
+    await page.setViewportSize({ height: 844, width: 390 });
+    await page.getByRole("button", { name: shell.mobile.toggle }).click();
+    await expect(badge(fixture.badgeCount - 1)).toBeVisible();
+    await testInfo.attach("triage-badge-after-handling-390", {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "triage-badge-mobile",
+      page,
+      testInfo,
+    });
   });
 
   test("flows D1–D5: declines with standard and Role Brain reasons and suppresses nobody", async ({

@@ -55,6 +55,7 @@ test("builds validated web and worker environment projections", () => {
   assert.equal(bundle.workflows.SLACK_CLIENT_APPROVAL_ENABLED, "");
   assert.equal(bundle.workflows.SLACK_BOT_TOKEN, "");
   assert.equal(bundle.workflows.SLACK_SIGNING_SECRET, "");
+  assert.equal(bundle.workflows.SLACK_INTERESTED_REPLY_CHANNEL_ID, "");
   assert.equal(bundle.root.SLACK_SIGNING_SECRET, "");
   assert.equal("DATABASE_URL" in bundle.workflows, false);
   assert.equal(bundle.root.DATABASE_URL, localWebDatabaseUrl);

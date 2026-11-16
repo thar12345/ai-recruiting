@@ -50,6 +50,7 @@ describe("provider-free test environment", () => {
       SLACK_SIGNING_SECRET: "",
       SLACK_BOT_TOKEN: "",
       SLACK_CORE_MEMBER_USER_IDS: "",
+      SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
     });
     const inherited = createWorkflowsTestEnv({
       SND06_INACTIVE_CAMPAIGN_ENABLED: "1",
@@ -66,6 +67,7 @@ describe("provider-free test environment", () => {
       SLACK_CLIENT_APPROVAL_ENABLED: "1",
       SLACK_BOT_TOKEN: "synthetic-slack-bot-token",
       SLACK_CORE_MEMBER_USER_IDS: "U0THARTEST1,U0HAYKTEST1,U0SHIVAMTEST1",
+      SLACK_INTERESTED_REPLY_CHANNEL_ID: "C0INTERNAL1",
       SLACK_SIGNING_SECRET: "synthetic-slack-signing-secret",
     });
     const isolated = providerFreeTestEnvironment({
