@@ -295,64 +295,105 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `apps/web/src/lib/poll-schedule.ts` and stops at done, failed, replaced by a
   newer transcript, a refusal or its ceiling. The Role Brain is approved on the
   Role's page, and the agent is not told when an extraction finishes.
-- The search brief is the answers a search needs before one is proposed: target
-  and excluded companies, location, seniority, education, compensation and
-  must-haves (`packages/domain/src/sourcing-brief.ts`,
-  `packages/contracts/src/sourcing-brief.ts`). Code, not the model, decides which
-  items are required (the first four, and education only when a Role Brain
-  must-have it cites is about education or the Member says so), that a required
-  item cannot be skipped, that "any" is an answer and when the brief is ready.
-  Only the Role in the chat's focus has a brief, and an archived Role has none.
-  A brief can be written only while the Role's current Role Brain is approved,
-  the requirement that unlocks the Sourcing tab.
+- The search brief is the answers a search can use before one is proposed:
+  target companies, company type, excluded companies, location, seniority,
+  education, compensation and must-haves
+  (`packages/domain/src/sourcing-brief.ts`,
+  `packages/contracts/src/sourcing-brief.ts`). No item is required. Each is
+  answered, left open, or skipped as "no preference" or "not sure" (`unknown`).
+  Code, not the model, decides when the brief is ready: the Role's current Role
+  Brain is approved and no question card waits (`sourcingBriefReadiness` takes
+  the Role Brain state and returns the `blockers`, the `openItems` and `ready`).
+  A blocker is one of the three Role Brain lock reasons or `question_waiting`.
+  An open or skipped item blocks nothing. The Role Brain fills what it can and
+  the Member checks those answers when they approve the search prompt. Education
+  is in play only when a Role Brain must-have cites it, the Member requires it,
+  or it is resolved; its `requiredBecause` now means only "compile it as a
+  requirement, not a preference". A brief asks at most six question cards
+  (`sourcingBriefMaximumAskedQuestions`), `sourcingBriefQuestionsLeft` counts the
+  rest, and the progress total never passes six. Only the Role in the chat's
+  focus has a brief, and an archived Role has none. A brief can be written only
+  while the Role's current Role Brain is approved, the requirement that unlocks
+  the Sourcing tab.
 - The stored brief is `schemaVersion` 2 (`sourcingBriefV2Schema`). Each item adds
   a `skipReason` (`no_preference` or `unknown`, set exactly when the item is
-  skipped) and `citations`, the Role Brain lines (version, section and ordinal)
-  an answer from the Role Brain rests on. A citation sits only on an answered
-  item whose source is `role_brain`, or on must-haves with a Role Brain entry,
-  and names the Role Brain version the brief is for. An answer stored without a
-  citation stays valid. A `company_type` item (industries, funding stages, money
-  raised, growth) sits after the target companies. Code stores it but does not
-  ask it, count it or require it yet, so the rules, the tools and the card still
-  work on the version 1 items (`sourcingBriefV1ItemKeys`). `askedQuestionCount`
-  holds how many question cards were asked, up to six, and nothing raises it yet.
-  A stored version 1 brief is upgraded on every read by `sourcingBriefStoredSchema`
-  with the same answers: a skip becomes `no_preference`, nothing is cited and
-  `company_type` is open. Every write parses `sourcingBriefV2Schema`, so a
-  version 1 brief is refused on save and the database door accepts both versions.
+  skipped) and `citations`, the Role Brain lines (version, section and ordinal;
+  an ordinal counts within its section) an answer from the Role Brain rests on. A
+  citation sits only on an answered item whose source is `role_brain`, or on
+  must-haves with a Role Brain entry, and names the Role Brain version the brief
+  is for. An answer stored without a citation stays valid until it changes. A
+  `company_type` item (industries, funding stages, money raised, growth) sits
+  after the target companies and is asked, counted and shown like the others.
+  `askedQuestionCount` holds how many question cards were asked, up to six; the
+  ask tool raises it and a search does not reset it. A stored version 1 brief is
+  upgraded on every read by `sourcingBriefStoredSchema` with the same answers: a
+  skip becomes `no_preference`, nothing is cited and `company_type` is open. Every
+  write parses `sourcingBriefV2Schema`, so a version 1 brief is refused on save
+  and the database door accepts both versions.
 - `sourcing_get_brief` and `sourcing_update_brief` read and write it through
   `loadSourcingBrief` and `saveSourcingBrief` in
-  `packages/application/src/sourcing-brief.ts`. A save builds the whole next
-  version from the stored one, parses it, refuses age or gender wording the
-  Member did not write, checks an education citation against the Role Brain,
-  holds every company newly added to the ids an ok `company_lookup` of this chat
-  returned (a company the stored brief already holds stays valid, because the
-  grounded read returns only the newest 500), replaces each name with the
-  lookup's, and calls
+  `packages/application/src/sourcing-brief.ts`. `loadSourcingBrief` returns the
+  brief without readiness, because readiness needs the Role Brain's state; every
+  tool reads the Role Brain through `loadAgentRoleBrief` and calls
+  `sourcingBriefReadiness`. A save builds the whole next version from the stored
+  one, parses it, refuses age or gender wording the Member did not write (text
+  from the Role Brain is always screened, and so is the free text of a company
+  type), checks an education citation against the Role Brain, checks the
+  citations of an agent write (below), holds every company newly added to the ids
+  an ok `company_lookup` of this chat returned (a company the stored brief
+  already holds stays valid, because the grounded read returns only the newest
+  500), replaces each name with the lookup's, and calls
   `private.save_agent_sourcing_brief`, which repeats the grounding, compares the
   version the writer read and writes `agent.sourcing_brief_saved` with the version
   and source only. An agent write must come from a running call of the update
   tool, and a Member's write is refused while a turn runs. Every call runs inside
   `withAgentContext`, so the audit row names the turn and the call.
-- The agent records only the Member's answers. `sourcing_update_brief` refuses an
-  answered or skipped item whose origin is not `member`
-  (`member_answer_required`) and any answer on a turn without a Member message
-  (`member_message_required`), so what a Brain or the job description says
-  reaches the brief only after the Member confirms it on a question card. Only
-  the education requirement a Role Brain citation sets is written without an
-  answer. The tool description lists each item's answer fields from the same map
-  the check uses, and a refusal names the field that was wrong:
-  `answer_field_not_for_item` for a stray answer field,
+- An answer the Role Brain filled cites the lines it read.
+  `sourcingBriefCitationProblem` runs on the items an agent write added or
+  changed that rest on the Role Brain (an answered item whose source is
+  `role_brain`, or must-haves with a Role Brain entry) and refuses with
+  `sourcing_brief_role_brain_citation` and one problem: `citation_missing`,
+  `citation_wrong_version` (a version other than the brief's or the current one,
+  or a Role Brain that is not approved), `citation_section_mismatch` (a section
+  `sourcingBriefRoleBrainSectionsByItem` does not allow for the item) or
+  `citation_unknown` (the version has no line with that section and ordinal,
+  including past the 80 lines the door returns). A legacy answer stored without a
+  citation is not checked until it changes. A Member's own write from a card is
+  not checked: it is built by code from a question the ask tool already checked.
+  `withCurrentRoleBrainVersion` pins a brief to the version that is current now
+  only while the brief holds no citation, no cited recommendation and no Role
+  Brain education requirement; otherwise a new Role Brain answer is refused
+  `citation_wrong_version`, and re-reading those answers is a follow-up.
+- The agent records the Member's answers and, with citations, the Role Brain's.
+  `sourcing_update_brief` (version 2) takes a `status` of `answered`, `open`,
+  `skipped` (no preference) or `unknown` (not sure), an `origin`, the answer and
+  `roleBrainCitations` (a `section` and `ordinal` copied from `roles_get_brief`;
+  the tool writes the version). An answered or skipped item with origin `agent` or
+  `company_brain` is refused (`member_answer_required`), and a Member's answer or
+  skip on a turn without a Member message is refused
+  (`member_message_required`). Origin `role_brain` needs status `answered`
+  (`role_brain_cannot_skip`) and a citation (`role_brain_citation_required`), and
+  is refused over an answer the Member gave (`member_answer_present`) and on an
+  item a waiting card asks about (`question_waiting_on_item`). A citation on any
+  other origin is `role_brain_citations_not_allowed`, and the save refuses a bad
+  one with the problems above. Only the education requirement a Role Brain
+  citation sets is written without an answer. The tool description lists each
+  item's answer fields from the same map the check uses, and a refusal names the
+  field that was wrong: `answer_field_not_for_item` for a stray answer field,
   `education_required_by_only_for_education` and
   `role_brain_ordinal_only_for_education` for an education citation on another
-  item, and `role_brain_ordinal_without_requirement` for a citation that requires
-  nothing. A "no preference" answer has one form per item: `any: true` on target
-  and excluded companies, location and seniority; `any: true` on education,
-  stored as an answer with no degree, field or school; and a skip on
-  compensation and must-haves, which have no `any` (`no_preference_is_a_skip`).
-  `any: true` beside the item's details is `any_with_details`, and an empty
-  answer to an education a Role Brain or the Member requires is
-  `required_education_needs_details`: the Member drops the requirement instead.
+  item, `role_brain_ordinal_without_requirement` for a citation that requires
+  nothing and `funding_stage_unknown` for a company-type stage that is not one
+  of the stages. A "no preference" answer has one form per item: `any: true` on
+  target and excluded companies, company type, location and seniority; `any: true`
+  on education, stored as an answer with no degree, field or school; and a skip
+  on compensation and must-haves, which have no `any`. Any item can be skipped,
+  education included, and skipping it keeps an education requirement. `any: true`
+  beside the item's details is `any_with_details`, and an empty answer to an
+  education a Role Brain or the Member requires is
+  `required_education_needs_details`: the Member drops the requirement instead. A
+  change clears the pending question only once every item it waits on is no
+  longer open (`clearResolvedPendingQuestion`).
 - `saveSourcingBrief` reads the Role through `loadAgentRoleBrief` before any other
   port call and fails closed. An archived Role is `sourcing_brief_role_archived`.
   Otherwise `projectSourcingUnlock` in `packages/domain/src/role-readiness.ts`
@@ -385,8 +426,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
   of the chat returned. Before any of those it refuses a Role whose Role Brain
   is not approved, with the reasons above. An item a Brain answers is asked too:
   the agent offers that answer as the first suggestion for the Member to
-  confirm. It returns the progress code computes ("Question n of about N") and
-  whether the item can be skipped.
+  confirm. It returns the progress code computes ("Question n of about N"). Every
+  item can be skipped, so it always returns `required: false` and
+  `skippable: true`.
 - `pendingQuestion` has two forms. The `item` form names one item with the turn
   and the call, which is what `sourcing_ask_question` writes. The `card` form
   holds one to three questions about different items with the turn and the call.
@@ -396,19 +438,38 @@ lists are in `packages/agent-tools/src/contract.ts`.
   (section and cited line), the Company Brain section, the job description or the
   agent. A card answer is one of six modes (`any`, `skip`, `unknown`,
   `companies`, `recommended`, `option`), and the `sourcing_question` result has a
-  matching card form. The ask tool still writes and returns the item form, and the
-  web build draws only that form.
+  matching card form. `applyMemberBriefAnswer` builds each answer in code as the
+  Member's own with no citation: `skip` and `unknown` on any item (stored as a
+  skip with the reason `no_preference` or `unknown`), `any` where the item has
+  one (company type included), `companies` for a company item, and `recommended`
+  or `option` (an index into a `choice` question's options) when a `card` question
+  about that item waits (`no_question`, `no_such_option`; an option on a
+  `companies` question is `option_not_supported`). A card clears only when every
+  one of its items is resolved. The ask tool still writes and returns the item
+  form, and the web build draws only that form.
 - The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
   is a form while the brief's `pendingQuestion` names its call and the item is
   open, and a one-line summary with an Edit button after that. The conversation
   page reads the newest brief (`sourcing-brief-data.ts`) into
-  `SourcingBriefProvider`. An answer code can build exactly (any, a skip of an
-  optional item, companies a lookup returned) is saved by
+  `SourcingBriefProvider`. An answer code can build exactly (any, a skip or a
+  not sure of any item, companies a lookup returned) is saved by
   `saveSourcingBriefAnswerAction` as the Member's own against the version the
   card showed, and the card then sends a short message so the agent continues. Any
   other answer is sent as the Member's message and the agent records it. Only the
   owner answers, and the door refuses a save while a turn runs.
-- `sourcing_propose_search` proposes the paid search of a ready brief. The agent
+- `roles_get_brief` gives every Role Brain and Company Brain line an `ordinal`
+  beside its `section` (a line's place within its section), which is what a Role
+  Brain answer cites. Results stored before it existed have none.
+- The brief card (`apps/web/src/features/chat/components/sourcing-brief-card.tsx`)
+  lists every item the brief asks about, with its words, and for each a source
+  chip: "Role Brain" for an answer the Role Brain filled, "From you" for the
+  Member's and "Not set" for an open item, which shows no value. A skipped item
+  reads "No preference" or "Not sure". The header says "Enough to search" when
+  the brief is ready, otherwise how many items are open, otherwise "Not ready",
+  and a line names what blocks the search. A result stored before blockers
+  existed shows no reason.
+- `sourcing_propose_search` proposes the paid search of a ready brief: the Role
+  Brain is approved and no card waits, whatever is open or skipped. The agent
   writes a summary (at most 1,500 characters), 1 to 25 web searches (a query of at
   most 240 characters and 1 to 100 results each) and up to 5 preferences. Code
   builds every requirement from the brief in
@@ -416,15 +477,20 @@ lists are in `packages/agent-tools/src/contract.ts`.
   employer and country rules from the brief's code rules, `years_of_experience`,
   one judgement for seniority level and team lead, schools and a degree
   judgement when education is required (a ranking preference when it is only
-  answered), and one judgement per must-have, each with the origin of its
-  answer. Compensation is not compiled. The spec then passes
+  answered), one judgement per must-have, each with the origin of its answer (a
+  Role Brain answer is the agent's), and, for an answered company type that is
+  not "any", one ranking preference about the current employer ("Works at a
+  company that ..." from the description, industries, funding stages, money raised
+  and growth). An open or skipped item compiles nothing. Compensation is not
+  compiled. The spec then passes
   `checkSourcingProposalForSave` with `sourcingProposalRunSettings.costCapMicroUsd`
   as its cost limit. The tool refuses a draft Role (`role_not_active`), a missing
-  or unready brief, an ungrounded company, protected wording in the summary, a
-  search or a requirement the agent wrote, more than 12 requirements or judgement
-  criteria, and a judgement over 300 characters, all before any write. It then
-  saves one unapproved version through `private.save_agent_sourcing_search` and
-  writes a `spend` proposal.
+  brief, a brief that is not ready (`brief_not_ready`), an ungrounded company,
+  protected wording in the summary, a search or a requirement the agent wrote,
+  more than 12 requirements or judgement criteria, and a judgement over 300
+  characters, all before any write. `sourcing_find_more` refuses a brief that is
+  not ready the same way. It then saves one unapproved version through
+  `private.save_agent_sourcing_search` and writes a `spend` proposal.
 - `sourcing_propose_decisions` proposes approving or rejecting people of a pack.
   The agent gives a pack, an action, one catalogue reason (one standard code to
   reject; one to three tags, never `other`, to approve) and who: a band, plus
@@ -808,8 +874,8 @@ reading a shared chat keeps the link to the Sourcing tab.
 
 The runner and the catalogue replay over testkit fakes with no provider. The
 fixture `scripts/local/agent-chat-evaluation.json` has cases for the brief: a
-vague request gets one question, an open required item refuses a search, a Brain
-answer is recorded and not asked, a named company is looked up before it is
+vague request gets one question, a waiting question card refuses a search, a Brain
+answer is recorded with its citation, a named company is looked up before it is
 recorded, an ungrounded company id is refused and a lookup with age or gender
 wording is refused. It also has cases for the proposal: a ready brief ends in
 one proposal, an unready brief, a web search with age or gender wording and a
