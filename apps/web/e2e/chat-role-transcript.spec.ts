@@ -119,85 +119,47 @@ async function seedRole(chat: ChatFixture): Promise<SeededRole> {
   return role;
 }
 
-/** Every row the stories leave on the Role, in the order the keys allow with checks off. */
+/**
+ * Every row the stories leave on the Role, removed with foreign keys off. The
+ * ids are this file's own `randomUUID` values, so they are written into the
+ * statements and no statement carries a parameter it does not use.
+ */
 async function removeRole(role: SeededRole): Promise<void> {
+  const roleId = role.roleId;
+  const brainId = role.brainId;
+  const transcripts = `(select id from app.intake_transcripts where role_id = '${roleId}'::uuid)`;
+  const versions = `(select id from app.role_brain_versions where role_brain_id = '${brainId}'::uuid)`;
+  const jobs = `(select id from app.job_runs where subject_id = '${brainId}'::uuid)`;
+  const aiRuns = `(select (input_json ->> 'aiRunId')::uuid from app.job_runs where subject_id = '${brainId}'::uuid)`;
   await withOwner(async (owner) => {
     await owner.query("begin");
     try {
       await owner.query("set local session_replication_role = replica");
       await owner.query("set local role provena_migrator");
-      const transcripts =
-        "(select id from app.intake_transcripts where role_id = $1::uuid)";
-      const versions =
-        "(select id from app.role_brain_versions where role_brain_id = $2::uuid)";
-      const jobs = "(select id from app.job_runs where subject_id = $2::uuid)";
-      const values = [role.roleId, role.brainId];
-      await owner.query(
+      for (const statement of [
         `delete from app.audit_events
-         where resource_id in ($1::uuid, $2::uuid)
+         where resource_id in ('${roleId}'::uuid, '${brainId}'::uuid)
             or resource_id in ${transcripts}
             or resource_id in ${jobs}`,
-        values,
-      );
-      await owner.query(
         `delete from app.role_brain_item_evidence
          where role_brain_item_id in (
            select id from app.role_brain_items where role_brain_version_id in ${versions})`,
-        values,
-      );
-      await owner.query(
         `delete from app.role_brain_items where role_brain_version_id in ${versions}`,
-        values,
-      );
-      await owner.query(
-        `delete from app.ai_run_sources where ai_run_id in (
-           select (input_json ->> 'aiRunId')::uuid from app.job_runs
-           where subject_id = $2::uuid)`,
-        values,
-      );
-      await owner.query(
-        `delete from app.ai_runs where id in (
-           select (input_json ->> 'aiRunId')::uuid from app.job_runs
-           where subject_id = $2::uuid)`,
-        values,
-      );
-      await owner.query(
-        "delete from app.outbox_events where aggregate_id = $2::uuid",
-        values,
-      );
-      await owner.query(
-        "delete from app.job_runs where subject_id = $2::uuid",
-        values,
-      );
-      await owner.query(
-        "delete from app.idempotency_records where scope like '%:' || $1::text",
-        [role.roleId],
-      );
-      await owner.query(
+        `delete from app.ai_run_sources where ai_run_id in ${aiRuns}`,
+        `delete from app.ai_runs where id in ${aiRuns}`,
+        `delete from app.outbox_events where aggregate_id = '${brainId}'::uuid`,
+        `delete from app.job_runs where subject_id = '${brainId}'::uuid`,
+        `delete from app.idempotency_records where scope like '%:${roleId}'`,
         `delete from app.transcript_lines where transcript_id in ${transcripts}`,
-        [role.roleId],
-      );
-      await owner.query(
-        "delete from app.role_brain_versions where role_brain_id = $1::uuid",
-        [role.brainId],
-      );
-      await owner.query(
-        "delete from app.intake_transcripts where role_id = $1::uuid",
-        [role.roleId],
-      );
-      await owner.query("delete from app.role_brains where id = $1::uuid", [
-        role.brainId,
-      ]);
-      await owner.query(
-        "delete from app.role_target_events where role_id = $1::uuid",
-        [role.roleId],
-      );
-      await owner.query("delete from app.roles where id = $1::uuid", [
-        role.roleId,
-      ]);
-      await owner.query("delete from app.companies where id = $1::uuid", [
-        role.companyId,
-      ]);
+        `delete from app.role_brain_versions where role_brain_id = '${brainId}'::uuid`,
+        `delete from app.intake_transcripts where role_id = '${roleId}'::uuid`,
+        `delete from app.role_brains where id = '${brainId}'::uuid`,
+        `delete from app.role_target_events where role_id = '${roleId}'::uuid`,
+        `delete from app.roles where id = '${roleId}'::uuid`,
+        `delete from app.companies where id = '${role.companyId}'::uuid`,
+      ]) {
+        await owner.query(statement);
+      }
       await owner.query("commit");
     } catch (error) {
       await owner.query("rollback").catch(() => undefined);
