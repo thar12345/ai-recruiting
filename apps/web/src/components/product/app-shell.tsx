@@ -81,6 +81,7 @@ export function AppShell({
   member,
   triageEnabled,
   triageUnread,
+  triageReadAt = 0,
   tasksEnabled = false,
   tasksOpen = null,
   tasksReadAt = 0,
@@ -99,6 +100,8 @@ export function AppShell({
    * and then no badge is drawn.
    */
   triageUnread: number | null;
+  /** Identifies a new server read even when its count matches an older read. */
+  triageReadAt?: number;
   tasksEnabled?: boolean;
   tasksOpen?: number | null;
   /** Identifies a new server read even when its count matches an older read. */
@@ -130,6 +133,7 @@ export function AppShell({
                 <PrimaryNavigation
                   triageEnabled={triageEnabled}
                   triageUnread={triageUnread}
+                  triageReadAt={triageReadAt}
                   tasksEnabled={tasksEnabled}
                   tasksOpen={tasksOpen}
                   tasksReadAt={tasksReadAt}
@@ -162,7 +166,11 @@ type NavigationBadges = Readonly<{
     fromLayout: number | null;
     layoutReadAt: number;
   }>;
-  triage: Readonly<{ count: number | null; fromLayout: number | null }>;
+  triage: Readonly<{
+    count: number | null;
+    fromLayout: number | null;
+    layoutReadAt: number;
+  }>;
 }>;
 
 /**
@@ -180,19 +188,26 @@ function useNavigationBadges(
     tasksOpen: number | null;
     tasksReadAt: number;
     triageUnread: number | null;
+    triageReadAt: number;
   }>,
 ): Readonly<{ tasksOpen: number | null; triageUnread: number | null }> {
   const { tasksEnabled, triageEnabled } = gates;
-  const { tasksOpen, tasksReadAt, triageUnread } = fromLayout;
+  const { tasksOpen, tasksReadAt, triageUnread, triageReadAt } = fromLayout;
   const [state, setState] = useState<NavigationBadges>({
     tasks: {
       count: tasksOpen,
       fromLayout: tasksOpen,
       layoutReadAt: tasksReadAt,
     },
-    triage: { count: triageUnread, fromLayout: triageUnread },
+    triage: {
+      count: triageUnread,
+      fromLayout: triageUnread,
+      layoutReadAt: triageReadAt,
+    },
   });
-  const triageStale = state.triage.fromLayout !== triageUnread;
+  const triageStale =
+    state.triage.fromLayout !== triageUnread ||
+    state.triage.layoutReadAt !== triageReadAt;
   const tasksStale =
     state.tasks.fromLayout !== tasksOpen ||
     state.tasks.layoutReadAt !== tasksReadAt;
@@ -206,7 +221,11 @@ function useNavigationBadges(
           }
         : state.tasks,
       triage: triageStale
-        ? { count: triageUnread, fromLayout: triageUnread }
+        ? {
+            count: triageUnread,
+            fromLayout: triageUnread,
+            layoutReadAt: triageReadAt,
+          }
         : state.triage,
     });
   }
@@ -255,6 +274,7 @@ function useNavigationBadges(
     tasksReadAt,
     triageEnabled,
     triageUnread,
+    triageReadAt,
   ]);
 
   return { tasksOpen: state.tasks.count, triageUnread: state.triage.count };
@@ -263,12 +283,14 @@ function useNavigationBadges(
 function PrimaryNavigation({
   triageEnabled,
   triageUnread: triageUnreadFromLayout,
+  triageReadAt,
   tasksEnabled,
   tasksOpen: tasksOpenFromLayout,
   tasksReadAt,
 }: {
   triageEnabled: boolean;
   triageUnread: number | null;
+  triageReadAt: number;
   tasksEnabled: boolean;
   tasksOpen: number | null;
   tasksReadAt: number;
@@ -281,6 +303,7 @@ function PrimaryNavigation({
       tasksOpen: tasksOpenFromLayout,
       tasksReadAt,
       triageUnread: triageUnreadFromLayout,
+      triageReadAt,
     },
   );
   const t = useTranslations("Product.Shell");

@@ -2,6 +2,7 @@ import "server-only";
 
 import { runTriageRead, triageReadRefused } from "./triage-read";
 import {
+  toTriageBadgeCount,
   toTriageBadgeView,
   type TriageBadgeView,
   type TriageRegionData,
@@ -24,4 +25,10 @@ export async function loadTriageBadgeData(): Promise<TriageBadgeData> {
       view: toTriageBadgeView(result),
     });
   });
+}
+
+/** A fresh read must replace a navigation count even when the count repeats. */
+export async function loadTriageBadgeSnapshot() {
+  const count = toTriageBadgeCount(await loadTriageBadgeData());
+  return { count, readAt: Date.now() };
 }

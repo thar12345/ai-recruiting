@@ -96,6 +96,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "SLACK_CLIENT_APPROVAL_ENABLED",
   "SLACK_BOT_TOKEN",
   "SLACK_CORE_MEMBER_USER_IDS",
+  "SLACK_INTERESTED_REPLY_CHANNEL_ID",
   "SLACK_SIGNING_SECRET",
   "SENTRY_DSN",
   "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -164,6 +165,7 @@ const workflowsSchema = z.object({
   SLACK_CLIENT_APPROVAL_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
+  SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
   SLACK_SIGNING_SECRET: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
   OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: optionalStringSchema,
@@ -286,6 +288,13 @@ export interface WorkflowsConfig
   readonly slackBotToken?: string;
   /** Ordered Thar, Hayk, Shivam user IDs in the bot's own Slack workspace. */
   readonly slackCoreMemberUserIds?: readonly string[];
+  /**
+   * `SLACK_INTERESTED_REPLY_CHANNEL_ID`: the one internal Provena channel
+   * `notify-interested-reply-v1` posts to. Unset, every alert is settled as
+   * skipped and nothing is sent. It does not depend on
+   * `SLACK_CLIENT_APPROVAL_ENABLED`; it needs `SLACK_BOT_TOKEN`.
+   */
+  readonly slackInterestedReplyChannelId?: string;
   readonly slackSigningSecret?: string;
   readonly sentryDsn?: string;
   readonly otelExporterOtlpTracesEndpoint?: string;
@@ -618,6 +627,8 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     SLACK_CLIENT_APPROVAL_ENABLED: environment.SLACK_CLIENT_APPROVAL_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SLACK_CORE_MEMBER_USER_IDS: environment.SLACK_CORE_MEMBER_USER_IDS,
+    SLACK_INTERESTED_REPLY_CHANNEL_ID:
+      environment.SLACK_INTERESTED_REPLY_CHANNEL_ID,
     SLACK_SIGNING_SECRET: environment.SLACK_SIGNING_SECRET,
     SENTRY_DSN: environment.SENTRY_DSN,
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
@@ -643,6 +654,18 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       configIssue(
         "SLACK_CORE_MEMBER_USER_IDS",
         "must contain exactly three distinct Slack user IDs in Thar, Hayk, Shivam order",
+      ),
+    );
+  }
+
+  if (
+    parsed.SLACK_INTERESTED_REPLY_CHANNEL_ID !== undefined &&
+    !/^[CG][A-Z0-9]{1,31}$/u.test(parsed.SLACK_INTERESTED_REPLY_CHANNEL_ID)
+  ) {
+    issues.push(
+      configIssue(
+        "SLACK_INTERESTED_REPLY_CHANNEL_ID",
+        "must be a Slack channel ID",
       ),
     );
   }
@@ -843,6 +866,12 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
       : { exaApiKey: parsed.EXA_API_KEY }),
     slackClientApprovalEnabled: parsed.SLACK_CLIENT_APPROVAL_ENABLED === "1",
     slackCoreMemberUserIds: Object.freeze(slackCoreMemberUserIds),
+    ...(parsed.SLACK_INTERESTED_REPLY_CHANNEL_ID === undefined
+      ? {}
+      : {
+          slackInterestedReplyChannelId:
+            parsed.SLACK_INTERESTED_REPLY_CHANNEL_ID,
+        }),
     ...(parsed.SLACK_SIGNING_SECRET === undefined
       ? {}
       : { slackSigningSecret: parsed.SLACK_SIGNING_SECRET }),

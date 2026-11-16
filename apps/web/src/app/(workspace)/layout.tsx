@@ -2,9 +2,8 @@ import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/product/app-shell";
 import { SequenceDraftProvider } from "@/features/outreach/sequence-drafts";
-import { loadTriageBadgeData } from "@/features/triage/badge-data";
+import { loadTriageBadgeSnapshot } from "@/features/triage/badge-data";
 import { triageInboxEnabled } from "@/features/triage/triage-runtime-availability.server";
-import { toTriageBadgeCount } from "@/features/triage/view-model";
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
 import { loadTasksBadgeSnapshot } from "@/features/tasks/tasks-data";
 import { requireActiveMember, requireMember } from "@/lib/auth/require-member";
@@ -20,8 +19,8 @@ export default async function WorkspaceLayout({
   // Closed, the gate makes no badge read at all.
   const triageOn = triageInboxEnabled();
   const tasksOn = slackClientApprovalEnabled();
-  const [triageUnread, tasksBadge] = await Promise.all([
-    triageOn ? loadTriageBadgeData().then(toTriageBadgeCount) : null,
+  const [triageBadge, tasksBadge] = await Promise.all([
+    triageOn ? loadTriageBadgeSnapshot() : null,
     tasksOn ? loadTasksBadgeSnapshot() : null,
   ]);
   return (
@@ -29,7 +28,8 @@ export default async function WorkspaceLayout({
       <AppShell
         member={member}
         triageEnabled={triageOn}
-        triageUnread={triageUnread}
+        triageUnread={triageBadge?.count ?? null}
+        triageReadAt={triageBadge?.readAt ?? 0}
         tasksEnabled={tasksOn}
         tasksOpen={tasksBadge?.count ?? null}
         tasksReadAt={tasksBadge?.readAt ?? 0}

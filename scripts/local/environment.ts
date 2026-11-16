@@ -76,6 +76,7 @@ export function createLocalEnvironmentBundle(
     SLACK_CLIENT_APPROVAL_ENABLED: "",
     SLACK_BOT_TOKEN: "",
     SLACK_SIGNING_SECRET: "",
+    SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
   } as const;
 
   parseWebServerEnv(web);

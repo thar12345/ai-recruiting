@@ -4,6 +4,7 @@ import {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   genericOutboxEventNames,
+  interestedReplyNotifyRequestedEventName,
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
@@ -42,6 +43,7 @@ describe("outbox event registry", () => {
       "provena/company-brain.generate.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
+      "provena/interested-reply.notify.requested.v1",
       "provena/linkedin-import.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
@@ -410,6 +412,7 @@ describe("outbox event registry", () => {
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
+      "provena/interested-reply.notify.requested.v1",
       "provena/linkedin-import.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
@@ -460,6 +463,7 @@ describe("outbox event registry", () => {
       "provena/company-brain.generate.requested.v1": true,
       "provena/enrollment.resume.requested.v1": true,
       "provena/enrollment.stop.requested.v1": true,
+      "provena/interested-reply.notify.requested.v1": true,
       "provena/linkedin-import.requested.v1": true,
       "provena/message-draft.generate.requested.v1": true,
       "provena/outbox.scan.requested.v1": true,
@@ -506,6 +510,38 @@ describe("outbox event registry", () => {
     for (const name of triagePinnedNames) {
       expect(outboxEventNames).toContain(name);
     }
+  });
+
+  describe("provena/interested-reply.notify.requested.v1", () => {
+    const name = "provena/interested-reply.notify.requested.v1";
+
+    it("pins the name the SQL producer writes and routes it to the generic lane", () => {
+      expect(interestedReplyNotifyRequestedEventName).toBe(name);
+      expect(validateOutboxEvent(name, 1, envelope())).toMatchObject({
+        ok: true,
+        value: { lane: "integration" },
+      });
+      expect(genericOutboxEventNames).toContain(name);
+    });
+
+    it("accepts exactly the producer's keys and nothing that names a person", () => {
+      for (const invalid of [
+        envelope({ companyId: null }),
+        envelope({ roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" }),
+        envelope({ candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" }),
+        envelope({ causationId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" }),
+        { ...envelope(), replyText: "Yes, I am interested." },
+        { ...envelope(), candidateEmail: "candidate@example.com" },
+      ]) {
+        expect(validateOutboxEvent(name, 1, invalid)).toMatchObject({
+          ok: false,
+        });
+      }
+      expect(validateOutboxEvent(name, 2, envelope())).toMatchObject({
+        error: { code: "unsupported_schema_version" },
+        ok: false,
+      });
+    });
   });
 
   describe("provena/reply.classify.requested.v1", () => {

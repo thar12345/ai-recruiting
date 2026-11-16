@@ -23,7 +23,7 @@ $$;
 
 -- 1. The revision row. Nothing older reads the table, so the floor holds.
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261114101100'
+  where revision.revision = '20261116101100'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the chat rollout revision keeps the previous runtime floor');
