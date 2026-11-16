@@ -231,6 +231,25 @@ export type RoleBriefModel = Readonly<{
   title: string;
 }>;
 
+export type CompanyBrainContentState =
+  ToolResultData<"company_brain">["contentState"];
+export type CompanyBrainResearchState =
+  ToolResultData<"company_brain">["research"];
+
+/**
+ * A Company's Brain as states and counts. The item text the model reads stays
+ * out of the model, as for a Role's context: the card says what exists, and
+ * the Company page holds the text and its sources.
+ */
+export type CompanyBrainModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }>;
+  contentState: CompanyBrainContentState;
+  itemCount: number;
+  research: CompanyBrainResearchState;
+  /** How many sections hold at least one item. */
+  sectionCount: number;
+}>;
+
 export type SourcingPackStatus = ToolResultData<"sourcing_pack">["status"];
 
 export type SourcingPackListRowModel = Readonly<{
@@ -463,6 +482,7 @@ export type ToolResultModels = {
   candidate_profile: CandidateProfileModel;
   conversation_focus: ConversationFocusModel;
   conversation_title: ConversationTitleModel;
+  company_brain: CompanyBrainModel;
   company_detail: CompanyDetailModel;
   company_list: CompanyListModel;
   company_lookup_results: CompanyLookupModel;
@@ -790,6 +810,22 @@ export type ToolResultContext = Readonly<{
   /** The tool call this result belongs to. */
   toolCallId: string;
 }>;
+
+function toCompanyBrainModel(
+  data: ToolResultData<"company_brain">,
+): CompanyBrainModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    contentState: data.contentState,
+    itemCount: data.itemCount,
+    research: data.research,
+    sectionCount: data.sections.filter((section) => section.itemCount > 0)
+      .length,
+  };
+}
 
 function toRoleBriefModel(data: ToolResultData<"role_brief">): RoleBriefModel {
   return {
@@ -1148,6 +1184,11 @@ export const toolResultViews = {
     shape: "line",
     toModel: toConversationTitleModel,
   },
+  company_brain: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCompanyBrainModel,
+  },
   company_detail: {
     empty: neverEmpty,
     shape: "card",
@@ -1471,6 +1512,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.conversation_title),
+      };
+    case "company_brain":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.company_brain),
       };
     case "company_detail":
       return {

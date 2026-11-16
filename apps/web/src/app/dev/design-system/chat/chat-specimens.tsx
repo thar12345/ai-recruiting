@@ -27,6 +27,8 @@ import {
   memberIdentityFixture,
   memberIdentityUnnamedFixture,
   okCall,
+  companyBrainFixture,
+  companyBrainResearchingFixture,
   roleBriefBareFixture,
   roleBriefFixture,
   roleChoiceCutFixture,
@@ -141,6 +143,7 @@ type GroupId =
   | "proposalShell"
   | "providerCompanies"
   | "refusal"
+  | "companyBrain"
   | "roleBrief"
   | "roleCard"
   | "roleChoice"
@@ -244,6 +247,7 @@ type StateId =
   | "ready"
   | "required"
   | "redacted"
+  | "researching"
   | "sample"
   | "refusedNotFound"
   | "refusedSuppressed"
@@ -982,6 +986,20 @@ function ToolResults() {
         </Sample>
         <Sample state="refusedNotFound">
           {refused("role_detail", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="companyBrain">
+        <Sample state="loading">{loading("company_brain")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("company_brain", companyBrainFixture)} />
+        </Sample>
+        <Sample state="researching">
+          <ToolResultView
+            call={okCall("company_brain", companyBrainResearchingFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("company_brain", "not_found")}
         </Sample>
       </Group>
       <Group group="roleBrief">

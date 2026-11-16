@@ -28,6 +28,24 @@ const samples = {
     roleCounts: { active: 1, archived: 0, draft: 2 },
     slug: "northwind",
   },
+  company_brain: {
+    company,
+    contentState: "partial",
+    itemCount: 2,
+    items: [
+      { section: "what_they_do", text: "Builds payments tools." },
+      { section: "competitor", text: "Competes with Fabrikam Synthetic." },
+    ],
+    research: "idle",
+    section: null,
+    sections: [
+      { coverage: "supported", itemCount: 1, section: "what_they_do" },
+      { coverage: "supported", itemCount: 1, section: "competitor" },
+      { coverage: "unknown", itemCount: 0, section: "selling_point" },
+    ],
+    truncated: false,
+    versionNumber: 1,
+  },
   company_list: {
     companies: [
       {
@@ -764,6 +782,38 @@ describe("tool result data schemas", () => {
     expect(
       parse({ ...brief, roleBrain: { ...brief.roleBrain, state: "stale" } }),
     ).toBe(false);
+  });
+
+  it("bounds the Company Brain's sections, items and text and keeps sources out", () => {
+    const brain = samples.company_brain;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.company_brain.safeParse(value).success;
+    const items = (count: number, text = "x") =>
+      Array.from({ length: count }, () => ({ section: "competitor", text }));
+
+    expect(parse({ ...brain, itemCount: 90, items: items(90) })).toBe(true);
+    expect(parse({ ...brain, itemCount: 90, items: items(91) })).toBe(false);
+    expect(parse({ ...brain, itemCount: 91 })).toBe(false);
+    expect(parse({ ...brain, items: items(1, "x".repeat(600)) })).toBe(true);
+    expect(parse({ ...brain, items: items(1, "x".repeat(601)) })).toBe(false);
+    expect(
+      parse({
+        ...brain,
+        items: [{ section: "competitor", text: "x", url: "https://a.test" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...brain,
+        sections: [
+          { coverage: "supported", itemCount: 11, section: "competitor" },
+        ],
+      }),
+    ).toBe(false);
+    expect(parse({ ...brain, section: "talent_source" })).toBe(true);
+    expect(parse({ ...brain, section: "founders" })).toBe(false);
+    expect(parse({ ...brain, contentState: "unavailable" })).toBe(false);
+    expect(parse({ ...brain, research: "unavailable" })).toBe(false);
   });
 
   it("holds a profile to the words and numbers the card draws", () => {

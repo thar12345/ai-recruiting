@@ -546,6 +546,38 @@ export const roleDetailIncompleteFixture: ToolResultData<"role_detail"> = {
   title: "Product Designer",
 };
 
+export const companyBrainFixture: ToolResultData<"company_brain"> = {
+  company: northwind,
+  contentState: "partial",
+  itemCount: 4,
+  items: [
+    { section: "what_they_do", text: "Builds payments tools." },
+    { section: "competitor", text: "Competes with Fabrikam Synthetic." },
+  ],
+  research: "idle",
+  section: null,
+  sections: [
+    { coverage: "supported", itemCount: 1, section: "what_they_do" },
+    { coverage: "supported", itemCount: 2, section: "competitor" },
+    { coverage: "supported", itemCount: 1, section: "selling_point" },
+    { coverage: "unknown", itemCount: 0, section: "talent_source" },
+  ],
+  truncated: false,
+  versionNumber: 2,
+};
+
+export const companyBrainResearchingFixture: ToolResultData<"company_brain"> = {
+  company: contoso,
+  contentState: "absent",
+  itemCount: 0,
+  items: [],
+  research: "processing",
+  section: null,
+  sections: [],
+  truncated: false,
+  versionNumber: null,
+};
+
 export const roleBriefFixture: ToolResultData<"role_brief"> = {
   company: northwind,
   companyBrain: {

@@ -311,6 +311,27 @@
             "description": "You haven't approved or rejected anyone in this search yet, so there is nothing to refine it from."
           }
         },
+        "companyBrain": {
+          "label": "Company Brain",
+          "items": "{count, plural, one {# item} other {# items}} in {sections, plural, one {# section} other {# sections}}",
+          "noItems": "Nothing saved yet",
+          "contentState": {
+            "absent": "Not started",
+            "completed": "Complete",
+            "partial": "Partly filled",
+            "empty": "Nothing found",
+            "legacyUnverified": "Not verified"
+          },
+          "research": {
+            "notStarted": "Research not started",
+            "pending": "Research queued",
+            "processing": "Researching now",
+            "retrying": "Retrying research",
+            "failed": "Research failed",
+            "deadLettered": "Research stopped after repeated failures",
+            "stale": "Research result not applied"
+          }
+        },
         "roleBrief": {
           "label": "Role context",
           "roleBrain": "Role Brain",
@@ -5402,6 +5423,7 @@
         "roleActivationProposal": "Role activation proposal",
         "roleArchiveProposal": "Role archive proposal",
         "sourcingFeedback": "Rejection feedback card",
+        "companyBrain": "Company Brain card",
         "roleBrief": "Role context card",
         "sourcingPackList": "Pack list",
         "sourcingPack": "Pack card",
@@ -5485,6 +5507,7 @@
         "suppressedCandidate": "With a suppressed candidate in the pack",
         "redacted": "Redacted",
         "withoutBrains": "Nothing saved yet",
+        "researching": "Research running, no Brain yet",
         "withoutDetails": "Without career details",
         "suppressedProfile": "With a suppressed person",
         "queued": "Queued",

@@ -21,6 +21,7 @@ import type {
 } from "@/features/chat/chat-part-contract";
 import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
 import { CandidateProfileCard } from "@/features/chat/components/candidate-profile-card";
+import { CompanyBrainCard } from "@/features/chat/components/company-brain-card";
 import { CompanyCard } from "@/features/chat/components/company-card";
 import { CompanyListCard } from "@/features/chat/components/company-list-card";
 import { CompanyLookupCard } from "@/features/chat/components/company-lookup-card";
@@ -87,6 +88,7 @@ export const toolResultComponents = {
   conversation_title: ConversationTitleResult,
   candidate_decision_proposal: CandidateDecisionProposalSummary,
   candidate_profile: CandidateProfileCard,
+  company_brain: CompanyBrainCard,
   company_detail: CompanyCard,
   company_list: CompanyListCard,
   company_lookup_results: CompanyLookupCard,

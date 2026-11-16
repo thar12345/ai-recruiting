@@ -1,5 +1,6 @@
 import {
   candidateReviewStandardReasonCodes,
+  companyBrainSections,
   roleDashboardFilters,
   roleLifecycleStatuses,
   sourcingBriefItemKeys,
@@ -34,6 +35,7 @@ export const toolResultKinds = Object.freeze([
   "member_identity",
   "company_list",
   "company_detail",
+  "company_brain",
   "role_list",
   "role_choice",
   "role_draft",
@@ -125,6 +127,8 @@ const packRequirementMaximum = 12;
 /** Candidates of one band a pack carries. */
 const packBandCandidateMaximum = 50;
 const briefItemMaximum = 80;
+/** A Company Brain holds at most 10 items in each of its 9 sections. */
+const companyBrainItemMaximum = 90;
 const briefItemTextMaximum = 600;
 const briefJobDescriptionTextMaximum = 8_000;
 
@@ -281,6 +285,59 @@ export const toolResultDataSchemas = Object.freeze({
     primaryDomain: z.string().nullable(),
     roleCounts,
     slug: z.string(),
+  }),
+  /**
+   * What a Company's Brain holds, read without a Role: its state, how many
+   * items each section has and masked item text. It carries no source, item id
+   * or stable key. `items` is the text the model asked for, or none when the
+   * Company has no Brain.
+   */
+  company_brain: z.strictObject({
+    company,
+    contentState: z.enum([
+      "absent",
+      "completed",
+      "empty",
+      "legacy_unverified",
+      "partial",
+    ]),
+    itemCount: z.int().min(0).max(companyBrainItemMaximum),
+    items: z
+      .array(
+        z.strictObject({
+          section: z.enum(companyBrainSections),
+          text: z.string().max(briefItemTextMaximum),
+        }),
+      )
+      .max(companyBrainItemMaximum),
+    research: z.enum([
+      "dead_lettered",
+      "failed",
+      "idle",
+      "not_started",
+      "pending",
+      "processing",
+      "retrying",
+      "stale",
+    ]),
+    /** The one section whose text the model asked for, or null for a summary. */
+    section: z.enum(companyBrainSections).nullable(),
+    sections: z
+      .array(
+        z.strictObject({
+          coverage: z.enum(["supported", "unknown"]),
+          itemCount: z.int().min(0).max(10),
+          section: z.enum(companyBrainSections),
+        }),
+      )
+      .max(companyBrainSections.length),
+    /**
+     * True when `items` is not every item asked for: the whole Brain in a
+     * summary, the one section when `section` is set. Items left out, or text
+     * cut, to keep the result small count.
+     */
+    truncated: z.boolean(),
+    versionNumber: z.int().min(1).nullable(),
   }),
   company_list: z.strictObject({
     companies: z.array(
@@ -787,6 +844,7 @@ export const toolResultSchemas = Object.freeze({
   candidate_profile: toolResultEnvelopeSchema(
     toolResultDataSchemas.candidate_profile,
   ),
+  company_brain: toolResultEnvelopeSchema(toolResultDataSchemas.company_brain),
   company_detail: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_detail,
   ),

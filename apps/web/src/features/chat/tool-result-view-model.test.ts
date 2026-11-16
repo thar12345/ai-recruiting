@@ -29,6 +29,8 @@ import {
   sourcingRunProposalFixture,
   candidateProfileBareFixture,
   candidateProfileFixture,
+  companyBrainFixture,
+  companyBrainResearchingFixture,
   roleBriefBareFixture,
   roleBriefFixture,
   roleChoiceCutFixture,
@@ -641,6 +643,45 @@ describe("role results", () => {
             { done: false, item: "hiringManager" },
           ],
           weeklyTarget: 3,
+        },
+      },
+    });
+  });
+});
+
+describe("company brain", () => {
+  it("keeps the states and counts, links the Company and drops the text the model reads", () => {
+    const view = toToolCallView(okCall("company_brain", companyBrainFixture));
+
+    expect(view).toEqual({
+      kind: "company_brain",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          contentState: "partial",
+          itemCount: 4,
+          research: "idle",
+          sectionCount: 3,
+        },
+        state: "ready",
+      },
+    });
+    expect(JSON.stringify(view)).not.toContain("Builds payments tools.");
+  });
+
+  it("counts no section for a Company with no Brain", () => {
+    expect(
+      toToolCallView(okCall("company_brain", companyBrainResearchingFixture)),
+    ).toMatchObject({
+      view: {
+        model: {
+          contentState: "absent",
+          itemCount: 0,
+          research: "processing",
+          sectionCount: 0,
         },
       },
     });
