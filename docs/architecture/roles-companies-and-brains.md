@@ -162,10 +162,25 @@ None has a UI. They are migration-recreated in backups.
   Company. See [agent-chat.md](agent-chat.md#tools).
 - `private.update_role_scheduling_url` edits the scheduling URL later, called by
   `apps/web/src/features/roles/role-scheduling-actions.ts`.
-- Lifecycle: `draft` to `active` only through `private.activate_role_for_sourcing`.
-  It refuses `company_inactive`, `role_inactive`, `time_zone_missing`,
+- Lifecycle: `draft` to `active` only through two doors, both web only.
+  `private.activate_role_for_sourcing` is the Sourcing tab's. It refuses
+  `company_inactive`, `role_inactive`, `time_zone_missing`,
   `role_brain_not_approved`, `strategy_not_approved` and `strategy_empty`. Stale
   expected ids return `conflict`. It stores the reviewed time zone.
+  `private.activate_role` is the chat's, called by the confirmed
+  `roles_propose_activation` proposal. A chat holds no strategy for a draft Role
+  (the search tool refuses a draft, and a strategy is approved only inside the
+  confirmed search), so the first door can never succeed there. It refuses the
+  same states except the two strategy ones, locks Company, Role and Role Brain in
+  that order, and answers `conflict` when the Role's lock version or the current
+  Role Brain version is not the one the card showed. It stores the reviewed
+  time zone, writes one `role.activated` audit row, and writes no strategy,
+  outbox row, campaign or run. Its idempotency key is the proposal id, and a
+  repeat of a finished activation answers `replayed` before any check of the
+  Role as it is now. `private.load_role_activation` is its read: status, lock
+  version, stored time zone, current Role Brain version and a readiness of
+  `ready`, `company_inactive`, `not_draft`, `role_brain_not_approved` or
+  `time_zone_missing`.
 - Archive: the Archive card on the Overview tab opens a confirmation dialog and
   `archiveRoleAction` in `apps/web/src/features/roles/role-archive-actions.ts`
   calls `private.archive_role`. The door checks the active Member pair, locks the
@@ -176,7 +191,9 @@ None has a UI. They are migration-recreated in backups.
   returns `already_archived`. Otherwise it sets `released_at` on every live
   mailbox of the Role, archives the Role, and writes one `role.archived` audit
   row that holds the status and the released count only. Archive is permanent,
-  and no command un-archives a Role.
+  and no command un-archives a Role. The chat reaches the same door and the same
+  `archiveRole` command through the confirmed `roles_propose_archive` proposal,
+  which adds no door; see [agent-chat.md](agent-chat.md#approvals).
 - Archive triggers: `roles_archive_stops_campaign`,
   `roles_archive_withdraws_slack_submissions` and
   `roles_archive_refuses_inflight_intro`. They fire on the status change the
@@ -428,8 +445,8 @@ pipeline including a Ready pool. Reference data is in
 
 ## Known gaps
 
-- No product command pauses or resumes a Role. `paused` is only read. No
-  command un-archives a Role.
+- No product command pauses or resumes a Role. `paused` is only read, and chat
+  says pausing is not available. No command un-archives a Role.
 - No command archives a Company or changes its time zone.
 - `role_requests` and the `role_request_alert` task have no producer after the
   baseline migration.

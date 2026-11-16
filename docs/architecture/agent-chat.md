@@ -164,6 +164,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit`      | role    | none          | None.        |
 | `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`              | role    | none          | `exa_search` |
 | `sourcing_propose_decisions`                                                      | `candidate_decision` | role    | candidate     | None.        |
+| `roles_propose_activation`, `roles_propose_archive`                               | `hard_to_undo`       | role    | none          | None.        |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -374,6 +375,23 @@ wasReplayed}` the search tool's proposal settles with.
   after and a direction for a seniority answer that moved one way. The agent, not
   code, decides how far to move an answer; the Member's confirmation of the
   revised search is the gate.
+- `roles_propose_activation` proposes moving a draft Role to active. The agent
+  gives the Role and, only when the Member named one, an IANA time zone
+  (`parseReviewedIanaTimeZone`); otherwise the Role's stored zone is used. It
+  reads the Role and `private.load_role_activation`, and refuses before any
+  write: a company that is not active, a Role that is not a draft
+  (`role_not_draft`), a Role Brain not approved, no usable zone
+  (`time_zone_missing`) and a zone that is not an IANA name (`time_zone_invalid`).
+  It writes a `hard_to_undo` proposal bound to the Role's lock version and the
+  current Role Brain version, and the card names the zone and whether it is the
+  Role's or the Member's, because confirming is the review of that zone. It
+  starts no search and sends no outreach.
+- `roles_propose_archive` proposes archiving a Role. It refuses a Role that is
+  already archived (`role_already_archived`) and a Role of an inactive company,
+  and writes a `hard_to_undo` proposal of the Role id only. The card says
+  archiving is permanent, stops outreach and releases the mailboxes. Whether
+  outreach is still going out is the archive door's to say at confirmation.
+  Pausing and resuming a Role are not tools: no door exists for them.
 - `sourcing_explain_run` takes a pack id and says how many people the judge hid
   and, for each requirement that does not test a protected attribute, how many it
   found met, partly met, not met or could not decide. It reads the verdicts kept
@@ -436,8 +454,9 @@ turn's fence, so the runner token never reaches tool code.
   4. `private.settle_agent_proposed_action` records the outcome. When the
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
-- The executors are `sourcing_propose_search`, `sourcing_find_more` and
-  `sourcing_propose_decisions`, in
+- The executors are `sourcing_propose_search`, `sourcing_find_more`,
+  `sourcing_propose_decisions`, `roles_propose_activation` and
+  `roles_propose_archive`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
   executor never runs. Their payloads bind the brief id and version as well as
   the strategy version. The payload hash covers what the tool wrote, not a brief
@@ -478,6 +497,26 @@ turn's fence, so the runner token never reaches tool code.
   the lease replays the people already decided under their keys and decides the
   rest. The card draws the outcome of each person in words. A batch is limited
   to 50 people so that the sequential door calls fit inside the 60 second lease.
+- The `roles_propose_activation` executor
+  (`packages/agent-tools/src/confirmation/role-activation-executor.ts`) calls
+  `private.activate_role` with the proposal id as the idempotency key and the
+  Role lock version, zone and Role Brain version the card showed. `activated` and
+  `replayed` settle `executed` (`role_activated`), so a takeover after a click
+  that crashed once the Role was active reports the activation instead of
+  refusing a Role that is no longer a draft. `conflict` settles `stale`
+  (`role_changed`); a Role that is no longer a draft settles `failed`
+  (`role_not_draft`) and never claims an activation; every other refusal settles
+  `failed` under its own code. It has no gate, because it spends nothing and
+  calls no provider.
+- The `roles_propose_archive` executor
+  (`packages/agent-tools/src/confirmation/role-archive-executor.ts`) calls the
+  existing `archiveRole` command and `private.archive_role` door. The door has no
+  idempotency key, takes no lock version and answers a repeat `already_archived`,
+  which is also what a takeover finds after a click that archived the Role, so
+  that answer settles `executed` under `role_already_archived`. `archived`
+  settles `executed` (`role_archived`); `outreach_in_flight` and
+  `intro_send_in_flight` settle `failed` and the card says to try again once they
+  settle; no archive outcome is `stale`.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
