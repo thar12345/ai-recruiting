@@ -1615,6 +1615,21 @@ export {
   type RequestClassificationForArrivedContentResult,
 } from "./triage/content-arrived.ts";
 export {
+  interestedReplyAlertLeaseSeconds,
+  interestedReplyAlertResumeLimit,
+  postInterestedReplyAlert,
+  triageThreadUrl,
+  type DeadLetterInterestedReplyAlertResult,
+  type InterestedReplyAlertClaim,
+  type InterestedReplyAlertComposer,
+  type InterestedReplyAlertContent,
+  type InterestedReplyAlertMessage,
+  type InterestedReplyAlertPorts,
+  type InterestedReplyAlertResult,
+  type InterestedReplyAlertSettlement,
+  type InterestedReplyAlertStorePort,
+} from "./triage/interested-reply-alert.ts";
+export {
   triageCloseReasonSources,
   triageClosingChipKinds,
   triageInboxPageLimit,

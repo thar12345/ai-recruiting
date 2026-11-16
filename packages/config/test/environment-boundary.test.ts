@@ -131,6 +131,19 @@ describe("deployment environment boundaries", () => {
     ).not.toThrow();
   });
 
+  it("keeps the interested-reply channel on the workflows boundary only", () => {
+    expect(() =>
+      assertWorkflowsDeploymentBoundary("production", [
+        "SLACK_INTERESTED_REPLY_CHANNEL_ID",
+      ]),
+    ).not.toThrow();
+    expect(() =>
+      assertWebDeploymentBoundary("production", [
+        "SLACK_INTERESTED_REPLY_CHANNEL_ID",
+      ]),
+    ).toThrow(/SLACK_INTERESTED_REPLY_CHANNEL_ID/u);
+  });
+
   it("allows OPENAI_API_KEY on both hosted boundaries", () => {
     expect(() =>
       assertWebDeploymentBoundary("production", ["OPENAI_API_KEY"]),

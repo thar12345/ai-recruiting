@@ -2672,27 +2672,33 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261113231000",
   }),
   Object.freeze({
+    filename: "20261114185836_notify_interested_replies_in_slack.sql",
+    name: "notify_interested_replies_in_slack",
+    statements: Object.freeze(["select 397"]),
+    version: "20261114185836",
+  }),
+  Object.freeze({
     filename: "20261114100000_agent_sourcing_briefs.sql",
     name: "agent_sourcing_briefs",
-    statements: Object.freeze(["select 397"]),
+    statements: Object.freeze(["select 398"]),
     version: "20261114100000",
   }),
   Object.freeze({
     filename: "20261114100100_agent_company_lookup.sql",
     name: "agent_company_lookup",
-    statements: Object.freeze(["select 398"]),
+    statements: Object.freeze(["select 399"]),
     version: "20261114100100",
   }),
   Object.freeze({
     filename: "20261114100200_agent_chat_turn_prompt_v2.sql",
     name: "agent_chat_turn_prompt_v2",
-    statements: Object.freeze(["select 399"]),
+    statements: Object.freeze(["select 400"]),
     version: "20261114100200",
   }),
   Object.freeze({
     filename: "20261114100300_sourcing_hidden_judgement_verdicts.sql",
     name: "sourcing_hidden_judgement_verdicts",
-    statements: Object.freeze(["select 400"]),
+    statements: Object.freeze(["select 401"]),
     version: "20261114100300",
   }),
 ]);
