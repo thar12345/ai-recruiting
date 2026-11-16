@@ -168,14 +168,18 @@ function parseBlockers(rows: readonly unknown[]): string[] {
 // The exact additive schema revision admits only revoked, workspace-bound
 // system-created Instantly history. Never replace its NULL creator with the
 // operator: the canonical audit records who performed this archival instead.
+// Disabling the retained runtime's provider gate records this specific health
+// failure before workers drain. It does not change the connection's identity.
+const connectionPredicateSql = `id='${ids.connection}' and provider='instantly'
+ and public_id='${ids.publicId}' and scope_type='global' and scope_key='global' and company_id is null
+ and (status='connected' or (status='disconnected' and last_error_code='provider_not_configured'))
+ and revoked_at is null and config_json->>'workspace_id'='${ids.workspace}'`;
 const inspectionSql = `
 with pc as (select * from app.provider_campaigns where provider_connection_id='${ids.connection}'),
 checks(code,ok) as (values
  ('schema', (select max(revision)='20261116101200' from app.schema_revisions)),
  ('actor', exists(select 1 from app.members where id=$1::uuid and auth_user_id=$2::uuid and status='active')),
- ('connection', exists(select 1 from app.provider_connections where id='${ids.connection}' and provider='instantly'
-   and public_id='${ids.publicId}' and scope_type='global' and scope_key='global' and company_id is null
-   and status='connected' and revoked_at is null and config_json->>'workspace_id'='${ids.workspace}')),
+ ('connection', exists(select 1 from app.provider_connections where ${connectionPredicateSql})),
  ('archival_provenance_schema', exists(select 1 from pg_catalog.pg_constraint where conrelid='app.provider_connections'::regclass
    and conname='provider_connections_created_by_check' and contype='c' and convalidated)),
  ('archive_scope_free', not exists(select 1 from app.provider_connections where provider='instantly' and scope_type='workspace' and scope_key='${ids.workspace}')),
@@ -395,15 +399,33 @@ export async function executeInstantlyStagingRollover(
       `with changed as(update app.sending_domains set status='retired',retired_at=transaction_timestamp(),updated_at=transaction_timestamp() where id='${ids.domain}' and status='ready' and retired_at is null returning id) select count(*)::text as count from changed`,
       `with changed as(update app.sending_inboxes set warmup_status='retired',retired_at=transaction_timestamp(),updated_at=transaction_timestamp() where id='${ids.inbox}' and warmup_status='ready' and retired_at is null and released_at=transaction_timestamp() returning id) select count(*)::text as count from changed`,
       `with changed as(update app.provider_campaigns set retired_at=transaction_timestamp(),updated_at=transaction_timestamp() where id='${ids.providerCampaign}' and retired_at is null and launch_state='paused' returning id) select count(*)::text as count from changed`,
-      `with changed as(update app.provider_connections set status='revoked',revoked_at=transaction_timestamp(),scope_type='workspace',scope_key='${ids.workspace}',updated_at=transaction_timestamp() where id='${ids.connection}' and status='connected' and scope_type='global' and scope_key='global' returning id) select count(*)::text as count from changed`,
     ]) {
       const changed = onlyRow((await client.query(statement)).rows);
       if (changed?.count !== "1") throw new Error("rollover_row_count_changed");
     }
+    const previousConnection = onlyRow(
+      (
+        await client.query(
+          `with previous as materialized(select status,last_error_code from app.provider_connections where ${connectionPredicateSql}),
+          changed as(update app.provider_connections set status='revoked',revoked_at=transaction_timestamp(),scope_type='workspace',scope_key='${ids.workspace}',updated_at=transaction_timestamp()
+            where ${connectionPredicateSql} returning id)
+          select (select count(*)::text from changed) as count,status::text,last_error_code from previous`,
+        )
+      ).rows,
+    );
+    if (
+      previousConnection.count !== "1" ||
+      (previousConnection.status !== "connected" &&
+        (previousConnection.status !== "disconnected" ||
+          previousConnection.last_error_code !== "provider_not_configured")) ||
+      (previousConnection.last_error_code !== null &&
+        typeof previousConnection.last_error_code !== "string")
+    )
+      throw new Error("rollover_connection_changed");
     await client.query(
       `insert into app.audit_events(action,resource_type,resource_id,actor_kind,member_id,correlation_id,before_json,after_json,occurred_at)
       values('provider.staging_connection_archived','provider_connection',$1::uuid,'member',$2::uuid,$3::uuid,
-       '{"status":"connected","scopeType":"global"}'::jsonb,
+       jsonb_build_object('status',$10::text,'scopeType','global','lastErrorCode',$11::text),
        jsonb_build_object('status','revoked','scopeType','workspace','reason','Separate staging from production workspace',
          'roleId',$4::uuid,'campaignId',$5::uuid,'domainId',$6::uuid,'inboxId',$7::uuid,'providerCampaignId',$8::uuid,
          'preservedCreateControls',2,'preservedSupersededDayTransitions',1,'sourceRevision','20261116101200',
@@ -418,6 +440,8 @@ export async function executeInstantlyStagingRollover(
         ids.inbox,
         ids.providerCampaign,
         recipientSuppressed,
+        previousConnection.status,
+        previousConnection.last_error_code,
       ],
     );
     await client.query("commit");

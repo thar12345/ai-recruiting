@@ -23,3 +23,5 @@ ef28877368d64f5c6d99adf2e1360a32f1877aee:packages/database/src/linkedin-import-r
 402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:96
 402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:144
 402b3538eefa7f065f1b90af6b0477180083480f:packages/domain/test/fixtures/training-dataset-redaction/v2.expected.json:generic-api-key:167
+# Reviewed auth.users row UUID, matched against app.members.auth_user_id; not a credential.
+661b7e231100f59432879298bcfe5b02687242a3:scripts/infrastructure/instantly-staging-maintenance.ts:generic-api-key:27

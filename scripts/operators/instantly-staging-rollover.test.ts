@@ -33,23 +33,30 @@ function fixture(
     suppressionScope?: boolean;
     queuedStops?: number;
     addedOutbox?: boolean;
+    connectionStatus?: string;
+    connectionError?: string | null;
   } = {},
 ) {
   const statements: string[] = [];
+  const parameters: (readonly unknown[] | undefined)[] = [];
   let updates = 0;
   let inspections = 0;
   let outboxReads = 0;
   return {
     statements,
+    parameters,
     client: {
       connect: async () => {
         statements.push("connect");
+        parameters.push(undefined);
       },
       end: async () => {
         statements.push("end");
+        parameters.push(undefined);
       },
-      query: async (sql: string) => {
+      query: async (sql: string, values?: readonly unknown[]) => {
         statements.push(sql);
+        parameters.push(values);
         if (sql.includes("as blockers from checks")) {
           inspections++;
           return {
@@ -97,10 +104,20 @@ function fixture(
               },
             ],
           };
-        if (sql.startsWith("with changed")) {
+        if (sql.startsWith("with changed") || sql.startsWith("with previous")) {
           updates++;
           return {
-            rows: [{ count: updates === options.failUpdate ? "0" : "1" }],
+            rows: [
+              {
+                count: updates === options.failUpdate ? "0" : "1",
+                ...(sql.startsWith("with previous")
+                  ? {
+                      status: options.connectionStatus ?? "connected",
+                      last_error_code: options.connectionError ?? null,
+                    }
+                  : {}),
+              },
+            ],
           };
         }
         return { rows: [] };
@@ -160,6 +177,7 @@ test("inspect cannot acquire write locks or execute archive even when ready", as
       (s) =>
         s.startsWith("lock table") ||
         s.startsWith("with changed") ||
+        s.startsWith("with previous") ||
         s.includes("from private.archive_role") ||
         s === "commit",
     ),
@@ -187,6 +205,7 @@ test("eligible membership and unresolved evidence refuse without changing any st
         (s) =>
           s.includes("from private.archive_role") ||
           s.startsWith("with changed") ||
+          s.startsWith("with previous") ||
           s === "commit",
       ),
       false,
@@ -231,7 +250,9 @@ test("successful archive uses canonical command then exact retirements and audit
     outcome: "archived",
     blockers: [],
   });
-  const changes = f.statements.filter((s) => s.startsWith("with changed"));
+  const changes = f.statements.filter(
+    (s) => s.startsWith("with changed") || s.startsWith("with previous"),
+  );
   assert.equal(changes.length, 4);
   assert.ok(
     f.statements.findIndex((s) => s.includes("from private.archive_role")) <
@@ -311,6 +332,85 @@ test("widened suppression scope, queued provider work and later failure roll bac
         ...archive(),
         confirmSuppressPriorTestRecipient: true,
       }),
+    );
+    assert.ok(!f.statements.includes("commit"));
+    assert.deepEqual(f.statements.slice(-2), ["rollback", "end"]);
+  }
+});
+
+test("inspection and revocation share the exact identity and disabled-provider SQL guard", async () => {
+  const f = fixture();
+  await executeInstantlyStagingRollover(f.client, archive());
+  const inspection = f.statements.find((sql) =>
+    sql.includes("as blockers from checks"),
+  );
+  const revocation = f.statements.find((sql) =>
+    sql.startsWith("with previous"),
+  );
+  assert.ok(inspection);
+  assert.ok(revocation);
+  const predicate = inspection.match(
+    /\('connection', exists\(select 1 from app\.provider_connections where ([\s\S]*?)\)\),/u,
+  )?.[1];
+  assert.ok(predicate);
+  assert.equal(
+    predicate,
+    `id='${stagingRolloverIds.connection}' and provider='instantly'
+ and public_id='${stagingRolloverIds.publicId}' and scope_type='global' and scope_key='global' and company_id is null
+ and (status='connected' or (status='disconnected' and last_error_code='provider_not_configured'))
+ and revoked_at is null and config_json->>'workspace_id'='${stagingRolloverIds.workspace}'`,
+  );
+  assert.ok(revocation.includes(`where ${predicate}),`));
+  assert.ok(revocation.includes(`where ${predicate} returning id)`));
+});
+
+test("archive records the actual prior connection health in its audit", async () => {
+  for (const previous of [
+    { connectionStatus: "connected", connectionError: null },
+    {
+      connectionStatus: "disconnected",
+      connectionError: "provider_not_configured",
+    },
+  ]) {
+    const f = fixture(previous);
+    assert.deepEqual(
+      await executeInstantlyStagingRollover(f.client, archive()),
+      { outcome: "archived", blockers: [] },
+    );
+    const auditIndex = f.statements.findIndex((sql) =>
+      sql.includes("insert into app.audit_events"),
+    );
+    assert.ok(auditIndex > 0);
+    assert.match(
+      f.statements[auditIndex] ?? "",
+      /jsonb_build_object\('status',\$10::text,'scopeType','global','lastErrorCode',\$11::text\)/u,
+    );
+    assert.deepEqual(f.parameters[auditIndex]?.slice(-2), [
+      previous.connectionStatus,
+      previous.connectionError,
+    ]);
+    assert.deepEqual(f.statements.slice(-2), ["commit", "end"]);
+  }
+});
+
+test("unexpected disconnected, revoked or pending connection evidence rolls back without an audit", async () => {
+  for (const previous of [
+    { connectionStatus: "disconnected", connectionError: null },
+    {
+      connectionStatus: "disconnected",
+      connectionError: "invalid_credentials",
+    },
+    { connectionStatus: "revoked", connectionError: "provider_not_configured" },
+    { connectionStatus: "pending", connectionError: "provider_not_configured" },
+  ]) {
+    const f = fixture(previous);
+    await assert.rejects(
+      executeInstantlyStagingRollover(f.client, archive()),
+      /rollover_connection_changed/u,
+    );
+    assert.equal(
+      f.statements.some((sql) => sql.includes("insert into app.audit_events")),
+      false,
     );
     assert.ok(!f.statements.includes("commit"));
     assert.deepEqual(f.statements.slice(-2), ["rollback", "end"]);

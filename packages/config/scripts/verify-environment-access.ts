@@ -148,6 +148,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/infrastructure/instantly-staging-maintenance.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/backup/staging-maintenance-snapshot.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
