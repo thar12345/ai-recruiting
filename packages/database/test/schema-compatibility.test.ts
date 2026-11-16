@@ -655,9 +655,9 @@ describe("schema compatibility", () => {
     // calls the new read, so the web minimum moves to it. The worker minimum and
     // the ledger floor stay put: an older worker settles through the same
     // signature and simply keeps nothing extra.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114100300");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114100300");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
+    expect(MAX_SCHEMA_REVISION).toBe("20261116100300");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116100300");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

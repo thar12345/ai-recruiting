@@ -201,7 +201,7 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261114100200', '20261101021046', null\)/u,
+    /values \('20261116100200', '20261101021046', null\)/u,
   );
 });
 
