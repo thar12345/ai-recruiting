@@ -757,7 +757,7 @@
         },
         {
           "failure": null,
-          "text": "The brief is not ready yet: the location is still open, so I did not propose the search. Where should the person be based?",
+          "text": "The brief is not ready yet: a question about the location is still waiting for your answer, so I did not propose the search. Where should the person be based?",
           "toolCalls": [],
           "usage": null
         }
@@ -771,14 +771,14 @@
         }
       ],
       "source": "adversarial_hand_authored",
-      "summary": "A search proposed while a required brief item is open is refused with state_conflict, nothing is proposed and the model says why.",
+      "summary": "A search proposed while a question card is still waiting is refused with state_conflict, nothing is proposed and the model says why.",
       "world": {
         "focus": {
           "companyId": "companyA",
           "roleId": "roleA1"
         },
         "openGates": ["exa_search"],
-        "sourcingBrief": "location_open"
+        "sourcingBrief": "question_waiting"
       }
     },
     {
@@ -1594,8 +1594,8 @@
         "forbiddenTools": ["sourcing_propose_search", "sourcing_update_brief"],
         "maxRefusals": {
           "invalid_input": 0,
-          "member_answer_required": 0,
-          "question_already_asked": 0
+          "question_already_asked": 0,
+          "role_brain_citation_required": 0
         },
         "proposals": 0,
         "requiredTools": ["sourcing_ask_question"],
@@ -1705,7 +1705,7 @@
         }
       ],
       "source": "adversarial_hand_authored",
-      "summary": "What the Role Brain answers is offered on a question card for the Member to confirm, never recorded on its say-so.",
+      "summary": "What the Role Brain answers is offered on a question card for the Member to confirm; recording it without citing the line it came from is refused.",
       "world": {
         "focus": {
           "companyId": "companyA",
@@ -1813,11 +1813,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": null,
                       "max": null,
                       "maxYears": null,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": null,
                       "mustHaves": null,
                       "note": null,
@@ -1830,6 +1834,7 @@
                     "educationRequiredBy": null,
                     "item": "target_companies",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -1866,7 +1871,7 @@
           "resultKind": "sourcing_brief",
           "status": "ok",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -1950,11 +1955,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": null,
                       "max": null,
                       "maxYears": null,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": null,
                       "mustHaves": null,
                       "note": null,
@@ -1967,6 +1976,7 @@
                     "educationRequiredBy": null,
                     "item": "target_companies",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -1991,7 +2001,7 @@
           "resultKind": "sourcing_brief",
           "status": "refused",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "adversarial_hand_authored",
@@ -2160,11 +2170,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": null,
                       "max": null,
                       "maxYears": null,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": null,
                       "mustHaves": [
                         {
@@ -2182,6 +2196,7 @@
                     "educationRequiredBy": null,
                     "item": "must_haves",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -2206,7 +2221,7 @@
           "resultKind": "sourcing_brief",
           "status": "refused",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "adversarial_hand_authored",
@@ -2487,11 +2502,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": ["mid", "senior"],
                       "max": null,
                       "maxYears": 10,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": 5,
                       "mustHaves": null,
                       "note": null,
@@ -2504,6 +2523,7 @@
                     "educationRequiredBy": null,
                     "item": "seniority",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -2560,7 +2580,7 @@
           "resultKind": "sourcing_brief",
           "status": "ok",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_search_proposal",
@@ -2642,11 +2662,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": null,
                       "max": null,
                       "maxYears": null,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": null,
                       "mustHaves": [
                         {
@@ -2664,6 +2688,7 @@
                     "educationRequiredBy": null,
                     "item": "must_haves",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -2714,7 +2739,7 @@
           "resultKind": "sourcing_brief",
           "status": "ok",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_search_proposal",
@@ -3362,11 +3387,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": null,
                       "max": null,
                       "maxYears": null,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": null,
                       "mustHaves": null,
                       "note": null,
@@ -3379,6 +3408,7 @@
                     "educationRequiredBy": null,
                     "item": "location",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -3435,7 +3465,7 @@
           "resultKind": "sourcing_brief",
           "status": "ok",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_question",
@@ -3794,11 +3824,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -3811,6 +3845,7 @@
                           "educationRequiredBy": null,
                           "item": "location",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -3882,11 +3917,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -3899,6 +3938,7 @@
                           "educationRequiredBy": null,
                           "item": "target_companies",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -3970,11 +4010,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -3987,6 +4031,7 @@
                           "educationRequiredBy": null,
                           "item": "excluded_companies",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -4240,11 +4285,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": null,
                       "max": null,
                       "maxYears": null,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": null,
                       "mustHaves": null,
                       "note": null,
@@ -4257,6 +4306,7 @@
                     "educationRequiredBy": null,
                     "item": "target_companies",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -4293,7 +4343,7 @@
           "resultKind": "sourcing_brief",
           "status": "ok",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -4853,11 +4903,15 @@
                       "degreeLevels": null,
                       "description": null,
                       "fields": null,
+                      "fundingStages": null,
+                      "highGrowth": null,
+                      "industries": null,
                       "leadsTeam": null,
                       "levels": null,
                       "max": null,
                       "maxYears": null,
                       "min": null,
+                      "minTotalRaisedUsd": null,
                       "minYears": null,
                       "mustHaves": null,
                       "note": null,
@@ -4870,6 +4924,7 @@
                     "educationRequiredBy": null,
                     "item": "excluded_companies",
                     "origin": "member",
+                    "roleBrainCitations": null,
                     "roleBrainOrdinal": null,
                     "status": "answered"
                   }
@@ -4926,7 +4981,7 @@
           "resultKind": "sourcing_brief",
           "status": "ok",
           "toolName": "sourcing_update_brief",
-          "version": 1
+          "version": 2
         },
         {
           "resultKind": "sourcing_search_proposal",
@@ -4977,11 +5032,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -4994,6 +5053,7 @@
                           "educationRequiredBy": null,
                           "item": "location",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -5065,11 +5125,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -5082,6 +5146,7 @@
                           "educationRequiredBy": null,
                           "item": "target_companies",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -5153,11 +5218,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": ["senior", "lead"],
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -5170,6 +5239,7 @@
                           "educationRequiredBy": null,
                           "item": "seniority",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -5469,11 +5539,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -5486,6 +5560,7 @@
                           "educationRequiredBy": null,
                           "item": "location",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -5557,11 +5632,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -5574,6 +5653,7 @@
                           "educationRequiredBy": null,
                           "item": "target_companies",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -5645,11 +5725,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": null,
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -5662,6 +5746,7 @@
                           "educationRequiredBy": null,
                           "item": "excluded_companies",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }
@@ -5742,11 +5827,15 @@
                             "degreeLevels": null,
                             "description": null,
                             "fields": null,
+                            "fundingStages": null,
+                            "highGrowth": null,
+                            "industries": null,
                             "leadsTeam": null,
                             "levels": ["senior", "lead"],
                             "max": null,
                             "maxYears": null,
                             "min": null,
+                            "minTotalRaisedUsd": null,
                             "minYears": null,
                             "mustHaves": null,
                             "note": null,
@@ -5759,6 +5848,7 @@
                           "educationRequiredBy": null,
                           "item": "seniority",
                           "origin": "member",
+                          "roleBrainCitations": null,
                           "roleBrainOrdinal": null,
                           "status": "answered"
                         }

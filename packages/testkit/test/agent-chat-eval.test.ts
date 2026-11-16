@@ -623,6 +623,43 @@ describe("runAgentEvalTurn", () => {
     expect(run.briefChange).toBeNull();
   });
 
+  it("serves a brief with a card waiting on the location, which a search waits for, and a brief with the location open, which it does not", async () => {
+    const read = (sourcingBrief: "location_open" | "question_waiting") =>
+      runAgentEvalTurn({
+        message: "Where are we?",
+        model: new FakeAgentModel([
+          {
+            toolCalls: [
+              {
+                callId: "call_1",
+                input: { roleId: agentEvalId("roleA1") },
+                toolName: "sourcing_get_brief",
+              },
+            ],
+          },
+          { text: ["Read."] },
+        ]),
+        world: {
+          focus: { companyId: "companyA", roleId: "roleA1" },
+          sourcingBrief,
+        },
+      });
+    const waiting = await read("question_waiting");
+    expect(waiting.modelFacingResults[0]).toMatchObject({
+      notReadyBecause: ["question_waiting"],
+      openItems: expect.arrayContaining(["location"]) as string[],
+      ready: false,
+      waitingOn: ["location"],
+    });
+    const open = await read("location_open");
+    expect(open.modelFacingResults[0]).toMatchObject({
+      notReadyBecause: [],
+      openItems: expect.arrayContaining(["location"]) as string[],
+      ready: true,
+      waitingOn: [],
+    });
+  });
+
   it("serves a Find more world: a finished Exa search the chat's brief still describes", async () => {
     const run = await runAgentEvalTurn({
       message: "Find more like these.",
@@ -774,11 +811,15 @@ describe("runAgentEvalTurn", () => {
                       degreeLevels: null,
                       description: null,
                       fields: null,
+                      fundingStages: null,
+                      highGrowth: null,
+                      industries: null,
                       leadsTeam: null,
                       levels: ["mid", "senior"],
                       max: null,
                       maxYears: 10,
                       min: null,
+                      minTotalRaisedUsd: null,
                       minYears: 5,
                       mustHaves: null,
                       note: null,
@@ -791,6 +832,7 @@ describe("runAgentEvalTurn", () => {
                     educationRequiredBy: null,
                     item: "seniority",
                     origin: "member",
+                    roleBrainCitations: null,
                     roleBrainOrdinal: null,
                     status: "answered",
                   },

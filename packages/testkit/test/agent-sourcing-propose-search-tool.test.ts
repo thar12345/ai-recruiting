@@ -19,6 +19,7 @@ import {
   FakeAgentToolPorts,
   FakeToolProposals,
   agentToolContext,
+  defaultAgentToolFakeBriefs,
   agentToolFakeIds as ids,
   testUuid,
   type AgentToolFakeOptions,
@@ -154,6 +155,7 @@ describe("sourcing_propose_search", () => {
     expect(ports.calls).toEqual([
       "loadRoleIdentity",
       "loadAgentSourcingBrief",
+      "loadAgentRoleBrief",
       "loadAgentConversationGroundedCompanies",
       "saveAgentSourcingSearch",
     ]);
@@ -254,6 +256,47 @@ describe("sourcing_propose_search", () => {
       testUuid(9601),
     ]);
     expect(proposal.display).toEqual(shown);
+  });
+
+  it("proposes a search from a brief whose every item is open or skipped, and a company type ranks the current employer", async () => {
+    const empty = emptySourcingBrief(testUuid(9412));
+    const { outcome, ports } = propose({
+      sourcingBriefVersions: [
+        {
+          briefJson: {
+            ...empty,
+            items: {
+              ...empty.items,
+              company_type: answered({
+                any: false,
+                description: null,
+                fundingStages: ["series_a"],
+                highGrowth: null,
+                industries: ["fintech"],
+                minTotalRaisedUsd: null,
+              }),
+              location: {
+                answer: null,
+                citations: [],
+                skipReason: "unknown",
+                source: "member",
+                status: "skipped",
+              },
+            },
+          },
+          source: "member",
+        },
+      ],
+    });
+    const run = await outcome;
+    expect(run.result.status).toBe("proposed");
+    expect(ports.searchSaves[0]!.spec.requirements).toEqual([]);
+    expect(
+      ports.searchSaves[0]!.spec.ranking.map((entry) => entry.text),
+    ).toEqual([
+      "Works at a company that works in fintech and is at the Series A funding stage",
+      "Fintech experience",
+    ]);
   });
 
   it("hands the model its proposal id and nothing from the brief", async () => {
@@ -415,13 +458,42 @@ describe("sourcing_propose_search", () => {
       });
     });
 
-    it("a brief with a required item still open", async () => {
+    it("a brief with a question card still waiting", async () => {
+      const stored = storedBrief();
       await refusedWith(
-        withBrief({ location: emptySourcingBrief(null).items.location }),
+        {
+          sourcingBriefVersions: [
+            {
+              ...stored,
+              briefJson: {
+                ...stored.briefJson,
+                pendingQuestion: {
+                  itemKey: "location",
+                  kind: "item",
+                  toolCallId: testUuid(9990),
+                  turnId: testUuid(9991),
+                },
+              },
+            },
+          ],
+        },
         request,
         { code: "state_conflict", reason: "brief_not_ready" },
       );
     });
+
+    it.each(["absent", "not_approved", "changed_since_approval"] as const)(
+      "a Role Brain that is %s",
+      async (roleBrainState) => {
+        await refusedWith(
+          {
+            briefs: [{ ...defaultAgentToolFakeBriefs[0]!, roleBrainState }],
+          },
+          request,
+          { code: "state_conflict", reason: "brief_not_ready" },
+        );
+      },
+    );
 
     it("a company no lookup of the chat returned", async () => {
       await refusedWith(

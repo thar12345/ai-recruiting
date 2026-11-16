@@ -125,9 +125,9 @@ describe("sourcing_ask_question", () => {
     expect(data).toMatchObject({
       itemKey: "location",
       progress: { aboutTotal: 6, questionNumber: 1 },
-      required: true,
+      required: false,
       roleId: ids.roleA1,
-      skippable: false,
+      skippable: true,
       toolCallId: ids.toolCallId,
       versionNumber: 1,
       whyAsking: "Where the person lives decides who can be found.",
@@ -150,8 +150,8 @@ describe("sourcing_ask_question", () => {
     expect(outcome.model).toEqual({
       asked: "location",
       progress: { aboutTotal: 6, questionNumber: 1 },
-      required: true,
-      skippable: false,
+      required: false,
+      skippable: true,
     });
   });
 
@@ -260,6 +260,13 @@ describe("sourcing_ask_question", () => {
     const { context } = setup({
       sourcingBriefVersions: [
         stored({
+          company_type: {
+            answer: null,
+            citations: [],
+            skipReason: "no_preference",
+            source: "member",
+            status: "skipped",
+          },
           compensation: {
             answer: null,
             citations: [],

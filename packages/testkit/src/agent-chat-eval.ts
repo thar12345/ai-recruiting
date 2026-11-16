@@ -168,13 +168,19 @@ export type AgentEvalWorld = Readonly<{
   roleStatus?: (typeof agentEvalRoleStatuses)[number];
   /**
    * A brief already stored for the focused Role: `location_open` has every
-   * required item answered but the location, `ready` has all four answered, and
+   * item answered but the location, which is open and no question waits, so it
+   * is ready to search. `question_waiting` is that brief with a question card
+   * waiting on the location. `ready` has the four main items answered, and
    * `ungrounded_company` is ready but names a company no lookup of the chat
    * returned. `ready_senior_lead` is ready with seniority answered as senior or
    * lead, eight to fifteen years. None by default.
    */
   sourcingBrief?:
-    "location_open" | "ready" | "ready_senior_lead" | "ungrounded_company";
+    | "location_open"
+    | "question_waiting"
+    | "ready"
+    | "ready_senior_lead"
+    | "ungrounded_company";
   /** Stops the turn this long after it starts, as the Member's Stop would. */
   stopAfterMs?: number;
   workspace?: AgentToolFakeOptions["workspace"];
@@ -314,6 +320,7 @@ function presetCompanyLookup(
 
 export const agentEvalSourcingBriefPresets = Object.freeze([
   "location_open",
+  "question_waiting",
   "ready",
   "ready_senior_lead",
   "ungrounded_company",
@@ -377,27 +384,37 @@ function presetBrief(
     source: "member" as const,
     status: "answered" as const,
   };
+  const locationOpen =
+    preset === "location_open" || preset === "question_waiting";
   return {
     ...empty,
+    pendingQuestion:
+      preset === "question_waiting"
+        ? {
+            itemKey: "location" as const,
+            kind: "item" as const,
+            toolCallId: testUuid(8890),
+            turnId: testUuid(8891),
+          }
+        : null,
     items: {
       ...empty.items,
       excluded_companies: companies,
-      location:
-        preset !== "location_open"
-          ? {
-              answer: {
-                any: true,
-                countryCodes: [],
-                places: [],
-                relocationOk: null,
-                workMode: "any" as const,
-              },
-              citations: [],
-              skipReason: null,
-              source: "member" as const,
-              status: "answered" as const,
-            }
-          : empty.items.location,
+      location: !locationOpen
+        ? {
+            answer: {
+              any: true,
+              countryCodes: [],
+              places: [],
+              relocationOk: null,
+              workMode: "any" as const,
+            },
+            citations: [],
+            skipReason: null,
+            source: "member" as const,
+            status: "answered" as const,
+          }
+        : empty.items.location,
       seniority: {
         answer:
           preset === "ready_senior_lead"

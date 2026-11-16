@@ -19,6 +19,7 @@ import {
   agentToolContext,
   agentToolFakeFindMoreRun,
   agentToolFakeIds as ids,
+  defaultAgentToolFakeBriefs,
   defaultAgentToolFakeRuns,
   testUuid,
   type AgentToolFakeOptions,
@@ -130,6 +131,7 @@ describe("sourcing_find_more", () => {
       "loadAgentSourcingThread",
       "loadAgentSourcingBrief",
       "loadRoleIdentity",
+      "loadAgentRoleBrief",
       "loadSourcingWorkspace",
       "loadAgentSourcingPacks",
     ]);
@@ -306,7 +308,7 @@ describe("sourcing_find_more", () => {
       );
     });
 
-    it("a brief with a required item open", async () => {
+    it("a brief with a question card still waiting", async () => {
       await refusedWith(
         {
           sourcingBriefVersions: [
@@ -314,9 +316,11 @@ describe("sourcing_find_more", () => {
               ...readyBrief(),
               briefJson: {
                 ...readyBrief().briefJson,
-                items: {
-                  ...readyBrief().briefJson.items,
-                  location: emptySourcingBrief(null).items.location,
+                pendingQuestion: {
+                  itemKey: "location",
+                  kind: "item",
+                  toolCallId: testUuid(9990),
+                  turnId: testUuid(9991),
                 },
               },
             },
@@ -325,6 +329,18 @@ describe("sourcing_find_more", () => {
         { code: "state_conflict", reason: "brief_not_ready" },
       );
     });
+
+    it.each(["absent", "not_approved", "changed_since_approval"] as const)(
+      "a Role Brain that is %s",
+      async (roleBrainState) => {
+        await refusedWith(
+          {
+            briefs: [{ ...defaultAgentToolFakeBriefs[0]!, roleBrainState }],
+          },
+          { code: "state_conflict", reason: "brief_not_ready" },
+        );
+      },
+    );
 
     it("a brief edited since the search was compiled", async () => {
       await refusedWith(

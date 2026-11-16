@@ -17,6 +17,7 @@ import {
   type SourcingBrief,
   type ToolResultData,
 } from "@provena/contracts";
+import { sourcingBriefReadiness } from "@provena/domain";
 import { z } from "zod";
 
 import type { ToolResult } from "../contract.ts";
@@ -27,7 +28,7 @@ import {
 } from "../outcome-map.ts";
 import { boundedText } from "../bounded-text.ts";
 import { defineAgentTool } from "../runner.ts";
-import { briefReadFailure } from "./brief-tool-data.ts";
+import { briefReadFailure, readRoleBrainGate } from "./brief-tool-data.ts";
 
 const roleFailures = {
   role_not_found: { code: "not_found", status: "refused" },
@@ -202,7 +203,11 @@ export const sourcingProposeSearch = defineAgentTool({
     });
     if (!brief.ok) return briefReadFailure(brief.error.code);
     if (brief.state === "none") return conflict("brief_missing");
-    if (!brief.readiness.ready) return conflict("brief_not_ready");
+    const gate = await readRoleBrainGate(ctx, request.roleId);
+    if (!gate.ok) return gate.failure;
+    if (!sourcingBriefReadiness(brief.brief, gate.state).ready) {
+      return conflict("brief_not_ready");
+    }
 
     const lookups = await ctx.ports.loadAgentConversationGroundedCompanies({
       ...ctx.actor,
@@ -237,6 +242,7 @@ export const sourcingProposeSearch = defineAgentTool({
           ]),
         ),
         maximumCostMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
+        roleBrainState: gate.state,
       },
     );
     if (!compiled.ok) {

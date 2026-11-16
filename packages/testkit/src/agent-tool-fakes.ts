@@ -1472,12 +1472,19 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         truncated: points.length > maximum,
       };
     };
-    const itemsOf = (items: readonly { section: string; text: string }[]) =>
-      items.slice(0, 80).map((item, ordinal) => ({
-        ordinal,
-        section: item.section,
-        ...readOf(item.text, agentRoleBriefReadItemLength),
-      }));
+    // Like the door, an item's ordinal counts within its section.
+    const itemsOf = (items: readonly { section: string; text: string }[]) => {
+      const placed = new Map<string, number>();
+      return items.slice(0, 80).map((item) => {
+        const ordinal = placed.get(item.section) ?? 0;
+        placed.set(item.section, ordinal + 1);
+        return {
+          ordinal,
+          section: item.section,
+          ...readOf(item.text, agentRoleBriefReadItemLength),
+        };
+      });
+    };
     const roleItems = brief?.roleBrainItems ?? [];
     const companyItems = brief?.companyBrainItems ?? [];
     const jobText = brief?.jobDescriptionText ?? null;

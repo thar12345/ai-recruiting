@@ -6,7 +6,7 @@ import {
   briefData,
   modelBrief,
   modelBriefOutput,
-  readRoleBrainVersion,
+  readRoleBrainGate,
   readStoredBrief,
 } from "./brief-tool-data.ts";
 
@@ -14,13 +14,14 @@ const input = z.strictObject({ roleId: z.uuid() });
 
 /**
  * Reads the search brief of the Role in focus in this chat: what is answered,
- * what is still open and whether the brief is ready. A replayed result of an
+ * what is still open and whether the brief is ready. Readiness needs the Role
+ * Brain's state, so this read always looks at the Role Brain too. A replayed result of an
  * earlier turn goes stale when the Member answers a card, so this read, not the
  * transcript, is what the agent trusts.
  */
 export const sourcingGetBrief = defineAgentTool({
   description:
-    "Read the focused Role's search brief: item statuses, sources and answers, required items still open, and readiness. Version 0 means none saved. Call it before asking or recording, and after a card answer.",
+    "Read the focused Role's search brief: items, sources, open items, the card waiting, questions left, readiness. Version 0 means none saved. Call it before asking or recording, and after a card answer.",
   gates: [],
   input,
   modelOutput: modelBriefOutput,
@@ -29,13 +30,16 @@ export const sourcingGetBrief = defineAgentTool({
   personalData: "none",
   resultKind: "sourcing_brief",
   run: async (ctx, request) => {
-    const read = await readStoredBrief(ctx, request.roleId, async () => {
-      const role = await readRoleBrainVersion(ctx, request.roleId);
-      return role.ok ? role.brief.roleBrain.versionId : null;
-    });
+    const gate = await readRoleBrainGate(ctx, request.roleId);
+    if (!gate.ok) return gate.failure;
+    const read = await readStoredBrief(
+      ctx,
+      request.roleId,
+      async () => gate.versionId,
+    );
     if (!read.ok) return read.failure;
     return {
-      data: briefData(request.roleId, read.stored),
+      data: briefData(request.roleId, read.stored, gate.state),
       replayed: false,
       status: "ok",
     };

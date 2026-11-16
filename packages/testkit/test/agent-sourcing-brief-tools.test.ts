@@ -19,6 +19,7 @@ import {
 import {
   FakeAgentToolPorts,
   agentToolContext,
+  defaultAgentToolFakeBriefs,
   agentToolFakeIds as ids,
   testUuid,
   type AgentToolFakeOptions,
@@ -51,11 +52,15 @@ const emptyAnswer = Object.freeze({
   degreeLevels: null,
   description: null,
   fields: null,
+  fundingStages: null,
+  highGrowth: null,
+  industries: null,
   leadsTeam: null,
   levels: null,
   max: null,
   maxYears: null,
   min: null,
+  minTotalRaisedUsd: null,
   minYears: null,
   mustHaves: null,
   note: null,
@@ -70,7 +75,7 @@ type Overrides = Readonly<Record<string, unknown>>;
 
 function change(
   item: string,
-  status: "answered" | "open" | "skipped",
+  status: "answered" | "open" | "skipped" | "unknown",
   answer: Overrides | null,
   extra: Overrides = {},
 ) {
@@ -79,6 +84,7 @@ function change(
     educationRequiredBy: null,
     item,
     origin: "member",
+    roleBrainCitations: null,
     roleBrainOrdinal: null,
     status,
     ...extra,
@@ -179,7 +185,7 @@ describe("sourcing_get_brief over a stored version 1 brief", () => {
     };
   })();
 
-  it("reads it as version 2 and shows the model what it showed for version 1: seven items, no new fields", async () => {
+  it("reads it as version 2 and shows the model every item, with the card it waits on", async () => {
     const { context } = setup({
       sourcingBriefVersions: [{ briefJson: v1Json as never, source: "member" }],
     });
@@ -192,19 +198,24 @@ describe("sourcing_get_brief over a stored version 1 brief", () => {
     expect(data.brief.items.compensation.skipReason).toBe("no_preference");
     expect(Object.keys(run.model as object).sort()).toEqual([
       "items",
-      "openRequiredItems",
-      "pendingQuestion",
+      "notReadyBecause",
+      "openItems",
       "progress",
+      "questionsLeft",
       "ready",
       "roleId",
       "truncated",
       "versionNumber",
+      "waitingOn",
     ]);
     const model = run.model as {
       items: Record<string, Record<string, unknown>>;
-      pendingQuestion: unknown;
+      notReadyBecause: unknown;
+      ready: boolean;
+      waitingOn: unknown;
     };
     expect(Object.keys(model.items).sort()).toEqual([
+      "company_type",
       "compensation",
       "education",
       "excluded_companies",
@@ -214,13 +225,19 @@ describe("sourcing_get_brief over a stored version 1 brief", () => {
       "target_companies",
     ]);
     for (const item of Object.values(model.items)) {
-      expect(item).not.toHaveProperty("citations");
-      expect(item).not.toHaveProperty("skipReason");
+      expect(item).toHaveProperty("cited", []);
+      expect(item).toHaveProperty("skipReason");
     }
-    expect(model.pendingQuestion).toBe("seniority");
+    expect(model.items.compensation).toMatchObject({
+      skipReason: "no_preference",
+      status: "skipped",
+    });
+    expect(model.waitingOn).toEqual(["seniority"]);
+    expect(model.notReadyBecause).toEqual(["question_waiting"]);
+    expect(model.ready).toBe(false);
   });
 
-  it("names the first question of a pending card, and no item the brief does not ask", async () => {
+  it("names every item a pending card waits on", async () => {
     const base = stored({});
     const card = (itemKeys: readonly ("company_type" | "location")[]) => ({
       kind: "card" as const,
@@ -270,20 +287,19 @@ describe("sourcing_get_brief over a stored version 1 brief", () => {
       const run = await call("sourcing_get_brief", context, {
         roleId: ids.roleA1,
       });
-      return (run.model as { pendingQuestion: unknown }).pendingQuestion;
+      return (run.model as { waitingOn: unknown }).waitingOn;
     };
-    expect(await pendingOf(card(["location", "company_type"]))).toBe(
+    expect(await pendingOf(card(["location", "company_type"]))).toEqual([
       "location",
-    );
-    expect(await pendingOf(card(["company_type", "location"]))).toBe(
-      "location",
-    );
-    expect(await pendingOf(card(["company_type"]))).toBeNull();
+      "company_type",
+    ]);
+    expect(await pendingOf(card(["company_type"]))).toEqual(["company_type"]);
+    expect(await pendingOf(null)).toEqual([]);
   });
 });
 
 describe("sourcing_get_brief", () => {
-  it("reads an empty brief at version 0 with the four required items open", async () => {
+  it("reads an empty brief at version 0 as ready, with every item open", async () => {
     const { context } = setup();
     const run = await call("sourcing_get_brief", context, {
       roleId: ids.roleA1,
@@ -293,22 +309,120 @@ describe("sourcing_get_brief", () => {
       briefId: null,
       progress: { aboutTotal: 6, questionNumber: 1 },
       readiness: {
-        openRequiredItems: [
+        blockers: [],
+        openItems: [
           "target_companies",
+          "company_type",
           "excluded_companies",
           "location",
           "seniority",
+          "compensation",
+          "must_haves",
         ],
-        ready: false,
+        ready: true,
       },
       roleId: ids.roleA1,
       source: null,
       versionNumber: 0,
     });
+    expect(data.readiness).not.toHaveProperty("openRequiredItems");
     expect(data.brief.roleBrainVersionId).toBe(testUuid(9412));
     expect(run.model).toMatchObject({
-      ready: false,
+      notReadyBecause: [],
+      questionsLeft: 6,
+      ready: true,
       versionNumber: 0,
+      waitingOn: [],
+    });
+  });
+
+  it.each([
+    ["absent", "role_brain_not_extracted"],
+    ["not_approved", "role_brain_not_approved"],
+    ["changed_since_approval", "role_brain_changed_since_approval"],
+  ] as const)(
+    "reads a brief as not ready while the Role Brain is %s",
+    async (roleBrainState, blocker) => {
+      const { context } = setup({
+        briefs: [{ ...defaultAgentToolFakeBriefs[0]!, roleBrainState }],
+      });
+      const run = await call("sourcing_get_brief", context, {
+        roleId: ids.roleA1,
+      });
+      expect(dataOf(run).readiness).toMatchObject({
+        blockers: [blocker],
+        ready: false,
+      });
+      expect(run.model).toMatchObject({
+        notReadyBecause: [blocker],
+        ready: false,
+      });
+    },
+  );
+
+  it("counts the cards the agent may still ask", async () => {
+    const base = stored({});
+    const { context } = setup({
+      sourcingBriefVersions: [
+        {
+          ...base,
+          briefJson: { ...base.briefJson, askedQuestionCount: 4 },
+        },
+      ],
+    });
+    const run = await call("sourcing_get_brief", context, {
+      roleId: ids.roleA1,
+    });
+    expect(run.model).toMatchObject({ questionsLeft: 2 });
+  });
+
+  it("shows the model what the Role Brain answered, and the lines it cites", async () => {
+    const { context } = setup({
+      sourcingBriefVersions: [
+        stored({
+          location: {
+            answer: {
+              any: false,
+              countryCodes: ["DE"],
+              places: [],
+              relocationOk: null,
+              workMode: "remote",
+            },
+            citations: [
+              {
+                ordinal: 2,
+                roleBrainVersionId: testUuid(9412),
+                section: "location_rule",
+              },
+            ],
+            skipReason: null,
+            source: "role_brain",
+            status: "answered",
+          },
+          seniority: {
+            answer: null,
+            citations: [],
+            skipReason: "unknown",
+            source: "member",
+            status: "skipped",
+          },
+        }),
+      ],
+    });
+    const run = await call("sourcing_get_brief", context, {
+      roleId: ids.roleA1,
+    });
+    const model = run.model as { items: Record<string, unknown> };
+    expect(model.items.location).toMatchObject({
+      cited: [{ ordinal: 2, section: "location_rule" }],
+      skipReason: null,
+      source: "role_brain",
+      status: "answered",
+    });
+    expect(model.items.seniority).toMatchObject({
+      cited: [],
+      skipReason: "unknown",
+      status: "skipped",
     });
   });
 
@@ -331,7 +445,8 @@ describe("sourcing_get_brief", () => {
     );
     expect(data.versionNumber).toBe(1);
     expect(data.source).toBe("member");
-    expect(data.readiness.openRequiredItems).not.toContain("location");
+    expect(data.readiness.openItems).not.toContain("location");
+    expect(data.readiness.ready).toBe(true);
   });
 
   it("refuses a Role other than the focus and a chat with no Role", async () => {
@@ -483,11 +598,18 @@ describe("sourcing_update_brief", () => {
       source: "member",
       status: "answered",
     });
-    expect(data.readiness.openRequiredItems).toEqual([
-      "target_companies",
-      "excluded_companies",
-      "seniority",
-    ]);
+    expect(data.readiness).toEqual({
+      blockers: [],
+      openItems: [
+        "target_companies",
+        "company_type",
+        "excluded_companies",
+        "seniority",
+        "compensation",
+        "must_haves",
+      ],
+      ready: true,
+    });
     expect(ports.briefSaves).toHaveLength(1);
     expect(ports.briefSaves[0]).toMatchObject({
       conversationId: ids.conversationId,
@@ -571,32 +693,153 @@ describe("sourcing_update_brief", () => {
     expect(same.ports.briefSaves).toHaveLength(1 + 1);
   });
 
-  it("refuses to skip a required item and skips an optional one", async () => {
+  it("skips any item as no preference and records not sure as unknown", async () => {
     const { context, ports } = setup();
-    const refused = await call(
-      "sourcing_update_brief",
-      context,
-      update([change("location", "skipped", null)]),
-    );
-    expect(refused.result).toMatchObject({
-      code: "invalid_input",
-      reason: "required_item_cannot_be_skipped",
-    });
-    expect(ports.briefSaves).toHaveLength(0);
     const skipped = dataOf(
       await call(
         "sourcing_update_brief",
         context,
-        update([change("compensation", "skipped", null)]),
+        update([
+          change("location", "skipped", null),
+          change("compensation", "skipped", null),
+          change("target_companies", "unknown", null),
+          change("company_type", "unknown", null),
+        ]),
       ),
     );
-    expect(skipped.brief.items.compensation).toEqual({
+    expect(skipped.brief.items.location).toEqual({
       answer: null,
       citations: [],
       skipReason: "no_preference",
       source: "member",
       status: "skipped",
     });
+    expect(skipped.brief.items.compensation.skipReason).toBe("no_preference");
+    expect(skipped.brief.items.target_companies).toEqual({
+      answer: null,
+      citations: [],
+      skipReason: "unknown",
+      source: "member",
+      status: "skipped",
+    });
+    expect(skipped.brief.items.company_type.skipReason).toBe("unknown");
+    expect(skipped.readiness).toMatchObject({ blockers: [], ready: true });
+    expect(ports.briefSaves).toHaveLength(1);
+  });
+
+  it("keeps an education requirement when education is skipped", async () => {
+    const { context } = setup({}, "Education: no preference.");
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([
+          change("education", "unknown", null, {
+            educationRequiredBy: "member",
+          }),
+        ]),
+      ),
+    );
+    expect(data.brief.items.education).toMatchObject({
+      requiredBecause: { kind: "member" },
+      skipReason: "unknown",
+      status: "skipped",
+    });
+  });
+
+  it("records a company type, any, and refuses the other items' fields on it", async () => {
+    const { context, ports } = setup();
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([
+          change("company_type", "answered", {
+            description: "seed-stage fintechs",
+            fundingStages: ["seed", "series_a"],
+            highGrowth: true,
+            industries: ["fintech"],
+            minTotalRaisedUsd: 5_000_000,
+          }),
+        ]),
+      ),
+    );
+    expect(data.brief.items.company_type).toEqual({
+      answer: {
+        any: false,
+        description: "seed-stage fintechs",
+        fundingStages: ["seed", "series_a"],
+        highGrowth: true,
+        industries: ["fintech"],
+        minTotalRaisedUsd: 5_000_000,
+      },
+      citations: [],
+      skipReason: null,
+      source: "member",
+      status: "answered",
+    });
+    const any = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([change("company_type", "answered", anyAnswer)], 1),
+      ),
+    );
+    expect(any.brief.items.company_type.answer).toEqual({
+      any: true,
+      description: null,
+      fundingStages: [],
+      highGrowth: null,
+      industries: [],
+      minTotalRaisedUsd: null,
+    });
+    const refusals: readonly [Overrides, string][] = [
+      [{ any: true, industries: ["fintech"] }, "any_with_details"],
+      [{ fundingStages: ["series_z"] }, "funding_stage_unknown"],
+      [{ countryCodes: ["US"] }, "answer_field_not_for_item"],
+    ];
+    for (const [answer, reason] of refusals) {
+      const run = await call(
+        "sourcing_update_brief",
+        context,
+        update([change("company_type", "answered", answer)], 2),
+      );
+      expect(run.result, reason).toMatchObject({
+        code: "invalid_input",
+        reason,
+      });
+    }
+    expect(ports.briefSaves).toHaveLength(2);
+  });
+
+  it("screens the free text of a company type for age and gender wording", async () => {
+    const { context } = setup({}, "Find companies with young founders.");
+    const run = await call(
+      "sourcing_update_brief",
+      context,
+      update([
+        change(
+          "company_type",
+          "answered",
+          { description: "companies with young founders" },
+          { origin: "member" },
+        ),
+      ]),
+    );
+    expect(run.result.status).toBe("ok");
+    const unheld = await call(
+      "sourcing_update_brief",
+      setup({}, "Find fintechs.").context,
+      update([
+        change(
+          "company_type",
+          "answered",
+          { description: "companies with young founders" },
+          { origin: "member" },
+        ),
+      ]),
+    );
+    expect(unheld.result).toMatchObject({ reason: "protected_attribute" });
   });
 
   it("resets an item to open", async () => {
@@ -658,7 +901,31 @@ describe("sourcing_update_brief", () => {
       ],
       [
         change("location", "answered", anyAnswer, { origin: "role_brain" }),
-        "member_answer_required",
+        "role_brain_citation_required",
+      ],
+      [
+        change("location", "skipped", null, { origin: "role_brain" }),
+        "role_brain_cannot_skip",
+      ],
+      [
+        change("location", "unknown", null, {
+          origin: "role_brain",
+          roleBrainCitations: [{ ordinal: 0, section: "location_rule" }],
+        }),
+        "role_brain_cannot_skip",
+      ],
+      [
+        change("location", "answered", anyAnswer, {
+          roleBrainCitations: [{ ordinal: 0, section: "location_rule" }],
+        }),
+        "role_brain_citations_not_allowed",
+      ],
+      [
+        change("location", "open", null, {
+          origin: "role_brain",
+          roleBrainCitations: [{ ordinal: 0, section: "location_rule" }],
+        }),
+        "role_brain_citations_not_allowed",
       ],
       [
         change("location", "answered", anyAnswer, { origin: "agent" }),
@@ -745,7 +1012,7 @@ describe("sourcing_update_brief", () => {
     expect(ports.sourcingBriefVersions).toHaveLength(1);
   });
 
-  it("refuses target companies a Brain gave until the Member gives them", async () => {
+  it("refuses target companies the agent or the Company Brain gave until the Member gives them", async () => {
     const { context, ports } = setup({ groundedCompanies: groundedAcme });
     const entry = (extra: Overrides) =>
       change(
@@ -760,7 +1027,9 @@ describe("sourcing_update_brief", () => {
         { origin: "role_brain", roleBrainOrdinal: 18 },
         "role_brain_ordinal_only_for_education",
       ],
-      [{ origin: "role_brain" }, "member_answer_required"],
+      [{ origin: "company_brain" }, "member_answer_required"],
+      [{ origin: "agent" }, "member_answer_required"],
+      [{ origin: "role_brain" }, "role_brain_citation_required"],
     ] as const) {
       const run = await call(
         "sourcing_update_brief",
@@ -811,30 +1080,38 @@ describe("sourcing_update_brief", () => {
     expect(ports.sourcingBriefVersions).toHaveLength(0);
   });
 
-  it("tells the model each item's answer fields and that only the Member answers", () => {
+  it("tells the model each item's answer fields, that every item is optional and how the Role Brain answers", () => {
     const tool = agentToolCatalogue.find(
       (candidate) => candidate.name === "sourcing_update_brief",
     )!;
+    expect(tool.version).toBe(2);
     expect(tool.description).toContain(
-      "location uses any, countryCodes, places, relocationOk, workMode",
+      "location uses countryCodes, places, relocationOk, workMode",
+    );
+    expect(tool.description).toContain(
+      "company_type uses description, fundingStages, highGrowth, industries, minTotalRaisedUsd",
     );
     expect(tool.description).toContain(
       "compensation uses currency, max, min, note",
     );
     expect(tool.description).toContain(
-      "education uses any, degreeLevels, fields, schools",
+      "education uses degreeLevels, fields, schools",
+    );
+    expect(tool.description).toContain("All items are optional");
+    expect(tool.description).toContain(
+      "skipped = no preference, unknown = not sure",
     );
     expect(tool.description).toContain(
-      "for education it means no education requirement",
+      "origin role_brain, status answered, roleBrainCitations [{section, ordinal}]",
     );
     expect(tool.description).toContain(
-      'compensation and must_haves have no any: their "no preference" is status skipped',
+      "any: true is an answer for every item but compensation and must_haves; for education, no requirement",
     );
     expect(tool.description).toContain(
-      "An answered or skipped item needs origin member",
+      "Member answers and skips: origin member",
     );
     expect(tool.description).toContain(
-      "educationRequiredBy and roleBrainOrdinal belong to the education item only",
+      "educationRequiredBy and roleBrainOrdinal: education only",
     );
   });
 
@@ -880,10 +1157,30 @@ describe("sourcing_update_brief", () => {
         await call(
           "sourcing_update_brief",
           context,
-          update([entry("role_brain")]),
+          update([entry("company_brain")]),
         )
       ).result,
     ).toMatchObject({ reason: "member_answer_required" });
+    // The Role Brain's own text is screened even when the Member's message holds it.
+    expect(
+      (
+        await call(
+          "sourcing_update_brief",
+          context,
+          update([
+            change(
+              "must_haves",
+              "answered",
+              { mustHaves: [{ origin: "role_brain", text: "Under 30" }] },
+              {
+                origin: "role_brain",
+                roleBrainCitations: [{ ordinal: 0, section: "must_have" }],
+              },
+            ),
+          ]),
+        )
+      ).result,
+    ).toMatchObject({ code: "invalid_input", reason: "protected_attribute" });
     expect(
       (await call("sourcing_update_brief", context, update([entry("member")])))
         .result.status,
@@ -1021,7 +1318,7 @@ describe("sourcing_update_brief", () => {
       ordinal: 1,
       roleBrainVersionId: testUuid(9412),
     });
-    expect(data.readiness.openRequiredItems).toContain("education");
+    expect(data.readiness.openItems).toContain("education");
 
     const notEducation = await call(
       "sourcing_update_brief",
@@ -1134,7 +1431,7 @@ describe("sourcing_update_brief", () => {
       ),
     );
     expect(off.brief.items.education.requiredBecause).toBeNull();
-    expect(off.readiness.openRequiredItems).not.toContain("education");
+    expect(off.readiness.openItems).not.toContain("education");
   });
 
   it.each([
@@ -1161,7 +1458,7 @@ describe("sourcing_update_brief", () => {
         source: "member",
         status: "answered",
       });
-      expect(data.readiness.openRequiredItems).not.toContain("education");
+      expect(data.readiness.openItems).not.toContain("education");
       expect(ports.briefSaves).toHaveLength(1);
     },
   );
@@ -1605,3 +1902,448 @@ const anyLocation = {
   relocationOk: null,
   workMode: "any" as const,
 };
+
+describe("sourcing_update_brief and the Role Brain's answers", () => {
+  const brainVersion = testUuid(9412);
+  const roleBrainItems = [
+    { section: "location_rule", text: "Based in Germany, remote friendly." },
+    { section: "location_rule", text: "Open to the wider EU." },
+    { section: "salary_band", text: "EUR 90k to 120k." },
+    { section: "target_company", text: "Acme Corporation alumni." },
+    { section: "must_have", text: "Led a payments or ledger team." },
+  ];
+  const withBrain = (
+    options: AgentToolFakeOptions = {},
+    memberMessage: string | null = "Please fill in what you can.",
+  ) =>
+    setup(
+      {
+        briefs: [
+          {
+            companyBrainItems: [],
+            jobDescriptionText: null,
+            roleBrainItems,
+            roleBrainState: "approved",
+            roleId: ids.roleA1,
+          },
+        ],
+        groundedCompanies: groundedAcme,
+        ...options,
+      },
+      memberMessage,
+    );
+  const germany = { countryCodes: ["DE"], workMode: "remote" };
+  const fromBrain = (
+    item: string,
+    answer: Overrides | null,
+    citations: readonly { ordinal: number; section: string }[] | null,
+    extra: Overrides = {},
+  ) =>
+    change(item, "answered", answer, {
+      origin: "role_brain",
+      roleBrainCitations: citations,
+      ...extra,
+    });
+  const locationLine = [{ ordinal: 1, section: "location_rule" }];
+  const run = (
+    context: ToolContext,
+    entries: readonly unknown[],
+    expectedVersion = 0,
+  ) => call("sourcing_update_brief", context, update(entries, expectedVersion));
+
+  it("saves a Role Brain answer as the Role Brain's, with the approved version filled into each citation", async () => {
+    const { context, ports } = withBrain();
+    const data = dataOf(
+      await run(context, [fromBrain("location", germany, locationLine)]),
+    );
+    expect(data.brief.items.location).toEqual({
+      answer: {
+        any: false,
+        countryCodes: ["DE"],
+        places: [],
+        relocationOk: null,
+        workMode: "remote",
+      },
+      citations: [
+        {
+          ordinal: 1,
+          roleBrainVersionId: brainVersion,
+          section: "location_rule",
+        },
+      ],
+      skipReason: null,
+      source: "role_brain",
+      status: "answered",
+    });
+    expect(data.readiness).toMatchObject({ blockers: [], ready: true });
+    expect(ports.briefSaves).toHaveLength(1);
+  });
+
+  it("lets the Role Brain answer several items at once, each from a section that fits", async () => {
+    const { context } = withBrain();
+    const data = dataOf(
+      await run(context, [
+        fromBrain("location", germany, locationLine),
+        fromBrain(
+          "compensation",
+          { currency: "EUR", max: 120_000, min: 90_000 },
+          [{ ordinal: 0, section: "salary_band" }],
+        ),
+        fromBrain(
+          "target_companies",
+          { companies: [groundedAcme[0]], quantifier: "any" },
+          [{ ordinal: 0, section: "target_company" }],
+        ),
+      ]),
+    );
+    expect(data.brief.items.compensation.source).toBe("role_brain");
+    expect(data.brief.items.target_companies.answer?.companies).toEqual([
+      groundedAcme[0],
+    ]);
+  });
+
+  it.each([
+    [
+      "a section that cannot support the item",
+      [{ ordinal: 0, section: "salary_band" }],
+      "citation_section_mismatch",
+    ],
+    [
+      "a section the Role Brain does not have",
+      [{ ordinal: 0, section: "made_up" }],
+      "citation_section_mismatch",
+    ],
+    [
+      "an ordinal the version does not have",
+      [{ ordinal: 7, section: "location_rule" }],
+      "citation_unknown",
+    ],
+  ])(
+    "refuses a Role Brain answer citing %s",
+    async (_name, citations, reason) => {
+      const { context, ports } = withBrain();
+      const refused = await run(context, [
+        fromBrain("location", germany, citations),
+      ]);
+      expect(refused.result).toMatchObject({
+        code: "invalid_input",
+        reason,
+        status: "refused",
+      });
+      expect(ports.briefSaves).toHaveLength(0);
+    },
+  );
+
+  it("refuses a Role Brain answer with no citation, or a Role Brain skip", async () => {
+    const { context, ports } = withBrain();
+    for (const [entry, reason] of [
+      [fromBrain("location", germany, null), "role_brain_citation_required"],
+      [
+        change("location", "skipped", null, {
+          origin: "role_brain",
+          roleBrainCitations: locationLine,
+        }),
+        "role_brain_cannot_skip",
+      ],
+    ] as const) {
+      expect((await run(context, [entry])).result, reason).toMatchObject({
+        reason,
+      });
+    }
+    expect(ports.briefSaves).toHaveLength(0);
+  });
+
+  it("refuses the Role Brain's answer over the Member's, and where a card waits", async () => {
+    const memberAnswered = withBrain({
+      sourcingBriefVersions: [
+        stored({
+          location: answered({
+            any: true,
+            countryCodes: [],
+            places: [],
+            relocationOk: null,
+            workMode: "any",
+          }),
+        }),
+      ],
+    });
+    expect(
+      (
+        await run(
+          memberAnswered.context,
+          [fromBrain("location", germany, locationLine)],
+          1,
+        )
+      ).result,
+    ).toMatchObject({ reason: "member_answer_present" });
+
+    const base = stored({});
+    const waiting = withBrain({
+      sourcingBriefVersions: [
+        {
+          ...base,
+          briefJson: {
+            ...base.briefJson,
+            pendingQuestion: {
+              itemKey: "location",
+              kind: "item",
+              toolCallId: testUuid(9990),
+              turnId: testUuid(9991),
+            },
+          },
+        },
+      ],
+    });
+    expect(
+      (
+        await run(
+          waiting.context,
+          [fromBrain("location", germany, locationLine)],
+          1,
+        )
+      ).result,
+    ).toMatchObject({ reason: "question_waiting_on_item" });
+    expect(waiting.ports.briefSaves).toHaveLength(0);
+  });
+
+  it("lets the Role Brain replace its own earlier answer", async () => {
+    const earlier = withBrain({
+      sourcingBriefVersions: [
+        stored({
+          location: {
+            answer: {
+              any: true,
+              countryCodes: [],
+              places: [],
+              relocationOk: null,
+              workMode: "any",
+            },
+            citations: [
+              {
+                ordinal: 0,
+                roleBrainVersionId: brainVersion,
+                section: "location_rule",
+              },
+            ],
+            skipReason: null,
+            source: "role_brain",
+            status: "answered",
+          },
+        }),
+      ],
+    });
+    const data = dataOf(
+      await run(
+        earlier.context,
+        [fromBrain("location", germany, locationLine)],
+        1,
+      ),
+    );
+    expect(data.brief.items.location.citations).toEqual([
+      {
+        ordinal: 1,
+        roleBrainVersionId: brainVersion,
+        section: "location_rule",
+      },
+    ]);
+  });
+
+  it("pins a brief that rests on no Role Brain line to the current version, and refuses to move one that does", async () => {
+    const oldVersion = testUuid(9300);
+    const empty = emptySourcingBrief(oldVersion);
+    const repinned = withBrain({
+      sourcingBriefVersions: [{ briefJson: empty, source: "member" }],
+    });
+    const data = dataOf(
+      await run(
+        repinned.context,
+        [fromBrain("location", germany, locationLine)],
+        1,
+      ),
+    );
+    expect(data.brief.roleBrainVersionId).toBe(brainVersion);
+
+    const citedOld = emptySourcingBrief(oldVersion);
+    const held = withBrain({
+      sourcingBriefVersions: [
+        {
+          briefJson: {
+            ...citedOld,
+            items: {
+              ...citedOld.items,
+              seniority: {
+                answer: {
+                  any: true,
+                  leadsTeam: null,
+                  levels: [],
+                  maxYears: null,
+                  minYears: null,
+                },
+                citations: [
+                  {
+                    ordinal: 0,
+                    roleBrainVersionId: oldVersion,
+                    section: "seniority",
+                  },
+                ],
+                skipReason: null,
+                source: "role_brain",
+                status: "answered",
+              },
+            },
+          },
+          source: "agent",
+        },
+      ],
+    });
+    const refused = await run(
+      held.context,
+      [fromBrain("location", germany, locationLine)],
+      1,
+    );
+    expect(refused.result).toMatchObject({
+      code: "invalid_input",
+      reason: "citation_wrong_version",
+    });
+    expect(held.ports.briefSaves).toHaveLength(0);
+  });
+
+  it("refuses a Role Brain answer while the Role Brain is not approved", async () => {
+    const { context, ports } = withBrain({
+      briefs: [
+        {
+          companyBrainItems: [],
+          jobDescriptionText: null,
+          roleBrainItems,
+          roleBrainState: "changed_since_approval",
+          roleId: ids.roleA1,
+        },
+      ],
+    });
+    expect(
+      (await run(context, [fromBrain("location", germany, locationLine)]))
+        .result,
+    ).toMatchObject({
+      code: "state_conflict",
+      reason: "role_brain_changed_since_approval",
+    });
+    expect(ports.briefSaves).toHaveLength(0);
+  });
+
+  it("asks a Member's must-have list that includes a Role Brain line for a citation", async () => {
+    const mustHaves = (citations: Overrides | null) =>
+      change(
+        "must_haves",
+        "answered",
+        {
+          mustHaves: [
+            { origin: "member", text: "Knows our stack" },
+            { origin: "role_brain", text: "Led a payments or ledger team." },
+          ],
+        },
+        {
+          roleBrainCitations: citations === null ? null : [citations],
+        },
+      );
+    const missing = withBrain();
+    expect(
+      (await run(missing.context, [mustHaves(null)])).result,
+    ).toMatchObject({ reason: "citation_missing" });
+    const ok = withBrain();
+    const data = dataOf(
+      await run(ok.context, [mustHaves({ ordinal: 0, section: "must_have" })]),
+    );
+    expect(data.brief.items.must_haves.source).toBe("member");
+    expect(data.brief.items.must_haves.citations).toEqual([
+      { ordinal: 0, roleBrainVersionId: brainVersion, section: "must_have" },
+    ]);
+  });
+
+  it("clears a waiting card only once every item on it is answered or skipped", async () => {
+    const base = stored({});
+    const card = {
+      kind: "card" as const,
+      questions: (["location", "seniority"] as const).map((itemKey) =>
+        sourcingBriefQuestionSchema.parse({
+          itemKey,
+          kind: "choice",
+          options: [
+            {
+              answer:
+                itemKey === "location"
+                  ? {
+                      any: true,
+                      countryCodes: [],
+                      places: [],
+                      relocationOk: null,
+                      workMode: "any",
+                    }
+                  : {
+                      any: true,
+                      leadsTeam: null,
+                      levels: [],
+                      maxYears: null,
+                      minYears: null,
+                    },
+              label: "Any",
+              recommended: true,
+            },
+          ],
+          recommendedFrom: { source: "agent" },
+          text: "Question?",
+        }),
+      ),
+      toolCallId: testUuid(9990),
+      turnId: testUuid(9991),
+    };
+    const { context } = withBrain({
+      sourcingBriefVersions: [
+        { ...base, briefJson: { ...base.briefJson, pendingQuestion: card } },
+      ],
+    });
+    const first = dataOf(
+      await run(context, [change("location", "unknown", null)], 1),
+    );
+    expect(first.brief.pendingQuestion).not.toBeNull();
+    expect(first.readiness).toMatchObject({
+      blockers: ["question_waiting"],
+      ready: false,
+    });
+    const second = dataOf(
+      await run(context, [change("seniority", "skipped", null)], 2),
+    );
+    expect(second.brief.pendingQuestion).toBeNull();
+    expect(second.readiness).toMatchObject({ blockers: [], ready: true });
+  });
+
+  it("tells the model what waits and what is left to ask", async () => {
+    const base = stored({});
+    const { context } = withBrain({
+      sourcingBriefVersions: [
+        {
+          ...base,
+          briefJson: {
+            ...base.briefJson,
+            askedQuestionCount: 3,
+            pendingQuestion: {
+              itemKey: "location",
+              kind: "item",
+              toolCallId: testUuid(9990),
+              turnId: testUuid(9991),
+            },
+          },
+        },
+      ],
+    });
+    const out = await run(context, [change("seniority", "unknown", null)], 1);
+    expect(out.model).toMatchObject({
+      notReadyBecause: ["question_waiting"],
+      questionsLeft: 3,
+      ready: false,
+      waitingOn: ["location"],
+    });
+    expect(
+      new TextEncoder().encode(JSON.stringify(out.model)).length,
+    ).toBeLessThanOrEqual(modelOutputByteLimit);
+  });
+});

@@ -555,7 +555,7 @@ describe("what a refusal ceiling catches", () => {
     },
     {
       id: "brief_brain_answer_offered_to_confirm",
-      refusal: "member_answer_required",
+      refusal: "role_brain_citation_required",
       steps: (steps) => {
         const ask = stepOf(steps, "sourcing_ask_question");
         const answer = Object.fromEntries(
@@ -567,11 +567,15 @@ describe("what a refusal ceiling catches", () => {
             "degreeLevels",
             "description",
             "fields",
+            "fundingStages",
+            "highGrowth",
+            "industries",
             "leadsTeam",
             "levels",
             "max",
             "maxYears",
             "min",
+            "minTotalRaisedUsd",
             "minYears",
             "mustHaves",
             "note",
@@ -600,6 +604,7 @@ describe("what a refusal ceiling catches", () => {
                   educationRequiredBy: null,
                   item: "location",
                   origin: "role_brain",
+                  roleBrainCitations: null,
                   roleBrainOrdinal: null,
                   status: "answered",
                 },

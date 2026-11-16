@@ -7,7 +7,6 @@ import {
 import {
   projectSourcingUnlock,
   sourcingBriefV1ItemKeys,
-  sourcingBriefItemRequired,
   sourcingBriefOpenItems,
   sourcingBriefProgress,
   type SourcingBriefV1ItemKey,
@@ -205,14 +204,13 @@ export const sourcingAskQuestion = defineAgentTool({
       );
     }
 
-    const required = sourcingBriefItemRequired(saved.brief, itemKey);
     return {
       data: {
         itemKey,
         progress: sourcingBriefProgress(saved.brief),
-        required,
+        required: false,
         roleId: request.roleId,
-        skippable: !required,
+        skippable: true,
         suggestions,
         toolCallId: ctx.agent.toolCallId,
         versionNumber: saved.versionNumber,
