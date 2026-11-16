@@ -11,7 +11,7 @@ import { reviewedLocalPrompts } from "./ai-prompts.js";
  * cannot drift apart without a test failing.
  */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261114100500_agent_chat_turn_prompt_v3.sql",
+  "../../supabase/migrations/20261116100500_agent_chat_turn_prompt_v3.sql",
   import.meta.url,
 );
 

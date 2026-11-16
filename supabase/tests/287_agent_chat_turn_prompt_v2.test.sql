@@ -102,13 +102,13 @@ reset role;
 
 select is(
   (select minimum_runtime_revision from app.schema_revisions
-    where revision = '20261114100200'),
+    where revision = '20261116100200'),
   '20261101021046',
   'the revision keeps the ledger floor');
 
 select is(
   (select pg_catalog.count(*) from app.schema_revisions
-    where revision = '20261114100200'),
+    where revision = '20261116100200'),
   1::bigint,
   'the revision row is recorded once');
 

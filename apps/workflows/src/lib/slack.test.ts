@@ -8,7 +8,7 @@ vi.mock("../observability", () => ({ workflowsLogger: { info } }));
 
 import { unavailableSlackPort } from "@provena/application";
 
-import { createSlack, recordSlackCall } from "./slack";
+import { createInternalSlack, createSlack, recordSlackCall } from "./slack";
 
 const token = "xoxb-synthetic-bot-token-000000";
 
@@ -72,6 +72,38 @@ describe("Slack composition root", () => {
     expect(logged).not.toContain("T0SYNTHETIC");
     expect(logged).not.toContain("U0SYNTHETICBOT");
   });
+
+  it("builds the internal alert client from the token and channel, without the client-approval gate", async () => {
+    const fetchApi = vi.fn(async () =>
+      Response.json({
+        ok: true,
+        channel: "C0INTERNAL1",
+        ts: "1700000000.000100",
+      }),
+    );
+    const port = createInternalSlack(
+      { slackBotToken: token, slackInterestedReplyChannelId: "C0INTERNAL1" },
+      { fetchApi },
+    );
+    expect(port).not.toBe(unavailableSlackPort);
+    await port.postMessage({ channelId: "C0INTERNAL1", text: "synthetic" });
+    expect(fetchApi).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ slackInterestedReplyChannelId: "C0INTERNAL1" }],
+    [{ slackBotToken: token }],
+    [{}],
+  ])(
+    "selects the unavailable internal port without both the token and the channel",
+    (config) => {
+      const fetchApi = vi.fn();
+      expect(createInternalSlack(config, { fetchApi })).toBe(
+        unavailableSlackPort,
+      );
+      expect(fetchApi).not.toHaveBeenCalled();
+    },
+  );
 
   it("records a refused call by its error token alone", () => {
     info.mockClear();

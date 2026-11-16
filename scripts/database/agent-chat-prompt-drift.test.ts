@@ -202,14 +202,14 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261114100500', '20261101021046', null\)/u,
+    /values \('20261116100500', '20261101021046', null\)/u,
   );
 });
 
 test("version 3 is version 2 with two search tool paragraphs before the last one", () => {
   const previous = readFileSync(
     new URL(
-      "../../supabase/migrations/20261114100200_agent_chat_turn_prompt_v2.sql",
+      "../../supabase/migrations/20261116100200_agent_chat_turn_prompt_v2.sql",
       import.meta.url,
     ),
     "utf8",

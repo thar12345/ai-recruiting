@@ -53,3 +53,29 @@ export function createSlack(
     recordCall: recordSlackCall,
   });
 }
+
+/**
+ * The Slack port for internal Provena messages that are not client approval:
+ * today only the interested-reply alert. It needs the bot token and the
+ * internal channel, and deliberately not `SLACK_CLIENT_APPROVAL_ENABLED`,
+ * because the alert never reaches a client.
+ */
+export function createInternalSlack(
+  config: Pick<
+    WorkflowsConfig,
+    "slackBotToken" | "slackInterestedReplyChannelId"
+  >,
+  options: SlackClientOptions,
+): SlackPort {
+  if (
+    config.slackBotToken === undefined ||
+    config.slackInterestedReplyChannelId === undefined
+  ) {
+    return unavailableSlackPort;
+  }
+  return createSlackClient({
+    botToken: config.slackBotToken,
+    fetchApi: options.fetchApi,
+    recordCall: recordSlackCall,
+  });
+}
