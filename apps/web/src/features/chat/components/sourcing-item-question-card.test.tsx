@@ -29,11 +29,15 @@ import {
 import { toToolCallView } from "@/features/chat/tool-result-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { SourcingQuestionCard } from "./sourcing-question-card";
+import { SourcingItemQuestionCard } from "./sourcing-item-question-card";
 
 function modelOf(data: Parameters<typeof okCall<"sourcing_question">>[1]) {
   const { view } = toToolCallView(okCall("sourcing_question", data));
-  if (view.state !== "ready" || !("whyAsking" in view.model)) {
+  if (
+    view.state !== "ready" ||
+    !("form" in view.model) ||
+    view.model.form !== "item"
+  ) {
     throw new Error("expected a ready question");
   }
   return view.model;
@@ -86,7 +90,7 @@ function renderCard(
   );
   return renderWithIntl(
     wrap(
-      <SourcingQuestionCard
+      <SourcingItemQuestionCard
         model={modelOf(data)}
         onSend={props.onSend ?? vi.fn()}
         sendDisabled={props.sendDisabled ?? false}
@@ -100,7 +104,7 @@ beforeEach(() => {
   mocks.save.mockResolvedValue({ status: "saved", versionNumber: 3 });
 });
 
-describe("SourcingQuestionCard while the brief waits on it", () => {
+describe("SourcingItemQuestionCard while the brief waits on it", () => {
   const waiting = (item: "compensation" | "location" | "target_companies") =>
     context(briefWith({}, item));
 
@@ -120,7 +124,7 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
     expect(screen.getByLabelText("Or answer in your own words")).toBeVisible();
   });
 
-  it("also waits when the brief's pending question is a card that carries the same call", () => {
+  it("does not wait on a card, even one that carries the same call", () => {
     const card = sourcingBriefPendingQuestionSchema.parse({
       kind: "card",
       questions: [
@@ -151,7 +155,8 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
       sourcingQuestionLocationFixture,
       context({ ...briefWith({}, null), pendingQuestion: card }),
     );
-    expect(screen.getByLabelText("Or answer in your own words")).toBeVisible();
+    expect(screen.getByText("Not answered in this chat")).toBeVisible();
+    expect(screen.queryByLabelText("Or answer in your own words")).toBeNull();
   });
 
   it("offers Any on a required item and Skip only on an optional one", () => {
@@ -343,7 +348,7 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
   });
 });
 
-describe("SourcingQuestionCard once the item is settled", () => {
+describe("SourcingItemQuestionCard once the item is settled", () => {
   const answeredLocation = context(
     briefWith(
       {
@@ -433,12 +438,12 @@ describe("SourcingQuestionCard once the item is settled", () => {
   });
 });
 
-describe("SourcingQuestionCard in the design-system preview", () => {
+describe("SourcingItemQuestionCard in the design-system preview", () => {
   it("is a live form that sends every answer to the agent as a message", async () => {
     const onSend = vi.fn();
     renderWithIntl(
       <SourcingBriefPreviewProvider>
-        <SourcingQuestionCard
+        <SourcingItemQuestionCard
           model={modelOf(sourcingQuestionLocationFixture)}
           onSend={onSend}
           sendDisabled={false}
@@ -455,14 +460,14 @@ describe("SourcingQuestionCard in the design-system preview", () => {
   });
 });
 
-describe("SourcingQuestionCard on a chat page with no brief to answer into", () => {
+describe("SourcingItemQuestionCard on a chat page with no brief to answer into", () => {
   it.each([
     ["no provider at all", "none"],
     ["a provider holding no brief", "null"],
   ] as const)("offers no way to answer with %s", (_name, how) => {
     const onSend = vi.fn();
     const card = (
-      <SourcingQuestionCard
+      <SourcingItemQuestionCard
         model={modelOf(sourcingQuestionLocationFixture)}
         onSend={onSend}
         sendDisabled={false}

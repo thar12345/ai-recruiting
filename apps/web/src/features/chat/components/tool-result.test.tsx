@@ -9,6 +9,7 @@ vi.mock("@/features/chat/conversation-actions", () => ({
 }));
 vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: vi.fn(),
+  saveSourcingBriefCardAnswersAction: vi.fn(),
 }));
 vi.mock("@/features/chat/role-transcript-actions", () => ({
   submitChatRoleTranscriptAction: vi.fn(),
@@ -43,6 +44,7 @@ import {
   sourcingPackEmptyFixture,
   sourcingBriefFixture,
   companyLookupFixture,
+  sourcingQuestionCardFixture,
   sourcingQuestionLocationFixture,
   sourcingRunVerdictsFixture,
   sourcingPackFixture,
@@ -182,6 +184,27 @@ describe("tool result components", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Details expired");
     },
   );
+
+  it("draws a question card result as the card, and the single question as the older card", () => {
+    const card = renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_question", sourcingQuestionCardFixture)}
+      />,
+    );
+    expect(
+      screen.getByText("1. Which companies should I look at?"),
+    ).toBeVisible();
+    expect(screen.getByText("Not answered in this chat")).toBeVisible();
+    card.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_question", sourcingQuestionLocationFixture)}
+      />,
+    );
+    expect(screen.getByText("Location")).toBeVisible();
+    expect(screen.getByText("Not answered in this chat")).toBeVisible();
+  });
 
   it("draws a finished rename as nothing at all", () => {
     const { container } = renderWithIntl(

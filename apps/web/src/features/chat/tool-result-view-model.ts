@@ -115,8 +115,9 @@ export type SourcingQuestionSuggestionModel = Readonly<{
   providerCompanyId: string | null;
 }>;
 
-/** One question about one brief item, and what the card needs to ask it. */
-export type SourcingQuestionModel = Readonly<{
+/** One question about one brief item, as the single-question form asks it. */
+export type SourcingQuestionItemModel = Readonly<{
+  form: "item";
   itemKey: SourcingBriefV1ItemKey;
   progress: ToolResultData<"sourcing_brief">["progress"];
   required: boolean;
@@ -127,6 +128,45 @@ export type SourcingQuestionModel = Readonly<{
   versionNumber: number;
   whyAsking: string;
 }>;
+
+/** Where a recommended answer came from: the Brain section, when it names one. */
+export type SourcingQuestionRecommendedFromModel = Readonly<{
+  section: string | null;
+  source: "agent" | "company_brain" | "job_description" | "role_brain";
+}>;
+
+export type SourcingQuestionCardOptionModel = Readonly<{
+  /** The typed answer a choice option records; null for a company option. */
+  answer: unknown;
+  label: string;
+  /** Set for a company option: the provider id of a company a lookup returned. */
+  providerCompanyId: string | null;
+  recommended: boolean;
+}>;
+
+/** One question of a card, with what the card needs to draw and answer it. */
+export type SourcingQuestionCardQuestionModel = Readonly<{
+  itemKey: SourcingBriefItemKey;
+  kind: "choice" | "companies";
+  options: readonly SourcingQuestionCardOptionModel[];
+  /** What naming a company means; null for a choice question. */
+  quantifier: "any" | "current" | null;
+  recommendedFrom: SourcingQuestionRecommendedFromModel;
+  required: boolean;
+  text: string;
+}>;
+
+/** A card of one to three questions with recommended answers. */
+export type SourcingQuestionCardModel = Readonly<{
+  form: "card";
+  questions: readonly SourcingQuestionCardQuestionModel[];
+  roleId: string;
+  toolCallId: string;
+  versionNumber: number;
+}>;
+
+export type SourcingQuestionModel =
+  SourcingQuestionCardModel | SourcingQuestionItemModel;
 
 export type CompanyLookupRowModel = Readonly<{
   description: string | null;
@@ -744,12 +784,42 @@ function toSourcingRunVerdictsModel(
 function toSourcingQuestionModel(
   data: ToolResultData<"sourcing_question">,
 ): SourcingQuestionModel {
-  const itemKey = "kind" in data ? null : v1ItemKey(data.itemKey);
-  if ("kind" in data || itemKey === null) {
-    // parseKnown refuses these until the question card draws them.
-    throw new Error("This question result has no view yet.");
+  if ("kind" in data) {
+    return {
+      form: "card",
+      questions: data.questions.map((question) => ({
+        itemKey: question.itemKey,
+        kind: question.kind,
+        options: question.options.map((option) => ({
+          answer: "answer" in option ? option.answer : null,
+          label: option.label,
+          providerCompanyId:
+            "providerCompanyId" in option ? option.providerCompanyId : null,
+          recommended: option.recommended,
+        })),
+        quantifier: question.kind === "companies" ? question.quantifier : null,
+        recommendedFrom: {
+          section:
+            "section" in question.recommendedFrom
+              ? question.recommendedFrom.section
+              : null,
+          source: question.recommendedFrom.source,
+        },
+        required: question.required,
+        text: question.text,
+      })),
+      roleId: data.roleId,
+      toolCallId: data.toolCallId,
+      versionNumber: data.versionNumber,
+    };
+  }
+  const itemKey = v1ItemKey(data.itemKey);
+  if (itemKey === null) {
+    // parseKnown refuses these: a question about an item the single form never asked.
+    throw new Error("This question result has no view.");
   }
   return {
+    form: "item",
     itemKey,
     progress: data.progress,
     required: data.required,
@@ -1779,17 +1849,14 @@ function v1ItemKey(key: string): SourcingBriefV1ItemKey | null {
   return sourcingBriefV1ItemKeys.find((candidate) => candidate === key) ?? null;
 }
 
-/**
- * A `sourcing_question` result no view draws yet: the card form, or a question
- * about an item the brief does not ask.
- */
+/** A `sourcing_question` result in the single-question form about an item that form never asked. */
 function isUndrawableQuestionResult(state: unknown): boolean {
   if (typeof state !== "object" || state === null || !("data" in state)) {
     return false;
   }
   const { data } = state;
   if (typeof data !== "object" || data === null) return false;
-  if ("kind" in data && data.kind === "card") return true;
+  if ("kind" in data && data.kind === "card") return false;
   return (
     "itemKey" in data &&
     typeof data.itemKey === "string" &&

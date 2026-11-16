@@ -36,6 +36,7 @@ vi.mock("@/features/chat/runtime/running-turn-poller", () => ({
 }));
 vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: vi.fn(),
+  saveSourcingBriefCardAnswersAction: vi.fn(),
 }));
 vi.mock("@/features/chat/role-transcript-actions", () => ({
   submitChatRoleTranscriptAction: vi.fn(),

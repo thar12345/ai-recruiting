@@ -526,6 +526,161 @@ export const sourcingQuestionOptionalFixture: ToolResultData<"sourcing_question"
 
 export const sourcingQuestionToolCallId = questionToolCallId;
 
+const questionCardToolCallId = "00000000-0000-4000-8000-000000000e94";
+
+/**
+ * A card of three questions as the agent asks them: target companies a lookup
+ * returned, the kind of company the Role Brain suggests, and a seniority range
+ * the job description suggests, each with its recommended answer.
+ */
+export const sourcingQuestionCardFixture: Extract<
+  ToolResultData<"sourcing_question">,
+  { kind: "card" }
+> = {
+  kind: "card",
+  questions: [
+    {
+      itemKey: "target_companies",
+      kind: "companies",
+      options: [
+        {
+          label: "Stripe",
+          providerCompanyId: "stripe-com",
+          recommended: true,
+        },
+        {
+          label: "Plaid",
+          providerCompanyId: "plaid-com",
+          recommended: true,
+        },
+        { label: "Ramp", providerCompanyId: "ramp-com", recommended: true },
+        { label: "Brex", providerCompanyId: "brex-com", recommended: false },
+        {
+          label: "Adyen",
+          providerCompanyId: "adyen-com",
+          recommended: false,
+        },
+      ],
+      quantifier: "any",
+      recommendedFrom: { section: "competitor", source: "company_brain" },
+      required: false,
+      text: "Which companies should I look at?",
+    },
+    {
+      itemKey: "company_type",
+      kind: "choice",
+      options: [
+        {
+          answer: {
+            any: false,
+            description: null,
+            fundingStages: ["series_b", "series_c"],
+            highGrowth: null,
+            industries: ["Fintech"],
+            minTotalRaisedUsd: null,
+          },
+          label: "Fintech, Series B+",
+          recommended: true,
+        },
+        {
+          answer: {
+            any: false,
+            description: null,
+            fundingStages: [],
+            highGrowth: true,
+            industries: [],
+            minTotalRaisedUsd: 100_000_000,
+          },
+          label: "High-growth startups that raised $100M+",
+          recommended: false,
+        },
+        {
+          answer: {
+            any: false,
+            description: "Large public technology companies",
+            fundingStages: ["ipo"],
+            highGrowth: null,
+            industries: [],
+            minTotalRaisedUsd: null,
+          },
+          label: "Large public tech companies",
+          recommended: false,
+        },
+        {
+          answer: {
+            any: true,
+            description: null,
+            fundingStages: [],
+            highGrowth: null,
+            industries: [],
+            minTotalRaisedUsd: null,
+          },
+          label: "Any",
+          recommended: false,
+        },
+      ],
+      recommendedFrom: {
+        citation: {
+          ordinal: 2,
+          roleBrainVersionId: chatFixtureIds.versionA1,
+          section: "target_background",
+        },
+        section: "target_background",
+        source: "role_brain",
+      },
+      required: false,
+      text: "What kind of companies?",
+    },
+    {
+      itemKey: "seniority",
+      kind: "choice",
+      options: [
+        {
+          answer: {
+            any: false,
+            leadsTeam: null,
+            levels: [],
+            maxYears: 5,
+            minYears: 3,
+          },
+          label: "3-5 years",
+          recommended: false,
+        },
+        {
+          answer: {
+            any: false,
+            leadsTeam: null,
+            levels: [],
+            maxYears: 8,
+            minYears: 5,
+          },
+          label: "5-8 years",
+          recommended: true,
+        },
+        {
+          answer: {
+            any: false,
+            leadsTeam: null,
+            levels: [],
+            maxYears: null,
+            minYears: 8,
+          },
+          label: "8+ years",
+          recommended: false,
+        },
+      ],
+      recommendedFrom: { source: "job_description" },
+      required: false,
+      text: "How many years of experience?",
+    },
+  ],
+  roleId: chatFixtureIds.roleA1,
+  toolCallId: questionCardToolCallId,
+  versionNumber: 2,
+};
+
+export const sourcingQuestionCardToolCallId = questionCardToolCallId;
+
 export const companyLookupFixture: ToolResultData<"company_lookup_results"> = {
   companies: [
     {

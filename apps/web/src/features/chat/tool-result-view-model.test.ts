@@ -61,6 +61,8 @@ import {
   sourcingFindMoreProposalFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
+  sourcingQuestionCardFixture,
+  sourcingQuestionCardToolCallId,
   sourcingQuestionCompaniesFixture,
   sourcingQuestionLocationFixture,
   sourcingPackEmptyFixture,
@@ -512,6 +514,7 @@ describe("role results", () => {
       kind: "sourcing_question",
       view: {
         model: {
+          form: "item",
           itemKey: "location",
           progress: { aboutTotal: 6, questionNumber: 3 },
           required: true,
@@ -541,6 +544,85 @@ describe("role results", () => {
           ],
         },
       },
+    });
+  });
+
+  it("maps a card to its questions with their options, recommendations and where they came from", () => {
+    const { view } = toToolCallView(
+      okCall("sourcing_question", sourcingQuestionCardFixture),
+    );
+    if (
+      view.state !== "ready" ||
+      !("form" in view.model) ||
+      view.model.form !== "card"
+    ) {
+      throw new Error("expected a ready card");
+    }
+    expect(view.model).toMatchObject({
+      form: "card",
+      roleId: ids.roleA1,
+      toolCallId: sourcingQuestionCardToolCallId,
+      versionNumber: 2,
+    });
+    const [companies, companyType, seniority] = view.model.questions;
+    expect(companies).toEqual({
+      itemKey: "target_companies",
+      kind: "companies",
+      options: [
+        {
+          answer: null,
+          label: "Stripe",
+          providerCompanyId: "stripe-com",
+          recommended: true,
+        },
+        {
+          answer: null,
+          label: "Plaid",
+          providerCompanyId: "plaid-com",
+          recommended: true,
+        },
+        {
+          answer: null,
+          label: "Ramp",
+          providerCompanyId: "ramp-com",
+          recommended: true,
+        },
+        {
+          answer: null,
+          label: "Brex",
+          providerCompanyId: "brex-com",
+          recommended: false,
+        },
+        {
+          answer: null,
+          label: "Adyen",
+          providerCompanyId: "adyen-com",
+          recommended: false,
+        },
+      ],
+      quantifier: "any",
+      recommendedFrom: { section: "competitor", source: "company_brain" },
+      required: false,
+      text: "Which companies should I look at?",
+    });
+    expect(companyType).toMatchObject({
+      itemKey: "company_type",
+      kind: "choice",
+      quantifier: null,
+      recommendedFrom: { section: "target_background", source: "role_brain" },
+    });
+    expect(companyType?.options[0]).toMatchObject({
+      answer: {
+        fundingStages: ["series_b", "series_c"],
+        industries: ["Fintech"],
+      },
+      label: "Fintech, Series B+",
+      providerCompanyId: null,
+      recommended: true,
+    });
+    expect(seniority?.recommendedFrom).toEqual({
+      section: null,
+      source: "job_description",
     });
   });
 
@@ -1222,39 +1304,13 @@ describe("parseToolCallPart", () => {
     expect(toToolCallView(part.call)).toEqual(viewOfV1);
   });
 
-  it("leaves a question result the card does not draw yet unsupported", () => {
+  it("draws a card, and leaves a single question about an item that form never asked unsupported", () => {
     const ok = (data: unknown) => ({ data, replayed: false, status: "ok" });
-    const cardForm = {
-      kind: "card",
-      questions: [
-        {
-          itemKey: "seniority",
-          kind: "choice",
-          options: [
-            {
-              answer: {
-                any: true,
-                leadsTeam: null,
-                levels: [],
-                maxYears: null,
-                minYears: null,
-              },
-              label: "Any",
-              recommended: true,
-            },
-          ],
-          recommendedFrom: { source: "agent" },
-          required: true,
-          text: "How senior?",
-        },
-      ],
-      roleId: ids.roleA1,
-      toolCallId: sourcingQuestionLocationFixture.toolCallId,
-      versionNumber: 2,
-    };
-    expect(parseToolCallPart(call("sourcing_question", ok(cardForm)))).toEqual(
-      unsupported,
-    );
+    expect(
+      parseToolCallPart(
+        call("sourcing_question", ok(sourcingQuestionCardFixture)),
+      ),
+    ).toMatchObject({ call: { kind: "sourcing_question" }, type: "tool" });
     expect(
       parseToolCallPart(
         call(
@@ -1268,6 +1324,34 @@ describe("parseToolCallPart", () => {
         call("sourcing_question", ok(sourcingQuestionLocationFixture)),
       ),
     ).toMatchObject({ call: { kind: "sourcing_question" }, type: "tool" });
+  });
+
+  it("leaves a malformed card unsupported", () => {
+    const ok = (data: unknown) => ({ data, replayed: false, status: "ok" });
+    const first = sourcingQuestionCardFixture.questions[0];
+    if (first === undefined) throw new Error("the fixture has questions");
+    const noRecommended = {
+      ...sourcingQuestionCardFixture,
+      questions: [
+        {
+          ...first,
+          options: first.options.map((option) => ({
+            ...option,
+            recommended: false,
+          })),
+        },
+      ],
+    };
+    const tooMany = {
+      ...sourcingQuestionCardFixture,
+      questions: [...sourcingQuestionCardFixture.questions, first],
+    };
+    const empty = { ...sourcingQuestionCardFixture, questions: [] };
+    for (const data of [noRecommended, tooMany, empty]) {
+      expect(parseToolCallPart(call("sourcing_question", ok(data)))).toEqual(
+        unsupported,
+      );
+    }
   });
 
   it("returns a typed call for a pack and refuses one whose verdicts do not match its requirements", () => {

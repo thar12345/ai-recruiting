@@ -1077,6 +1077,63 @@
             "roleBrainNotReady": "Approve the Role's current Role Brain on its Overview before answering.",
             "turnRunning": "A reply is still running. Answer when it has finished.",
             "unavailable": "That answer could not be saved right now. Try again in a moment."
+          },
+          "card": {
+            "title": "A few questions to sharpen the search",
+            "intro": "Recommended answers are already selected. Change any, skip, or send as is.",
+            "numbered": "{number, number}. {question}",
+            "recommended": "Recommended",
+            "optionsLabel": "Answers for {question}",
+            "flagsLabel": "Skip or not sure about {question}",
+            "skipLabel": "Skip {question}",
+            "notSure": "Not sure",
+            "notSureLabel": "Not sure about {question}",
+            "answered": "{answered, number} of {total, number} answered",
+            "send": "Send answers",
+            "noteToggle": "Add a note",
+            "noteLabel": "Note for the agent",
+            "noteHint": "Press Ctrl+Enter to send.",
+            "summaryTitle": "Your answers",
+            "saved": "Saved",
+            "skipped": "Skipped",
+            "notSureAnswer": "Not sure",
+            "noAnswer": "No answer",
+            "answeredValue": "Answered",
+            "edit": "Edit your answers",
+            "sentMessage": "I answered your questions.",
+            "sentMessageWithNote": "I answered your questions. {note}",
+            "noteMessage": "A note about my answers: {note}",
+            "editSavedMessage": "I changed my answers.",
+            "editSavedMessageWithNote": "I changed my answers. {note}",
+            "editMessage": "I changed my answers: {changes}.",
+            "editMessageWithNote": "I changed my answers: {changes}. {note}",
+            "changeLine": "{question} to {answer}",
+            "recommendedFrom": {
+              "roleBrain": {
+                "mustHave": "Recommended from the Role Brain's must-haves",
+                "niceToHave": "Recommended from the Role Brain's nice-to-haves",
+                "antiPattern": "Recommended from the Role Brain's anti-patterns",
+                "targetCompany": "Recommended from the Role Brain's target companies",
+                "targetBackground": "Recommended from the Role Brain's target background",
+                "salaryBand": "Recommended from the Role Brain's salary band",
+                "locationRule": "Recommended from the Role Brain's location rule",
+                "seniority": "Recommended from the Role Brain's seniority",
+                "sellingPoint": "Recommended from the Role Brain's selling points"
+              },
+              "companyBrain": {
+                "whatTheyDo": "Recommended from what the Company Brain says the company does",
+                "customersAndBusinessModel": "Recommended from the Company Brain's customers and business model",
+                "competitor": "Recommended from the Company Brain's competitors",
+                "technologyAndEngineering": "Recommended from the Company Brain's technology and engineering",
+                "stageAndFunding": "Recommended from the Company Brain's stage and funding",
+                "growthAndMomentum": "Recommended from the Company Brain's growth and momentum",
+                "foundersAndTeam": "Recommended from the Company Brain's founders and team",
+                "sellingPoint": "Recommended from the Company Brain's selling points",
+                "talentSource": "Recommended from the Company Brain's talent sources"
+              },
+              "jobDescription": "Recommended from the job description",
+              "agent": "Recommended by Provena"
+            }
           }
         }
       }
@@ -5644,6 +5701,7 @@
         "required": "Required question",
         "companyChoices": "With company choices",
         "optional": "Optional question",
+        "recommendedCard": "Card with recommended answers",
         "packLoading": "Loading",
         "packError": "Could not load",
         "packNotReady": "Search not finished",

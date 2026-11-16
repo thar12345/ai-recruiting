@@ -50,6 +50,7 @@ import {
   sourcingRunVerdictsFixture,
   sourcingRunVerdictsSampleFixture,
   sourcingBriefEmptyFixture,
+  sourcingQuestionCardFixture,
   sourcingQuestionCompaniesFixture,
   sourcingQuestionLocationFixture,
   sourcingQuestionOptionalFixture,
@@ -247,6 +248,7 @@ type StateId =
   | "partiallyExecuted"
   | "partlyAnswered"
   | "optional"
+  | "recommendedCard"
   | "pending"
   | "approvalBatch"
   | "executedBatch"
@@ -776,6 +778,11 @@ function ToolResults() {
         <Sample state="optional">
           <ToolResultView
             call={okCall("sourcing_question", sourcingQuestionOptionalFixture)}
+          />
+        </Sample>
+        <Sample state="recommendedCard">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionCardFixture)}
           />
         </Sample>
       </Group>
