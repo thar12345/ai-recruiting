@@ -29,6 +29,7 @@ import type {
   ConversationTurnView,
   ConversationView as ConversationViewModel,
 } from "@/features/chat/conversation-view-model";
+import { RoleTranscriptProvider } from "@/features/chat/role-transcript-context";
 import { useChatRuntime } from "@/features/chat/runtime/chat-runtime-provider";
 import type { LiveTurn } from "@/features/chat/runtime/live-turn";
 import { RunningTurnPoller } from "@/features/chat/runtime/running-turn-poller";
@@ -156,7 +157,41 @@ export function ConversationView({
   );
 }
 
-function ConversationBody({
+/**
+ * What a transcript card in this chat can do: only the owner of a live chat
+ * submits, and the Member's last message, the live one included, is offered as
+ * the text to start from. The card copies it into its own box and sends nothing.
+ */
+function ConversationBody(
+  props: Readonly<{
+    focusOptions: ChatFocusOptions | null;
+    messageMaximumCharacters: number;
+    packReviewer: CandidateDecisionActor | null;
+    view: ConversationViewModel;
+  }>,
+) {
+  const { view } = props;
+  const runtime = useChatRuntime();
+  const latestMemberText =
+    drawnTurns(view, runtime.forConversation(view.id).live)
+      .map((turn) => turn.memberText)
+      .filter((text): text is string => text !== null)
+      .at(-1) ?? null;
+  const access = !view.isOwner
+    ? "not_owner"
+    : view.archived
+      ? "archived"
+      : "owner";
+  return (
+    <RoleTranscriptProvider
+      value={{ access, conversationId: view.id, latestMemberText }}
+    >
+      <ConversationBodyContent {...props} />
+    </RoleTranscriptProvider>
+  );
+}
+
+function ConversationBodyContent({
   focusOptions,
   messageMaximumCharacters,
   packReviewer,

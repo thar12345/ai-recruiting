@@ -402,6 +402,13 @@ const samples = {
     proposalId: guid,
     trainingUse: "denied",
   },
+  role_transcript_request: {
+    company,
+    mode: "extract",
+    roleBrainState: "absent",
+    roleId: guid,
+    title: "Staff Engineer",
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -534,6 +541,20 @@ describe("tool result data schemas", () => {
     expect(parse({ ...sample, name: "n".repeat(201) })).toBe(false);
     expect(parse({ ...sample, primaryDomain: "d".repeat(254) })).toBe(false);
     expect(parse({ ...sample, extra: 1 })).toBe(false);
+  });
+
+  it("describes a transcript request without a transcript: the Role, its Company and what submitting does", () => {
+    const request = toolResultDataSchemas.role_transcript_request;
+    const sample = samples.role_transcript_request;
+    const parse = (value: unknown) => request.safeParse(value).success;
+    expect(parse(sample)).toBe(true);
+    expect(
+      parse({ ...sample, mode: "refine", roleBrainState: "approved" }),
+    ).toBe(true);
+    expect(parse({ ...sample, mode: "replace" })).toBe(false);
+    expect(parse({ ...sample, roleBrainState: "unknown" })).toBe(false);
+    expect(parse({ ...sample, transcriptText: "Manager: hello" })).toBe(false);
+    expect(parse({ ...sample, roleId: "not-a-guid" })).toBe(false);
   });
 
   it("bounds a decision proposal: its people, its reason and its size", () => {

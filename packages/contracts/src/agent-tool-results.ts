@@ -58,6 +58,7 @@ export const toolResultKinds = Object.freeze([
   "role_activation_proposal",
   "role_archive_proposal",
   "company_create_proposal",
+  "role_transcript_request",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -557,6 +558,25 @@ export const toolResultDataSchemas = Object.freeze({
     proposalId: z.guid(),
     trainingUse: z.enum(["allowed", "denied"]),
   }),
+  /**
+   * The Role a transcript is wanted for, so the chat can show a card where the
+   * Member pastes or uploads it. The result holds no transcript and nothing is
+   * written when it is made: the Member's submit on the card records the
+   * transcript and starts the extraction. `mode` says whether that extracts a
+   * first Role Brain or proposes changes to the current one.
+   */
+  role_transcript_request: z.strictObject({
+    company,
+    mode: z.enum(["extract", "refine"]),
+    roleBrainState: z.enum([
+      "absent",
+      "not_approved",
+      "approved",
+      "changed_since_approval",
+    ]),
+    roleId: z.guid(),
+    title: z.string(),
+  }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
     focus: z.strictObject({
@@ -894,6 +914,9 @@ export const toolResultSchemas = Object.freeze({
   ),
   company_create_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_create_proposal,
+  ),
+  role_transcript_request: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_transcript_request,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

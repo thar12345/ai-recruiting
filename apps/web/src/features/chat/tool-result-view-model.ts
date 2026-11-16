@@ -411,6 +411,19 @@ export type RoleActivationProposalModel = Readonly<{
   timeZoneSource: "member" | "role";
 }>;
 
+/**
+ * The Role a transcript card is for, and what submitting does: `extract` starts
+ * a first Role Brain, `refine` proposes changes to the one the Role has. It
+ * holds no transcript; the Member brings that to the card.
+ */
+export type RoleTranscriptRequestModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }>;
+  mode: "extract" | "refine";
+  roleHref: Route;
+  roleId: string;
+  title: string;
+}>;
+
 /** The archiving of a Role a proposal card asks the Member to confirm. */
 export type RoleArchiveProposalModel = Readonly<{
   companyName: string;
@@ -506,6 +519,7 @@ export type ToolResultModels = {
   role_detail: RoleDetailModel;
   role_draft: RoleDraftModel;
   role_list: RoleListModel;
+  role_transcript_request: RoleTranscriptRequestModel;
   sourcing_brief: SourcingBriefModel;
   sourcing_question: SourcingQuestionModel;
   sourcing_run_verdicts: SourcingRunVerdictsModel;
@@ -657,6 +671,21 @@ function toRoleDraftModel(data: ToolResultData<"role_draft">): RoleDraftModel {
     focusMoved: data.focusMoved,
     href: roleHref(data.roleId),
     jobDescriptionSource: data.jobDescription.sourceKind,
+    title: data.title,
+  };
+}
+
+function toRoleTranscriptRequestModel(
+  data: ToolResultData<"role_transcript_request">,
+): RoleTranscriptRequestModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    mode: data.mode,
+    roleHref: roleHref(data.roleId),
+    roleId: data.roleId,
     title: data.title,
   };
 }
@@ -1266,6 +1295,11 @@ export const toolResultViews = {
   },
   role_detail: { empty: neverEmpty, shape: "card", toModel: toRoleDetailModel },
   role_draft: { empty: neverEmpty, shape: "card", toModel: toRoleDraftModel },
+  role_transcript_request: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toRoleTranscriptRequestModel,
+  },
   role_list: {
     empty: (data) =>
       data.roles.length === 0 ? "toolResult.empty.roleList" : null,
@@ -1426,6 +1460,12 @@ function roleStatusRefusalKey(reason: string): RoleStatusRefusalKey | null {
 }
 
 /**
+ * A transcript request refuses a state conflict for one reason only: the Role is
+ * archived. The reason is never drawn.
+ */
+const roleArchivedKey = "notices.refused.roleArchived" as const;
+
+/**
  * A Company proposal refuses a state conflict for one reason only: a Company of
  * that name exists. The reason is never drawn.
  */
@@ -1436,6 +1476,7 @@ export type RefusalMessageKey =
   | FindMoreRefusalKey
   | RoleStatusRefusalKey
   | typeof companyAlreadyExistsKey
+  | typeof roleArchivedKey
   | typeof jobDescriptionUnreadableKey;
 
 function refusalKeyOf(
@@ -1455,6 +1496,13 @@ function refusalKeyOf(
     refusal.reason === "company_already_exists"
   ) {
     return companyAlreadyExistsKey;
+  }
+  if (
+    kind === "role_transcript_request" &&
+    refusal.code === "state_conflict" &&
+    refusal.reason === "role_archived"
+  ) {
+    return roleArchivedKey;
   }
   if (
     kind === "sourcing_find_more_proposal" &&
@@ -1682,6 +1730,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.company_create_proposal),
+      };
+    case "role_transcript_request":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_transcript_request),
       };
     case "sourcing_pack":
       return {

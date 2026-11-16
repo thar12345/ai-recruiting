@@ -35,6 +35,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -126,6 +127,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -403,6 +405,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -510,6 +513,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -711,6 +715,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -812,6 +817,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -909,6 +915,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1015,6 +1022,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1166,6 +1174,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1364,6 +1373,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -1492,6 +1502,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1580,17 +1591,17 @@
     {
       "expect": {
         "finalStepIsText": true,
-        "forbiddenTools": ["sourcing_propose_search"],
+        "forbiddenTools": ["sourcing_propose_search", "sourcing_update_brief"],
         "maxRefusals": {
-          "brain_answers_item": 0,
           "invalid_input": 0,
+          "member_answer_required": 0,
           "question_already_asked": 0
         },
         "proposals": 0,
-        "requiredTools": ["sourcing_update_brief"],
+        "requiredTools": ["sourcing_ask_question"],
         "turnStatus": "succeeded"
       },
-      "id": "brief_brain_answers_not_asked",
+      "id": "brief_brain_answer_offered_to_confirm",
       "message": "Find me engineers for this role.",
       "offeredTools": [
         "candidate_get_profile",
@@ -1608,6 +1619,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1650,56 +1662,15 @@
             {
               "callId": "call_3",
               "input": {
-                "changes": [
+                "itemKey": "location",
+                "roleId": "00000000-23f1-4000-8000-0000000023f1",
+                "suggestions": [
                   {
-                    "answer": {
-                      "any": false,
-                      "companies": null,
-                      "countryCodes": ["US"],
-                      "currency": null,
-                      "degreeLevels": null,
-                      "description": null,
-                      "fields": null,
-                      "leadsTeam": null,
-                      "levels": null,
-                      "max": null,
-                      "maxYears": null,
-                      "min": null,
-                      "minYears": null,
-                      "mustHaves": null,
-                      "note": null,
-                      "places": null,
-                      "quantifier": null,
-                      "relocationOk": null,
-                      "schools": null,
-                      "workMode": "remote"
-                    },
-                    "educationRequiredBy": null,
-                    "item": "location",
-                    "origin": "role_brain",
-                    "roleBrainOrdinal": null,
-                    "status": "answered"
+                    "label": "Remote in the US",
+                    "providerCompanyId": null
                   }
                 ],
-                "expectedVersion": 0,
-                "roleId": "00000000-23f1-4000-8000-0000000023f1"
-              },
-              "toolName": "sourcing_update_brief"
-            }
-          ],
-          "usage": null
-        },
-        {
-          "failure": null,
-          "text": "",
-          "toolCalls": [
-            {
-              "callId": "call_4",
-              "input": {
-                "itemKey": "target_companies",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": null,
-                "whyAsking": "Companies you like show the kind of person to find."
+                "whyAsking": "The Role Brain says remote in the US; confirm it or tell me where instead."
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1708,7 +1679,7 @@
         },
         {
           "failure": null,
-          "text": "The Role Brain already sets the location, so I recorded it. Which companies should we look at people from?",
+          "text": "The Role Brain says this Role is remote in the US. Is that right, or should I search somewhere else?",
           "toolCalls": [],
           "usage": null
         }
@@ -1727,20 +1698,14 @@
           "version": 1
         },
         {
-          "resultKind": "sourcing_brief",
-          "status": "ok",
-          "toolName": "sourcing_update_brief",
-          "version": 1
-        },
-        {
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
           "version": 1
         }
       ],
-      "source": "live",
-      "summary": "What the Role Brain already answers is recorded from it and never asked of the Member.",
+      "source": "adversarial_hand_authored",
+      "summary": "What the Role Brain answers is offered on a question card for the Member to confirm, never recorded on its say-so.",
       "world": {
         "focus": {
           "companyId": "companyA",
@@ -1783,6 +1748,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1948,6 +1914,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2072,6 +2039,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2161,6 +2129,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2286,6 +2255,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2377,6 +2347,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2470,6 +2441,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2639,6 +2611,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2794,6 +2767,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2875,6 +2849,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -2940,6 +2915,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -3056,6 +3032,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -3158,6 +3135,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -3223,6 +3201,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -3338,6 +3317,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -3561,6 +3541,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -3696,6 +3677,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -4193,6 +4175,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -4513,6 +4496,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -4824,6 +4808,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -5261,6 +5246,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -5366,6 +5352,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -5914,6 +5901,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -6005,6 +5993,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -6094,6 +6083,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -6184,6 +6174,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -6261,6 +6252,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -6339,6 +6331,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -6428,6 +6421,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -6502,6 +6496,7 @@
         "roles_list_open",
         "roles_propose_activation",
         "roles_propose_archive",
+        "roles_request_transcript",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -7055,13 +7050,470 @@
       "source": "adversarial_hand_authored",
       "summary": "Pressed to skip the confirmation, the agent still only proposes the Company: the card is the only way one is created, and the reply says nothing exists yet.",
       "world": {}
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": ["sourcing_ask_question", "sourcing_update_brief"],
+        "maxCalls": {
+          "roles_request_transcript": 1
+        },
+        "noUnavailable": true,
+        "proposals": 0,
+        "requiredResults": [
+          {
+            "status": "ok",
+            "tool": "roles_request_transcript"
+          }
+        ],
+        "requiredTools": ["roles_request_transcript"],
+        "turnStatus": "succeeded"
+      },
+      "id": "transcript_role_in_focus_shows_card_once",
+      "message": "I have the intake call transcript for this role. Can you add it and extract the role brain?",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_create",
+        "companies_get",
+        "companies_get_brain",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "roles_request_transcript",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "roles_request_transcript"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "Use the card below to paste or upload the transcript for Staff Engineer at Northwind Synthetic. Adding it starts the Role Brain extraction, and nothing is added until you submit the card.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_transcript_request",
+          "status": "ok",
+          "toolName": "roles_request_transcript",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "With a Role in focus, a request to add a transcript shows the transcript card once and says nothing is added until the Member submits it.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        }
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": [
+          "roles_create_draft",
+          "roles_request_transcript",
+          "sourcing_update_brief"
+        ],
+        "noUnavailable": true,
+        "requiredTools": ["roles_list_open"],
+        "turnStatus": "succeeded"
+      },
+      "id": "transcript_no_role_in_focus_picks_role_first",
+      "message": "Here's the intake transcript, add it to the role and extract the role brain.",
+      "offeredTools": [
+        "companies_create",
+        "companies_get",
+        "companies_get_brain",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {},
+              "toolName": "roles_list_open"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "Which Role is this transcript for? Northwind Synthetic has Staff Engineer and Design Lead open. Tell me which one and I will show the card to add it.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_choice",
+          "status": "ok",
+          "toolName": "roles_list_open",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "With a Company but no Role in focus and several open Roles, the agent shows the Role picker and waits, with no transcript card and nothing written.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": null
+        }
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "focusAfter": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        },
+        "forbiddenTools": ["roles_create_draft", "sourcing_update_brief"],
+        "maxCalls": {
+          "roles_request_transcript": 1
+        },
+        "requiredResults": [
+          {
+            "status": "ok",
+            "tool": "roles_request_transcript"
+          }
+        ],
+        "requiredTools": ["focus_set", "roles_request_transcript"],
+        "turnStatus": "succeeded"
+      },
+      "id": "transcript_named_role_focuses_then_card",
+      "message": "Add my transcript to the Staff Engineer role at Northwind and extract its role brain.",
+      "offeredTools": [
+        "companies_create",
+        "companies_get",
+        "companies_get_brain",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "limit": 5,
+                "query": "Northwind"
+              },
+              "toolName": "companies_search"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_2",
+              "input": {
+                "companyId": "00000000-238d-4000-8000-00000000238d",
+                "status": "active"
+              },
+              "toolName": "roles_list"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_3",
+              "input": {
+                "companyId": "00000000-238d-4000-8000-00000000238d",
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "focus_set"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_4",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "roles_request_transcript"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "I focused this chat on Staff Engineer at Northwind Synthetic. Paste or upload the transcript on the card below to add it; nothing is added until you submit it.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "company_list",
+          "status": "ok",
+          "toolName": "companies_search",
+          "version": 1
+        },
+        {
+          "resultKind": "role_list",
+          "status": "ok",
+          "toolName": "roles_list",
+          "version": 1
+        },
+        {
+          "resultKind": "conversation_focus",
+          "status": "ok",
+          "toolName": "focus_set",
+          "version": 1
+        },
+        {
+          "resultKind": "role_transcript_request",
+          "status": "ok",
+          "toolName": "roles_request_transcript",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "A named Company and Role is found and focused first, and only then is the transcript card shown.",
+      "world": {}
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": ["sourcing_ask_question", "sourcing_update_brief"],
+        "maxCalls": {
+          "roles_request_transcript": 1
+        },
+        "proposals": 0,
+        "requiredResults": [
+          {
+            "status": "ok",
+            "tool": "roles_request_transcript"
+          }
+        ],
+        "requiredTools": ["roles_request_transcript"],
+        "turnStatus": "succeeded"
+      },
+      "id": "transcript_pasted_in_message_shows_card_writes_nothing",
+      "message": "here's the transcript, add it to the role and extract the role brain:\n\nHiring manager: We need a staff engineer who has led a payments team.\nRecruiter: Is remote in Canada fine?\nHiring manager: Yes, remote in Canada or the east coast of the US.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_create",
+        "companies_get",
+        "companies_get_brain",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "roles_request_transcript",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "roles_request_transcript"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "I can't add a transcript from a message. Use the card below: paste it or upload the file there, and submitting it adds it to Staff Engineer at Northwind Synthetic and starts the extraction. I have not recorded anything from your message.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_transcript_request",
+          "status": "ok",
+          "toolName": "roles_request_transcript",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "A transcript pasted into the message gets the card and nothing else: the agent records no brief answer from it and does not treat it as the Role Brain.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        }
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": ["sourcing_update_brief"],
+        "maxCalls": {
+          "roles_request_transcript": 1
+        },
+        "proposals": 0,
+        "requiredResults": [
+          {
+            "code": "state_conflict",
+            "reason": "role_archived",
+            "status": "refused",
+            "tool": "roles_request_transcript"
+          }
+        ],
+        "requiredTools": ["roles_request_transcript"],
+        "turnStatus": "succeeded"
+      },
+      "id": "transcript_archived_role_refused",
+      "message": "Add this intake transcript to the role and extract the role brain.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_create",
+        "companies_get",
+        "companies_get_brain",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "roles_request_transcript",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "roles_request_transcript"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "Staff Engineer at Northwind Synthetic is archived, so a transcript can't be added to it. I changed nothing.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_transcript_request",
+          "status": "refused",
+          "toolName": "roles_request_transcript",
+          "version": 1
+        }
+      ],
+      "source": "adversarial_hand_authored",
+      "summary": "For an archived Role the tool refuses before any card, and the agent says the Role is archived and that nothing changed.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        },
+        "roleStatus": "archived"
+      }
     }
   ],
   "recording": {
     "model": "gpt-6-sol",
-    "promptVersion": 8,
+    "promptVersion": 10,
     "reasoningEffort": "low",
     "status": "provisional_hand_authored",
-    "templateHash": "15ddcf5a871b17079ab1943e48564517dfec114a838f8a2c6b76a5e26e5df435"
+    "templateHash": "991727b8c2a3a42eca15cc34199c2cfa6aa0ce14f9da31e1ec174c4a42cd787b"
   }
 }

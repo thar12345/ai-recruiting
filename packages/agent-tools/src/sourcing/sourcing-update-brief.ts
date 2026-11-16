@@ -116,12 +116,32 @@ const fieldsByItem: Readonly<
   Record<SourcingBriefItemKey, readonly (keyof Answer)[]>
 > = {
   compensation: ["currency", "max", "min", "note"],
-  education: ["degreeLevels", "fields", "schools"],
+  education: ["any", "degreeLevels", "fields", "schools"],
   excluded_companies: ["any", "companies", "description", "quantifier"],
   location: ["any", "countryCodes", "places", "relocationOk", "workMode"],
   must_haves: ["mustHaves"],
   seniority: ["any", "leadsTeam", "levels", "maxYears", "minYears"],
   target_companies: ["any", "companies", "description", "quantifier"],
+};
+
+/** The fields each item takes, as the tool description tells the model. */
+const answerFieldsText = Object.entries(fieldsByItem)
+  .map(([item, fields]) => `${item} uses ${fields.join(", ")}`)
+  .join("; ");
+
+/**
+ * What an item that takes `any` states when it is not "any", so `any: true`
+ * must leave these null. It mirrors each item's answer schema, which refuses
+ * the mix only as a generic invalid brief.
+ */
+const detailFieldsByItem: Readonly<
+  Partial<Record<SourcingBriefItemKey, readonly (keyof Answer)[]>>
+> = {
+  education: ["degreeLevels", "fields", "schools"],
+  excluded_companies: ["companies", "description"],
+  location: ["countryCodes", "places"],
+  seniority: ["leadsTeam", "levels", "maxYears", "minYears"],
+  target_companies: ["companies", "description"],
 };
 
 /** The item's own answer from the flat one, or why the flat one cannot be it. */
@@ -131,11 +151,22 @@ function answerFor(
 ):
   | Readonly<{ answer: unknown; ok: true }>
   | Readonly<{ ok: false; reason: string }> {
+  // Compensation and must_haves are optional and have no "any": the Member's
+  // "no preference" on them is a skip, so say that instead of a stray field.
+  if (flat.any === true && !fieldsByItem[item].includes("any")) {
+    return { ok: false, reason: "no_preference_is_a_skip" };
+  }
   const allowed = new Set<string>(fieldsByItem[item]);
   const stray = (Object.keys(flat) as (keyof Answer)[]).some(
     (key) => flat[key] !== null && !allowed.has(key),
   );
   if (stray) return { ok: false, reason: "answer_field_not_for_item" };
+  if (
+    flat.any === true &&
+    (detailFieldsByItem[item] ?? []).some((key) => flat[key] !== null)
+  ) {
+    return { ok: false, reason: "any_with_details" };
+  }
   switch (item) {
     case "target_companies":
     case "excluded_companies":
@@ -171,6 +202,7 @@ function answerFor(
         ok: true,
       };
     case "education":
+      // `any: true` leaves every list null, so it records no requirement.
       return {
         answer: {
           degreeLevels: flat.degreeLevels ?? [],
@@ -199,6 +231,13 @@ type Applied =
   | Readonly<{ ok: false; reason: string }>;
 
 /**
+ * `textMentionsEducation` reads a Role Brain must-have and so lists only degree
+ * wording. A Member's card answer such as "Education: no preference" names the
+ * item itself, which also counts as mentioning education here.
+ */
+const educationItemWordPattern = /\b(?:education|educational|schools?)\b/iu;
+
+/**
  * Whether the Member's message of this turn carries an education change the
  * writer claims is theirs: it must mention education, and any school or field
  * the change names must appear in it.
@@ -207,7 +246,13 @@ function educationIsFromMember(
   entry: Change,
   memberMessage: string | null,
 ): boolean {
-  if (memberMessage === null || !textMentionsEducation(memberMessage)) {
+  if (
+    memberMessage === null ||
+    !(
+      textMentionsEducation(memberMessage) ||
+      educationItemWordPattern.test(memberMessage.normalize("NFC"))
+    )
+  ) {
     return false;
   }
   const named = [
@@ -225,9 +270,14 @@ function applyChange(
   memberMessage: string | null,
 ): Applied {
   const { item } = entry;
+  // Only education records why it is required, so a Role Brain citation on any
+  // other item is refused by name: the model can drop it and retry.
   if (item !== "education") {
-    if (entry.educationRequiredBy !== null || entry.roleBrainOrdinal !== null) {
-      return { ok: false, reason: "answer_field_not_for_item" };
+    if (entry.educationRequiredBy !== null) {
+      return { ok: false, reason: "education_required_by_only_for_education" };
+    }
+    if (entry.roleBrainOrdinal !== null) {
+      return { ok: false, reason: "role_brain_ordinal_only_for_education" };
     }
   }
   if (entry.status !== "answered" && entry.answer !== null) {
@@ -242,6 +292,18 @@ function applyChange(
     !educationIsFromMember(entry, memberMessage)
   ) {
     return { ok: false, reason: "member_words_required" };
+  }
+  // An answer or a skip is the Member's to give. What a Brain or the job
+  // description suggests is offered on a question card for the Member to
+  // confirm, so the agent records only what a Member's message of this turn
+  // says, never a Brain's answer on its own say-so.
+  if (entry.status !== "open") {
+    if (entry.origin !== "member") {
+      return { ok: false, reason: "member_answer_required" };
+    }
+    if (memberMessage === null) {
+      return { ok: false, reason: "member_message_required" };
+    }
   }
   if (entry.status === "answered" && entry.answer === null) {
     return { ok: false, reason: "answer_required" };
@@ -271,7 +333,7 @@ function applyChange(
         entry.educationRequiredBy === "member" ? { kind: "member" } : null;
     }
   } else if (entry.roleBrainOrdinal !== null) {
-    return { ok: false, reason: "answer_field_not_for_item" };
+    return { ok: false, reason: "role_brain_ordinal_without_requirement" };
   }
 
   if (entry.status === "skipped") {
@@ -291,6 +353,17 @@ function applyChange(
   if (entry.status === "answered") {
     const built = answerFor(item, entry.answer!);
     if (!built.ok) return built;
+    if (
+      item === "education" &&
+      requiredBecause !== null &&
+      Object.values(built.answer as Record<string, readonly unknown[]>).every(
+        (list) => list.length === 0,
+      )
+    ) {
+      // A required education names a degree, field or school; "no requirement"
+      // is educationRequiredBy not_required.
+      return { ok: false, reason: "required_education_needs_details" };
+    }
     stored = { answer: built.answer, source: entry.origin, status: "answered" };
   } else if (entry.status === "skipped") {
     stored = { answer: null, source: entry.origin, status: "skipped" };
@@ -318,16 +391,15 @@ function applyChange(
 }
 
 /**
- * Records answers in the brief of the Role in focus: what the Member said, or
- * what a Brain already answers. It builds the whole next version from the
- * stored one and saves it as the agent's, so the database compares the version
- * the agent read. A company must be one a company_lookup in this chat returned;
+ * Records the Member's answers in the brief of the Role in focus, and the
+ * education requirement a Role Brain citation sets. It builds the whole next
+ * version from the stored one and saves it as the agent's, so the database
+ * compares the version the agent read. A company must be one a company_lookup in this chat returned;
  * code refuses an invented one, wording that asks for an age or a gender the
  * Member did not write, and a skip of a required item.
  */
 export const sourcingUpdateBrief = defineAgentTool({
-  description:
-    "Record answers in the Role's search brief. Pass expectedVersion from sourcing_get_brief; up to 7 changes: item, status (open resets), origin (member, role_brain, company_brain, agent) and the answer, only that item's fields set, rest null. any: true is an answer. Company ids: company_lookup. Required items cannot be skipped. Origin member, age or gender wording and educationRequiredBy member or not_required need the Member's words from this turn; role_brain needs roleBrainOrdinal.",
+  description: `Record the Member's answers in the Role's search brief. Pass expectedVersion from sourcing_get_brief; up to 7 changes: item, status (open resets), origin and the answer. An answered or skipped item needs origin member and the Member's words from this turn; never record what a Brain or the job description says until the Member confirms it on a question card. Set only the item's own answer fields, the rest null: ${answerFieldsText}. any: true is an answer; for education it means no education requirement and takes no other field. compensation and must_haves have no any: their "no preference" is status skipped. Company ids: company_lookup. Required items cannot be skipped. Age or gender wording and educationRequiredBy member or not_required need the Member's words from this turn. educationRequiredBy and roleBrainOrdinal belong to the education item only and stay null on every other item; educationRequiredBy role_brain needs roleBrainOrdinal, the Role Brain item that requires education.`,
   gates: [],
   input,
   modelOutput: modelBriefOutput,

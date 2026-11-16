@@ -73,6 +73,7 @@ describe("web authorization inventory", () => {
       "api/health/route.ts",
       "api/ready/route.ts",
       "api/roles/[roleId]/candidates/detail/route.ts",
+      "api/roles/[roleId]/role-brain/status/route.ts",
       "api/roles/[roleId]/sourcing/cards/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
       "api/roles/[roleId]/sourcing/status/route.ts",
@@ -176,6 +177,21 @@ describe("web authorization inventory", () => {
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(source.indexOf("await context.params"));
     expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
+  it("guards the Role Brain status poll before parsing params or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/roles/[roleId]/role-brain/status/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
@@ -391,6 +407,34 @@ describe("web authorization inventory", () => {
     expect(source).not.toContain("refresh(");
   });
 
+  it("checks the Member, the pilot, the owner of an open chat and the Role before a chat transcript is stored or extracted", () => {
+    const source = readFileSync(
+      path.join(sourceDirectory, "features/chat/role-transcript-actions.ts"),
+      "utf8",
+    );
+    const member = source.indexOf("await requireActiveMember()");
+    const pilot = source.indexOf("await assertChatPilot(");
+    const form = source.indexOf("readSubmission(formData)");
+    const owner = source.indexOf("await ownLiveConversation(");
+    const head = source.indexOf("loadAgentConversationHead(database");
+    const upload = source.indexOf("await prepareTranscriptUpload(");
+    const paste = source.indexOf("await prepareTranscriptPaste(");
+    const submit = source.indexOf("submitRoleTranscriptForExtraction(database");
+    expect(member).toBeGreaterThan(-1);
+    expect(member).toBeLessThan(pilot);
+    expect(pilot).toBeLessThan(form);
+    expect(form).toBeLessThan(owner);
+    expect(head).toBeGreaterThan(-1);
+    // The owner is answered before a file reaches Storage or anything is written.
+    expect(owner).toBeLessThan(upload);
+    expect(owner).toBeLessThan(paste);
+    expect(upload).toBeLessThan(submit);
+    expect(paste).toBeLessThan(submit);
+    // The text never reaches the agent: no turn, tool or proposal is involved.
+    expect(source).not.toContain("@provena/agent-tools");
+    expect(source).not.toContain("requestAgentTurn");
+  });
+
   it("checks the chat pilot right after the Member on the turn route", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/chat/turns/handler.ts"),
@@ -432,6 +476,7 @@ describe("web authorization inventory", () => {
       "features/chat/conversation-actions.ts",
       "features/chat/pack-decision-actions.ts",
       "features/chat/proposal-actions.ts",
+      "features/chat/role-transcript-actions.ts",
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/chat/sourcing-brief-actions.ts",
       "features/companies/company-creation-actions.ts",
@@ -484,6 +529,7 @@ describe("web authorization inventory", () => {
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/proposal-actions.ts",
+      "features/chat/role-transcript-actions.ts",
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/chat/sourcing-brief-actions.ts",
       "features/company-brain/company-brain-actions.ts",

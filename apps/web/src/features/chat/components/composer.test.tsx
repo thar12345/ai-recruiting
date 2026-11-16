@@ -122,4 +122,74 @@ describe("Composer", () => {
       expect.stringContaining(text),
     );
   });
+
+  describe("a paste longer than a message", () => {
+    const pasteOf = (text: string) => ({
+      clipboardData: { getData: () => text },
+    });
+    const notice =
+      "Too long for a message. To add a transcript to a Role, ask me to add it and use the card.";
+
+    it("is refused, not cut, and says where a transcript goes", () => {
+      renderWithIntl(<Harness initial="Hello" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+
+      // fireEvent returns false when the handler prevented the default paste.
+      expect(fireEvent.paste(box, pasteOf("a".repeat(8_000)))).toBe(false);
+
+      expect(box).toHaveValue("Hello");
+      expect(screen.getByRole("status")).toHaveTextContent(notice);
+      expect(box).toHaveAccessibleDescription(
+        expect.stringContaining("Too long for a message"),
+      );
+    });
+
+    it("is refused when the paste alone is over the limit", () => {
+      renderWithIntl(<Harness />);
+
+      expect(
+        fireEvent.paste(
+          screen.getByRole("textbox", { name: "Message" }),
+          pasteOf("a".repeat(120_000)),
+        ),
+      ).toBe(false);
+      expect(screen.getByText(notice)).toBeVisible();
+    });
+
+    it("lets a paste that fits through without a notice", () => {
+      renderWithIntl(<Harness initial="Hello" />);
+
+      expect(
+        fireEvent.paste(
+          screen.getByRole("textbox", { name: "Message" }),
+          pasteOf("a".repeat(7_995)),
+        ),
+      ).toBe(true);
+      expect(screen.queryByText(notice)).toBeNull();
+    });
+
+    it("counts the selection a paste replaces", () => {
+      renderWithIntl(<Harness initial={"b".repeat(5)} />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      (box as HTMLTextAreaElement).setSelectionRange(0, 5);
+
+      expect(fireEvent.paste(box, pasteOf("a".repeat(8_000)))).toBe(true);
+      expect(screen.queryByText(notice)).toBeNull();
+    });
+
+    it("takes the notice away once the Member types again or pastes something that fits", () => {
+      renderWithIntl(<Harness initial="Hello" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+
+      fireEvent.paste(box, pasteOf("a".repeat(9_000)));
+      expect(screen.getByText(notice)).toBeVisible();
+      fireEvent.change(box, { target: { value: "Hello there" } });
+      expect(screen.queryByText(notice)).toBeNull();
+
+      fireEvent.paste(box, pasteOf("a".repeat(9_000)));
+      expect(screen.getByText(notice)).toBeVisible();
+      fireEvent.paste(box, pasteOf("ok"));
+      expect(screen.queryByText(notice)).toBeNull();
+    });
+  });
 });

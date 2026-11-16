@@ -19,6 +19,7 @@ import {
   agentEvalHistoryLimit,
   agentEvalRuntimeGates,
   agentEvalPackPresets,
+  agentEvalRoleStatuses,
   agentEvalSourcingBriefPresets,
   type AgentEvalExpect,
   type AgentEvalFocus,
@@ -62,6 +63,7 @@ export type AgentChatEvalWorld = Readonly<{
   portScenarios?: NonNullable<AgentEvalWorld["portScenarios"]>;
   proposalScenario?: AgentToolFakeProposalScenario;
   roleBrainSections?: NonNullable<AgentEvalWorld["roleBrainSections"]>;
+  roleStatus?: NonNullable<AgentEvalWorld["roleStatus"]>;
   sourcingBrief?: NonNullable<AgentEvalWorld["sourcingBrief"]>;
   workspace?: NonNullable<AgentEvalWorld["workspace"]>;
 }>;
@@ -295,6 +297,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       "portScenarios",
       "proposalScenario",
       "roleBrainSections",
+      "roleStatus",
       "sourcingBrief",
       "workspace",
     ],
@@ -381,6 +384,12 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       record["roleBrainSections"],
       `${path}.roleBrainSections`,
       (entry, at) => text(entry, at, 80),
+    );
+  if ("roleStatus" in record)
+    world.roleStatus = oneOf(
+      record["roleStatus"],
+      `${path}.roleStatus`,
+      agentEvalRoleStatuses,
     );
   if ("sourcingBrief" in record)
     world.sourcingBrief = oneOf(

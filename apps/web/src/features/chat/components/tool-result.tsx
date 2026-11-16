@@ -46,6 +46,7 @@ import { RoleCard } from "@/features/chat/components/role-card";
 import { RoleChoiceCard } from "@/features/chat/components/role-choice-card";
 import { RoleDraftCard } from "@/features/chat/components/role-draft-card";
 import { RoleListCard } from "@/features/chat/components/role-list-card";
+import { RoleTranscriptCard } from "@/features/chat/components/role-transcript-card";
 import { SourcingBriefCard } from "@/features/chat/components/sourcing-brief-card";
 import { SourcingFeedbackCard } from "@/features/chat/components/sourcing-feedback-card";
 import { CompanyCreateProposalSummary } from "@/features/chat/components/company-create-proposal-summary";
@@ -102,6 +103,7 @@ export const toolResultComponents = {
   role_detail: RoleCard,
   role_draft: RoleDraftCard,
   role_list: RoleListCard,
+  role_transcript_request: RoleTranscriptCard,
   sourcing_brief: SourcingBriefCard,
   sourcing_feedback: SourcingFeedbackCard,
   sourcing_find_more_proposal: SourcingFindMoreProposalSummary,

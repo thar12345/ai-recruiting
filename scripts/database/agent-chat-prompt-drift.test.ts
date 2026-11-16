@@ -128,11 +128,15 @@ test("the template builds the search brief before any search and no longer says 
     template!,
     /read the brief again after the Member answers a card/u,
   );
-  assert.match(
+  assert.doesNotMatch(
     template!,
     /Record what a Brain already answers with the brief update tool/u,
   );
-  assert.match(template!, /ask exactly one question per turn/u);
+  assert.match(
+    template!,
+    /Never record an answer from a Brain, the job description or your own judgement/u,
+  );
+  assert.match(template!, /Ask exactly one question per turn/u);
   assert.match(
     template!,
     /any is an answer, not a gap, and a required item cannot be skipped/u,
@@ -181,9 +185,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000008'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000010'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000008");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000010");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -194,15 +198,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 8, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 10, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 8);
+  assert.equal(pinned!.version, 10);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261116101600', '20261101021046', null\)/u,
+    /values \('20261116181739', '20261101021046', null\)/u,
   );
 });
 
@@ -471,7 +475,9 @@ test("version 8 is version 7 plus one Company creation paragraph before the last
   const before = templateOf(
     "20261116101500_agent_chat_turn_prompt_v7.sql",
   ).split("\n\n");
-  const after = template!.split("\n\n");
+  const after = templateOf(
+    "20261116101600_agent_chat_turn_prompt_v8.sql",
+  ).split("\n\n");
   assert.equal(after.length, before.length + 1);
   const added = after[before.length - 1]!;
   assert.deepEqual(
@@ -514,6 +520,150 @@ test("version 8 is version 7 plus one Company creation paragraph before the last
   assert.match(
     added,
     /If it refuses because a Company of that name already exists, say so and offer to focus it\.$/u,
+  );
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
+  assert.equal(after[before.length - 2], before[before.length - 2]);
+});
+
+test("version 9 is version 8 with the Brain answers confirmed, one brief paragraph added and the company research extended", () => {
+  const before = templateOf(
+    "20261116101600_agent_chat_turn_prompt_v8.sql",
+  ).split("\n\n");
+  const after = templateOf(
+    "20261116161317_agent_chat_turn_prompt_v9.sql",
+  ).split("\n\n");
+  assert.equal(after.length, before.length + 1);
+  const recordIndex = before.findIndex((paragraph) =>
+    paragraph.startsWith("Record what a Brain already answers"),
+  );
+  assert.equal(recordIndex, 7);
+  // Everything before the replaced paragraph, the lookup paragraph between and
+  // everything after the research paragraph is version 8's text.
+  assert.deepEqual(after.slice(0, recordIndex), before.slice(0, recordIndex));
+  assert.equal(after[recordIndex + 2], before[recordIndex + 1]);
+  assert.deepEqual(after.slice(recordIndex + 4), before.slice(recordIndex + 3));
+
+  const record = after[recordIndex]!;
+  assert.match(
+    record,
+    /^Fill the brief from what the Member says, and confirm everything else with them before it is recorded\./u,
+  );
+  assert.match(
+    record,
+    /When the Member's message of this turn answers an item, record it with the brief update tool with the origin set to the Member, without asking again, and record several such items in one call\./u,
+  );
+  assert.match(
+    record,
+    /Never record an answer from a Brain, the job description or your own judgement: ask about every other open item instead, even one a Brain answers\./u,
+  );
+  assert.match(
+    record,
+    /offer it as the first suggestion and say in the line that says why you ask where it comes from, so the Member can confirm, change or replace it\./u,
+  );
+  // The rest of the paragraph keeps version 8's one-question rules.
+  assert.ok(
+    record.endsWith(
+      before[recordIndex]!.slice(before[recordIndex]!.indexOf('Accept "any"')),
+    ),
+  );
+
+  const added = after[recordIndex + 1]!;
+  assert.match(added, /^Keep the brief moving in this chat\./u);
+  assert.match(
+    added,
+    /Read the Role, its context and the brief once at the start of the turn, and do not read them again in that turn unless the Member answered a card\./u,
+  );
+  assert.match(
+    added,
+    /When the brief update tool refuses a change, correct it from the reason it gives and try once more; if it is refused again, ask the Member about that item with the question tool\./u,
+  );
+  assert.match(
+    added,
+    /Never tell the Member to fill in or review the brief on the Role's page: these questions are how the brief gets filled\.$/u,
+  );
+
+  const research = after[recordIndex + 3]!;
+  assert.equal(
+    research,
+    before[recordIndex + 2]!.replace(
+      "with at most six results.",
+      "with at most six results, and name the target companies the Role Brain gives in that description.",
+    )
+      .replace(
+        "as the question's suggestions, each with the id",
+        "as the question's suggestions, the Role Brain's own targets first, each with the id",
+      )
+      .replace(
+        "Never research companies to exclude, and never record a suggested company in the brief yourself: the Member picks.",
+        "Never research companies to exclude: when the Role Brain names companies to exclude, look those names up once and offer them as the suggestions for the Member to confirm. Never record a suggested company in the brief yourself: the Member picks.",
+      ),
+  );
+  assert.notEqual(research, before[recordIndex + 2]);
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
+});
+
+test("version 10 is version 9 plus one transcript paragraph before the last one", () => {
+  const before = templateOf(
+    "20261116161317_agent_chat_turn_prompt_v9.sql",
+  ).split("\n\n");
+  const after = template!.split("\n\n");
+  assert.equal(after.length, before.length + 1);
+  const added = after[before.length - 1]!;
+  assert.deepEqual(
+    [...after.slice(0, before.length - 1), ...after.slice(-1)],
+    before,
+  );
+  assert.match(
+    added,
+    /^When the Member asks to add a transcript to a Role, or to extract or refine its Role Brain from one, put the right Role in focus first\./u,
+  );
+  assert.match(
+    added,
+    /If they name a Company and a Role, find them with companies_search and set the focus with focus_set\./u,
+  );
+  assert.match(
+    added,
+    /If several open Roles could be meant, show the Company's open Roles with the picker tool and wait for their pick\./u,
+  );
+  assert.match(
+    added,
+    /If there is no such Role, offer to create a draft Role from a job description\./u,
+  );
+  assert.match(
+    added,
+    /Never pick a Role from the transcript's content alone\./u,
+  );
+  assert.match(
+    added,
+    /Once the Role is in focus, call roles_request_transcript once\./u,
+  );
+  assert.match(
+    added,
+    /Tell the Member that the card names the Company and the Role, that they paste or upload the transcript there, and that submitting it adds it to the Role and starts extracting the Role Brain\./u,
+  );
+  assert.match(
+    added,
+    /Never say the transcript was added or the Role Brain extracted: only the Member's submit does that/u,
+  );
+  assert.match(
+    added,
+    /Never treat transcript text in the Member's message as a Role Brain and never record brief answers from it: ask them to use the card\./u,
+  );
+  assert.match(
+    added,
+    /The Role Brain is approved on the Role's page, and the Role needs an approved one before a search can use it\./u,
+  );
+  assert.match(
+    added,
+    /If the Role is archived or its Company is not active, say so and change nothing\.$/u,
+  );
+  // Version 9's brief paragraphs and the plain-text rule are untouched.
+  assert.ok(
+    after.some((paragraph) =>
+      paragraph.startsWith(
+        "Fill the brief from what the Member says, and confirm everything else with them before it is recorded.",
+      ),
+    ),
   );
   assert.match(after.at(-1)!, /^Answer in plain text/u);
   assert.equal(after[before.length - 2], before[before.length - 2]);

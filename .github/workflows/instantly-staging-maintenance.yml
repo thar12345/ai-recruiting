@@ -1,0 +1,174 @@
+name: Maintain staging Instantly history
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Inspect is read-only; provision applies the reviewed additive migration; archive retires the exact historical staging resources
+        required: true
+        default: inspect
+        type: choice
+        options:
+          - inspect
+          - provision
+          - archive
+      reviewed_source_sha:
+        description: Exact reviewed main SHA with successful CI and Database push runs
+        required: true
+        type: string
+      confirm_project_ref:
+        description: Exact staging Supabase project reference
+        required: true
+        type: string
+      expected_web_deployment_id:
+        description: Exact currently retained staging web deployment ID
+        required: true
+        type: string
+      expected_workflow_deployment_id:
+        description: Exact currently retained staging workflows deployment ID
+        required: true
+        type: string
+      evidence_json:
+        description: For writes only, fresh JSON with evidenceObservedAt, maintenanceEvidence, workersDrained true, providerPaused true; archive also requires confirmSuppressPriorTestRecipient true
+        required: false
+        default: "{}"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+  deployments: read
+
+concurrency:
+  group: release-lane
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  maintenance:
+    name: Inspect or maintain the exact staging Instantly history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check out reviewed main source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require exact reviewed main checks and paused releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED_SOURCE_SHA: ${{ inputs.reviewed_source_sha }}
+          RELEASE_BATCHES_VARIABLE_PRESENT: ${{ contains(toJSON(vars), '"RELEASE_BATCHES_ENABLED"') }}
+        run: |
+          test "${GITHUB_REF}" = "refs/heads/main"
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
+          test "${REVIEWED_SOURCE_SHA}" = "${GITHUB_SHA}"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=push&per_page=100" | jq --exit-status --arg sha "${GITHUB_SHA}" '
+            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs |
+            all(["CI", "Database"][]; . as $name |
+              [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+              .status == "completed" and .conclusion == "success")
+          ' > /dev/null
+          test "${RELEASE_BATCHES_VARIABLE_PRESENT}" = "false"
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install checked dependencies
+        run: |
+          corepack enable pnpm
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+          pnpm install --frozen-lockfile
+      - name: Check out the approved immutable database source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ab539440bbbf488f39be5dd58c086d2148d1def4
+          path: .instantly-provisioning-source
+          persist-credentials: false
+      - name: Verify the approved database source and its main checks
+        working-directory: .instantly-provisioning-source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source_sha=ab539440bbbf488f39be5dd58c086d2148d1def4
+          test "$(git rev-parse HEAD)" = "${source_sha}"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${source_sha}&event=push&per_page=100" | jq --exit-status --arg sha "${source_sha}" '
+            [.workflow_runs[] | select(.head_sha == $sha and .head_branch == "main" and .event == "push")] as $runs |
+            all(["CI", "Database"][]; . as $name |
+              [$runs[] | select(.name == $name)] | sort_by(.created_at) | last |
+              .status == "completed" and .conclusion == "success")
+          ' > /dev/null
+      - name: Install the approved database source dependencies
+        working-directory: .instantly-provisioning-source
+        run: |
+          corepack install
+          test "$(pnpm --version)" = "11.24.0"
+          pnpm install --frozen-lockfile
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Require an unheld or paused blocked release lane
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BATCHES_ENABLED: ${{ vars.RELEASE_BATCHES_ENABLED }}
+        run: |
+          node scripts/infrastructure/release-batches-cli.ts manual "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" "${RELEASE_BATCHES_ENABLED}"
+      - name: Verify retained runtimes and execute the exact operation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_ENV: staging
+          APP_VERSION: ${{ github.sha }}
+          OPERATION: ${{ inputs.operation }}
+          REVIEWED_SOURCE_SHA: ${{ inputs.reviewed_source_sha }}
+          RELEASE_BATCHES_VARIABLE_PRESENT: ${{ contains(toJSON(vars), '"RELEASE_BATCHES_ENABLED"') }}
+          CONFIRM_PROJECT_REF: ${{ inputs.confirm_project_ref }}
+          EXPECTED_WEB_DEPLOYMENT_ID: ${{ inputs.expected_web_deployment_id }}
+          EXPECTED_WORKFLOW_DEPLOYMENT_ID: ${{ inputs.expected_workflow_deployment_id }}
+          EVIDENCE_JSON: ${{ inputs.evidence_json }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
+          WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ORG_ID: ${{ vars.SUPABASE_ORG_ID }}
+          SUPABASE_REGION: ${{ vars.SUPABASE_REGION }}
+          INNGEST_API_KEY: ${{ secrets.INNGEST_API_KEY }}
+          INNGEST_ENVIRONMENT: ${{ vars.INNGEST_ENVIRONMENT }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_WORKFLOWS_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
+          HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
+          SENDING_RELEASE_ENABLED: ${{ vars.SENDING_RELEASE_ENABLED }}
+          INSTANTLY_PROVIDER_EXECUTION_ENABLED: ${{ vars.INSTANTLY_PROVIDER_EXECUTION_ENABLED }}
+          SND06_INACTIVE_CAMPAIGN_ENABLED: ${{ vars.SND06_INACTIVE_CAMPAIGN_ENABLED }}
+          TRIAGE_REPLY_SEND_ENABLED: ${{ vars.TRIAGE_REPLY_SEND_ENABLED }}
+        run: |
+          test "${RELEASE_BATCHES_VARIABLE_PRESENT}" = "false"
+          umask 077
+          request="${RUNNER_TEMP}/instantly-maintenance-request.json"
+          result="${RUNNER_TEMP}/instantly-maintenance-result.json"
+          printf '%s' "${EVIDENCE_JSON}" | jq --exit-status \
+            --arg operation "${OPERATION}" --arg source "${REVIEWED_SOURCE_SHA}" --arg project "${CONFIRM_PROJECT_REF}" \
+            --arg web "${EXPECTED_WEB_DEPLOYMENT_ID}" --arg workflows "${EXPECTED_WORKFLOW_DEPLOYMENT_ID}" '
+            if type != "object" or has("operation") or has("sourceSha") or has("projectRef") or has("expectedWebDeploymentId") or has("expectedWorkflowDeploymentId") then error("invalid maintenance evidence")
+            else . + {operation:$operation, sourceSha:$source, projectRef:$project, expectedWebDeploymentId:$web, expectedWorkflowDeploymentId:$workflows} end
+          ' > "${request}"
+          node --import tsx scripts/infrastructure/instantly-staging-maintenance.ts "${request}" > "${result}"
+          cat "${result}" >> "${GITHUB_STEP_SUMMARY}"
+      - name: Record retained operational boundaries
+        if: always()
+        run: |
+          {
+            echo "Release pause is checked from the workflow vars snapshot; verify repository variable absence immediately before dispatch and keep it absent until completion."
+            echo "Only the exact staging database is eligible for this maintenance operation."
+            echo "Provision uses immutable database source ab539440bbbf488f39be5dd58c086d2148d1def4, independently of the current maintenance workflow source."
+            echo "Provision reconciles TLS and runtime roles through the existing hosted provisioner; it accepts only the single reviewed additive migration."
+            echo "Archive applies the separately confirmed company suppression and preserves historical provider IDs and replies."
+            echo "No deployment, alias change, Inngest sync/unarchive, provider request, credential installation or release re-enable is performed."
+            echo "On failure, keep releases paused and the app archived; inspect actual state before retrying."
+          } >> "${GITHUB_STEP_SUMMARY}"

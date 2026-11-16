@@ -20,6 +20,7 @@ export {
   agentEvalId,
   agentEvalRuntimeGates,
   agentEvalPackPresets,
+  agentEvalRoleStatuses,
   agentEvalSourcingBriefPresets,
   runAgentEvalTurn,
   scoreAgentEvalCase,

@@ -148,6 +148,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/infrastructure/instantly-staging-maintenance.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/backup/staging-maintenance-snapshot.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
@@ -189,6 +193,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/chat-worker.ts", new Set(["exit", "on", "send"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
+  ["apps/web/e2e/role-brain-harness-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/role-brain-harness.ts", new Set(["exit", "once", "send"])],
   [
     "apps/web/e2e/outreach-enrichment-worker-fixture.ts",
     new Set(["exit", "kill", "once", "pid", "send"]),

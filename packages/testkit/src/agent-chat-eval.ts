@@ -162,6 +162,11 @@ export type AgentEvalWorld = Readonly<{
    */
   roleBrainSections?: readonly string[];
   /**
+   * The status of the focused Role: `archived` is a Role that was archived. Its
+   * stored status by default.
+   */
+  roleStatus?: (typeof agentEvalRoleStatuses)[number];
+  /**
    * A brief already stored for the focused Role: `location_open` has every
    * required item answered but the location, `ready` has all four answered, and
    * `ungrounded_company` is ready but names a company no lookup of the chat
@@ -187,6 +192,8 @@ const activationPresets = {
   NonNullable<AgentEvalWorld["activation"]>,
   AgentToolFakeOptions["activation"]
 >;
+
+export const agentEvalRoleStatuses = Object.freeze(["archived"] as const);
 
 export const agentEvalPackPresets = Object.freeze([
   "all_decided",
@@ -680,6 +687,7 @@ export async function runAgentEvalTurn(
   const focusCompanyId =
     focus.companyId === null ? null : agentEvalId(focus.companyId);
   const focusRoleId = focus.roleId === null ? null : agentEvalId(focus.roleId);
+  const { roleStatus } = world;
   const store = new FakeAgentTurnStore({
     companyNames: Object.fromEntries(
       agentToolFakeCompanies.map((company) => [
@@ -703,6 +711,15 @@ export async function runAgentEvalTurn(
     ...(world.activation === undefined
       ? {}
       : { activation: activationPresets[world.activation] }),
+    ...(roleStatus === undefined || focusRoleId === null
+      ? {}
+      : {
+          roles: agentToolFakeRoles.map((role) =>
+            role.roleId === focusRoleId
+              ? { ...role, status: roleStatus }
+              : role,
+          ),
+        }),
     ...(world.roleBrainSections === undefined || focusRoleId === null
       ? {}
       : {
