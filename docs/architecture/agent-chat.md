@@ -323,11 +323,11 @@ wasReplayed}` the search tool's proposal settles with.
   only: no person, no explanation. Its card is
   `sourcing-run-verdicts-card.tsx`.
 - Prompt version 2 (`agent_chat_turn`, seeded inactive beside version 1 by
-  `20261114100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
+  `20261116100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
   agent to build the brief: read it, record what a Brain answers, ask one
   question per turn, look every company up and never propose a search while a
   required item is open. Version 1 says the agent can only read. Version 3
-  (`20261114100500_agent_chat_turn_prompt_v3.sql`) is version 2 plus two
+  (`20261116100500_agent_chat_turn_prompt_v3.sql`) is version 2 plus two
   paragraphs: how to call `sourcing_propose_search`, and what to say after a
   proposal or a refusal. Version 4
   (`20261114100800_agent_chat_turn_prompt_v4.sql`) is version 3 plus two more:

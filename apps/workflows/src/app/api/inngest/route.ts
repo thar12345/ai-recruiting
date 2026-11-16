@@ -88,12 +88,14 @@ import { createCheckSlackChannels } from "../../../inngest/check-slack-channels"
 import { createRaisePendingClientChases } from "../../../inngest/raise-pending-client-chases";
 import { createInviteSlackChannelMember } from "../../../inngest/invite-slack-channel-member";
 import { createPostSubmissionCard } from "../../../inngest/post-submission-card";
+import { createNotifyInterestedReply } from "../../../inngest/notify-interested-reply";
 import { createUpdateSubmissionCard } from "../../../inngest/update-submission-card";
 import { createSyncSlackThreads } from "../../../inngest/sync-slack-threads";
 import { createSlackSubmissionRuntime } from "../../../lib/slack-submission";
 import { createSlackThreadRuntime } from "../../../lib/slack-threads";
 import { createProvisionSlackChannel } from "../../../inngest/provision-slack-channel";
-import { createSlack } from "../../../lib/slack";
+import { createInternalSlack, createSlack } from "../../../lib/slack";
+import { createInterestedReplyAlertPorts } from "../../../lib/interested-reply-alert";
 import {
   createSendingInfrastructure,
   createSendingCampaign,
@@ -241,6 +243,11 @@ function createHandlers(config: WorkflowsConfig) {
     slack,
   );
   const slackThreads = createSlackThreadRuntime(slackSubmissions, database);
+  const interestedReplyAlerts = createInterestedReplyAlertPorts(
+    config,
+    database,
+    createInternalSlack(config, { fetchApi: fetch }),
+  );
   const scopedCampaign = createScopedSendingCampaign(
     config,
     { fetchApi: fetch },
@@ -494,6 +501,7 @@ function createHandlers(config: WorkflowsConfig) {
           },
         }),
         createPostSubmissionCard(client, slackSubmissions),
+        createNotifyInterestedReply(client, interestedReplyAlerts),
         createUpdateSubmissionCard(client, slackSubmissions, slackThreads),
         createSyncSlackThreads(client, slackThreads),
         createProvisionSlackChannel(client, database, slack, {

@@ -628,6 +628,12 @@ describe("schema compatibility", () => {
     // the web minimum moves to it and readiness fails closed there. The worker
     // minimum and the ledger floor stay put: no worker opens a context or calls
     // the settle door, and an older web build never opens one.
+    // Interested reply alerts add a table and worker-only doors, and replace
+    // the classification completion with the same signature and outcomes. The
+    // new worker calls the doors, so its minimum follows the head; an older
+    // worker never calls them, and a notification event it cannot route stays
+    // pending for the new worker's sweep, so the web minimum and the ledger
+    // floor stay.
     // The agent sourcing briefs revision adds the table that holds a Role's
     // search brief and the three doors that save and read it. Only the web build
     // calls them, and an older schema would fail a card answer at the click

@@ -516,7 +516,7 @@ $check$;
 -- web build calls them, so the head and the web minimum move. The worker minimum
 -- and the ledger floor stay put: a worker never reads or writes a brief.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261114100000', '20261101021046', null);
+values ('20261116100000', '20261101021046', null);
 
 reset search_path;
 reset role;

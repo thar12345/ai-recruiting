@@ -58,20 +58,21 @@ Schedules are in each function definition.
 
 ## Triage and Slack
 
-| Id                                 | Trigger                                  | Purpose                                                   |
-| ---------------------------------- | ---------------------------------------- | --------------------------------------------------------- |
-| `accept-reply-v1` F                | `reply.classify.requested.v1`            | Accept a reply handoff into Triage.                       |
-| `classify-reply-v1` F              | `triage-classification.run.requested.v1` | AI reply classification.                                  |
-| `generate-message-draft-v1` F      | `message-draft.generate.requested.v1`    | AI reply draft or submission note.                        |
-| `send-triage-reply-v1` F           | `triage-reply.send.requested.v1`         | Send a reply at most once as a provider effect.           |
-| `process-slack-inbox-v1`           | `webhook.process.requested.v1`, cron     | Process Slack events from the inbox.                      |
-| `provision-slack-channel-v1` F     | `slack-channel.provision.requested.v1`   | Create the Company channel.                               |
-| `invite-slack-channel-member-v1` F | `slack-channel.invite.requested.v1`      | Invite by email or user id.                               |
-| `check-slack-channels-v1`          | `slack-channel.check.requested.v1`, cron | Token probe and channel observation.                      |
-| `post-submission-card-v1`          | `submission.delivery.requested.v1`, cron | Post the client decision card.                            |
-| `update-submission-card-v1`        | `submission.card.update.requested.v1`    | Rewrite the card after a decision or withdrawal.          |
-| `sync-slack-threads-v1`            | cron                                     | Catch up Slack thread replies.                            |
-| `raise-pending-client-chases-v1`   | cron                                     | Raise client chase tasks past the business-day threshold. |
+| Id                                 | Trigger                                      | Purpose                                                   |
+| ---------------------------------- | -------------------------------------------- | --------------------------------------------------------- |
+| `accept-reply-v1` F                | `reply.classify.requested.v1`                | Accept a reply handoff into Triage.                       |
+| `classify-reply-v1` F              | `triage-classification.run.requested.v1`     | AI reply classification.                                  |
+| `generate-message-draft-v1` F      | `message-draft.generate.requested.v1`        | AI reply draft or submission note.                        |
+| `send-triage-reply-v1` F           | `triage-reply.send.requested.v1`             | Send a reply at most once as a provider effect.           |
+| `process-slack-inbox-v1`           | `webhook.process.requested.v1`, cron         | Process Slack events from the inbox.                      |
+| `provision-slack-channel-v1` F     | `slack-channel.provision.requested.v1`       | Create the Company channel.                               |
+| `invite-slack-channel-member-v1` F | `slack-channel.invite.requested.v1`          | Invite by email or user id.                               |
+| `check-slack-channels-v1`          | `slack-channel.check.requested.v1`, cron     | Token probe and channel observation.                      |
+| `post-submission-card-v1`          | `submission.delivery.requested.v1`, cron     | Post the client decision card.                            |
+| `notify-interested-reply-v1` F     | `interested-reply.notify.requested.v1`, cron | Alert the internal channel to an interested reply.        |
+| `update-submission-card-v1`        | `submission.card.update.requested.v1`        | Rewrite the card after a decision or withdrawal.          |
+| `sync-slack-threads-v1`            | cron                                         | Catch up Slack thread replies.                            |
+| `raise-pending-client-chases-v1`   | cron                                         | Raise client chase tasks past the business-day threshold. |
 
 ## Agent chat
 

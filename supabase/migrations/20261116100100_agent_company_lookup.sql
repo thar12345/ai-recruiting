@@ -225,7 +225,7 @@ $check$;
 -- reaches the doors only through the workflows route, and an older web build
 -- never calls it.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261114100100', '20261101021046', null);
+values ('20261116100100', '20261101021046', null);
 
 reset search_path;
 reset role;

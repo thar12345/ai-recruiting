@@ -242,7 +242,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 63,
+      function_count: 65,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -504,6 +504,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-join-ready-sending-mailboxes-v1", 1],
         ["provena-workflows-launch-campaign-v1", 1],
         ["provena-workflows-launch-campaign-v1-failure", 1],
+        ["provena-workflows-notify-interested-reply-v1", 2],
+        ["provena-workflows-notify-interested-reply-v1-failure", 1],
         ["provena-workflows-post-submission-card-v1", 2],
         ["provena-workflows-process-slack-inbox-v1", 2],
         ["provena-workflows-process-webhook-inbox-v1", 2],
