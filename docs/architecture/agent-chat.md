@@ -154,6 +154,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | --------------------------------------------------------------------------------- | -------------------- | ------- | ------------- | ------------ |
 | `whoami`                                                                          | `read`               | none    | none          | None.        |
 | `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`               | none    | none          | None.        |
+| `companies_get_brain`                                                             | `read`               | none    | none          | None.        |
 | `company_lookup`                                                                  | `ai_work`            | none    | none          | None.        |
 | `roles_list_open`                                                                 | `read`               | company | none          | None.        |
 | `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`               | role    | none          | None.        |
@@ -196,6 +197,16 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `focusAfter` only changes the runner's copy. A lost lock leaves the focus and
   reports it. No door discards a Role, so undoing it is archiving it from the Role
   page.
+- `companies_get_brain` reads a Company's Brain by Company id and needs no Role.
+  It calls `loadCompanyIdentityById` and `loadCompanyBrainState` from
+  `packages/application/src/company-brain.ts`, the doors the Company page uses,
+  so an inactive Member pair or an unknown or archived Company refuses, and the
+  focus check refuses a Company other than the focused one. The result carries
+  the content and research states, the item count of each section and masked
+  item text. A summary takes the first item of every section before the second
+  of any, and `section` reads one section. The web process reads the item
+  sources, ids and stable keys but the tool drops them, and the card draws states
+  and counts, never the text.
 - `company_lookup` searches companies on the web, unlike `companies_search`,
   which finds the client Companies in Provena. The web holds no Exa key, so the
   handler binds `ToolContext.providers.companyLookup` to the turn and tool call and

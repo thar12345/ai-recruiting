@@ -400,9 +400,11 @@ an unrelated edit preserves its saved contents.
   edit, each with an idempotency key and optimistic lock. The panel presents
   section headings, bullet items, coverage labels and each item's source links.
 - Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
-  while research runs), the triage drafter summary, and role activation. These
-  consumers read the saved Company Brain. Role Brain generation receives only
-  transcript lines.
+  while research runs), the triage drafter summary, role activation, and the
+  agent chat tool `companies_get_brain`, which reads it through
+  `private.load_company_brain_state` for a Company with or without Roles and
+  gives the model masked text without sources. These consumers read the saved
+  Company Brain. Role Brain generation receives only transcript lines.
 
 ## Tasks
 
