@@ -189,8 +189,11 @@ In a Claude Code on the web session, the checked `SessionStart` hook in
 `.claude/settings.json` (`scripts/claude-cloud/session-start.sh`, a no-op
 locally) installs the pinned Node, the frozen dependencies and Chromium, turns
 off the real-send switches and starts Docker Engine; `scripts/claude-cloud/setup.sh`
-only warms the environment snapshot. Change those scripts rather than the
-environment's settings in claude.ai. Do not start `dockerd` by hand or touch
+only warms the environment snapshot. When the environment's variables hold a
+`GH_TOKEN`, the hook also installs `gh` and the `github/gh-stack` extension, so
+stacked PRs open as a GitHub Stack with `gh stack`; the session's GitHub proxy
+covers only `git`. Change those scripts rather than the environment's settings
+in claude.ai. Do not start `dockerd` by hand or touch
 container marker files there; if the hook reported no Docker, use GitHub CI for
 database and browser validation.
 
