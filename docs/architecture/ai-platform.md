@@ -354,7 +354,7 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   `company_lookup` is offered whatever the gate says, and the workers'
   `EXA_API_KEY` decides whether it answers. See
   [agent-chat.md](agent-chat.md#gates-and-authority).
-- `agent_chat_turn` has nine seeded, inactive versions. Version 1 is the read-only
+- `agent_chat_turn` has ten seeded, inactive versions. Version 1 is the read-only
   chat. Version 2 adds the search brief rules and keeps version 1's model,
   reasoning effort and output schema. Version 3 adds two paragraphs on proposing
   the search and keeps version 2's transport. Version 4 adds two paragraphs on
@@ -373,7 +373,11 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   stops recording a Brain's answer without asking: the agent records the
   Member's words and offers what a Brain says as a suggestion to confirm, retries
   a refused brief change once and otherwise asks, with the same transport.
-  Activating one is a reviewed rollout; the others stay inactive.
+  Version 10 adds one paragraph on adding a transcript to a Role from chat: focus
+  the right Role first, show the transcript card once, say that only the
+  Member's submit adds the transcript and starts extraction, and record nothing
+  from a transcript pasted in a message, with the same transport. Activating one
+  is a reviewed rollout; the others stay inactive.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.

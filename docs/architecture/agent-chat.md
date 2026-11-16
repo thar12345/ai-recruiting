@@ -551,9 +551,23 @@ wasReplayed}` the search tool's proposal settles with.
   brief. The target companies paragraph names the Role Brain's targets in the
   research lookup and offers them first, and looks up the companies the Role
   Brain excludes to offer them for confirmation. Versions 2 to 8 record a Brain's
-  answer themselves, which the brief tool now refuses, so version 9 is the one to
-  activate. Nothing activates versions 2 to 9; a reviewed rollout does, with
-  `scripts/local/ai-prompts.ts`.
+  answer themselves, which the brief tool now refuses, so only version 9 or a
+  later one can be activated. Version 10
+  (`20261116181739_agent_chat_turn_prompt_v10.sql`) is version 9 plus one
+  paragraph before the plain-text rule, on adding a transcript to a Role. The
+  agent puts the right Role in focus first: it finds a named Company and Role
+  with `companies_search` and `focus_set`, shows the Company's open Roles and
+  waits when several could be meant, and offers a draft Role when there is none,
+  and it never picks a Role from the transcript's content alone. It then calls
+  `roles_request_transcript` once and says the card names the Company and Role,
+  that the Member pastes or uploads the transcript there and that submitting it
+  adds it and starts extraction. It never says the transcript was added or the
+  Role Brain extracted, and never treats transcript text in a message as a Role
+  Brain or records brief answers from it, although version 9 records what a
+  message says. It says the Role Brain is approved on the Role's page before a
+  search can use it, and for an archived Role or an inactive Company says so and
+  changes nothing. Nothing activates versions 2 to 10; a reviewed rollout does,
+  with `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
