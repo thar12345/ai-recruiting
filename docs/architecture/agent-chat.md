@@ -224,6 +224,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
   must-have it cites is about education or the Member says so), that a required
   item cannot be skipped, that "any" is an answer and when the brief is ready.
   Only the Role in the chat's focus has a brief, and an archived Role has none.
+  A brief can be written only while the Role's current Role Brain is approved,
+  the requirement that unlocks the Sourcing tab.
 - `sourcing_get_brief` and `sourcing_update_brief` read and write it through
   `loadSourcingBrief` and `saveSourcingBrief` in
   `packages/application/src/sourcing-brief.ts`. A save builds the whole next
@@ -238,6 +240,18 @@ lists are in `packages/agent-tools/src/contract.ts`.
   and source only. An agent write must come from a running call of the update
   tool, and a Member's write is refused while a turn runs. Every call runs inside
   `withAgentContext`, so the audit row names the turn and the call.
+- `saveSourcingBrief` reads the Role through `loadAgentRoleBrief` before any other
+  port call and fails closed. An archived Role is `sourcing_brief_role_archived`.
+  Otherwise `projectSourcingUnlock` in `packages/domain/src/role-readiness.ts`
+  must report the Role Brain state `approved`, or the save returns
+  `sourcing_brief_role_brain_not_ready` and writes nothing. The tools turn that
+  into a refused `state_conflict` whose reason is `role_brain_not_extracted`
+  (no current version), `role_brain_not_approved` or
+  `role_brain_changed_since_approval`, and the card answer maps it to the
+  `role_brain_not_ready` code. The database function does not repeat this check.
+  Every spend door (`sourcing_propose_search`, its confirmation executor,
+  `sourcing_find_more` and the run door) refuses an unapproved Role Brain on its
+  own.
 - A claim that the Member said something is checked against what they said. The
   tool context carries `memberMessage`, the words the turn answers (null for a
   retried turn). Age or gender wording with origin `member`, an education
@@ -254,8 +268,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
   while it is still open (`brain_answers_item`: target company, location rule,
   seniority and salary band sections cover the matching item), age or gender
   wording in the reason or a suggestion, and a company suggestion that no lookup
-  of the chat returned. It returns the progress code computes ("Question n of
-  about N") and whether the item can be skipped.
+  of the chat returned. Before any of those it refuses a Role whose Role Brain
+  is not approved, with the reasons above. It returns the progress code computes
+  ("Question n of about N") and whether the item can be skipped.
 - The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
   is a form while the brief's `pendingQuestion` names its call and the item is
   open, and a one-line summary with an Edit button after that. The conversation

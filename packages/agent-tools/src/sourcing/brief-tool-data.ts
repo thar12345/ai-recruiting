@@ -163,6 +163,9 @@ export function briefSaveFailure(
       status: "conflict",
     };
   }
+  if (error.code === "sourcing_brief_role_brain_not_ready") {
+    return { code: "state_conflict", reason: error.missing, status: "refused" };
+  }
   const [code, reason] = saveFailures[error.code];
   return { code, reason, status: "refused" };
 }

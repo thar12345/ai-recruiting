@@ -230,9 +230,14 @@ export {
   type TranscriptSourceKind,
 } from "./role-brain-transcript.ts";
 export {
+  classifyRoleBrainApproval,
   projectRoleReadiness,
+  projectSourcingUnlock,
+  roleBrainApprovalStates,
   rolePublishChecklistIds,
+  sourcingLockReasons,
   type RoleBrainApprovalOperand,
+  type RoleBrainApprovalState,
   type RolePublishChecklistId,
   type RolePublishChecklistItem,
   type RolePublishChecklistState,
@@ -240,6 +245,8 @@ export {
   type RoleReadinessOperand,
   type RoleReadinessProjection,
   type RoleWorkspaceTabGate,
+  type SourcingLockReason,
+  type SourcingUnlockGate,
 } from "./role-readiness.ts";
 export {
   normalizeMemberEmail,

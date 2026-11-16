@@ -56,6 +56,58 @@ type Options = Readonly<{
   save?: SaveAgentSourcingBriefOutcome;
 }>;
 
+type RoleOverrides = Readonly<{
+  roleBrain?: Partial<
+    Extract<AgentRoleBriefOutcome, { outcome: "loaded" }>["brief"]["roleBrain"]
+  >;
+  roleStatus?: Extract<
+    AgentRoleBriefOutcome,
+    { outcome: "loaded" }
+  >["brief"]["roleStatus"];
+}>;
+
+function roleOutcome(overrides: RoleOverrides = {}): AgentRoleBriefOutcome {
+  return {
+    brief: {
+      companyBrain: {
+        itemCount: 0,
+        items: [],
+        versionId: null,
+        versionNumber: null,
+      },
+      companyId: id(60),
+      companyName: "Example Co",
+      companySlug: "example-co",
+      jobDescription: null,
+      roleBrain: {
+        itemCount: 2,
+        items: [
+          {
+            ordinal: 0,
+            section: "must_have",
+            text: "Five years of payments work",
+            truncated: false,
+          },
+          {
+            ordinal: 1,
+            section: "must_have",
+            text: "A master's degree in computer science",
+            truncated: false,
+          },
+        ],
+        state: "approved",
+        versionId: brainVersionId,
+        versionNumber: 1,
+        ...overrides.roleBrain,
+      },
+      roleId: id(4),
+      roleStatus: overrides.roleStatus ?? "active",
+      roleTitle: "Engineer",
+    },
+    outcome: "loaded",
+  };
+}
+
 function ports(options: Options = {}) {
   const port = {
     loadAgentConversationGroundedCompanies: vi.fn(() =>
@@ -70,46 +122,7 @@ function ports(options: Options = {}) {
       ),
     ),
     loadAgentRoleBrief: vi.fn(() =>
-      Promise.resolve(
-        options.role ?? {
-          brief: {
-            companyBrain: {
-              itemCount: 0,
-              items: [],
-              versionId: null,
-              versionNumber: null,
-            },
-            companyId: id(60),
-            companyName: "Example Co",
-            companySlug: "example-co",
-            jobDescription: null,
-            roleBrain: {
-              itemCount: 2,
-              items: [
-                {
-                  ordinal: 0,
-                  section: "must_have",
-                  text: "Five years of payments work",
-                  truncated: false,
-                },
-                {
-                  ordinal: 1,
-                  section: "must_have",
-                  text: "A master's degree in computer science",
-                  truncated: false,
-                },
-              ],
-              state: "approved" as const,
-              versionId: brainVersionId,
-              versionNumber: 1,
-            },
-            roleId: id(4),
-            roleStatus: "active" as const,
-            roleTitle: "Engineer",
-          },
-          outcome: "loaded" as const,
-        },
-      ),
+      Promise.resolve(options.role ?? roleOutcome()),
     ),
     loadAgentSourcingBrief: vi.fn(() =>
       Promise.resolve(options.load ?? { outcome: "none" as const }),
@@ -400,8 +413,100 @@ describe("saveSourcingBrief", () => {
       briefJson: emptySourcingBrief(null),
     });
     expect(port.loadAgentConversationGroundedCompanies).not.toHaveBeenCalled();
-    expect(port.loadAgentRoleBrief).not.toHaveBeenCalled();
+    expect(port.loadAgentRoleBrief).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["absent", "role_brain_not_extracted"],
+    ["not_approved", "role_brain_not_approved"],
+    ["changed_since_approval", "role_brain_changed_since_approval"],
+  ] as const)(
+    "refuses a save while the Role Brain is %s, before the database sees it",
+    async (state, missing) => {
+      const port = ports({
+        role: roleOutcome({ roleBrain: { state, versionId: null } }),
+      });
+      expect(
+        await saveSourcingBrief(port, {
+          ...base,
+          briefJson: emptySourcingBrief(null),
+        }),
+      ).toEqual({
+        error: { code: "sourcing_brief_role_brain_not_ready", missing },
+        ok: false,
+      });
+      expect(port.loadAgentSourcingBrief).not.toHaveBeenCalled();
+      expect(
+        port.loadAgentConversationGroundedCompanies,
+      ).not.toHaveBeenCalled();
+      expect(port.saveAgentSourcingBrief).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a Member's own save the same way", async () => {
+    const port = ports({
+      role: roleOutcome({ roleBrain: { state: "absent", versionId: null } }),
+    });
+    expect(
+      await saveSourcingBrief(port, {
+        ...base,
+        briefJson: emptySourcingBrief(null),
+        source: "member",
+        toolCallId: null,
+      }),
+    ).toEqual({
+      error: {
+        code: "sourcing_brief_role_brain_not_ready",
+        missing: "role_brain_not_extracted",
+      },
+      ok: false,
+    });
+    expect(port.saveAgentSourcingBrief).not.toHaveBeenCalled();
+  });
+
+  it("keeps naming an archived Role as archived, ahead of its Role Brain", async () => {
+    const port = ports({
+      role: roleOutcome({
+        roleBrain: { state: "absent", versionId: null },
+        roleStatus: "archived",
+      }),
+    });
+    expect(
+      await saveSourcingBrief(port, {
+        ...base,
+        briefJson: emptySourcingBrief(null),
+      }),
+    ).toEqual({ error: { code: "sourcing_brief_role_archived" }, ok: false });
+    expect(port.saveAgentSourcingBrief).not.toHaveBeenCalled();
+  });
+
+  it("saves a draft Role whose Role Brain is approved", async () => {
+    const port = ports({ role: roleOutcome({ roleStatus: "draft" }) });
+    expect(
+      await saveSourcingBrief(port, {
+        ...base,
+        briefJson: emptySourcingBrief(null),
+      }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["actor_forbidden", "sourcing_brief_forbidden"],
+    ["role_not_found", "sourcing_brief_not_found"],
+    ["invalid_request", "sourcing_brief_not_found"],
+  ] as const)(
+    "refuses a save when the Role read answers %s, and saves nothing",
+    async (outcome, code) => {
+      const port = ports({ role: { outcome } });
+      expect(
+        await saveSourcingBrief(port, {
+          ...base,
+          briefJson: emptySourcingBrief(null),
+        }),
+      ).toEqual({ error: { code }, ok: false });
+      expect(port.saveAgentSourcingBrief).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses a company no lookup returned, naming its id, and saves nothing", async () => {
     const port = ports();

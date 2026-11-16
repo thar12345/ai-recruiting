@@ -220,7 +220,10 @@ None has a UI. They are migration-recreated in backups.
   of another Role reads as not found.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
-  `latest_approved_version_id`.
+  `latest_approved_version_id`. The same condition, `projectSourcingUnlock`,
+  holds chat search brief writes (see [agent-chat.md](agent-chat.md#tools)) and
+  removes the start and continue links from the Sourcing landing for a Member who
+  gets the chat.
 - The publish checklist reads the Role's sending setup through
   `loadRoleOutreachSetup` in `apps/web/src/features/roles/role-workspace-data.ts`.
   A sendable mailbox satisfies the warmed-mailbox prerequisite using the same

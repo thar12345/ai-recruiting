@@ -880,6 +880,7 @@
             "conflict": "The brief changed while this question was open. Reload the chat and answer again.",
             "invalid": "That answer could not be saved. Try again, or answer in your own words.",
             "notFound": "This brief is no longer available to answer here.",
+            "roleBrainNotReady": "Approve the Role's current Role Brain on its Overview before answering.",
             "turnRunning": "A reply is still running. Answer when it has finished.",
             "unavailable": "That answer could not be saved right now. Try again in a moment."
           }
@@ -1894,6 +1895,7 @@
           "continue": "Continue the chat about this Role",
           "start": "Start a chat about this Role",
           "archived": "This Role is archived, so there is nothing to search for.",
+          "locked": "Add the intake transcript, extract the Role Brain and approve it on the Overview tab to search for candidates.",
           "unavailable": "We couldn't check for an earlier chat about this Role. You can still start a new one."
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",

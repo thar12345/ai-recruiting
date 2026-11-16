@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  classifyRoleBrainApproval,
   projectRoleReadiness,
+  projectSourcingUnlock,
+  roleBrainApprovalStates,
   rolePublishChecklistIds,
+  sourcingLockReasons,
   type RoleBrainApprovalOperand,
 } from "../src/role-readiness.js";
 
@@ -93,5 +97,77 @@ describe("Role readiness policy", () => {
       reason: "brain_unavailable",
       state: "locked",
     });
+  });
+});
+
+describe("Role Brain approval and the sourcing unlock gate", () => {
+  it.each([
+    [null, null, "absent"],
+    [null, "brain-version-1", "absent"],
+    ["brain-version-1", null, "not_approved"],
+    ["brain-version-2", "brain-version-1", "changed_since_approval"],
+    ["brain-version-1", "brain-version-1", "approved"],
+  ] as const)(
+    "classifies the current and approved versions %s and %s as %s",
+    (currentVersionId, latestApprovedVersionId, expected) => {
+      expect(
+        classifyRoleBrainApproval(currentVersionId, latestApprovedVersionId),
+      ).toBe(expected);
+    },
+  );
+
+  it("unlocks only an approved Role Brain and names what is missing otherwise", () => {
+    expect(roleBrainApprovalStates).toEqual([
+      "absent",
+      "not_approved",
+      "approved",
+      "changed_since_approval",
+    ]);
+    expect(sourcingLockReasons).toEqual([
+      "role_brain_not_extracted",
+      "role_brain_not_approved",
+      "role_brain_changed_since_approval",
+    ]);
+
+    const gates = roleBrainApprovalStates.map((state) => ({
+      gate: projectSourcingUnlock(state),
+      state,
+    }));
+    expect(gates).toEqual([
+      {
+        gate: { missing: "role_brain_not_extracted", state: "locked" },
+        state: "absent",
+      },
+      {
+        gate: { missing: "role_brain_not_approved", state: "locked" },
+        state: "not_approved",
+      },
+      { gate: { state: "unlocked" }, state: "approved" },
+      {
+        gate: {
+          missing: "role_brain_changed_since_approval",
+          state: "locked",
+        },
+        state: "changed_since_approval",
+      },
+    ]);
+    expect(gates.every(({ gate }) => Object.isFrozen(gate))).toBe(true);
+  });
+
+  it("agrees with the Sourcing tab gate for every pair of version ids", () => {
+    const ids = [null, "brain-version-1", "brain-version-2"] as const;
+    for (const currentVersionId of ids) {
+      for (const latestApprovedVersionId of ids) {
+        const tab = projectWithBrain({
+          availability: "available",
+          currentVersionId,
+          latestApprovedVersionId,
+        }).tabGate;
+        const sourcing = projectSourcingUnlock(
+          classifyRoleBrainApproval(currentVersionId, latestApprovedVersionId),
+        );
+        expect(sourcing.state).toBe(tab.state);
+      }
+    }
   });
 });

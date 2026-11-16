@@ -76,7 +76,11 @@ const anyCompanies = answered({
 
 const roleBrain = (
   sections: readonly string[],
-  state = "approved" as const,
+  state:
+    | "absent"
+    | "approved"
+    | "changed_since_approval"
+    | "not_approved" = "approved",
 ) => ({
   briefs: [
     {
@@ -275,15 +279,9 @@ describe("sourcing_ask_question", () => {
       });
       expect(ports.briefSaves).toHaveLength(0);
     }
-    for (const options of [
-      roleBrain(["must_have"]),
-      roleBrain(["location_rule"], "not_approved" as never),
-      roleBrain([], "absent" as never),
-    ]) {
-      expect((await run(setup(options).context, ask())).result.status).toBe(
-        "ok",
-      );
-    }
+    expect(
+      (await run(setup(roleBrain(["must_have"])).context, ask())).result.status,
+    ).toBe("ok");
     // The Brain never answers the exclusions or the must-haves, so those are asked.
     expect(
       (
@@ -294,6 +292,28 @@ describe("sourcing_ask_question", () => {
       ).result.status,
     ).toBe("ok");
   });
+
+  it.each([
+    ["absent", "role_brain_not_extracted"],
+    ["not_approved", "role_brain_not_approved"],
+    ["changed_since_approval", "role_brain_changed_since_approval"],
+  ] as const)(
+    "refuses to ask while the Role Brain is %s, even where it covers the item, and saves nothing",
+    async (state, reason) => {
+      for (const options of [
+        roleBrain([], state),
+        roleBrain(["location_rule"], state),
+      ]) {
+        const { context, ports } = setup(options);
+        expect((await run(context, ask())).result).toEqual({
+          code: "state_conflict",
+          reason,
+          status: "refused",
+        });
+        expect(ports.briefSaves).toHaveLength(0);
+      }
+    },
+  );
 
   it("refuses age or gender wording in the reason or a suggestion", async () => {
     const { context, ports } = setup();

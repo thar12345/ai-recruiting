@@ -255,6 +255,10 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
     ],
     ["not_found", "This brief is no longer available to answer here."],
     [
+      "role_brain_not_ready",
+      "Approve the Role's current Role Brain on its Overview before answering.",
+    ],
+    [
       "unavailable",
       "That answer could not be saved right now. Try again in a moment.",
     ],

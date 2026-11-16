@@ -973,6 +973,38 @@ describe("sourcing_update_brief", () => {
     ).toMatchObject({ reason: "stale_version", status: "conflict" });
   });
 
+  it.each([
+    ["absent", "role_brain_not_extracted"],
+    ["not_approved", "role_brain_not_approved"],
+    ["changed_since_approval", "role_brain_changed_since_approval"],
+  ] as const)(
+    "refuses to update the brief while the Role Brain is %s, and saves nothing",
+    async (roleBrainState, reason) => {
+      const { context, ports } = setup({
+        briefs: [
+          {
+            companyBrainItems: [],
+            jobDescriptionText: null,
+            roleBrainItems: [],
+            roleBrainState,
+            roleId: ids.roleA1,
+          },
+        ],
+      });
+      const run = await call(
+        "sourcing_update_brief",
+        context,
+        update([change("location", "answered", anyAnswer)]),
+      );
+      expect(run.result).toEqual({
+        code: "state_conflict",
+        reason,
+        status: "refused",
+      });
+      expect(ports.briefSaves).toHaveLength(0);
+    },
+  );
+
   it("returns a failed call as unavailable when a port throws", async () => {
     const { context } = setup({
       scenarios: { loadAgentSourcingBrief: "throws" },

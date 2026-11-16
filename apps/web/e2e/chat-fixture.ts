@@ -8,6 +8,7 @@ import {
   type ChatActor,
   type ChatWorker,
 } from "./chat-worker-client";
+import { ensureApprovedRoleBrain } from "./sourcing-fixture";
 import type { SyntheticSession } from "./synthetic-member-session";
 
 /**
@@ -199,6 +200,12 @@ export async function createChatFixture(
          where scope = 'role.create_draft' and resource_id in ${companyRoles}`,
         [companyId],
       );
+      await owner.query(
+        `delete from app.role_brain_versions
+         where role_brain_id in (
+           select id from app.role_brains where role_id in ${companyRoles})`,
+        [companyId],
+      );
       for (const table of [
         "job_description_versions",
         "role_brains",
@@ -264,6 +271,21 @@ export async function createChatFixture(
               ($4::uuid, $2::uuid, $5, 'active', 'UTC', $3::uuid)`,
       [roleId, companyId, actor.memberId, toolTokenRoleId, toolResultToken],
     );
+    // The search brief is locked until the Role's current Role Brain is
+    // approved, so the Role the brief tools run on is seeded with one.
+    await owner.query("begin");
+    try {
+      await owner.query("set local role provena_migrator");
+      await owner.query(
+        "insert into app.role_brains (id, role_id) values ($1::uuid, $2::uuid)",
+        [randomUUID(), roleId],
+      );
+      await ensureApprovedRoleBrain(owner, roleId, actor.memberId);
+      await owner.query("commit");
+    } catch (error) {
+      await owner.query("rollback").catch(() => undefined);
+      throw error;
+    }
 
     const active = await queryOwner<{ id: string }>(
       `select id from app.ai_prompt_versions
