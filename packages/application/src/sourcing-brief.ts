@@ -956,7 +956,7 @@ export async function saveSourcingBrief(
       briefId: current.row.briefId,
       ok: true as const,
       outcome: "unchanged" as const,
-      readiness: sourcingBriefReadiness(brief),
+      readiness: sourcingBriefReadiness(brief, "approved"),
       versionNumber: current.row.versionNumber,
     });
   }
