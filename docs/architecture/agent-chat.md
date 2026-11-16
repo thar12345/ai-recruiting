@@ -305,6 +305,21 @@ lists are in `packages/agent-tools/src/contract.ts`.
   Only the Role in the chat's focus has a brief, and an archived Role has none.
   A brief can be written only while the Role's current Role Brain is approved,
   the requirement that unlocks the Sourcing tab.
+- The stored brief is `schemaVersion` 2 (`sourcingBriefV2Schema`). Each item adds
+  a `skipReason` (`no_preference` or `unknown`, set exactly when the item is
+  skipped) and `citations`, the Role Brain lines (version, section and ordinal)
+  an answer from the Role Brain rests on. A citation sits only on an answered
+  item whose source is `role_brain`, or on must-haves with a Role Brain entry,
+  and names the Role Brain version the brief is for. An answer stored without a
+  citation stays valid. A `company_type` item (industries, funding stages, money
+  raised, growth) sits after the target companies. Code stores it but does not
+  ask it, count it or require it yet, so the rules, the tools and the card still
+  work on the version 1 items (`sourcingBriefV1ItemKeys`). `askedQuestionCount`
+  holds how many question cards were asked, up to six, and nothing raises it yet.
+  A stored version 1 brief is upgraded on every read by `sourcingBriefStoredSchema`
+  with the same answers: a skip becomes `no_preference`, nothing is cited and
+  `company_type` is open. Every write parses `sourcingBriefV2Schema`, so a
+  version 1 brief is refused on save and the database door accepts both versions.
 - `sourcing_get_brief` and `sourcing_update_brief` read and write it through
   `loadSourcingBrief` and `saveSourcingBrief` in
   `packages/application/src/sourcing-brief.ts`. A save builds the whole next
@@ -372,6 +387,17 @@ lists are in `packages/agent-tools/src/contract.ts`.
   the agent offers that answer as the first suggestion for the Member to
   confirm. It returns the progress code computes ("Question n of about N") and
   whether the item can be skipped.
+- `pendingQuestion` has two forms. The `item` form names one item with the turn
+  and the call, which is what `sourcing_ask_question` writes. The `card` form
+  holds one to three questions about different items with the turn and the call.
+  A question is either `companies` (one to six grounded company options, at least
+  one recommended, several allowed) or `choice` (one to six answers for the item,
+  exactly one recommended), and carries `recommendedFrom`: the Role Brain
+  (section and cited line), the Company Brain section, the job description or the
+  agent. A card answer is one of six modes (`any`, `skip`, `unknown`,
+  `companies`, `recommended`, `option`), and the `sourcing_question` result has a
+  matching card form. The ask tool still writes and returns the item form, and the
+  web build draws only that form.
 - The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
   is a form while the brief's `pendingQuestion` names its call and the item is
   open, and a one-line summary with an Edit button after that. The conversation
