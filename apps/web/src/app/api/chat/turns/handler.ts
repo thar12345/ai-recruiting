@@ -15,9 +15,14 @@ import {
   type AgentProposalCreationPort,
   type AgentTurnReport,
   type AgentTurnRunnerPort,
+  type PublicJobDescriptionResolverPort,
   type RequestAgentTurnResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
+import type {
+  AgentCompanyLookupRequest,
+  AgentCompanyLookupResponse,
+} from "@provena/contracts";
 import { createDatabase } from "@provena/database";
 import { createUIMessageStreamResponse } from "ai";
 
@@ -29,9 +34,11 @@ import {
   readChatPilot,
   type ChatPilotRead,
 } from "@/features/chat/chat-pilot.server";
+import { requestAgentCompanyLookup } from "@/lib/workflows/company-lookup-client";
 import { webLogger } from "@/observability";
 import { agentChatModelFor } from "@/server/agent-chat-model";
 import { openAgentRuntimeGates } from "@/server/agent-runtime-gates";
+import { publicJobDescriptionResolver } from "@/server/job-description-resolver";
 import {
   isJsonContentType,
   readTurnRequest,
@@ -78,6 +85,16 @@ export type ChatTurnLogFields = Readonly<{
 export type ChatTurnsHandlerDependencies = Readonly<{
   agentModel: (apiKey: string | undefined) => AgentModelPort;
   clock: Readonly<{ nowMs: () => number }>;
+  /**
+   * Searches companies for `company_lookup` through the workflows app, which
+   * holds the provider key. It never throws.
+   */
+  companyLookup: (
+    request: AgentCompanyLookupRequest,
+    correlationId: string,
+  ) => Promise<AgentCompanyLookupResponse>;
+  /** Reads the public link a Member gives `roles_create_draft`. */
+  jobDescriptions: PublicJobDescriptionResolverPort;
   loadConfig: () => ChatTurnsConfig;
   log: (fields: ChatTurnLogFields) => void;
   newId: () => string;
@@ -275,6 +292,9 @@ export function createChatTurnsHandler(
           },
           correlationId,
           idempotencyKey: fence.toolCallId,
+          jobDescriptions: dependencies.jobDescriptions,
+          // The words this turn answers; a retried turn carries none here.
+          memberMessage: body.request.message,
           now: () => new Date(dependencies.clock.nowMs()),
           ports: database,
           // A tool can propose for its own call and nothing more: the runner
@@ -292,6 +312,22 @@ export function createChatTurnsHandler(
                 toolCallId: fence.toolCallId,
                 turnId: fence.turnId,
               }),
+          },
+          // A lookup is bound to its own turn and call, which is what lets the
+          // worker admit it once and count it against the turn.
+          providers: {
+            companyLookup: {
+              lookup: (lookup) =>
+                dependencies.companyLookup(
+                  {
+                    numResults: lookup.numResults,
+                    query: lookup.query,
+                    toolCallId: fence.toolCallId,
+                    turnId: fence.turnId,
+                  },
+                  correlationId,
+                ),
+            },
           },
           scope: focus,
         }),
@@ -351,6 +387,8 @@ export const productionChatTurnsDependencies: Omit<
 > = Object.freeze({
   agentModel: agentChatModelFor,
   clock: { nowMs: () => Date.now() },
+  companyLookup: requestAgentCompanyLookup,
+  jobDescriptions: publicJobDescriptionResolver,
   loadConfig: loadWebServerConfig,
   log: (fields: ChatTurnLogFields) => webLogger.info(fields, "agent_chat_turn"),
   newId: randomUUID,

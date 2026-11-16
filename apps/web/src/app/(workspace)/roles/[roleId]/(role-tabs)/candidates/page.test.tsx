@@ -10,9 +10,13 @@ const mocks = vi.hoisted(() => ({
   notFound: vi.fn(() => {
     throw new Error("NOT_FOUND");
   }),
+  readCurrentMemberChatPilot: vi.fn(),
   requireMember: vi.fn(async () => undefined),
 }));
 
+vi.mock("@/features/chat/chat-pilot.server", () => ({
+  readCurrentMemberChatPilot: mocks.readCurrentMemberChatPilot,
+}));
 vi.mock("@/features/roles/candidate-stages-data", () => ({
   loadCandidateStagesData: mocks.loadCandidateStagesData,
 }));
@@ -59,6 +63,7 @@ async function render(searchParams: Record<string, string | string[]>) {
 describe("Role Candidates route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.readCurrentMemberChatPilot.mockResolvedValue("not_enrolled");
     mocks.loadRoleCandidatesData.mockResolvedValue({
       status: "ready",
       view: {},
@@ -138,6 +143,22 @@ describe("Role Candidates route", () => {
       "replied",
       2,
     );
+  });
+
+  it("links the chat that found a candidate only for a Member who is not in the chat", async () => {
+    for (const [pilot, linked] of [
+      ["not_enrolled", true],
+      ["enrolled", false],
+      ["unavailable", false],
+    ] as const) {
+      mocks.readCurrentMemberChatPilot.mockResolvedValueOnce(pilot);
+      const result = await render({});
+      const section = result.props.table.props.children;
+
+      await expect(section.type(section.props)).resolves.toMatchObject({
+        props: { linkFoundBy: linked },
+      });
+    }
   });
 
   it("answers not found when the pipeline read does", async () => {

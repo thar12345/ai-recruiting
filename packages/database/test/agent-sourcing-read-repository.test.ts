@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  createAgentPackSuppressionRepository,
   createAgentRoleBriefRepository,
+  createAgentSourcingFeedbackRepository,
   createAgentSourcingPacksRepository,
   createAgentSourcingResultsRepository,
+  createAgentSourcingThreadRepository,
   type AgentSourcingReadQueryExecutor,
 } from "../src/agent-sourcing-read-repository.js";
 
@@ -837,6 +840,475 @@ describe("the agent Role brief repository", () => {
   ])("refuses %s", async (_name, rows) => {
     await expect(
       create(executor(rows)).loadAgentRoleBrief(command),
+    ).rejects.toThrow(safeError);
+  });
+});
+
+describe("the agent pack suppression repository", () => {
+  const command = {
+    ...actor,
+    resultIds: [ids.resultOne, ids.resultTwo],
+    roleId: ids.roleId,
+    runId: ids.runId,
+  };
+  const create = (execute: AgentSourcingReadQueryExecutor) =>
+    createAgentPackSuppressionRepository(execute, () => new Error(safeError));
+  const loaded = (overrides: Record<string, unknown> = {}) => [
+    {
+      approvedCount: 3,
+      approvedSuppressedCount: 1,
+      outcome: "loaded",
+      suppressedResultIds: [ids.resultTwo],
+      ...overrides,
+    },
+  ];
+
+  it("reads the suppressed results and the approved counts with the command's values", async () => {
+    const execute = executor(loaded());
+
+    await expect(
+      create(execute).loadAgentPackSuppression(command),
+    ).resolves.toEqual({
+      approvedCount: 3,
+      approvedSuppressedCount: 1,
+      outcome: "loaded",
+      suppressedResultIds: [ids.resultTwo],
+    });
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.actorMemberId,
+      ids.actorAuthUserId,
+      ids.roleId,
+      ids.runId,
+      [ids.resultOne, ids.resultTwo],
+    ]);
+  });
+
+  it("reads the counts for no shown results", async () => {
+    await expect(
+      create(
+        executor(loaded({ suppressedResultIds: [] })),
+      ).loadAgentPackSuppression({ ...command, resultIds: [] }),
+    ).resolves.toMatchObject({ outcome: "loaded", suppressedResultIds: [] });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "role_not_found",
+    "run_not_found",
+  ])("passes a %s refusal through", async (outcome) => {
+    await expect(
+      create(
+        executor([
+          {
+            approvedCount: null,
+            approvedSuppressedCount: null,
+            outcome,
+            suppressedResultIds: null,
+          },
+        ]),
+      ).loadAgentPackSuppression(command),
+    ).resolves.toEqual({ outcome });
+  });
+
+  it.each([
+    ["a malformed actor", { actorMemberId: "invalid" }],
+    ["a malformed Role", { roleId: "invalid" }],
+    ["a malformed run", { runId: "invalid" }],
+    ["a malformed result id", { resultIds: ["invalid"] }],
+    [
+      "more than 100 results",
+      { resultIds: Array.from({ length: 101 }, () => ids.resultOne) },
+    ],
+  ])("refuses %s without a database call", async (_label, overrides) => {
+    const execute = executor(loaded());
+    await expect(
+      create(execute).loadAgentPackSuppression({ ...command, ...overrides }),
+    ).resolves.toEqual({ outcome: "invalid_request" });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no row", []],
+    ["two rows", [...loaded(), ...loaded()]],
+    ["an extra key", loaded({ personId: ids.personId })],
+    [
+      "a result nobody asked about",
+      loaded({ suppressedResultIds: [ids.personId] }),
+    ],
+    [
+      "a result named twice",
+      loaded({ suppressedResultIds: [ids.resultOne, ids.resultOne] }),
+    ],
+    ["more suppressed than approved", loaded({ approvedSuppressedCount: 4 })],
+    ["a negative count", loaded({ approvedCount: -1 })],
+    ["a fractional count", loaded({ approvedCount: 1.5 })],
+    ["ids that are not a list", loaded({ suppressedResultIds: null })],
+    [
+      "a refusal that carries a count",
+      [
+        {
+          approvedCount: 1,
+          approvedSuppressedCount: null,
+          outcome: "run_not_found",
+          suppressedResultIds: null,
+        },
+      ],
+    ],
+    ["an outcome outside the vocabulary", loaded({ outcome: "ok" })],
+  ])("throws the safe error for %s", async (_label, rows) => {
+    await expect(
+      create(executor(rows)).loadAgentPackSuppression(command),
+    ).rejects.toThrow(safeError);
+  });
+
+  it("throws the safe error when the database fails", async () => {
+    const execute = vi
+      .fn<AgentSourcingReadQueryExecutor>()
+      .mockRejectedValue(new Error("connection reset"));
+    await expect(
+      create(execute).loadAgentPackSuppression(command),
+    ).rejects.toThrow(safeError);
+  });
+});
+
+describe("the agent sourcing thread repository", () => {
+  const command = {
+    ...actor,
+    conversationId: ids.threadId,
+    roleId: ids.roleId,
+  };
+  const briefId = "99999999-9999-4999-8999-999999999991";
+  const create = (execute: AgentSourcingReadQueryExecutor) =>
+    createAgentSourcingThreadRepository(execute, () => new Error(safeError));
+  const loaded = (overrides: Record<string, unknown> = {}) => [
+    {
+      currentVersionBriefId: briefId,
+      currentVersionId: ids.versionId,
+      outcome: "loaded",
+      strategyId: ids.threadId,
+      ...overrides,
+    },
+  ];
+  const refusal = (outcome: string) => [
+    {
+      currentVersionBriefId: null,
+      currentVersionId: null,
+      outcome,
+      strategyId: null,
+    },
+  ];
+
+  it("reads the thread, its current version and the brief that version was built from", async () => {
+    const execute = executor(loaded());
+    expect(await create(execute).loadAgentSourcingThread(command)).toEqual({
+      currentVersionBriefId: briefId,
+      currentVersionId: ids.versionId,
+      outcome: "loaded",
+      strategyId: ids.threadId,
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_agent_sourcing_thread(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.actorMemberId,
+      ids.actorAuthUserId,
+      ids.threadId,
+      ids.roleId,
+    ]);
+  });
+
+  it("reads a version with no brief link, and a thread with no version", async () => {
+    expect(
+      await create(
+        executor(
+          loaded({ currentVersionBriefId: null, currentVersionId: null }),
+        ),
+      ).loadAgentSourcingThread(command),
+    ).toMatchObject({ currentVersionBriefId: null, currentVersionId: null });
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "no_thread",
+    "not_found",
+    "role_not_found",
+  ])("passes the door's %s through", async (outcome) => {
+    expect(
+      await create(executor(refusal(outcome))).loadAgentSourcingThread(command),
+    ).toEqual({ outcome });
+  });
+
+  it("refuses a malformed request without asking the database", async () => {
+    const execute = executor(loaded());
+    for (const bad of [
+      { ...command, conversationId: "nope" },
+      { ...command, roleId: "nope" },
+      { ...command, actorMemberId: "nope" },
+    ]) {
+      expect(await create(execute).loadAgentSourcingThread(bad)).toEqual({
+        outcome: "invalid_request",
+      });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an unknown outcome", refusal("teapot")],
+    [
+      "a refusal that carries a thread",
+      [{ ...refusal("no_thread")[0], strategyId: ids.threadId }],
+    ],
+    ["no row", []],
+    ["two rows", [...loaded(), ...loaded()]],
+    ["a malformed thread id", loaded({ strategyId: "nope" })],
+    ["a malformed brief id", loaded({ currentVersionBriefId: "nope" })],
+    ["a thread with no id", loaded({ strategyId: null })],
+    ["an extra key", loaded({ extra: 1 })],
+    ["a missing key", [{ outcome: "loaded", strategyId: ids.threadId }]],
+    ["a non-array answer", { outcome: "loaded" }],
+  ])("throws the safe error for %s", async (_name, rows) => {
+    await expect(
+      create(executor(rows)).loadAgentSourcingThread(command),
+    ).rejects.toThrow(safeError);
+  });
+
+  it("throws the safe error when the database fails", async () => {
+    const execute = vi
+      .fn<AgentSourcingReadQueryExecutor>()
+      .mockRejectedValue(new Error("connection string leaked"));
+    await expect(
+      create(execute).loadAgentSourcingThread(command),
+    ).rejects.toThrow(safeError);
+  });
+});
+
+describe("the agent sourcing feedback repository", () => {
+  const command = {
+    ...actor,
+    conversationId: ids.threadId,
+    roleId: ids.roleId,
+    runId: null,
+  };
+  const itemId = "99999999-9999-4999-8999-999999999992";
+  const counts = (oneByOne: number, agentBatch = 0) => ({
+    agentBatch,
+    oneByOne,
+  });
+  const feedbackJson = (overrides: Record<string, unknown> = {}) => ({
+    brainReasons: [{ counts: counts(1), itemId, text: "Agency recruiters" }],
+    customCounts: counts(1),
+    decided: { approved: counts(2, 1), rejected: counts(5, 3) },
+    packId: ids.runId,
+    runCount: 2,
+    standardReasons: [
+      { code: "too_senior", counts: counts(3, 2) },
+      { code: "too_junior", counts: counts(0, 1) },
+    ],
+    ...overrides,
+  });
+  const loaded = (feedback: unknown = feedbackJson()) => [
+    { feedbackJson: feedback, outcome: "loaded" },
+  ];
+  const create = (execute: AgentSourcingReadQueryExecutor) =>
+    createAgentSourcingFeedbackRepository(execute, () => new Error(safeError));
+
+  it("reads the counts, bulk decisions apart from one-by-one ones", async () => {
+    const execute = executor(loaded());
+    const outcome = await create(execute).loadAgentSourcingFeedback(command);
+    expect(outcome).toEqual({
+      feedback: feedbackJson(),
+      outcome: "loaded",
+    });
+    expect(execute.mock.calls[0]?.[0].join("?")).toContain(
+      "private.load_agent_sourcing_feedback(",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      ids.actorMemberId,
+      ids.actorAuthUserId,
+      ids.threadId,
+      ids.roleId,
+      null,
+    ]);
+  });
+
+  it("sends the run asked for and expects that run back", async () => {
+    const execute = executor(loaded());
+    await create(execute).loadAgentSourcingFeedback({
+      ...command,
+      runId: ids.runId,
+    });
+    expect(execute.mock.calls[0]?.slice(1).at(-1)).toBe(ids.runId);
+    await expect(
+      create(
+        executor(loaded(feedbackJson({ packId: ids.runOlder }))),
+      ).loadAgentSourcingFeedback({
+        ...command,
+        runId: ids.runId,
+      }),
+    ).rejects.toThrow(safeError);
+  });
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "no_search",
+    "not_found",
+    "role_not_found",
+    "run_not_found",
+  ])("passes the door's %s through", async (outcome) => {
+    expect(
+      await create(
+        executor([{ feedbackJson: null, outcome }]),
+      ).loadAgentSourcingFeedback(command),
+    ).toEqual({ outcome });
+  });
+
+  it("refuses a malformed request without asking the database", async () => {
+    const execute = executor(loaded());
+    for (const bad of [
+      { ...command, conversationId: "nope" },
+      { ...command, roleId: "nope" },
+      { ...command, runId: "nope" },
+    ]) {
+      expect(await create(execute).loadAgentSourcingFeedback(bad)).toEqual({
+        outcome: "invalid_request",
+      });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "no_thread, which this door never says",
+      [{ feedbackJson: null, outcome: "no_thread" }],
+    ],
+    [
+      "a refusal that carries counts",
+      [{ feedbackJson: feedbackJson(), outcome: "no_search" }],
+    ],
+    ["no row", []],
+    ["two rows", [...loaded(), ...loaded()]],
+    ["an extra key on the answer", loaded(feedbackJson({ extra: 1 }))],
+    [
+      "a missing key on the answer",
+      loaded({ ...feedbackJson(), runCount: undefined }),
+    ],
+    [
+      "a free-text key beside a count",
+      loaded(feedbackJson({ customCounts: { ...counts(1), text: "x" } })),
+    ],
+    [
+      "a note on a standard reason",
+      loaded(
+        feedbackJson({
+          standardReasons: [
+            { code: "too_senior", counts: counts(1), note: "x" },
+          ],
+        }),
+      ),
+    ],
+    [
+      "an unknown standard code",
+      loaded(
+        feedbackJson({
+          standardReasons: [{ code: "too_loud", counts: counts(1) }],
+        }),
+      ),
+    ],
+    [
+      "a standard code twice",
+      loaded(
+        feedbackJson({
+          standardReasons: [
+            { code: "too_senior", counts: counts(1) },
+            { code: "too_senior", counts: counts(1) },
+          ],
+        }),
+      ),
+    ],
+    [
+      "a Role Brain item twice",
+      loaded(
+        feedbackJson({
+          brainReasons: [
+            { counts: counts(1), itemId, text: "a" },
+            { counts: counts(1), itemId, text: "b" },
+          ],
+        }),
+      ),
+    ],
+    [
+      "Role Brain text over 200 characters",
+      loaded(
+        feedbackJson({
+          brainReasons: [{ counts: counts(1), itemId, text: "x".repeat(201) }],
+        }),
+      ),
+    ],
+    [
+      "blank Role Brain text",
+      loaded(
+        feedbackJson({
+          brainReasons: [{ counts: counts(1), itemId, text: "  " }],
+        }),
+      ),
+    ],
+    [
+      "a malformed item id",
+      loaded(
+        feedbackJson({
+          brainReasons: [{ counts: counts(1), itemId: "nope", text: "a" }],
+        }),
+      ),
+    ],
+    [
+      "more than ten Role Brain items",
+      loaded(
+        feedbackJson({
+          brainReasons: Array.from({ length: 11 }, (_, index) => ({
+            counts: counts(1),
+            itemId: `99999999-9999-4999-8999-9999999999${String(10 + index)}`,
+            text: "a",
+          })),
+          decided: { approved: counts(0), rejected: counts(20) },
+          customCounts: counts(0),
+        }),
+      ),
+    ],
+    ["a negative count", loaded(feedbackJson({ customCounts: counts(-1) }))],
+    ["a fractional count", loaded(feedbackJson({ customCounts: counts(1.5) }))],
+    ["no search covered", loaded(feedbackJson({ runCount: 0 }))],
+    [
+      "more reasons than rejections",
+      loaded(
+        feedbackJson({ decided: { approved: counts(0), rejected: counts(2) } }),
+      ),
+    ],
+    [
+      "more custom batch rejections than batch rejections",
+      loaded(
+        feedbackJson({
+          decided: { approved: counts(0), rejected: counts(9, 0) },
+          customCounts: counts(0, 1),
+        }),
+      ),
+    ],
+    ["a malformed pack id", loaded(feedbackJson({ packId: "nope" }))],
+  ])("throws the safe error for %s", async (_name, rows) => {
+    await expect(
+      create(executor(rows)).loadAgentSourcingFeedback(command),
+    ).rejects.toThrow(safeError);
+  });
+
+  it("throws the safe error when the database fails", async () => {
+    const execute = vi
+      .fn<AgentSourcingReadQueryExecutor>()
+      .mockRejectedValue(new Error("connection string leaked"));
+    await expect(
+      create(execute).loadAgentSourcingFeedback(command),
     ).rejects.toThrow(safeError);
   });
 });

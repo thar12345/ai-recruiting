@@ -1,25 +1,11 @@
-import {
-  loadRoleIdentity,
-  type LoadRoleIdentityResult,
-} from "@provena/application";
+import { loadRoleIdentity } from "@provena/application";
 import { toolResultDataSchemas } from "@provena/contracts";
 import { z } from "zod";
 
 import { boundedText } from "../bounded-text.ts";
-import {
-  failureResult,
-  type CommandErrorCode,
-  type ToolFailure,
-} from "../outcome-map.ts";
+import { failureResult } from "../outcome-map.ts";
 import { defineAgentTool } from "../runner.ts";
-
-const failures = {
-  role_not_found: { code: "not_found", status: "refused" },
-  roles_dashboard_forbidden: { code: "actor_forbidden", status: "refused" },
-} as const satisfies Record<
-  CommandErrorCode<LoadRoleIdentityResult>,
-  ToolFailure
->;
+import { roleReadFailures } from "./role-read-failures.ts";
 
 const input = z.strictObject({ roleId: z.uuid() });
 
@@ -36,7 +22,7 @@ const modelOutput = z.strictObject({
 
 export const rolesGet = defineAgentTool({
   description:
-    "Get one Role by id: its title, status, Company and whether its setup is complete (job description, Slack channel, weekly approval target, scheduling link, hiring manager). It reports whether each is set, never the contact details themselves.",
+    "Get one Role by id: title, status, Company and whether its setup is complete (job description, Slack channel, weekly approval target, scheduling link, hiring manager), reporting whether each is set, never the contact details.",
   gates: [],
   input,
   modelOutput,
@@ -49,7 +35,7 @@ export const rolesGet = defineAgentTool({
       ...ctx.actor,
       roleId: request.roleId,
     });
-    if (!result.ok) return failureResult(failures, result.error.code);
+    if (!result.ok) return failureResult(roleReadFailures, result.error.code);
     const { identity } = result;
     if (
       ctx.scope.companyId !== null &&

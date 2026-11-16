@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 
+import type { Route } from "next";
 import { useTranslations } from "next-intl";
 
 import type { ToolResultKind } from "@provena/contracts";
@@ -28,12 +29,37 @@ import {
   okCall,
   roleBriefBareFixture,
   roleBriefFixture,
+  roleChoiceCutFixture,
+  roleChoiceEmptyFixture,
+  roleChoiceFixture,
   roleDetailCompleteFixture,
   roleDetailIncompleteFixture,
+  roleDraftFixture,
+  roleDraftFocusKeptFixture,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  companyLookupEmptyFixture,
+  companyLookupFixture,
+  sourcingRunVerdictsEmptyFixture,
+  sourcingRunVerdictsFixture,
+  sourcingRunVerdictsSampleFixture,
+  sourcingBriefEmptyFixture,
+  sourcingQuestionCompaniesFixture,
+  sourcingQuestionLocationFixture,
+  sourcingQuestionOptionalFixture,
+  sourcingBriefFixture,
+  sourcingBriefReadyFixture,
   sourcingRunProposalFixture,
+  candidateDecisionApprovalProposalFixture,
+  candidateDecisionProposalFixture,
+  sourcingBriefChangedFixture,
+  sourcingFeedbackApprovalsOnlyFixture,
+  sourcingFeedbackEmptyFixture,
+  sourcingFeedbackFixture,
+  sourcingFindMoreProposalFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalManyFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
@@ -49,6 +75,19 @@ import {
   ChatSidePanelLoading,
 } from "@/features/chat/components/chat-side-panel-states";
 import { JobStatusCardView } from "@/features/chat/components/job-status-card-view";
+import {
+  PackPanelLoading,
+  PackPanelRefusal,
+  PackPanelView,
+} from "@/features/chat/components/pack-panel-view";
+import {
+  packPanelFixture,
+  packPanelIds,
+  packPanelRowFixture,
+  type PackPanelFixtureOptions,
+} from "@/features/chat/pack-panel-fixtures";
+import type { PackPanelRow } from "@/features/chat/pack-panel-contract";
+import { CandidateDecisionSavesProvider } from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
 import {
   ProposedActionCardView,
@@ -57,6 +96,10 @@ import {
 } from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
+import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
+import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
+import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
 import { SuppressionGate } from "@/features/chat/components/suppression-gate";
 import {
@@ -67,6 +110,7 @@ import { TurnNotice } from "@/features/chat/components/turn-notice";
 import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
 import { toJobStatusModel } from "@/features/chat/job-watch-view-model";
 import type { ProposedActionView } from "@/features/chat/proposal-action-state";
+import { SourcingBriefPreviewProvider } from "@/features/chat/sourcing-brief-context";
 import {
   toToolCallView,
   toolResultViews,
@@ -77,6 +121,8 @@ type GroupId =
   | "cancelled"
   | "companyCard"
   | "companyList"
+  | "companyLookup"
+  | "sourcingRunVerdicts"
   | "conflict"
   | "conversationFocus"
   | "conversationTitle"
@@ -91,11 +137,20 @@ type GroupId =
   | "refusal"
   | "roleBrief"
   | "roleCard"
+  | "roleChoice"
+  | "roleDraft"
   | "roleList"
   | "sidePanel"
+  | "sourcingBrief"
+  | "sourcingFeedback"
+  | "sourcingFindMore"
+  | "sourcingQuestion"
   | "sourcingPack"
   | "sourcingPackList"
+  | "packPanel"
   | "sourcingRunProposal"
+  | "sourcingSearchProposal"
+  | "candidateDecisionProposal"
   | "stopped"
   | "suggestedActions"
   | "suppressed"
@@ -105,10 +160,30 @@ type GroupId =
   | "unsupported";
 
 type StateId =
+  | "approvalsOnly"
+  | "changed"
+  | "failedPlanExhausted"
+  | "refusedPlanExhausted"
+  | "packApproved"
+  | "packEmptyTab"
+  | "packError"
+  | "packLoading"
+  | "packMatches"
+  | "packNearMiss"
+  | "packNoTurn"
+  | "packNotReady"
+  | "packOutreach"
+  | "packOutreachBlocked"
+  | "packPhoneDetail"
+  | "packPhoneList"
+  | "packReadOnly"
+  | "packSuppressed"
   | "allowedPerson"
   | "attachedActions"
   | "cancelled"
   | "cleared"
+  | "complete"
+  | "companyChoices"
   | "companyOnly"
   | "companyRows"
   | "confirming"
@@ -118,8 +193,10 @@ type StateId =
   | "disabled"
   | "dismissed"
   | "done"
+  | "cutShort"
   | "empty"
   | "enabled"
+  | "focusKept"
   | "ended"
   | "error"
   | "executed"
@@ -130,12 +207,19 @@ type StateId =
   | "idle"
   | "judging"
   | "loadFailed"
+  | "manySearches"
   | "loading"
   | "matchesAndNearMisses"
   | "matchesOnly"
   | "nameUnknown"
   | "partiallyExecuted"
+  | "partlyAnswered"
+  | "optional"
   | "pending"
+  | "approvalBatch"
+  | "executedBatch"
+  | "partiallyExecutedBatch"
+  | "staleBatch"
   | "pendingBatch"
   | "pendingBatchRemoved"
   | "pendingConfirming"
@@ -144,9 +228,12 @@ type StateId =
   | "queued"
   | "reading"
   | "ready"
+  | "required"
   | "redacted"
+  | "sample"
   | "refusedNotFound"
   | "refusedSuppressed"
+  | "refusedUnreadableLink"
   | "retrying"
   | "searching"
   | "setupComplete"
@@ -281,7 +368,8 @@ function Section({
   section,
 }: Readonly<{
   children: ReactNode;
-  section: "display" | "notices" | "panel" | "proposal" | "toolResults";
+  section:
+    "display" | "notices" | "packPanel" | "panel" | "proposal" | "toolResults";
 }>) {
   const t = useTranslations("DesignSystem.chatKit.sections");
   return (
@@ -312,6 +400,19 @@ function refused(kind: ToolResultKind, code: "not_found" | "suppressed") {
   return (
     <ToolResultView
       call={stateCall(kind, { code, reason: code, status: "refused" })}
+    />
+  );
+}
+
+/** A draft Role refused because its job description link could not be read. */
+function unreadableLink() {
+  return (
+    <ToolResultView
+      call={stateCall("role_draft", {
+        code: "invalid_input",
+        reason: "login_required",
+        status: "refused",
+      })}
     />
   );
 }
@@ -426,6 +527,143 @@ function ToolResults() {
           {refused("role_list", "not_found")}
         </Sample>
       </Group>
+      <Group group="roleChoice">
+        <Sample state="loading">{loading("role_choice")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("role_choice", roleChoiceFixture)} />
+        </Sample>
+        <Sample state="cutShort">
+          <ToolResultView call={okCall("role_choice", roleChoiceCutFixture)} />
+        </Sample>
+        <Sample state="disabled">
+          <ChatToolResultView
+            call={okCall("role_choice", roleChoiceFixture)}
+            onSend={noop}
+            sendDisabled
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("role_choice", roleChoiceEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("role_choice", "not_found")}
+        </Sample>
+      </Group>
+      <Group group="roleDraft">
+        <Sample state="loading">{loading("role_draft")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("role_draft", roleDraftFixture)} />
+        </Sample>
+        <Sample state="focusKept">
+          <ToolResultView
+            call={okCall("role_draft", roleDraftFocusKeptFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="companyLookup">
+        <Sample state="loading">{loading("company_lookup_results")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("company_lookup_results", companyLookupFixture)}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("company_lookup_results", companyLookupEmptyFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingRunVerdicts">
+        <Sample state="loading">{loading("sourcing_run_verdicts")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_run_verdicts", sourcingRunVerdictsFixture)}
+          />
+        </Sample>
+        <Sample state="sample">
+          <ToolResultView
+            call={okCall(
+              "sourcing_run_verdicts",
+              sourcingRunVerdictsSampleFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall(
+              "sourcing_run_verdicts",
+              sourcingRunVerdictsEmptyFixture,
+            )}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingQuestion">
+        <Sample state="loading">{loading("sourcing_question")}</Sample>
+        <Sample state="required">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionLocationFixture)}
+          />
+        </Sample>
+        <Sample state="companyChoices">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionCompaniesFixture)}
+          />
+        </Sample>
+        <Sample state="optional">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionOptionalFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingBrief">
+        <Sample state="loading">{loading("sourcing_brief")}</Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="partlyAnswered">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefFixture)}
+          />
+        </Sample>
+        <Sample state="complete">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefReadyFixture)}
+          />
+        </Sample>
+        <Sample state="changed">
+          <ToolResultView
+            call={okCall("sourcing_brief", sourcingBriefChangedFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="sourcingFeedback">
+        <Sample state="loading">{loading("sourcing_feedback")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("sourcing_feedback", sourcingFeedbackFixture)}
+          />
+        </Sample>
+        <Sample state="approvalsOnly">
+          <ToolResultView
+            call={okCall(
+              "sourcing_feedback",
+              sourcingFeedbackApprovalsOnlyFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="empty">
+          <ToolResultView
+            call={okCall("sourcing_feedback", sourcingFeedbackEmptyFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_feedback", "not_found")}
+        </Sample>
+      </Group>
       <Group group="sourcingRunProposal">
         <Sample state="loading">{loading("sourcing_run_proposal")}</Sample>
         <Sample state="ready">
@@ -436,6 +674,161 @@ function ToolResults() {
         <Sample state="refusedNotFound">
           {refused("sourcing_run_proposal", "not_found")}
         </Sample>
+      </Group>
+      <Group group="sourcingSearchProposal">
+        <Sample state="loading">{loading("sourcing_search_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "sourcing_search_proposal",
+              sourcingSearchProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="manySearches">
+          <ToolResultView
+            call={okCall(
+              "sourcing_search_proposal",
+              sourcingSearchProposalManyFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("sourcing_search_proposal", "not_found")}
+        </Sample>
+        <CardSample state="pending">
+          <SourcingSearchProposalSummary
+            model={toolResultViews.sourcing_search_proposal.toModel(
+              sourcingSearchProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          state="stale"
+          view={{ outcomeCode: "brief_changed", status: "stale" }}
+        >
+          <SourcingSearchProposalSummary
+            model={toolResultViews.sourcing_search_proposal.toModel(
+              sourcingSearchProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="sourcingFindMore">
+        <Sample state="loading">
+          {loading("sourcing_find_more_proposal")}
+        </Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "sourcing_find_more_proposal",
+              sourcingFindMoreProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedPlanExhausted">
+          <ToolResultView
+            call={stateCall("sourcing_find_more_proposal", {
+              code: "state_conflict",
+              reason: "plan_exhausted",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample state="pending">
+          <SourcingFindMoreProposalSummary
+            model={toolResultViews.sourcing_find_more_proposal.toModel(
+              sourcingFindMoreProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          state="stale"
+          view={{ outcomeCode: "sourcing_run_conflict", status: "stale" }}
+        >
+          <SourcingFindMoreProposalSummary
+            model={toolResultViews.sourcing_find_more_proposal.toModel(
+              sourcingFindMoreProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          state="failedPlanExhausted"
+          view={{ outcomeCode: "plan_exhausted", status: "failed" }}
+        >
+          <SourcingFindMoreProposalSummary
+            model={toolResultViews.sourcing_find_more_proposal.toModel(
+              sourcingFindMoreProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="candidateDecisionProposal">
+        <Sample state="loading">
+          {loading("candidate_decision_proposal")}
+        </Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "candidate_decision_proposal",
+              candidateDecisionProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("candidate_decision_proposal", "not_found")}
+        </Sample>
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          state="pending"
+        />
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          excluded={decisionExcluded}
+          state="pendingBatchRemoved"
+        />
+        <DecisionCardSample
+          data={candidateDecisionApprovalProposalFixture}
+          state="approvalBatch"
+        />
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          state="executedBatch"
+          view={{
+            canConfirm: false,
+            outcomeCode: "candidate_decisions_executed",
+            result: decisionResult(
+              candidateDecisionProposalFixture,
+              () => "decided",
+            ),
+            status: "executed",
+          }}
+        />
+        <DecisionCardSample
+          data={candidateDecisionProposalFixture}
+          state="partiallyExecutedBatch"
+          view={{
+            canConfirm: false,
+            outcomeCode: "candidate_decisions_partially_executed",
+            result: decisionResult(candidateDecisionProposalFixture, (index) =>
+              index === 1 ? "changed" : index === 4 ? "suppressed" : "decided",
+            ),
+            status: "partially_executed",
+          }}
+        />
+        <DecisionCardSample
+          data={candidateDecisionApprovalProposalFixture}
+          state="staleBatch"
+          view={{
+            canConfirm: false,
+            outcomeCode: "candidate_decisions_stale",
+            result: decisionResult(
+              candidateDecisionApprovalProposalFixture,
+              () => "changed",
+            ),
+            status: "stale",
+          }}
+        />
       </Group>
       <Group group="roleCard">
         <Sample state="loading">{loading("role_detail")}</Sample>
@@ -655,6 +1048,7 @@ function Notices() {
         <Sample state="refusedSuppressed">
           {refused("role_detail", "suppressed")}
         </Sample>
+        <Sample state="refusedUnreadableLink">{unreadableLink()}</Sample>
       </Group>
       <Group group="unavailable">
         <Sample state="unavailableRetryable">
@@ -963,6 +1357,7 @@ const specimenView: ProposedActionView = {
 
 /** One card in one state, drawn by the same view the live card uses. */
 function CardSample({
+  children,
   excluded = [],
   load,
   notice = null,
@@ -970,6 +1365,8 @@ function CardSample({
   submitting = null,
   view,
 }: Readonly<{
+  /** The proposed change the card frames; the saved-search summary when left out. */
+  children?: ReactNode;
   excluded?: readonly string[];
   load?: ProposedActionCardLoad;
   notice?: ProposedActionNotice | null;
@@ -993,11 +1390,88 @@ function CardSample({
         sendDisabled={false}
         submitting={submitting}
       >
-        <SourcingRunProposalSummary
-          model={toolResultViews.sourcing_run_proposal.toModel(
-            sourcingRunProposalFixture,
-          )}
-        />
+        {children ?? (
+          <SourcingRunProposalSummary
+            model={toolResultViews.sourcing_run_proposal.toModel(
+              sourcingRunProposalFixture,
+            )}
+          />
+        )}
+      </ProposedActionCardView>
+    </Sample>
+  );
+}
+
+const decisionExcluded = [
+  candidateDecisionProposalFixture.items[2]?.key ?? "",
+  candidateDecisionProposalFixture.items[7]?.key ?? "",
+];
+
+/** What a confirmed batch writes down, one outcome per person by their key. */
+function decisionResult(
+  data: typeof candidateDecisionProposalFixture,
+  outcomeOf: (index: number) => "changed" | "decided" | "suppressed",
+): Record<string, unknown> {
+  const outcomes = data.items.map((_, index) => outcomeOf(index));
+  const count = (outcome: string) =>
+    outcomes.filter((candidate) => candidate === outcome).length;
+  return {
+    counts: {
+      blocked: 0,
+      changed: count("changed"),
+      decided: count("decided"),
+      failed: 0,
+      suppressed: count("suppressed"),
+      superseded: 0,
+    },
+    decision: data.decision,
+    items: data.items.map((item, index) => ({
+      key: item.key,
+      outcome: outcomes[index],
+    })),
+  };
+}
+
+/** A decision batch card in one state: the live card's view, drawn from the proposal. */
+function DecisionCardSample({
+  data,
+  excluded = [],
+  state,
+  view,
+}: Readonly<{
+  data: typeof candidateDecisionProposalFixture;
+  excluded?: readonly string[];
+  state: StateId;
+  view?: Partial<ProposedActionView>;
+}>) {
+  const model = toolResultViews.candidate_decision_proposal.toModel(data);
+  const labels = useCandidateDecisionItemLabels(model);
+  return (
+    <Sample state={state}>
+      <ProposedActionCardView
+        excludedItemKeys={view === undefined ? excluded : []}
+        itemLabels={labels}
+        load={{
+          kind: "loaded",
+          view: {
+            ...specimenView,
+            excludedItemKeys: view === undefined ? [] : excluded,
+            items: data.items.map((item) => ({ key: item.key })),
+            ...view,
+          },
+        }}
+        notice={null}
+        onConfirm={noop}
+        onDismiss={noop}
+        onProposeAgain={noop}
+        onRetry={noop}
+        onToggleItem={noop}
+        outcomeKind="candidate_decisions"
+        remainingMs={specimenView.remainingMs}
+        sendDisabled={false}
+        submitting={null}
+      >
+        <CandidateDecisionProposalSummary model={model} />
       </ProposedActionCardView>
     </Sample>
   );
@@ -1084,15 +1558,189 @@ function SidePanelDemo() {
   );
 }
 
+const specimenActor = Object.freeze({
+  displayName: "Synthetic Owner",
+  memberId: "00000000-0000-4000-8000-000000000b01",
+});
+// A decision made on a specimen succeeds at once, so the controls can be tried.
+const specimenActions = Object.freeze({
+  approve: async () => ({
+    decision: {
+      action: "approve" as const,
+      actorDisplayName: specimenActor.displayName,
+      actorMemberId: specimenActor.memberId,
+      note: null,
+      occurredAt: "2026-11-14T10:00:00.000Z",
+      reasonText: "Strong trajectory",
+    },
+    status: "success" as const,
+  }),
+  reject: async () => ({
+    decision: {
+      action: "reject" as const,
+      actorDisplayName: specimenActor.displayName,
+      actorMemberId: specimenActor.memberId,
+      note: null,
+      occurredAt: "2026-11-14T10:00:00.000Z",
+      reasonText: "Too senior",
+    },
+    status: "success" as const,
+  }),
+});
+
+function PackPanelSample({
+  canDecide = true,
+  detailOpen = true,
+  fixture,
+  narrow = false,
+  noTurn = false,
+  selected,
+  state,
+}: Readonly<{
+  canDecide?: boolean;
+  detailOpen?: boolean;
+  fixture?: PackPanelFixtureOptions;
+  narrow?: boolean;
+  noTurn?: boolean;
+  selected?: number;
+  state: StateId;
+}>) {
+  const data = packPanelFixture(fixture);
+  const suppressed = new Set(data.suppressedResultIds);
+  const chosen = data.rows[selected ?? 0]?.resultId ?? null;
+  const presentationFor = (row: PackPanelRow) =>
+    canDecide && row.band !== null && row.review !== null
+      ? {
+          band: row.band,
+          cardOrdinal: data.rows.indexOf(row) + 1,
+          cardsShown: data.rows.length,
+          conversationId: packPanelIds.conversation,
+          kind: "pack_panel" as const,
+          promptVersionId: row.review.strategyVersionId,
+          toolCallId: packPanelIds.toolCall,
+          turnId: packPanelIds.turn,
+        }
+      : null;
+  return (
+    <Sample state={state}>
+      <div
+        className={
+          narrow
+            ? "flex max-w-[22rem] min-w-0 flex-col rounded-xl border bg-card p-3"
+            : "flex min-w-0 flex-col rounded-xl border bg-card p-3 md:col-span-2"
+        }
+      >
+        <CandidateDecisionSavesProvider
+          actions={specimenActions}
+          actor={specimenActor}
+          rows={data.rows}
+        >
+          <PackPanelView
+            approveTriggerRef={null}
+            canDecide={canDecide && !data.readOnly}
+            counts={data.counts}
+            data={data}
+            detailOpen={detailOpen}
+            docked={false}
+            loadMore={{ failed: false, loading: false, onLoadMore: null }}
+            noTurn={noTurn}
+            onBack={noop}
+            onConfirm={noop}
+            onSelect={noop}
+            onSkip={noop}
+            onTabChange={noop}
+            outreachApprovedHere={0}
+            presentationFor={presentationFor}
+            rejectTriggerRef={null}
+            rows={data.rows}
+            selectedId={chosen}
+            sourcingHref={`/roles/${packPanelIds.role}/sourcing` as Route}
+            suppressedResultIds={suppressed}
+          />
+        </CandidateDecisionSavesProvider>
+      </div>
+    </Sample>
+  );
+}
+
+function PackPanelSpecimens() {
+  const suppressedRow = packPanelRowFixture(2);
+  return (
+    <Section section="packPanel">
+      <Group group="packPanel">
+        <Sample state="packLoading">
+          <PackPanelLoading />
+        </Sample>
+        <Sample state="packError">
+          <PackPanelRefusal kind="error" onRetry={noop} />
+        </Sample>
+        <Sample state="packNotReady">
+          <PackPanelRefusal kind="not_ready" onRetry={null} />
+        </Sample>
+        <PackPanelSample state="packMatches" />
+        <PackPanelSample
+          fixture={{ tab: "near_misses" }}
+          selected={0}
+          state="packNearMiss"
+        />
+        <PackPanelSample
+          fixture={{
+            counts: { matches: 0 },
+            rows: [],
+            tab: "matches",
+          }}
+          state="packEmptyTab"
+        />
+        <PackPanelSample
+          fixture={{
+            rows: [
+              packPanelRowFixture(1),
+              suppressedRow,
+              packPanelRowFixture(3),
+            ],
+            suppressedResultIds: [suppressedRow.resultId],
+          }}
+          selected={1}
+          state="packSuppressed"
+        />
+        <PackPanelSample fixture={{ tab: "approved" }} state="packApproved" />
+        <PackPanelSample
+          fixture={{
+            approvedCount: 3,
+            approvedSuppressedCount: 1,
+            tab: "approved",
+          }}
+          state="packOutreach"
+        />
+        <PackPanelSample
+          fixture={{
+            approvedCount: 2,
+            approvedSuppressedCount: 2,
+            tab: "approved",
+          }}
+          state="packOutreachBlocked"
+        />
+        <PackPanelSample fixture={{ readOnly: true }} state="packReadOnly" />
+        <PackPanelSample canDecide={false} noTurn state="packNoTurn" />
+        <PackPanelSample detailOpen={false} narrow state="packPhoneList" />
+        <PackPanelSample narrow state="packPhoneDetail" />
+      </Group>
+    </Section>
+  );
+}
+
 /** Every chat component in every state, drawn through the real renderer. */
 export function ChatSpecimens() {
   return (
-    <div className="flex min-w-0 flex-col gap-14">
-      <ToolResults />
-      <DisplayParts />
-      <Notices />
-      <Proposals />
-      <SidePanelDemo />
-    </div>
+    <SourcingBriefPreviewProvider>
+      <div className="flex min-w-0 flex-col gap-14">
+        <ToolResults />
+        <DisplayParts />
+        <Notices />
+        <Proposals />
+        <PackPanelSpecimens />
+        <SidePanelDemo />
+      </div>
+    </SourcingBriefPreviewProvider>
   );
 }

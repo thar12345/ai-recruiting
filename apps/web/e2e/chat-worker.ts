@@ -13,12 +13,18 @@ import {
   type AgentTurnSink,
 } from "@provena/application";
 import { createDatabase, type Database } from "@provena/database";
-import { FakeAgentModel, type FakeAgentStep } from "@provena/testkit";
+import {
+  FakeAgentModel,
+  FakeJobDescriptionResolver,
+  FakeToolCompanyLookup,
+  type FakeAgentStep,
+} from "@provena/testkit";
 import { createUIMessageStreamResponse } from "ai";
 
 import { localWebDatabaseUrl } from "../../../scripts/local/environment.js";
 import { readTurnRequest } from "../src/features/chat/runtime/turn-request";
 import { createTurnStream } from "../src/features/chat/runtime/turn-stream";
+import { syntheticJobDescriptionPages } from "./chat-job-descriptions";
 import type {
   ChatActor,
   ChatWorkerReply,
@@ -60,6 +66,10 @@ const database: Database = createDatabase(localWebDatabaseUrl, {
   runtime: "web",
 });
 
+const jobDescriptions = new FakeJobDescriptionResolver(
+  syntheticJobDescriptionPages,
+);
+
 function actorFields(actor: ChatActor) {
   return {
     actorAuthUserId: actor.authUserId,
@@ -76,6 +86,7 @@ async function runStarted(
   script: readonly FakeAgentStep[],
   sink: AgentTurnSink,
   openGates: readonly RuntimeGate[] = [],
+  memberMessage: string | null = null,
 ): Promise<boolean> {
   const toolbox = createAgentTurnToolbox({
     auditContext: database,
@@ -89,8 +100,13 @@ async function runStarted(
       },
       correlationId: randomUUID(),
       idempotencyKey: fence.toolCallId,
+      jobDescriptions,
+      memberMessage,
       now: () => new Date(),
       ports: database,
+      // The browser stories never reach the search provider: a lookup answers
+      // the synthetic companies the fake holds.
+      providers: { companyLookup: new FakeToolCompanyLookup() },
       proposals: {
         create: (proposal) =>
           createAgentProposedAction(database, {
@@ -154,6 +170,7 @@ async function scriptedTurn(
       payload.script,
       silentSink,
       payload.openGates,
+      payload.message,
     ))
   ) {
     throw new Error("not succeeded");
@@ -245,7 +262,14 @@ async function routeTurn(
     sequence: started.turnSequence,
     turnId: started.turnId,
   });
-  await runStarted(payload.actor, started, payload.script, stream.sink);
+  await runStarted(
+    payload.actor,
+    started,
+    payload.script,
+    stream.sink,
+    payload.openGates,
+    request.message,
+  );
   const response = createUIMessageStreamResponse({ stream: stream.stream });
   return {
     body: await response.text(),

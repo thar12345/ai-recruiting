@@ -398,6 +398,7 @@ const restoreThreadKeys = Object.freeze([
 
 const restoreThreadOutcomes = Object.freeze([
   "actor_forbidden",
+  "conversation_thread_open",
   "invalid_request",
   "restored",
   "role_locked",

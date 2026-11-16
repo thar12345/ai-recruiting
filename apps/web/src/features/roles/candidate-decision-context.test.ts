@@ -35,6 +35,7 @@ const now = 1_790_000_000_000;
 /** The strategy version the form's own fence names, which a chat card's context
  * must name too. */
 const formVersion = chatPresentation.promptVersionId;
+const candidateDecisionContextFromFields = toCandidateDecisionContext;
 const toContext = (
   fields: Parameters<typeof toCandidateDecisionContext>[0],
   nowMs: number,
@@ -84,6 +85,8 @@ describe("candidate decision context fields", () => {
     );
     expect(rendered).toMatchObject({
       contextSchemaVersion: "2",
+      contextConversationId: "",
+      contextToolCallId: "",
       contextTurnId: "",
       contextCardOrdinal: "",
       contextCardsShown: "",
@@ -161,6 +164,8 @@ describe("candidate decision context fields", () => {
   it("renders a chat card as version 3 fields and leaves the page fields empty", () => {
     expect(toCandidateDecisionPresentationFields(chatPresentation)).toEqual({
       contextSchemaVersion: "3",
+      contextConversationId: "",
+      contextToolCallId: "",
       contextTurnId: chatPresentation.turnId,
       contextCardOrdinal: "3",
       contextCardsShown: "8",
@@ -270,5 +275,123 @@ describe("boundCandidateDecisionDwellMs", () => {
     [Number.MAX_VALUE, null],
   ])("reads shownAt %s as %s", (shownAt, expected) => {
     expect(boundCandidateDecisionDwellMs(shownAt, now)).toBe(expected);
+  });
+});
+
+const packPresentation = {
+  kind: "pack_panel",
+  conversationId: "11111111-1111-4111-8111-111111111111",
+  toolCallId: "22222222-2222-4222-8222-222222222222",
+  turnId: "33333333-3333-4333-8333-333333333333",
+  cardOrdinal: 2,
+  cardsShown: 7,
+  band: "near_miss",
+  promptVersionId: chatPresentation.promptVersionId,
+} as const satisfies SourcingResultsDecisionPresentation;
+
+function packFields(shownAtMs: number | null = null) {
+  return {
+    ...toCandidateDecisionPresentationFields(packPresentation),
+    contextShownAt: candidateDecisionShownAtValue(shownAtMs),
+    contextFirstReasonCode: "",
+    contextDialogOpenedAt: "",
+  };
+}
+
+describe("a decision made in the pack side panel (version 5)", () => {
+  it("renders the conversation, tool call and turn, the panel view, and leaves the page fields empty", () => {
+    expect(toCandidateDecisionPresentationFields(packPresentation)).toEqual({
+      contextSchemaVersion: "5",
+      contextConversationId: packPresentation.conversationId,
+      contextToolCallId: packPresentation.toolCallId,
+      contextTurnId: packPresentation.turnId,
+      contextCardOrdinal: "2",
+      contextCardsShown: "7",
+      contextPromptVersionId: packPresentation.promptVersionId,
+      contextBand: "near_miss",
+      contextReview: "",
+      contextTier: "",
+      contextScore: "",
+      contextCompany: "",
+      contextView: "pack_panel",
+      contextPage: "",
+      contextPageSize: "",
+      contextOrdinalOnPage: "",
+    });
+  });
+
+  it("renders every named field but the three read at submission", () => {
+    expect(
+      Object.keys(
+        toCandidateDecisionPresentationFields(packPresentation),
+      ).sort(),
+    ).toEqual(
+      candidateDecisionContextFieldNames
+        .filter(
+          (name) =>
+            name !== "contextShownAt" &&
+            name !== "contextFirstReasonCode" &&
+            name !== "contextDialogOpenedAt",
+        )
+        .sort(),
+    );
+  });
+
+  it("stores the Member's own decision, with the bounded dwell and dialog time and no proposal", () => {
+    expect(
+      toContext(
+        {
+          ...packFields(now - 6_000),
+          contextFirstReasonCode: "exact_skill_match",
+          contextDialogOpenedAt: String(now - 1_500),
+        },
+        now,
+      ),
+    ).toEqual({
+      schemaVersion: 5,
+      view: "pack_panel",
+      conversationId: packPresentation.conversationId,
+      turnId: packPresentation.turnId,
+      toolCallId: packPresentation.toolCallId,
+      cardOrdinal: 2,
+      cardsShown: 7,
+      band: "near_miss",
+      promptVersionId: packPresentation.promptVersionId,
+      dwellMs: 6_000,
+      dialogOpenMs: 1_500,
+      firstReasonCode: "exact_skill_match",
+      source: "member",
+      proposedActionId: null,
+    });
+  });
+
+  it("records an unknown dwell as null", () => {
+    expect(toContext(packFields(), now)).toMatchObject({ dwellMs: null });
+  });
+
+  it("refuses a panel row whose prompt version is not the version the form fences", () => {
+    expect(
+      candidateDecisionContextFromFields(
+        packFields(now - 1),
+        now,
+        "99999999-9999-4999-8999-999999999999",
+      ),
+    ).toBeNull();
+  });
+
+  it.each([
+    ["no conversation", { contextConversationId: "" }],
+    ["a conversation that is not a UUID", { contextConversationId: "chat" }],
+    ["no tool call", { contextToolCallId: "" }],
+    ["a tool call that is not a UUID", { contextToolCallId: "call" }],
+    ["no turn", { contextTurnId: "" }],
+    ["a turn that is not a UUID", { contextTurnId: "turn-1" }],
+    ["a card past the cards shown", { contextCardOrdinal: "8" }],
+    ["a card ordinal of zero", { contextCardOrdinal: "0" }],
+    ["the chat view", { contextView: "chat" }],
+    ["the table view", { contextView: "table" }],
+    ["the all band", { contextBand: "all" }],
+  ])("refuses a panel row with %s", (_label, override) => {
+    expect(toContext({ ...packFields(now - 1), ...override }, now)).toBeNull();
   });
 });

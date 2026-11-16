@@ -13,6 +13,7 @@ import {
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
+import { PackOpenButton } from "@/features/chat/components/pack-open-button";
 import type {
   JobEnd,
   JobStatusModel,
@@ -173,6 +174,15 @@ export function JobStatusCardView({
       {halted && model.end === null ? (
         <p className="type-caption text-muted-foreground">{t("halted")}</p>
       ) : null}
+      {model.opener === null ? null : (
+        <div>
+          <PackOpenButton
+            label={t("openPack")}
+            opener={model.opener}
+            text={t("openPack")}
+          />
+        </div>
+      )}
       {model.roleHref === null ? null : (
         <Link
           className="w-fit rounded-sm type-control text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"

@@ -25,6 +25,12 @@ export type ChatFixture = Readonly<{
   acme: Readonly<{ companyId: string; name: string }>;
   acmeRole: Readonly<{ roleId: string; title: string }>;
   actor: ChatActor;
+  /**
+   * Adds active Companies named to sort before every real name, enough to fill
+   * the first page of the Company picker, so a Company after them can be
+   * reached only by searching. `dispose` removes them.
+   */
+  addFillerCompanies: (count: number) => Promise<void>;
   /** A chat of the signed-in Member holding words only they wrote. */
   memberWords: Readonly<{ chatId: string; token: string }>;
   /** A chat whose roles_list result holds a token no search may find. */
@@ -73,6 +79,7 @@ export async function createChatFixture(
     memberId: randomUUID(),
   };
   const unique = randomUUID().slice(0, 8);
+  const fillerSlugPrefix = `chat-e2e-filler-${unique}-`;
   const companyId = randomUUID();
   const roleId = randomUUID();
   const toolTokenRoleId = randomUUID();
@@ -144,6 +151,10 @@ export async function createChatFixture(
             [member.memberId],
           );
           await owner.query(
+            `delete from app.agent_sourcing_briefs where conversation_id in ${owned}`,
+            [member.memberId],
+          );
+          await owner.query(
             `delete from app.agent_tool_calls where conversation_id in ${owned}`,
             [member.memberId],
           );
@@ -180,8 +191,29 @@ export async function createChatFixture(
       await owner.query("begin");
       await owner.query("set local session_replication_role = replica");
       await owner.query("set local role provena_migrator");
+      // A draft Role the agent created leaves rows a seeded Role does not.
+      const companyRoles =
+        "(select id from app.roles where company_id = $1::uuid)";
+      await owner.query(
+        `delete from app.idempotency_records
+         where scope = 'role.create_draft' and resource_id in ${companyRoles}`,
+        [companyId],
+      );
+      for (const table of [
+        "job_description_versions",
+        "role_brains",
+        "role_target_events",
+      ]) {
+        await owner.query(
+          `delete from app.${table} where role_id in ${companyRoles}`,
+          [companyId],
+        );
+      }
       await owner.query("delete from app.roles where company_id = $1::uuid", [
         companyId,
+      ]);
+      await owner.query("delete from app.companies where slug like $1", [
+        `${fillerSlugPrefix}%`,
       ]);
       await owner.query("delete from app.companies where id = $1::uuid", [
         companyId,
@@ -349,6 +381,16 @@ export async function createChatFixture(
       acme: { companyId, name: "Acme Synthetic" },
       acmeRole: { roleId, title: "Founding Engineer" },
       actor,
+      addFillerCompanies: async (count) => {
+        await queryOwner(
+          `insert into app.companies(id, name, slug, time_zone, created_by_member_id)
+           select pg_catalog.gen_random_uuid(),
+                  pg_catalog.format('000 Filler %s %s', $2::text, n),
+                  pg_catalog.format('%s%s', $3::text, n), 'UTC', $1::uuid
+           from pg_catalog.generate_series(1, $4::int) as n`,
+          [actor.memberId, unique, fillerSlugPrefix, count],
+        );
+      },
       dispose,
       enroll: async () => {
         await queryOwner(

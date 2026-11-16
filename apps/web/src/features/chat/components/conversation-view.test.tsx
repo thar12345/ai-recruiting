@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => {
     state,
   };
 });
+vi.mock("@/features/chat/chat-focus-search-actions", () => ({
+  searchChatFocusCompaniesAction: vi.fn(),
+}));
 vi.mock("next/link", () => import("@/test/next-link-stub"));
 vi.mock("@/features/chat/runtime/chat-runtime-provider", () => ({
   useChatRuntime: () => mocks.controller,
@@ -31,10 +34,21 @@ vi.mock("@/features/chat/runtime/running-turn-poller", () => ({
     return null;
   },
 }));
+vi.mock("@/features/chat/sourcing-brief-actions", () => ({
+  saveSourcingBriefAnswerAction: vi.fn(),
+}));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
   dismissProposedActionAction: vi.fn(),
   loadProposedActionAction: vi.fn(),
+}));
+vi.mock("@/features/chat/pack-decision-actions", () => ({
+  approveCandidateFromPackAction: vi.fn(),
+  rejectCandidateFromPackAction: vi.fn(),
+}));
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: vi.fn(),
+  rejectCandidateFromResultsAction: vi.fn(),
 }));
 vi.mock("@/features/chat/conversation-actions", () => ({
   archiveConversationAction: vi.fn(),

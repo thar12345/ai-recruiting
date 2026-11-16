@@ -1,7 +1,9 @@
-import type {
-  ConflictRef,
-  ToolResultData,
-  ToolResultKind,
+import {
+  emptySourcingBrief,
+  type ConflictRef,
+  type SourcingBriefV1,
+  type ToolResultData,
+  type ToolResultKind,
 } from "@provena/contracts";
 
 import type {
@@ -21,6 +23,8 @@ export const chatFixtureIds = Object.freeze({
   member: "00000000-0000-4000-8000-000000000b01",
   roleA1: "00000000-0000-4000-8000-000000000c01",
   roleA2: "00000000-0000-4000-8000-000000000c02",
+  roleA3: "00000000-0000-4000-8000-000000000c04",
+  roleA4: "00000000-0000-4000-8000-000000000c05",
   roleB1: "00000000-0000-4000-8000-000000000c03",
   versionA1: "00000000-0000-4000-8000-000000000d01",
   packA1: "00000000-0000-4000-8000-000000000f01",
@@ -172,6 +176,347 @@ export const roleListEmptyFixture: ToolResultData<"role_list"> = {
   roles: [],
   status: "archived",
 };
+
+export const roleChoiceFixture: ToolResultData<"role_choice"> = {
+  company: northwind,
+  roles: [
+    {
+      roleId: chatFixtureIds.roleA1,
+      status: "active",
+      title: "Staff Engineer",
+    },
+    {
+      roleId: chatFixtureIds.roleA2,
+      status: "draft",
+      title: "Product Designer",
+    },
+    { roleId: chatFixtureIds.roleA3, status: "paused", title: "Data Engineer" },
+  ],
+  total: 3,
+};
+
+/** More open Roles than the card holds, so it says it shows some of them. */
+export const roleChoiceCutFixture: ToolResultData<"role_choice"> = {
+  ...roleChoiceFixture,
+  total: 60,
+};
+
+export const roleChoiceEmptyFixture: ToolResultData<"role_choice"> = {
+  company: northwind,
+  roles: [],
+  total: 0,
+};
+
+export const roleDraftFixture: ToolResultData<"role_draft"> = {
+  company: northwind,
+  focus: { companyId: chatFixtureIds.companyA, roleId: chatFixtureIds.roleA4 },
+  focusMoved: true,
+  jobDescription: { sourceKind: "url", versionId: chatFixtureIds.versionA1 },
+  roleId: chatFixtureIds.roleA4,
+  status: "draft",
+  title: "Payments Engineer",
+};
+
+/** The Member changed the chat's focus first, so it stays where they put it. */
+export const roleDraftFocusKeptFixture: ToolResultData<"role_draft"> = {
+  ...roleDraftFixture,
+  focus: { companyId: chatFixtureIds.companyA, roleId: null },
+  focusMoved: false,
+  jobDescription: { sourceKind: "pasted_text", versionId: null },
+};
+
+const briefAnswer = <A>(
+  answer: A,
+  source: "agent" | "member" | "role_brain" = "member",
+) => ({ answer, source, status: "answered" as const });
+
+const briefWith = (
+  items: Partial<SourcingBriefV1["items"]>,
+): SourcingBriefV1 => {
+  const empty = emptySourcingBrief(null);
+  return { ...empty, items: { ...empty.items, ...items } };
+};
+
+const briefLocation = {
+  any: false,
+  countryCodes: ["US"],
+  places: ["Austin, TX"],
+  relocationOk: null,
+  workMode: "hybrid" as const,
+};
+
+/** A brief with nothing answered: all four required items are open. */
+export const sourcingBriefEmptyFixture: ToolResultData<"sourcing_brief"> = {
+  brief: emptySourcingBrief(null),
+  briefId: null,
+  progress: { aboutTotal: 6, questionNumber: 1 },
+  readiness: {
+    openRequiredItems: [
+      "target_companies",
+      "excluded_companies",
+      "location",
+      "seniority",
+    ],
+    ready: false,
+  },
+  roleId: chatFixtureIds.roleA1,
+  source: null,
+  versionNumber: 0,
+};
+
+/** Half answered: companies and location are in, seniority and the exclusions are open. */
+export const sourcingBriefFixture: ToolResultData<"sourcing_brief"> = {
+  brief: briefWith({
+    compensation: { answer: null, source: "member", status: "skipped" },
+    location: briefAnswer(briefLocation),
+    target_companies: briefAnswer({
+      any: false,
+      companies: [
+        { name: "Ramp", providerCompanyId: "ramp-com" },
+        { name: "Brex", providerCompanyId: "brex-com" },
+        { name: "Mercury", providerCompanyId: "mercury-com" },
+        { name: "Plaid", providerCompanyId: "plaid-com" },
+      ],
+      description: null,
+      quantifier: "current",
+    }),
+  }),
+  briefId: chatFixtureIds.versionA1,
+  progress: { aboutTotal: 6, questionNumber: 4 },
+  readiness: {
+    openRequiredItems: ["excluded_companies", "seniority"],
+    ready: false,
+  },
+  roleId: chatFixtureIds.roleA1,
+  source: "agent",
+  versionNumber: 3,
+};
+
+/** Every required item answered, education required and answered, and a Brain's answer among them. */
+export const sourcingBriefReadyFixture: ToolResultData<"sourcing_brief"> = {
+  brief: briefWith({
+    compensation: briefAnswer({
+      currency: "USD",
+      max: 220_000,
+      min: 180_000,
+      note: "Plus equity",
+    }),
+    education: {
+      ...briefAnswer({
+        degreeLevels: ["master" as const],
+        fields: ["finance"],
+        schools: [],
+      }),
+      requiredBecause: { kind: "member" },
+    },
+    excluded_companies: briefAnswer({
+      any: true,
+      companies: [],
+      description: null,
+      quantifier: "any",
+    }),
+    location: briefAnswer({
+      ...briefLocation,
+      workMode: "any",
+      relocationOk: true,
+    }),
+    must_haves: briefAnswer({
+      mustHaves: [
+        { origin: "member", text: "Led a payments team" },
+        { origin: "role_brain", text: "Ledger depth" },
+      ],
+    }),
+    seniority: briefAnswer(
+      {
+        any: false,
+        leadsTeam: true,
+        levels: ["senior", "lead"],
+        maxYears: 12,
+        minYears: 6,
+      },
+      "role_brain",
+    ),
+    target_companies: briefAnswer({
+      any: false,
+      companies: [{ name: "Ramp", providerCompanyId: "ramp-com" }],
+      description: "Series B fintechs",
+      quantifier: "any",
+    }),
+  }),
+  briefId: chatFixtureIds.versionA1,
+  progress: { aboutTotal: 6, questionNumber: 6 },
+  readiness: { openRequiredItems: [], ready: true },
+  roleId: chatFixtureIds.roleA1,
+  source: "member",
+  versionNumber: 7,
+};
+
+/** A save that moved an answered seniority lower, as the brief card draws it. */
+export const sourcingBriefChangedFixture: ToolResultData<"sourcing_brief"> = {
+  ...sourcingBriefReadyFixture,
+  brief: briefWith({
+    ...sourcingBriefReadyFixture.brief.items,
+    seniority: briefAnswer({
+      any: false,
+      leadsTeam: null,
+      levels: ["mid", "senior"],
+      maxYears: 10,
+      minYears: 5,
+    }),
+  }),
+  change: {
+    fromVersion: 7,
+    items: [
+      {
+        after: briefAnswer({
+          any: false,
+          leadsTeam: null,
+          levels: ["mid", "senior"],
+          maxYears: 10,
+          minYears: 5,
+        }),
+        before: briefAnswer({
+          any: false,
+          leadsTeam: true,
+          levels: ["senior", "lead"],
+          maxYears: 12,
+          minYears: 6,
+        }),
+        direction: "lower",
+        item: "seniority",
+      },
+    ],
+    toVersion: 8,
+  },
+  source: "agent",
+  versionNumber: 8,
+};
+
+const questionToolCallId = "00000000-0000-4000-8000-000000000e91";
+
+/** A required question about location, as the agent asks it with two suggestions. */
+export const sourcingQuestionLocationFixture: ToolResultData<"sourcing_question"> =
+  {
+    itemKey: "location",
+    progress: { aboutTotal: 6, questionNumber: 3 },
+    required: true,
+    roleId: chatFixtureIds.roleA1,
+    skippable: false,
+    suggestions: [
+      { label: "United States", providerCompanyId: null },
+      { label: "Remote", providerCompanyId: null },
+    ],
+    toolCallId: questionToolCallId,
+    versionNumber: 2,
+    whyAsking: "Where the person lives decides who can be found.",
+  };
+
+/** A required question about target companies with two companies a lookup returned. */
+export const sourcingQuestionCompaniesFixture: ToolResultData<"sourcing_question"> =
+  {
+    ...sourcingQuestionLocationFixture,
+    itemKey: "target_companies",
+    progress: { aboutTotal: 6, questionNumber: 1 },
+    suggestions: [
+      { label: "Ramp", providerCompanyId: "ramp-com" },
+      { label: "Brex", providerCompanyId: "brex-com" },
+    ],
+    whyAsking: "Your search needs named employers to look at first.",
+  };
+
+/** An optional question, which can be skipped. */
+export const sourcingQuestionOptionalFixture: ToolResultData<"sourcing_question"> =
+  {
+    ...sourcingQuestionLocationFixture,
+    itemKey: "compensation",
+    progress: { aboutTotal: 6, questionNumber: 5 },
+    required: false,
+    skippable: true,
+    suggestions: [],
+    whyAsking: "A pay range keeps the search to roles that can say yes.",
+  };
+
+export const sourcingQuestionToolCallId = questionToolCallId;
+
+export const companyLookupFixture: ToolResultData<"company_lookup_results"> = {
+  companies: [
+    {
+      description: "Builds payments tools for finance teams.",
+      foundedYear: 2018,
+      fundingTotalUsd: 4_700_000_000,
+      headcount: 1_200,
+      headquarters: { city: "Austin", country: "United States" },
+      latestRound: {
+        amountUsd: 300_000_000,
+        date: "2025-03",
+        name: "Series D",
+      },
+      name: "Ramp",
+      providerCompanyId: "ramp-com",
+    },
+    {
+      description: null,
+      foundedYear: null,
+      fundingTotalUsd: null,
+      headcount: null,
+      headquarters: null,
+      latestRound: null,
+      name: "Brex",
+      providerCompanyId: "brex-com",
+    },
+  ],
+  droppedCount: 1,
+  query: "corporate card and spend management companies",
+};
+
+export const companyLookupEmptyFixture: ToolResultData<"company_lookup_results"> =
+  { companies: [], droppedCount: 0, query: "no such kind of company" };
+
+export const sourcingRunVerdictsFixture: ToolResultData<"sourcing_run_verdicts"> =
+  {
+    countedPeople: 12,
+    countsAreSample: false,
+    hiddenCount: 12,
+    packId: chatFixtureIds.packA1,
+    protectedRequirementCount: 1,
+    requirements: [
+      {
+        id: "payments-infra",
+        label: "Worked on payments infrastructure",
+        met: 1,
+        notEnoughEvidence: 2,
+        notMet: 8,
+        partly: 1,
+      },
+      {
+        id: "led-team",
+        label: "Has led a team of five or more",
+        met: 0,
+        notEnoughEvidence: 4,
+        notMet: 3,
+        partly: 5,
+      },
+    ],
+    roleId: chatFixtureIds.roleA1,
+    runNumber: 3,
+  };
+
+export const sourcingRunVerdictsSampleFixture: ToolResultData<"sourcing_run_verdicts"> =
+  {
+    ...sourcingRunVerdictsFixture,
+    countedPeople: 2_000,
+    countsAreSample: true,
+    hiddenCount: 2_400,
+    protectedRequirementCount: 0,
+  };
+
+export const sourcingRunVerdictsEmptyFixture: ToolResultData<"sourcing_run_verdicts"> =
+  {
+    ...sourcingRunVerdictsFixture,
+    countedPeople: 0,
+    hiddenCount: 0,
+    requirements: [],
+  };
 
 export const roleDetailCompleteFixture: ToolResultData<"role_detail"> = {
   company: northwind,
@@ -437,6 +782,218 @@ export const sourcingRunProposalUntitledFixture: ToolResultData<"sourcing_run_pr
   {
     ...sourcingRunProposalFixture,
     thread: { number: 1, title: null },
+  };
+
+export const sourcingFindMoreProposalFixture: ToolResultData<"sourcing_find_more_proposal"> =
+  {
+    briefVersionNumber: 7,
+    companyName: "Northwind Synthetic",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    pack: {
+      matches: 12,
+      nearMisses: 2,
+      packId: chatFixtureIds.packA1,
+      runNumber: 3,
+      threadNumber: 2,
+    },
+    proposalId: "00000000-0000-4000-8000-000000000e02",
+    requestedMatchCount: 50,
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+  };
+
+/** Eight rejections, three confirmed in bulk, with every kind of reason. */
+export const sourcingFeedbackFixture: ToolResultData<"sourcing_feedback"> = {
+  brainReasons: [
+    {
+      counts: { agentBatch: 0, oneByOne: 1 },
+      itemId: "00000000-0000-4000-8000-000000000e41",
+      text: "No agency recruiters",
+    },
+  ],
+  customCounts: { agentBatch: 0, oneByOne: 1 },
+  decided: {
+    approved: { agentBatch: 0, oneByOne: 4 },
+    rejected: { agentBatch: 3, oneByOne: 5 },
+  },
+  packId: chatFixtureIds.packA1,
+  roleId: chatFixtureIds.roleA1,
+  runCount: 2,
+  standardReasons: [
+    {
+      briefItem: "seniority",
+      code: "too_senior",
+      counts: { agentBatch: 3, oneByOne: 2 },
+      direction: "lower",
+    },
+    {
+      briefItem: "target_companies",
+      code: "wrong_industry",
+      counts: { agentBatch: 0, oneByOne: 1 },
+      direction: null,
+    },
+  ],
+};
+
+/** Approved people and no rejections: nothing to refine from. */
+export const sourcingFeedbackApprovalsOnlyFixture: ToolResultData<"sourcing_feedback"> =
+  {
+    ...sourcingFeedbackFixture,
+    brainReasons: [],
+    customCounts: { agentBatch: 0, oneByOne: 0 },
+    decided: {
+      approved: { agentBatch: 0, oneByOne: 4 },
+      rejected: { agentBatch: 0, oneByOne: 0 },
+    },
+    standardReasons: [],
+  };
+
+/** No decisions at all: the card is the empty state. */
+export const sourcingFeedbackEmptyFixture: ToolResultData<"sourcing_feedback"> =
+  {
+    ...sourcingFeedbackApprovalsOnlyFixture,
+    decided: {
+      approved: { agentBatch: 0, oneByOne: 0 },
+      rejected: { agentBatch: 0, oneByOne: 0 },
+    },
+    runCount: 1,
+  };
+
+export const sourcingSearchProposalFixture: ToolResultData<"sourcing_search_proposal"> =
+  {
+    brief: {
+      education: null,
+      educationRequired: false,
+      excludedCompanies: {
+        any: false,
+        description: null,
+        names: ["Initech Synthetic"],
+        quantifier: "current",
+        total: 1,
+      },
+      location: {
+        any: false,
+        countryCodes: ["US", "CA"],
+        places: [],
+        relocationOk: null,
+        workMode: "remote",
+      },
+      mustHaves: ["Has led a platform migration"],
+      seniority: {
+        any: false,
+        leadsTeam: true,
+        levels: ["senior", "lead"],
+        maxYears: 12,
+        minYears: 6,
+      },
+      targetCompanies: {
+        any: false,
+        description: null,
+        names: ["Northwind Synthetic", "Globex Synthetic", "Acme Synthetic"],
+        quantifier: "current",
+        total: 5,
+      },
+      versionNumber: 4,
+    },
+    companyName: "Northwind Synthetic",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e01",
+    requestedMatchCount: 50,
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    searches: [
+      {
+        numResults: 50,
+        query: "senior platform engineers who lead teams at payments companies",
+      },
+      {
+        numResults: 40,
+        query: "staff engineers who migrated a monolith to services in Canada",
+      },
+    ],
+  };
+
+export const sourcingSearchProposalManyFixture: ToolResultData<"sourcing_search_proposal"> =
+  {
+    ...sourcingSearchProposalFixture,
+    brief: {
+      ...sourcingSearchProposalFixture.brief,
+      education: {
+        degreeLevels: ["bachelor", "master"],
+        fields: ["computer science"],
+        schools: [],
+      },
+      educationRequired: true,
+      excludedCompanies: {
+        any: true,
+        description: null,
+        names: [],
+        quantifier: "any",
+        total: 0,
+      },
+    },
+    searches: Array.from({ length: 12 }, (_, index) => ({
+      numResults: 100,
+      query: `platform engineer leading a team, search variant ${String(index + 1)}`,
+    })),
+  };
+
+const decisionPeople = [
+  ["Priya Synthetic", "Vice President, Payments", "Northbridge Bank"],
+  ["Marcus Example", "Director of Engineering", "Northbridge Bank"],
+  ["Elena Sample", "Engineering Manager", "Meridian Capital"],
+  ["Tomas Fixture", "Principal Engineer", "Meridian Capital"],
+  ["Aisha Test", "Head of Platform", "First Harbor Bank"],
+  ["Jonas Demo", "Senior Staff Engineer", "First Harbor Bank"],
+  ["Mei Placeholder", "Associate Director", "Crown Trust"],
+  ["Oscar Mock", "Technical Lead", "Crown Trust"],
+  ["Lena Stub", "Software Architect", "Union Savings"],
+  ["Ravi Sandbox", "Engineering Director", "Union Savings"],
+  ["Nora Dummy", "VP Engineering", "Capital Reserve"],
+  ["Ines Specimen", "Lead Engineer", "Capital Reserve"],
+] as const;
+
+/** A batch the agent proposes: rejecting twelve near misses from banks. */
+export const candidateDecisionProposalFixture: ToolResultData<"candidate_decision_proposal"> =
+  {
+    companyName: "Northwind Synthetic",
+    decision: "reject",
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    items: decisionPeople.map(
+      ([fullName, currentTitle, currentCompanyName], index) => ({
+        band: "near_miss" as const,
+        currentCompanyName,
+        currentTitle,
+        fullName,
+        key: `00000000-0000-4000-8000-0000000d${String(index).padStart(2, "0")}`,
+        personId: `00000000-0000-4000-8000-0000000f${String(index).padStart(2, "0")}`,
+        resultId: `00000000-0000-4000-8000-0000000a${String(index).padStart(2, "0")}`,
+        shortOn: index % 3 === 0 ? ["Payments depth"] : [],
+      }),
+    ),
+    leftOut: { alreadyDecided: 2, notReviewable: 0, suppressed: 1 },
+    packId: "00000000-0000-4000-8000-000000000d01",
+    proposalId: "00000000-0000-4000-8000-000000000e10",
+    reasonCodes: ["wrong_industry"],
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    runNumber: 2,
+    truncated: false,
+  };
+
+/** Approving a few matches, with two catalogue reasons and nobody left out. */
+export const candidateDecisionApprovalProposalFixture: ToolResultData<"candidate_decision_proposal"> =
+  {
+    ...candidateDecisionProposalFixture,
+    decision: "approve",
+    items: candidateDecisionProposalFixture.items
+      .slice(0, 3)
+      .map((item) => ({ ...item, band: "match" as const, shortOn: [] })),
+    leftOut: { alreadyDecided: 0, notReviewable: 0, suppressed: 0 },
+    proposalId: "00000000-0000-4000-8000-000000000e11",
+    reasonCodes: ["strong_trajectory", "target_company_match"],
   };
 
 /**

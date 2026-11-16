@@ -162,13 +162,27 @@ describe("toChatToolCall", () => {
           resultKind: null,
           status: "cancelled",
           tier: "spend",
-          toolName: "sourcing_run_search",
+          toolName: "sourcing_propose_search",
         }),
       ),
     ).toMatchObject({
-      kind: "sourcing_run_proposal",
+      kind: "sourcing_search_proposal",
       state: { status: "cancelled" },
     });
+  });
+
+  it("cannot name an unsettled call of the tool this one replaced, which has no result kind", () => {
+    expect(
+      toChatToolCall(
+        stored({
+          result: null,
+          resultKind: null,
+          status: "cancelled",
+          tier: "spend",
+          toolName: "sourcing_run_search",
+        }),
+      ),
+    ).toBeNull();
   });
 
   it("prefers the kind stored with the result", () => {

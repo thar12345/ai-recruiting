@@ -7,7 +7,9 @@ import type {
 } from "@provena/application";
 import type {
   AgentProposalConfirmationPort,
+  AgentProposedActionOrigin,
   BeginAgentProposedActionResult,
+  LoadAgentProposedActionOriginResult,
   SettleAgentProposedActionResult,
 } from "@provena/application/agent-proposal-confirmation";
 
@@ -40,8 +42,14 @@ const state: AgentProposedActionState = {
   serverNow: confirmedAt,
   status: "pending",
   tier: "spend",
-  toolName: "sourcing_run_search",
+  toolName: "sourcing_propose_search",
   toolVersion: 1,
+};
+
+const origin: AgentProposedActionOrigin = {
+  conversationId: state.conversationId,
+  toolCallId: "00000000-0000-4000-8000-0000000000e5",
+  turnId: "00000000-0000-4000-8000-0000000000e6",
 };
 
 const input: ExecuteProposedActionInput = {
@@ -59,7 +67,7 @@ const begun: BeginAgentProposedActionResult = {
   confirmedAt,
   outcome: "begun",
   payload,
-  toolName: "sourcing_run_search",
+  toolName: "sourcing_propose_search",
   toolVersion: 1,
 };
 const executed: ProposalExecution = {
@@ -74,6 +82,7 @@ function setup(
     begin?: BeginAgentProposedActionResult;
     execution?: ProposalExecution | Error;
     load?: LoadAgentProposedActionResult;
+    origin?: LoadAgentProposedActionOriginResult | Error;
     settle?: SettleAgentProposedActionResult | Error;
     toolVersion?: number;
   }> = {},
@@ -95,6 +104,12 @@ function setup(
         },
       } satisfies LoadAgentProposedActionResult)
     );
+  });
+  const loadOrigin = vi.fn(async () => {
+    order.push("origin");
+    activeAt.push(audit.active());
+    if (options.origin instanceof Error) throw options.origin;
+    return options.origin ?? ({ origin, outcome: "loaded" } as const);
   });
   const begin = vi.fn(async () => {
     order.push("begin");
@@ -118,7 +133,7 @@ function setup(
   const executor: ProposalExecutor = {
     execute,
     gates: ["exa_search"],
-    name: "sourcing_run_search",
+    name: "sourcing_propose_search",
     version: 1,
   };
   const ports = Object.freeze({}) as unknown as ProposalExecutorPorts;
@@ -130,9 +145,10 @@ function setup(
     >,
     confirmation: {
       beginAgentProposedAction: begin,
+      loadAgentProposedActionOrigin: loadOrigin,
       settleAgentProposedAction: settle,
     } satisfies AgentProposalConfirmationPort,
-    executors: { sourcing_run_search: executor },
+    executors: { sourcing_propose_search: executor },
     ports,
   };
   return {
@@ -142,6 +158,7 @@ function setup(
     dependencies,
     execute,
     load,
+    loadOrigin,
     order,
     ports,
     settle,
@@ -149,12 +166,18 @@ function setup(
 }
 
 describe("executeProposedAction", () => {
-  it("loads, begins, executes and settles in that order, and reports the run's wake", async () => {
+  it("loads, reads the origin, begins, executes and settles in that order, and reports the run's wake", async () => {
     const fixture = setup();
 
     const result = await executeProposedAction(fixture.dependencies, input);
 
-    expect(fixture.order).toEqual(["load", "begin", "execute", "settle"]);
+    expect(fixture.order).toEqual([
+      "load",
+      "origin",
+      "begin",
+      "execute",
+      "settle",
+    ]);
     expect(result).toEqual({
       outboxEventId: "outbox-1",
       outcome: "executed",
@@ -179,12 +202,57 @@ describe("executeProposedAction", () => {
     });
   });
 
+  it("hands the executor the chat, turn and tool call the proposal row was written under", async () => {
+    const fixture = setup();
+    await executeProposedAction(fixture.dependencies, input);
+
+    expect(fixture.execute).toHaveBeenCalledOnce();
+    const [context] = fixture.execute.mock.calls[0] as unknown as [
+      { proposal: unknown },
+    ];
+    expect(context.proposal).toEqual(origin);
+    expect(fixture.loadOrigin).toHaveBeenCalledWith({
+      ...input.actor,
+      proposalId,
+    });
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"] as const)(
+    "passes a %s from the origin read through, without beginning",
+    async (outcome) => {
+      const fixture = setup({ origin: { outcome } });
+      expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+        outcome,
+      });
+      expect(fixture.begin).not.toHaveBeenCalled();
+      expect(fixture.execute).not.toHaveBeenCalled();
+      expect(fixture.settle).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers unavailable, without beginning, when the origin cannot be read", async () => {
+    const fixture = setup({ origin: new Error("database down") });
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outcome: "unavailable",
+    });
+    expect(fixture.begin).not.toHaveBeenCalled();
+    expect(fixture.execute).not.toHaveBeenCalled();
+    expect(fixture.settle).not.toHaveBeenCalled();
+  });
+
   it("opens the proposal's context for the executor only, never for load, begin or settle", async () => {
     const fixture = setup();
     await executeProposedAction(fixture.dependencies, input);
 
-    expect(fixture.order).toEqual(["load", "begin", "execute", "settle"]);
+    expect(fixture.order).toEqual([
+      "load",
+      "origin",
+      "begin",
+      "execute",
+      "settle",
+    ]);
     expect(fixture.activeAt).toEqual([
+      null,
       null,
       null,
       { confirmKey, kind: "proposal", proposedActionId: proposalId },
@@ -220,7 +288,13 @@ describe("executeProposedAction", () => {
     );
 
     expect(result).toMatchObject({ outcome: "executed" });
-    expect(fixture.order).toEqual(["load", "begin", "execute", "settle"]);
+    expect(fixture.order).toEqual([
+      "load",
+      "origin",
+      "begin",
+      "execute",
+      "settle",
+    ]);
     expect(fixture.begin).toHaveBeenCalledWith(
       expect.objectContaining({ confirmKey, proposalId }),
     );

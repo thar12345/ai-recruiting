@@ -20,7 +20,11 @@ const input = z.strictObject({
 });
 type Input = z.infer<typeof input>;
 type Data = { secret: string; value: string };
-type Model = { value: string };
+type Model = {
+  proposalId?: string;
+  status?: "proposed";
+  value: string;
+};
 
 type FixtureOverrides = Partial<
   Omit<ToolDefinition<Input, Data, Model>, "personalData" | "subjects">
@@ -68,6 +72,23 @@ function fixture(
   });
   return { run: runSpy, tool };
 }
+
+/**
+ * What a tool that proposes tells the model: the proposal and that it is only
+ * proposed, plus whatever else its own projection adds.
+ */
+const proposing: FixtureOverrides = {
+  modelOutput: z.strictObject({
+    proposalId: z.string(),
+    status: z.literal("proposed"),
+    value: z.string(),
+  }),
+  toModel: (data) => ({
+    proposalId: ids.roleA,
+    status: "proposed" as const,
+    value: data.value,
+  }),
+};
 
 const valid = Object.freeze({ companyId: null, roleId: null, value: "x" });
 const open = Object.freeze({ openGates: [] as readonly RuntimeGate[] });
@@ -352,8 +373,8 @@ describe("the tool runner", () => {
     });
   });
 
-  it("shows the model a proposal id and not its summary", async () => {
-    const { tool } = fixture({}, () =>
+  it("shows the model a proposal id and the tool's own projection, not its summary", async () => {
+    const { tool } = fixture(proposing, () =>
       Promise.resolve({
         data: { secret: "summary", value: "summary" },
         proposalId: ids.roleA,
@@ -367,6 +388,64 @@ describe("the tool runner", () => {
     expect(outcome.model).toEqual({
       proposalId: ids.roleA,
       status: "proposed",
+      value: "summary",
+    });
+    expect(JSON.stringify(outcome.model)).not.toContain("secret");
+  });
+
+  it.each([
+    [
+      "names another proposal",
+      {
+        modelOutput: z.strictObject({
+          proposalId: z.string(),
+          status: z.literal("proposed"),
+          value: z.string(),
+        }),
+        toModel: (data: Data) => ({
+          proposalId: ids.roleB,
+          status: "proposed" as const,
+          value: data.value,
+        }),
+      },
+    ],
+    [
+      "leaves out the proposal",
+      {
+        modelOutput: z.strictObject({ value: z.string() }),
+        toModel: (data: Data) => ({ value: data.value }),
+      },
+    ],
+    [
+      "says something other than proposed",
+      {
+        modelOutput: z.strictObject({
+          proposalId: z.string(),
+          status: z.string(),
+          value: z.string(),
+        }),
+        toModel: (data: Data) => ({
+          proposalId: ids.roleA,
+          status: "done",
+          value: data.value,
+        }),
+      },
+    ],
+  ])("refuses a proposal whose projection %s", async (_label, override) => {
+    const { tool } = fixture(override as FixtureOverrides, () =>
+      Promise.resolve({
+        data: { secret: "summary", value: "summary" },
+        proposalId: ids.roleA,
+        status: "proposed",
+      }),
+    );
+
+    const outcome = await tool.execute(testContext(), valid, open);
+
+    expect(outcome.result).toEqual({
+      reason: "tool_output_invalid",
+      retryable: false,
+      status: "unavailable",
     });
   });
 
@@ -509,7 +588,8 @@ describe("the people a result concerns", () => {
   const candidate = (
     subjects: (data: Data) => readonly string[],
     run?: ToolDefinition<Input, Data, Model>["run"],
-  ) => fixture({ personalData: "candidate", subjects }, run);
+    projection: Partial<FixtureOverrides> = {},
+  ) => fixture({ ...projection, personalData: "candidate", subjects }, run);
 
   it("is empty for a tool that names nobody", async () => {
     const { tool } = fixture();
@@ -549,6 +629,7 @@ describe("the people a result concerns", () => {
           proposalId: ids.roleA,
           status: "proposed",
         }),
+      proposing,
     );
     const outcome = await tool.execute(testContext(), valid, open);
     expect(outcome.result.status).toBe("proposed");
@@ -710,7 +791,12 @@ describe("the focus a result moves to", () => {
   const moving = (
     focusAfter: (data: Data) => unknown,
     run?: ToolDefinition<Input, Data, Model>["run"],
-  ) => fixture({ focusAfter: focusAfter as (data: Data) => never }, run);
+    projection: FixtureOverrides = {},
+  ) =>
+    fixture(
+      { ...projection, focusAfter: focusAfter as (data: Data) => never },
+      run,
+    );
 
   it("is null for a tool that does not change it", async () => {
     const outcome = await fixture().tool.execute(testContext(), valid, open);
@@ -801,8 +887,10 @@ describe("the focus a result moves to", () => {
       },
     ];
     for (const returned of returns) {
-      const outcome = await moving(focusAfter, () =>
-        Promise.resolve(returned),
+      const outcome = await moving(
+        focusAfter,
+        () => Promise.resolve(returned),
+        proposing,
       ).tool.execute(testContext(), valid, open);
       expect(outcome.focus).toBeNull();
     }

@@ -35,7 +35,7 @@ const modelOutput = z.strictObject({
 
 export const conversationRename = defineAgentTool({
   description:
-    "Name this chat with a short title, at most 120 characters, taken from the Member's first message. Call it once, in your first reply of a chat that has no earlier turns. It never replaces a title the Member chose: applied is then false and the Member's title stays.",
+    "Name this chat with a short title (at most 120 characters) from the Member's first message. Call it once, in your first reply of a chat with no earlier turns. It never replaces a title the Member chose (applied is then false).",
   gates: [],
   input,
   modelOutput,

@@ -390,7 +390,7 @@ insert into app.ai_prompt_versions (
   id, capability, version_number, provider, model_default, prompt_template,
   output_schema_json, schema_hash
 ) values (
-  pg_temp.fid(81), 'agent_chat_turn', 3, 'pgtap-provider',
+  pg_temp.fid(81), 'agent_chat_turn', 145, 'pgtap-provider',
   'pgtap-model', 'pgTAP job watch prompt', '{"type":"object"}'::jsonb, 'sha256:pgtap-job-watch');
 update app.ai_prompt_versions
 set activated_at = pg_catalog.transaction_timestamp()

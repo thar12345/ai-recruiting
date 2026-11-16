@@ -75,8 +75,8 @@ Run it only against the disposable local stack, as `AGENTS.md` ("Validation cont
 
 - `apps/web/src/features/roles/sourcing-results-data.ts`: loads the results page and review facets for the active member.
 - `apps/web/src/features/roles/sourcing-results-view-model.ts`, `candidate-card-view-model.ts`, `candidate-profile-view-model.ts`: turn stored rows into display shapes.
-- `apps/web/src/features/roles/components/sourcing/candidate-decision-controls.tsx`: the Approve and Reject triggers and the decision badge. Its test is `candidate-decision-controls.test.tsx` in the same folder.
-- `apps/web/src/features/roles/components/candidate-decision-dialog.tsx`: the reason dialog that calls the approve and reject actions, driven by `useActionState`, with its error alert inside it.
+- `apps/web/src/features/roles/components/candidate-review/candidate-decision-controls.tsx`: the Approve and Reject triggers and the decision badge. Its test is `candidate-decision-controls.test.tsx` in the same folder.
+- `apps/web/src/features/roles/components/candidate-review/candidate-decision-dialog.tsx`: the reason dialog that calls the approve and reject actions, driven by `useActionState`, with its error alert inside it.
 - `apps/web/messages/en.json`: all visible and accessibility copy, under `Product.Role.sourcing.results.decision` and `Product.rejection`.
 - `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/sourcing/page.tsx`: a thin page. It requires a member, parses `?thread=`, starts the reads once and renders the chat screen in one Suspense boundary.
 

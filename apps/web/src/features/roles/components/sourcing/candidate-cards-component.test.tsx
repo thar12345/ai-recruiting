@@ -25,7 +25,7 @@ import type {
   SourcingResultsRunView,
 } from "@/features/roles/sourcing-results-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
-import { approveThroughDialog } from "./approve-through-dialog";
+import { approveThroughDialog } from "@/features/roles/components/candidate-review/approve-through-dialog";
 import {
   CandidateCardsComponent,
   EarlierRunCards,
@@ -41,7 +41,7 @@ import {
   row,
   run,
   threadId,
-} from "./results-test-fixtures";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
 
 const turnId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const env: CandidateCardsEnv = {

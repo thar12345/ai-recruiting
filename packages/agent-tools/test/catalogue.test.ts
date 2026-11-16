@@ -61,8 +61,18 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "company_lookup",
+    sha256: "12469d7961049ddcec4c112bb502c263fa04c056e7cced642ad1026dcd375fc1",
+    version: 1,
+  },
+  {
     name: "roles_list",
     sha256: "871af73baf7025bb2079958f66e1342788c206b6ffb734778ebbd633ff95d9a9",
+    version: 1,
+  },
+  {
+    name: "roles_list_open",
+    sha256: "32062bdb9024160d3b9816f12ba2f337808ee107449f8bf08d55b0026944f51e",
     version: 1,
   },
   {
@@ -86,6 +96,16 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "sourcing_explain_run",
+    sha256: "9b5e07829d15408114866dd9ad5909eb2a51b29e84df9a8902c7a77bb9dafcb6",
+    version: 1,
+  },
+  {
+    name: "sourcing_get_brief",
+    sha256: "7df7fd5737c0ad1286b7565677f96c8b251be76ff7fbcc98bb6714e910716883",
+    version: 1,
+  },
+  {
     name: "candidate_get_profile",
     sha256: "c5b41ef1969f62011f9ea8f761c366c08d3db2b4dd6ceffd1287035d5337ebc7",
     version: 1,
@@ -101,8 +121,38 @@ const schemaPins = [
     version: 1,
   },
   {
-    name: "sourcing_run_search",
-    sha256: "82ff9c26a8ebe6e37b618f92729fa350a8951a324c335397f29780a0a6faac33",
+    name: "roles_create_draft",
+    sha256: "a2599556dc19009fc353dcc3dddd0e5bbac835c6d2347dbe8a013df49e5e54aa",
+    version: 1,
+  },
+  {
+    name: "sourcing_update_brief",
+    sha256: "96470d47d4ab5213bad028769abfe10d0290323f7036bd80d0650480f0d5ce88",
+    version: 1,
+  },
+  {
+    name: "sourcing_ask_question",
+    sha256: "e2e9d6581584f4e80a72b6c723336dc83c39d7b31b22dbb3a3c64cbaaf6c912c",
+    version: 1,
+  },
+  {
+    name: "sourcing_propose_search",
+    sha256: "849c3b89bfb888c967e363ea9d123e73697c5839803c523c3bd3f2e2c232a4b8",
+    version: 1,
+  },
+  {
+    name: "sourcing_get_feedback",
+    sha256: "24a16369777f337857f0759f7c13eadd1da51e8c0ca3500902a1278ca25e8d84",
+    version: 1,
+  },
+  {
+    name: "sourcing_find_more",
+    sha256: "24a16369777f337857f0759f7c13eadd1da51e8c0ca3500902a1278ca25e8d84",
+    version: 1,
+  },
+  {
+    name: "sourcing_propose_decisions",
+    sha256: "861933a99c043653c5f67a9bdec532f71e4eb46560f24193e837e7acde716612",
     version: 1,
   },
 ] as const;
@@ -136,10 +186,25 @@ const declarations = [
     tier: "read",
   },
   {
+    gates: ["exa_search"],
+    name: "company_lookup",
+    personalData: "none",
+    resultKind: "company_lookup_results",
+    scope: "none",
+    tier: "ai_work",
+  },
+  {
     name: "roles_list",
     personalData: "none",
     resultKind: "role_list",
     scope: "none",
+    tier: "read",
+  },
+  {
+    name: "roles_list_open",
+    personalData: "none",
+    resultKind: "role_choice",
+    scope: "company",
     tier: "read",
   },
   {
@@ -171,6 +236,20 @@ const declarations = [
     tier: "read",
   },
   {
+    name: "sourcing_explain_run",
+    personalData: "none",
+    resultKind: "sourcing_run_verdicts",
+    scope: "role",
+    tier: "read",
+  },
+  {
+    name: "sourcing_get_brief",
+    personalData: "none",
+    resultKind: "sourcing_brief",
+    scope: "role",
+    tier: "read",
+  },
+  {
     name: "candidate_get_profile",
     personalData: "candidate",
     resultKind: "candidate_profile",
@@ -191,10 +270,42 @@ const declarations = [
     scope: "none",
     tier: "internal_edit",
   },
+  {
+    name: "roles_create_draft",
+    personalData: "none",
+    resultKind: "role_draft",
+    scope: "company",
+    tier: "internal_edit",
+  },
+  {
+    name: "sourcing_update_brief",
+    personalData: "none",
+    resultKind: "sourcing_brief",
+    scope: "role",
+    tier: "internal_edit",
+  },
+  {
+    name: "sourcing_ask_question",
+    personalData: "none",
+    resultKind: "sourcing_question",
+    scope: "role",
+    tier: "internal_edit",
+  },
+  {
+    name: "sourcing_get_feedback",
+    personalData: "none",
+    resultKind: "sourcing_feedback",
+    scope: "role",
+    tier: "read",
+  },
 ] as const;
 
 /** The tools that propose a paid or irreversible action for a Member to confirm. */
-const confirmTierTools = ["sourcing_run_search"];
+const confirmTierTools = [
+  "sourcing_find_more",
+  "sourcing_propose_search",
+  "sourcing_propose_decisions",
+];
 const confirmTiers = [
   "spend",
   "reach_people",
@@ -216,7 +327,7 @@ describe("the agent tool catalogue", () => {
     expect(Object.isFrozen(agentToolCatalogue)).toBe(true);
   });
 
-  it("declares every other tool as a gate-free tool with its scope, kind and personal data", () => {
+  it("declares every other tool with its gates, scope, kind and personal data, gate-free unless it names one", () => {
     expect(
       agentToolCatalogue
         .filter((tool) => !confirmTierTools.includes(tool.name))
@@ -229,7 +340,7 @@ describe("the agent tool catalogue", () => {
           tier: tool.tier,
         })),
     ).toEqual(
-      declarations.map((declaration) => ({ ...declaration, gates: [] })),
+      declarations.map((declaration) => ({ gates: [], ...declaration })),
     );
   });
 
@@ -243,6 +354,10 @@ describe("the agent tool catalogue", () => {
     const sourcing = [
       "sourcing_list_packs",
       "sourcing_get_pack",
+      "sourcing_explain_run",
+      "sourcing_get_brief",
+      "sourcing_update_brief",
+      "sourcing_ask_question",
       "candidate_get_profile",
     ];
 
@@ -263,18 +378,84 @@ describe("the agent tool catalogue", () => {
     }
   });
 
-  it("declares sourcing_run_search as a Role-scoped spend tool behind the exa_search gate", () => {
+  it("offers the Role picker and the draft Role tool only with a Company in focus", () => {
+    const names = (focus: ToolFocus) =>
+      selectOfferedTools({
+        catalogue: agentToolCatalogue,
+        focus,
+        gates: [],
+      }).map((tool) => tool.name);
+    const companyTools = ["roles_list_open", "roles_create_draft"];
+
+    for (const name of companyTools) {
+      expect(names({ companyId: null, roleId: null })).not.toContain(name);
+      expect(names({ companyId: null, roleId: ids.roleA })).not.toContain(name);
+      expect(names({ companyId: ids.companyA, roleId: null })).toContain(name);
+      expect(names({ companyId: ids.companyA, roleId: ids.roleA })).toContain(
+        name,
+      );
+    }
+  });
+
+  it("declares sourcing_propose_search as a Role-scoped spend tool behind the exa_search gate", () => {
     const tool = agentToolCatalogue.find(
-      (candidate) => candidate.name === "sourcing_run_search",
+      (candidate) => candidate.name === "sourcing_propose_search",
     );
 
     expect(tool).toMatchObject({
       gates: ["exa_search"],
       personalData: "none",
-      resultKind: "sourcing_run_proposal",
+      resultKind: "sourcing_search_proposal",
       scope: "role",
       tier: "spend",
     });
+  });
+
+  it("declares sourcing_find_more as a Role-scoped spend tool behind the exa_search gate", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "sourcing_find_more",
+    );
+
+    expect(tool).toMatchObject({
+      gates: ["exa_search"],
+      personalData: "none",
+      resultKind: "sourcing_find_more_proposal",
+      scope: "role",
+      tier: "spend",
+    });
+  });
+
+  it("declares sourcing_propose_decisions as a Role-scoped candidate-decision tool with no gate", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "sourcing_propose_decisions",
+    );
+
+    expect(tool).toMatchObject({
+      gates: [],
+      personalData: "candidate",
+      resultKind: "candidate_decision_proposal",
+      scope: "role",
+      tier: "candidate_decision",
+    });
+  });
+
+  it("offers sourcing_propose_decisions only with a Role in focus, whatever the gates", () => {
+    const names = (focus: ToolFocus, gates: readonly RuntimeGate[]) =>
+      selectOfferedTools({ catalogue: agentToolCatalogue, focus, gates }).map(
+        (tool) => tool.name,
+      );
+
+    for (const gates of [[], runtimeGates]) {
+      expect(names({ companyId: null, roleId: null }, gates)).not.toContain(
+        "sourcing_propose_decisions",
+      );
+      expect(
+        names({ companyId: ids.companyA, roleId: null }, gates),
+      ).not.toContain("sourcing_propose_decisions");
+      expect(
+        names({ companyId: ids.companyA, roleId: ids.roleA }, gates),
+      ).toContain("sourcing_propose_decisions");
+    }
   });
 
   it("gives every confirm-tier tool an executor of its name, version and gates, and every executor a tool", () => {
@@ -303,14 +484,18 @@ describe("the agent tool catalogue", () => {
     const confirmationRoot = join(sourceRoot, "confirmation");
     const names = [
       "beginAgentProposedAction",
+      "loadAgentProposedActionOrigin",
       "settleAgentProposedAction",
       "AgentProposalConfirmationPort",
       "agent-proposal-confirmation",
       "approveAndRunSourcingProposal",
+      "continueExaSourcingSearch",
       "requestExaSourcingRun",
       "requestSourcingRun",
       "executeProposedAction",
       "proposalExecutors",
+      "approveReviewedCandidate",
+      "rejectReviewedCandidate",
       "confirmation/",
     ];
 
@@ -340,6 +525,7 @@ describe("the agent tool catalogue", () => {
       Extract<
         keyof AgentToolPorts,
         | "beginAgentProposedAction"
+        | "loadAgentProposedActionOrigin"
         | "settleAgentProposedAction"
         | "dismissAgentProposedAction"
       >
@@ -505,7 +691,12 @@ describe("the agent tool catalogue", () => {
         const specs = JSON.stringify(offered.map(modelToolSpec));
 
         expect(offered.length).toBeLessThanOrEqual(24);
-        expect(specs.length).toBeLessThanOrEqual(12_000);
+        // 20,000: the owner raised the cap from 16,000 for the rest of milestone 3 when
+        // sourcing_propose_search took the offered tools to 16,047 characters;
+        // sourcing_find_more and sourcing_get_feedback took the worst case (Company
+        // and Role in focus, only the exa_search gate open) to 17,698;
+        // sourcing_propose_decisions took that worst case to 19,318.
+        expect(specs.length).toBeLessThanOrEqual(20_000);
         combinations += 1;
       }
     }

@@ -447,23 +447,47 @@ describe("executing a tool", () => {
   });
 
   it("reports a proposal without an outcome reason", async () => {
-    const outcome = await toolbox([
-      fixtureTool({
-        run: () =>
-          Promise.resolve({
-            data: { name: "Ada" },
-            proposalId: ids.roleA,
-            status: "proposed",
-          }),
+    const proposing = defineAgentTool<
+      Record<string, never>,
+      Data,
+      Data & { proposalId: string; status: "proposed" }
+    >({
+      description: "A fixture tool that proposes.",
+      gates: [],
+      input: z.strictObject({}),
+      modelOutput: z.strictObject({
+        name: z.string(),
+        proposalId: z.string(),
+        status: z.literal("proposed"),
       }),
-    ]).execute({
+      name: "fixture_tool",
+      output: z.strictObject({ name: z.string() }),
+      personalData: "candidate",
+      resultKind: "member_identity",
+      run: () =>
+        Promise.resolve({
+          data: { name: "Ada" },
+          proposalId: ids.roleA,
+          status: "proposed",
+        }),
+      scope: "none",
+      subjects: () => [person.toUpperCase()],
+      tier: "read",
+      toModel: (data) => ({
+        ...data,
+        proposalId: ids.roleA,
+        status: "proposed" as const,
+      }),
+      version: 3,
+    });
+    const outcome = await toolbox([proposing]).execute({
       fence,
       focus: noFocus,
       input: {},
       toolName: "fixture_tool",
     });
     expect(outcome).toMatchObject({
-      modelJson: { proposalId: ids.roleA, status: "proposed" },
+      modelJson: { name: "Ada", proposalId: ids.roleA, status: "proposed" },
       outcomeReason: null,
       status: "proposed",
       subjectPersonIds: [person],

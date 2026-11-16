@@ -10,6 +10,11 @@ import {
   companyDetailFixture,
   companyListEmptyFixture,
   companyListFixture,
+  companyLookupEmptyFixture,
+  companyLookupFixture,
+  candidateDecisionProposalFixture,
+  sourcingRunVerdictsEmptyFixture,
+  sourcingRunVerdictsFixture,
   conflictFixture,
   conversationFocusClearedFixture,
   conversationFocusCompanyFixture,
@@ -26,11 +31,26 @@ import {
   candidateProfileFixture,
   roleBriefBareFixture,
   roleBriefFixture,
+  roleChoiceCutFixture,
+  roleChoiceEmptyFixture,
+  roleChoiceFixture,
   roleDetailCompleteFixture,
   roleDetailIncompleteFixture,
+  roleDraftFixture,
+  roleDraftFocusKeptFixture,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
+  sourcingBriefChangedFixture,
+  sourcingBriefEmptyFixture,
+  sourcingFeedbackApprovalsOnlyFixture,
+  sourcingFeedbackEmptyFixture,
+  sourcingFeedbackFixture,
+  sourcingFindMoreProposalFixture,
+  sourcingBriefFixture,
+  sourcingBriefReadyFixture,
+  sourcingQuestionCompaniesFixture,
+  sourcingQuestionLocationFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
@@ -39,6 +59,8 @@ import {
   stateCall,
 } from "./chat-fixtures";
 import {
+  candidateDecisionBatchResultOf,
+  candidateDecisionOutcomesOf,
   companyHref,
   conflictMessageKey,
   parseToolCallPart,
@@ -307,6 +329,274 @@ describe("role results", () => {
     expect(toToolCallView(okCall("role_list", roleListEmptyFixture))).toEqual({
       kind: "role_list",
       view: { messageKey: "toolResult.empty.roleList", state: "empty" },
+    });
+  });
+
+  it("maps the open Roles to pick from, with status and no links to other Companies", () => {
+    const view = toToolCallView(okCall("role_choice", roleChoiceFixture));
+
+    expect(view).toEqual({
+      kind: "role_choice",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          openCount: 3,
+          rows: [
+            { roleId: ids.roleA1, status: "active", title: "Staff Engineer" },
+            {
+              roleId: ids.roleA2,
+              status: "draft",
+              title: "Product Designer",
+            },
+            { roleId: ids.roleA3, status: "paused", title: "Data Engineer" },
+          ],
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(okCall("role_choice", roleChoiceCutFixture)),
+    ).toMatchObject({ view: { model: { openCount: 60 } } });
+  });
+
+  it("is empty when the Company has no open Role", () => {
+    expect(
+      toToolCallView(okCall("role_choice", roleChoiceEmptyFixture)),
+    ).toEqual({
+      kind: "role_choice",
+      view: { messageKey: "toolResult.empty.roleChoice", state: "empty" },
+    });
+    expect(keyExists("toolResult.empty.roleChoice.title")).toBe(true);
+    expect(keyExists("toolResult.empty.roleChoice.description")).toBe(true);
+  });
+
+  it("maps a created draft to its link, its Company and where the focus went", () => {
+    expect(toToolCallView(okCall("role_draft", roleDraftFixture))).toEqual({
+      kind: "role_draft",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          focusMoved: true,
+          href: `/roles/${ids.roleA4}`,
+          jobDescriptionSource: "url",
+          title: "Payments Engineer",
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(okCall("role_draft", roleDraftFocusKeptFixture)),
+    ).toMatchObject({
+      view: {
+        model: { focusMoved: false, jobDescriptionSource: "pasted_text" },
+      },
+    });
+  });
+
+  it("maps a company lookup to rows with a place, and an empty one to the empty notice", () => {
+    expect(
+      toToolCallView(okCall("company_lookup_results", companyLookupFixture)),
+    ).toEqual({
+      kind: "company_lookup_results",
+      view: {
+        model: {
+          droppedCount: 1,
+          query: "corporate card and spend management companies",
+          rows: [
+            {
+              description: "Builds payments tools for finance teams.",
+              foundedYear: 2018,
+              headcount: 1_200,
+              name: "Ramp",
+              place: "Austin, United States",
+              providerCompanyId: "ramp-com",
+              roundName: "Series D",
+            },
+            {
+              description: null,
+              foundedYear: null,
+              headcount: null,
+              name: "Brex",
+              place: null,
+              providerCompanyId: "brex-com",
+              roundName: null,
+            },
+          ],
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("company_lookup_results", companyLookupEmptyFixture),
+      ),
+    ).toMatchObject({
+      view: { messageKey: "toolResult.empty.companyLookup", state: "empty" },
+    });
+    expect(keyExists("toolResult.empty.companyLookup.title")).toBe(true);
+    expect(keyExists("toolResult.empty.companyLookup.description")).toBe(true);
+  });
+
+  it("maps hidden verdict counts to rows, and a run with none to the empty notice", () => {
+    expect(
+      toToolCallView(
+        okCall("sourcing_run_verdicts", sourcingRunVerdictsFixture),
+      ),
+    ).toMatchObject({
+      kind: "sourcing_run_verdicts",
+      view: {
+        model: {
+          countedPeople: 12,
+          countsAreSample: false,
+          hiddenCount: 12,
+          protectedRequirementCount: 1,
+          rows: [
+            {
+              id: "payments-infra",
+              label: "Worked on payments infrastructure",
+              met: 1,
+              notEnoughEvidence: 2,
+              notMet: 8,
+              partly: 1,
+            },
+            { id: "led-team", notMet: 3, partly: 5 },
+          ],
+          runNumber: 3,
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("sourcing_run_verdicts", sourcingRunVerdictsEmptyFixture),
+      ),
+    ).toMatchObject({
+      view: {
+        messageKey: "toolResult.empty.sourcingRunVerdicts",
+        state: "empty",
+      },
+    });
+    expect(keyExists("toolResult.empty.sourcingRunVerdicts.title")).toBe(true);
+    expect(keyExists("toolResult.empty.sourcingRunVerdicts.description")).toBe(
+      true,
+    );
+  });
+
+  it("maps a question to what its card asks and whether it can be skipped", () => {
+    expect(
+      toToolCallView(
+        okCall("sourcing_question", sourcingQuestionLocationFixture),
+      ),
+    ).toEqual({
+      kind: "sourcing_question",
+      view: {
+        model: {
+          itemKey: "location",
+          progress: { aboutTotal: 6, questionNumber: 3 },
+          required: true,
+          roleId: ids.roleA1,
+          skippable: false,
+          suggestions: [
+            { label: "United States", providerCompanyId: null },
+            { label: "Remote", providerCompanyId: null },
+          ],
+          toolCallId: "00000000-0000-4000-8000-000000000e91",
+          versionNumber: 2,
+          whyAsking: "Where the person lives decides who can be found.",
+        },
+        state: "ready",
+      },
+    });
+    expect(
+      toToolCallView(
+        okCall("sourcing_question", sourcingQuestionCompaniesFixture),
+      ),
+    ).toMatchObject({
+      view: {
+        model: {
+          suggestions: [
+            { label: "Ramp", providerCompanyId: "ramp-com" },
+            { label: "Brex", providerCompanyId: "brex-com" },
+          ],
+        },
+      },
+    });
+  });
+
+  it("maps a search brief to its items in order and which of them code requires", () => {
+    const itemsOf = (data: Parameters<typeof okCall<"sourcing_brief">>[1]) => {
+      const { view } = toToolCallView(okCall("sourcing_brief", data));
+      if (view.state !== "ready" || !("brief" in view.model)) {
+        throw new Error("expected a ready brief");
+      }
+      return { model: view.model, items: view.model.items };
+    };
+
+    const empty = itemsOf(sourcingBriefEmptyFixture);
+    expect(empty.items).toEqual([
+      { key: "target_companies", required: true },
+      { key: "excluded_companies", required: true },
+      { key: "location", required: true },
+      { key: "seniority", required: true },
+      { key: "compensation", required: false },
+      { key: "must_haves", required: false },
+    ]);
+    expect(empty.model).toMatchObject({
+      ready: false,
+      roleId: ids.roleA1,
+      versionNumber: 0,
+    });
+
+    const ready = itemsOf(sourcingBriefReadyFixture);
+    expect(ready.items.map((item) => item.key)).toEqual([
+      "target_companies",
+      "excluded_companies",
+      "location",
+      "seniority",
+      "education",
+      "compensation",
+      "must_haves",
+    ]);
+    expect(ready.items.find((item) => item.key === "education")).toEqual({
+      key: "education",
+      required: true,
+    });
+    expect(ready.model.ready).toBe(true);
+
+    expect(itemsOf(sourcingBriefFixture).model).toMatchObject({
+      progress: { aboutTotal: 6, questionNumber: 4 },
+      ready: false,
+      versionNumber: 3,
+    });
+  });
+
+  it("shows education once it is answered even when it is not required", () => {
+    const optional = {
+      ...sourcingBriefReadyFixture,
+      brief: {
+        ...sourcingBriefReadyFixture.brief,
+        items: {
+          ...sourcingBriefReadyFixture.brief.items,
+          education: {
+            ...sourcingBriefReadyFixture.brief.items.education,
+            requiredBecause: null,
+          },
+        },
+      },
+    };
+    const { view } = toToolCallView(okCall("sourcing_brief", optional));
+    if (view.state !== "ready" || !("brief" in view.model)) {
+      throw new Error("expected a ready brief");
+    }
+    expect(view.model.items.find((item) => item.key === "education")).toEqual({
+      key: "education",
+      required: false,
     });
   });
 
@@ -671,6 +961,63 @@ describe("refusal and conflict copy", () => {
     }
   });
 
+  it.each([
+    "invalid_url",
+    "blocked_destination",
+    "redirect_limit",
+    "http_status",
+    "too_large",
+    "unsupported_mime",
+    "login_required",
+    "empty",
+    "extraction_failed",
+    "invalid_role_job_description_url",
+  ])("says an unreadable link for a draft refused with %s", (reason) => {
+    const view = toToolCallView(
+      stateCall("role_draft", {
+        code: "invalid_input",
+        reason,
+        status: "refused",
+      }),
+    );
+
+    expect(view).toEqual({
+      kind: "role_draft",
+      view: {
+        messageKey: "notices.refused.jobDescriptionUnreadable",
+        state: "refused",
+      },
+    });
+    expect(keyExists("notices.refused.jobDescriptionUnreadable")).toBe(true);
+    expect(JSON.stringify(view)).not.toContain(reason);
+  });
+
+  it("keeps the generic words for every other refusal of a draft and for other kinds", () => {
+    const refused = (kind: "role_draft" | "role_list", reason: string) =>
+      toToolCallView(
+        stateCall(kind, { code: "invalid_input", reason, status: "refused" }),
+      );
+
+    expect(refused("role_draft", "invalid_role_title")).toMatchObject({
+      view: { messageKey: "notices.refused.invalidInput" },
+    });
+    expect(refused("role_draft", "job_description_too_long")).toMatchObject({
+      view: { messageKey: "notices.refused.invalidInput" },
+    });
+    expect(refused("role_list", "login_required")).toMatchObject({
+      view: { messageKey: "notices.refused.invalidInput" },
+    });
+    expect(
+      toToolCallView(
+        stateCall("role_draft", {
+          code: "state_conflict",
+          reason: "login_required",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+  });
+
   it("names a Company, a Role, or says it generically", () => {
     expect(conflictMessageKey("company")).toBe("notices.conflict.company");
     expect(conflictMessageKey("role")).toBe("notices.conflict.role");
@@ -820,6 +1167,254 @@ describe("parseToolCallPart", () => {
       expect(parseToolCallPart(call("company_list", state))).toEqual(
         unsupported,
       );
+    }
+  });
+});
+
+describe("pack openers", () => {
+  it("name the run, its Role and the tool call of the card, on a pack and on each row of a pack list", () => {
+    const packCall = okCall("sourcing_pack", sourcingPackFixture);
+    const listCall = okCall("sourcing_pack_list", sourcingPackListFixture);
+    const pack = toToolCallView(packCall);
+    const list = toToolCallView(listCall);
+    if (
+      pack.kind !== "sourcing_pack" ||
+      pack.view.state !== "ready" ||
+      list.kind !== "sourcing_pack_list" ||
+      list.view.state !== "ready"
+    )
+      throw new Error("expected ready results");
+    expect(pack.view.model.opener).toEqual({
+      packId: sourcingPackFixture.packId,
+      roleId: sourcingPackFixture.roleId,
+      toolCallId: packCall.toolCallId,
+    });
+    expect(list.view.model.rows.map((row) => row.opener)).toEqual(
+      sourcingPackListFixture.packs.map((entry) => ({
+        packId: entry.packId,
+        roleId: sourcingPackListFixture.roleId,
+        toolCallId: listCall.toolCallId,
+      })),
+    );
+  });
+});
+
+describe("the Find more and revision views", () => {
+  it("models a Find more proposal for its card, with the cap in dollars and the run it continues", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "sourcing_find_more_proposal",
+        sourcingFindMoreProposalFixture,
+      ),
+    );
+    if (
+      view.kind !== "sourcing_find_more_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed Find more");
+    expect(view.view.model).toEqual({
+      briefVersionNumber: 7,
+      companyName: "Northwind Synthetic",
+      costCapUsd: 2.5,
+      matches: 12,
+      nearMisses: 2,
+      packNumber: 3,
+      requestedMatchCount: 50,
+      roleHref: roleHref(ids.roleA1),
+      roleTitle: "Staff Engineer",
+      threadNumber: 2,
+    });
+    expect(JSON.stringify(view.view.model)).not.toContain(
+      sourcingFindMoreProposalFixture.pack.packId,
+    );
+  });
+
+  it("models feedback counts with bulk decisions apart and a total beside them", () => {
+    const view = toToolCallView(
+      okCall("sourcing_feedback", sourcingFeedbackFixture),
+    );
+    if (view.kind !== "sourcing_feedback" || view.view.state !== "ready")
+      throw new Error("expected ready feedback");
+    expect(view.view.model.rejected).toEqual({
+      agentBatch: 3,
+      oneByOne: 5,
+      total: 8,
+    });
+    expect(view.view.model.approved.total).toBe(4);
+    expect(view.view.model.standardReasons[0]).toEqual({
+      briefItem: "seniority",
+      code: "too_senior",
+      counts: { agentBatch: 3, oneByOne: 2, total: 5 },
+      direction: "lower",
+    });
+    expect(view.view.model.custom.total).toBe(1);
+    expect(view.view.model.runCount).toBe(2);
+  });
+
+  it("draws feedback with approvals only, and none at all as an empty result", () => {
+    expect(
+      toToolCallView(
+        okCall("sourcing_feedback", sourcingFeedbackApprovalsOnlyFixture),
+      ).view.state,
+    ).toBe("ready");
+    expect(
+      toToolCallView(okCall("sourcing_feedback", sourcingFeedbackEmptyFixture))
+        .view,
+    ).toEqual({
+      messageKey: "toolResult.empty.sourcingFeedback",
+      state: "empty",
+    });
+    expect(keyExists("toolResult.empty.sourcingFeedback.title")).toBe(true);
+  });
+
+  it("models a brief change as the brief with each changed item as it stood and as it stands", () => {
+    const view = toToolCallView(
+      okCall("sourcing_brief", sourcingBriefChangedFixture),
+    );
+    if (view.kind !== "sourcing_brief" || view.view.state !== "ready")
+      throw new Error("expected a ready brief");
+    const { change } = view.view.model;
+    expect(change).not.toBeNull();
+    expect(change?.fromVersion).toBe(7);
+    expect(change?.toVersion).toBe(8);
+    const [item] = change?.items ?? [];
+    expect(item?.key).toBe("seniority");
+    expect(item?.direction).toBe("lower");
+    expect(item?.before.items.seniority.answer?.levels).toEqual([
+      "senior",
+      "lead",
+    ]);
+    expect(item?.after.items.seniority.answer?.levels).toEqual([
+      "mid",
+      "senior",
+    ]);
+    // The other items are the brief's own, so the card words them the same way.
+    expect(item?.before.items.location).toEqual(
+      sourcingBriefChangedFixture.brief.items.location,
+    );
+  });
+
+  it("models a brief with no change as no change", () => {
+    const view = toToolCallView(
+      okCall("sourcing_brief", sourcingBriefReadyFixture),
+    );
+    if (view.kind !== "sourcing_brief" || view.view.state !== "ready")
+      throw new Error("expected a ready brief");
+    expect(view.view.model.change).toBeNull();
+  });
+
+  it.each([
+    ["brief_changed_since_search", "briefChangedSinceSearch"],
+    ["no_search", "noSearch"],
+    ["not_newest_pack", "notNewestPack"],
+    ["pack_not_finished", "packNotFinished"],
+    ["pack_version_changed", "packVersionChanged"],
+    ["plan_exhausted", "planExhausted"],
+    ["search_not_approved", "searchNotApproved"],
+  ])(
+    "says why Find more was refused for %s without drawing the reason",
+    (reason, key) => {
+      const view = toToolCallView(
+        stateCall("sourcing_find_more_proposal", {
+          code: "state_conflict",
+          reason,
+          status: "refused",
+        }),
+      );
+      expect(view).toEqual({
+        kind: "sourcing_find_more_proposal",
+        view: {
+          messageKey: `notices.refused.findMore.${key}`,
+          state: "refused",
+        },
+      });
+      expect(keyExists(`notices.refused.findMore.${key}`)).toBe(true);
+      expect(JSON.stringify(view)).not.toContain(reason);
+    },
+  );
+
+  it("keeps the generic words for any other Find more refusal and for other kinds", () => {
+    const refused = (
+      kind: "sourcing_find_more_proposal" | "sourcing_search_proposal",
+      code: "invalid_input" | "state_conflict",
+      reason: string,
+    ) => toToolCallView(stateCall(kind, { code, reason, status: "refused" }));
+
+    expect(
+      refused("sourcing_find_more_proposal", "state_conflict", "run_active"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+    expect(
+      refused("sourcing_find_more_proposal", "invalid_input", "plan_exhausted"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.invalidInput" } });
+    expect(
+      refused("sourcing_search_proposal", "state_conflict", "plan_exhausted"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+  });
+});
+
+describe("the candidate decision proposal", () => {
+  it("draws a proposed batch with its people, reason and left-out counts, and no ids of people", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "candidate_decision_proposal",
+        candidateDecisionProposalFixture,
+      ),
+    );
+
+    expect(view).toMatchObject({
+      kind: "candidate_decision_proposal",
+      view: { proposalId: expect.any(String), state: "proposed" },
+    });
+    if (view.view.state !== "proposed") throw new Error("not proposed");
+    const model = view.view.model as ReturnType<
+      typeof toolResultViews.candidate_decision_proposal.toModel
+    >;
+    expect(model).toMatchObject({
+      decision: "reject",
+      itemCount: 12,
+      leftOut: { alreadyDecided: 2, notReviewable: 0, suppressed: 1 },
+      reasonCodes: ["wrong_industry"],
+      roleHref: `/roles/${ids.roleA1}`,
+      runNumber: 2,
+    });
+    expect(JSON.stringify(model)).not.toContain("personId");
+    expect(JSON.stringify(model)).not.toContain("resultId");
+  });
+
+  it("is never empty and draws as a card", () => {
+    expect(toolResultViews.candidate_decision_proposal.empty()).toBeNull();
+    expect(toolResultViews.candidate_decision_proposal.shape).toBe("card");
+  });
+
+  it("reads what a settled batch wrote, strictly", () => {
+    const written = {
+      counts: {
+        blocked: 0,
+        changed: 1,
+        decided: 1,
+        failed: 0,
+        suppressed: 0,
+        superseded: 0,
+      },
+      decision: "reject",
+      items: [
+        { key: "a1", outcome: "decided" },
+        { key: "a2", outcome: "changed" },
+      ],
+    };
+    expect(candidateDecisionBatchResultOf(written)?.counts.decided).toBe(1);
+    expect(candidateDecisionOutcomesOf(written)).toEqual({
+      a1: "decided",
+      a2: "changed",
+    });
+    for (const unreadable of [
+      null,
+      {},
+      { ...written, runId: "r" },
+      { ...written, items: [{ key: "a1", outcome: "approved" }] },
+    ]) {
+      expect(candidateDecisionBatchResultOf(unreadable)).toBeNull();
+      expect(candidateDecisionOutcomesOf(unreadable)).toEqual({});
     }
   });
 });

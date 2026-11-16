@@ -12,6 +12,7 @@ import {
 } from "../src/index.ts";
 import {
   beginAgentProposedAction,
+  loadAgentProposedActionOrigin,
   settleAgentProposedAction,
   type BeginAgentProposedActionCommand,
   type SettleAgentProposedActionCommand,
@@ -204,6 +205,27 @@ describe("beginAgentProposedAction", () => {
     ]);
     expect(refused).toEqual(Array.from({ length: 8 }, () => invalid));
     expect(port).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadAgentProposedActionOrigin", () => {
+  it("passes a well-formed read to the port and refuses the rest before it", async () => {
+    const port = call();
+    const ports = { loadAgentProposedActionOrigin: port };
+    const read = { ...actor, proposalId: id(7) };
+    await expect(loadAgentProposedActionOrigin(ports, read)).resolves.toBe(
+      sentinel,
+    );
+    expect(port).toHaveBeenCalledWith(read);
+    const refused = await Promise.all([
+      loadAgentProposedActionOrigin(ports, { ...read, proposalId: "p" }),
+      loadAgentProposedActionOrigin(ports, {
+        ...read,
+        actorMemberId: "member",
+      }),
+    ]);
+    expect(refused).toEqual([invalid, invalid]);
+    expect(port).toHaveBeenCalledOnce();
   });
 });
 

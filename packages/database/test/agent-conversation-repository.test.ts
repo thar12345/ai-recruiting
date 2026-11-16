@@ -1171,6 +1171,48 @@ describe("agent conversation repository", () => {
     }
   });
 
+  it("reads the newest conversation about a Role, or none", async () => {
+    const found = setup([{ outcome: "loaded", conversationId: id(5) }]);
+    await expect(
+      found.port.findAgentConversationForRole({ ...actor, roleId: id(21) }),
+    ).resolves.toEqual({ outcome: "loaded", conversationId: id(5) });
+    expect(found.statements[0]).toContain(
+      "private.find_agent_conversation_for_role(",
+    );
+    expect(found.values[0]).toEqual([id(1), id(2), id(21)]);
+
+    const none = setup([{ outcome: "loaded", conversationId: null }]);
+    await expect(
+      none.port.findAgentConversationForRole({ ...actor, roleId: id(21) }),
+    ).resolves.toEqual({ outcome: "loaded", conversationId: null });
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "role_not_found"])(
+    "reads the find refusal %s",
+    async (outcome) => {
+      const fixture = setup([{ outcome, conversationId: null }]);
+      await expect(
+        fixture.port.findAgentConversationForRole({ ...actor, roleId: id(21) }),
+      ).resolves.toEqual({ outcome });
+    },
+  );
+
+  it.each([
+    ["a malformed id", { outcome: "loaded", conversationId: "nope" }],
+    ["an extra key", { outcome: "loaded", conversationId: null, extra: 1 }],
+    ["a missing key", { outcome: "loaded" }],
+    [
+      "a refusal that carries an id",
+      { outcome: "role_not_found", conversationId: id(5) },
+    ],
+    ["an unknown outcome", { outcome: "not_found", conversationId: null }],
+  ])("refuses a find result with %s", async (_name, row) => {
+    const fixture = setup([row]);
+    await expect(
+      fixture.port.findAgentConversationForRole({ ...actor, roleId: id(21) }),
+    ).rejects.toThrow("runtime database error");
+  });
+
   const toolAction = {
     action: "agent.conversation_renamed",
     occurredAt: "2026-11-13T09:00:00.123456+00:00",

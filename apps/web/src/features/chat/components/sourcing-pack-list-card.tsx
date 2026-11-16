@@ -1,6 +1,8 @@
 import { useFormatter, useTranslations } from "next-intl";
 
 import { ChatLink } from "@/features/chat/components/chat-link";
+import { PackOpenButton } from "@/features/chat/components/pack-open-button";
+import { usePackPanelHost } from "@/features/chat/pack-panel-host";
 import { SourcingPackStatusBadge } from "@/features/chat/components/sourcing-pack-status-badge";
 import type {
   SourcingPackListModel,
@@ -10,15 +12,22 @@ import type {
 function PackRow({ row }: Readonly<{ row: SourcingPackListRowModel }>) {
   const t = useTranslations("Product.Chat.toolResult");
   const format = useFormatter();
+  // A run that cannot be read yet has no candidates to open, so it keeps its link.
+  const inPanel = usePackPanelHost() !== null && row.readable;
+  const heading = t("pack.heading", { run: row.runNumber });
   return (
     <li className="flex min-w-0 flex-col gap-1 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <ChatLink
-          className="type-body font-medium break-words text-primary"
-          href={row.href}
-        >
-          {t("pack.heading", { run: row.runNumber })}
-        </ChatLink>
+        {!inPanel ? (
+          <ChatLink
+            className="type-body font-medium break-words text-primary"
+            href={row.href}
+          >
+            {heading}
+          </ChatLink>
+        ) : (
+          <p className="type-body font-medium break-words">{heading}</p>
+        )}
         <SourcingPackStatusBadge status={row.status} />
       </div>
       <p className="type-caption text-muted-foreground">
@@ -36,6 +45,15 @@ function PackRow({ row }: Readonly<{ row: SourcingPackListRowModel }>) {
           thread: row.threadNumber,
         })}
       </p>
+      {inPanel ? (
+        <div>
+          <PackOpenButton
+            label={t("pack.openInPanelLabel", { run: row.runNumber })}
+            opener={row.opener}
+            text={t("pack.openInPanel")}
+          />
+        </div>
+      ) : null}
     </li>
   );
 }
