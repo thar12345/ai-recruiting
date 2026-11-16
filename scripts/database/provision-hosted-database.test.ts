@@ -2744,10 +2744,10 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261116101000",
   }),
   Object.freeze({
-    filename: "20261114101100_chat_rollout.sql",
+    filename: "20261116101100_chat_rollout.sql",
     name: "chat_rollout",
     statements: Object.freeze(["select 409"]),
-    version: "20261114101100",
+    version: "20261116101100",
   }),
 ]);
 
@@ -4595,7 +4595,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261114101100");
+    assert.equal(MAX_SCHEMA_REVISION, "20261116101100");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

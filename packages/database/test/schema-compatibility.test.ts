@@ -686,9 +686,9 @@ describe("schema compatibility", () => {
     // web's read of a Role's chat. The web build calls the new read, so the web
     // minimum moves to it. The worker minimum and the ledger floor stay put: no
     // worker reads any of it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261114101100");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261114101100");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261114100100");
+    expect(MAX_SCHEMA_REVISION).toBe("20261116101100");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101100");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
