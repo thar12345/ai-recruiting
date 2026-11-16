@@ -10,6 +10,7 @@ import {
   applyMemberBriefAnswer,
   loadSourcingBrief,
   saveSourcingBrief,
+  sourcingBriefChanges,
   type AgentRoleBriefOutcome,
   type LoadAgentConversationGroundedCompaniesOutcome,
   type LoadAgentSourcingBriefOutcome,
@@ -308,6 +309,213 @@ describe("loadSourcingBrief", () => {
       ok: false,
     });
     expect(untouched.loadAgentSourcingBrief).not.toHaveBeenCalled();
+  });
+});
+
+/** A stored brief as version 1 wrote it: no new item fields, no company_type, no card forms. */
+function asV1Json(brief: SourcingBrief): unknown {
+  const items = Object.fromEntries(
+    Object.entries(brief.items)
+      .filter(([key]) => key !== "company_type")
+      .map(([key, item]) => [
+        key,
+        Object.fromEntries(
+          Object.entries(item).filter(
+            ([field]) => field !== "citations" && field !== "skipReason",
+          ),
+        ),
+      ]),
+  );
+  const pending = brief.pendingQuestion;
+  return {
+    items,
+    pendingQuestion:
+      pending?.kind === "item"
+        ? {
+            itemKey: pending.itemKey,
+            toolCallId: pending.toolCallId,
+            turnId: pending.turnId,
+          }
+        : null,
+    roleBrainVersionId: brief.roleBrainVersionId,
+    schemaVersion: 1,
+  };
+}
+
+function storedV1(
+  brief: SourcingBrief,
+  versionNumber = 4,
+): LoadAgentSourcingBriefOutcome {
+  return {
+    outcome: "loaded",
+    record: {
+      briefId: id(5),
+      briefJson: asV1Json(brief),
+      createdAt: new Date("2026-11-14T10:00:00Z"),
+      source: "agent",
+      versionNumber,
+    },
+  };
+}
+
+describe("saveSourcingBrief over a stored version 1 brief", () => {
+  const stored = briefWith({
+    location: {
+      answer: {
+        any: false,
+        countryCodes: ["US"],
+        places: [],
+        relocationOk: null,
+        workMode: "remote",
+      },
+      citations: [],
+      skipReason: null,
+      source: "member",
+      status: "answered",
+    },
+    target_companies: targets([["exa-1", "Acme Corporation"]]),
+  });
+  const over = { ...base, expectedVersion: 4 };
+
+  it("returns unchanged, with the stored id and version and no door call, for a restated brief", async () => {
+    const port = ports({ load: storedV1(stored) });
+    const result = await saveSourcingBrief(port, {
+      ...over,
+      briefJson: stored,
+    });
+    expect(result).toMatchObject({
+      briefId: id(5),
+      ok: true,
+      outcome: "unchanged",
+      versionNumber: 4,
+    });
+    expect(port.saveAgentSourcingBrief).not.toHaveBeenCalled();
+  });
+
+  it("saves a version 2 row for a real change, built on the upgraded brief", async () => {
+    const port = ports({
+      load: storedV1(stored),
+      save: { briefId: id(6), outcome: "saved", versionNumber: 5 },
+    });
+    const changed = {
+      ...stored,
+      items: {
+        ...stored.items,
+        compensation: {
+          answer: { currency: "USD", max: 2, min: 1, note: null },
+          citations: [],
+          skipReason: null,
+          source: "member" as const,
+          status: "answered" as const,
+        },
+      },
+    };
+    const result = await saveSourcingBrief(port, {
+      ...over,
+      briefJson: changed,
+    });
+    expect(result).toMatchObject({ outcome: "saved", versionNumber: 5 });
+    const sent = port.saveAgentSourcingBrief.mock.calls[0]![0];
+    expect(sent.briefJson.schemaVersion).toBe(2);
+    expect(sourcingBriefV2Schema.safeParse(sent.briefJson).success).toBe(true);
+  });
+
+  it("still saves a company the stored brief holds when it is older than the grounded window", async () => {
+    const port = ports({
+      grounded: { companies: [], outcome: "loaded" },
+      load: storedV1(stored),
+      save: { briefId: id(6), outcome: "saved", versionNumber: 5 },
+    });
+    const changed = {
+      ...stored,
+      items: {
+        ...stored.items,
+        seniority: {
+          answer: {
+            any: true,
+            leadsTeam: null,
+            levels: [],
+            maxYears: null,
+            minYears: null,
+          },
+          citations: [],
+          skipReason: null,
+          source: "member" as const,
+          status: "answered" as const,
+        },
+      },
+    };
+    expect(
+      await saveSourcingBrief(port, { ...over, briefJson: changed }),
+    ).toMatchObject({ ok: true, outcome: "saved" });
+    expect(port.loadAgentConversationGroundedCompanies).not.toHaveBeenCalled();
+    expect(
+      port.saveAgentSourcingBrief.mock.calls[0]![0].briefJson.items
+        .target_companies.answer?.companies,
+    ).toEqual([{ name: "Acme Corporation", providerCompanyId: "exa-1" }]);
+  });
+
+  it("does not flag again agent wording the stored brief already holds", async () => {
+    const worded = briefWith({
+      must_haves: {
+        answer: { mustHaves: [{ origin: "agent", text: "Under 30" }] },
+        citations: [],
+        skipReason: null,
+        source: "agent",
+        status: "answered",
+      },
+    });
+    const port = ports({
+      load: storedV1(worded),
+      save: { briefId: id(6), outcome: "saved", versionNumber: 5 },
+    });
+    const changed = {
+      ...worded,
+      items: {
+        ...worded.items,
+        compensation: {
+          answer: { currency: "USD", max: 2, min: 1, note: null },
+          citations: [],
+          skipReason: null,
+          source: "agent" as const,
+          status: "answered" as const,
+        },
+      },
+    };
+    expect(
+      await saveSourcingBrief(port, { ...over, briefJson: changed }),
+    ).toMatchObject({ ok: true, outcome: "saved" });
+    // The same wording in a brief with no stored copy is still refused.
+    const fresh = ports();
+    expect(
+      await saveSourcingBrief(fresh, { ...base, briefJson: worded }),
+    ).toMatchObject({ error: { code: "sourcing_brief_protected_attribute" } });
+  });
+
+  it("builds a version 2 row and no change when the Member answers over it", async () => {
+    const upgraded = await loadSourcingBrief(
+      ports({ load: storedV1(stored) }),
+      {
+        ...actor,
+        conversationId: id(3),
+        roleId: id(4),
+      },
+    );
+    if (!upgraded.ok || upgraded.state !== "loaded")
+      throw new Error("not loaded");
+    const answered = applyMemberBriefAnswer(upgraded.brief, {
+      itemKey: "seniority",
+      mode: "any",
+    });
+    if (!answered.ok) throw new Error("refused");
+    expect(answered.brief.schemaVersion).toBe(2);
+    expect(sourcingBriefV2Schema.safeParse(answered.brief).success).toBe(true);
+    expect(
+      sourcingBriefChanges(upgraded.brief, answered.brief, {
+        fromVersion: 4,
+        toVersion: 5,
+      }),
+    ).toBeNull();
   });
 });
 

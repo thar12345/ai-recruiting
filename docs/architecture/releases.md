@@ -50,6 +50,17 @@ observer and both deployment workflows. Mutually exclusive bridge inputs
 Bridges route canonical domains to recorded database-independent bootstrap
 deployments before migrating. Once migration starts, recovery is forward only.
 
+The opt-in `resume_archived_workflows` staging input admits a separate operator
+checkpoint. It requires manual main admission, paused release automation, closed
+sending gates and an archived app registered to the canonical staging worker.
+The retained web and worker must also report disabled sending and provider
+execution before provisioning, so rollback cannot resume provider work.
+It excludes release batches and schema bridges. After canonical worker readiness,
+the workflow waits within a bounded window for the operator to unarchive the
+same app before registry sync. The checkpoint reads app state without changing
+it. Ordinary schema compatibility, registry, canary and rollback checks remain
+required; the input grants no sending authority.
+
 The manual production path is a push to `production-release` that changes
 the release request file. The workflow reads that file from the branch, and it is
 not present on `main`. Authorization requires that the

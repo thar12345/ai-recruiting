@@ -19,12 +19,16 @@ type ChangeItem = SourcingBriefChange["items"][number];
 type Direction = ChangeItem["direction"];
 
 /** A key-order independent form, so jsonb round trips compare equal. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+export function canonicalSourcingBriefJson(value: unknown): string {
+  if (Array.isArray(value))
+    return `[${value.map(canonicalSourcingBriefJson).join(",")}]`;
   if (typeof value === "object" && value !== null) {
     return `{${Object.entries(value)
       .toSorted(([left], [right]) => (left < right ? -1 : 1))
-      .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`)
+      .map(
+        ([key, entry]) =>
+          `${JSON.stringify(key)}:${canonicalSourcingBriefJson(entry)}`,
+      )
       .join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
@@ -75,7 +79,8 @@ function moved(
   return (
     before.status === "answered" &&
     (before.status !== after.status ||
-      canonical(before.answer) !== canonical(after.answer))
+      canonicalSourcingBriefJson(before.answer) !==
+        canonicalSourcingBriefJson(after.answer))
   );
 }
 

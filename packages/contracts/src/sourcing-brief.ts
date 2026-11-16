@@ -6,6 +6,7 @@ import {
   sourcingBriefItemStatuses,
   sourcingBriefSkipReasons,
   sourcingBriefSources,
+  sourcingBriefV1ItemKeys,
   type SourcingBriefItemKey,
   type SourcingBriefItemStatus,
   type SourcingBriefSkipReason,
@@ -512,7 +513,7 @@ const mustHavesItemSchema = z
 
 /** The pending question of a brief stored as schemaVersion 1. */
 const sourcingBriefV1PendingQuestionSchema = z.strictObject({
-  itemKey: z.enum(sourcingBriefItemKeys),
+  itemKey: z.enum(sourcingBriefV1ItemKeys),
   toolCallId: z.uuid(),
   turnId: z.uuid(),
 });
@@ -677,7 +678,7 @@ export const sourcingQuestionResultCardSchema = cardSchemaWith(
  */
 export const sourcingBriefPendingQuestionSchema = z.discriminatedUnion("kind", [
   z.strictObject({
-    itemKey: z.enum(sourcingBriefItemKeys),
+    itemKey: z.enum(sourcingBriefV1ItemKeys),
     kind: z.literal("item"),
     toolCallId: z.uuid(),
     turnId: z.uuid(),

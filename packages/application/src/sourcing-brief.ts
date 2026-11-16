@@ -9,6 +9,7 @@
 import {
   sourcingBriefPendingItemKeys,
   sourcingBriefStoredSchema,
+  sourcingBriefV1Schema,
   sourcingBriefV2Schema,
   textMentionsProtectedAttribute,
   type SourcingBrief,
@@ -28,6 +29,7 @@ import {
 } from "@provena/domain";
 
 import { isUuid } from "./agent-conversation.ts";
+import { canonicalSourcingBriefJson } from "./sourcing-brief-change.ts";
 import {
   loadAgentRoleBrief,
   type AgentRoleBriefPort,
@@ -768,7 +770,16 @@ export async function saveSourcingBrief(
 
   let storedLoad:
     | Promise<
-        | Readonly<{ brief: SourcingBrief | null; ok: true }>
+        | Readonly<{
+            brief: SourcingBrief | null;
+            /** The stored row's id and version, and whether it was stored as version 1. */
+            row: Readonly<{
+              briefId: string;
+              legacy: boolean;
+              versionNumber: number;
+            }> | null;
+            ok: true;
+          }>
         | Readonly<{
             code: (typeof saveRefusalCodes)[keyof typeof saveRefusalCodes];
             ok: false;
@@ -783,7 +794,9 @@ export async function saveSourcingBrief(
         conversationId: command.conversationId,
         roleId: command.roleId,
       });
-      if (stored.outcome === "none") return { brief: null, ok: true as const };
+      if (stored.outcome === "none") {
+        return { brief: null, ok: true as const, row: null };
+      }
       if (stored.outcome !== "loaded") {
         return { code: saveRefusalCodes[stored.outcome], ok: false as const };
       }
@@ -793,6 +806,12 @@ export async function saveSourcingBrief(
       return {
         brief: previous.success ? previous.data : null,
         ok: true as const,
+        row: {
+          briefId: stored.record.briefId,
+          legacy: sourcingBriefV1Schema.safeParse(stored.record.briefJson)
+            .success,
+          versionNumber: stored.record.versionNumber,
+        },
       };
     })());
 
@@ -917,6 +936,29 @@ export async function saveSourcingBrief(
       for (const id of added) names.set(id, lookedUp.get(id)!);
     }
     brief = withGroundedSourcingBriefNames(brief, names);
+  }
+
+  // The door compares the stored JSON byte for byte, so it would save a new
+  // version for a restated version 1 brief, whose upgraded form is never equal to
+  // what is stored. That restatement changed nothing and is `unchanged`, as it was
+  // before briefs were upgraded on read. A read that fails here leaves the door to
+  // decide.
+  const current = await storedBrief();
+  if (
+    current.ok &&
+    current.row?.legacy === true &&
+    current.brief !== null &&
+    canonicalSourcingBriefJson(current.brief) ===
+      canonicalSourcingBriefJson(brief)
+  ) {
+    return Object.freeze({
+      brief,
+      briefId: current.row.briefId,
+      ok: true as const,
+      outcome: "unchanged" as const,
+      readiness: sourcingBriefReadiness(brief),
+      versionNumber: current.row.versionNumber,
+    });
   }
 
   const saved = await port.saveAgentSourcingBrief({

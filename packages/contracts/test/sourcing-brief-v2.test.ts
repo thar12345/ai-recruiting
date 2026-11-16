@@ -20,6 +20,7 @@ import {
   sourcingBriefV1Schema,
   sourcingBriefV2Schema,
   sourcingQuestionCardSchema,
+  sourcingQuestionItemResultSchema,
   upgradeSourcingBriefV1,
   type SourcingBriefV1,
   type SourcingBriefV2,
@@ -789,6 +790,42 @@ describe("the pending question", () => {
     ]);
   });
 
+  it("refuses an item-form question about company_type, which only a card may ask, in every form", () => {
+    const companyType = {
+      itemKey: "company_type",
+      toolCallId,
+      turnId,
+    };
+    expect(parses(schema)({ ...companyType, kind: "item" })).toBe(false);
+    expect(
+      parses(sourcingBriefV1Schema)({
+        items: emptySourcingBrief(null).items,
+        pendingQuestion: companyType,
+        roleBrainVersionId: null,
+        schemaVersion: 1,
+      }),
+    ).toBe(false);
+    expect(
+      parses(sourcingBriefStoredSchema)({
+        ...emptySourcingBrief(null),
+        pendingQuestion: { ...companyType, kind: "item" },
+      }),
+    ).toBe(false);
+    expect(
+      parses(sourcingQuestionItemResultSchema)({
+        itemKey: "company_type",
+        progress: { aboutTotal: 6, questionNumber: 1 },
+        required: false,
+        roleId: toolCallId,
+        skippable: true,
+        suggestions: [],
+        toolCallId,
+        versionNumber: 1,
+        whyAsking: "Why.",
+      }),
+    ).toBe(false);
+  });
+
   it("refuses a form without its kind, mixed forms and a card without ids", () => {
     expect(parses(schema)({ itemKey: "location", toolCallId, turnId })).toBe(
       false,
@@ -1044,42 +1081,80 @@ describe("upgrading a stored version 1 brief", () => {
     expect(parses(sourcingBriefV2Schema)(upgraded)).toBe(true);
   });
 
-  it("upgrades a version 1 brief near the size cap, which the write path then refuses", () => {
-    const company = (index: number) => ({
-      name: `Company ${String(index)} ${"x".repeat(150)}`,
-      providerCompanyId: `id-${String(index)}-${"y".repeat(30)}`,
-    });
-    const big = (offset: number) => ({
-      any: false,
-      companies: Array.from({ length: 50 }, (_, index) =>
-        company(index + offset),
-      ),
-      description: "d".repeat(300),
-      quantifier: "any" as const,
-    });
-    const near: SourcingBriefV1 = {
-      ...v1,
-      items: {
-        ...v1.items,
-        excluded_companies: {
-          answer: big(100),
-          source: "member",
-          status: "answered",
+  it("upgrades a version 1 brief that fits the size cap by less than the upgrade adds, which the write path then refuses", () => {
+    const nearCap = (
+      nameLength: number,
+      mustHaveLength: number,
+    ): SourcingBriefV1 => {
+      const company = (index: number) => ({
+        name: `${String(index).padStart(3, "0")}${"x".repeat(nameLength)}`,
+        providerCompanyId: `${String(index).padStart(3, "0")}${"y".repeat(61)}`,
+      });
+      const big = (offset: number) => ({
+        any: false,
+        companies: Array.from({ length: 50 }, (_, index) =>
+          company(index + offset),
+        ),
+        description: "d".repeat(300),
+        quantifier: "any" as const,
+      });
+      return {
+        ...v1,
+        items: {
+          ...v1.items,
+          excluded_companies: {
+            answer: big(100),
+            source: "member",
+            status: "answered",
+          },
+          must_haves: {
+            answer: {
+              mustHaves: Array.from({ length: 10 }, (_, index) => ({
+                origin: "member" as const,
+                text: `${String(index)}${"m".repeat(mustHaveLength)}`,
+              })),
+            },
+            source: "member",
+            status: "answered",
+          },
+          target_companies: {
+            answer: big(0),
+            source: "member",
+            status: "answered",
+          },
         },
-        target_companies: {
-          answer: big(0),
-          source: "member",
-          status: "answered",
-        },
-      },
-      pendingQuestion: null,
+        pendingQuestion: null,
+      };
     };
+    const fits = (nameLength: number, mustHaveLength: number) =>
+      JSON.stringify(nearCap(nameLength, mustHaveLength)).length <=
+      sourcingBriefMaximumBytes;
+    // Grow the brief until the next byte would not fit: first the company names
+    // (a hundred bytes a step, to the 200-character limit), then the must-haves
+    // (ten bytes a step), so the brief ends within ten bytes of the cap.
+    let nameLength = 1;
+    while (nameLength < 197 && fits(nameLength + 1, 1)) nameLength += 1;
+    let mustHaveLength = 1;
+    while (mustHaveLength < 299 && fits(nameLength, mustHaveLength + 1)) {
+      mustHaveLength += 1;
+    }
+    const near = nearCap(nameLength, mustHaveLength);
     const size = JSON.stringify(near).length;
     expect(size).toBeLessThanOrEqual(sourcingBriefMaximumBytes);
+    expect(size).toBeGreaterThan(sourcingBriefMaximumBytes - 10);
     expect(sourcingBriefV1Schema.safeParse(near).success).toBe(true);
+
     const upgraded = sourcingBriefStoredSchema.parse(near);
     expect(upgraded.items.target_companies.answer?.companies).toHaveLength(50);
-    expect(JSON.stringify(upgraded).length).toBeGreaterThan(size);
+    expect(JSON.stringify(upgraded).length).toBeGreaterThan(
+      sourcingBriefMaximumBytes,
+    );
+    expect(sourcingBriefV2Schema.safeParse(upgraded).success).toBe(false);
+    expect(sourcingBriefV2Schema.safeParse(upgraded).error?.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ message: "The brief is too large." }),
+      ]),
+    );
   });
 
   it("refuses to write a version 1 brief", () => {
