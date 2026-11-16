@@ -780,8 +780,12 @@ search is refused, a closed gate offers no Find more, and five too-senior
 rejections lead to a lowered seniority (the expectation `briefChange`) and one
 revised proposal. Further cases cover a brief answer followed by the next
 question, a long chat whose oldest turns replay as stubs, a company name that
-reads as an instruction and picking or creating a Role. The world can preset a
-stored brief, the Role Brain sections, the decisions the Member made
+reads as an instruction and picking or creating a Role. Five cases cover adding
+a transcript from chat: the card once with a Role in focus, the Role picker
+first with none, a named Role focused before its card, a transcript pasted in
+the message that gets the card and no brief answer, and an archived Role
+refused. The world can preset a stored brief, the Role Brain sections, the
+focused Role's status, the decisions the Member made
 (`feedback`) and a finished search (`findMore`), and can carry up to 24 earlier
 turns that run first through the real runner and the same fakes, each played by
 its own scripted model. Only the last turn is observed, and a case can require

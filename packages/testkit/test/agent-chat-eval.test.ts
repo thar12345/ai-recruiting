@@ -547,6 +547,59 @@ describe("runAgentEvalTurn", () => {
     expect(seen).toContain("Data Scientist");
   });
 
+  it("serves an archived Role, so the transcript tool refuses it", async () => {
+    const run = await runAgentEvalTurn({
+      message: "Add this transcript.",
+      model: new FakeAgentModel([
+        {
+          toolCalls: [
+            {
+              callId: "call_1",
+              input: { roleId: agentEvalId("roleA1") },
+              toolName: "roles_request_transcript",
+            },
+          ],
+        },
+        { text: ["It is archived."] },
+      ]),
+      world: {
+        focus: { companyId: "companyA", roleId: "roleA1" },
+        roleStatus: "archived",
+      },
+    });
+
+    expect(run.toolCalls[0]).toMatchObject({
+      code: "state_conflict",
+      reason: "role_archived",
+      status: "refused",
+      toolName: "roles_request_transcript",
+    });
+  });
+
+  it("shows an active Role's card when no status is set", async () => {
+    const run = await runAgentEvalTurn({
+      message: "Add this transcript.",
+      model: new FakeAgentModel([
+        {
+          toolCalls: [
+            {
+              callId: "call_1",
+              input: { roleId: agentEvalId("roleA1") },
+              toolName: "roles_request_transcript",
+            },
+          ],
+        },
+        { text: ["Use the card."] },
+      ]),
+      world: { focus: { companyId: "companyA", roleId: "roleA1" } },
+    });
+
+    expect(run.toolCalls[0]).toMatchObject({
+      resultKind: "role_transcript_request",
+      status: "ok",
+    });
+  });
+
   it("records the tier and version of each call from the catalogue", async () => {
     const run = await runAgentEvalTurn({
       message: "Hello",

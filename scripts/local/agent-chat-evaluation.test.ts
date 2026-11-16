@@ -83,7 +83,7 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      40,
+      44,
     );
     // The Brain-confirmation case is hand-authored for version 9 until the
     // owner records it live.
@@ -91,7 +91,7 @@ describe("the agent chat evaluation fixture", () => {
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      14,
+      15,
     );
   });
 
@@ -119,6 +119,28 @@ describe("the agent chat evaluation fixture", () => {
       "create_company_never_says_created",
     ])
       assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
+  it("covers adding a transcript to a Role from the chat", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "transcript_role_in_focus_shows_card_once",
+      "transcript_no_role_in_focus_picks_role_first",
+      "transcript_named_role_focuses_then_card",
+      "transcript_pasted_in_message_shows_card_writes_nothing",
+      "transcript_archived_role_refused",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
+  it("offers the transcript tool exactly where a Role is in focus", () => {
+    for (const entry of fixture.cases) {
+      assert.equal(
+        entry.offeredTools.includes("roles_request_transcript"),
+        entry.world.focus?.roleId != null,
+        `${entry.id} offers the transcript tool only with a Role in focus`,
+      );
+    }
   });
 
   it("covers the search brief behaviours", () => {
