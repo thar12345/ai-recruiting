@@ -17,6 +17,26 @@ const blockerMessageKey = {
   role_brain_not_extracted: "roleBrainNotExtracted",
 } as const satisfies Record<SourcingBriefModel["blockers"][number], string>;
 
+const valueClass = {
+  answered: "min-w-0 flex-1 type-body break-words text-foreground",
+  open: "min-w-0 flex-1 type-body break-words text-muted-foreground",
+  skipped: "min-w-0 flex-1 type-body break-words text-muted-foreground",
+} as const satisfies Record<
+  SourcingBriefModel["brief"]["items"]["location"]["status"],
+  string
+>;
+
+/** The Role Brain's answers stand out; every other source is a plain outline. */
+const sourceVariant = {
+  agent: "outline",
+  company_brain: "outline",
+  member: "outline",
+  role_brain: "info",
+} as const satisfies Record<
+  NonNullable<SourcingBriefModel["brief"]["items"]["location"]["source"]>,
+  "info" | "outline"
+>;
+
 /**
  * The focused Role's search brief: every item the brief asks about, what it
  * holds and where the answer came from, and whether there is enough to search.
@@ -80,23 +100,13 @@ export function SourcingBriefCard({
                 {t(`item.${briefItemMessageKey[key]}`)}
               </span>
               <span className="sr-only">{t(`status.${item.status}`)}</span>
-              <span
-                className={
-                  item.status === "answered"
-                    ? "min-w-0 flex-1 type-body break-words text-foreground"
-                    : "min-w-0 flex-1 type-body break-words text-muted-foreground"
-                }
-              >
-                {value}
-              </span>
+              <span className={valueClass[item.status]}>{value}</span>
               {item.source === null ? (
                 <Badge className="italic" variant="outline">
                   {t("notSet")}
                 </Badge>
               ) : (
-                <Badge
-                  variant={item.source === "role_brain" ? "info" : "outline"}
-                >
+                <Badge variant={sourceVariant[item.source]}>
                   {t(`source.${briefSourceMessageKey[item.source]}`)}
                 </Badge>
               )}

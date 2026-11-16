@@ -594,10 +594,9 @@ describe("role results", () => {
   });
 
   it("reads a result stored before blockers existed as one with none, and still counts its gaps", () => {
-    const { readiness: _readiness, ...rest } = sourcingBriefFixture;
     const { view } = toToolCallView(
       okCall("sourcing_brief", {
-        ...rest,
+        ...sourcingBriefFixture,
         readiness: { openRequiredItems: ["seniority"], ready: false },
       }),
     );
