@@ -156,6 +156,13 @@ Rate and credit handling in code:
 
 ## Data residency of provider data
 
+- `app.provider_connections` requires a Member creator except for global
+  connections and revoked Instantly workspace archives. An archive without a
+  creator must have a revocation timestamp, no Company, and a workspace scope
+  key exactly matching the UUID string in `config_json.workspace_id`. This
+  preserves system-created provenance without inventing a Member creator.
+  The constraint is in
+  `supabase/migrations/20261116101200_archive_system_instantly_connection_provenance.sql`.
 - Sourcing: `app.sourcing_search_receipts` and `sourcing_search_receipt_rows` hold
   restricted normalized receipts. Provider cursors are kept privately and never
   followed automatically. Profiles go to `person_profile_snapshots`,

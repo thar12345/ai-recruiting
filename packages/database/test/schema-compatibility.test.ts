@@ -686,7 +686,10 @@ describe("schema compatibility", () => {
     // web's read of a Role's chat. The web build calls the new read, so the web
     // minimum moves to it. The worker minimum and the ledger floor stay put: no
     // worker reads any of it.
-    expect(MAX_SCHEMA_REVISION).toBe("20261116101100");
+    // Archived system Instantly connections may retain their absent creator.
+    // Only a revoked workspace row gains this shape; existing runtime reads and
+    // writes keep their contracts, so the head alone advances.
+    expect(MAX_SCHEMA_REVISION).toBe("20261116101200");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101100");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
