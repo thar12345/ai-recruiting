@@ -359,7 +359,7 @@ wasReplayed}` the search tool's proposal settles with.
   (`20261116100800_agent_chat_turn_prompt_v4.sql`) is version 3 plus two more:
   when to continue the search with `sourcing_find_more` and what each refusal
   asks for, and how to revise a search from the Member's decisions. Version 5
-  (`20261114101000_agent_chat_turn_prompt_v5.sql`) is version 4 plus three
+  (`20261116101000_agent_chat_turn_prompt_v5.sql`) is version 4 plus three
   paragraphs: how to call `sourcing_propose_decisions` for the newest pack of the
   search, what to say after a batch proposal or a refusal, and that a result
   shown as a stub is refreshed with a read tool and never by repeating a write, a

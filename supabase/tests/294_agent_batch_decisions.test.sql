@@ -14,7 +14,7 @@ select plan(64);
 
 -- 1. The revision row. The web writes the new view, but no worker does.
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261114100900'
+  where revision.revision = '20261116100900'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the agent batch decision context revision keeps the previous runtime floor');

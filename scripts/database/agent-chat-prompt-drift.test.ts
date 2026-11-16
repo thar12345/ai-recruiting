@@ -202,7 +202,7 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261114101000', '20261101021046', null\)/u,
+    /values \('20261116101000', '20261101021046', null\)/u,
   );
 });
 
@@ -292,7 +292,7 @@ test("version 4 is version 3 with a Find more paragraph and a revision paragraph
 
 test("version 5 is version 4 with the decisions, the after-proposal and the stub paragraphs before the last one", () => {
   const before = templateOf(
-    "20261114100800_agent_chat_turn_prompt_v4.sql",
+    "20261116100800_agent_chat_turn_prompt_v4.sql",
   ).split("\n\n");
   const after = template!.split("\n\n");
   assert.equal(after.length, before.length + 3);
