@@ -50,18 +50,6 @@ const modelOutput = z.strictObject({
   skippable: z.boolean(),
 });
 
-/**
- * Where the Role Brain already says what a brief item asks. When its section
- * holds items and the item is still open, the answer is recorded from the
- * Brain instead of asked of the Member.
- */
-const brainSectionByItem: Partial<Record<SourcingBriefItemKey, string>> = {
-  compensation: "salary_band",
-  location: "location_rule",
-  seniority: "seniority",
-  target_companies: "target_company",
-};
-
 const refusedConflict = (reason: string) =>
   ({ code: "state_conflict", reason, status: "refused" }) as const;
 const refusedInput = (reason: string) =>
@@ -74,14 +62,15 @@ function isCompanyItem(itemKey: SourcingBriefItemKey): boolean {
 /**
  * Asks the Member one question about one brief item, as a card. It refuses
  * what would make a bad question: an item that is already answered, a second
- * question in the same turn, a brief with nothing left to ask, a question the
- * Role Brain already answers, wording about age or gender, and a company the
- * chat has not looked up. It records the question in the brief, so the card and
- * the next turn know what is being waited on.
+ * question in the same turn, a brief with nothing left to ask, wording about
+ * age or gender, and a company the chat has not looked up. An item a Brain
+ * answers is asked too, with that answer offered for the Member to confirm. It
+ * records the question in the brief, so the card and the next turn know what is
+ * being waited on.
  */
 export const sourcingAskQuestion = defineAgentTool({
   description:
-    "Ask the Member one question about one open item of the Role's search brief, as a card: one per turn, never for an item a Brain answers (use sourcing_update_brief). whyAsking is one short reason. suggestions: up to 6; company items need a providerCompanyId from company_lookup, others null. Never mention age or gender. Then wait.",
+    "Ask the Member one question about one open item of the Role's search brief, as a card: one per turn. When a Brain or the job description answers the item, offer that answer as the first suggestion and say in whyAsking where it comes from, so the Member confirms or changes it. whyAsking is one short reason. suggestions: up to 6; company items need a providerCompanyId from company_lookup, others null. Never mention age or gender. Then wait.",
   gates: [],
   input,
   modelOutput,
@@ -119,18 +108,6 @@ export const sourcingAskQuestion = defineAgentTool({
     }
     if (brief.pendingQuestion?.turnId === ctx.agent.turnId) {
       return refusedConflict("question_already_asked");
-    }
-
-    const section = brainSectionByItem[itemKey];
-    if (section !== undefined && brief.items[itemKey].status === "open") {
-      const role = await readRoleBrain();
-      if (
-        role.ok &&
-        role.brief.roleBrain.state === "approved" &&
-        role.brief.roleBrain.items.some((item) => item.section === section)
-      ) {
-        return refusedConflict("brain_answers_item");
-      }
     }
 
     if (

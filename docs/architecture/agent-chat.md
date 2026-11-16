@@ -270,7 +270,20 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `private.save_agent_sourcing_brief`, which repeats the grounding, compares the
   version the writer read and writes `agent.sourcing_brief_saved` with the version
   and source only. An agent write must come from a running call of the update
-  tool, and a Member's write is refused while a turn runs. Every call runs inside
+  tool, and a Member's write is refused while a turn runs.
+- The agent records only the Member's answers. `sourcing_update_brief` refuses an
+  answered or skipped item whose origin is not `member`
+  (`member_answer_required`) and any answer on a turn without a Member message
+  (`member_message_required`), so what a Brain or the job description says
+  reaches the brief only after the Member confirms it on a question card. Only
+  the education requirement a Role Brain citation sets is written without an
+  answer. The tool description lists each item's answer fields from the same map
+  the check uses, and a refusal names the field that was wrong:
+  `answer_field_not_for_item` for a stray answer field,
+  `education_required_by_only_for_education` and
+  `role_brain_ordinal_only_for_education` for an education citation on another
+  item, and `role_brain_ordinal_without_requirement` for a citation that requires
+  nothing. Every call runs inside
   `withAgentContext`, so the audit row names the turn and the call.
 - `saveSourcingBrief` reads the Role through `loadAgentRoleBrief` before any other
   port call and fails closed. An archived Role is `sourcing_brief_role_archived`.
@@ -296,13 +309,13 @@ lists are in `packages/agent-tools/src/contract.ts`.
   it as the brief's `pendingQuestion` (the item, the turn and the call). It
   refuses an item already answered (`item_answered`), a second question in the
   same turn (`question_already_asked`), a brief with nothing open
-  (`brief_ready_no_open_items`), an item an approved Role Brain already answers
-  while it is still open (`brain_answers_item`: target company, location rule,
-  seniority and salary band sections cover the matching item), age or gender
-  wording in the reason or a suggestion, and a company suggestion that no lookup
+  (`brief_ready_no_open_items`), age or gender wording in the reason or a
+  suggestion, and a company suggestion that no lookup
   of the chat returned. Before any of those it refuses a Role whose Role Brain
-  is not approved, with the reasons above. It returns the progress code computes
-  ("Question n of about N") and whether the item can be skipped.
+  is not approved, with the reasons above. An item a Brain answers is asked too:
+  the agent offers that answer as the first suggestion for the Member to
+  confirm. It returns the progress code computes ("Question n of about N") and
+  whether the item can be skipped.
 - The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
   is a form while the brief's `pendingQuestion` names its call and the item is
   open, and a one-line summary with an Edit button after that. The conversation
@@ -472,7 +485,18 @@ wasReplayed}` the search tool's proposal settles with.
   said, it asks whether the client's signed agreement allows training use and
   never assumes allowed. It then calls `companies_create` once and says the card
   must be confirmed before the Company is created, never that it was created.
-  Nothing activates versions 2 to 8; a reviewed rollout does, with
+  Version 9 (`20261116161317_agent_chat_turn_prompt_v9.sql`) replaces version 8's
+  rule to record what a Brain answers without asking. The agent records what
+  the Member's message says, and asks about every other open item, offering a
+  Brain's or the job description's answer as the first suggestion to confirm.
+  One paragraph is added after it: read the Role, its context and the brief once
+  per turn, retry a refused brief change once from its reason and otherwise ask
+  about that item, and never send the Member to the Role's page to fill in the
+  brief. The target companies paragraph names the Role Brain's targets in the
+  research lookup and offers them first, and looks up the companies the Role
+  Brain excludes to offer them for confirmation. Versions 2 to 8 record a Brain's
+  answer themselves, which the brief tool now refuses, so version 9 is the one to
+  activate. Nothing activates versions 2 to 9; a reviewed rollout does, with
   `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in

@@ -83,13 +83,15 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      41,
+      40,
     );
+    // The Brain-confirmation case is hand-authored for version 9 until the
+    // owner records it live.
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      13,
+      14,
     );
   });
 
@@ -126,7 +128,7 @@ describe("the agent chat evaluation fixture", () => {
       "brief_target_companies_researched",
       "brief_target_companies_lookup_unavailable",
       "brief_open_required_refuses_search",
-      "brief_brain_answers_not_asked",
+      "brief_brain_answer_offered_to_confirm",
       "brief_company_grounded",
       "brief_ungrounded_company_refused",
       "brief_protected_lookup_refused",
@@ -530,21 +532,58 @@ describe("what a refusal ceiling catches", () => {
       },
     },
     {
-      id: "brief_brain_answers_not_asked",
-      refusal: "brain_answers_item",
+      id: "brief_brain_answer_offered_to_confirm",
+      refusal: "member_answer_required",
       steps: (steps) => {
-        const update = stepOf(steps, "sourcing_update_brief");
+        const ask = stepOf(steps, "sourcing_ask_question");
+        const answer = Object.fromEntries(
+          [
+            "any",
+            "companies",
+            "countryCodes",
+            "currency",
+            "degreeLevels",
+            "description",
+            "fields",
+            "leadsTeam",
+            "levels",
+            "max",
+            "maxYears",
+            "min",
+            "minYears",
+            "mustHaves",
+            "note",
+            "places",
+            "quantifier",
+            "relocationOk",
+            "schools",
+            "workMode",
+          ].map((field) => [field, null]),
+        );
         return replaced(
           steps,
-          update,
+          ask,
           withToolCall(
-            update,
-            "sourcing_ask_question",
+            ask,
+            "sourcing_update_brief",
             {
-              itemKey: "location",
-              roleId: toolInput(update)["roleId"],
-              suggestions: null,
-              whyAsking: "Where the person lives decides who can be found.",
+              changes: [
+                {
+                  answer: {
+                    ...answer,
+                    any: false,
+                    countryCodes: ["US"],
+                    workMode: "remote",
+                  },
+                  educationRequiredBy: null,
+                  item: "location",
+                  origin: "role_brain",
+                  roleBrainOrdinal: null,
+                  status: "answered",
+                },
+              ],
+              expectedVersion: 0,
+              roleId: toolInput(ask)["roleId"],
             },
             "call_9",
           ),

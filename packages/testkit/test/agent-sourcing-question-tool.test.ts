@@ -264,7 +264,7 @@ describe("sourcing_ask_question", () => {
     ).toMatchObject({ reason: "brief_ready_no_open_items" });
   });
 
-  it("refuses to ask what an approved Role Brain already answers, and asks when it does not", async () => {
+  it("asks about an item an approved Role Brain answers, for the Member to confirm", async () => {
     const covered: readonly [string, string][] = [
       ["location", "location_rule"],
       ["seniority", "seniority"],
@@ -274,23 +274,9 @@ describe("sourcing_ask_question", () => {
     for (const [itemKey, section] of covered) {
       const { context, ports } = setup(roleBrain([section]));
       const outcome = await run(context, ask({ itemKey, suggestions: null }));
-      expect(outcome.result, itemKey).toMatchObject({
-        reason: "brain_answers_item",
-      });
-      expect(ports.briefSaves).toHaveLength(0);
+      expect(outcome.result.status, itemKey).toBe("ok");
+      expect(ports.briefSaves, itemKey).toHaveLength(1);
     }
-    expect(
-      (await run(setup(roleBrain(["must_have"])).context, ask())).result.status,
-    ).toBe("ok");
-    // The Brain never answers the exclusions or the must-haves, so those are asked.
-    expect(
-      (
-        await run(
-          setup(roleBrain(["anti_pattern"])).context,
-          ask({ itemKey: "excluded_companies", suggestions: null }),
-        )
-      ).result.status,
-    ).toBe("ok");
   });
 
   it.each([

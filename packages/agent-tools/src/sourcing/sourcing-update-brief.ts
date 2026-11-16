@@ -124,6 +124,11 @@ const fieldsByItem: Readonly<
   target_companies: ["any", "companies", "description", "quantifier"],
 };
 
+/** The fields each item takes, as the tool description tells the model. */
+const answerFieldsText = Object.entries(fieldsByItem)
+  .map(([item, fields]) => `${item} uses ${fields.join(", ")}`)
+  .join("; ");
+
 /** The item's own answer from the flat one, or why the flat one cannot be it. */
 function answerFor(
   item: SourcingBriefItemKey,
@@ -225,9 +230,14 @@ function applyChange(
   memberMessage: string | null,
 ): Applied {
   const { item } = entry;
+  // Only education records why it is required, so a Role Brain citation on any
+  // other item is refused by name: the model can drop it and retry.
   if (item !== "education") {
-    if (entry.educationRequiredBy !== null || entry.roleBrainOrdinal !== null) {
-      return { ok: false, reason: "answer_field_not_for_item" };
+    if (entry.educationRequiredBy !== null) {
+      return { ok: false, reason: "education_required_by_only_for_education" };
+    }
+    if (entry.roleBrainOrdinal !== null) {
+      return { ok: false, reason: "role_brain_ordinal_only_for_education" };
     }
   }
   if (entry.status !== "answered" && entry.answer !== null) {
@@ -242,6 +252,18 @@ function applyChange(
     !educationIsFromMember(entry, memberMessage)
   ) {
     return { ok: false, reason: "member_words_required" };
+  }
+  // An answer or a skip is the Member's to give. What a Brain or the job
+  // description suggests is offered on a question card for the Member to
+  // confirm, so the agent records only what a Member's message of this turn
+  // says, never a Brain's answer on its own say-so.
+  if (entry.status !== "open") {
+    if (entry.origin !== "member") {
+      return { ok: false, reason: "member_answer_required" };
+    }
+    if (memberMessage === null) {
+      return { ok: false, reason: "member_message_required" };
+    }
   }
   if (entry.status === "answered" && entry.answer === null) {
     return { ok: false, reason: "answer_required" };
@@ -271,7 +293,7 @@ function applyChange(
         entry.educationRequiredBy === "member" ? { kind: "member" } : null;
     }
   } else if (entry.roleBrainOrdinal !== null) {
-    return { ok: false, reason: "answer_field_not_for_item" };
+    return { ok: false, reason: "role_brain_ordinal_without_requirement" };
   }
 
   if (entry.status === "skipped") {
@@ -318,16 +340,15 @@ function applyChange(
 }
 
 /**
- * Records answers in the brief of the Role in focus: what the Member said, or
- * what a Brain already answers. It builds the whole next version from the
- * stored one and saves it as the agent's, so the database compares the version
- * the agent read. A company must be one a company_lookup in this chat returned;
+ * Records the Member's answers in the brief of the Role in focus, and the
+ * education requirement a Role Brain citation sets. It builds the whole next
+ * version from the stored one and saves it as the agent's, so the database
+ * compares the version the agent read. A company must be one a company_lookup in this chat returned;
  * code refuses an invented one, wording that asks for an age or a gender the
  * Member did not write, and a skip of a required item.
  */
 export const sourcingUpdateBrief = defineAgentTool({
-  description:
-    "Record answers in the Role's search brief. Pass expectedVersion from sourcing_get_brief; up to 7 changes: item, status (open resets), origin (member, role_brain, company_brain, agent) and the answer, only that item's fields set, rest null. any: true is an answer. Company ids: company_lookup. Required items cannot be skipped. Origin member, age or gender wording and educationRequiredBy member or not_required need the Member's words from this turn; role_brain needs roleBrainOrdinal.",
+  description: `Record the Member's answers in the Role's search brief. Pass expectedVersion from sourcing_get_brief; up to 7 changes: item, status (open resets), origin and the answer. An answered or skipped item needs origin member and the Member's words from this turn; never record what a Brain or the job description says until the Member confirms it on a question card. Set only the item's own answer fields, the rest null: ${answerFieldsText}. any: true is an answer. Company ids: company_lookup. Required items cannot be skipped. Age or gender wording and educationRequiredBy member or not_required need the Member's words from this turn. educationRequiredBy and roleBrainOrdinal belong to the education item only and stay null on every other item; educationRequiredBy role_brain needs roleBrainOrdinal, the Role Brain item that requires education.`,
   gates: [],
   input,
   modelOutput: modelBriefOutput,

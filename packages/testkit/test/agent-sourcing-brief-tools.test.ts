@@ -33,7 +33,7 @@ function call(name: string, context: ToolContext, input: unknown) {
 
 function setup(
   options: AgentToolFakeOptions = {},
-  memberMessage: string | null = null,
+  memberMessage: string | null = "Here is what I want for this search.",
 ) {
   const ports = new FakeAgentToolPorts(options);
   return {
@@ -488,11 +488,30 @@ describe("sourcing_update_brief", () => {
         change("location", "answered", anyAnswer, {
           educationRequiredBy: "member",
         }),
-        "answer_field_not_for_item",
+        "education_required_by_only_for_education",
       ],
       [
         change("location", "answered", anyAnswer, { roleBrainOrdinal: 1 }),
-        "answer_field_not_for_item",
+        "role_brain_ordinal_only_for_education",
+      ],
+      [
+        change("education", "open", null, {
+          origin: "agent",
+          roleBrainOrdinal: 1,
+        }),
+        "role_brain_ordinal_without_requirement",
+      ],
+      [
+        change("location", "answered", anyAnswer, { origin: "role_brain" }),
+        "member_answer_required",
+      ],
+      [
+        change("location", "answered", anyAnswer, { origin: "agent" }),
+        "member_answer_required",
+      ],
+      [
+        change("compensation", "skipped", null, { origin: "company_brain" }),
+        "member_answer_required",
       ],
     ];
     for (const [entry, reason] of cases) {
@@ -571,6 +590,88 @@ describe("sourcing_update_brief", () => {
     expect(ports.sourcingBriefVersions).toHaveLength(1);
   });
 
+  it("refuses target companies a Brain gave until the Member gives them", async () => {
+    const { context, ports } = setup({ groundedCompanies: groundedAcme });
+    const entry = (extra: Overrides) =>
+      change(
+        "target_companies",
+        "answered",
+        { companies: groundedAcme, quantifier: "any" },
+        extra,
+      );
+
+    for (const [extra, reason] of [
+      [
+        { origin: "role_brain", roleBrainOrdinal: 18 },
+        "role_brain_ordinal_only_for_education",
+      ],
+      [{ origin: "role_brain" }, "member_answer_required"],
+    ] as const) {
+      const run = await call(
+        "sourcing_update_brief",
+        context,
+        update([entry(extra)]),
+      );
+      expect(run.result, reason).toMatchObject({
+        code: "invalid_input",
+        reason,
+        status: "refused",
+      });
+    }
+    expect(ports.sourcingBriefVersions).toHaveLength(0);
+
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([entry({ origin: "member" })]),
+      ),
+    );
+    expect(data.brief.items.target_companies).toEqual({
+      answer: {
+        any: false,
+        companies: groundedAcme,
+        description: null,
+        quantifier: "any",
+      },
+      source: "member",
+      status: "answered",
+    });
+  });
+
+  it("records no answer on a turn without a Member message", async () => {
+    const { context, ports } = setup({}, null);
+    const run = await call(
+      "sourcing_update_brief",
+      context,
+      update([change("location", "answered", anyAnswer)]),
+    );
+    expect(run.result).toMatchObject({
+      code: "invalid_input",
+      reason: "member_message_required",
+      status: "refused",
+    });
+    expect(ports.sourcingBriefVersions).toHaveLength(0);
+  });
+
+  it("tells the model each item's answer fields and that only the Member answers", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "sourcing_update_brief",
+    )!;
+    expect(tool.description).toContain(
+      "location uses any, countryCodes, places, relocationOk, workMode",
+    );
+    expect(tool.description).toContain(
+      "compensation uses currency, max, min, note",
+    );
+    expect(tool.description).toContain(
+      "An answered or skipped item needs origin member",
+    );
+    expect(tool.description).toContain(
+      "educationRequiredBy and roleBrainOrdinal belong to the education item only",
+    );
+  });
+
   it("refuses a company no lookup returned and saves nothing", async () => {
     const { context, ports } = setup({ groundedCompanies: groundedAcme });
     const run = await call(
@@ -592,7 +693,7 @@ describe("sourcing_update_brief", () => {
     expect(ports.sourcingBriefVersions).toHaveLength(0);
   });
 
-  it("refuses age or gender wording the agent wrote and accepts it from the Member when their message holds it", async () => {
+  it("refuses age or gender wording the agent or a Brain wrote and accepts it from the Member when their message holds it", async () => {
     const { context } = setup({}, "Please only look at people Under 30.");
     const entry = (origin: string) =>
       change(
@@ -604,7 +705,10 @@ describe("sourcing_update_brief", () => {
     expect(
       (await call("sourcing_update_brief", context, update([entry("agent")])))
         .result,
-    ).toMatchObject({ code: "invalid_input", reason: "protected_attribute" });
+    ).toMatchObject({
+      code: "invalid_input",
+      reason: "member_answer_required",
+    });
     expect(
       (
         await call(
@@ -613,7 +717,7 @@ describe("sourcing_update_brief", () => {
           update([entry("role_brain")]),
         )
       ).result,
-    ).toMatchObject({ reason: "protected_attribute" });
+    ).toMatchObject({ reason: "member_answer_required" });
     expect(
       (await call("sourcing_update_brief", context, update([entry("member")])))
         .result.status,
@@ -628,7 +732,6 @@ describe("sourcing_update_brief", () => {
       { origin: "member" },
     );
     for (const message of [
-      null,
       "Find me engineers for this role.",
       "Under thirty is what I meant last week.",
     ]) {
