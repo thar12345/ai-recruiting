@@ -147,7 +147,9 @@ export function sourcingBriefOpenItems(
   brief: SourcingBriefRuleInput,
 ): readonly SourcingBriefItemKey[] {
   return Object.freeze(
-    sourcingBriefInPlayItems(brief).filter((key) => brief.items[key].status === "open"),
+    sourcingBriefInPlayItems(brief).filter(
+      (key) => brief.items[key].status === "open",
+    ),
   );
 }
 
