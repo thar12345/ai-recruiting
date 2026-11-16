@@ -325,8 +325,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
   is for. An answer stored without a citation stays valid until it changes. A
   `company_type` item (industries, funding stages, money raised, growth) sits
   after the target companies and is asked, counted and shown like the others.
-  `askedQuestionCount` holds how many question cards were asked, up to six; the
-  ask tool raises it and a search does not reset it. A stored version 1 brief is
+  `askedQuestionCount` holds how many questions the agent asked, up to six; the
+  ask tool raises it by the questions of each card and a search does not reset
+  it. A stored version 1 brief is
   upgraded on every read by `sourcingBriefStoredSchema` with the same answers: a
   skip becomes `no_preference`, nothing is cited and `company_type` is open. Every
   write parses `sourcingBriefV2Schema`, so a version 1 brief is refused on save
@@ -420,48 +421,90 @@ lists are in `packages/agent-tools/src/contract.ts`.
   must-have reads degree wording only. Wording the stored brief
   already holds is left alone when its item is unchanged. A Member's own write
   through the card needs no message.
-- `sourcing_ask_question` asks one question about one open brief item and writes
-  it as the brief's `pendingQuestion` (the item, the turn and the call). It
-  refuses an item already answered (`item_answered`), a second question in the
-  same turn (`question_already_asked`), a brief with nothing open
-  (`brief_ready_no_open_items`), age or gender wording in the reason or a
-  suggestion, and a company suggestion that no lookup
-  of the chat returned. Before any of those it refuses a Role whose Role Brain
-  is not approved, with the reasons above. An item a Brain answers is asked too:
-  the agent offers that answer as the first suggestion for the Member to
-  confirm. It returns the progress code computes ("Question n of about N"). Every
-  item can be skipped, so it always returns `required: false` and
-  `skippable: true`.
+- `sourcing_ask_question` (version 2) asks one to three questions about open brief
+  items on one card and writes it as the brief's `pendingQuestion` (the questions,
+  the turn and the call) in the same save that adds the questions to
+  `askedQuestionCount`. Each question has an item, a short text, one to six
+  options, a recommended answer and `recommendedFrom`. The input is flat so a
+  strict function schema accepts it: a choice option's answer is a JSON object of
+  only its item's fields (`answerJson`, read with the flat answer schema of
+  `brief-answer-fields.ts`, which `sourcing_update_brief` shares), and a company
+  option carries a `providerCompanyId` from this chat's lookups. It refuses, in
+  order, a request over 14,000 bytes (`request_too_large`), a Role whose Role
+  Brain is not approved (the reasons above), a second card in the same turn
+  (`question_already_asked`), a card that would pass six questions in all
+  (`question_limit_reached`), a repeated item (`duplicate_item`), an option, id
+  or quantifier that does not fit its item (`option_not_for_item`), a choice
+  question without exactly one recommended answer or a companies question without
+  one (`recommendation_count`), a repeated option (`duplicate_option`), an item
+  already answered (`item_answered`) or skipped (`item_not_open`), empty text or age or gender wording in a
+  question, an option label or the free text of an option's answer
+  (`protected_or_empty_text`), an answer text that is not a JSON object of the
+  flat fields (`answer_json_invalid`) or whose fields do not fit the item, a
+  `recommendedFrom` its source does not support (`recommendation_source_invalid`:
+  a Role Brain line must exist with that section and ordinal, a Company Brain
+  source needs a line in that section, a job description must exist), a company
+  no lookup of the chat returned (`company_ungrounded`), a card that does not
+  parse as a pending question (`invalid_question`) and a brief that would pass
+  its size limit (`question_too_large`). A Role Brain recommendation is stored with
+  the line it cites (version, section and ordinal), and the brief's pin moves to
+  the current Role Brain version when nothing else pins it. The result is the
+  `card` form, whose questions carry `required: false` because no item is
+  required, and the model reads back only the items asked and the version.
+- `saveSourcingBrief` also checks a pending card it adds or changes, whoever
+  writes it: every company option must be a company of the stored brief or of
+  this chat's lookups (labels become the lookups' names), and the question text,
+  the option labels and the free text of the option answers pass the same age and
+  gender screen, never trusted as the Member's words.
 - `pendingQuestion` has two forms. The `item` form names one item with the turn
-  and the call, which is what `sourcing_ask_question` writes. The `card` form
-  holds one to three questions about different items with the turn and the call.
-  A question is either `companies` (one to six grounded company options, at least
-  one recommended, several allowed) or `choice` (one to six answers for the item,
-  exactly one recommended), and carries `recommendedFrom`: the Role Brain
-  (section and cited line), the Company Brain section, the job description or the
-  agent. A card answer is one of six modes (`any`, `skip`, `unknown`,
-  `companies`, `recommended`, `option`), and the `sourcing_question` result has a
-  matching card form. `applyMemberBriefAnswer` builds each answer in code as the
-  Member's own with no citation: `skip` and `unknown` on any item (stored as a
-  skip with the reason `no_preference` or `unknown`), `any` where the item has
-  one (company type included), `companies` for a company item, and `recommended`
-  or `option` (an index into a `choice` question's options) when a `card` question
-  about that item waits (`no_question`, `no_such_option`; an option on a
-  `companies` question is `option_not_supported`). A card clears only when every
-  one of its items is resolved. The ask tool still writes and returns the item
-  form, and the web build draws only that form.
+  and the call and is what older chats stored. The `card` form, which
+  `sourcing_ask_question` writes, holds one to three questions about different
+  items with the turn and the call. A question is either `companies` (one to six
+  grounded company options, at least one recommended, several allowed, and a
+  quantifier) or `choice` (one to six answers for the item, exactly one
+  recommended), and carries `recommendedFrom`: the Role Brain (section and cited
+  line), the Company Brain section, the job description or the agent. A card
+  answer is one of six modes (`any`, `skip`, `unknown`, `companies`,
+  `recommended`, `option`), and the `sourcing_question` result has a matching card
+  form. `applyMemberBriefAnswer` builds each answer in code as the Member's own with no
+  citation: `skip` and `unknown` on any item (stored as a skip with the reason
+  `no_preference` or `unknown`), `any` where the item has one (company type
+  included), `companies` for a company item, and `recommended` or `option` (an
+  index into a `choice` question's options) when a `card` question about that
+  item waits (`no_question`, `no_such_option`; an option on a `companies`
+  question is `option_not_supported`). A card clears only when every one of its
+  items is resolved. `applyMemberCardAnswers` applies a whole card at once on top of
+  `applyMemberBriefAnswer`: while the brief waits on the card every question must
+  be answered once (`answers_incomplete`), each answer must be for an item the
+  card asks (`answer_not_on_card`), "any" is refused (`any_not_offered`) and
+  companies must be ones the question offered (`company_not_on_card`), and the
+  card is cleared; once the card is no longer pending only a skip, a "not sure",
+  "any" and companies are accepted (`card_not_pending` for the rest), and the
+  question the brief waits on now is cleared only if those answers resolve every
+  item it waits on.
 - The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
-  is a form while the brief's `pendingQuestion` names its call and the item is
-  open, and a one-line summary with an Edit button after that. The conversation
-  page reads the newest brief (`sourcing-brief-data.ts`) into
-  `SourcingBriefProvider`. An answer code can build exactly (any, a skip of
-  any item, companies a lookup returned) is saved by
-  `saveSourcingBriefAnswerAction` as the Member's own against the version the
-  card showed. The action reads the version 1 item keys, so company type is not
-  offered on this card, and the card sends `any`, `skip` and `companies` only;
-  it does not offer not sure, a recommended answer or an option yet. After a save the card sends a short message so the agent continues. Any
-  other answer is sent as the Member's message and the agent records it. Only the
-  owner answers, and the door refuses a save while a turn runs.
+  draws a result by its form. The card form (`sourcing-question-set-card.tsx`) is
+  one form while the brief's `pendingQuestion` is a card carrying its call: each
+  question shows its recommended answers already pressed and labelled
+  "Recommended" (a badge and a check, not colour alone), Skip and Not sure, one
+  optional note, a count of questions with a pick and one Send answers. The
+  conversation page reads the newest brief (`sourcing-brief-data.ts`) into
+  `SourcingBriefProvider`. Send calls `saveSourcingBriefCardAnswersAction`, which
+  saves every pick (the recommended answers, other options, companies, skips and
+  not sure; a question with nothing picked is sent as a skip) in one `member`
+  version against the version the card showed, and the card then posts one short
+  message ("I answered your questions.", with the note when there is one) so the
+  agent continues. It never lists the answers. Sent, the card collapses to "Your
+  answers", rebuilt from the saved brief after a reload, with an Edit button: an
+  edit opens on what the brief holds, sends only the questions the Member changed,
+  saves skips, not sure and companies by code and tells the agent a changed
+  choice in words; chips left unpressed, or Skip taken off again, leave what is
+  saved alone, and an edit that stores nothing reads the summary from the stored
+  brief instead of calling its answers saved. The single-question form (`sourcing-item-question-card.tsx`)
+  still draws results from older chats and answers an `item` question the brief
+  waits on through `saveSourcingBriefAnswerAction`, which reads the version 1 item
+  keys and sends `any`, `skip` and `companies` only. Only the owner answers, and
+  the door refuses a save while a turn runs.
 - `roles_get_brief` gives every Role Brain and Company Brain line an `ordinal`
   beside its `section` (a line's place within its section), which is what a Role
   Brain answer cites. Results stored before it existed have none.
@@ -879,7 +922,7 @@ reading a shared chat keeps the link to the Sourcing tab.
 
 The runner and the catalogue replay over testkit fakes with no provider. The
 fixture `scripts/local/agent-chat-evaluation.json` has cases for the brief: a
-vague request gets one question, a waiting question card refuses a search, a Brain
+vague request gets one card of questions, a waiting question card refuses a search, a Brain
 answer is recorded with its citation, a named company is looked up before it is
 recorded, an ungrounded company id is refused and a lookup with age or gender
 wording is refused. It also has cases for the proposal: a ready brief ends in
