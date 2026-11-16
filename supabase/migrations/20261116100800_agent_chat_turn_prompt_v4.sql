@@ -128,7 +128,7 @@ $check$;
 -- reviewed rollout activates it. Only the head moves; both runtime minimums and
 -- the ledger floor stay put.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261114100800', '20261101021046', null);
+values ('20261116100800', '20261101021046', null);
 
 reset search_path;
 reset role;

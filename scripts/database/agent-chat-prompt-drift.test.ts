@@ -202,7 +202,7 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261114100800', '20261101021046', null\)/u,
+    /values \('20261116100800', '20261101021046', null\)/u,
   );
 });
 
@@ -219,10 +219,10 @@ function templateOf(file: string): string {
 
 test("version 3 is version 2 with two search tool paragraphs before the last one", () => {
   const before = templateOf(
-    "20261114100200_agent_chat_turn_prompt_v2.sql",
+    "20261116100200_agent_chat_turn_prompt_v2.sql",
   ).split("\n\n");
   const after = templateOf(
-    "20261114100500_agent_chat_turn_prompt_v3.sql",
+    "20261116100500_agent_chat_turn_prompt_v3.sql",
   ).split("\n\n");
   assert.equal(after.length, before.length + 2);
   const added = after.slice(before.length - 1, before.length + 1);
@@ -251,10 +251,10 @@ test("version 3 is version 2 with two search tool paragraphs before the last one
 
 test("version 4 is version 3 with a Find more paragraph and a revision paragraph before the last one", () => {
   const before = templateOf(
-    "20261114100500_agent_chat_turn_prompt_v3.sql",
+    "20261116100500_agent_chat_turn_prompt_v3.sql",
   ).split("\n\n");
   const after = templateOf(
-    "20261114100800_agent_chat_turn_prompt_v4.sql",
+    "20261116100800_agent_chat_turn_prompt_v4.sql",
   ).split("\n\n");
   assert.equal(after.length, before.length + 2);
   const added = after.slice(before.length - 1, before.length + 1);

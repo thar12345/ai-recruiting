@@ -330,7 +330,7 @@ wasReplayed}` the search tool's proposal settles with.
   (`20261116100500_agent_chat_turn_prompt_v3.sql`) is version 2 plus two
   paragraphs: how to call `sourcing_propose_search`, and what to say after a
   proposal or a refusal. Version 4
-  (`20261114100800_agent_chat_turn_prompt_v4.sql`) is version 3 plus two more:
+  (`20261116100800_agent_chat_turn_prompt_v4.sql`) is version 3 plus two more:
   when to continue the search with `sourcing_find_more` and what each refusal
   asks for, and how to revise a search from the Member's decisions. Nothing
   activates versions 2 to 4; a reviewed rollout does, with
