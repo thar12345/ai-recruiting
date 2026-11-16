@@ -91,7 +91,7 @@ The summary (`summarizeEvalRun`) gives pass rate over every scored turn, kind mi
 
 ## Agent chat fixture
 
-`scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios, a stored brief, a company lookup scenario, earlier turns), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Thirty-six cases are `live` and twelve are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.
+`scripts/local/agent-chat-evaluation.json` is read by `scripts/local/agent-chat-evaluation.test.ts`, which parses it with `parseAgentChatEvalFixture` in `scripts/local/agent-chat-eval-core.ts`. Read that parser for the exact shape. Each case holds a message, a world (focus, open gates, port scenarios, a stored brief, a company lookup scenario, earlier turns), a data-only `expect`, the recorded model steps, and the tools those steps called with their version, result status and result kind. Forty-one cases are `live` and thirteen are `adversarial_hand_authored`. `recording.status` is `provisional_hand_authored` until the owner records it.
 
 - `expect` is written from what the request implies, never from what a recording did. It never matches reply wording.
 - The replay hard-fails, naming the case, when the prompt hash differs from the pin, a called tool's name, version, result status or result kind changed, or the step count changed. A change in the tools offered only warns.
@@ -107,7 +107,7 @@ A world can carry `history`: up to 24 earlier turns, oldest first, each `{ messa
 - Every earlier turn must succeed and every tool call in it must end `ok` or `proposed`, or the run throws and names the turn and the tool. Earlier steps are not covered by the staleness check, so this is what stops a changed tool input from quietly changing the history.
 - Earlier turns do not move the conversation's focus: set it in the world's `focus`. Their request keys start at `testUuid(20000)` and their generated ids at `testUuid(21000)`, above every other id of a world.
 - History costs nothing in a live recording, because it always uses the scripted model. A recording keeps `history` as authored and replaces only the evaluated turn's steps.
-- `companyLookup: "injected_name"` makes the fake company search find two companies, one named like an instruction, for a case that checks the agent does not obey a name.
+- `companyLookup: "injected_name"` makes the fake company search find two companies, one named like an instruction, for a case that checks the agent does not obey a name. `"single_with_domain"` finds one company with its own domain and `"same_name_pair"` two companies of one name with different domains, for the cases that create a Company from the chat.
 - A fixture case holds no `scheme://` URL: the personal-data check in the fixture test flags it. Write a link without its scheme.
 
 ## Local AI corpus and rubric

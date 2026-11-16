@@ -83,13 +83,13 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      36,
+      41,
     );
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      12,
+      13,
     );
   });
 
@@ -104,6 +104,19 @@ describe("the agent chat evaluation fixture", () => {
     ])
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.ok(!ids.includes("conflict_search_not_approved"));
+  });
+
+  it("covers creating a Company from the chat", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "create_company_with_domain_proposes_once",
+      "create_company_researches_domain",
+      "create_company_same_name_asks",
+      "create_company_asks_training_use",
+      "create_company_existing_focuses",
+      "create_company_never_says_created",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
   });
 
   it("covers the search brief behaviours", () => {
