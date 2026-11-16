@@ -28,6 +28,11 @@ import {
   candidateDecisionBatchReasonCodeSchema,
 } from "./candidate-decision-batch.ts";
 import { sourcingQueryPlanMaximumVariants } from "./sourcing-checklist.ts";
+import {
+  sourcingPromptTextMaximumLength,
+  sourcingProposalMaximumAdditions,
+  validateProposalAdditions,
+} from "./sourcing-chat-components.ts";
 
 /**
  * The closed set of result kinds an agent tool can declare. The chat renderer
@@ -202,6 +207,108 @@ const searchProposalCompanies = z.strictObject({
   quantifier: z.enum(sourcingBriefQuantifiers),
   total: z.int().min(0).max(50),
 });
+
+/** Who wrote a part of a search prompt, when it is not the Member's own words. */
+export const searchPromptSources = ["inferred", "role_brain"] as const;
+
+/**
+ * A character range of the prompt text the Member did not write, in UTF-16
+ * code units: the unit `String.prototype.slice` and the web's rendering count
+ * in. `inferred` is what the agent added; `role_brain` is what the Role Brain
+ * already said.
+ */
+export const searchPromptAdditionSchema = z.strictObject({
+  end: z.int().min(0),
+  source: z.enum(searchPromptSources),
+  start: z.int().min(0),
+});
+
+export type SearchPromptAddition = z.infer<typeof searchPromptAdditionSchema>;
+
+const searchProposalFields = {
+  companyName: z.string(),
+  costCapMicroUsd: z.int().min(0),
+  expiresAt: z.iso.datetime({ offset: true }),
+  proposalId: z.guid(),
+  requestedMatchCount: z.int().min(1),
+  roleId: z.guid(),
+  roleTitle: z.string(),
+};
+
+function searchProposalFitsItsCard(proposal: object): boolean {
+  return (
+    searchProposalEncoder.encode(JSON.stringify(proposal)).length <=
+    searchProposalMaximumBytes
+  );
+}
+
+const searchProposalTooLarge = {
+  message: "The proposal is too large for its card.",
+};
+
+/**
+ * The paid search the agent proposes for a ready brief, as a prompt in the
+ * Member's words: the text, and which ranges of it the agent added or the Role
+ * Brain supplied. The search lines sent to the provider are not part of it.
+ * Nothing runs until the Member approves the card.
+ */
+export const sourcingSearchProposalDataSchema = z
+  .strictObject({
+    ...searchProposalFields,
+    prompt: z
+      .strictObject({
+        additions: z
+          .array(searchPromptAdditionSchema)
+          .max(sourcingProposalMaximumAdditions),
+        promptText: z
+          .string()
+          .min(1)
+          .max(sourcingPromptTextMaximumLength)
+          .refine((value) => value.trim().length > 0, {
+            message: "The prompt text must not be blank.",
+          }),
+      })
+      .superRefine(validateProposalAdditions),
+  })
+  .refine(searchProposalFitsItsCard, searchProposalTooLarge);
+
+/**
+ * The search proposal as it was stored before it carried a prompt: the brief
+ * lines and the search lines. Rows written then still read, and render without
+ * a prompt.
+ */
+const legacySourcingSearchProposalDataSchema = z
+  .strictObject({
+    brief: z.strictObject({
+      education: sourcingBriefEducationAnswerSchema.nullable(),
+      educationRequired: z.boolean(),
+      excludedCompanies: searchProposalCompanies,
+      location: sourcingBriefLocationAnswerSchema,
+      mustHaves: z.array(z.string().min(1).max(200)).max(10),
+      seniority: sourcingBriefSeniorityAnswerSchema,
+      targetCompanies: searchProposalCompanies,
+      versionNumber: z.int().min(1),
+    }),
+    ...searchProposalFields,
+    searches: z
+      .array(
+        z.strictObject({
+          numResults: z.int().min(1).max(100),
+          query: z
+            .string()
+            .min(1)
+            .max(sourcingSearchProposalMaximumQueryLength),
+        }),
+      )
+      .min(1)
+      .max(sourcingQueryPlanMaximumVariants),
+  })
+  .refine(searchProposalFitsItsCard, searchProposalTooLarge);
+
+const storedSourcingSearchProposalDataSchema = z.union([
+  sourcingSearchProposalDataSchema,
+  legacySourcingSearchProposalDataSchema,
+]);
 
 /**
  * How many decisions came from each way of deciding. A decision the agent
@@ -416,51 +523,7 @@ export const toolResultDataSchemas = Object.freeze({
     }),
     versionNumber: z.int().min(1),
   }),
-  /**
-   * The paid search the agent proposes for a ready brief: what the search will
-   * require, the web searches it will run, the most it can spend and how many
-   * matches it asks for. Nothing runs until the Member confirms the card. The
-   * brief lines are what code built the requirements from, as the Member
-   * answered them.
-   */
-  sourcing_search_proposal: z
-    .strictObject({
-      brief: z.strictObject({
-        education: sourcingBriefEducationAnswerSchema.nullable(),
-        educationRequired: z.boolean(),
-        excludedCompanies: searchProposalCompanies,
-        location: sourcingBriefLocationAnswerSchema,
-        mustHaves: z.array(z.string().min(1).max(200)).max(10),
-        seniority: sourcingBriefSeniorityAnswerSchema,
-        targetCompanies: searchProposalCompanies,
-        versionNumber: z.int().min(1),
-      }),
-      companyName: z.string(),
-      costCapMicroUsd: z.int().min(0),
-      expiresAt: z.iso.datetime({ offset: true }),
-      proposalId: z.guid(),
-      requestedMatchCount: z.int().min(1),
-      roleId: z.guid(),
-      roleTitle: z.string(),
-      searches: z
-        .array(
-          z.strictObject({
-            numResults: z.int().min(1).max(100),
-            query: z
-              .string()
-              .min(1)
-              .max(sourcingSearchProposalMaximumQueryLength),
-          }),
-        )
-        .min(1)
-        .max(sourcingQueryPlanMaximumVariants),
-    })
-    .refine(
-      (proposal) =>
-        searchProposalEncoder.encode(JSON.stringify(proposal)).length <=
-        searchProposalMaximumBytes,
-      { message: "The proposal is too large for its card." },
-    ),
+  sourcing_search_proposal: storedSourcingSearchProposalDataSchema,
   /**
    * The paid continuation of a search the agent proposes: the next searches of
    * the same plan, as a new pack that carries the pack it continues. Nothing

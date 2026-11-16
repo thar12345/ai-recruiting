@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import type { Route } from "next";
 import { useTranslations } from "next-intl";
 
-import type { ToolResultKind } from "@provena/contracts";
+import type { ToolResultData, ToolResultKind } from "@provena/contracts";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -69,7 +69,8 @@ import {
   roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
-  sourcingSearchProposalManyFixture,
+  sourcingSearchProposalLegacyFixture,
+  sourcingSearchProposalRevisedFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
@@ -103,7 +104,9 @@ import {
   ProposedActionCardView,
   type ProposedActionCardLoad,
   type ProposedActionNotice,
+  type ProposedActionBodyState,
   type ProposedActionOutcomeKind,
+  type SearchApproval,
 } from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
@@ -129,6 +132,7 @@ import { TurnNotice } from "@/features/chat/components/turn-notice";
 import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
 import { toJobStatusModel } from "@/features/chat/job-watch-view-model";
 import type { ProposedActionView } from "@/features/chat/proposal-action-state";
+import { searchPromptChanges } from "@/features/chat/search-prompt-changes";
 import { SourcingBriefPreviewProvider } from "@/features/chat/sourcing-brief-context";
 import {
   toToolCallView,
@@ -240,7 +244,9 @@ type StateId =
   | "idle"
   | "judging"
   | "loadFailed"
-  | "manySearches"
+  | "replaced"
+  | "revised"
+  | "legacy"
   | "loading"
   | "matchesAndNearMisses"
   | "matchesOnly"
@@ -854,33 +860,81 @@ function ToolResults() {
             )}
           />
         </Sample>
-        <Sample state="manySearches">
-          <ToolResultView
-            call={okCall(
-              "sourcing_search_proposal",
-              sourcingSearchProposalManyFixture,
-            )}
-          />
-        </Sample>
         <Sample state="refusedNotFound">
           {refused("sourcing_search_proposal", "not_found")}
         </Sample>
-        <CardSample state="pending">
-          <SourcingSearchProposalSummary
-            model={toolResultViews.sourcing_search_proposal.toModel(
-              sourcingSearchProposalFixture,
-            )}
-          />
+        <CardSample searchApproval={searchApproval} state="pending">
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample searchApproval={searchApproval} state="revised">
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              changes={searchPromptChanges(
+                sourcingSearchProposalFixture.prompt.promptText,
+                sourcingSearchProposalRevisedFixture.prompt.promptText,
+              )}
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalRevisedFixture)}
+              replaced={replaced}
+            />
+          )}
         </CardSample>
         <CardSample
+          searchApproval={{ ...searchApproval, superseded: true }}
+          state="replaced"
+        >
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample
+          searchApproval={searchApproval}
+          state="executed"
+          view={{
+            outcomeCode: "run_requested",
+            result: { runNumber: 1 },
+            status: "executed",
+          }}
+        >
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample
+          searchApproval={searchApproval}
           state="stale"
           view={{ outcomeCode: "brief_changed", status: "stale" }}
         >
-          <SourcingSearchProposalSummary
-            model={toolResultViews.sourcing_search_proposal.toModel(
-              sourcingSearchProposalFixture,
-            )}
-          />
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample searchApproval={searchApproval} state="legacy">
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalLegacyFixture)}
+              replaced={replaced}
+            />
+          )}
         </CardSample>
       </Group>
       <Group group="sourcingFindMore">
@@ -1735,6 +1789,15 @@ const specimenView: ProposedActionView = {
   status: "pending",
 };
 
+const searchApproval: SearchApproval = {
+  requestChanges: { maxLength: 4_000, onSubmit: noop },
+  superseded: false,
+};
+
+function searchProposalModel(data: ToolResultData<"sourcing_search_proposal">) {
+  return toolResultViews.sourcing_search_proposal.toModel(data);
+}
+
 /** One card in one state, drawn by the same view the live card uses. */
 function CardSample({
   children,
@@ -1742,17 +1805,20 @@ function CardSample({
   load,
   notice = null,
   outcomeKind,
+  searchApproval,
   state,
   submitting = null,
   view,
 }: Readonly<{
   /** The proposed change the card frames; the saved-search summary when left out. */
-  children?: ReactNode;
+  children?: ReactNode | ((state: ProposedActionBodyState) => ReactNode);
   excluded?: readonly string[];
   load?: ProposedActionCardLoad;
   notice?: ProposedActionNotice | null;
   /** Whose words say how the proposal ended; the search's when left out. */
   outcomeKind?: ProposedActionOutcomeKind;
+  /** Set to draw the card as a search prompt that is approved and can be changed. */
+  searchApproval?: SearchApproval;
   state: StateId;
   submitting?: "confirm" | "dismiss" | null;
   view?: Partial<ProposedActionView>;
@@ -1771,6 +1837,7 @@ function CardSample({
         onToggleItem={noop}
         outcomeKind={outcomeKind}
         remainingMs={view?.remainingMs ?? specimenView.remainingMs}
+        searchApproval={searchApproval}
         sendDisabled={false}
         submitting={submitting}
       >

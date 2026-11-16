@@ -57,8 +57,13 @@
               "callId": "call_1",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -87,7 +92,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -737,8 +742,13 @@
               "callId": "call_1",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -767,7 +777,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "refused",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "adversarial_hand_authored",
@@ -839,8 +849,13 @@
               "callId": "call_1",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 10,
@@ -865,7 +880,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "refused",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "adversarial_hand_authored",
@@ -937,8 +952,13 @@
               "callId": "call_1",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -967,7 +987,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "refused",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "adversarial_hand_authored",
@@ -2628,8 +2648,13 @@
               "callId": "call_3",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Mid-level and senior staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Mid-level and senior staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -2670,7 +2695,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -2793,8 +2818,13 @@
               "callId": "call_2",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at early-stage companies."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at early-stage companies.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -2829,7 +2859,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -5162,8 +5192,13 @@
               "callId": "call_3",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -5204,7 +5239,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -5652,8 +5687,13 @@
               "callId": "call_1",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -5682,7 +5722,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -5772,8 +5812,13 @@
               "callId": "call_2",
               "input": {
                 "preferences": [],
+                "prompt": [
+                  {
+                    "source": "member",
+                    "text": "Staff engineers for payments platforms at Northwind Synthetic."
+                  }
+                ],
                 "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "summary": "Staff engineers for payments platforms at Northwind Synthetic.",
                 "variants": [
                   {
                     "numResults": 50,
@@ -5808,7 +5853,7 @@
           "resultKind": "sourcing_search_proposal",
           "status": "proposed",
           "toolName": "sourcing_propose_search",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",

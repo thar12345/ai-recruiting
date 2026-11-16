@@ -4,12 +4,12 @@ import { z } from "zod";
 import { JOB_DESCRIPTION_RESOLUTION_ERROR_CODES } from "@provena/application";
 import {
   candidateDecisionBatchResultSchema,
-  emptySourcingBrief,
   isToolResultKind,
   toolResultSchemas,
   type CandidateDecisionBatchOutcome,
   type CandidateDecisionBatchReasonCode,
   type CandidateDecisionBatchResult,
+  type SearchPromptAddition,
   type SourcingBriefChange,
   type SourcingBrief,
   type SourcingRequirementVerdict,
@@ -402,28 +402,22 @@ export type SourcingRunProposalModel = Readonly<{
 }>;
 
 /**
- * The paid search a proposal card asks the Member to confirm: what it will
- * require, in the words of the brief card, the web searches it will run, and the
- * most it can spend. `briefAnswers` holds only what the card carries; its other
- * items are open, and `rowKeys` names the rows worth drawing.
+ * The paid search a proposal card asks the Member to approve: the prompt that
+ * says whom it looks for, with the ranges the agent added or the Role Brain
+ * supplied, and the most it can spend. A proposal stored before it carried a
+ * prompt has none, and the card draws the Role and the facts alone.
  */
 export type SourcingSearchProposalModel = Readonly<{
-  briefAnswers: SourcingBrief;
-  briefVersionNumber: number;
   companyName: string;
-  /** How many companies each list names in all; the brief holds the first few. */
-  companyTotals: Readonly<{
-    excluded_companies: number;
-    target_companies: number;
-  }>;
   /** Dollars, from the cap in millionths the proposal was bound to. */
   costCapUsd: number;
+  prompt: Readonly<{
+    additions: readonly SearchPromptAddition[];
+    text: string;
+  }> | null;
   requestedMatchCount: number;
   roleHref: Route;
   roleTitle: string;
-  /** The brief rows worth drawing, in the order the brief asks. */
-  rowKeys: readonly SourcingBriefV1ItemKey[];
-  searches: readonly Readonly<{ numResults: number; query: string }>[];
 }>;
 
 /**
@@ -1159,96 +1153,19 @@ function toSourcingFeedbackModel(
 function toSourcingSearchProposalModel(
   data: ToolResultData<"sourcing_search_proposal">,
 ): SourcingSearchProposalModel {
-  const { brief } = data;
-  const companies = (summary: typeof brief.targetCompanies) => ({
-    answer: {
-      any: summary.any,
-      companies: summary.names.map((name) => ({
-        name,
-        providerCompanyId: name,
-      })),
-      description: summary.description,
-      quantifier: summary.quantifier,
-    },
-    citations: [],
-    skipReason: null,
-    source: "member" as const,
-    status: "answered" as const,
-  });
-  const empty = emptySourcingBrief(null);
-  const education =
-    brief.education === null
-      ? empty.items.education
-      : {
-          answer: brief.education,
-          requiredBecause: brief.educationRequired
-            ? { kind: "member" as const }
-            : null,
-          citations: [],
-          skipReason: null,
-          source: "member" as const,
-          status: "answered" as const,
-        };
-  const mustHaves =
-    brief.mustHaves.length === 0
-      ? empty.items.must_haves
-      : {
-          answer: {
-            mustHaves: brief.mustHaves.map((text) => ({
-              origin: "member" as const,
-              text,
-            })),
-          },
-          citations: [],
-          skipReason: null,
-          source: "member" as const,
-          status: "answered" as const,
-        };
   return {
-    briefAnswers: {
-      ...empty,
-      items: {
-        ...empty.items,
-        education,
-        excluded_companies: companies(brief.excludedCompanies),
-        location: {
-          answer: brief.location,
-          citations: [],
-          skipReason: null,
-          source: "member",
-          status: "answered",
-        },
-        must_haves: mustHaves,
-        seniority: {
-          answer: brief.seniority,
-          citations: [],
-          skipReason: null,
-          source: "member",
-          status: "answered",
-        },
-        target_companies: companies(brief.targetCompanies),
-      },
-    },
-    briefVersionNumber: brief.versionNumber,
     companyName: data.companyName,
-    companyTotals: {
-      excluded_companies: brief.excludedCompanies.total,
-      target_companies: brief.targetCompanies.total,
-    },
     costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
-    rowKeys: sourcingBriefV1ItemKeys.filter(
-      (key) =>
-        key !== "compensation" &&
-        (key !== "education" || brief.education !== null) &&
-        (key !== "must_haves" || brief.mustHaves.length > 0),
-    ),
+    prompt:
+      "prompt" in data
+        ? {
+            additions: data.prompt.additions,
+            text: data.prompt.promptText,
+          }
+        : null,
     requestedMatchCount: data.requestedMatchCount,
     roleHref: roleHref(data.roleId),
     roleTitle: data.roleTitle,
-    searches: data.searches.map((search) => ({
-      numResults: search.numResults,
-      query: search.query,
-    })),
   };
 }
 

@@ -59,6 +59,8 @@ import {
   roleActivationProposalFixture,
   roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalLegacyFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
   sourcingQuestionCardFixture,
@@ -1631,6 +1633,47 @@ describe("the transcript request view", () => {
         }),
       ),
     ).toMatchObject({ view: { messageKey: "notices.refused.scopeMismatch" } });
+  });
+});
+
+describe("the search proposal view", () => {
+  it("models the prompt with its marked ranges, the Role and the cap in dollars", () => {
+    const view = toToolCallView(
+      proposedCall("sourcing_search_proposal", sourcingSearchProposalFixture),
+    );
+    if (
+      view.kind !== "sourcing_search_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed search");
+    expect(view.view.model).toEqual({
+      companyName: "Northwind Synthetic",
+      costCapUsd: 2.5,
+      prompt: {
+        additions: sourcingSearchProposalFixture.prompt.additions,
+        text: sourcingSearchProposalFixture.prompt.promptText,
+      },
+      requestedMatchCount: 50,
+      roleHref: roleHref(ids.roleA1),
+      roleTitle: "Staff Engineer",
+    });
+  });
+
+  it("models a proposal stored before prompts with no prompt, and carries none of its search lines", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "sourcing_search_proposal",
+        sourcingSearchProposalLegacyFixture,
+      ),
+    );
+    if (
+      view.kind !== "sourcing_search_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed search");
+    expect(view.view.model.prompt).toBeNull();
+    expect(JSON.stringify(view.view.model)).not.toContain("remotely");
+    expect(view.view.model).not.toHaveProperty("searches");
   });
 });
 

@@ -97,7 +97,7 @@ copies the turn's result to `app.ai_runs`. `scripts/operators/ai-spend.ts`, run 
 | Contracts   | `packages/contracts/src/agent-tool-results.ts`, `agent-chat-turn.ts`                                                                                                                                                                                              |
 | Adapter     | `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`                                                                                                                                                                                                      |
 | Database    | `packages/database/src/agent-conversation-repository.ts`, `agent-proposed-action-repository.ts`, `agent-job-watch-repository.ts`, `agent-sourcing-read-repository.ts`, `agent-sourcing-brief-repository.ts`, `agent-audit-context.ts`, `chat-pilot-repository.ts` |
-| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/` (the pack panel is `pack-panel*.ts`, `pack-decision-actions.ts` and `components/pack-*.tsx`)                                                                                |
+| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/` (the pack panel is `pack-panel*.ts`, `pack-decision-actions.ts` and `components/pack-*.tsx`; the search prompt card is `components/sourcing-search-proposal-*.tsx`)         |
 | Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                                                          |
 
 ## Storage and retention
@@ -516,11 +516,21 @@ lists are in `packages/agent-tools/src/contract.ts`.
   the brief is ready, otherwise how many items are open, otherwise "Not ready",
   and a line names what blocks the search. A result stored before blockers
   existed shows no reason.
-- `sourcing_propose_search` proposes the paid search of a ready brief: the Role
-  Brain is approved and no card waits, whatever is open or skipped. The agent
-  writes a summary (at most 1,500 characters), 1 to 25 web searches (a query of at
-  most 240 characters and 1 to 100 results each) and up to 5 preferences. Code
-  builds every requirement from the brief in
+- `sourcing_propose_search` proposes the paid search of a ready brief, version 2: the Role
+  Brain is approved and no card waits, whatever is open or skipped.
+  The agent writes the persona prompt the Member reads as 1 to 50 segments, each
+  marked `member` (the Member's words), `inferred` (what the agent added) or
+  `role_brain` (what the Role Brain already says), plus 1 to 25 web searches (a
+  query of at most 240 characters and 1 to 100 results each) and up to 5
+  preferences. `packages/agent-tools/src/sourcing/search-prompt.ts` merges
+  neighbours of one source, joins the segments and trims them. A prompt that is
+  blank (`prompt_blank`) or over 1,500 characters (`prompt_too_long`) is refused,
+  and so is a `role_brain` segment when the brief holds no Role Brain answer
+  (`prompt_role_brain_ungrounded`). Each part that is not the Member's becomes a
+  `{ start, end, source }` range in UTF-16 units of the joined text, which is
+  `promptText` of the saved version and of the card. The protected-attribute
+  screen runs on the joined text, so wording split across segments is still
+  refused. Code builds every requirement from the brief in
   `packages/application/src/sourcing-brief-search.ts`: the employer, excluded
   employer and country rules from the brief's code rules, `years_of_experience`,
   one judgement for seniority level and team lead, schools and a degree
@@ -534,11 +544,20 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `checkSourcingProposalForSave` with `sourcingProposalRunSettings.costCapMicroUsd`
   as its cost limit. The tool refuses a draft Role (`role_not_active`), a missing
   brief, a brief that is not ready (`brief_not_ready`), an ungrounded company,
-  protected wording in the summary, a search or a requirement the agent wrote,
+  protected wording in the prompt, a search or a requirement the agent wrote,
   more than 12 requirements or judgement criteria, and a judgement over 300
   characters, all before any write. `sourcing_find_more` refuses a brief that is
   not ready the same way. It then saves one unapproved version through
-  `private.save_agent_sourcing_search` and writes a `spend` proposal.
+  `private.save_agent_sourcing_search` and writes a `spend` proposal. The
+  proposal's display holds the prompt with its ranges, the Role, the Company, the
+  cap and the match count. It holds no search lines and no brief rows, so what is
+  sent to Exa is never shown on the card. Results stored before version 2 carry
+  the brief and search lines; the contract still reads them
+  (`packages/contracts/src/agent-tool-results.ts`) and the card draws them
+  without a prompt. A version 1 proposal, whether still pending or held
+  as confirming, is still confirmed and taken over: the executor lists version 1
+  in `previousVersions` because its payload is unchanged, and
+  `executorFor` runs an older version only when the executor lists it.
 - `sourcing_propose_decisions` proposes approving or rejecting people of a pack.
   The agent gives a pack, an action, one catalogue reason (one standard code to
   reject; one to three tags, never `other`, to approve) and who: a band, plus
@@ -730,6 +749,21 @@ turn's fence, so the runner token never reaches tool code.
 - The card's actions are load, confirm and dismiss, in
   `apps/web/src/features/chat/proposal-actions.ts`. Each rechecks the active
   Member and the chat pilot.
+- A search proposal is drawn as the question "Is this who you want?"
+  (`components/sourcing-search-proposal-card.tsx`). The prompt shows the agent's
+  additions with a solid underline and the Role Brain's with a dashed one, and a
+  legend names the marks it carries. Approve is the confirm action above.
+  Request changes opens a field whose text goes through the chat's own send as
+  the Member's message, so the agent answers with a new proposal; it never
+  changes or dismisses the proposal itself, and the card has no Dismiss. Whether
+  a proposal was replaced is read from the transcript on the client
+  (`search-proposal-standing.ts`): an earlier proposal for the same Role that is
+  pending, stale, expired or cancelled shows "Replaced by a newer proposal" with
+  no actions, while a proposal being confirmed or already run keeps its real
+  outcome. The database stays authoritative: a click on an earlier card still
+  settles stale as `not_current_version`. A newer card marks the words that
+  differ from the previous proposal's prompt, found by a word comparison
+  (`search-prompt-changes.ts`) in the browser; nothing about it is stored.
 - Confirm runs `executeProposedAction` in
   `packages/agent-tools/src/confirmation/execute-proposed-action.ts`:
   1. The gate is checked before the begin door, so a closed gate leaves the

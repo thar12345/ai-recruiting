@@ -126,7 +126,7 @@ const readyText: Record<
   sourcing_run_verdicts: "Who the judge left out",
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
-  sourcing_search_proposal: "Run this search",
+  sourcing_search_proposal: "Staff Engineer",
   sourcing_find_more_proposal: "Find more people",
   sourcing_feedback: "What you decided",
   candidate_decision_proposal: "Reject these candidates",
@@ -316,7 +316,7 @@ describe("tool result components", () => {
     expect(loadProposedActionAction).toHaveBeenCalledOnce();
   });
 
-  it("frames a proposed search from a brief in the card that confirms it", async () => {
+  it("frames a proposed search as the question the Member answers, with Approve and Request changes", async () => {
     vi.mocked(loadProposedActionAction).mockResolvedValue({
       proposal: {
         canConfirm: true,
@@ -340,12 +340,20 @@ describe("tool result components", () => {
       />,
     );
 
-    const region = screen.getByRole("group", { name: "Proposed action" });
+    const region = screen.getByRole("group", { name: "Is this who you want?" });
     expect(
-      await within(region).findByRole("button", { name: "Confirm" }),
+      await within(region).findByRole("button", { name: "Approve" }),
     ).toBeVisible();
-    expect(within(region).getByText("Spends at most $2.50")).toBeVisible();
-    expect(within(region).getByText("2 web searches")).toBeVisible();
+    expect(within(region).getByText("Spend cap $2.50")).toBeVisible();
+    expect(within(region).getByText("Waiting for approval")).toBeVisible();
+    expect(
+      within(region).getByText(/Senior platform engineers/u),
+    ).toBeVisible();
+    expect(within(region).queryByText(/web search/u)).toBeNull();
+    // Outside a chat there is no composer to send a change request through.
+    expect(
+      within(region).queryByRole("button", { name: "Request changes" }),
+    ).toBeNull();
   });
 
   it("draws an empty feedback read as an empty result", () => {

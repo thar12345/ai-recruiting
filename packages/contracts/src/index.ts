@@ -572,6 +572,7 @@ export {
   sourcingChatTurnOutputJsonSchemaV6,
   sourcingChatTurnOutputLenientSchemaV6,
   sourcingChatTurnOutputSchemaV6,
+  sourcingPromptTextMaximumLength,
   type SourcingChatComponent,
   type SourcingChatModelComponent,
   type SourcingChatOptionQuestion,
@@ -704,7 +705,10 @@ export {
 } from "./candidate-decision-batch.ts";
 export {
   isToolResultKind,
+  searchPromptAdditionSchema,
+  searchPromptSources,
   sourcingRequirementVerdicts,
+  sourcingSearchProposalDataSchema,
   sourcingSearchProposalMaximumQueryLength,
   toolRefusalCodes,
   sourcingQuestionCardResultSchema,
@@ -713,6 +717,7 @@ export {
   toolResultKinds,
   toolResultSchemas,
   type ConflictRef,
+  type SearchPromptAddition,
   type SourcingRequirementVerdict,
   type ToolRefusalCode,
   type ToolResult,

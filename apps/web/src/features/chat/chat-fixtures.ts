@@ -1180,72 +1180,90 @@ export const sourcingFeedbackEmptyFixture: ToolResultData<"sourcing_feedback"> =
     runCount: 1,
   };
 
-export const sourcingSearchProposalFixture: ToolResultData<"sourcing_search_proposal"> =
+/** A search proposal that carries its prompt; the legacy one carries its brief and search lines. */
+type SearchProposalWithPrompt = Extract<
+  ToolResultData<"sourcing_search_proposal">,
+  { prompt: unknown }
+>;
+
+type SearchPromptPart = readonly [
+  source: "inferred" | "member" | "role_brain",
+  text: string,
+];
+
+/** A prompt from its parts, with the ranges of the ones the Member did not write. */
+function searchPrompt(parts: readonly SearchPromptPart[]) {
+  let promptText = "";
+  const additions: {
+    end: number;
+    source: "inferred" | "role_brain";
+    start: number;
+  }[] = [];
+  for (const [source, text] of parts) {
+    if (source !== "member") {
+      additions.push({
+        end: promptText.length + text.length,
+        source,
+        start: promptText.length,
+      });
+    }
+    promptText += text;
+  }
+  return { additions, promptText };
+}
+
+/** A proposal whose prompt carries both marks: what the agent inferred and what the Role Brain said. */
+export const sourcingSearchProposalFixture: SearchProposalWithPrompt = {
+  companyName: "Northwind Synthetic",
+  costCapMicroUsd: 2_500_000,
+  expiresAt: "2026-11-13T12:30:00.000Z",
+  proposalId: "00000000-0000-4000-8000-000000000e01",
+  prompt: searchPrompt([
+    ["member", "Senior platform engineers "],
+    ["role_brain", "based in the US and open to remote work"],
+    ["member", ", "],
+    ["role_brain", "who have led a platform migration"],
+    [
+      "member",
+      ", currently at companies like Globex Synthetic or Acme Synthetic ",
+    ],
+    ["inferred", "at high-growth startups that have raised $100M or more"],
+    ["member", ", "],
+    ["inferred", "with at least one role owning a production service"],
+    ["member", "."],
+  ]),
+  requestedMatchCount: 50,
+  roleId: chatFixtureIds.roleA1,
+  roleTitle: "Staff Engineer",
+};
+
+/** The same Role's next proposal, after the Member asked to add a company and soften a requirement. */
+export const sourcingSearchProposalRevisedFixture: SearchProposalWithPrompt = {
+  ...sourcingSearchProposalFixture,
+  expiresAt: "2026-11-13T12:35:00.000Z",
+  proposalId: "00000000-0000-4000-8000-000000000e02",
+  prompt: searchPrompt([
+    ["member", "Senior platform engineers "],
+    ["role_brain", "based in the US and open to remote work"],
+    ["member", ", ideally "],
+    ["role_brain", "who have led a platform migration"],
+    [
+      "member",
+      ", currently at companies like Globex Synthetic, Acme Synthetic or Initech Synthetic ",
+    ],
+    ["inferred", "at high-growth startups that have raised $100M or more"],
+    ["member", ", "],
+    ["inferred", "with at least one role owning a production service"],
+    ["member", "."],
+  ]),
+};
+
+/** A proposal stored before it carried a prompt: its brief and search lines are not drawn. */
+export const sourcingSearchProposalLegacyFixture: ToolResultData<"sourcing_search_proposal"> =
   {
     brief: {
       education: null,
       educationRequired: false,
-      excludedCompanies: {
-        any: false,
-        description: null,
-        names: ["Initech Synthetic"],
-        quantifier: "current",
-        total: 1,
-      },
-      location: {
-        any: false,
-        countryCodes: ["US", "CA"],
-        places: [],
-        relocationOk: null,
-        workMode: "remote",
-      },
-      mustHaves: ["Has led a platform migration"],
-      seniority: {
-        any: false,
-        leadsTeam: true,
-        levels: ["senior", "lead"],
-        maxYears: 12,
-        minYears: 6,
-      },
-      targetCompanies: {
-        any: false,
-        description: null,
-        names: ["Northwind Synthetic", "Globex Synthetic", "Acme Synthetic"],
-        quantifier: "current",
-        total: 5,
-      },
-      versionNumber: 4,
-    },
-    companyName: "Northwind Synthetic",
-    costCapMicroUsd: 2_500_000,
-    expiresAt: "2026-11-13T12:30:00.000Z",
-    proposalId: "00000000-0000-4000-8000-000000000e01",
-    requestedMatchCount: 50,
-    roleId: chatFixtureIds.roleA1,
-    roleTitle: "Staff Engineer",
-    searches: [
-      {
-        numResults: 50,
-        query: "senior platform engineers who lead teams at payments companies",
-      },
-      {
-        numResults: 40,
-        query: "staff engineers who migrated a monolith to services in Canada",
-      },
-    ],
-  };
-
-export const sourcingSearchProposalManyFixture: ToolResultData<"sourcing_search_proposal"> =
-  {
-    ...sourcingSearchProposalFixture,
-    brief: {
-      ...sourcingSearchProposalFixture.brief,
-      education: {
-        degreeLevels: ["bachelor", "master"],
-        fields: ["computer science"],
-        schools: [],
-      },
-      educationRequired: true,
       excludedCompanies: {
         any: true,
         description: null,
@@ -1253,11 +1271,40 @@ export const sourcingSearchProposalManyFixture: ToolResultData<"sourcing_search_
         quantifier: "any",
         total: 0,
       },
+      location: {
+        any: false,
+        countryCodes: ["US"],
+        places: [],
+        relocationOk: null,
+        workMode: "remote",
+      },
+      mustHaves: [],
+      seniority: {
+        any: false,
+        leadsTeam: null,
+        levels: ["senior"],
+        maxYears: null,
+        minYears: null,
+      },
+      targetCompanies: {
+        any: true,
+        description: null,
+        names: [],
+        quantifier: "any",
+        total: 0,
+      },
+      versionNumber: 2,
     },
-    searches: Array.from({ length: 12 }, (_, index) => ({
-      numResults: 100,
-      query: `platform engineer leading a team, search variant ${String(index + 1)}`,
-    })),
+    companyName: "Northwind Synthetic",
+    costCapMicroUsd: 2_500_000,
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e03",
+    requestedMatchCount: 50,
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    searches: [
+      { numResults: 50, query: "senior platform engineers who work remotely" },
+    ],
   };
 
 const decisionPeople = [
@@ -1340,14 +1387,11 @@ export function okCall<K extends ToolResultKind>(
 export function proposedCall<K extends ToolResultKind>(
   kind: K,
   data: ToolResultData<K>,
+  proposalId = "00000000-0000-4000-8000-000000000e01",
 ): ChatToolCall<K> {
   return {
     kind,
-    state: {
-      data,
-      proposalId: "00000000-0000-4000-8000-000000000e01",
-      status: "proposed",
-    },
+    state: { data, proposalId, status: "proposed" },
     toolCallId: toolCallId(kind),
   };
 }

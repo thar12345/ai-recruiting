@@ -690,16 +690,37 @@
           "factsLabel": "What will run"
         },
         "sourcingSearch": {
-          "title": "Run this search",
-          "company": "At {company}",
-          "requirements": "What it looks for, from brief version {version, number}",
-          "requirementsLabel": "Search requirements",
-          "searches": "{count, plural, one {# web search} other {# web searches}}",
-          "searchesLabel": "Web searches",
-          "search": "{query} (up to {results, number} results)",
-          "factsLabel": "What will run",
-          "spend": "Spends at most {cap, number, usd}",
-          "matches": "Looks for up to {count, number} matches"
+          "heading": "Is this who you want?",
+          "roleAt": "<roleLink>{role}</roleLink> at {company}",
+          "badge": {
+            "waiting": "Waiting for approval",
+            "approving": "Approving",
+            "approved": "Approved",
+            "replaced": "Replaced by a newer proposal"
+          },
+          "legend": {
+            "label": "How this prompt is marked",
+            "inferred": "<sample>Solid underline</sample>: inferred by the AI",
+            "roleBrain": "<sample>Dashed underline</sample>: from the Role Brain",
+            "changed": "<sample>Highlighted</sample>: changed in this version"
+          },
+          "marker": {
+            "inferred": " (inferred by the AI: ",
+            "roleBrain": " (from the Role Brain: ",
+            "changed": " (changed in this version: ",
+            "close": ")"
+          },
+          "matches": "{count, plural, one {Looks for about # person} other {Looks for about # people}}",
+          "spend": "Spend cap {cap, number, usd}",
+          "approve": "Approve",
+          "approving": "Approving",
+          "requestChanges": {
+            "button": "Request changes",
+            "label": "What should change?",
+            "placeholder": "Describe what to change",
+            "update": "Update",
+            "hint": "Press Enter to send or Escape to cancel."
+          }
         },
         "roleActivation": {
           "state": {
@@ -5582,7 +5603,7 @@
         "roleDraft": "Draft Role card",
         "roleTranscript": "Role transcript card",
         "sourcingRunProposal": "Search proposal summary",
-        "sourcingSearchProposal": "Search proposal from a brief",
+        "sourcingSearchProposal": "Search prompt to approve",
         "sourcingFindMore": "Find more proposal",
         "roleActivationProposal": "Role activation proposal",
         "roleArchiveProposal": "Role archive proposal",
@@ -5696,7 +5717,9 @@
         "halted": "No longer updating",
         "withSpend": "With spend so far",
         "partlyAnswered": "Partly answered",
-        "manySearches": "Many searches, folded",
+        "replaced": "Replaced by a newer proposal",
+        "revised": "Revised, with what changed marked",
+        "legacy": "Stored before prompts, no prompt drawn",
         "complete": "Ready to propose",
         "required": "Required question",
         "companyChoices": "With company choices",

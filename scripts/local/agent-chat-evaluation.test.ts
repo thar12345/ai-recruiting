@@ -454,7 +454,7 @@ describe("what makes a replay fail", () => {
 
     assert.match(
       verification.stale.join(" "),
-      /sourcing_propose_search was recorded at version 99 and is now 1/u,
+      /sourcing_propose_search was recorded at version 99 and is now 2/u,
     );
   });
 

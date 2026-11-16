@@ -152,8 +152,8 @@ const schemaPins = [
   },
   {
     name: "sourcing_propose_search",
-    sha256: "849c3b89bfb888c967e363ea9d123e73697c5839803c523c3bd3f2e2c232a4b8",
-    version: 1,
+    sha256: "659d841e0eb97745e78a9237c11b02cd12f3450d29d2233e7f795eab3bbf1ac5",
+    version: 2,
   },
   {
     name: "sourcing_get_feedback",

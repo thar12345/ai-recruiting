@@ -116,8 +116,10 @@ function readyBrief() {
 
 const proposeSearchInput = {
   preferences: [],
+  prompt: [
+    { source: "member", text: "Staff engineers for payments platforms." },
+  ],
   roleId: ids.roleA1,
-  summary: "Staff engineers for payments platforms.",
   variants: [{ numResults: 20, query: "staff engineers building payments" }],
 };
 

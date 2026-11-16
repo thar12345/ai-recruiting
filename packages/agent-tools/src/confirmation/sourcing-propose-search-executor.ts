@@ -221,5 +221,8 @@ export const sourcingProposeSearchExecutor = defineProposalExecutor({
   gates: ["exa_search"],
   name: "sourcing_propose_search",
   payload,
-  version: 1,
+  // Version 1 proposals carried this payload too; one still pending or held
+  // across the change to the prompt card must stay confirmable and takeable.
+  previousVersions: [1],
+  version: 2,
 });

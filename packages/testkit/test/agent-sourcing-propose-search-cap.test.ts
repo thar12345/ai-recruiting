@@ -83,8 +83,8 @@ describe("sourcing_propose_search with a run cap lower than the plan", () => {
       }),
       {
         preferences: [],
+        prompt: [{ source: "member", text: "Engineers." }],
         roleId: ids.roleA1,
-        summary: "Engineers.",
         variants: Array.from({ length: 25 }, (_, index) => ({
           numResults: 100,
           query: `engineers variant ${String(index)}`,
