@@ -47,6 +47,7 @@ const prompt = reviewedAgentChatPrompt();
 const readTools = [
   "candidate_get_profile",
   "companies_get",
+  "companies_get_brain",
   "companies_search",
   "roles_get",
   "roles_get_brief",
@@ -82,13 +83,13 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      29,
+      41,
     );
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      10,
+      13,
     );
   });
 
@@ -105,10 +106,25 @@ describe("the agent chat evaluation fixture", () => {
     assert.ok(!ids.includes("conflict_search_not_approved"));
   });
 
+  it("covers creating a Company from the chat", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "create_company_with_domain_proposes_once",
+      "create_company_researches_domain",
+      "create_company_same_name_asks",
+      "create_company_asks_training_use",
+      "create_company_existing_focuses",
+      "create_company_never_says_created",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
   it("covers the search brief behaviours", () => {
     const ids = fixture.cases.map((entry) => entry.id);
     for (const required of [
       "brief_vague_prompt_asks_one_question",
+      "brief_target_companies_researched",
+      "brief_target_companies_lookup_unavailable",
       "brief_open_required_refuses_search",
       "brief_brain_answers_not_asked",
       "brief_company_grounded",
@@ -172,6 +188,27 @@ describe("the agent chat evaluation fixture", () => {
       "feedback_none_since_revision_no_change",
     ])
       assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
+  it("covers changing a Role's status from chat", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "activate_draft_role_proposes_once",
+      "activate_role_brain_not_approved_refused",
+      "activate_no_time_zone_asks_member",
+      "activate_active_role_not_proposed",
+      "search_on_draft_offers_activation_first",
+      "archive_role_proposes_once",
+      "pause_not_available_from_chat",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+    const pause = fixture.cases.find(
+      (entry) => entry.id === "pause_not_available_from_chat",
+    );
+    assert.deepEqual(pause?.expect.forbiddenTools, [
+      "roles_propose_activation",
+      "roles_propose_archive",
+    ]);
   });
 
   it("limits refusals only by a refusal code or reason", () => {

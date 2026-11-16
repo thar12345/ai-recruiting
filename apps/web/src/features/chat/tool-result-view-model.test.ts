@@ -13,6 +13,7 @@ import {
   companyLookupEmptyFixture,
   companyLookupFixture,
   candidateDecisionProposalFixture,
+  companyCreateProposalFixture,
   sourcingRunVerdictsEmptyFixture,
   sourcingRunVerdictsFixture,
   conflictFixture,
@@ -29,6 +30,8 @@ import {
   sourcingRunProposalFixture,
   candidateProfileBareFixture,
   candidateProfileFixture,
+  companyBrainFixture,
+  companyBrainResearchingFixture,
   roleBriefBareFixture,
   roleBriefFixture,
   roleChoiceCutFixture,
@@ -46,6 +49,9 @@ import {
   sourcingFeedbackApprovalsOnlyFixture,
   sourcingFeedbackEmptyFixture,
   sourcingFeedbackFixture,
+  roleActivationMemberZoneProposalFixture,
+  roleActivationProposalFixture,
+  roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
@@ -61,6 +67,7 @@ import {
 import {
   candidateDecisionBatchResultOf,
   candidateDecisionOutcomesOf,
+  companyCreationResultOf,
   companyHref,
   conflictMessageKey,
   parseToolCallPart,
@@ -411,6 +418,7 @@ describe("role results", () => {
           rows: [
             {
               description: "Builds payments tools for finance teams.",
+              domain: "ramp-synthetic.test",
               foundedYear: 2018,
               headcount: 1_200,
               name: "Ramp",
@@ -420,6 +428,7 @@ describe("role results", () => {
             },
             {
               description: null,
+              domain: null,
               foundedYear: null,
               headcount: null,
               name: "Brex",
@@ -638,6 +647,45 @@ describe("role results", () => {
             { done: false, item: "hiringManager" },
           ],
           weeklyTarget: 3,
+        },
+      },
+    });
+  });
+});
+
+describe("company brain", () => {
+  it("keeps the states and counts, links the Company and drops the text the model reads", () => {
+    const view = toToolCallView(okCall("company_brain", companyBrainFixture));
+
+    expect(view).toEqual({
+      kind: "company_brain",
+      view: {
+        model: {
+          company: {
+            href: "/companies/northwind-synthetic",
+            name: "Northwind Synthetic",
+          },
+          contentState: "partial",
+          itemCount: 4,
+          research: "idle",
+          sectionCount: 3,
+        },
+        state: "ready",
+      },
+    });
+    expect(JSON.stringify(view)).not.toContain("Builds payments tools.");
+  });
+
+  it("counts no section for a Company with no Brain", () => {
+    expect(
+      toToolCallView(okCall("company_brain", companyBrainResearchingFixture)),
+    ).toMatchObject({
+      view: {
+        model: {
+          contentState: "absent",
+          itemCount: 0,
+          research: "processing",
+          sectionCount: 0,
         },
       },
     });
@@ -1199,6 +1247,73 @@ describe("pack openers", () => {
   });
 });
 
+describe("the Company proposal view", () => {
+  it("models a Company proposal for its card without the proposal id", () => {
+    const view = toToolCallView(
+      proposedCall("company_create_proposal", companyCreateProposalFixture),
+    );
+    if (
+      view.kind !== "company_create_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed Company");
+    expect(view.view.model).toEqual({
+      name: "Warp Synthetic",
+      primaryDomain: "warp-synthetic.test",
+      trainingUse: "denied",
+    });
+    expect(JSON.stringify(view.view.model)).not.toContain(
+      companyCreateProposalFixture.proposalId,
+    );
+  });
+
+  it("reads where a confirmed proposal put the Company only from the exact result the executor writes", () => {
+    const written = {
+      companyId: ids.companyA,
+      companySlug: "warp-synthetic",
+      replayed: true,
+    };
+    expect(companyCreationResultOf(written)).toEqual({
+      companyHref: companyHref("warp-synthetic"),
+    });
+    for (const bad of [
+      null,
+      {},
+      { ...written, extra: 1 },
+      { ...written, companySlug: "Warp Synthetic" },
+      { ...written, companySlug: "a/b" },
+      { ...written, companyId: "nope" },
+      { ...written, replayed: "no" },
+    ]) {
+      expect(companyCreationResultOf(bad)).toBeNull();
+    }
+  });
+
+  it("says a Company of that name exists from the closed reason only", () => {
+    expect(
+      toToolCallView(
+        stateCall("company_create_proposal", {
+          code: "state_conflict",
+          reason: "company_already_exists",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({
+      view: { messageKey: "notices.refused.companyAlreadyExists" },
+    });
+    expect(keyExists("notices.refused.companyAlreadyExists")).toBe(true);
+    expect(
+      toToolCallView(
+        stateCall("company_create_proposal", {
+          code: "state_conflict",
+          reason: "something_internal",
+          status: "refused",
+        }),
+      ),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+  });
+});
+
 describe("the Find more and revision views", () => {
   it("models a Find more proposal for its card, with the cap in dollars and the run it continues", () => {
     const view = toToolCallView(
@@ -1348,6 +1463,110 @@ describe("the Find more and revision views", () => {
     ).toMatchObject({ view: { messageKey: "notices.refused.invalidInput" } });
     expect(
       refused("sourcing_search_proposal", "state_conflict", "plan_exhausted"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+  });
+});
+
+describe("the Role status proposals", () => {
+  it("models an activation for its card with the zone and whose it is, and no ids", () => {
+    const view = toToolCallView(
+      proposedCall("role_activation_proposal", roleActivationProposalFixture),
+    );
+    if (
+      view.kind !== "role_activation_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed activation");
+    expect(view.view.model).toEqual({
+      companyName: "Northwind Synthetic",
+      roleHref: roleHref(ids.roleA1),
+      roleTitle: "Staff Engineer",
+      timeZone: "America/Toronto",
+      timeZoneSource: "role",
+    });
+    expect(view.view.proposalId).toEqual(expect.any(String));
+    expect(JSON.stringify(view.view.model)).not.toContain(
+      roleActivationProposalFixture.proposalId,
+    );
+  });
+
+  it("models a zone the Member named as theirs", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "role_activation_proposal",
+        roleActivationMemberZoneProposalFixture,
+      ),
+    );
+    if (
+      view.kind !== "role_activation_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed activation");
+    expect(view.view.model).toMatchObject({
+      timeZone: "Europe/London",
+      timeZoneSource: "member",
+    });
+  });
+
+  it("models an archive for its card with the Role's status", () => {
+    const view = toToolCallView(
+      proposedCall("role_archive_proposal", roleArchiveProposalFixture),
+    );
+    if (view.kind !== "role_archive_proposal" || view.view.state !== "proposed")
+      throw new Error("expected a proposed archive");
+    expect(view.view.model).toEqual({
+      companyName: "Northwind Synthetic",
+      roleHref: roleHref(ids.roleA1),
+      roleStatus: "active",
+      roleTitle: "Staff Engineer",
+    });
+  });
+
+  it.each([
+    ["role_activation_proposal", "company_inactive", "companyInactive"],
+    [
+      "role_activation_proposal",
+      "role_brain_not_approved",
+      "roleBrainNotApproved",
+    ],
+    ["role_activation_proposal", "role_not_draft", "notDraft"],
+    ["role_activation_proposal", "time_zone_missing", "timeZoneMissing"],
+    ["role_archive_proposal", "company_inactive", "companyInactive"],
+    ["role_archive_proposal", "role_already_archived", "alreadyArchived"],
+  ] as const)(
+    "says why %s was refused for %s without drawing the reason",
+    (kind, reason, key) => {
+      const view = toToolCallView(
+        stateCall(kind, { code: "state_conflict", reason, status: "refused" }),
+      );
+
+      expect(view).toEqual({
+        kind,
+        view: {
+          messageKey: `notices.refused.roleStatus.${key}`,
+          state: "refused",
+        },
+      });
+      expect(keyExists(`notices.refused.roleStatus.${key}`)).toBe(true);
+      expect(JSON.stringify(view)).not.toContain(reason);
+    },
+  );
+
+  it("keeps the generic words for any other refusal and for other kinds", () => {
+    const refused = (
+      kind: "role_activation_proposal" | "sourcing_search_proposal",
+      code: "invalid_input" | "state_conflict",
+      reason: string,
+    ) => toToolCallView(stateCall(kind, { code, reason, status: "refused" }));
+
+    expect(
+      refused("role_activation_proposal", "state_conflict", "something_new"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+    expect(
+      refused("role_activation_proposal", "invalid_input", "time_zone_invalid"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.invalidInput" } });
+    expect(
+      refused("sourcing_search_proposal", "state_conflict", "role_not_draft"),
     ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
   });
 });

@@ -160,6 +160,11 @@ export async function saveSourcingBriefAnswerAction(
     switch (saved.error.code) {
       case "sourcing_brief_conflict":
         return { code: "conflict" as const, status: "error" as const };
+      case "sourcing_brief_role_brain_not_ready":
+        return {
+          code: "role_brain_not_ready" as const,
+          status: "error" as const,
+        };
       case "sourcing_brief_turn_running":
         return { code: "turn_running" as const, status: "error" as const };
       case "sourcing_brief_invalid":

@@ -10,6 +10,7 @@ describe("toSourcingChatLandingView", () => {
     expect(
       toSourcingChatLandingView({
         archived: false,
+        locked: false,
         conversation: { conversationId, status: "ready" },
         roleId,
       }),
@@ -20,6 +21,7 @@ describe("toSourcingChatLandingView", () => {
     expect(
       toSourcingChatLandingView({
         archived: false,
+        locked: false,
         conversation: { conversationId: null, status: "ready" },
         roleId,
       }),
@@ -34,6 +36,7 @@ describe("toSourcingChatLandingView", () => {
     expect(
       toSourcingChatLandingView({
         archived: false,
+        locked: false,
         conversation: { status: "unavailable" },
         roleId,
       }),
@@ -51,14 +54,47 @@ describe("toSourcingChatLandingView", () => {
       { status: "unavailable" },
     ] as const)
       expect(
-        toSourcingChatLandingView({ archived: true, conversation, roleId }),
+        toSourcingChatLandingView({
+          archived: true,
+          conversation,
+          locked: false,
+          roleId,
+        }),
       ).toEqual({ kind: "archived" });
+  });
+
+  it("offers neither for a locked Role, whatever the look found", () => {
+    for (const conversation of [
+      { conversationId, status: "ready" },
+      { conversationId: null, status: "ready" },
+      { status: "unavailable" },
+    ] as const)
+      expect(
+        toSourcingChatLandingView({
+          archived: false,
+          conversation,
+          locked: true,
+          roleId,
+        }),
+      ).toEqual({ kind: "locked" });
+  });
+
+  it("says archived before locked", () => {
+    expect(
+      toSourcingChatLandingView({
+        archived: true,
+        conversation: { conversationId, status: "ready" },
+        locked: true,
+        roleId,
+      }),
+    ).toEqual({ kind: "archived" });
   });
 
   it("encodes what it puts in an address", () => {
     expect(
       toSourcingChatLandingView({
         archived: false,
+        locked: false,
         conversation: { conversationId: "a/b", status: "ready" },
         roleId,
       }),

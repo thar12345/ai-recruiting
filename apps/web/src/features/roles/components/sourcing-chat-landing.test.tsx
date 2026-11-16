@@ -81,6 +81,19 @@ describe("SourcingChatLanding", () => {
     expect(screen.getByTestId("calibration")).toBeVisible();
   });
 
+  it("offers no link while the Sourcing tab is locked, and still shows Calibration", () => {
+    renderWithIntl(
+      <SourcingChatLanding
+        calibration={calibration}
+        view={{ kind: "locked" }}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(copy.locked);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByTestId("calibration")).toBeVisible();
+  });
+
   it("draws no composer and no list of chats", () => {
     renderWithIntl(
       <SourcingChatLanding

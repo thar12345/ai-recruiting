@@ -442,6 +442,7 @@ export const companyLookupFixture: ToolResultData<"company_lookup_results"> = {
   companies: [
     {
       description: "Builds payments tools for finance teams.",
+      domain: "ramp-synthetic.test",
       foundedYear: 2018,
       fundingTotalUsd: 4_700_000_000,
       headcount: 1_200,
@@ -544,6 +545,38 @@ export const roleDetailIncompleteFixture: ToolResultData<"role_detail"> = {
   },
   status: "draft",
   title: "Product Designer",
+};
+
+export const companyBrainFixture: ToolResultData<"company_brain"> = {
+  company: northwind,
+  contentState: "partial",
+  itemCount: 4,
+  items: [
+    { section: "what_they_do", text: "Builds payments tools." },
+    { section: "competitor", text: "Competes with Fabrikam Synthetic." },
+  ],
+  research: "idle",
+  section: null,
+  sections: [
+    { coverage: "supported", itemCount: 1, section: "what_they_do" },
+    { coverage: "supported", itemCount: 2, section: "competitor" },
+    { coverage: "supported", itemCount: 1, section: "selling_point" },
+    { coverage: "unknown", itemCount: 0, section: "talent_source" },
+  ],
+  truncated: false,
+  versionNumber: 2,
+};
+
+export const companyBrainResearchingFixture: ToolResultData<"company_brain"> = {
+  company: contoso,
+  contentState: "absent",
+  itemCount: 0,
+  items: [],
+  research: "processing",
+  section: null,
+  sections: [],
+  truncated: false,
+  versionNumber: null,
 };
 
 export const roleBriefFixture: ToolResultData<"role_brief"> = {
@@ -801,6 +834,50 @@ export const sourcingFindMoreProposalFixture: ToolResultData<"sourcing_find_more
     requestedMatchCount: 50,
     roleId: chatFixtureIds.roleA1,
     roleTitle: "Staff Engineer",
+  };
+
+export const roleActivationProposalFixture: ToolResultData<"role_activation_proposal"> =
+  {
+    companyName: "Northwind Synthetic",
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e03",
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    timeZone: "America/Toronto",
+    timeZoneSource: "role",
+  };
+
+export const roleActivationMemberZoneProposalFixture: ToolResultData<"role_activation_proposal"> =
+  {
+    ...roleActivationProposalFixture,
+    timeZone: "Europe/London",
+    timeZoneSource: "member",
+  };
+
+export const roleArchiveProposalFixture: ToolResultData<"role_archive_proposal"> =
+  {
+    companyName: "Northwind Synthetic",
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e04",
+    roleId: chatFixtureIds.roleA1,
+    roleStatus: "active",
+    roleTitle: "Staff Engineer",
+  };
+
+export const companyCreateProposalFixture: ToolResultData<"company_create_proposal"> =
+  {
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    name: "Warp Synthetic",
+    primaryDomain: "warp-synthetic.test",
+    proposalId: "00000000-0000-4000-8000-000000000e51",
+    trainingUse: "denied",
+  };
+
+export const companyCreateProposalNoDomainFixture: ToolResultData<"company_create_proposal"> =
+  {
+    ...companyCreateProposalFixture,
+    primaryDomain: null,
+    trainingUse: "allowed",
   };
 
 /** Eight rejections, three confirmed in bulk, with every kind of reason. */

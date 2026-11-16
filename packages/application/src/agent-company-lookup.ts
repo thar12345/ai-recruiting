@@ -10,6 +10,7 @@
 
 import {
   agentCompanyLookupBudgetMilliseconds,
+  agentCompanyLookupMaximumDomainLength,
   agentCompanyLookupMaximumResults,
   agentCompanyLookupRequestSchema,
   isCanonicalWireLiteral,
@@ -19,6 +20,11 @@ import {
   type AgentCompanyLookupFailureCode,
   type AgentCompanyLookupRequest,
 } from "@provena/contracts";
+
+import {
+  isEmployerIdentityDomain,
+  normalizeCompanyWebsiteDomain,
+} from "@provena/domain";
 
 import { isUuid } from "./agent-conversation.ts";
 import type { SourcingChatExaAdmission } from "./sourcing-chat-tools.ts";
@@ -86,6 +92,59 @@ const maximumDescriptionLength = 300;
 const maximumRoundDateLength = 40;
 const maximumMoneyUsd = 1e13;
 const maximumHeadcount = 10_000_000;
+
+/**
+ * Sites that describe a company without being it. A provider result whose
+ * address sits on one of these (or a subdomain) names no company website, so
+ * the lookup reports no domain rather than one the Member might confirm as the
+ * company's own.
+ */
+const aggregatorDomains: readonly string[] = [
+  "angel.co",
+  "apollo.io",
+  "bloomberg.com",
+  "built-in.com",
+  "builtin.com",
+  "cbinsights.com",
+  "crunchbase.com",
+  "dnb.com",
+  "facebook.com",
+  "github.com",
+  "glassdoor.com",
+  "indeed.com",
+  "instagram.com",
+  "linkedin.com",
+  "medium.com",
+  "owler.com",
+  "pitchbook.com",
+  "rocketreach.co",
+  "tiktok.com",
+  "tracxn.com",
+  "twitter.com",
+  "wellfound.com",
+  "wikipedia.org",
+  "x.com",
+  "youtube.com",
+  "zoominfo.com",
+];
+
+/** The company's own bare host from a provider result address, or null. */
+function companyDomainOf(website: string | null | undefined): string | null {
+  const domain = normalizeCompanyWebsiteDomain(website);
+  if (
+    domain === null ||
+    domain.length < 4 ||
+    domain.length > agentCompanyLookupMaximumDomainLength ||
+    !isEmployerIdentityDomain(domain) ||
+    aggregatorDomains.some(
+      (aggregator) =>
+        domain === aggregator || domain.endsWith(`.${aggregator}`),
+    )
+  ) {
+    return null;
+  }
+  return domain;
+}
 
 function defaultSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -265,6 +324,7 @@ export async function runAgentCompanyLookup(
     );
     kept.push({
       description,
+      domain: companyDomainOf(row.website),
       foundedYear:
         row.foundedYear !== null &&
         Number.isInteger(row.foundedYear) &&

@@ -2756,6 +2756,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 410"]),
     version: "20261116101200",
   }),
+  Object.freeze({
+    filename: "20261116101300_agent_chat_turn_prompt_v6.sql",
+    name: "agent_chat_turn_prompt_v6",
+    statements: Object.freeze(["select 411"]),
+    version: "20261116101300",
+  }),
+  Object.freeze({
+    filename: "20261116101400_role_activation.sql",
+    name: "role_activation",
+    statements: Object.freeze(["select 412"]),
+    version: "20261116101400",
+  }),
+  Object.freeze({
+    filename: "20261116101500_agent_chat_turn_prompt_v7.sql",
+    name: "agent_chat_turn_prompt_v7",
+    statements: Object.freeze(["select 413"]),
+    version: "20261116101500",
+  }),
+  Object.freeze({
+    filename: "20261116101600_agent_chat_turn_prompt_v8.sql",
+    name: "agent_chat_turn_prompt_v8",
+    statements: Object.freeze(["select 414"]),
+    version: "20261116101600",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4602,7 +4626,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261116101200");
+    assert.equal(MAX_SCHEMA_REVISION, "20261116101600");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(

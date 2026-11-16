@@ -36,6 +36,7 @@ const errorKey = {
   conflict: "error.conflict",
   invalid: "error.invalid",
   not_found: "error.notFound",
+  role_brain_not_ready: "error.roleBrainNotReady",
   turn_running: "error.turnRunning",
   unavailable: "error.unavailable",
 } as const satisfies Record<SaveSourcingBriefAnswerCode, string>;

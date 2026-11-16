@@ -42,10 +42,10 @@ export function SourcingChatLanding({
           </h2>
         </CardHeader>
         <CardContent className="flex min-w-0 flex-col items-start gap-4">
-          {view.kind === "archived" ? (
+          {view.kind === "archived" || view.kind === "locked" ? (
             <Alert role="status">
               <MessageSquareIcon aria-hidden="true" />
-              <AlertDescription>{t("archived")}</AlertDescription>
+              <AlertDescription>{t(view.kind)}</AlertDescription>
             </Alert>
           ) : (
             <>

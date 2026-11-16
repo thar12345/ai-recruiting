@@ -181,9 +181,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000005'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000008'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000005");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000008");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -194,15 +194,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 5, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 8, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 5);
+  assert.equal(pinned!.version, 8);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261116101000', '20261101021046', null\)/u,
+    /values \('20261116101600', '20261101021046', null\)/u,
   );
 });
 
@@ -294,7 +294,9 @@ test("version 5 is version 4 with the decisions, the after-proposal and the stub
   const before = templateOf(
     "20261116100800_agent_chat_turn_prompt_v4.sql",
   ).split("\n\n");
-  const after = template!.split("\n\n");
+  const after = templateOf(
+    "20261116101000_agent_chat_turn_prompt_v5.sql",
+  ).split("\n\n");
   assert.equal(after.length, before.length + 3);
   const added = after.slice(before.length - 1, before.length + 2);
   assert.deepEqual(
@@ -358,6 +360,163 @@ test("version 5 is version 4 with the decisions, the after-proposal and the stub
   );
   // The last paragraph is still the plain-text rule.
   assert.match(after.at(-1)!, /^Answer in plain text/u);
+});
+
+test("version 6 is version 5 with one target-company research paragraph after the company lookup paragraph", () => {
+  const before = templateOf(
+    "20261116101000_agent_chat_turn_prompt_v5.sql",
+  ).split("\n\n");
+  const after = templateOf(
+    "20261116101300_agent_chat_turn_prompt_v6.sql",
+  ).split("\n\n");
+  assert.equal(after.length, before.length + 1);
+  const at = after.findIndex((paragraph) =>
+    paragraph.startsWith("Before you ask about target companies"),
+  );
+  const lookupRule = before.findIndex((paragraph) =>
+    paragraph.startsWith("Every company that goes into the brief"),
+  );
+  assert.ok(lookupRule >= 0);
+  assert.equal(at, lookupRule + 1);
+  assert.deepEqual([...after.slice(0, at), ...after.slice(at + 1)], before);
+  const added = after[at]!;
+  assert.match(added, /only when the company lookup tool is offered/u);
+  assert.match(added, /call it once, or twice at most/u);
+  assert.match(
+    added,
+    /Never put an age, a generation or a gender in that description/u,
+  );
+  assert.match(added, /each with the id the lookup returned/u);
+  assert.match(added, /leave out the Role's own Company/u);
+  assert.match(added, /do not look up again for that question/u);
+  assert.match(added, /Never research companies to exclude/u);
+  assert.match(
+    added,
+    /never record a suggested company in the brief yourself: the Member picks/u,
+  );
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
+});
+
+test("version 7 is version 6 with the draft sentence replaced and one Role status paragraph before the last one", () => {
+  const before = templateOf(
+    "20261116101300_agent_chat_turn_prompt_v6.sql",
+  ).split("\n\n");
+  const v7Template = templateOf("20261116101500_agent_chat_turn_prompt_v7.sql");
+  const after = v7Template.split("\n\n");
+  assert.equal(after.length, before.length + 1);
+  const afterSearch = before.findIndex((paragraph) =>
+    paragraph.startsWith(
+      "After the search tool answers that it proposed the search",
+    ),
+  );
+  assert.ok(afterSearch >= 0);
+  const oldSentence =
+    "If the Role is a draft, say that a draft Role cannot be searched from chat yet and point to the Role's own screen.";
+  const newSentence =
+    "If the Role is a draft, say that it cannot be searched until it is active, offer to propose activating it with the activation tool, and do not propose a search until it is active.";
+  assert.equal(before[afterSearch]!.split(oldSentence).length, 2);
+  assert.equal(
+    after[afterSearch],
+    before[afterSearch]!.replace(oldSentence, newSentence),
+  );
+  assert.doesNotMatch(
+    v7Template,
+    /a draft Role cannot be searched from chat yet/u,
+  );
+  const added = after.slice(before.length - 1, before.length);
+  assert.deepEqual(
+    [
+      ...after.slice(0, afterSearch),
+      before[afterSearch],
+      ...after.slice(afterSearch + 1, before.length - 1),
+      ...after.slice(-1),
+    ],
+    before,
+  );
+  assert.match(
+    added[0]!,
+    /^To move a draft Role to active, call the activation tool with the Role and, only when the Member named a time zone, that IANA name; otherwise pass null\./u,
+  );
+  assert.match(
+    added[0]!,
+    /the Role stays a draft until they confirm the card, then stop and do not call the tool again; never say the Role is active/u,
+  );
+  assert.match(
+    added[0]!,
+    /if the Role Brain is not approved, ask the Member to approve it on the Role's page and then ask you again/u,
+  );
+  assert.match(
+    added[0]!,
+    /if there is no time zone, ask the Member which time zone to use and call the tool again with it/u,
+  );
+  assert.match(added[0]!, /Only draft Roles can be activated\./u);
+  assert.match(
+    added[0]!,
+    /To archive a Role, call the archive tool, then say you proposed it, that archiving is permanent, stops the Role's outreach and releases its mailboxes, and that nothing changes until they confirm the card/u,
+  );
+  assert.match(
+    added[0]!,
+    /You cannot pause or resume a Role from chat; say so plainly and change nothing\./u,
+  );
+  // The version 6 research paragraph and the plain-text rule are untouched.
+  assert.ok(
+    after.some((paragraph) =>
+      paragraph.startsWith("Before you ask about target companies"),
+    ),
+  );
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
+});
+
+test("version 8 is version 7 plus one Company creation paragraph before the last one", () => {
+  const before = templateOf(
+    "20261116101500_agent_chat_turn_prompt_v7.sql",
+  ).split("\n\n");
+  const after = template!.split("\n\n");
+  assert.equal(after.length, before.length + 1);
+  const added = after[before.length - 1]!;
+  assert.deepEqual(
+    [...after.slice(0, before.length - 1), ...after.slice(-1)],
+    before,
+  );
+  assert.match(
+    added,
+    /^When the Member asks to add or create a Company: search Companies first with companies_search\./u,
+  );
+  assert.match(
+    added,
+    /If a Company of that name exists, focus it with focus_set and say so instead of creating another\./u,
+  );
+  assert.match(
+    added,
+    /If they gave none, look the name up once with company_lookup and use the domain it returns\./u,
+  );
+  assert.match(
+    added,
+    /If the lookup is unavailable, fails or returns no domain, ask for the website\./u,
+  );
+  assert.match(
+    added,
+    /If more than one result has that name, ask which company they mean or for its website\. In each of those cases propose nothing and stop\./u,
+  );
+  assert.match(
+    added,
+    /ask whether the client's signed agreement allows Provena to use its hiring decisions to train models, and stop; never assume allowed\./u,
+  );
+  assert.match(
+    added,
+    /Propose denied when they say no or do not know, and say it can be changed on the Company page\./u,
+  );
+  assert.match(added, /call companies_create once\./u);
+  assert.match(
+    added,
+    /Say the card must be confirmed before the Company is created and its research starts, never say it was created, and do not call it again for the same Company\./u,
+  );
+  assert.match(
+    added,
+    /If it refuses because a Company of that name already exists, say so and offer to focus it\.$/u,
+  );
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
+  assert.equal(after[before.length - 2], before[before.length - 2]);
 });
 
 test("the shared price table has a price for the model", () => {

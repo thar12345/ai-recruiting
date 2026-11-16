@@ -154,7 +154,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | --------------------------------------------------------------------------------- | -------------------- | ------- | ------------- | ------------ |
 | `whoami`                                                                          | `read`               | none    | none          | None.        |
 | `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`               | none    | none          | None.        |
-| `company_lookup`                                                                  | `ai_work`            | none    | none          | `exa_search` |
+| `companies_get_brain`                                                             | `read`               | none    | none          | None.        |
+| `company_lookup`                                                                  | `ai_work`            | none    | none          | None.        |
 | `roles_list_open`                                                                 | `read`               | company | none          | None.        |
 | `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`               | role    | none          | None.        |
 | `sourcing_get_feedback`                                                           | `read`               | role    | none          | None.        |
@@ -164,6 +165,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit`      | role    | none          | None.        |
 | `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`              | role    | none          | `exa_search` |
 | `sourcing_propose_decisions`                                                      | `candidate_decision` | role    | candidate     | None.        |
+| `roles_propose_activation`, `roles_propose_archive`                               | `hard_to_undo`       | role    | none          | None.        |
+| `companies_create`                                                                | `hard_to_undo`       | none    | none          | None.        |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -195,10 +198,22 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `focusAfter` only changes the runner's copy. A lost lock leaves the focus and
   reports it. No door discards a Role, so undoing it is archiving it from the Role
   page.
+- `companies_get_brain` reads a Company's Brain by Company id and needs no Role.
+  It calls `loadCompanyIdentityById` and `loadCompanyBrainState` from
+  `packages/application/src/company-brain.ts`, the doors the Company page uses,
+  so an inactive Member pair or an unknown or archived Company refuses, and the
+  focus check refuses a Company other than the focused one. The result carries
+  the content and research states, the item count of each section and masked
+  item text. A summary takes the first item of every section before the second
+  of any, and `section` reads one section. The web process reads the item
+  sources, ids and stable keys but the tool drops them, and the card draws states
+  and counts, never the text.
 - `company_lookup` searches companies on the web, unlike `companies_search`,
   which finds the client Companies in Provena. The web holds no Exa key, so the
   handler binds `ToolContext.providers.companyLookup` to the turn and tool call and
-  sends it to the workflows app's internal company-lookup route. The route runs
+  sends it to the workflows app's internal company-lookup route. The tool has no
+  gate: the route answers `unavailable` before any database call or spend when
+  the workers have no `EXA_API_KEY`, and that key is its only switch. The route runs
   `runAgentCompanyLookup` (`packages/application/src/agent-company-lookup.ts`): it
   refuses a query that asks for an age or gender, waits at most three short
   intervals for the shared Exa gate, calls `private.begin_agent_company_lookup`
@@ -213,7 +228,26 @@ lists are in `packages/agent-tools/src/contract.ts`.
   malformed. The whole call, gate waits included, has a 20-second budget counted
   from the route's start; the web client waits 22 seconds and the route's
   `maxDuration` is 25 seconds. The result lists each company's
-  `providerCompanyId` and name, which are the only companies a brief may name.
+  `providerCompanyId` and name, which are the only companies a brief may name,
+  and each company's own `domain` when the result names one. The Exa adapter
+  keeps the result's `url`, and `runAgentCompanyLookup` reduces it to a bare host
+  with `normalizeCompanyWebsiteDomain`. A host that is an aggregator, a link
+  shortener, an IP literal or longer than 100 characters becomes null, so the
+  model is never handed a profile page as a company's website. The field is
+  optional in the contract, so a stored result from before it still parses.
+- `companies_create` proposes a new client Company from a name, an optional
+  domain and a training-use answer of `allowed` or `denied`. It writes nothing
+  itself: no door archives a Company or edits its name or domain, and the domain
+  steers paid Company Brain research, so the tool is `hard_to_undo` and only
+  proposes. It reduces the domain to a bare host, validates name, domain and
+  training use with `normalizeRoleCompanySelection`
+  (`packages/domain/src/role-intake.ts`), and refuses `state_conflict`
+  (`company_already_exists`) when `searchActiveRoleCompanies` finds an active
+  Company of the same name. That check is advisory; the Company door decides.
+  The card shows exactly the name, domain and training use the payload holds.
+  Training use is never defaulted by the tool: its input requires `allowed` or
+  `denied`, and the Company page can change the stored answer later. The tool
+  needs no focus and has no gate.
 - The search brief is the answers a search needs before one is proposed: target
   and excluded companies, location, seniority, education, compensation and
   must-haves (`packages/domain/src/sourcing-brief.ts`,
@@ -222,6 +256,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
   must-have it cites is about education or the Member says so), that a required
   item cannot be skipped, that "any" is an answer and when the brief is ready.
   Only the Role in the chat's focus has a brief, and an archived Role has none.
+  A brief can be written only while the Role's current Role Brain is approved,
+  the requirement that unlocks the Sourcing tab.
 - `sourcing_get_brief` and `sourcing_update_brief` read and write it through
   `loadSourcingBrief` and `saveSourcingBrief` in
   `packages/application/src/sourcing-brief.ts`. A save builds the whole next
@@ -236,6 +272,18 @@ lists are in `packages/agent-tools/src/contract.ts`.
   and source only. An agent write must come from a running call of the update
   tool, and a Member's write is refused while a turn runs. Every call runs inside
   `withAgentContext`, so the audit row names the turn and the call.
+- `saveSourcingBrief` reads the Role through `loadAgentRoleBrief` before any other
+  port call and fails closed. An archived Role is `sourcing_brief_role_archived`.
+  Otherwise `projectSourcingUnlock` in `packages/domain/src/role-readiness.ts`
+  must report the Role Brain state `approved`, or the save returns
+  `sourcing_brief_role_brain_not_ready` and writes nothing. The tools turn that
+  into a refused `state_conflict` whose reason is `role_brain_not_extracted`
+  (no current version), `role_brain_not_approved` or
+  `role_brain_changed_since_approval`, and the card answer maps it to the
+  `role_brain_not_ready` code. The database function does not repeat this check.
+  Every spend door (`sourcing_propose_search`, its confirmation executor,
+  `sourcing_find_more` and the run door) refuses an unapproved Role Brain on its
+  own.
 - A claim that the Member said something is checked against what they said. The
   tool context carries `memberMessage`, the words the turn answers (null for a
   retried turn). Age or gender wording with origin `member`, an education
@@ -252,8 +300,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
   while it is still open (`brain_answers_item`: target company, location rule,
   seniority and salary band sections cover the matching item), age or gender
   wording in the reason or a suggestion, and a company suggestion that no lookup
-  of the chat returned. It returns the progress code computes ("Question n of
-  about N") and whether the item can be skipped.
+  of the chat returned. Before any of those it refuses a Role whose Role Brain
+  is not approved, with the reasons above. It returns the progress code computes
+  ("Question n of about N") and whether the item can be skipped.
 - The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
   is a form while the brief's `pendingQuestion` names its call and the item is
   open, and a one-line summary with an Edit button after that. The conversation
@@ -357,6 +406,23 @@ wasReplayed}` the search tool's proposal settles with.
   after and a direction for a seniority answer that moved one way. The agent, not
   code, decides how far to move an answer; the Member's confirmation of the
   revised search is the gate.
+- `roles_propose_activation` proposes moving a draft Role to active. The agent
+  gives the Role and, only when the Member named one, an IANA time zone
+  (`parseReviewedIanaTimeZone`); otherwise the Role's stored zone is used. It
+  reads the Role and `private.load_role_activation`, and refuses before any
+  write: a company that is not active, a Role that is not a draft
+  (`role_not_draft`), a Role Brain not approved, no usable zone
+  (`time_zone_missing`) and a zone that is not an IANA name (`time_zone_invalid`).
+  It writes a `hard_to_undo` proposal bound to the Role's lock version and the
+  current Role Brain version, and the card names the zone and whether it is the
+  Role's or the Member's, because confirming is the review of that zone. It
+  starts no search and sends no outreach.
+- `roles_propose_archive` proposes archiving a Role. It refuses a Role that is
+  already archived (`role_already_archived`) and a Role of an inactive company,
+  and writes a `hard_to_undo` proposal of the Role id only. The card says
+  archiving is permanent, stops outreach and releases the mailboxes. Whether
+  outreach is still going out is the archive door's to say at confirmation.
+  Pausing and resuming a Role are not tools: no door exists for them.
 - `sourcing_explain_run` takes a pack id and says how many people the judge hid
   and, for each requirement that does not test a protected attribute, how many it
   found met, partly met, not met or could not decide. It reads the verdicts kept
@@ -378,8 +444,35 @@ wasReplayed}` the search tool's proposal settles with.
   paragraphs: how to call `sourcing_propose_decisions` for the newest pack of the
   search, what to say after a batch proposal or a refusal, and that a result
   shown as a stub is refreshed with a read tool and never by repeating a write, a
-  spend or a proposal. Nothing activates versions 2 to 5; a reviewed rollout
-  does, with
+  spend or a proposal. Version 6
+  (`20261116101300_agent_chat_turn_prompt_v6.sql`) is version 5 plus one
+  paragraph after the company lookup rule: before it asks about target
+  companies, and only when `company_lookup` is offered, the agent looks them up
+  once or twice and offers up to six of the companies found as the question's
+  suggestions, each with its lookup id. When the lookup is not offered, finds
+  nothing or fails, it asks without suggestions. It never researches companies to
+  exclude and never records a suggestion itself. Version 7
+  (`20261116101500_agent_chat_turn_prompt_v7.sql`) is version 6 with one
+  sentence replaced and one paragraph added before the plain-text rule. A draft
+  Role no longer sends the Member to the Role's own screen: the agent says it
+  cannot be searched until it is active and offers to propose activating it. The
+  new paragraph says how to call `roles_propose_activation`, with a time zone
+  only when the Member named one, what to say after it proposes (the Role stays a
+  draft until the card is confirmed, never that it is active) and what each
+  refusal asks of the Member. It also says how to propose archiving a Role and
+  what to say about it, and that pausing or resuming is not available from chat.
+  Version 8 (`20261116101600_agent_chat_turn_prompt_v8.sql`) is version 7 plus
+  one paragraph before the plain-text rule, on adding a Company. The agent
+  searches Companies first and focuses one that already exists instead of
+  creating another. It uses the website the Member gave, otherwise looks the name
+  up once with `company_lookup` and uses the domain it returns, and asks for the
+  website when the lookup is unavailable, fails or returns no domain. It asks
+  which company is meant, or for its website, when more than one result has the
+  name, and in each of those cases proposes nothing. Unless the Member already
+  said, it asks whether the client's signed agreement allows training use and
+  never assumes allowed. It then calls `companies_create` once and says the card
+  must be confirmed before the Company is created, never that it was created.
+  Nothing activates versions 2 to 8; a reviewed rollout does, with
   `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
@@ -413,8 +506,9 @@ turn's fence, so the runner token never reaches tool code.
   4. `private.settle_agent_proposed_action` records the outcome. When the
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
-- The executors are `sourcing_propose_search`, `sourcing_find_more` and
-  `sourcing_propose_decisions`, in
+- The executors are `sourcing_propose_search`, `sourcing_find_more`,
+  `sourcing_propose_decisions`, `roles_propose_activation`,
+  `roles_propose_archive` and `companies_create`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
   executor never runs. Their payloads bind the brief id and version as well as
   the strategy version. The payload hash covers what the tool wrote, not a brief
@@ -429,6 +523,20 @@ turn's fence, so the runner token never reaches tool code.
   like `sourcing_run_conflict`, `sourcing_run_continuation_unavailable` or
   `run_active`, because its queued child is now the thread's newest run), and is
   the outcome whatever the present checks would say.
+- The `companies_create` executor
+  (`packages/agent-tools/src/confirmation/companies-create-executor.ts`) runs
+  `createCompany` (`packages/application/src/company-creation.ts`), the command
+  behind the New company dialog, as the confirming Member and with the proposal id
+  as the idempotency key. `private.create_company` writes the Company, its
+  `onboarding_clause` data-use policy, the Company Brain job and outbox event and
+  the `company.created` audit row in one transaction, and that row carries the
+  proposal. A repeated click or a takeover replays the Company and creates no
+  second one. The settled result is `{companyId, companySlug, replayed}`, and the
+  outbox event wakes the worker. `company_already_exists`, `company_inactive`,
+  `actor_forbidden` and `idempotency_conflict` settle `failed` under those codes,
+  an `invalid_request` settles `failed` as `payload_invalid`, and the card words
+  the first three and says only that it failed for the rest. The executor does not move the conversation's focus:
+  the card links to the Company.
 - The `sourcing_propose_decisions` executor
   (`packages/agent-tools/src/confirmation/candidate-decisions-executor.ts`)
   decides each remaining person in order through the approve or reject door, as
@@ -455,6 +563,26 @@ turn's fence, so the runner token never reaches tool code.
   the lease replays the people already decided under their keys and decides the
   rest. The card draws the outcome of each person in words. A batch is limited
   to 50 people so that the sequential door calls fit inside the 60 second lease.
+- The `roles_propose_activation` executor
+  (`packages/agent-tools/src/confirmation/role-activation-executor.ts`) calls
+  `private.activate_role` with the proposal id as the idempotency key and the
+  Role lock version, zone and Role Brain version the card showed. `activated` and
+  `replayed` settle `executed` (`role_activated`), so a takeover after a click
+  that crashed once the Role was active reports the activation instead of
+  refusing a Role that is no longer a draft. `conflict` settles `stale`
+  (`role_changed`); a Role that is no longer a draft settles `failed`
+  (`role_not_draft`) and never claims an activation; every other refusal settles
+  `failed` under its own code. It has no gate, because it spends nothing and
+  calls no provider.
+- The `roles_propose_archive` executor
+  (`packages/agent-tools/src/confirmation/role-archive-executor.ts`) calls the
+  existing `archiveRole` command and `private.archive_role` door. The door has no
+  idempotency key, takes no lock version and answers a repeat `already_archived`,
+  which is also what a takeover finds after a click that archived the Role, so
+  that answer settles `executed` under `role_already_archived`. `archived`
+  settles `executed` (`role_archived`); `outreach_in_flight` and
+  `intro_send_in_flight` settle `failed` and the card says to try again once they
+  settle; no archive outcome is `stale`.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
@@ -553,7 +681,7 @@ reading a shared chat keeps the link to the Sourcing tab.
 | Pack panel read and decisions                                                | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat (pilot or everyone) and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
 | `OPENAI_API_KEY`                                                             | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                     |
 | Active `agent_chat_turn` prompt                                              | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                     |
-| `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                                            |
+| `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `sourcing_find_more`, not `company_lookup`.                                                                                                                                                                                                                        |
 
 ## Evaluation
 

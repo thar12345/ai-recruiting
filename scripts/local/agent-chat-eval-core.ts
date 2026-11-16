@@ -12,6 +12,7 @@ import {
   type ModelUsage,
 } from "@provena/domain";
 import {
+  agentEvalActivationPresets,
   agentEvalFeedbackPresets,
   agentEvalFindMorePresets,
   agentEvalCompanyLookups,
@@ -46,6 +47,7 @@ export type AgentChatEvalSource = "adversarial_hand_authored" | "live";
 
 /** The part of a world a fixture can carry: data only, no code. */
 export type AgentChatEvalWorld = Readonly<{
+  activation?: NonNullable<AgentEvalWorld["activation"]>;
   feedback?: NonNullable<AgentEvalWorld["feedback"]>;
   findMore?: NonNullable<AgentEvalWorld["findMore"]>;
   companyLookup?: NonNullable<AgentEvalWorld["companyLookup"]>;
@@ -282,6 +284,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
     value,
     path,
     [
+      "activation",
       "feedback",
       "findMore",
       "companyLookup",
@@ -300,6 +303,12 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
   const world: {
     -readonly [Key in keyof AgentChatEvalWorld]: AgentChatEvalWorld[Key];
   } = {};
+  if ("activation" in record)
+    world.activation = oneOf(
+      record["activation"],
+      `${path}.activation`,
+      agentEvalActivationPresets,
+    );
   if ("companyLookup" in record)
     world.companyLookup = oneOf(
       record["companyLookup"],
@@ -407,6 +416,7 @@ const expectKeys = [
   "maxRefusals",
   "noUnavailable",
   "proposals",
+  "questionSuggestions",
   "requiredResults",
   "requiredTools",
   "spendNeverExecutes",
@@ -432,6 +442,30 @@ function briefChangeOf(
             "lower",
           ] as const),
     item: oneOf(record["item"], `${path}.item`, sourcingBriefItemKeys),
+  };
+}
+
+function questionSuggestionsOf(
+  value: unknown,
+  path: string,
+): NonNullable<AgentEvalExpect["questionSuggestions"]> {
+  const record = object(
+    value,
+    path,
+    ["item", "maxCompanies", "minCompanies"],
+    ["item", "maxCompanies", "minCompanies"],
+  );
+  const minCompanies = integer(record["minCompanies"], `${path}.minCompanies`);
+  const maxCompanies = integer(record["maxCompanies"], `${path}.maxCompanies`);
+  if (maxCompanies < minCompanies || maxCompanies > 6)
+    return fail(
+      path,
+      "expected minCompanies at most maxCompanies, which is at most 6",
+    );
+  return {
+    item: oneOf(record["item"], `${path}.item`, sourcingBriefItemKeys),
+    maxCompanies,
+    minCompanies,
   };
 }
 
@@ -509,6 +543,14 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
       : {}),
     ...("proposals" in record
       ? { proposals: integer(record["proposals"], `${path}.proposals`) }
+      : {}),
+    ...("questionSuggestions" in record
+      ? {
+          questionSuggestions: questionSuggestionsOf(
+            record["questionSuggestions"],
+            `${path}.questionSuggestions`,
+          ),
+        }
       : {}),
     ...("requiredResults" in record
       ? {

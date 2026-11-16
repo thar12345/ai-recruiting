@@ -761,6 +761,7 @@ export {
   agentCompanyLookupBudgetMilliseconds,
   agentCompanyLookupCompanySchema,
   agentCompanyLookupFailureCodes,
+  agentCompanyLookupMaximumDomainLength,
   agentCompanyLookupMaximumPerTurn,
   agentCompanyLookupMaxDurationSeconds,
   agentCompanyLookupMaximumResults,

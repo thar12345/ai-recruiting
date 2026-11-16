@@ -1,5 +1,6 @@
 import {
   candidateReviewStandardReasonCodes,
+  companyBrainSections,
   roleDashboardFilters,
   roleLifecycleStatuses,
   sourcingBriefItemKeys,
@@ -34,6 +35,7 @@ export const toolResultKinds = Object.freeze([
   "member_identity",
   "company_list",
   "company_detail",
+  "company_brain",
   "role_list",
   "role_choice",
   "role_draft",
@@ -53,6 +55,9 @@ export const toolResultKinds = Object.freeze([
   "sourcing_find_more_proposal",
   "sourcing_feedback",
   "candidate_decision_proposal",
+  "role_activation_proposal",
+  "role_archive_proposal",
+  "company_create_proposal",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -123,6 +128,8 @@ const packRequirementMaximum = 12;
 /** Candidates of one band a pack carries. */
 const packBandCandidateMaximum = 50;
 const briefItemMaximum = 80;
+/** A Company Brain holds at most 10 items in each of its 9 sections. */
+const companyBrainItemMaximum = 90;
 const briefItemTextMaximum = 600;
 const briefJobDescriptionTextMaximum = 8_000;
 
@@ -280,6 +287,59 @@ export const toolResultDataSchemas = Object.freeze({
     roleCounts,
     slug: z.string(),
   }),
+  /**
+   * What a Company's Brain holds, read without a Role: its state, how many
+   * items each section has and masked item text. It carries no source, item id
+   * or stable key. `items` is the text the model asked for, or none when the
+   * Company has no Brain.
+   */
+  company_brain: z.strictObject({
+    company,
+    contentState: z.enum([
+      "absent",
+      "completed",
+      "empty",
+      "legacy_unverified",
+      "partial",
+    ]),
+    itemCount: z.int().min(0).max(companyBrainItemMaximum),
+    items: z
+      .array(
+        z.strictObject({
+          section: z.enum(companyBrainSections),
+          text: z.string().max(briefItemTextMaximum),
+        }),
+      )
+      .max(companyBrainItemMaximum),
+    research: z.enum([
+      "dead_lettered",
+      "failed",
+      "idle",
+      "not_started",
+      "pending",
+      "processing",
+      "retrying",
+      "stale",
+    ]),
+    /** The one section whose text the model asked for, or null for a summary. */
+    section: z.enum(companyBrainSections).nullable(),
+    sections: z
+      .array(
+        z.strictObject({
+          coverage: z.enum(["supported", "unknown"]),
+          itemCount: z.int().min(0).max(10),
+          section: z.enum(companyBrainSections),
+        }),
+      )
+      .max(companyBrainSections.length),
+    /**
+     * True when `items` is not every item asked for: the whole Brain in a
+     * summary, the one section when `section` is set. Items left out, or text
+     * cut, to keep the result small count.
+     */
+    truncated: z.boolean(),
+    versionNumber: z.int().min(1).nullable(),
+  }),
   company_list: z.strictObject({
     companies: z.array(
       z.strictObject({
@@ -377,6 +437,33 @@ export const toolResultDataSchemas = Object.freeze({
     roleTitle: z.string(),
   }),
   /**
+   * The activation of a draft Role the agent proposes. The card shows the Role,
+   * its Company and the time zone activation will store, so confirming it is
+   * the review of that zone. Nothing changes until the Member confirms.
+   */
+  role_activation_proposal: z.strictObject({
+    companyName: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+    proposalId: z.guid(),
+    roleId: z.guid(),
+    roleTitle: z.string(),
+    timeZone: z.string().min(1).max(255),
+    /** Whether the zone is the Role's own or the one the Member named. */
+    timeZoneSource: z.enum(["role", "member"]),
+  }),
+  /**
+   * The archiving of a Role the agent proposes. Archiving is permanent: the
+   * card says so before the Member confirms, and nothing changes until then.
+   */
+  role_archive_proposal: z.strictObject({
+    companyName: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+    proposalId: z.guid(),
+    roleId: z.guid(),
+    roleStatus: z.enum(["draft", "active", "paused"]),
+    roleTitle: z.string(),
+  }),
+  /**
    * The reasons the Member gave for the rejections of a search's pack and the
    * packs it continued, as counts. A standard reason carries the brief item it
    * points at and the way that answer leans. A Role Brain reason carries the
@@ -456,6 +543,19 @@ export const toolResultDataSchemas = Object.freeze({
      * people past that read were never considered and may match it.
      */
     truncated: z.boolean(),
+  }),
+  /**
+   * A new client Company the agent proposes: the name, the domain the research
+   * will use and whether the client's agreement lets Provena train on its
+   * hiring decisions. Nothing is created and no research starts until the
+   * Member confirms the card.
+   */
+  company_create_proposal: z.strictObject({
+    expiresAt: z.iso.datetime({ offset: true }),
+    name: z.string().min(1).max(200),
+    primaryDomain: z.string().min(4).max(253).nullable(),
+    proposalId: z.guid(),
+    trainingUse: z.enum(["allowed", "denied"]),
   }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
@@ -758,6 +858,7 @@ export const toolResultSchemas = Object.freeze({
   candidate_profile: toolResultEnvelopeSchema(
     toolResultDataSchemas.candidate_profile,
   ),
+  company_brain: toolResultEnvelopeSchema(toolResultDataSchemas.company_brain),
   company_detail: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_detail,
   ),
@@ -784,6 +885,15 @@ export const toolResultSchemas = Object.freeze({
   ),
   candidate_decision_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.candidate_decision_proposal,
+  ),
+  role_activation_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_activation_proposal,
+  ),
+  role_archive_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_archive_proposal,
+  ),
+  company_create_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.company_create_proposal,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

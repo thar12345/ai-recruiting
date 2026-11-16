@@ -23,8 +23,12 @@ import {
   type AgentSourcingSearchRefusal,
   type SaveAgentSourcingBriefCommand,
   type SaveAgentSourcingSearchPortCommand,
+  type RoleActivationSnapshot,
   type RoleIdentity,
   type StoredRoleDashboardRow,
+  type CompanyBrainItemSnapshot,
+  type CompanyBrainJobSnapshot,
+  type CompanyBrainSectionSnapshot,
   type CompanyRoleSnapshot,
   type DraftRoleCreation,
   type JobDescriptionResolutionErrorCode,
@@ -40,7 +44,9 @@ import {
   type SourcingRunFindMoreUnavailableReason,
 } from "@provena/contracts";
 import {
+  companyBrainSections,
   roleStatusMatchesDashboardFilter,
+  type CompanyBrainSection,
   type RoleLifecycleStatus,
 } from "@provena/domain";
 
@@ -95,6 +101,17 @@ export type AgentToolFakeCompany = Readonly<{
   slug: string;
 }>;
 
+/**
+ * The Brain of one synthetic Company. Every item carries a source URL and title,
+ * as the real door returns them, so a test can prove none reaches a model.
+ */
+export type AgentToolFakeCompanyBrain = Readonly<{
+  companyId: string;
+  items: readonly Readonly<{ section: CompanyBrainSection; text: string }>[];
+  /** The status of the Company's latest research job; none when left out. */
+  jobStatus?: CompanyBrainJobSnapshot["status"] | null;
+}>;
+
 export type AgentToolFakeRole = Readonly<{
   assignee: StoredRoleDashboardRow["assignee"];
   companyId: string;
@@ -108,6 +125,18 @@ export type AgentToolFakeRole = Readonly<{
 export type AgentToolFakeMember = Readonly<{
   displayName: string | null;
   memberId: string;
+}>;
+
+/**
+ * What the fake's activation read says about a Role. The readiness is derived
+ * from the Role's status, Role Brain and zone unless a test names one, which is
+ * how a test serves an inactive Company.
+ */
+export type AgentToolFakeActivation = Readonly<{
+  readiness: RoleActivationSnapshot["readiness"] | "derived";
+  roleBrainVersionId: string | null;
+  roleLockVersion: bigint;
+  timeZone: string | null;
 }>;
 
 /** The sourcing workspace the fake serves for an active Role's default thread. */
@@ -174,11 +203,15 @@ export class RecordingAgentAuditContext implements AgentAuditContextPort {
 }
 
 export type AgentToolFakeOptions = Readonly<{
+  /** What the activation read reports for every Role the fake serves. */
+  activation?: Partial<AgentToolFakeActivation>;
   /** Brain and job description text by Role; a Role without one reads as empty. */
   briefs?: readonly AgentToolFakeBrief[];
   /** When set, each port call records the context that was active for it. */
   auditContext?: RecordingAgentAuditContext;
   companies?: readonly AgentToolFakeCompany[];
+  /** Company Brains by Company; a Company without one has no Brain yet. */
+  companyBrains?: readonly AgentToolFakeCompanyBrain[];
   conversation?: Partial<AgentToolFakeConversation>;
   /**
    * The companies this chat's lookups returned, as the grounded read reports
@@ -268,6 +301,28 @@ export const agentToolFakeCompanies: readonly AgentToolFakeCompany[] =
     }),
   ]);
 
+/** The Brains the fake serves unless a test brings its own. */
+const defaultAgentToolFakeCompanyBrains: readonly AgentToolFakeCompanyBrain[] =
+  Object.freeze([
+    Object.freeze({
+      companyId: agentToolFakeIds.companyA,
+      items: Object.freeze([
+        {
+          section: "what_they_do" as const,
+          text: "Builds payments tools for finance teams.",
+        },
+        {
+          section: "competitor" as const,
+          text: "Competes with Fabrikam Synthetic on invoicing.",
+        },
+        {
+          section: "selling_point" as const,
+          text: "Series B with strong growth.",
+        },
+      ]),
+    }),
+  ]);
+
 /** The Roles the fake serves unless a test brings its own. */
 export const agentToolFakeRoles: readonly AgentToolFakeRole[] = Object.freeze([
   Object.freeze({
@@ -315,6 +370,13 @@ const defaultConversation: AgentToolFakeConversation = Object.freeze({
   roleId: null,
   title: null,
   titleSource: null,
+});
+
+const defaultActivation: AgentToolFakeActivation = Object.freeze({
+  readiness: "derived",
+  roleBrainVersionId: testUuid(9403),
+  roleLockVersion: BigInt(6),
+  timeZone: "America/Toronto",
 });
 
 const defaultWorkspace: AgentToolFakeWorkspace = Object.freeze({
@@ -416,8 +478,10 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   readonly #draftsByKey = new Map<string, DraftRoleCreation>();
   #conversation: AgentToolFakeConversation;
   readonly #briefs: readonly AgentToolFakeBrief[];
+  readonly #activation: AgentToolFakeActivation;
   readonly #auditContext: RecordingAgentAuditContext | undefined;
   readonly #companies: readonly AgentToolFakeCompany[];
+  readonly #companyBrains: readonly AgentToolFakeCompanyBrain[];
   readonly #members: readonly AgentToolFakeMember[];
   readonly #roles: AgentToolFakeRole[];
   readonly #runs: readonly AgentToolFakeRun[];
@@ -433,8 +497,14 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     this.#hiddenVerdicts = options.hiddenVerdicts ?? {};
     this.#groundedCompanies = options.groundedCompanies ?? [];
     this.#runs = options.runs ?? defaultAgentToolFakeRuns;
+    this.#activation = Object.freeze({
+      ...defaultActivation,
+      ...options.activation,
+    });
     this.#auditContext = options.auditContext;
     this.#companies = options.companies ?? agentToolFakeCompanies;
+    this.#companyBrains =
+      options.companyBrains ?? defaultAgentToolFakeCompanyBrains;
     this.#conversation = Object.freeze({
       ...defaultConversation,
       ...options.conversation,
@@ -755,6 +825,101 @@ export class FakeAgentToolPorts implements AgentToolPorts {
       );
     };
 
+  readonly loadCompanyBrain: AgentToolPorts["loadCompanyBrain"] = (query) => {
+    const scenario = this.#enter("loadCompanyBrain");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const companyId = query.companyId.toLowerCase();
+    const known = this.#companies.some(
+      (company) => company.companyId === companyId,
+    );
+    if (scenario === "not_found" || !known) {
+      return Promise.resolve({ outcome: "not_found" as const });
+    }
+    const brain = this.#companyBrains.find(
+      (candidate) => candidate.companyId === companyId,
+    );
+    const jobStatus = brain?.jobStatus ?? null;
+    const at = new Date("2026-11-01T00:00:00.000Z");
+    const latestJob: CompanyBrainJobSnapshot | null =
+      jobStatus === null
+        ? null
+        : {
+            completedAt: jobStatus === "succeeded" ? at : null,
+            createdAt: at,
+            errorCode: null,
+            executionAttemptCount: 0,
+            heartbeatAt: null,
+            jobId: testUuid(9703),
+            leaseExpiresAt: null,
+            startedAt: jobStatus === "processing" ? at : null,
+            status: jobStatus,
+          };
+    if (brain === undefined) {
+      return Promise.resolve({
+        outcome: "loaded" as const,
+        value: {
+          brainId: null,
+          companyId,
+          currentVersion: null,
+          latestJob,
+          lockVersion: null,
+        },
+      });
+    }
+    let ordinal = 0;
+    const sections: CompanyBrainSectionSnapshot[] = companyBrainSections.map(
+      (section) => {
+        const items: CompanyBrainItemSnapshot[] = brain.items
+          .filter((item) => item.section === section)
+          .map((item, position) => {
+            ordinal += 1;
+            return {
+              itemId: testUuid(9710 + ordinal),
+              ordinal: position,
+              origin: "web_researched" as const,
+              sources: [
+                {
+                  publishedAt: null,
+                  publisher: "Synthetic Source",
+                  retrievedAt: at,
+                  sourceId: testUuid(9810 + ordinal),
+                  title: "Synthetic source title",
+                  url: `https://sources.example.test/${section}/${position}`,
+                },
+              ],
+              stableKey: `${section}:${position}`,
+              text: item.text,
+            };
+          });
+        return {
+          coverage: items.length === 0 ? "unknown" : "supported",
+          items,
+          provenance: "ai_researched" as const,
+          researchedAt: at,
+          section,
+        };
+      },
+    );
+    return Promise.resolve({
+      outcome: "loaded" as const,
+      value: {
+        brainId: testUuid(9702),
+        companyId,
+        currentVersion: {
+          createdAt: at,
+          schemaVersion: 3,
+          sections,
+          versionId: testUuid(9701),
+          versionNumber: 1,
+        },
+        latestJob,
+        lockVersion: 1,
+      },
+    });
+  };
+
   readonly loadCompanyRoles: AgentToolPorts["loadCompanyRoles"] = (query) => {
     const scenario = this.#enter("loadCompanyRoles");
     if (scenario === "actor_forbidden") {
@@ -980,6 +1145,45 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         title: role.title,
       },
       outcome: "loaded" as const,
+    });
+  };
+
+  readonly loadRoleActivation: AgentToolPorts["loadRoleActivation"] = (
+    _actor,
+    roleId,
+  ) => {
+    const scenario = this.#enter("loadRoleActivation");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const role = this.#roles.find(
+      (candidate) => candidate.roleId === roleId.toLowerCase(),
+    );
+    if (scenario === "role_not_found" || role === undefined) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    const activation = this.#activation;
+    const readiness =
+      activation.readiness !== "derived"
+        ? activation.readiness
+        : role.status !== "draft"
+          ? "not_draft"
+          : activation.roleBrainVersionId === null
+            ? "role_brain_not_approved"
+            : activation.timeZone === null
+              ? "time_zone_missing"
+              : "ready";
+    return Promise.resolve({
+      outcome: "loaded" as const,
+      snapshot: {
+        companyId: role.companyId,
+        readiness,
+        roleBrainVersionId: activation.roleBrainVersionId,
+        roleId: role.roleId,
+        roleLockVersion: activation.roleLockVersion,
+        roleStatus: role.status,
+        timeZone: activation.timeZone,
+      },
     });
   };
 

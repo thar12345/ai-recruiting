@@ -689,8 +689,19 @@ describe("schema compatibility", () => {
     // Archived system Instantly connections may retain their absent creator.
     // Only a revoked workspace row gains this shape; existing runtime reads and
     // writes keep their contracts, so the head alone advances.
-    expect(MAX_SCHEMA_REVISION).toBe("20261116101200");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101100");
+    // The agent chat prompt v6 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    // The Role activation revision adds a web-only read and a web-only command
+    // that activate a draft Role without a sourcing strategy. The chat's
+    // confirm action in the web build calls them, so the web minimum moves to
+    // it. The worker minimum and the ledger floor stay put: no worker calls
+    // either door and nothing an older build reads or writes changes.
+    // The agent chat prompt v7 revision seeds an inactive prompt row and nothing
+    // else, so the head alone advances.
+    // The agent chat prompt v8 revision does the same, and adds no door, so the
+    // web minimum stays at the Role activation revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261116101600");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116101400");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
   });

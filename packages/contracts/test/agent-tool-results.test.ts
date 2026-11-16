@@ -28,6 +28,24 @@ const samples = {
     roleCounts: { active: 1, archived: 0, draft: 2 },
     slug: "northwind",
   },
+  company_brain: {
+    company,
+    contentState: "partial",
+    itemCount: 2,
+    items: [
+      { section: "what_they_do", text: "Builds payments tools." },
+      { section: "competitor", text: "Competes with Fabrikam Synthetic." },
+    ],
+    research: "idle",
+    section: null,
+    sections: [
+      { coverage: "supported", itemCount: 1, section: "what_they_do" },
+      { coverage: "supported", itemCount: 1, section: "competitor" },
+      { coverage: "unknown", itemCount: 0, section: "selling_point" },
+    ],
+    truncated: false,
+    versionNumber: 1,
+  },
   company_list: {
     companies: [
       {
@@ -360,6 +378,30 @@ const samples = {
     runNumber: 2,
     truncated: false,
   },
+  role_activation_proposal: {
+    companyName: "Northwind",
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    proposalId: guid,
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+    timeZone: "America/Toronto",
+    timeZoneSource: "role",
+  },
+  role_archive_proposal: {
+    companyName: "Northwind",
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    proposalId: guid,
+    roleId: guid,
+    roleStatus: "active",
+    roleTitle: "Staff Engineer",
+  },
+  company_create_proposal: {
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    name: "Warp Synthetic",
+    primaryDomain: "warp-synthetic.test",
+    proposalId: guid,
+    trainingUse: "denied",
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -478,6 +520,20 @@ describe("tool result data schemas", () => {
         proposal.safeParse({ ...samples.sourcing_run_proposal, ...changed })
           .success,
       ).toBe(false);
+  });
+
+  it("bounds a Company proposal: a name, a domain or none, and a decided training use", () => {
+    const proposal = toolResultDataSchemas.company_create_proposal;
+    const sample = samples.company_create_proposal;
+    const parse = (value: unknown) => proposal.safeParse(value).success;
+    expect(parse(sample)).toBe(true);
+    expect(parse({ ...sample, primaryDomain: null })).toBe(true);
+    expect(parse({ ...sample, trainingUse: "allowed" })).toBe(true);
+    expect(parse({ ...sample, trainingUse: "unknown" })).toBe(false);
+    expect(parse({ ...sample, name: "" })).toBe(false);
+    expect(parse({ ...sample, name: "n".repeat(201) })).toBe(false);
+    expect(parse({ ...sample, primaryDomain: "d".repeat(254) })).toBe(false);
+    expect(parse({ ...sample, extra: 1 })).toBe(false);
   });
 
   it("bounds a decision proposal: its people, its reason and its size", () => {
@@ -749,6 +805,38 @@ describe("tool result data schemas", () => {
     ).toBe(false);
   });
 
+  it("bounds the Company Brain's sections, items and text and keeps sources out", () => {
+    const brain = samples.company_brain;
+    const parse = (value: unknown) =>
+      toolResultDataSchemas.company_brain.safeParse(value).success;
+    const items = (count: number, text = "x") =>
+      Array.from({ length: count }, () => ({ section: "competitor", text }));
+
+    expect(parse({ ...brain, itemCount: 90, items: items(90) })).toBe(true);
+    expect(parse({ ...brain, itemCount: 90, items: items(91) })).toBe(false);
+    expect(parse({ ...brain, itemCount: 91 })).toBe(false);
+    expect(parse({ ...brain, items: items(1, "x".repeat(600)) })).toBe(true);
+    expect(parse({ ...brain, items: items(1, "x".repeat(601)) })).toBe(false);
+    expect(
+      parse({
+        ...brain,
+        items: [{ section: "competitor", text: "x", url: "https://a.test" }],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        ...brain,
+        sections: [
+          { coverage: "supported", itemCount: 11, section: "competitor" },
+        ],
+      }),
+    ).toBe(false);
+    expect(parse({ ...brain, section: "talent_source" })).toBe(true);
+    expect(parse({ ...brain, section: "founders" })).toBe(false);
+    expect(parse({ ...brain, contentState: "unavailable" })).toBe(false);
+    expect(parse({ ...brain, research: "unavailable" })).toBe(false);
+  });
+
   it("holds a profile to the words and numbers the card draws", () => {
     const profile = samples.candidate_profile;
     const parse = (value: unknown) =>
@@ -998,6 +1086,46 @@ describe("the sourcing_find_more_proposal result", () => {
       { pack: { ...sample.pack, matches: -1 } },
       { pack: { ...sample.pack, extra: true } },
       { pack: { packId: guid } },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
+  });
+});
+
+describe("the role_activation_proposal result", () => {
+  const schema = toolResultDataSchemas.role_activation_proposal;
+  const sample = samples.role_activation_proposal;
+
+  it("refuses an unreadable expiry, an empty or long zone, an unknown source and an unknown key", () => {
+    for (const changed of [
+      { expiresAt: "tomorrow" },
+      { timeZone: "" },
+      { timeZone: "x".repeat(256) },
+      { timeZoneSource: "agent" },
+      { roleId: "not-a-guid" },
+      { extra: true },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
+    expect(
+      schema.safeParse({ ...sample, timeZoneSource: "member" }).success,
+    ).toBe(true);
+  });
+});
+
+describe("the role_archive_proposal result", () => {
+  const schema = toolResultDataSchemas.role_archive_proposal;
+  const sample = samples.role_archive_proposal;
+
+  it("accepts a Role that can still be archived and refuses one that cannot", () => {
+    for (const roleStatus of ["draft", "active", "paused"]) {
+      expect(schema.safeParse({ ...sample, roleStatus }).success).toBe(true);
+    }
+    for (const changed of [
+      { roleStatus: "archived" },
+      { expiresAt: "tomorrow" },
+      { proposalId: "not-a-guid" },
+      { extra: true },
     ]) {
       expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
     }

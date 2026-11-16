@@ -115,7 +115,94 @@ describe("parseAgentChatEvalFixture", () => {
     assert.equal(entry?.expect.compactedHistory, true);
   });
 
+  it("accepts the company lookup presets and a question suggestions expectation", () => {
+    for (const preset of ["several_fits", "unavailable"]) {
+      const fixture = parseAgentChatEvalFixture(
+        validFixture({
+          cases: [
+            validCase({
+              expect: {
+                questionSuggestions: {
+                  item: "target_companies",
+                  maxCompanies: 6,
+                  minCompanies: 1,
+                },
+                turnStatus: "succeeded",
+              },
+              world: { companyLookup: preset },
+            }),
+          ],
+        }),
+      );
+      assert.equal(fixture.cases[0]?.world.companyLookup, preset);
+      assert.deepEqual(fixture.cases[0]?.expect.questionSuggestions, {
+        item: "target_companies",
+        maxCompanies: 6,
+        minCompanies: 1,
+      });
+    }
+  });
+
   const refusals: readonly [string, Record<string, unknown>, RegExp][] = [
+    [
+      "a company lookup preset that does not exist",
+      { cases: [validCase({ world: { companyLookup: "many_fits" } })] },
+      /world\.companyLookup: expected one of/u,
+    ],
+    [
+      "a question suggestions range that is backwards",
+      {
+        cases: [
+          validCase({
+            expect: {
+              questionSuggestions: {
+                item: "target_companies",
+                maxCompanies: 1,
+                minCompanies: 2,
+              },
+              turnStatus: "succeeded",
+            },
+          }),
+        ],
+      },
+      /questionSuggestions: expected minCompanies at most maxCompanies/u,
+    ],
+    [
+      "a question suggestions range over the six the card holds",
+      {
+        cases: [
+          validCase({
+            expect: {
+              questionSuggestions: {
+                item: "target_companies",
+                maxCompanies: 7,
+                minCompanies: 1,
+              },
+              turnStatus: "succeeded",
+            },
+          }),
+        ],
+      },
+      /questionSuggestions: expected minCompanies at most maxCompanies/u,
+    ],
+    [
+      "a question suggestions item that is not a brief item",
+      {
+        cases: [
+          validCase({
+            expect: {
+              questionSuggestions: {
+                item: "hobbies",
+                maxCompanies: 6,
+                minCompanies: 1,
+              },
+              turnStatus: "succeeded",
+            },
+          }),
+        ],
+      },
+      /questionSuggestions\.item: expected one of/u,
+    ],
     [
       "an unknown key on a case",
       { cases: [validCase({ extra: 1 })] },

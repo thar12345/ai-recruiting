@@ -234,6 +234,7 @@ async function SourcingLandingSection({
       view={toSourcingChatLandingView({
         archived: workspace.view.status === "archived",
         conversation,
+        locked: workspace.view.readiness.tabGate.state === "locked",
         roleId,
       })}
     />

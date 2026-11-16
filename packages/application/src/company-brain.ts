@@ -431,7 +431,7 @@ export async function loadCompanyIdentityById(
 }
 
 export async function loadCompanyBrainState(
-  companies: CompanyBrainReadPort,
+  companies: Pick<CompanyBrainReadPort, "loadCompanyBrain">,
   query: CompanyReadActor & Readonly<{ asOf: Date; companyId: string }>,
 ): Promise<LoadCompanyBrainStateResult> {
   if (

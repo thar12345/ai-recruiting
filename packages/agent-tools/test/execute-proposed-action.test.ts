@@ -562,4 +562,13 @@ describe("the executor table", () => {
       expect(executor.version).toBeGreaterThanOrEqual(1);
     }
   });
+
+  it("holds the Role status executors, which run with every gate closed", () => {
+    for (const name of ["roles_propose_activation", "roles_propose_archive"]) {
+      expect(proposalExecutors).toHaveProperty(name);
+      expect(
+        proposalExecutors[name as keyof typeof proposalExecutors].gates,
+      ).toEqual([]);
+    }
+  });
 });

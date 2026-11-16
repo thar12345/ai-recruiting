@@ -12,10 +12,12 @@ import {
   type SourcingChecklistRequirementV2,
 } from "@provena/contracts";
 import {
+  projectSourcingUnlock,
   sourcingBriefReadiness,
   sourcingBriefSkipRefusal,
   type SourcingBriefItemKey,
   type SourcingBriefReadiness,
+  type SourcingLockReason,
 } from "@provena/domain";
 
 import { isUuid } from "./agent-conversation.ts";
@@ -494,6 +496,10 @@ export async function loadSourcingBrief(
 export type SaveSourcingBriefError =
   | Readonly<{ code: "sourcing_brief_conflict"; currentVersion: number }>
   | Readonly<{
+      code: "sourcing_brief_role_brain_not_ready";
+      missing: SourcingLockReason;
+    }>
+  | Readonly<{
       code: "sourcing_brief_company_ungrounded";
       companyIds: readonly string[];
     }>
@@ -566,8 +572,9 @@ function saveFailure(error: SaveSourcingBriefError) {
 }
 
 /**
- * Saves one new version of a Role's brief. Before the database sees it the
- * brief is parsed as a version 1 brief, screened for age and gender wording
+ * Saves one new version of a Role's brief, but only while the Role's current
+ * Role Brain is approved, the requirement that unlocks the Sourcing tab. Before
+ * the database sees it the brief is parsed as a version 1 brief, screened for age and gender wording
  * the Member did not write, checked against the Role Brain item an education
  * requirement cites, and held to the companies the conversation's lookups
  * returned, whose names are then replaced with the lookups' own. The database
@@ -593,6 +600,30 @@ export async function saveSourcingBrief(
   const parsed = sourcingBriefV1Schema.safeParse(command.briefJson);
   if (!parsed.success) return saveFailure({ code: "sourcing_brief_invalid" });
   let brief = parsed.data;
+
+  const role = await loadAgentRoleBrief(port, {
+    actorAuthUserId: command.actorAuthUserId,
+    actorMemberId: command.actorMemberId,
+    roleId: command.roleId,
+  });
+  if (!role.ok) {
+    return saveFailure({
+      code:
+        role.error.kind === "forbidden"
+          ? "sourcing_brief_forbidden"
+          : "sourcing_brief_not_found",
+    });
+  }
+  if (role.brief.roleStatus === "archived") {
+    return saveFailure({ code: "sourcing_brief_role_archived" });
+  }
+  const unlock = projectSourcingUnlock(role.brief.roleBrain.state);
+  if (unlock.state === "locked") {
+    return saveFailure({
+      code: "sourcing_brief_role_brain_not_ready",
+      missing: unlock.missing,
+    });
+  }
 
   let storedLoad:
     | Promise<
@@ -651,19 +682,6 @@ export async function saveSourcingBrief(
   }
 
   if (brief.items.education.requiredBecause?.kind === "role_brain") {
-    const role = await loadAgentRoleBrief(port, {
-      actorAuthUserId: command.actorAuthUserId,
-      actorMemberId: command.actorMemberId,
-      roleId: command.roleId,
-    });
-    if (!role.ok) {
-      return saveFailure({
-        code:
-          role.error.kind === "forbidden"
-            ? "sourcing_brief_forbidden"
-            : "sourcing_brief_not_found",
-      });
-    }
     const problem = sourcingBriefEducationProblem(brief, {
       items: role.brief.roleBrain.items,
       versionId: role.brief.roleBrain.versionId,

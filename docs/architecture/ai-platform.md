@@ -350,16 +350,27 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   and hosted web search there only when `resolve` exists.
 - The agent chat turn needs the key and an active `agent_chat_turn` prompt row.
   Its web routes need the chat, for a pilot Member or for everyone, and `exa_search` decides whether
-  `sourcing_propose_search` and `sourcing_find_more` are offered. See
+  `sourcing_propose_search` and `sourcing_find_more` are offered.
+  `company_lookup` is offered whatever the gate says, and the workers'
+  `EXA_API_KEY` decides whether it answers. See
   [agent-chat.md](agent-chat.md#gates-and-authority).
-- `agent_chat_turn` has five seeded, inactive versions. Version 1 is the read-only
+- `agent_chat_turn` has eight seeded, inactive versions. Version 1 is the read-only
   chat. Version 2 adds the search brief rules and keeps version 1's model,
   reasoning effort and output schema. Version 3 adds two paragraphs on proposing
   the search and keeps version 2's transport. Version 4 adds two paragraphs on
   Find more and on revising a search from the Member's decisions, with the same
   transport. Version 5 adds three paragraphs on proposing candidate decisions for
   the newest pack and on refreshing a stubbed result, with the same transport.
-  Activating one is a reviewed rollout; the others stay inactive.
+  Version 6 adds one paragraph on researching target companies with the company
+  lookup and offering them as the question's suggestions, with the same
+  transport. Version 7 replaces the sentence that sent a draft Role to its own
+  screen with an offer to propose activating it, and adds one paragraph on
+  proposing the activation or archive of a Role and on what chat cannot do (pause
+  or resume), with the same transport. Version 8 adds one paragraph on adding a
+  Company from chat: search first, research the website with one lookup, ask for
+  the website and the training-use answer when they are missing, and propose the
+  Company once for the Member to confirm, with the same transport. Activating one
+  is a reviewed rollout; the others stay inactive.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.

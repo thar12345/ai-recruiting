@@ -216,7 +216,7 @@ type BriefQuestion = Readonly<{
   /** What the card shows after the Member answered Any. */
   summary: string;
   suggestions: readonly Suggestion[] | null;
-  /** The agent looks a company up first, which only an open Exa gate allows. */
+  /** The agent looks a company up first, through a fake lookup that reaches no provider. */
   lookup: boolean;
   whyAsking: string;
 }>;

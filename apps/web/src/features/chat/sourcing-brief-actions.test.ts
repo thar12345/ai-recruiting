@@ -203,6 +203,7 @@ describe("saveSourcingBriefAnswerAction", () => {
       ["sourcing_brief_role_not_in_focus", "not_found"],
       ["sourcing_brief_conversation_archived", "not_found"],
       ["sourcing_brief_forbidden", "not_found"],
+      ["sourcing_brief_role_brain_not_ready", "role_brain_not_ready"],
     ] as const) {
       mocks.saveSourcingBrief.mockResolvedValue({ error: { code }, ok: false });
       expect(await saveSourcingBriefAnswerAction(form()), code).toEqual({

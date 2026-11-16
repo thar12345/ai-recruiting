@@ -5,6 +5,7 @@ import {
   type SourcingBriefV1,
 } from "@provena/contracts";
 import {
+  projectSourcingUnlock,
   sourcingBriefItemKeys,
   sourcingBriefItemRequired,
   sourcingBriefOpenItems,
@@ -102,6 +103,14 @@ export const sourcingAskQuestion = defineAgentTool({
     const { brief } = stored;
     const { itemKey } = request;
 
+    // The save refuses the same way. Asking first keeps a Brain that holds the
+    // answer from hiding that the Role Brain is not approved.
+    const brainRole = await readRoleBrain();
+    if (brainRole.ok && brainRole.brief.roleStatus !== "archived") {
+      const unlock = projectSourcingUnlock(brainRole.brief.roleBrain.state);
+      if (unlock.state === "locked") return refusedConflict(unlock.missing);
+    }
+
     if (brief.items[itemKey].status === "answered") {
       return refusedConflict("item_answered");
     }
@@ -117,8 +126,7 @@ export const sourcingAskQuestion = defineAgentTool({
       const role = await readRoleBrain();
       if (
         role.ok &&
-        (role.brief.roleBrain.state === "approved" ||
-          role.brief.roleBrain.state === "changed_since_approval") &&
+        role.brief.roleBrain.state === "approved" &&
         role.brief.roleBrain.items.some((item) => item.section === section)
       ) {
         return refusedConflict("brain_answers_item");
