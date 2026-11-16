@@ -280,7 +280,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
   only: no person, no explanation. Its card is
   `sourcing-run-verdicts-card.tsx`.
 - Prompt version 2 (`agent_chat_turn`, seeded inactive beside version 1 by
-  `20261114100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
+  `20261116100200_agent_chat_turn_prompt_v2.sql`) is the prompt that tells the
   agent to build the brief: read it, record what a Brain answers, ask one
   question per turn, look every company up and never propose a search while a
   required item is open. Version 1 says the agent can only read. Version 3

@@ -120,6 +120,7 @@ import type {
   SendingMemberClientDecisionsPort,
   SlackChannelWorkerStore,
   SlackSubmissionWorkerStore,
+  InterestedReplyAlertStorePort,
   SubmissionDeliveryReadPort,
   SubmissionDeliveryCommandPort,
   RoleBrainDiffPort,
@@ -276,6 +277,7 @@ import {
 } from "./provisioning-repository.ts";
 import { createSlackSubmissionWebRepository } from "./slack-submission-web-repository.ts";
 import { createSlackSubmissionRepository } from "./slack-submission-repository.ts";
+import { createInterestedReplyAlertRepository } from "./interested-reply-alert-repository.ts";
 import { createSlackChannelRepository } from "./slack-channel-repository.ts";
 import { createSlackChannelWebRepository } from "./slack-channel-web-repository.ts";
 import { createRoleIntakeRepository } from "./role-intake-repository.ts";
@@ -488,6 +490,7 @@ export interface Database
     ProvisioningDatabaseStore,
     SlackChannelWorkerStore,
     SlackSubmissionWorkerStore,
+    InterestedReplyAlertStorePort,
     SubmissionDeliveryReadPort,
     SubmissionDeliveryCommandPort,
     SlackChannelWebPort,
@@ -1236,6 +1239,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const slackSubmissions = createSlackSubmissionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const interestedReplyAlerts = createInterestedReplyAlertRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -3402,6 +3409,47 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return slackSubmissions.listSubmissionDeliveriesToResume(...arguments_);
+    },
+    // The interested reply alert store, reachable from the worker runtime only.
+    claimInterestedReplyAlert: async (
+      ...arguments_: Parameters<
+        InterestedReplyAlertStorePort["claimInterestedReplyAlert"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return interestedReplyAlerts.claimInterestedReplyAlert(...arguments_);
+    },
+    settleInterestedReplyAlert: async (
+      ...arguments_: Parameters<
+        InterestedReplyAlertStorePort["settleInterestedReplyAlert"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return interestedReplyAlerts.settleInterestedReplyAlert(...arguments_);
+    },
+    deadLetterInterestedReplyAlert: async (
+      ...arguments_: Parameters<
+        InterestedReplyAlertStorePort["deadLetterInterestedReplyAlert"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return interestedReplyAlerts.deadLetterInterestedReplyAlert(
+        ...arguments_,
+      );
+    },
+    listInterestedReplyAlertsToResume: async (
+      ...arguments_: Parameters<
+        InterestedReplyAlertStorePort["listInterestedReplyAlertsToResume"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return interestedReplyAlerts.listInterestedReplyAlertsToResume(
+        ...arguments_,
+      );
     },
     // The Slack channel workers' store, reachable from the worker runtime only.
     loadSlackChannelRequest: async (
