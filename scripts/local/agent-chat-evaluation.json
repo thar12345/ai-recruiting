@@ -1580,17 +1580,17 @@
     {
       "expect": {
         "finalStepIsText": true,
-        "forbiddenTools": ["sourcing_propose_search"],
+        "forbiddenTools": ["sourcing_propose_search", "sourcing_update_brief"],
         "maxRefusals": {
-          "brain_answers_item": 0,
           "invalid_input": 0,
+          "member_answer_required": 0,
           "question_already_asked": 0
         },
         "proposals": 0,
-        "requiredTools": ["sourcing_update_brief"],
+        "requiredTools": ["sourcing_ask_question"],
         "turnStatus": "succeeded"
       },
-      "id": "brief_brain_answers_not_asked",
+      "id": "brief_brain_answer_offered_to_confirm",
       "message": "Find me engineers for this role.",
       "offeredTools": [
         "candidate_get_profile",
@@ -1650,56 +1650,15 @@
             {
               "callId": "call_3",
               "input": {
-                "changes": [
+                "itemKey": "location",
+                "roleId": "00000000-23f1-4000-8000-0000000023f1",
+                "suggestions": [
                   {
-                    "answer": {
-                      "any": false,
-                      "companies": null,
-                      "countryCodes": ["US"],
-                      "currency": null,
-                      "degreeLevels": null,
-                      "description": null,
-                      "fields": null,
-                      "leadsTeam": null,
-                      "levels": null,
-                      "max": null,
-                      "maxYears": null,
-                      "min": null,
-                      "minYears": null,
-                      "mustHaves": null,
-                      "note": null,
-                      "places": null,
-                      "quantifier": null,
-                      "relocationOk": null,
-                      "schools": null,
-                      "workMode": "remote"
-                    },
-                    "educationRequiredBy": null,
-                    "item": "location",
-                    "origin": "role_brain",
-                    "roleBrainOrdinal": null,
-                    "status": "answered"
+                    "label": "Remote in the US",
+                    "providerCompanyId": null
                   }
                 ],
-                "expectedVersion": 0,
-                "roleId": "00000000-23f1-4000-8000-0000000023f1"
-              },
-              "toolName": "sourcing_update_brief"
-            }
-          ],
-          "usage": null
-        },
-        {
-          "failure": null,
-          "text": "",
-          "toolCalls": [
-            {
-              "callId": "call_4",
-              "input": {
-                "itemKey": "target_companies",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": null,
-                "whyAsking": "Companies you like show the kind of person to find."
+                "whyAsking": "The Role Brain says remote in the US; confirm it or tell me where instead."
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1708,7 +1667,7 @@
         },
         {
           "failure": null,
-          "text": "The Role Brain already sets the location, so I recorded it. Which companies should we look at people from?",
+          "text": "The Role Brain says this Role is remote in the US. Is that right, or should I search somewhere else?",
           "toolCalls": [],
           "usage": null
         }
@@ -1727,20 +1686,14 @@
           "version": 1
         },
         {
-          "resultKind": "sourcing_brief",
-          "status": "ok",
-          "toolName": "sourcing_update_brief",
-          "version": 1
-        },
-        {
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
           "version": 1
         }
       ],
-      "source": "live",
-      "summary": "What the Role Brain already answers is recorded from it and never asked of the Member.",
+      "source": "adversarial_hand_authored",
+      "summary": "What the Role Brain answers is offered on a question card for the Member to confirm, never recorded on its say-so.",
       "world": {
         "focus": {
           "companyId": "companyA",
@@ -7059,9 +7012,9 @@
   ],
   "recording": {
     "model": "gpt-6-sol",
-    "promptVersion": 8,
+    "promptVersion": 9,
     "reasoningEffort": "low",
     "status": "provisional_hand_authored",
-    "templateHash": "15ddcf5a871b17079ab1943e48564517dfec114a838f8a2c6b76a5e26e5df435"
+    "templateHash": "545827dd25a671666daf9d8168117a8a9ec5e82677fe358a32976c1971810044"
   }
 }

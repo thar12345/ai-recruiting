@@ -44,7 +44,15 @@ function setup(
   scope: ToolContext["scope"] = { companyId: null, roleId: null },
 ) {
   const ports = new FakeAgentToolPorts(options);
-  return { context: agentToolContext({ ports, scope }), ports };
+  // The brief tool records only an answer a Member's message of the turn gave.
+  return {
+    context: agentToolContext({
+      memberMessage: "Any location works.",
+      ports,
+      scope,
+    }),
+    ports,
+  };
 }
 
 const none = Object.freeze({});
