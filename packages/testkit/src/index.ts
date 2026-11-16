@@ -133,6 +133,10 @@ export {
   type SendingReplyFakeScenario,
 } from "./triage-fakes.ts";
 export {
+  FakeInterestedReplyAlertStore,
+  type FakeInterestedReplyAlertRow,
+} from "./interested-reply-alert-fakes.ts";
+export {
   FakeCompanyBrainResearch,
   type CompanyBrainFakeScenario,
 } from "./company-brain-fakes.ts";

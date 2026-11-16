@@ -254,6 +254,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.interested_reply_notifications",
+      "disposition": "exported"
+    },
+    {
       "name": "app.job_description_versions",
       "disposition": "exported"
     },

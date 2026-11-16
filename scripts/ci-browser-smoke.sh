@@ -43,6 +43,7 @@ case "${1:-}" in
   gates)
     run_selected playwright.sending-release.config.ts e2e/campaign-release-admission.spec.ts 'admits an exact-1 browser launch only into PostgreSQL and the outbox|shows missing candidate names before launch without creating sending intent|blocks missing sending approval before launch and on a forced submission' 'Provider-free launch admission'
     run_selected playwright.triage.config.ts e2e/triage-inbox.spec.ts 'relabels with a note, tags an alternate address and classifies again|renders flattened replies and pending sent content at (1440|390)px' 'Persisted Triage action'
+    run_selected playwright.triage.config.ts e2e/triage-decisions.spec.ts 'refreshes the badge after handling an automatically selected reply' 'Triage badge refresh'
     ;;
   *) echo 'Expected production or gates' >&2; exit 2 ;;
 esac

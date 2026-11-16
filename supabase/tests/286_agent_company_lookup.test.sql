@@ -75,7 +75,7 @@ create function pg_temp.cost(n integer, micro bigint) returns text language sql 
 -- 1. Structure ---------------------------------------------------------------
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261114100100'
+  where revision.revision = '20261116100100'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the revision row keeps the previous ledger floor: the worker minimum moves in code, not in the ledger');

@@ -130,7 +130,7 @@ $$;
 -- 1. Structure ---------------------------------------------------------------
 
 select ok(exists (select 1 from app.schema_revisions as revision
-  where revision.revision = '20261114100000'
+  where revision.revision = '20261116100000'
     and revision.minimum_runtime_revision = '20261101021046'
     and revision.release_sha is null),
   'the revision row keeps the previous ledger floor: the web minimum moves in code, not in the ledger');

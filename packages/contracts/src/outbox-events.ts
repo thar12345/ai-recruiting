@@ -440,6 +440,32 @@ export type TriageReplySendRequestedEnvelope = z.infer<
   typeof triageReplySendRequestedEnvelopeSchema
 >;
 
+export const interestedReplyNotifyRequestedEventName =
+  "provena/interested-reply.notify.requested.v1" as const;
+
+/**
+ * Written by `private.request_interested_reply_notification` when the
+ * classifier first labels a conversation interested. `recordId` is the
+ * `app.interested_reply_notifications.id`. The candidate's name, LinkedIn,
+ * Company, Role, step and reply text are read inside the worker's claim; the
+ * event carries only the owning Company; the worker keys concurrency on
+ * `recordId`.
+ */
+export const interestedReplyNotifyRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type InterestedReplyNotifyRequestedEnvelope = z.infer<
+  typeof interestedReplyNotifyRequestedEnvelopeSchema
+>;
+
 export type ReplyClassificationRequestedEnvelope = z.infer<
   typeof replyClassificationRequestedEnvelopeSchema
 >;
@@ -579,6 +605,11 @@ const outboxEventRegistrySource = {
   "provena/enrollment.stop.requested.v1": Object.freeze({
     lane: "interactive",
     schema: enrollmentControlRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [interestedReplyNotifyRequestedEventName]: Object.freeze({
+    lane: "integration",
+    schema: interestedReplyNotifyRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/linkedin-import.requested.v1": Object.freeze({

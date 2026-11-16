@@ -23,6 +23,12 @@ export {
   type SubmissionCardVisuals,
 } from "./card.ts";
 export {
+  composeInterestedReplyAlert,
+  interestedReplyAlertCopy,
+  interestedReplyAlertReplyLimit,
+  type InterestedReplyAlertMessage,
+} from "./interested-reply.ts";
+export {
   composeAlreadyDecidedReply,
   composeCouldNotRecordReply,
   composeProvenaMemberRefusedReply,

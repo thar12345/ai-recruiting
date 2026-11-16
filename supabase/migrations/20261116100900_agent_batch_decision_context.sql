@@ -214,7 +214,7 @@ $check$;
 -- view, so the web minimum moves to this revision. The worker minimum and the
 -- ledger floor stay put.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261114100900', '20261101021046', null);
+values ('20261116100900', '20261101021046', null);
 
 reset search_path;
 reset role;
