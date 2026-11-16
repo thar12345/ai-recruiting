@@ -38,6 +38,9 @@ import {
   roleDetailIncompleteFixture,
   roleDraftFixture,
   roleDraftFocusKeptFixture,
+  roleTranscriptRefineRequestFixture,
+  roleTranscriptRequestFixture,
+  roleTranscriptSampleText,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
@@ -105,6 +108,11 @@ import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
 import { RoleActivationProposalSummary } from "@/features/chat/components/role-activation-proposal-summary";
 import { RoleArchiveProposalSummary } from "@/features/chat/components/role-archive-proposal-summary";
+import {
+  RoleTranscriptCardView,
+  type RoleTranscriptCardPhase,
+  type RoleTranscriptCardViewProps,
+} from "@/features/chat/components/role-transcript-card-view";
 import { CompanyCreateProposalSummary } from "@/features/chat/components/company-create-proposal-summary";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
@@ -152,6 +160,7 @@ type GroupId =
   | "roleActivationProposal"
   | "roleArchiveProposal"
   | "roleDraft"
+  | "roleTranscript"
   | "roleList"
   | "sidePanel"
   | "sourcingBrief"
@@ -258,6 +267,18 @@ type StateId =
   | "refusedNotFound"
   | "refusedSuppressed"
   | "refusedUnreadableLink"
+  | "refusedRoleArchived"
+  | "transcriptArchived"
+  | "transcriptDone"
+  | "transcriptDoneRefinement"
+  | "transcriptError"
+  | "transcriptExtracting"
+  | "transcriptFailed"
+  | "transcriptNotOwner"
+  | "transcriptNotStarted"
+  | "transcriptRefine"
+  | "transcriptSubmitting"
+  | "transcriptSuperseded"
   | "retrying"
   | "searching"
   | "setupComplete"
@@ -443,6 +464,50 @@ function unreadableLink() {
 
 type PanelBody = "empty" | "error" | "loading" | "ready";
 
+function transcriptAdded(
+  watch: Extract<RoleTranscriptCardPhase, { kind: "added" }>["watch"],
+  extraction: "generation" | "refinement" = "generation",
+): RoleTranscriptCardPhase {
+  return {
+    extraction,
+    kind: "added",
+    retrying: false,
+    versionNumber: 2,
+    watch,
+  };
+}
+
+/** The transcript card drawn from props, so no submit reaches a real action. */
+function TranscriptSample({
+  access = "owner",
+  phase = { error: null, kind: "editing" },
+  request = roleTranscriptRequestFixture,
+  text = "",
+}: Readonly<{
+  access?: RoleTranscriptCardViewProps["access"];
+  phase?: RoleTranscriptCardPhase;
+  request?: typeof roleTranscriptRequestFixture;
+  text?: string;
+}>) {
+  return (
+    <RoleTranscriptCardView
+      access={access}
+      canUsePrompt={access === "owner"}
+      fileName={null}
+      method="paste"
+      model={toolResultViews.role_transcript_request.toModel(request)}
+      onFileChange={noop}
+      onMethodChange={noop}
+      onRetry={noop}
+      onSubmit={noop}
+      onTextChange={noop}
+      onUsePrompt={noop}
+      phase={phase}
+      text={text}
+    />
+  );
+}
+
 function ToolResults() {
   return (
     <Section section="toolResults">
@@ -583,6 +648,79 @@ function ToolResults() {
         <Sample state="focusKept">
           <ToolResultView
             call={okCall("role_draft", roleDraftFocusKeptFixture)}
+          />
+        </Sample>
+      </Group>
+      <Group group="roleTranscript">
+        <Sample state="loading">{loading("role_transcript_request")}</Sample>
+        <Sample state="ready">
+          <TranscriptSample />
+        </Sample>
+        <Sample state="transcriptRefine">
+          <TranscriptSample request={roleTranscriptRefineRequestFixture} />
+        </Sample>
+        <Sample state="transcriptNotOwner">
+          <TranscriptSample access="not_owner" />
+        </Sample>
+        <Sample state="transcriptArchived">
+          <TranscriptSample access="archived" />
+        </Sample>
+        <Sample state="transcriptSubmitting">
+          <TranscriptSample
+            phase={{ kind: "submitting" }}
+            text={roleTranscriptSampleText}
+          />
+        </Sample>
+        <Sample state="transcriptError">
+          <TranscriptSample
+            phase={{ error: "too_large", kind: "editing" }}
+            text={roleTranscriptSampleText}
+          />
+        </Sample>
+        <Sample state="transcriptExtracting">
+          <TranscriptSample phase={transcriptAdded({ phase: "extracting" })} />
+        </Sample>
+        <Sample state="transcriptDone">
+          <TranscriptSample
+            phase={transcriptAdded({ itemCount: 7, phase: "done" })}
+          />
+        </Sample>
+        <Sample state="transcriptDoneRefinement">
+          <TranscriptSample
+            phase={transcriptAdded(
+              { changeCount: 4, phase: "done_refinement" },
+              "refinement",
+            )}
+            request={roleTranscriptRefineRequestFixture}
+          />
+        </Sample>
+        <Sample state="transcriptFailed">
+          <TranscriptSample
+            phase={transcriptAdded({
+              errorCode: "provider_unavailable",
+              phase: "failed",
+            })}
+          />
+        </Sample>
+        <Sample state="transcriptNotStarted">
+          <TranscriptSample
+            phase={{
+              code: "unavailable",
+              kind: "not_started",
+              versionNumber: 2,
+            }}
+          />
+        </Sample>
+        <Sample state="transcriptSuperseded">
+          <TranscriptSample phase={transcriptAdded({ phase: "superseded" })} />
+        </Sample>
+        <Sample state="refusedRoleArchived">
+          <ToolResultView
+            call={stateCall("role_transcript_request", {
+              code: "state_conflict",
+              reason: "role_archived",
+              status: "refused",
+            })}
           />
         </Sample>
       </Group>

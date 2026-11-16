@@ -390,6 +390,7 @@ describe("agent read tool results against the contract schemas", () => {
       ["roles_get_brief", briefOf("role_brain"), inRole],
       ["roles_get_brief", briefOf("job_description"), inRole],
       ["roles_get_brief", { part: null, roleId: ids.roleA2 }, noFocus],
+      ["roles_request_transcript", forRole(ids.roleA1), inRole],
       ["sourcing_list_packs", none, inRole],
       ["sourcing_get_pack", packOf(agentSourcingFakeIds.packCompleted), inRole],
       [

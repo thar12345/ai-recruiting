@@ -266,6 +266,11 @@ describe("parseAgentChatEvalFixture", () => {
       /roleBrainSections\[0\]: expected a non-empty string/u,
     ],
     [
+      "a Role status that does not exist",
+      { cases: [validCase({ world: { roleStatus: "deleted" } })] },
+      /world\.roleStatus: expected one of/u,
+    ],
+    [
       "a company lookup scenario that does not exist",
       { cases: [validCase({ world: { companyLookup: "friendly" } })] },
       /world\.companyLookup: expected one of/u,

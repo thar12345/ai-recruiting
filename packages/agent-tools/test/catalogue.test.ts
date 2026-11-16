@@ -175,6 +175,11 @@ const schemaPins = [
     sha256: "23787f74544811f148b3db5e99cc209a2ba0fa8cc603722e7284e2151e258b19",
     version: 1,
   },
+  {
+    name: "roles_request_transcript",
+    sha256: "7df7fd5737c0ad1286b7565677f96c8b251be76ff7fbcc98bb6714e910716883",
+    version: 1,
+  },
 ] as const;
 
 /**
@@ -321,6 +326,13 @@ const declarations = [
     name: "sourcing_get_feedback",
     personalData: "none",
     resultKind: "sourcing_feedback",
+    scope: "role",
+    tier: "read",
+  },
+  {
+    name: "roles_request_transcript",
+    personalData: "none",
+    resultKind: "role_transcript_request",
     scope: "role",
     tier: "read",
   },
@@ -579,6 +591,42 @@ describe("the agent tool catalogue", () => {
             gates,
           }).map((tool) => tool.name),
         ).toContain("companies_create");
+      }
+    }
+  });
+
+  it("declares roles_request_transcript as a gate-free Role-scoped read tool that is offered only with a Role in focus", () => {
+    const tool = agentToolCatalogue.find(
+      (candidate) => candidate.name === "roles_request_transcript",
+    );
+
+    expect(tool).toMatchObject({
+      gates: [],
+      personalData: "none",
+      resultKind: "role_transcript_request",
+      scope: "role",
+      tier: "read",
+    });
+    expect(tool?.description.length).toBeLessThan(300);
+
+    for (const gates of [[], runtimeGates]) {
+      for (const [focus, offered] of [
+        [{ companyId: null, roleId: null }, false],
+        [{ companyId: ids.companyA, roleId: null }, false],
+        [{ companyId: null, roleId: ids.roleA }, true],
+        [{ companyId: ids.companyA, roleId: ids.roleA }, true],
+      ] as const) {
+        expect(
+          selectOfferedTools({
+            catalogue: agentToolCatalogue,
+            focus,
+            gates,
+          }).map((candidate) => candidate.name),
+        ).toEqual(
+          offered
+            ? expect.arrayContaining(["roles_request_transcript"])
+            : expect.not.arrayContaining(["roles_request_transcript"]),
+        );
       }
     }
   });

@@ -225,6 +225,28 @@ export const roleDraftFocusKeptFixture: ToolResultData<"role_draft"> = {
   jobDescription: { sourceKind: "pasted_text", versionId: null },
 };
 
+/** A transcript line a specimen shows in the box. */
+export const roleTranscriptSampleText =
+  "Manager: The hire is remote in Canada.";
+
+/** An active Role with no Role Brain yet: submitting extracts the first one. */
+export const roleTranscriptRequestFixture: ToolResultData<"role_transcript_request"> =
+  {
+    company: northwind,
+    mode: "extract",
+    roleBrainState: "absent",
+    roleId: chatFixtureIds.roleA1,
+    title: "Staff Engineer",
+  };
+
+/** A Role that has a Role Brain: submitting proposes changes to it. */
+export const roleTranscriptRefineRequestFixture: ToolResultData<"role_transcript_request"> =
+  {
+    ...roleTranscriptRequestFixture,
+    mode: "refine",
+    roleBrainState: "approved",
+  };
+
 const briefAnswer = <A>(
   answer: A,
   source: "agent" | "member" | "role_brain" = "member",

@@ -41,6 +41,8 @@ export type ChatFixture = Readonly<{
   running: Readonly<{ chatId: string; turnId: string }>;
   /** A turn whose lease has passed, so the load marks it interrupted. */
   interrupted: Readonly<{ chatId: string; turnId: string }>;
+  /** The teammate's identity, to script a chat as them for the signed-in Member to read. */
+  teammateActor: ChatActor;
   /** A teammate's chats the signed-in Member may or may not read. */
   teammate: Readonly<{
     linkChatId: string;
@@ -430,6 +432,7 @@ export async function createChatFixture(
       },
       queryOwner,
       running: { chatId: running.conversationId, turnId: running.turnId },
+      teammateActor: teammate,
       teammate: {
         linkChatId: teammateLink.conversationId,
         linkTitle: teammateLinkTitle,

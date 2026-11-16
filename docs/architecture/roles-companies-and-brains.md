@@ -300,6 +300,18 @@ transcript. Every AI item cites transcript lines. Sections are in
 | Review and approve | `edit_role_brain`, `approve_role_brain`, `load_role_brain_approval`                                                                  | An edit writes a `human_edit` version. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
 | Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                       |
 
+The Role page records a transcript and requests extraction as two Member actions.
+The chat's transcript card is a second caller of the same doors:
+`submitRoleTranscriptForExtraction`
+(`packages/application/src/role-brain-transcript-extraction.ts`) records the
+transcript, then requests a first generation when the Role has no current Role
+Brain and a refinement comparison when it has one, so a chat submit never fails
+the generation door's refusal of a Role that already has a Role Brain. Both
+callers share the paste and upload parsing in
+`apps/web/src/features/roles/role-brain/transcript-submission.ts`. The chat path
+is described in [agent-chat.md](agent-chat.md#tools); approval stays on the
+Role's page.
+
 Storage: `role_brains` (pointers), `role_brain_versions`, `role_brain_items`
 (`origin_kind` `ai_extracted` or `human_authored`), `role_brain_item_evidence`,
 `role_brain_approvals`. The adapters are
