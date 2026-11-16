@@ -126,6 +126,16 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "roles_propose_activation",
+    sha256: "de2cbb320a9aefeb2bc95463ee06f5da997c8d5f452c2812bfa96bfc09f34f7a",
+    version: 1,
+  },
+  {
+    name: "roles_propose_archive",
+    sha256: "af9801a57147f8de2139efe9227eba7cc6bd20ac266efa0e063effc4aaf0cb6d",
+    version: 1,
+  },
+  {
     name: "sourcing_update_brief",
     sha256: "96470d47d4ab5213bad028769abfe10d0290323f7036bd80d0650480f0d5ce88",
     version: 1,
@@ -301,6 +311,8 @@ const declarations = [
 
 /** The tools that propose a paid or irreversible action for a Member to confirm. */
 const confirmTierTools = [
+  "roles_propose_activation",
+  "roles_propose_archive",
   "sourcing_find_more",
   "sourcing_propose_search",
   "sourcing_propose_decisions",
@@ -424,6 +436,50 @@ describe("the agent tool catalogue", () => {
     });
   });
 
+  it.each([
+    ["roles_propose_activation", "role_activation_proposal"],
+    ["roles_propose_archive", "role_archive_proposal"],
+  ])(
+    "declares %s as a Role-scoped hard-to-undo tool with no gate",
+    (name, resultKind) => {
+      const tool = agentToolCatalogue.find(
+        (candidate) => candidate.name === name,
+      );
+
+      expect(tool).toMatchObject({
+        gates: [],
+        personalData: "none",
+        resultKind,
+        scope: "role",
+        tier: "hard_to_undo",
+      });
+    },
+  );
+
+  it("offers the Role status proposals only with a Role in focus, whatever the gates", () => {
+    const names = (focus: ToolFocus, gates: readonly RuntimeGate[]) =>
+      selectOfferedTools({ catalogue: agentToolCatalogue, focus, gates }).map(
+        (tool) => tool.name,
+      );
+
+    for (const gates of [[], runtimeGates]) {
+      for (const name of [
+        "roles_propose_activation",
+        "roles_propose_archive",
+      ]) {
+        expect(names({ companyId: null, roleId: null }, gates)).not.toContain(
+          name,
+        );
+        expect(
+          names({ companyId: ids.companyA, roleId: null }, gates),
+        ).not.toContain(name);
+        expect(
+          names({ companyId: ids.companyA, roleId: ids.roleA }, gates),
+        ).toContain(name);
+      }
+    }
+  });
+
   it("declares sourcing_propose_decisions as a Role-scoped candidate-decision tool with no gate", () => {
     const tool = agentToolCatalogue.find(
       (candidate) => candidate.name === "sourcing_propose_decisions",
@@ -494,6 +550,9 @@ describe("the agent tool catalogue", () => {
   it("keeps the confirmation out of everything but its own subpath", () => {
     const confirmationRoot = join(sourceRoot, "confirmation");
     const names = [
+      "activateRole",
+      "activateRoleForSourcing",
+      "archiveRole",
       "beginAgentProposedAction",
       "loadAgentProposedActionOrigin",
       "settleAgentProposedAction",
@@ -701,13 +760,14 @@ describe("the agent tool catalogue", () => {
         });
         const specs = JSON.stringify(offered.map(modelToolSpec));
 
-        expect(offered.length).toBeLessThanOrEqual(24);
+        expect(offered.length).toBeLessThanOrEqual(27);
         // 20,000: the owner raised the cap from 16,000 for the rest of milestone 3 when
         // sourcing_propose_search took the offered tools to 16,047 characters;
         // sourcing_find_more and sourcing_get_feedback took the worst case (Company
         // and Role in focus, only the exa_search gate open) to 17,698;
         // sourcing_propose_decisions took that worst case to 19,318.
-        expect(specs.length).toBeLessThanOrEqual(20_000);
+        // 24,000 and 27 tools: the owner raised the caps on 2026-11-16 for the chat follow-ups PRO-595, PRO-596 and PRO-600.
+        expect(specs.length).toBeLessThanOrEqual(24_000);
         combinations += 1;
       }
     }

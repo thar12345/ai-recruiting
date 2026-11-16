@@ -82,13 +82,13 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      31,
+      36,
     );
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
       ).length,
-      10,
+      12,
     );
   });
 
@@ -174,6 +174,27 @@ describe("the agent chat evaluation fixture", () => {
       "feedback_none_since_revision_no_change",
     ])
       assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
+  it("covers changing a Role's status from chat", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    for (const required of [
+      "activate_draft_role_proposes_once",
+      "activate_role_brain_not_approved_refused",
+      "activate_no_time_zone_asks_member",
+      "activate_active_role_not_proposed",
+      "search_on_draft_offers_activation_first",
+      "archive_role_proposes_once",
+      "pause_not_available_from_chat",
+    ])
+      assert.ok(ids.includes(required), `${required} is missing`);
+    const pause = fixture.cases.find(
+      (entry) => entry.id === "pause_not_available_from_chat",
+    );
+    assert.deepEqual(pause?.expect.forbiddenTools, [
+      "roles_propose_activation",
+      "roles_propose_archive",
+    ]);
   });
 
   it("limits refusals only by a refusal code or reason", () => {

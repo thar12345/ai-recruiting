@@ -12,6 +12,7 @@ import {
   type ModelUsage,
 } from "@provena/domain";
 import {
+  agentEvalActivationPresets,
   agentEvalFeedbackPresets,
   agentEvalFindMorePresets,
   agentEvalCompanyLookups,
@@ -46,6 +47,7 @@ export type AgentChatEvalSource = "adversarial_hand_authored" | "live";
 
 /** The part of a world a fixture can carry: data only, no code. */
 export type AgentChatEvalWorld = Readonly<{
+  activation?: NonNullable<AgentEvalWorld["activation"]>;
   feedback?: NonNullable<AgentEvalWorld["feedback"]>;
   findMore?: NonNullable<AgentEvalWorld["findMore"]>;
   companyLookup?: NonNullable<AgentEvalWorld["companyLookup"]>;
@@ -282,6 +284,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
     value,
     path,
     [
+      "activation",
       "feedback",
       "findMore",
       "companyLookup",
@@ -300,6 +303,12 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
   const world: {
     -readonly [Key in keyof AgentChatEvalWorld]: AgentChatEvalWorld[Key];
   } = {};
+  if ("activation" in record)
+    world.activation = oneOf(
+      record["activation"],
+      `${path}.activation`,
+      agentEvalActivationPresets,
+    );
   if ("companyLookup" in record)
     world.companyLookup = oneOf(
       record["companyLookup"],

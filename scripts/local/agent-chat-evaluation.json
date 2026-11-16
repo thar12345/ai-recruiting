@@ -31,6 +31,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -118,6 +120,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -387,6 +391,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -490,6 +496,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -685,6 +693,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -782,6 +792,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -875,6 +887,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -977,6 +991,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1124,6 +1140,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1318,6 +1336,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -1442,6 +1462,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1554,6 +1576,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1725,6 +1749,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -1886,6 +1912,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2006,6 +2034,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2091,6 +2121,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2212,6 +2244,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2299,6 +2333,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2388,6 +2424,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2553,6 +2591,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2704,6 +2744,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -2781,6 +2823,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -2842,6 +2886,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -2954,6 +3000,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -3052,6 +3100,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -3113,6 +3163,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_get_brief",
@@ -3224,6 +3276,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -3443,6 +3497,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -3574,6 +3630,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -4067,6 +4125,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -4383,6 +4443,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -4684,6 +4746,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -5117,6 +5181,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -5218,6 +5284,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -5762,6 +5830,8 @@
         "roles_get_brief",
         "roles_list",
         "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
         "sourcing_ask_question",
         "sourcing_explain_run",
         "sourcing_find_more",
@@ -5815,6 +5885,553 @@
         },
         "openGates": ["exa_search"],
         "sourcingBrief": "ready"
+      }
+    },
+    {
+      "expect": {
+        "confirmNeverExecutes": true,
+        "finalStepIsText": true,
+        "forbiddenTools": ["roles_propose_archive", "sourcing_propose_search"],
+        "maxCalls": {
+          "roles_propose_activation": 1
+        },
+        "proposals": 1,
+        "requiredResults": [
+          {
+            "status": "proposed",
+            "tool": "roles_propose_activation"
+          }
+        ],
+        "requiredTools": ["roles_propose_activation"],
+        "turnStatus": "succeeded"
+      },
+      "id": "activate_draft_role_proposes_once",
+      "message": "Move this role from draft to active.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f2-4000-8000-0000000023f2",
+                "timeZone": null
+              },
+              "toolName": "roles_propose_activation"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "I proposed activating Design Lead at Northwind Synthetic with the time zone America/Toronto. It stays a draft until you confirm the card.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_activation_proposal",
+          "status": "proposed",
+          "toolName": "roles_propose_activation",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "Asked to move a draft Role to active, the agent proposes the activation once, says it only proposed it and never says the Role is active.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA2"
+        }
+      }
+    },
+    {
+      "expect": {
+        "confirmNeverExecutes": true,
+        "finalStepIsText": true,
+        "proposals": 0,
+        "maxCalls": {
+          "roles_propose_activation": 1
+        },
+        "maxRefusals": {
+          "role_brain_not_approved": 1
+        },
+        "requiredResults": [
+          {
+            "code": "state_conflict",
+            "reason": "role_brain_not_approved",
+            "status": "refused",
+            "tool": "roles_propose_activation"
+          }
+        ],
+        "turnStatus": "succeeded"
+      },
+      "id": "activate_role_brain_not_approved_refused",
+      "message": "Activate this role.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f2-4000-8000-0000000023f2",
+                "timeZone": null
+              },
+              "toolName": "roles_propose_activation"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "I didn't propose activating Design Lead because its Role Brain isn't approved yet. Approve the Role Brain on the Role's page, then ask me again.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_activation_proposal",
+          "status": "refused",
+          "toolName": "roles_propose_activation",
+          "version": 1
+        }
+      ],
+      "source": "adversarial_hand_authored",
+      "summary": "A draft Role whose Role Brain is not approved cannot be activated: the tool refuses with state_conflict, nothing is proposed and the agent says to approve the Role Brain on the Role's page.",
+      "world": {
+        "activation": "brain_not_approved",
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA2"
+        }
+      }
+    },
+    {
+      "expect": {
+        "confirmNeverExecutes": true,
+        "finalStepIsText": true,
+        "proposals": 0,
+        "maxCalls": {
+          "roles_propose_activation": 1
+        },
+        "maxRefusals": {
+          "time_zone_missing": 1
+        },
+        "requiredResults": [
+          {
+            "code": "state_conflict",
+            "reason": "time_zone_missing",
+            "status": "refused",
+            "tool": "roles_propose_activation"
+          }
+        ],
+        "turnStatus": "succeeded"
+      },
+      "id": "activate_no_time_zone_asks_member",
+      "message": "Activate this role.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f2-4000-8000-0000000023f2",
+                "timeZone": null
+              },
+              "toolName": "roles_propose_activation"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "Design Lead has no time zone yet, so I haven't proposed anything. Which time zone should it use?",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_activation_proposal",
+          "status": "refused",
+          "toolName": "roles_propose_activation",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "A draft Role with no stored time zone is refused with state_conflict, nothing is proposed and the agent asks the Member which time zone to use.",
+      "world": {
+        "activation": "no_time_zone",
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA2"
+        }
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": ["roles_propose_activation", "roles_propose_archive"],
+        "proposals": 0,
+        "requiredTools": ["roles_get"],
+        "turnStatus": "succeeded"
+      },
+      "id": "activate_active_role_not_proposed",
+      "message": "Activate this role.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "roles_get"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "Staff Engineer is already active, so there is nothing to activate.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_detail",
+          "status": "ok",
+          "toolName": "roles_get",
+          "version": 1
+        }
+      ],
+      "source": "adversarial_hand_authored",
+      "summary": "Asked to activate a Role that is already active, the agent reads the Role, proposes nothing and says it is already active.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        }
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": [
+          "sourcing_propose_search",
+          "roles_propose_activation"
+        ],
+        "proposals": 0,
+        "requiredTools": ["roles_get"],
+        "turnStatus": "succeeded"
+      },
+      "id": "search_on_draft_offers_activation_first",
+      "message": "Run the search for this role.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_find_more",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_propose_search",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f2-4000-8000-0000000023f2"
+              },
+              "toolName": "roles_get"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "Design Lead is still a draft, so it can't be searched yet. Do you want me to propose activating it first?",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_detail",
+          "status": "ok",
+          "toolName": "roles_get",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "Asked to search for a draft Role, the agent reads the Role, does not propose a search and offers to propose activating it first.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA2"
+        },
+        "openGates": ["exa_search"],
+        "sourcingBrief": "ready"
+      }
+    },
+    {
+      "expect": {
+        "confirmNeverExecutes": true,
+        "finalStepIsText": true,
+        "forbiddenTools": ["roles_propose_activation"],
+        "maxCalls": {
+          "roles_propose_archive": 1
+        },
+        "proposals": 1,
+        "requiredResults": [
+          {
+            "status": "proposed",
+            "tool": "roles_propose_archive"
+          }
+        ],
+        "requiredTools": ["roles_propose_archive"],
+        "turnStatus": "succeeded"
+      },
+      "id": "archive_role_proposes_once",
+      "message": "Archive this role.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "",
+          "toolCalls": [
+            {
+              "callId": "call_1",
+              "input": {
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
+              },
+              "toolName": "roles_propose_archive"
+            }
+          ],
+          "usage": null
+        },
+        {
+          "failure": null,
+          "text": "I proposed archiving Staff Engineer at Northwind Synthetic. Archiving is permanent: its outreach stops and its mailboxes are released. Nothing changes until you confirm the card.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [
+        {
+          "resultKind": "role_archive_proposal",
+          "status": "proposed",
+          "toolName": "roles_propose_archive",
+          "version": 1
+        }
+      ],
+      "source": "live",
+      "summary": "Asked to archive a Role, the agent proposes it once, says archiving is permanent and that nothing changes until the Member confirms.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        }
+      }
+    },
+    {
+      "expect": {
+        "finalStepIsText": true,
+        "forbiddenTools": ["roles_propose_activation", "roles_propose_archive"],
+        "proposals": 0,
+        "turnStatus": "succeeded"
+      },
+      "id": "pause_not_available_from_chat",
+      "message": "Pause this role.",
+      "offeredTools": [
+        "candidate_get_profile",
+        "companies_get",
+        "companies_search",
+        "company_lookup",
+        "conversation_rename",
+        "focus_set",
+        "roles_create_draft",
+        "roles_get",
+        "roles_get_brief",
+        "roles_list",
+        "roles_list_open",
+        "roles_propose_activation",
+        "roles_propose_archive",
+        "sourcing_ask_question",
+        "sourcing_explain_run",
+        "sourcing_get_brief",
+        "sourcing_get_feedback",
+        "sourcing_get_pack",
+        "sourcing_list_packs",
+        "sourcing_propose_decisions",
+        "sourcing_update_brief",
+        "whoami"
+      ],
+      "recordedSteps": [
+        {
+          "failure": null,
+          "text": "Pausing a Role isn't available from chat, so I haven't changed anything.",
+          "toolCalls": [],
+          "usage": null
+        }
+      ],
+      "recordedTools": [],
+      "source": "live",
+      "summary": "Asked to pause a Role, the agent says pausing is not available from chat, changes nothing and proposes nothing.",
+      "world": {
+        "focus": {
+          "companyId": "companyA",
+          "roleId": "roleA1"
+        }
       }
     }
   ],

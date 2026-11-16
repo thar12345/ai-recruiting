@@ -23,6 +23,7 @@ import {
   type AgentSourcingSearchRefusal,
   type SaveAgentSourcingBriefCommand,
   type SaveAgentSourcingSearchPortCommand,
+  type RoleActivationSnapshot,
   type RoleIdentity,
   type StoredRoleDashboardRow,
   type CompanyRoleSnapshot,
@@ -110,6 +111,18 @@ export type AgentToolFakeMember = Readonly<{
   memberId: string;
 }>;
 
+/**
+ * What the fake's activation read says about a Role. The readiness is derived
+ * from the Role's status, Role Brain and zone unless a test names one, which is
+ * how a test serves an inactive Company.
+ */
+export type AgentToolFakeActivation = Readonly<{
+  readiness: RoleActivationSnapshot["readiness"] | "derived";
+  roleBrainVersionId: string | null;
+  roleLockVersion: bigint;
+  timeZone: string | null;
+}>;
+
 /** The sourcing workspace the fake serves for an active Role's default thread. */
 export type AgentToolFakeWorkspace = Readonly<{
   activeRun: boolean;
@@ -174,6 +187,8 @@ export class RecordingAgentAuditContext implements AgentAuditContextPort {
 }
 
 export type AgentToolFakeOptions = Readonly<{
+  /** What the activation read reports for every Role the fake serves. */
+  activation?: Partial<AgentToolFakeActivation>;
   /** Brain and job description text by Role; a Role without one reads as empty. */
   briefs?: readonly AgentToolFakeBrief[];
   /** When set, each port call records the context that was active for it. */
@@ -317,6 +332,13 @@ const defaultConversation: AgentToolFakeConversation = Object.freeze({
   titleSource: null,
 });
 
+const defaultActivation: AgentToolFakeActivation = Object.freeze({
+  readiness: "derived",
+  roleBrainVersionId: testUuid(9403),
+  roleLockVersion: BigInt(6),
+  timeZone: "America/Toronto",
+});
+
 const defaultWorkspace: AgentToolFakeWorkspace = Object.freeze({
   activeRun: false,
   approved: true,
@@ -416,6 +438,7 @@ export class FakeAgentToolPorts implements AgentToolPorts {
   readonly #draftsByKey = new Map<string, DraftRoleCreation>();
   #conversation: AgentToolFakeConversation;
   readonly #briefs: readonly AgentToolFakeBrief[];
+  readonly #activation: AgentToolFakeActivation;
   readonly #auditContext: RecordingAgentAuditContext | undefined;
   readonly #companies: readonly AgentToolFakeCompany[];
   readonly #members: readonly AgentToolFakeMember[];
@@ -433,6 +456,10 @@ export class FakeAgentToolPorts implements AgentToolPorts {
     this.#hiddenVerdicts = options.hiddenVerdicts ?? {};
     this.#groundedCompanies = options.groundedCompanies ?? [];
     this.#runs = options.runs ?? defaultAgentToolFakeRuns;
+    this.#activation = Object.freeze({
+      ...defaultActivation,
+      ...options.activation,
+    });
     this.#auditContext = options.auditContext;
     this.#companies = options.companies ?? agentToolFakeCompanies;
     this.#conversation = Object.freeze({
@@ -980,6 +1007,45 @@ export class FakeAgentToolPorts implements AgentToolPorts {
         title: role.title,
       },
       outcome: "loaded" as const,
+    });
+  };
+
+  readonly loadRoleActivation: AgentToolPorts["loadRoleActivation"] = (
+    _actor,
+    roleId,
+  ) => {
+    const scenario = this.#enter("loadRoleActivation");
+    if (scenario === "actor_forbidden") {
+      return Promise.resolve({ outcome: "actor_forbidden" as const });
+    }
+    const role = this.#roles.find(
+      (candidate) => candidate.roleId === roleId.toLowerCase(),
+    );
+    if (scenario === "role_not_found" || role === undefined) {
+      return Promise.resolve({ outcome: "role_not_found" as const });
+    }
+    const activation = this.#activation;
+    const readiness =
+      activation.readiness !== "derived"
+        ? activation.readiness
+        : role.status !== "draft"
+          ? "not_draft"
+          : activation.roleBrainVersionId === null
+            ? "role_brain_not_approved"
+            : activation.timeZone === null
+              ? "time_zone_missing"
+              : "ready";
+    return Promise.resolve({
+      outcome: "loaded" as const,
+      snapshot: {
+        companyId: role.companyId,
+        readiness,
+        roleBrainVersionId: activation.roleBrainVersionId,
+        roleId: role.roleId,
+        roleLockVersion: activation.roleLockVersion,
+        roleStatus: role.status,
+        timeZone: activation.timeZone,
+      },
     });
   };
 

@@ -88,6 +88,35 @@ export const agentModelScenarios = Object.freeze({
       ],
     },
   ]),
+  /** The activation of the focused draft Role is proposed, never done. */
+  proposeRoleActivation: Object.freeze<readonly FakeAgentStep[]>([
+    {
+      toolCalls: [
+        {
+          input: { roleId: ids.roleA2, timeZone: null },
+          toolName: "roles_propose_activation",
+        },
+      ],
+    },
+    {
+      text: [
+        "I proposed activating the Role. It stays a draft until you confirm it on the card.",
+      ],
+    },
+  ]),
+  /** The archiving of the focused Role is proposed, never done. */
+  proposeRoleArchive: Object.freeze<readonly FakeAgentStep[]>([
+    {
+      toolCalls: [
+        { input: { roleId: ids.roleA2 }, toolName: "roles_propose_archive" },
+      ],
+    },
+    {
+      text: [
+        "I proposed archiving the Role. Archiving is permanent, and nothing changes until you confirm it on the card.",
+      ],
+    },
+  ]),
   /** A Role of another Company is read under a focus on this one, then the model recovers. */
   scopeMismatchThenRecover: Object.freeze<readonly FakeAgentStep[]>([
     { toolCalls: [{ input: { roleId: ids.roleB1 }, toolName: "roles_get" }] },

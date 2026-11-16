@@ -95,6 +95,12 @@ export type AgentEvalHistoryTurn = Readonly<{
 }>;
 
 export type AgentEvalWorld = Readonly<{
+  /**
+   * Why a draft Role cannot be activated yet: `brain_not_approved` is a Role
+   * Brain nobody approved and `no_time_zone` a Role that stores no time zone.
+   * None by default, which is a draft Role that is ready to activate.
+   */
+  activation?: "brain_not_approved" | "no_time_zone";
   /** The tools the model can be offered; the production catalogue by default. */
   catalogue?: readonly AgentTool[];
   /**
@@ -166,6 +172,19 @@ export type AgentEvalWorld = Readonly<{
   stopAfterMs?: number;
   workspace?: AgentToolFakeOptions["workspace"];
 }>;
+
+export const agentEvalActivationPresets = Object.freeze([
+  "brain_not_approved",
+  "no_time_zone",
+] as const);
+
+const activationPresets = {
+  brain_not_approved: { readiness: "role_brain_not_approved" },
+  no_time_zone: { timeZone: null },
+} as const satisfies Record<
+  NonNullable<AgentEvalWorld["activation"]>,
+  AgentToolFakeOptions["activation"]
+>;
 
 export const agentEvalPackPresets = Object.freeze([
   "all_decided",
@@ -648,6 +667,9 @@ export async function runAgentEvalTurn(
   );
   const ports = new FakeAgentToolPorts({
     auditContext,
+    ...(world.activation === undefined
+      ? {}
+      : { activation: activationPresets[world.activation] }),
     ...(world.roleBrainSections === undefined || focusRoleId === null
       ? {}
       : {

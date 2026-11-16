@@ -3,6 +3,8 @@ import type {
   ApproveAndRunSourcingProposalPort,
   CandidateReviewPort,
   RequestedSourcingRunLookupPort,
+  RoleActivationPort,
+  RoleDashboardPort,
   SourcingBriefPort,
 } from "@provena/application";
 import type { z } from "zod";
@@ -13,6 +15,8 @@ import type { RuntimeGate, ToolActor } from "../contract.ts";
 export type ProposalExecutorPorts = ApproveAndRunSourcingProposalPort &
   RequestedSourcingRunLookupPort &
   Pick<SourcingBriefPort, "loadAgentSourcingBrief"> &
+  Pick<RoleActivationPort, "activateRole"> &
+  Pick<RoleDashboardPort, "archiveRole"> &
   Pick<
     CandidateReviewPort,
     "approveReviewedCandidate" | "rejectReviewedCandidate"

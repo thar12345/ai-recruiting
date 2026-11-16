@@ -40,6 +40,7 @@ export function unusedPorts(): AgentToolPorts {
     loadCompanyIdentityById: vi.fn(),
     loadCompanyRoles: vi.fn(),
     loadRoleDashboard: vi.fn(),
+    loadRoleActivation: vi.fn(),
     loadRoleIdentity: vi.fn(),
     loadSourcingWorkspace: vi.fn(),
     renameAgentConversation: vi.fn(),

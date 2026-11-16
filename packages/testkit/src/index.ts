@@ -12,6 +12,7 @@ export {
   type AgentModelScenarioName,
 } from "./agent-model-scenarios.ts";
 export {
+  agentEvalActivationPresets,
   agentEvalFeedbackPresets,
   agentEvalFindMorePresets,
   agentEvalCompanyLookups,
@@ -74,6 +75,7 @@ export {
   type AgentToolFakeRole,
   type AgentToolFakeScenario,
   type AgentToolFakeBriefVersion,
+  type AgentToolFakeActivation,
   type AgentToolFakeWorkspace,
   type AgentToolPortMethod,
 } from "./agent-tool-fakes.ts";
