@@ -60,7 +60,6 @@ const loaded = {
   briefId: "00000000-0000-4000-8000-000000000301",
   createdAt: new Date("2026-11-14T10:00:00Z"),
   ok: true,
-  readiness: { openRequiredItems: [], ready: false },
   source: "agent",
   state: "loaded",
   versionNumber: 3,
@@ -156,10 +155,24 @@ describe("saveSourcingBriefAnswerAction", () => {
     expect(mocks.assertChatPilot).not.toHaveBeenCalled();
   });
 
-  it("refuses an answer code cannot build: any on compensation, skip of a required item", async () => {
+  it("saves a skip of any item, location included, as the Member's own no preference", async () => {
+    const state = await saveSourcingBriefAnswerAction(
+      form({ itemKey: "location", mode: "skip" }),
+    );
+
+    expect(state).toEqual({ status: "saved", versionNumber: 4 });
+    const command = mocks.saveSourcingBrief.mock.calls[0]?.[1];
+    expect(command.briefJson.items.location).toMatchObject({
+      answer: null,
+      skipReason: "no_preference",
+      source: "member",
+      status: "skipped",
+    });
+  });
+
+  it("refuses an answer code cannot build: any on compensation, companies for location", async () => {
     for (const bad of [
       form({ itemKey: "compensation", mode: "any" }),
-      form({ itemKey: "location", mode: "skip" }),
       form({ itemKey: "location", mode: "companies" }),
     ]) {
       expect(await saveSourcingBriefAnswerAction(bad)).toEqual({

@@ -117,7 +117,7 @@ const readyText: Record<
   role_draft: "Draft Role created",
   role_list: "Data Scientist",
   sourcing_pack: "12 matches · 2 near misses",
-  sourcing_brief: "Search brief",
+  sourcing_brief: "What I have so far",
   company_lookup_results: "Companies found on the web",
   // Drawn with no brief to answer into, so only its title and a plain status.
   sourcing_question: "Not answered in this chat",

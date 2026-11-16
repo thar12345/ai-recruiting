@@ -18,10 +18,13 @@ import {
   type ToolResultKind,
 } from "@provena/contracts";
 import {
+  sourcingBriefInPlayItems,
+  sourcingBriefOpenItems,
   sourcingBriefV1ItemKeys,
-  sourcingBriefItemRequired,
   type RoleDashboardFilter,
   type RoleLifecycleStatus,
+  type SourcingBriefItemKey,
+  type SourcingBriefReadinessBlocker,
   type SourcingBriefV1ItemKey,
 } from "@provena/domain";
 
@@ -166,17 +169,18 @@ export type CompanyLookupModel = Readonly<{
 
 /**
  * The focused Role's search brief as a card draws it: every item the brief asks
- * about, in the order it asks, with whether code requires it. The answers
- * themselves are the brief's own data, summarised in words at render time.
+ * about, in the order it asks. No item is required. The answers themselves are
+ * the brief's own data, summarised in words at render time.
  */
 export type SourcingBriefModel = Readonly<{
+  /** What stops a search: the Role Brain gate or a waiting question. Empty in a result stored before blockers existed. */
+  blockers: readonly SourcingBriefReadinessBlocker[];
   brief: ToolResultData<"sourcing_brief">["brief"];
   /** What this save changed in an answer already given, or null. */
   change: SourcingBriefChangeModel | null;
-  items: readonly Readonly<{
-    key: SourcingBriefV1ItemKey;
-    required: boolean;
-  }>[];
+  /** How many of the items the brief asks about are still open. */
+  gaps: number;
+  items: readonly Readonly<{ key: SourcingBriefItemKey }>[];
   progress: ToolResultData<"sourcing_brief">["progress"];
   ready: boolean;
   roleId: string;
@@ -192,7 +196,7 @@ export type SourcingBriefChangeItemModel = Readonly<{
   after: SourcingBrief;
   before: SourcingBrief;
   direction: "higher" | "lower" | null;
-  key: SourcingBriefV1ItemKey;
+  key: SourcingBriefItemKey;
 }>;
 
 export type SourcingBriefChangeModel = Readonly<{
@@ -796,19 +800,12 @@ function toSourcingBriefChangeModel(
   change: SourcingBriefChange | undefined,
 ): SourcingBriefChangeModel | null {
   if (change === undefined) return null;
-  // The card has no row for company_type until the brief asks about it.
-  const items = change.items.flatMap((item) =>
-    item.item === "company_type"
-      ? []
-      : [
-          {
-            after: briefWithChangedItem(brief, item, "after"),
-            before: briefWithChangedItem(brief, item, "before"),
-            direction: item.direction,
-            key: item.item,
-          },
-        ],
-  );
+  const items = change.items.map((item) => ({
+    after: briefWithChangedItem(brief, item, "after"),
+    before: briefWithChangedItem(brief, item, "before"),
+    direction: item.direction,
+    key: item.item,
+  }));
   if (items.length === 0) return null;
   return {
     fromVersion: change.fromVersion,
@@ -821,20 +818,12 @@ function toSourcingBriefModel(
   data: ToolResultData<"sourcing_brief">,
 ): SourcingBriefModel {
   return {
+    blockers: data.readiness.blockers ?? [],
     brief: data.brief,
     change: toSourcingBriefChangeModel(data.brief, data.change),
-    items: sourcingBriefV1ItemKeys
-      // Education is shown once it matters: required, or already answered.
-      .filter(
-        (key) =>
-          key !== "education" ||
-          sourcingBriefItemRequired(data.brief, key) ||
-          data.brief.items.education.status !== "open",
-      )
-      .map((key) => ({
-        key,
-        required: sourcingBriefItemRequired(data.brief, key),
-      })),
+    gaps: sourcingBriefOpenItems(data.brief).length,
+    // Education is shown once it matters: required, or already resolved.
+    items: sourcingBriefInPlayItems(data.brief).map((key) => ({ key })),
     progress: data.progress,
     ready: data.readiness.ready,
     roleId: data.roleId,

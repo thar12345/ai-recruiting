@@ -130,7 +130,7 @@ export type SourcingBriefRuleInput = Readonly<{
  * asked only when something makes it matter: a requirement for it, or an
  * answer already given.
  */
-function inPlayItemKeys(
+export function sourcingBriefInPlayItems(
   brief: SourcingBriefRuleInput,
 ): readonly SourcingBriefItemKey[] {
   const { education } = brief.items;
@@ -147,7 +147,7 @@ export function sourcingBriefOpenItems(
   brief: SourcingBriefRuleInput,
 ): readonly SourcingBriefItemKey[] {
   return Object.freeze(
-    inPlayItemKeys(brief).filter((key) => brief.items[key].status === "open"),
+    sourcingBriefInPlayItems(brief).filter((key) => brief.items[key].status === "open"),
   );
 }
 
@@ -218,7 +218,7 @@ export type SourcingBriefProgress = Readonly<{
 export function sourcingBriefProgress(
   brief: SourcingBriefRuleInput,
 ): SourcingBriefProgress {
-  const asked = inPlayItemKeys(brief).filter((key) => {
+  const asked = sourcingBriefInPlayItems(brief).filter((key) => {
     const { source, status } = brief.items[key];
     return !(
       status === "answered" &&

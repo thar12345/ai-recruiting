@@ -921,16 +921,25 @@
         "archived": "Archived"
       },
       "sourcingBrief": {
-        "label": "Search brief",
+        "label": "What I have so far",
         "version": "Version {version, number}",
         "unsaved": "Nothing saved yet",
-        "ready": "Ready",
+        "ready": "Enough to search",
         "notReady": "Not ready",
-        "readyLine": "Every required item is answered.",
-        "openLine": "{count, plural, one {# required item is still open} other {# required items are still open}}",
+        "gaps": "{count, plural, one {# gap} other {# gaps}}",
+        "readyLine": "Everything the brief asks about is set.",
+        "openLine": "{count, plural, one {# item is not set; the search leaves it open} other {# items are not set; the search leaves them open}}",
+        "blocker": {
+          "questionWaiting": "A question is waiting for your answer before a search can start.",
+          "roleBrainNotExtracted": "Extract the Role's Role Brain before a search can start.",
+          "roleBrainNotApproved": "Approve the Role's Role Brain before a search can start.",
+          "roleBrainChangedSinceApproval": "Approve the Role Brain's latest changes before a search can start."
+        },
+        "notSet": "Not set",
+        "notSure": "Not sure",
+        "noPreference": "No preference",
+        "noValue": "—",
         "itemsLabel": "Brief items",
-        "required": "Required",
-        "optional": "Optional",
         "status": {
           "answered": "Answered",
           "open": "Open",
@@ -939,11 +948,12 @@
         "source": {
           "member": "From you",
           "agent": "Agent's reading",
-          "roleBrain": "From the Role Brain",
+          "roleBrain": "Role Brain",
           "companyBrain": "From the Company Brain"
         },
         "item": {
           "targetCompanies": "Target companies",
+          "companyType": "Company type",
           "excludedCompanies": "Companies to exclude",
           "location": "Location",
           "seniority": "Seniority",
@@ -1011,6 +1021,27 @@
           "mustHaves": {
             "count": "{count, plural, one {# must-have} other {# must-haves}}",
             "list": "{count, plural, one {# must-have: {first}} other {# must-haves, including {first}}}"
+          },
+          "companyType": {
+            "any": "Any kind of company",
+            "stages": "{stages} funding",
+            "raised": "Raised at least {amount}",
+            "highGrowth": "High growth",
+            "notHighGrowth": "Not high growth",
+            "stage": {
+              "preSeed": "Pre-seed",
+              "seed": "Seed",
+              "seriesA": "Series A",
+              "seriesB": "Series B",
+              "seriesC": "Series C",
+              "seriesD": "Series D",
+              "seriesE": "Series E",
+              "seriesF": "Series F",
+              "seriesG": "Series G",
+              "seriesH": "Series H",
+              "growth": "Growth",
+              "ipo": "IPO"
+            }
           }
         },
         "question": {

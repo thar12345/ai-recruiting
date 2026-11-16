@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   roleBrainSections,
   sourcingBriefAnswerModes,
+  sourcingBriefInPlayItems,
   sourcingBriefItemKeys,
   sourcingBriefMaximumAskedQuestions,
   sourcingBriefOpenItems,
@@ -153,6 +154,21 @@ describe("sourcing brief readiness", () => {
     expect(
       sourcingBriefOpenItems(brief({ education: { status: "skipped" } })),
     ).not.toContain("education");
+  });
+});
+
+describe("items in play", () => {
+  it("leaves education out until it is required or resolved, and keeps every other item", () => {
+    const withoutEducation = sourcingBriefItemKeys.filter(
+      (key) => key !== "education",
+    );
+    expect(sourcingBriefInPlayItems(brief())).toEqual(withoutEducation);
+    expect(
+      sourcingBriefInPlayItems(brief({ education: { status: "skipped" } })),
+    ).toEqual(sourcingBriefItemKeys);
+    expect(sourcingBriefInPlayItems(brief({}, { kind: "member" }))).toEqual(
+      sourcingBriefItemKeys,
+    );
   });
 });
 

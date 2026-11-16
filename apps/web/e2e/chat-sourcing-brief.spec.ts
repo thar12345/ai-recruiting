@@ -194,20 +194,17 @@ test.describe("asking for the search brief one question at a time", () => {
     });
   }
 
-  test("offers Skip on an optional item and Any but no Skip on a required one", async ({
-    chat,
-    page,
-  }) => {
+  test("offers Skip and Any on every item", async ({ chat, page }) => {
     const harness = await installChatTurnHarness(page, chat);
-    const required = await startWithQuestion(chat, "location");
-    await openChat(page, required);
-    const requiredLog = conversationLog(page);
+    const location = await startWithQuestion(chat, "location");
+    await openChat(page, location);
+    const locationLog = conversationLog(page);
     await expect(
-      requiredLog.getByRole("button", { name: question.any }),
+      locationLog.getByRole("button", { name: question.any }),
     ).toBeVisible();
     await expect(
-      requiredLog.getByRole("button", { name: question.skip }),
-    ).toHaveCount(0);
+      locationLog.getByRole("button", { name: question.skip }),
+    ).toBeVisible();
 
     const optional = await startWithQuestion(chat, "compensation");
     await openChat(page, optional);

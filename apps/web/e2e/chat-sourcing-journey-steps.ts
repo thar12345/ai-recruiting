@@ -223,7 +223,7 @@ type BriefQuestion = Readonly<{
 
 const companyLookupQuery = "synthetic payments infrastructure startups";
 
-/** The four required items, in the order the agent asks them; the Member answers each with Any. */
+/** The agent's questions, in the order it asks them; the Member answers each with Any. */
 const requiredQuestions: readonly BriefQuestion[] = [
   {
     itemKey: "location",
@@ -302,10 +302,10 @@ function enqueueQuestion(journey: Journey, asked: BriefQuestion): void {
 }
 
 /**
- * Step 3. The agent asks the four required items one at a time and the Member
+ * Step 3. The agent asks its questions one at a time and the Member
  * answers each with Any from the card. Each answer saves a `member` brief
  * version through the real Server Action, then sends the answer as a message.
- * The brief ends ready: every required item answered, none pending.
+ * The brief ends ready: every asked item answered, none pending.
  */
 export async function answerRequiredQuestions(
   journey: Journey,
@@ -352,7 +352,10 @@ export async function answerRequiredQuestions(
     ).toBeVisible();
   }
 
-  await expect(log.getByText(brief.readyLine)).toHaveCount(1);
+  // Earlier brief cards in the log may say it too: the newest one must.
+  await expect(
+    log.getByText(brief.ready, { exact: true }).last(),
+  ).toBeVisible();
   await expect(log).toContainText("The brief is complete.");
   await expect(log.locator("form")).toHaveCount(0);
   await checkState(journey, "brief-ready");

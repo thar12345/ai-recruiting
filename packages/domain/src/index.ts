@@ -904,6 +904,7 @@ export {
 } from "./candidate-career.ts";
 export {
   sourcingBriefAnswerModes,
+  sourcingBriefInPlayItems,
   sourcingBriefItemKeys,
   sourcingBriefItemStatuses,
   sourcingBriefMaximumAskedQuestions,

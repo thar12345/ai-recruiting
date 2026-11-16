@@ -103,9 +103,7 @@ test.describe("chat component kit", () => {
 
         // The search brief in each state, and its question as a preview that
         // can be answered but never saves.
-        await expect(
-          page.getByText(chat.sourcingBrief.notReady, { exact: true }).first(),
-        ).toBeVisible();
+        await expect(page.getByText(/^\d+ gaps$/u).first()).toBeVisible();
         await expect(
           page.getByText(chat.sourcingBrief.ready, { exact: true }).first(),
         ).toBeVisible();

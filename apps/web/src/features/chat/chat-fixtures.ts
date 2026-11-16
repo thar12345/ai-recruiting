@@ -258,9 +258,15 @@ const briefAnswer = <A>(
   status: "answered" as const,
 });
 
-const briefWith = (items: Partial<SourcingBrief["items"]>): SourcingBrief => {
-  const empty = emptySourcingBrief(null);
-  return { ...empty, items: { ...empty.items, ...items } };
+const briefRoleBrainVersionId = "00000000-0000-4000-8000-000000000d02";
+
+const briefWith = (
+  items: Partial<SourcingBrief["items"]>,
+  extra: Partial<Pick<SourcingBrief, "pendingQuestion">> = {},
+  roleBrainVersionId: string | null = null,
+): SourcingBrief => {
+  const empty = emptySourcingBrief(roleBrainVersionId);
+  return { ...empty, ...extra, items: { ...empty.items, ...items } };
 };
 
 const briefLocation = {
@@ -271,17 +277,21 @@ const briefLocation = {
   workMode: "hybrid" as const,
 };
 
-/** A brief with nothing answered: all four required items are open. */
+/** A brief with nothing set, for a Role Brain nobody has approved yet: every item is open and nothing can be searched. */
 export const sourcingBriefEmptyFixture: ToolResultData<"sourcing_brief"> = {
   brief: emptySourcingBrief(null),
   briefId: null,
   progress: { aboutTotal: 6, questionNumber: 1 },
   readiness: {
-    openRequiredItems: [
+    blockers: ["role_brain_not_approved"],
+    openItems: [
       "target_companies",
+      "company_type",
       "excluded_companies",
       "location",
       "seniority",
+      "compensation",
+      "must_haves",
     ],
     ready: false,
   },
@@ -290,33 +300,55 @@ export const sourcingBriefEmptyFixture: ToolResultData<"sourcing_brief"> = {
   versionNumber: 0,
 };
 
-/** Half answered: companies and location are in, seniority and the exclusions are open. */
+/**
+ * Half set, with a question waiting: companies and location are in, the
+ * exclusions are marked not sure, the pay is skipped as no preference, and the
+ * seniority question has not been answered.
+ */
 export const sourcingBriefFixture: ToolResultData<"sourcing_brief"> = {
-  brief: briefWith({
-    compensation: {
-      answer: null,
-      citations: [],
-      skipReason: "no_preference",
-      source: "member",
-      status: "skipped",
+  brief: briefWith(
+    {
+      compensation: {
+        answer: null,
+        citations: [],
+        skipReason: "no_preference",
+        source: "member",
+        status: "skipped",
+      },
+      excluded_companies: {
+        answer: null,
+        citations: [],
+        skipReason: "unknown",
+        source: "member",
+        status: "skipped",
+      },
+      location: briefAnswer(briefLocation),
+      target_companies: briefAnswer({
+        any: false,
+        companies: [
+          { name: "Ramp", providerCompanyId: "ramp-com" },
+          { name: "Brex", providerCompanyId: "brex-com" },
+          { name: "Mercury", providerCompanyId: "mercury-com" },
+          { name: "Plaid", providerCompanyId: "plaid-com" },
+        ],
+        description: null,
+        quantifier: "current",
+      }),
     },
-    location: briefAnswer(briefLocation),
-    target_companies: briefAnswer({
-      any: false,
-      companies: [
-        { name: "Ramp", providerCompanyId: "ramp-com" },
-        { name: "Brex", providerCompanyId: "brex-com" },
-        { name: "Mercury", providerCompanyId: "mercury-com" },
-        { name: "Plaid", providerCompanyId: "plaid-com" },
-      ],
-      description: null,
-      quantifier: "current",
-    }),
-  }),
+    {
+      pendingQuestion: {
+        itemKey: "seniority",
+        kind: "item",
+        toolCallId: "00000000-0000-4000-8000-000000000e92",
+        turnId: "00000000-0000-4000-8000-000000000e93",
+      },
+    },
+  ),
   briefId: chatFixtureIds.versionA1,
   progress: { aboutTotal: 6, questionNumber: 4 },
   readiness: {
-    openRequiredItems: ["excluded_companies", "seniority"],
+    blockers: ["question_waiting"],
+    openItems: ["company_type", "seniority", "must_haves"],
     ready: false,
   },
   roleId: chatFixtureIds.roleA1,
@@ -324,60 +356,81 @@ export const sourcingBriefFixture: ToolResultData<"sourcing_brief"> = {
   versionNumber: 3,
 };
 
-/** Every required item answered, education required and answered, and a Brain's answer among them. */
+/** Every item set, education required and answered, and the Role Brain's answers among them, with the lines they cite. */
 export const sourcingBriefReadyFixture: ToolResultData<"sourcing_brief"> = {
-  brief: briefWith({
-    compensation: briefAnswer({
-      currency: "USD",
-      max: 220_000,
-      min: 180_000,
-      note: "Plus equity",
-    }),
-    education: {
-      ...briefAnswer({
-        degreeLevels: ["master" as const],
-        fields: ["finance"],
-        schools: [],
-      }),
-      requiredBecause: { kind: "member" },
-    },
-    excluded_companies: briefAnswer({
-      any: true,
-      companies: [],
-      description: null,
-      quantifier: "any",
-    }),
-    location: briefAnswer({
-      ...briefLocation,
-      workMode: "any",
-      relocationOk: true,
-    }),
-    must_haves: briefAnswer({
-      mustHaves: [
-        { origin: "member", text: "Led a payments team" },
-        { origin: "role_brain", text: "Ledger depth" },
-      ],
-    }),
-    seniority: briefAnswer(
-      {
+  brief: briefWith(
+    {
+      company_type: briefAnswer({
         any: false,
-        leadsTeam: true,
-        levels: ["senior", "lead"],
-        maxYears: 12,
-        minYears: 6,
+        description: null,
+        fundingStages: ["series_b" as const, "series_c" as const],
+        highGrowth: true,
+        industries: ["fintech"],
+        minTotalRaisedUsd: 50_000_000,
+      }),
+      compensation: briefAnswer({
+        currency: "USD",
+        max: 220_000,
+        min: 180_000,
+        note: "Plus equity",
+      }),
+      education: {
+        ...briefAnswer({
+          degreeLevels: ["master" as const],
+          fields: ["finance"],
+          schools: [],
+        }),
+        requiredBecause: { kind: "member" },
       },
-      "role_brain",
-    ),
-    target_companies: briefAnswer({
-      any: false,
-      companies: [{ name: "Ramp", providerCompanyId: "ramp-com" }],
-      description: "Series B fintechs",
-      quantifier: "any",
-    }),
-  }),
+      excluded_companies: briefAnswer({
+        any: true,
+        companies: [],
+        description: null,
+        quantifier: "any",
+      }),
+      location: briefAnswer({
+        ...briefLocation,
+        workMode: "any",
+        relocationOk: true,
+      }),
+      must_haves: briefAnswer({
+        mustHaves: [
+          { origin: "member", text: "Led a payments team" },
+          { origin: "role_brain", text: "Ledger depth" },
+        ],
+      }),
+      seniority: {
+        ...briefAnswer(
+          {
+            any: false,
+            leadsTeam: true,
+            levels: ["senior", "lead"],
+            maxYears: 12,
+            minYears: 6,
+          },
+          "role_brain",
+        ),
+        citations: [
+          {
+            ordinal: 0,
+            roleBrainVersionId: briefRoleBrainVersionId,
+            section: "seniority",
+          },
+        ],
+      },
+      target_companies: briefAnswer({
+        any: false,
+        companies: [{ name: "Ramp", providerCompanyId: "ramp-com" }],
+        description: "Series B fintechs",
+        quantifier: "any",
+      }),
+    },
+    {},
+    briefRoleBrainVersionId,
+  ),
   briefId: chatFixtureIds.versionA1,
   progress: { aboutTotal: 6, questionNumber: 6 },
-  readiness: { openRequiredItems: [], ready: true },
+  readiness: { blockers: [], openItems: [], ready: true },
   roleId: chatFixtureIds.roleA1,
   source: "member",
   versionNumber: 7,
@@ -386,16 +439,19 @@ export const sourcingBriefReadyFixture: ToolResultData<"sourcing_brief"> = {
 /** A save that moved an answered seniority lower, as the brief card draws it. */
 export const sourcingBriefChangedFixture: ToolResultData<"sourcing_brief"> = {
   ...sourcingBriefReadyFixture,
-  brief: briefWith({
-    ...sourcingBriefReadyFixture.brief.items,
-    seniority: briefAnswer({
-      any: false,
-      leadsTeam: null,
-      levels: ["mid", "senior"],
-      maxYears: 10,
-      minYears: 5,
-    }),
-  }),
+  brief: {
+    ...sourcingBriefReadyFixture.brief,
+    items: {
+      ...sourcingBriefReadyFixture.brief.items,
+      seniority: briefAnswer({
+        any: false,
+        leadsTeam: null,
+        levels: ["mid", "senior"],
+        maxYears: 10,
+        minYears: 5,
+      }),
+    },
+  },
   change: {
     fromVersion: 7,
     items: [
