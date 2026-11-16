@@ -204,7 +204,10 @@ identity, source schema and attestation freshness before calling the existing
 provisioner or transactional archival operator. It does not repeat release admission
 or read the repository variable.
 Archival separately requires confirmation of company suppression for the prior
-test recipient. The workflow retains deployments, provider credentials and
+test recipient. The pinned, unrevoked connection may be connected or disconnected
+with `provider_not_configured`; its identity and workspace guards remain required,
+and the audit preserves the actual prior status and error code.
+The workflow retains deployments, provider credentials and
 Inngest registration, and receives no outbound provider credential.
 
 Target schema windows must overlap the recorded staging and production runtime
