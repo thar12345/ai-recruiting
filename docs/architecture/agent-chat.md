@@ -320,6 +320,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
   with the same answers: a skip becomes `no_preference`, nothing is cited and
   `company_type` is open. Every write parses `sourcingBriefV2Schema`, so a
   version 1 brief is refused on save and the database door accepts both versions.
+  The door compares stored JSON, so `saveSourcingBrief` returns `unchanged` itself
+  when the brief to save equals the upgraded stored version 1 brief.
 - `sourcing_get_brief` and `sourcing_update_brief` read and write it through
   `loadSourcingBrief` and `saveSourcingBrief` in
   `packages/application/src/sourcing-brief.ts`. A save builds the whole next
