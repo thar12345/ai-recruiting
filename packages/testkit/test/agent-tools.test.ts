@@ -444,6 +444,8 @@ describe("agent read tool results against the contract schemas", () => {
     // their data is parsed against the contract in their own test files.
     // sourcing_propose_decisions proposes people of a pack and has its own
     // selection and refusals, in agent-sourcing-propose-decisions-tool.test.ts.
+    // roles_propose_activation and roles_propose_archive propose a Role status
+    // change and have their own refusals, in agent-roles-propose-*-tool.test.ts.
     expect(
       new Set([
         ...okCalls.map(([name]) => name),
@@ -451,6 +453,8 @@ describe("agent read tool results against the contract schemas", () => {
         "sourcing_get_feedback",
         "sourcing_propose_search",
         "sourcing_propose_decisions",
+        "roles_propose_activation",
+        "roles_propose_archive",
       ]),
     ).toEqual(new Set(agentToolCatalogue.map((tool) => tool.name)));
   });
