@@ -532,8 +532,13 @@ export async function confirmSearch(
           {
             input: {
               preferences: [],
+              prompt: [
+                {
+                  source: "member",
+                  text: "Synthetic payments engineers for a fintech company.",
+                },
+              ],
               roleId: role.roleId,
-              summary: "Synthetic payments engineers for a fintech company.",
               variants: proposedSearches,
             },
             toolName: "sourcing_propose_search",
@@ -547,24 +552,22 @@ export async function confirmSearch(
   await box.fill("Yes, propose the search");
   await box.press("Enter");
 
-  const card = log.getByRole("group", { name: proposalCopy.heading });
-  await expect(card.getByText(searchCopy.title)).toBeVisible();
+  const card = log.getByRole("group", { name: searchCopy.heading });
   await expect(card.getByText(role.roleTitle)).toBeVisible();
-  const requirements = card.getByRole("list", {
-    name: searchCopy.requirementsLabel,
-  });
-  await expect(requirements).toContainText(brief.summary.location.any);
-  await expect(requirements).toContainText(brief.summary.seniority.any);
-  await expect(requirements).toContainText(
-    brief.summary.companies.pastTarget.replace(
-      "{names}",
-      "Northwind Synthetic",
-    ),
+  await expect(
+    card.getByText("Synthetic payments engineers for a fintech company."),
+  ).toBeVisible();
+  // What goes to Exa stays behind the scenes: the card shows no search lines
+  // and no requirement rows.
+  for (const line of proposedSearches) {
+    await expect(card.getByText(line.query)).toHaveCount(0);
+  }
+  await expect(card.getByText(/web search/u)).toHaveCount(0);
+  await expect(card.getByRole("list", { name: /requirements/iu })).toHaveCount(
+    0,
   );
-  await expect(requirements).toContainText(brief.summary.companies.anyExcluded);
-  await expect(card.getByText("2 web searches")).toBeVisible();
-  await expect(card.getByText("Spends at most $2.50")).toBeVisible();
-  await expect(card.getByText("Looks for up to 50 matches")).toBeVisible();
+  await expect(card.getByText("Spend cap $2.50")).toBeVisible();
+  await expect(card.getByText("Looks for about 50 people")).toBeVisible();
   // Nothing is spent or started by a proposal, or by the Member saying yes.
   expect(await countSearchRuns(chat, role.roleId)).toBe(0);
   await checkState(journey, "proposal");
@@ -578,7 +581,7 @@ export async function confirmSearch(
 
   const confirm = card.getByRole("button", {
     exact: true,
-    name: proposalCopy.confirm,
+    name: searchCopy.approve,
   });
   await expectHydrated(confirm);
   await confirm.click();

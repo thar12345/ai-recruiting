@@ -7,19 +7,25 @@ import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import {
   changeBriefAfterProposal,
   countSearchRuns,
+  markedProposedPrompt,
+  promptTextOf,
   proposedPreference,
   proposedSearches,
   readProposal,
+  readSavedPrompt,
   readSavedRanking,
+  revisedProposedPrompt,
+  roleBrainMustHave,
   seedProposal,
   type ProposalFixture,
 } from "./chat-proposal-fixture";
+import { installChatTurnHarness } from "./chat-turn-harness";
 import { expectHydrated } from "./hydration";
 
 const chatCopy = englishMessages.Product.Chat;
 const copy = chatCopy.proposal;
 const search = copy.sourcingSearch;
-const briefCopy = chatCopy.sourcingBrief;
+const shell = chatCopy.shell;
 
 const test = authenticatedTest.extend<{ chat: ChatFixture }>({
   chat: async ({ syntheticSession }, provide) => {
@@ -42,17 +48,25 @@ const viewports = [
 ] as const;
 
 function card(page: Page) {
-  return page.getByRole("group", { name: copy.heading });
+  return page.getByRole("group", { name: search.heading });
 }
 
 async function openCard(page: Page, proposal: ProposalFixture) {
   await page.goto(`/chat/${proposal.chatId}`);
-  const confirm = card(page)
+  const approve = card(page)
     .first()
-    .getByRole("button", { exact: true, name: copy.confirm });
-  await expect(confirm).toBeVisible();
-  await expectHydrated(confirm);
-  return confirm;
+    .getByRole("button", { exact: true, name: search.approve });
+  await expect(approve).toBeVisible();
+  await expectHydrated(approve);
+  return approve;
+}
+
+/** The card's prompt paragraph, found by its first words. */
+function promptOf(page: Page, text: string) {
+  return card(page)
+    .first()
+    .getByText(text.slice(0, 20), { exact: false })
+    .locator("xpath=ancestor::p[1]");
 }
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
@@ -72,52 +86,123 @@ async function approvedVersionOf(chat: ChatFixture, strategyId: string) {
   return rows[0]?.approved ?? null;
 }
 
+/** The agent proposes the same Role's search again with one wider search, as a later turn would. */
+async function proposeWiderSearch(
+  chat: ChatFixture,
+  proposal: ProposalFixture,
+) {
+  const companyRows = await chat.queryOwner<{ companyId: string }>(
+    `select company_id as "companyId" from app.roles where id = $1::uuid`,
+    [proposal.roleId],
+  );
+  await chat.worker.scriptedTurn({
+    actor: chat.actor,
+    conversationId: proposal.chatId,
+    focus: {
+      companyId: companyRows[0]?.companyId ?? "",
+      roleId: proposal.roleId,
+    },
+    message: "Propose it again with one wider search",
+    openGates: ["exa_search"],
+    script: [
+      {
+        toolCalls: [
+          {
+            input: {
+              preferences: [],
+              prompt: [
+                {
+                  source: "member",
+                  text: "Synthetic account executives, one wider search.",
+                },
+              ],
+              roleId: proposal.roleId,
+              variants: [
+                {
+                  numResults: 80,
+                  query: "synthetic account executives in analytics software",
+                },
+              ],
+            },
+            toolName: "sourcing_propose_search",
+          },
+        ],
+      },
+      { text: ["I proposed a wider search."] },
+    ],
+  });
+}
+
 test.beforeEach(async ({ chat }) => {
   await chat.enroll();
 });
 
-test.describe("proposing the paid search from a ready brief", () => {
+test.describe("approving the search prompt", () => {
   for (const viewport of viewports) {
-    test(`shows what the search requires, runs and costs, and starts it from the keyboard at ${String(viewport.width)} px`, async ({
+    test(`shows the prompt with its marked additions and no search lines, and approves it from the keyboard at ${String(viewport.width)} px`, async ({
       chat,
       page,
       syntheticSession,
     }, testInfo) => {
       await page.setViewportSize(viewport);
-      const proposal = await seedProposal(chat, syntheticSession.ids.memberId, [
-        proposedPreference,
-      ]);
-      const confirm = await openCard(page, proposal);
+      const proposal = await seedProposal(
+        chat,
+        syntheticSession.ids.memberId,
+        [proposedPreference],
+        { prompt: markedProposedPrompt, roleBrainMustHave },
+      );
+      const approve = await openCard(page, proposal);
       const region = card(page);
+      const prompt = promptOf(page, promptTextOf(markedProposedPrompt));
 
-      await expect(region.getByText(search.title)).toBeVisible();
       await expect(region.getByText(proposal.roleTitle)).toBeVisible();
-      const requirements = region.getByRole("list", {
-        name: search.requirementsLabel,
-      });
-      await expect(requirements).toContainText(
-        briefCopy.summary.companies.anyTarget,
-      );
-      await expect(requirements).toContainText(
-        briefCopy.summary.companies.anyExcluded,
-      );
-      await expect(requirements).toContainText(briefCopy.summary.location.any);
-      await expect(requirements).toContainText(briefCopy.summary.seniority.any);
-      await expect(requirements).not.toContainText(briefCopy.item.compensation);
-      await expect(region.getByText("2 web searches")).toBeVisible();
-      for (const query of proposedSearches) {
-        await expect(
-          region.getByText(
-            `${query.query} (up to ${String(query.numResults)} results)`,
-          ),
-        ).toBeVisible();
-      }
-      await expect(region.getByText("Spends at most $2.50")).toBeVisible();
+      await expect(region.getByText(search.badge.waiting)).toBeVisible();
+      // The prompt reads whole, the AI's part solid-underlined and the Role
+      // Brain's dashed, and the legend names the marks the prompt carries.
+      await expect(prompt).toContainText("Synthetic account executives");
       await expect(
-        region.getByText("Looks for up to 50 matches"),
+        prompt.locator("span.underline.decoration-dashed"),
+      ).toHaveCount(1);
+      await expect(
+        prompt.locator("span.underline:not(.decoration-dashed)"),
+      ).toHaveCount(1);
+      await expect(
+        prompt.locator("span.underline.decoration-dashed"),
+      ).toContainText("who have sold to banks");
+      await expect(
+        prompt.locator("span.underline:not(.decoration-dashed)"),
+      ).toContainText("at fast-growing analytics companies");
+      const legend = region.getByRole("list", { name: search.legend.label });
+      await expect(legend).toContainText("Solid underline");
+      await expect(legend).toContainText("Dashed underline");
+      await expect(legend).not.toContainText("Highlighted");
+      // What goes to Exa stays behind the scenes: no search lines, no counts of
+      // them, no requirement rows.
+      for (const line of proposedSearches) {
+        await expect(page.getByText(line.query)).toHaveCount(0);
+      }
+      await expect(page.getByText(/web search/u)).toHaveCount(0);
+      await expect(
+        region.getByRole("list", { name: /requirements/iu }),
+      ).toHaveCount(0);
+      await expect(region.getByText("Looks for about 50 people")).toBeVisible();
+      await expect(region.getByText("Spend cap $2.50")).toBeVisible();
+      await expect(region.getByText(/^Expires in \d+:\d\d$/u)).toBeVisible();
+      await expect(
+        region.getByRole("button", {
+          exact: true,
+          name: search.requestChanges.button,
+        }),
       ).toBeVisible();
+      await expect(
+        region.getByRole("button", { exact: true, name: copy.dismiss }),
+      ).toHaveCount(0);
+
       expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
       expect(await approvedVersionOf(chat, proposal.strategyId)).toBeNull();
+      expect(await readSavedPrompt(chat, proposal.versionId)).toBe(
+        promptTextOf(markedProposedPrompt),
+      );
       expect(await readSavedRanking(chat, proposal.versionId)).toEqual([
         {
           companyIds: null,
@@ -132,19 +217,20 @@ test.describe("proposing the paid search from a ready brief", () => {
       ]);
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
-        attachmentName: `chat-search-proposal-${viewport.name}-axe`,
+        attachmentName: `chat-search-prompt-${viewport.name}-axe`,
         page,
         testInfo,
       });
       await page.screenshot({
         path: testInfo.outputPath(
-          `pro586-search-card-pending-${viewport.name}.png`,
+          `pro606-search-prompt-pending-${viewport.name}.png`,
         ),
       });
 
-      // Keyboard alone: the card's own button takes focus and Enter confirms.
-      await confirm.focus();
-      await expect(confirm).toBeFocused();
+      // Keyboard alone: Approve takes focus and Enter approves, through the
+      // card's existing confirm path.
+      await approve.focus();
+      await expect(approve).toBeFocused();
       await page.keyboard.press("Enter");
 
       await expect(
@@ -152,21 +238,25 @@ test.describe("proposing the paid search from a ready brief", () => {
           hasText: copy.state.executed.replace("{number, number}", "1"),
         }),
       ).toBeVisible();
+      await expect(region.getByText(search.badge.approved)).toBeVisible();
       await expect(
         page.getByRole("group", {
           exact: true,
           name: chatCopy.job.headingNumbered.replace("{number, number}", "1"),
         }),
       ).toBeVisible();
+      await expect(
+        region.getByRole("button", { exact: true, name: search.approve }),
+      ).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
-        attachmentName: `chat-search-proposal-started-${viewport.name}-axe`,
+        attachmentName: `chat-search-prompt-approved-${viewport.name}-axe`,
         page,
         testInfo,
       });
       await page.screenshot({
         path: testInfo.outputPath(
-          `pro586-search-card-started-${viewport.name}.png`,
+          `pro606-search-prompt-approved-${viewport.name}.png`,
         ),
       });
 
@@ -187,6 +277,126 @@ test.describe("proposing the paid search from a ready brief", () => {
     });
   }
 
+  for (const viewport of viewports) {
+    test(`sends the Member's words, replaces the card once a revised prompt arrives and marks what changed at ${String(viewport.width)} px`, async ({
+      chat,
+      page,
+      syntheticSession,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      const proposal = await seedProposal(
+        chat,
+        syntheticSession.ids.memberId,
+        [],
+        { prompt: markedProposedPrompt, roleBrainMustHave },
+      );
+      const harness = await installChatTurnHarness(page, chat);
+      await openCard(page, proposal);
+      const first = card(page).first();
+      const change = "Add Canada and make it a nice-to-have.";
+
+      // Keyboard alone: Tab to Request changes, open the field, send with Enter.
+      const request = first.getByRole("button", {
+        exact: true,
+        name: search.requestChanges.button,
+      });
+      await request.focus();
+      await page.keyboard.press("Enter");
+      const field = first.getByRole("textbox", {
+        name: search.requestChanges.label,
+      });
+      await expect(field).toBeFocused();
+      await expect(request).toHaveAttribute("aria-expanded", "true");
+      await expect(
+        first.getByRole("button", { exact: true, name: search.approve }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath(
+          `pro606-search-prompt-request-changes-${viewport.name}.png`,
+        ),
+      });
+
+      // Escape closes it without sending, and focus goes back to the button.
+      await page.keyboard.press("Escape");
+      await expect(field).toHaveCount(0);
+      await expect(request).toBeFocused();
+
+      await page.keyboard.press("Enter");
+      await field.fill(change);
+      harness.enqueue(
+        [
+          {
+            toolCalls: [
+              {
+                input: {
+                  preferences: [],
+                  prompt: revisedProposedPrompt,
+                  roleId: proposal.roleId,
+                  variants: proposedSearches,
+                },
+                toolName: "sourcing_propose_search",
+              },
+            ],
+          },
+          { text: ["I updated the search. Approve it when you are ready."] },
+        ],
+        { openGates: ["exa_search"] },
+      );
+      await page.keyboard.press("Enter");
+
+      // The Member's words are posted to the chat as their message.
+      await expect(
+        page
+          .getByRole("log", { name: shell.conversation.logLabel })
+          .getByText(change),
+      ).toBeVisible();
+      await expect(card(page)).toHaveCount(2);
+      const [older, newer] = [card(page).nth(0), card(page).nth(1)];
+      await expect(older.getByText(search.badge.replaced)).toBeVisible();
+      await expect(
+        older.getByRole("button", { exact: true, name: search.approve }),
+      ).toHaveCount(0);
+      await expect(
+        older.getByRole("button", {
+          exact: true,
+          name: search.requestChanges.button,
+        }),
+      ).toHaveCount(0);
+      await expect(
+        older.getByRole("list", { name: search.legend.label }),
+      ).toHaveCount(0);
+      await expect(newer.getByText(search.badge.waiting)).toBeVisible();
+      await expect(
+        newer.getByRole("button", { exact: true, name: search.approve }),
+      ).toBeVisible();
+      // The revised card says what changed since the earlier one.
+      await expect(
+        newer.getByRole("list", { name: search.legend.label }),
+      ).toContainText("Highlighted");
+      await expect(newer.locator("span.bg-accent").first()).toContainText(
+        /ideally|Canada/u,
+      );
+      await expectNoHorizontalOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-search-prompt-revised-${viewport.name}-axe`,
+        page,
+        testInfo,
+      });
+      await page.screenshot({
+        path: testInfo.outputPath(
+          `pro606-search-prompt-replaced-${viewport.name}.png`,
+        ),
+      });
+
+      // Nothing started, and the earlier proposal is still the database's
+      // pending one: the page says replaced, the server decides on a click.
+      expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
+      expect(await readProposal(chat, proposal.proposalId)).toMatchObject({
+        status: "pending",
+      });
+    });
+  }
+
   test("says the brief changed, starts nothing and approves nothing when the brief was edited after the card", async ({
     chat,
     page,
@@ -194,16 +404,16 @@ test.describe("proposing the paid search from a ready brief", () => {
   }, testInfo) => {
     await page.setViewportSize(viewports[1]);
     const proposal = await seedProposal(chat, syntheticSession.ids.memberId);
-    const confirm = await openCard(page, proposal);
+    const approve = await openCard(page, proposal);
     await changeBriefAfterProposal(chat, proposal);
 
-    await confirm.click();
+    await approve.click();
 
     await expect(
       card(page).getByRole("status").filter({ hasText: copy.state.stale }),
     ).toBeVisible();
     await expect(
-      card(page).getByRole("button", { exact: true, name: copy.confirm }),
+      card(page).getByRole("button", { exact: true, name: search.approve }),
     ).toHaveCount(0);
     await expect(
       card(page).getByRole("button", {
@@ -217,7 +427,7 @@ test.describe("proposing the paid search from a ready brief", () => {
       testInfo,
     });
     await page.screenshot({
-      path: testInfo.outputPath("pro586-search-card-stale-desktop.png"),
+      path: testInfo.outputPath("pro606-search-prompt-stale-desktop.png"),
     });
     expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
     expect(await approvedVersionOf(chat, proposal.strategyId)).toBeNull();
@@ -227,50 +437,44 @@ test.describe("proposing the paid search from a ready brief", () => {
     });
   });
 
-  test("makes the first card stale when a second proposal replaces its version", async ({
+  test("shows the first card as replaced before any click, with the database still holding it pending", async ({
     chat,
     page,
     syntheticSession,
   }) => {
     const proposal = await seedProposal(chat, syntheticSession.ids.memberId);
-    const companyRows = await chat.queryOwner<{ companyId: string }>(
-      `select company_id as "companyId" from app.roles where id = $1::uuid`,
-      [proposal.roleId],
-    );
-    await chat.worker.scriptedTurn({
-      actor: chat.actor,
-      conversationId: proposal.chatId,
-      focus: {
-        companyId: companyRows[0]?.companyId ?? "",
-        roleId: proposal.roleId,
-      },
-      message: "Propose it again with one wider search",
-      openGates: ["exa_search"],
-      script: [
-        {
-          toolCalls: [
-            {
-              input: {
-                preferences: [],
-                roleId: proposal.roleId,
-                summary: "Synthetic account executives, one wider search.",
-                variants: [
-                  {
-                    numResults: 80,
-                    query: "synthetic account executives in analytics software",
-                  },
-                ],
-              },
-              toolName: "sourcing_propose_search",
-            },
-          ],
-        },
-        { text: ["I proposed a wider search."] },
-      ],
-    });
-    const confirm = await openCard(page, proposal);
+    await proposeWiderSearch(chat, proposal);
+    await page.goto(`/chat/${proposal.chatId}`);
+    await expect(card(page)).toHaveCount(2);
+    const first = card(page).first();
 
-    await confirm.click();
+    // Replaced is read from the transcript, so it shows with no click.
+    await expect(first.getByText(search.badge.replaced)).toBeVisible();
+    await expect(
+      first.getByRole("button", { exact: true, name: search.approve }),
+    ).toHaveCount(0);
+    await expect(
+      card(page)
+        .last()
+        .getByRole("button", { exact: true, name: search.approve }),
+    ).toBeVisible();
+    expect(await readProposal(chat, proposal.proposalId)).toMatchObject({
+      status: "pending",
+    });
+    expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
+    expect(await approvedVersionOf(chat, proposal.strategyId)).toBeNull();
+  });
+
+  test("makes the first card stale when it is approved from a page that had not seen the second proposal", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    const proposal = await seedProposal(chat, syntheticSession.ids.memberId);
+    const approve = await openCard(page, proposal);
+    await proposeWiderSearch(chat, proposal);
+
+    await approve.click();
 
     await expect(
       card(page)
@@ -284,5 +488,12 @@ test.describe("proposing the paid search from a ready brief", () => {
       status: "stale",
     });
     expect(await approvedVersionOf(chat, proposal.strategyId)).toBeNull();
+
+    // Read again with the second proposal drawn, the stale card says replaced.
+    await page.reload();
+    await expect(card(page)).toHaveCount(2);
+    await expect(
+      card(page).first().getByText(search.badge.replaced),
+    ).toBeVisible();
   });
 });
