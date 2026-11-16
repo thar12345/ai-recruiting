@@ -6437,9 +6437,9 @@
   ],
   "recording": {
     "model": "gpt-6-sol",
-    "promptVersion": 6,
+    "promptVersion": 7,
     "reasoningEffort": "low",
     "status": "provisional_hand_authored",
-    "templateHash": "744cfc3fa726c2142de7a142ae72637abd77c50872bc438f2c352c3e6918edbc"
+    "templateHash": "e6ae88209ab8ae6d88028c81519638dec284150f7dabfd551ca63489d7f86011"
   }
 }

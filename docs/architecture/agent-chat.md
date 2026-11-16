@@ -420,8 +420,18 @@ wasReplayed}` the search tool's proposal settles with.
   once or twice and offers up to six of the companies found as the question's
   suggestions, each with its lookup id. When the lookup is not offered, finds
   nothing or fails, it asks without suggestions. It never researches companies to
-  exclude and never records a suggestion itself. Nothing activates versions 2 to
-  6; a reviewed rollout does, with `scripts/local/ai-prompts.ts`.
+  exclude and never records a suggestion itself. Version 7
+  (`20261116101500_agent_chat_turn_prompt_v7.sql`) is version 6 with one
+  sentence replaced and one paragraph added before the plain-text rule. A draft
+  Role no longer sends the Member to the Role's own screen: the agent says it
+  cannot be searched until it is active and offers to propose activating it. The
+  new paragraph says how to call `roles_propose_activation`, with a time zone
+  only when the Member named one, what to say after it proposes (the Role stays a
+  draft until the card is confirmed, never that it is active) and what each
+  refusal asks of the Member. It also says how to propose archiving a Role and
+  what to say about it, and that pausing or resuming is not available from chat.
+  Nothing activates versions 2 to 7; a reviewed rollout does, with
+  `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
