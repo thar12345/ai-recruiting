@@ -82,9 +82,9 @@ describe("sourcing brief schema, version 1 (legacy reader)", () => {
       }),
     );
     expect(sourcingBriefV1Schema.safeParse(filled).success).toBe(true);
-    expect(sourcingBriefReadiness(upgradeSourcingBriefV1(filled)).ready).toBe(
-      true,
-    );
+    expect(
+      sourcingBriefReadiness(upgradeSourcingBriefV1(filled), "approved").ready,
+    ).toBe(true);
   });
 
   it("refuses an unknown key, a wrong version and a wrong item state", () => {

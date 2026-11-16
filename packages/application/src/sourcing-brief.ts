@@ -1,8 +1,9 @@
 /**
  * PRO-585. The checks the application makes on a Role's search brief before it
  * is stored or used: every company is one a lookup in this conversation found,
- * age and gender wording only ever comes from the Member, and a requirement for
- * education cites a Role Brain item that is about education.
+ * age and gender wording only ever comes from the Member, a requirement for
+ * education cites a Role Brain item that is about education, and an answer the
+ * Role Brain filled cites the lines of the approved version it read.
  */
 
 import {
@@ -11,12 +12,16 @@ import {
   sourcingBriefV2Schema,
   textMentionsProtectedAttribute,
   type SourcingBrief,
+  type SourcingBriefCompaniesAnswer,
+  type SourcingBriefQuestion,
   type SourcingChecklistRequirementV2,
 } from "@provena/contracts";
 import {
   projectSourcingUnlock,
+  sourcingBriefItemKeys,
   sourcingBriefReadiness,
-  sourcingBriefSkipRefusal,
+  sourcingBriefRoleBrainSectionsByItem,
+  type RoleBrainApprovalState,
   type SourcingBriefItemKey,
   type SourcingBriefReadiness,
   type SourcingLockReason,
@@ -247,6 +252,116 @@ export function sourcingBriefEducationProblem(
     : "education_cite_not_education";
 }
 
+export type SourcingBriefCitationProblem =
+  | "citation_missing"
+  | "citation_section_mismatch"
+  | "citation_unknown"
+  | "citation_wrong_version";
+
+export type SourcingBriefCitationRoleBrain = SourcingBriefRoleBrainItems &
+  Readonly<{ state: RoleBrainApprovalState }>;
+
+/** True when the item's answer rests on the Role Brain, so it must cite the lines it read. */
+export function sourcingBriefItemRestsOnRoleBrain(
+  brief: SourcingBrief,
+  key: SourcingBriefItemKey,
+): boolean {
+  const item = brief.items[key];
+  if (item.status !== "answered") return false;
+  if (item.source === "role_brain") return true;
+  return (
+    key === "must_haves" &&
+    brief.items.must_haves.answer?.mustHaves.some(
+      (entry) => entry.origin === "role_brain",
+    ) === true
+  );
+}
+
+/**
+ * An answer the Role Brain filled stands only on lines of the Role Brain
+ * version the Member approved. For each of `keys` that rests on the Role Brain,
+ * the first citation problem: none cited, a line of another version or of a
+ * Brain that is not approved, a line from a section that cannot support the
+ * item, or a line the version does not have. The model cannot make a Brain
+ * answer by inventing a citation. Keys not named are not looked at, so an
+ * answer stored before citations existed stays valid until it changes.
+ */
+export function sourcingBriefCitationProblem(
+  brief: SourcingBrief,
+  roleBrain: SourcingBriefCitationRoleBrain,
+  keys: readonly SourcingBriefItemKey[],
+): Readonly<{
+  itemKey: SourcingBriefItemKey;
+  problem: SourcingBriefCitationProblem;
+}> | null {
+  for (const itemKey of keys) {
+    if (!sourcingBriefItemRestsOnRoleBrain(brief, itemKey)) continue;
+    const { citations } = brief.items[itemKey];
+    if (citations.length === 0) return { itemKey, problem: "citation_missing" };
+    const allowed: readonly string[] =
+      sourcingBriefRoleBrainSectionsByItem[itemKey];
+    for (const citation of citations) {
+      if (
+        roleBrain.state !== "approved" ||
+        roleBrain.versionId === null ||
+        citation.roleBrainVersionId !== roleBrain.versionId ||
+        citation.roleBrainVersionId !== brief.roleBrainVersionId
+      ) {
+        return { itemKey, problem: "citation_wrong_version" };
+      }
+      if (!allowed.includes(citation.section)) {
+        return { itemKey, problem: "citation_section_mismatch" };
+      }
+      const read = roleBrain.items.some(
+        (line) =>
+          line.ordinal === citation.ordinal &&
+          line.section === citation.section,
+      );
+      if (!read) return { itemKey, problem: "citation_unknown" };
+    }
+  }
+  return null;
+}
+
+/**
+ * The brief pinned to the Role Brain version that is current now, so an answer
+ * the Role Brain fills can cite it. A brief that already rests on another
+ * version through a citation, a pending recommendation or a Role Brain
+ * education requirement keeps its pin: re-reading those answers is a separate
+ * step, and a pin that moved under them would orphan them.
+ */
+export function withCurrentRoleBrainVersion(
+  brief: SourcingBrief,
+  versionId: string | null,
+): SourcingBrief {
+  if (versionId === null || brief.roleBrainVersionId === versionId) {
+    return brief;
+  }
+  const pinned =
+    Object.values(brief.items).some((item) => item.citations.length > 0) ||
+    brief.items.education.requiredBecause?.kind === "role_brain" ||
+    (brief.pendingQuestion?.kind === "card" &&
+      brief.pendingQuestion.questions.some(
+        (question) => question.recommendedFrom.source === "role_brain",
+      ));
+  return pinned ? brief : { ...brief, roleBrainVersionId: versionId };
+}
+
+/**
+ * The brief with its pending question cleared once none of the items it waits
+ * on is still open. A card waits until every one of its items is answered or
+ * skipped; the given brief is not changed.
+ */
+export function clearResolvedPendingQuestion(
+  brief: SourcingBrief,
+): SourcingBrief {
+  if (brief.pendingQuestion === null) return brief;
+  const waiting = sourcingBriefPendingItemKeys(brief.pendingQuestion).some(
+    (key) => brief.items[key].status === "open",
+  );
+  return waiting ? brief : { ...brief, pendingQuestion: null };
+}
+
 const maximumRequirementLabelLength = 200;
 
 function companiesLabel(prefix: string, names: readonly string[]): string {
@@ -452,7 +567,6 @@ export type LoadSourcingBriefResult =
       briefId: string;
       createdAt: Date;
       ok: true;
-      readiness: SourcingBriefReadiness;
       source: SourcingBriefWriter;
       state: "loaded";
       versionNumber: number;
@@ -469,8 +583,9 @@ function readFailure(code: SourcingBriefReadError) {
 
 /**
  * The newest version of a Role's brief in a conversation, validated and, when
- * it was stored as version 1, upgraded to version 2 with the same answers, and
- * with its readiness worked out. A brief that no longer parses is
+ * it was stored as version 1, upgraded to version 2 with the same answers.
+ * Readiness needs the Role Brain's state, so the caller works it out with
+ * `sourcingBriefReadiness`. A brief that no longer parses is
  * `sourcing_brief_unreadable` and is never half read.
  */
 export async function loadSourcingBrief(
@@ -504,7 +619,6 @@ export async function loadSourcingBrief(
         briefId: loaded.record.briefId,
         createdAt: loaded.record.createdAt,
         ok: true as const,
-        readiness: sourcingBriefReadiness(parsed.data),
         source: loaded.record.source,
         state: "loaded" as const,
         versionNumber: loaded.record.versionNumber,
@@ -526,6 +640,11 @@ export type SaveSourcingBriefError =
   | Readonly<{
       code: "sourcing_brief_education_citation";
       problem: SourcingBriefEducationProblem;
+    }>
+  | Readonly<{
+      code: "sourcing_brief_role_brain_citation";
+      itemKey: SourcingBriefItemKey;
+      problem: SourcingBriefCitationProblem;
     }>
   | Readonly<{
       code: "sourcing_brief_protected_attribute";
@@ -596,9 +715,11 @@ function saveFailure(error: SaveSourcingBriefError) {
  * Role Brain is approved, the requirement that unlocks the Sourcing tab. Before
  * the database sees it the brief is parsed as a version 2 brief, screened for age and gender wording
  * the Member did not write, checked against the Role Brain item an education
- * requirement cites, and held to the companies the conversation's lookups
- * returned, whose names are then replaced with the lookups' own. The database
- * checks the writer, the focus, the version and the grounding again.
+ * requirement cites, checked for a Role Brain citation on each answer the Role
+ * Brain filled that this agent write added or changed, and held to the
+ * companies the conversation's lookups returned, whose names are then replaced
+ * with the lookups' own. The database checks the writer, the focus, the version
+ * and the grounding again.
  */
 export async function saveSourcingBrief(
   port: SourcingBriefPort & AgentRoleBriefPort,
@@ -716,6 +837,42 @@ export async function saveSourcingBrief(
     }
   }
 
+  if (command.source === "agent") {
+    // An answer the Member picked on a card is code-built from a question the
+    // ask tool already checked; only the agent's own Role Brain answers need a
+    // citation, and only when this write added or changed them.
+    const resting = sourcingBriefItemKeys.filter((key) =>
+      sourcingBriefItemRestsOnRoleBrain(brief, key),
+    );
+    if (resting.length > 0) {
+      const stored = await storedBrief();
+      if (!stored.ok) return saveFailure({ code: stored.code });
+      const previous = stored.brief;
+      const changed = resting.filter(
+        (key) =>
+          previous === null ||
+          JSON.stringify(previous.items[key]) !==
+            JSON.stringify(brief.items[key]),
+      );
+      const problem = sourcingBriefCitationProblem(
+        brief,
+        {
+          items: role.brief.roleBrain.items,
+          state: role.brief.roleBrain.state,
+          versionId: role.brief.roleBrain.versionId,
+        },
+        changed,
+      );
+      if (problem !== null) {
+        return saveFailure({
+          code: "sourcing_brief_role_brain_citation",
+          itemKey: problem.itemKey,
+          problem: problem.problem,
+        });
+      }
+    }
+  }
+
   if (sourcingBriefCompanyIds(brief).length > 0) {
     // A company the stored brief already holds passed this check when it was
     // saved, so it stays valid however many lookups have happened since: the
@@ -774,7 +931,7 @@ export async function saveSourcingBrief(
         briefId: saved.briefId,
         ok: true as const,
         outcome: saved.outcome,
-        readiness: sourcingBriefReadiness(brief),
+        readiness: sourcingBriefReadiness(brief, "approved"),
         versionNumber: saved.versionNumber,
       });
     case "conflict":
@@ -798,12 +955,23 @@ export async function saveSourcingBrief(
 
 /**
  * What a question card can save itself, because code can build the whole answer
- * exactly: "any" for an item that has one, a skip for an optional item, and a
- * list of companies a lookup in this chat returned. Anything the Member types or
- * picks as text goes to the agent in a message instead, which records it.
+ * exactly: "any" for an item that has one, a skip ("no preference") or
+ * "unknown" ("not sure") for any item, the card's recommended answer, one of a
+ * choice question's options, and a list of companies a lookup in this chat
+ * returned. Anything the Member types goes to the agent in a message instead,
+ * which records it.
  */
 export type MemberBriefAnswer =
-  | Readonly<{ itemKey: SourcingBriefItemKey; mode: "any" | "skip" }>
+  | Readonly<{
+      itemKey: SourcingBriefItemKey;
+      mode: "any" | "recommended" | "skip" | "unknown";
+    }>
+  | Readonly<{
+      itemKey: SourcingBriefItemKey;
+      mode: "option";
+      /** Zero-based, into the options of the card's question about the item. */
+      optionIndex: number;
+    }>
   | Readonly<{
       companyIds: readonly string[];
       itemKey: CompanyAnswerKey;
@@ -813,9 +981,11 @@ export type MemberBriefAnswer =
 
 export type MemberBriefAnswerRefusal =
   | "any_not_supported"
+  | "companies_not_supported"
   | "no_companies"
-  | "required_item_cannot_be_skipped"
-  | "companies_not_supported";
+  | "no_question"
+  | "no_such_option"
+  | "option_not_supported";
 
 /**
  * The name the brief holds a company under until `saveSourcingBrief` replaces it
@@ -823,7 +993,98 @@ export type MemberBriefAnswerRefusal =
  */
 const groundedNamePlaceholder = "Company";
 
-/** The brief with one item answered by the Member; the given brief is not changed. */
+const anyAnswers = {
+  company_type: {
+    any: true,
+    description: null,
+    fundingStages: [],
+    highGrowth: null,
+    industries: [],
+    minTotalRaisedUsd: null,
+  },
+  excluded_companies: {
+    any: true,
+    companies: [],
+    description: null,
+    quantifier: "any",
+  },
+  location: {
+    any: true,
+    countryCodes: [],
+    places: [],
+    relocationOk: null,
+    workMode: "any",
+  },
+  seniority: {
+    any: true,
+    leadsTeam: null,
+    levels: [],
+    maxYears: null,
+    minYears: null,
+  },
+  target_companies: {
+    any: true,
+    companies: [],
+    description: null,
+    quantifier: "any",
+  },
+} as const satisfies Partial<Record<SourcingBriefItemKey, unknown>>;
+
+function companiesAnswer(
+  quantifier: "any" | "current",
+  companies: readonly Readonly<{ name: string; providerCompanyId: string }>[],
+): SourcingBriefCompaniesAnswer {
+  return {
+    any: false,
+    companies: companies.map(({ name, providerCompanyId }) => ({
+      name,
+      providerCompanyId,
+    })),
+    description: null,
+    quantifier,
+  };
+}
+
+function memberItem(answer: unknown) {
+  return {
+    answer,
+    citations: [],
+    skipReason: null,
+    source: "member",
+    status: "answered",
+  };
+}
+
+function memberSkip(skipReason: "no_preference" | "unknown") {
+  return {
+    answer: null,
+    citations: [],
+    skipReason,
+    source: "member",
+    status: "skipped",
+  };
+}
+
+/** The card question about `itemKey` the brief waits on, if any. */
+function waitingQuestion(
+  brief: SourcingBrief,
+  itemKey: SourcingBriefItemKey,
+): SourcingBriefQuestion | null {
+  const { pendingQuestion } = brief;
+  if (pendingQuestion?.kind !== "card") return null;
+  return (
+    pendingQuestion.questions.find(
+      (question) => question.itemKey === itemKey,
+    ) ?? null
+  );
+}
+
+/**
+ * The brief with one item answered by the Member; the given brief is not
+ * changed. Every answer is the Member's, however it was picked, so it carries
+ * no citation. The pending question is cleared once nothing it waits on is
+ * still open.
+ */
 export function applyMemberBriefAnswer(
   brief: SourcingBrief,
   answer: MemberBriefAnswer,
@@ -832,76 +1093,67 @@ export function applyMemberBriefAnswer(
   | Readonly<{ ok: false; reason: MemberBriefAnswerRefusal }> {
   const { itemKey } = answer;
   let stored: unknown;
-  if (answer.mode === "skip") {
-    if (sourcingBriefSkipRefusal(brief, itemKey) !== null) {
-      return { ok: false, reason: "required_item_cannot_be_skipped" };
+  switch (answer.mode) {
+    case "skip":
+    case "unknown":
+      stored = memberSkip(answer.mode === "skip" ? "no_preference" : "unknown");
+      break;
+    case "companies":
+      if (answer.companyIds.length === 0) {
+        return { ok: false, reason: "no_companies" };
+      }
+      if (itemKey !== "target_companies" && itemKey !== "excluded_companies") {
+        return { ok: false, reason: "companies_not_supported" };
+      }
+      stored = memberItem(
+        companiesAnswer(
+          answer.quantifier,
+          answer.companyIds.map((providerCompanyId) => ({
+            name: groundedNamePlaceholder,
+            providerCompanyId,
+          })),
+        ),
+      );
+      break;
+    case "recommended":
+    case "option": {
+      const question = waitingQuestion(brief, itemKey);
+      if (question === null) return { ok: false, reason: "no_question" };
+      if (question.kind === "companies") {
+        if (answer.mode === "option") {
+          return { ok: false, reason: "option_not_supported" };
+        }
+        stored = memberItem(
+          companiesAnswer(
+            question.quantifier,
+            question.options
+              .filter((option) => option.recommended)
+              .map((option) => ({
+                name: option.label,
+                providerCompanyId: option.providerCompanyId,
+              })),
+          ),
+        );
+        break;
+      }
+      const chosen =
+        answer.mode === "option"
+          ? question.options[answer.optionIndex]
+          : question.options.find((option) => option.recommended);
+      if (chosen === undefined) return { ok: false, reason: "no_such_option" };
+      stored = memberItem(chosen.answer);
+      break;
     }
-    stored = {
-      answer: null,
-      citations: [],
-      skipReason: "no_preference",
-      source: "member",
-      status: "skipped",
-    };
-  } else if (answer.mode === "companies") {
-    if (answer.companyIds.length === 0)
-      return { ok: false, reason: "no_companies" };
-    if (itemKey !== "target_companies" && itemKey !== "excluded_companies") {
-      return { ok: false, reason: "companies_not_supported" };
+    case "any": {
+      const built = (
+        anyAnswers as Partial<Record<SourcingBriefItemKey, unknown>>
+      )[itemKey];
+      if (built === undefined) {
+        return { ok: false, reason: "any_not_supported" };
+      }
+      stored = memberItem(built);
+      break;
     }
-    stored = {
-      answer: {
-        any: false,
-        companies: answer.companyIds.map((providerCompanyId) => ({
-          name: groundedNamePlaceholder,
-          providerCompanyId,
-        })),
-        description: null,
-        quantifier: answer.quantifier,
-      },
-      citations: [],
-      skipReason: null,
-      source: "member",
-      status: "answered",
-    };
-  } else {
-    const anyAnswers: Partial<Record<SourcingBriefItemKey, unknown>> = {
-      excluded_companies: {
-        any: true,
-        companies: [],
-        description: null,
-        quantifier: "any",
-      },
-      location: {
-        any: true,
-        countryCodes: [],
-        places: [],
-        relocationOk: null,
-        workMode: "any",
-      },
-      seniority: {
-        any: true,
-        leadsTeam: null,
-        levels: [],
-        maxYears: null,
-        minYears: null,
-      },
-      target_companies: {
-        any: true,
-        companies: [],
-        description: null,
-        quantifier: "any",
-      },
-    };
-    const built = anyAnswers[itemKey];
-    if (built === undefined) return { ok: false, reason: "any_not_supported" };
-    stored = {
-      answer: built,
-      citations: [],
-      skipReason: null,
-      source: "member",
-      status: "answered",
-    };
   }
   const next = {
     ...brief,
@@ -915,11 +1167,6 @@ export function applyMemberBriefAnswer(
             }
           : stored,
     },
-    pendingQuestion: sourcingBriefPendingItemKeys(
-      brief.pendingQuestion,
-    ).includes(itemKey)
-      ? null
-      : brief.pendingQuestion,
   } as SourcingBrief;
-  return { brief: next, ok: true };
+  return { brief: clearResolvedPendingQuestion(next), ok: true };
 }

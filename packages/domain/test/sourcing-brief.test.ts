@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  roleBrainSections,
   sourcingBriefAnswerModes,
   sourcingBriefItemKeys,
+  sourcingBriefMaximumAskedQuestions,
   sourcingBriefOpenItems,
   sourcingBriefProgress,
+  sourcingBriefQuestionsLeft,
   sourcingBriefReadiness,
+  sourcingBriefReadinessBlockers,
   sourcingBriefRecommendationSources,
+  sourcingBriefRoleBrainSectionsByItem,
   sourcingBriefSkipReasons,
-  sourcingBriefSkipRefusal,
   sourcingBriefV1ItemKeys,
+  type RoleBrainApprovalState,
   type SourcingBriefItemKey,
   type SourcingBriefItemStatus,
   type SourcingBriefRuleInput,
@@ -24,6 +29,9 @@ type ItemSpec = Readonly<{
 function brief(
   overrides: Partial<Record<SourcingBriefItemKey, ItemSpec>> = {},
   educationRequiredBecause: unknown = null,
+  extra: Partial<
+    Pick<SourcingBriefRuleInput, "askedQuestionCount" | "pendingQuestion">
+  > = {},
 ): SourcingBriefRuleInput {
   const item = (key: SourcingBriefItemKey) => {
     const spec = overrides[key] ?? { status: "open" as const };
@@ -33,6 +41,7 @@ function brief(
     };
   };
   return {
+    askedQuestionCount: extra.askedQuestionCount ?? 0,
     items: {
       company_type: item("company_type"),
       compensation: item("compensation"),
@@ -46,131 +55,116 @@ function brief(
       seniority: item("seniority"),
       target_companies: item("target_companies"),
     },
+    pendingQuestion: extra.pendingQuestion ?? null,
   };
 }
 
-const requiredAnswered = {
-  excluded_companies: { status: "answered" },
-  location: { status: "answered" },
-  seniority: { status: "answered" },
-  target_companies: { status: "answered" },
-} as const;
+const everyItem = (status: SourcingBriefItemStatus) =>
+  Object.fromEntries(sourcingBriefItemKeys.map((key) => [key, { status }]));
+
+const waitingItem = { itemKey: "location", kind: "item" };
+const waitingCard = { kind: "card", questions: [{ itemKey: "location" }] };
 
 describe("sourcing brief readiness", () => {
-  it("is not ready while any required item is open, and names each one", () => {
-    expect(sourcingBriefReadiness(brief())).toEqual({
-      openRequiredItems: [
+  it("is ready when every item is open, the Role Brain is approved and no card waits", () => {
+    expect(sourcingBriefReadiness(brief(), "approved")).toEqual({
+      blockers: [],
+      openItems: [
         "target_companies",
+        "company_type",
         "excluded_companies",
         "location",
         "seniority",
+        "compensation",
+        "must_haves",
       ],
-      ready: false,
-    });
-    for (const open of [
-      "target_companies",
-      "excluded_companies",
-      "location",
-      "seniority",
-    ] as const) {
-      const readiness = sourcingBriefReadiness(
-        brief({ ...requiredAnswered, [open]: { status: "open" } }),
-      );
-      expect(readiness.ready).toBe(false);
-      expect(readiness.openRequiredItems).toEqual([open]);
-    }
-  });
-
-  it("is ready once every required item is answered, whatever the answer says", () => {
-    expect(sourcingBriefReadiness(brief(requiredAnswered))).toEqual({
-      openRequiredItems: [],
       ready: true,
     });
   });
 
-  it("leaves compensation and must-haves optional", () => {
-    const readiness = sourcingBriefReadiness(
-      brief({
-        ...requiredAnswered,
-        compensation: { status: "open" },
-        must_haves: { status: "skipped" },
-      }),
-    );
-    expect(readiness.ready).toBe(true);
+  it("is ready when every item is skipped or answered", () => {
+    expect(
+      sourcingBriefReadiness(brief(everyItem("skipped")), "approved"),
+    ).toEqual({ blockers: [], openItems: [], ready: true });
+    expect(
+      sourcingBriefReadiness(brief(everyItem("answered")), "approved").ready,
+    ).toBe(true);
   });
 
-  it("never treats a skip as the answer to a required item", () => {
-    const readiness = sourcingBriefReadiness(
-      brief({ ...requiredAnswered, location: { status: "skipped" } }),
-    );
-    expect(readiness).toEqual({
-      openRequiredItems: ["location"],
-      ready: false,
-    });
+  it("names each Role Brain state that is not approved as a blocker", () => {
+    const blocked = {
+      absent: "role_brain_not_extracted",
+      changed_since_approval: "role_brain_changed_since_approval",
+      not_approved: "role_brain_not_approved",
+    } as const satisfies Record<
+      Exclude<RoleBrainApprovalState, "approved">,
+      string
+    >;
+    for (const [state, blocker] of Object.entries(blocked)) {
+      const readiness = sourcingBriefReadiness(
+        brief(everyItem("answered")),
+        state as RoleBrainApprovalState,
+      );
+      expect(readiness.blockers).toEqual([blocker]);
+      expect(readiness.ready).toBe(false);
+    }
   });
 
-  it("requires education only when a Role Brain item or the Member says so", () => {
-    const answered = { ...requiredAnswered };
-    expect(sourcingBriefReadiness(brief(answered)).ready).toBe(true);
+  it("is not ready while a card or an item question waits, in either stored form", () => {
+    for (const pendingQuestion of [waitingItem, waitingCard]) {
+      expect(
+        sourcingBriefReadiness(
+          brief({}, null, { pendingQuestion }),
+          "approved",
+        ),
+      ).toMatchObject({ blockers: ["question_waiting"], ready: false });
+    }
+  });
+
+  it("reports the Role Brain blocker before the waiting question", () => {
+    expect(
+      sourcingBriefReadiness(
+        brief({}, null, { pendingQuestion: waitingCard }),
+        "not_approved",
+      ).blockers,
+    ).toEqual(["role_brain_not_approved", "question_waiting"]);
+  });
+
+  it("lists every blocker the readiness can carry", () => {
+    expect(sourcingBriefReadinessBlockers).toEqual([
+      "role_brain_not_extracted",
+      "role_brain_not_approved",
+      "role_brain_changed_since_approval",
+      "question_waiting",
+    ]);
+  });
+
+  it("brings education into play only when it is required or already resolved", () => {
+    expect(sourcingBriefOpenItems(brief())).not.toContain("education");
     for (const because of [
       { kind: "role_brain", ordinal: 3, roleBrainVersionId: "v" },
       { kind: "member" },
     ]) {
-      expect(sourcingBriefReadiness(brief(answered, because))).toEqual({
-        openRequiredItems: ["education"],
-        ready: false,
-      });
-      expect(
-        sourcingBriefReadiness(
-          brief({ ...answered, education: { status: "answered" } }, because),
-        ).ready,
-      ).toBe(true);
-    }
-  });
-
-  it("stops requiring education when the Member turns the requirement off", () => {
-    expect(
-      sourcingBriefReadiness(
-        brief({ ...requiredAnswered, education: { status: "open" } }, null),
-      ).ready,
-    ).toBe(true);
-  });
-});
-
-describe("skipping an item", () => {
-  it("refuses a required item and allows an optional one", () => {
-    const base = brief();
-    for (const key of [
-      "target_companies",
-      "excluded_companies",
-      "location",
-      "seniority",
-    ] as const) {
-      expect(sourcingBriefSkipRefusal(base, key)).toBe(
-        "required_item_cannot_be_skipped",
+      expect(sourcingBriefOpenItems(brief({}, because))).toContain("education");
+      expect(sourcingBriefReadiness(brief({}, because), "approved").ready).toBe(
+        true,
       );
     }
-    for (const key of ["compensation", "must_haves", "education"] as const) {
-      expect(sourcingBriefSkipRefusal(base, key)).toBeNull();
-    }
-  });
-
-  it("refuses education once it is required and allows it again when the Member drops it", () => {
     expect(
-      sourcingBriefSkipRefusal(brief({}, { kind: "member" }), "education"),
-    ).toBe("required_item_cannot_be_skipped");
-    expect(sourcingBriefSkipRefusal(brief({}, null), "education")).toBeNull();
+      sourcingBriefOpenItems(brief({ education: { status: "skipped" } })),
+    ).not.toContain("education");
   });
 });
 
 describe("open items and progress", () => {
-  it("lists open required items first, then optional ones, in the order asked", () => {
+  it("lists open items in the order asked", () => {
     expect(
       sourcingBriefOpenItems(
         brief({ location: { status: "answered" } }, { kind: "member" }),
       ),
     ).toEqual([
       "target_companies",
+      "company_type",
       "excluded_companies",
       "seniority",
       "education",
@@ -194,13 +188,6 @@ describe("open items and progress", () => {
     ).toEqual({ aboutTotal: 6, questionNumber: 3 });
   });
 
-  it("grows the total when education becomes required", () => {
-    expect(sourcingBriefProgress(brief({}, { kind: "member" }))).toEqual({
-      aboutTotal: 7,
-      questionNumber: 1,
-    });
-  });
-
   it("does not count what a Brain already answered as a question", () => {
     expect(
       sourcingBriefProgress(
@@ -209,15 +196,79 @@ describe("open items and progress", () => {
           seniority: { source: "company_brain", status: "answered" },
         }),
       ),
-    ).toEqual({ aboutTotal: 4, questionNumber: 1 });
+    ).toEqual({ aboutTotal: 5, questionNumber: 1 });
   });
 
-  it("never reports a question number above the total", () => {
-    const every = Object.fromEntries(
-      sourcingBriefItemKeys.map((key) => [key, { status: "answered" }]),
-    );
-    const progress = sourcingBriefProgress(brief(every, { kind: "member" }));
-    expect(progress).toEqual({ aboutTotal: 7, questionNumber: 7 });
+  it("caps the total at the questions a brief may ask", () => {
+    expect(sourcingBriefProgress(brief({}, { kind: "member" }))).toEqual({
+      aboutTotal: 6,
+      questionNumber: 1,
+    });
+    expect(
+      sourcingBriefProgress(brief(everyItem("answered"), { kind: "member" })),
+    ).toEqual({ aboutTotal: 6, questionNumber: 6 });
+  });
+
+  it("has nothing to ask when a Brain answered every item", () => {
+    expect(
+      sourcingBriefProgress(
+        brief(
+          Object.fromEntries(
+            sourcingBriefItemKeys.map((key) => [
+              key,
+              { source: "role_brain", status: "answered" },
+            ]),
+          ),
+        ),
+      ),
+    ).toEqual({ aboutTotal: 0, questionNumber: 0 });
+  });
+});
+
+describe("questions left", () => {
+  it("counts down from the cap and stops at zero", () => {
+    expect(sourcingBriefMaximumAskedQuestions).toBe(6);
+    for (const [asked, left] of [
+      [0, 6],
+      [4, 2],
+      [6, 0],
+      [9, 0],
+    ] as const) {
+      expect(
+        sourcingBriefQuestionsLeft(
+          brief({}, null, { askedQuestionCount: asked }),
+        ),
+      ).toBe(left);
+    }
+  });
+});
+
+describe("Role Brain sections by item", () => {
+  it("names at least one real section for every item", () => {
+    expect(
+      Object.keys(sourcingBriefRoleBrainSectionsByItem).toSorted(),
+    ).toEqual([...sourcingBriefItemKeys].toSorted());
+    for (const key of sourcingBriefItemKeys) {
+      const sections: readonly string[] =
+        sourcingBriefRoleBrainSectionsByItem[key];
+      expect(sections.length).toBeGreaterThan(0);
+      for (const section of sections) {
+        expect(roleBrainSections as readonly string[]).toContain(section);
+      }
+    }
+  });
+
+  it("reads each item from the sections that can support it", () => {
+    expect(sourcingBriefRoleBrainSectionsByItem).toEqual({
+      compensation: ["salary_band"],
+      company_type: ["target_company", "target_background"],
+      education: ["must_have", "nice_to_have", "target_background"],
+      excluded_companies: ["anti_pattern"],
+      location: ["location_rule"],
+      must_haves: ["must_have", "anti_pattern"],
+      seniority: ["seniority", "must_have", "target_background"],
+      target_companies: ["target_company", "target_background"],
+    });
   });
 });
 
@@ -254,33 +305,5 @@ describe("sourcing brief v2 vocabulary", () => {
       "recommended",
       "option",
     ]);
-  });
-});
-
-describe("the company_type item", () => {
-  it("is never required, so readiness does not name it", () => {
-    expect(sourcingBriefReadiness(brief()).openRequiredItems).not.toContain(
-      "company_type",
-    );
-    expect(
-      sourcingBriefReadiness(
-        brief({ ...requiredAnswered, company_type: { status: "open" } }),
-      ).ready,
-    ).toBe(true);
-  });
-
-  it("is not an open item and does not move the progress", () => {
-    expect(sourcingBriefOpenItems(brief())).not.toContain("company_type");
-    expect(sourcingBriefProgress(brief())).toEqual(
-      sourcingBriefProgress(brief({ company_type: { status: "answered" } })),
-    );
-    expect(sourcingBriefProgress(brief())).toEqual({
-      aboutTotal: 6,
-      questionNumber: 1,
-    });
-  });
-
-  it("may be skipped", () => {
-    expect(sourcingBriefSkipRefusal(brief(), "company_type")).toBeNull();
   });
 });

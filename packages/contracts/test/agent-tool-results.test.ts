@@ -253,8 +253,10 @@ const samples = {
     briefId: null,
     progress: { aboutTotal: 6, questionNumber: 1 },
     readiness: {
-      openRequiredItems: [
+      blockers: ["question_waiting"],
+      openItems: [
         "target_companies",
+        "company_type",
         "excluded_companies",
         "location",
         "seniority",
@@ -826,6 +828,25 @@ describe("tool result data schemas", () => {
     ).toBe(false);
   });
 
+  it("reads a Role brief item with and without an ordinal", () => {
+    const brief = samples.role_brief;
+    const parse = (items: unknown) =>
+      toolResultDataSchemas.role_brief.safeParse({
+        ...brief,
+        roleBrain: { ...brief.roleBrain, items },
+      }).success;
+    expect(parse([{ ordinal: 2, section: "must_have", text: "Owns" }])).toBe(
+      true,
+    );
+    expect(parse([{ section: "must_have", text: "Owns" }])).toBe(true);
+    expect(parse([{ ordinal: -1, section: "must_have", text: "Owns" }])).toBe(
+      false,
+    );
+    expect(parse([{ ordinal: 1.5, section: "must_have", text: "Owns" }])).toBe(
+      false,
+    );
+  });
+
   it("bounds the Company Brain's sections, items and text and keeps sources out", () => {
     const brain = samples.company_brain;
     const parse = (value: unknown) =>
@@ -1011,6 +1032,22 @@ describe("tool result envelope schemas", () => {
 
 describe("the sourcing_brief result", () => {
   const schema = toolResultDataSchemas.sourcing_brief;
+
+  it("reads a readiness in the new and in the stored legacy shape", () => {
+    const parse = (readiness: unknown) =>
+      schema.safeParse({ ...samples.sourcing_brief, readiness }).success;
+    expect(parse({ blockers: [], openItems: [], ready: true })).toBe(true);
+    expect(parse({ ready: true })).toBe(true);
+    expect(
+      parse({ openRequiredItems: ["target_companies"], ready: false }),
+    ).toBe(true);
+    expect(parse({ blockers: ["role_brain_not_approved"], ready: false })).toBe(
+      true,
+    );
+    expect(parse({ blockers: ["salary"], ready: false })).toBe(false);
+    expect(parse({ openItems: ["salary"], ready: false })).toBe(false);
+    expect(parse({ ready: false, surprise: true })).toBe(false);
+  });
 
   it("refuses a brief of an unknown version and a readiness that names no item", () => {
     expect(

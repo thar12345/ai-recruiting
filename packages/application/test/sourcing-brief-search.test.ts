@@ -99,6 +99,7 @@ const context = {
     ["exa-9", "Initech"],
   ]),
   maximumCostMicroUsd: sourcingRunDefaultCostCapMicroUsd,
+  roleBrainState: "approved" as const,
 };
 
 function compiled(brief: SourcingBrief, model = input()) {
@@ -346,15 +347,217 @@ describe("compiling a brief into a search", () => {
     ]);
   });
 
-  it("refuses a brief that is not ready", () => {
-    const result = compileSourcingBriefSearch(
-      emptySourcingBrief(versionId),
-      input(),
-      context,
+  it("compiles a brief with every item open once the Role Brain is approved", () => {
+    const { spec } = compiled(emptySourcingBrief(versionId));
+    expect(spec.requirements).toEqual([]);
+    expect(spec.ranking).toEqual([]);
+  });
+
+  it("compiles nothing for a skipped item", () => {
+    const skipped = (skipReason: "no_preference" | "unknown") => ({
+      answer: null,
+      citations: [],
+      skipReason,
+      source: "member" as const,
+      status: "skipped" as const,
+    });
+    const { spec } = compiled(
+      readyBrief({
+        company_type: skipped("unknown"),
+        location: skipped("no_preference"),
+        target_companies: skipped("unknown"),
+      }),
     );
-    expect(result).toEqual({
+    expect(spec.requirements).toEqual([]);
+    expect(spec.ranking).toEqual([]);
+  });
+
+  it("refuses while a question waits or the Role Brain is not approved", () => {
+    const waiting: SourcingBrief = {
+      ...emptySourcingBrief(versionId),
+      pendingQuestion: {
+        itemKey: "location",
+        kind: "item",
+        toolCallId: "22222222-2222-4222-8222-222222222222",
+        turnId: "33333333-3333-4333-8333-333333333333",
+      },
+    };
+    expect(compileSourcingBriefSearch(waiting, input(), context)).toEqual({
       ok: false,
       refusal: { reason: "brief_not_ready" },
+    });
+    for (const roleBrainState of [
+      "absent",
+      "not_approved",
+      "changed_since_approval",
+    ] as const) {
+      expect(
+        compileSourcingBriefSearch(emptySourcingBrief(versionId), input(), {
+          ...context,
+          roleBrainState,
+        }),
+      ).toEqual({ ok: false, refusal: { reason: "brief_not_ready" } });
+    }
+  });
+
+  it("turns a company type into one ranking preference about the current employer", () => {
+    const { spec } = compiled(
+      readyBrief({
+        company_type: answered({
+          any: false,
+          description: "seed-stage fintechs",
+          fundingStages: ["seed", "series_a"],
+          highGrowth: true,
+          industries: ["fintech", "payments"],
+          minTotalRaisedUsd: 10_000_000,
+        }),
+      }),
+      input({ preferences: ["Fintech experience"] }),
+    );
+    expect(spec.requirements).toEqual([]);
+    expect(spec.ranking.map((criterion) => criterion.text)).toEqual([
+      "Works at a company that matches seed-stage fintechs, works in fintech or payments, is at the seed or Series A funding stage, has raised at least $10,000,000 and is growing fast",
+      "Fintech experience",
+    ]);
+    expect(spec.ranking[0]).toMatchObject({
+      kind: "judgement",
+      weight: "medium",
+    });
+  });
+
+  it("says a single company-type fact plainly and reads highGrowth false as a fact", () => {
+    const only = (answer: object) =>
+      compiled(
+        readyBrief({
+          company_type: answered({
+            any: false,
+            description: null,
+            fundingStages: [],
+            highGrowth: null,
+            industries: [],
+            minTotalRaisedUsd: null,
+            ...answer,
+          }),
+        }),
+      ).spec.ranking.map((criterion) => criterion.text);
+    expect(only({ industries: ["fintech"] })).toEqual([
+      "Works at a company that works in fintech",
+    ]);
+    expect(only({ highGrowth: false })).toEqual([
+      "Works at a company that is not a high-growth company",
+    ]);
+  });
+
+  it("compiles nothing for a company type answered any", () => {
+    const { spec } = compiled(
+      readyBrief({
+        company_type: answered({
+          any: true,
+          description: null,
+          fundingStages: [],
+          highGrowth: null,
+          industries: [],
+          minTotalRaisedUsd: null,
+        }),
+      }),
+    );
+    expect(spec.ranking).toEqual([]);
+  });
+
+  it("de-duplicates a company type the agent also lists as a preference", () => {
+    const text = "Works at a company that works in fintech";
+    const { spec } = compiled(
+      readyBrief({
+        company_type: answered({
+          any: false,
+          description: null,
+          fundingStages: [],
+          highGrowth: null,
+          industries: ["fintech"],
+          minTotalRaisedUsd: null,
+        }),
+      }),
+      input({ preferences: [text] }),
+    );
+    expect(spec.ranking.map((criterion) => criterion.text)).toEqual([text]);
+  });
+
+  it("refuses a company type that is longer than a criterion holds", () => {
+    expect(
+      compileSourcingBriefSearch(
+        readyBrief({
+          company_type: answered({
+            any: false,
+            description: "a".repeat(290),
+            fundingStages: [],
+            highGrowth: null,
+            industries: [],
+            minTotalRaisedUsd: null,
+          }),
+        }),
+        input(),
+        context,
+      ),
+    ).toEqual({ ok: false, refusal: { reason: "brief_text_too_long" } });
+  });
+
+  it("counts a company type against the twelve judgement criteria", () => {
+    const brief = readyBrief({
+      company_type: answered({
+        any: false,
+        description: null,
+        fundingStages: [],
+        highGrowth: true,
+        industries: [],
+        minTotalRaisedUsd: null,
+      }),
+      must_haves: answered({
+        mustHaves: Array.from({ length: 10 }, (_, index) => ({
+          origin: "member" as const,
+          text: `Must have number ${String(index)}`,
+        })),
+      }),
+    });
+    expect(
+      compileSourcingBriefSearch(
+        brief,
+        input({ preferences: ["One"] }),
+        context,
+      ).ok,
+    ).toBe(true);
+    expect(
+      compileSourcingBriefSearch(
+        brief,
+        input({ preferences: ["One", "Two"] }),
+        context,
+      ),
+    ).toEqual({
+      ok: false,
+      refusal: { reason: "brief_too_many_requirements" },
+    });
+  });
+
+  it("makes a Role Brain answer an agent-origin requirement", () => {
+    const { spec } = compiled(
+      readyBrief({
+        target_companies: {
+          answer: companies([["exa-1", "Acme"]], "current"),
+          citations: [
+            {
+              ordinal: 0,
+              roleBrainVersionId: versionId,
+              section: "target_company",
+            },
+          ],
+          skipReason: null,
+          source: "role_brain",
+          status: "answered",
+        },
+      }),
+    );
+    expect(spec.requirements[0]).toMatchObject({
+      id: "brief-target-companies",
+      origin: "agent",
     });
   });
 

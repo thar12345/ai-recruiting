@@ -157,7 +157,7 @@ const base: Omit<SaveSourcingBriefCommand, "briefJson"> = {
 describe("loadSourcingBrief", () => {
   const query = { ...actor, conversationId: id(3), roleId: id(4) };
 
-  it("validates the stored brief and works out its readiness", async () => {
+  it("validates the stored brief and leaves readiness to the caller", async () => {
     const stored = briefWith({
       target_companies: targets([["exa-1", "Acme Corporation"]]),
     });
@@ -181,10 +181,7 @@ describe("loadSourcingBrief", () => {
       state: "loaded",
       versionNumber: 4,
     });
-    expect(result.ok && result.state === "loaded" && result.readiness).toEqual({
-      openRequiredItems: ["excluded_companies", "location", "seniority"],
-      ready: false,
-    });
+    expect(result).not.toHaveProperty("readiness");
   });
 
   it("reads a stored version 1 brief as version 2 with the same answers", async () => {
@@ -265,10 +262,6 @@ describe("loadSourcingBrief", () => {
       ...v1.pendingQuestion,
       kind: "item",
     });
-    expect(result.readiness.openRequiredItems).toEqual([
-      "excluded_companies",
-      "seniority",
-    ]);
   });
 
   it("reports none and maps each refusal", async () => {
@@ -720,7 +713,7 @@ describe("saveSourcingBrief", () => {
               {
                 ordinal: 0,
                 roleBrainVersionId: citationVersionId,
-                section: "must_have",
+                section: "location_rule",
               },
             ],
             skipReason: null,
@@ -730,14 +723,26 @@ describe("saveSourcingBrief", () => {
         },
         brainVersionId,
       );
-    const port = ports();
+    const locationRule = roleOutcome({
+      roleBrain: {
+        items: [
+          {
+            ordinal: 0,
+            section: "location_rule",
+            text: "Remote within Germany",
+            truncated: false,
+          },
+        ],
+      },
+    });
+    const port = ports({ role: locationRule });
     expect(
       await saveSourcingBrief(port, {
         ...base,
         briefJson: cited(brainVersionId),
       }),
     ).toMatchObject({ ok: true });
-    const refused = ports();
+    const refused = ports({ role: locationRule });
     expect(
       await saveSourcingBrief(refused, { ...base, briefJson: cited(id(51)) }),
     ).toEqual({ error: { code: "sourcing_brief_invalid" }, ok: false });
@@ -962,24 +967,105 @@ describe("applyMemberBriefAnswer", () => {
     expect(other.ok && other.brief.pendingQuestion).toEqual(card);
   });
 
-  it("skips an optional item and refuses to skip a required one", () => {
-    const skipped = applyMemberBriefAnswer(base, {
-      itemKey: "compensation",
-      mode: "skip",
+  it("skips any item as no preference, education requirement kept", () => {
+    for (const itemKey of [
+      "target_companies",
+      "company_type",
+      "excluded_companies",
+      "location",
+      "seniority",
+      "education",
+      "compensation",
+      "must_haves",
+    ] as const) {
+      const skipped = applyMemberBriefAnswer(base, { itemKey, mode: "skip" });
+      expect(skipped.ok, itemKey).toBe(true);
+      if (!skipped.ok) continue;
+      expect(sourcingBriefV2Schema.safeParse(skipped.brief).success).toBe(true);
+      expect(skipped.brief.items[itemKey]).toMatchObject({
+        answer: null,
+        citations: [],
+        skipReason: "no_preference",
+        source: "member",
+        status: "skipped",
+      });
+    }
+  });
+
+  it("records not sure as a skip with the unknown reason", () => {
+    for (const itemKey of ["target_companies", "location"] as const) {
+      const result = applyMemberBriefAnswer(base, { itemKey, mode: "unknown" });
+      expect(result.ok && result.brief.items[itemKey]).toEqual({
+        answer: null,
+        citations: [],
+        skipReason: "unknown",
+        source: "member",
+        status: "skipped",
+      });
+    }
+  });
+
+  it("keeps an education requirement when the Member skips education", () => {
+    const required = {
+      ...emptySourcingBrief(brainVersionId),
+      items: {
+        ...emptySourcingBrief(brainVersionId).items,
+        education: {
+          answer: null,
+          citations: [],
+          requiredBecause: { kind: "member" as const },
+          skipReason: null,
+          source: null,
+          status: "open" as const,
+        },
+      },
+    };
+    const result = applyMemberBriefAnswer(required, {
+      itemKey: "education",
+      mode: "unknown",
     });
-    expect(skipped.ok && skipped.brief.items.compensation).toEqual({
-      answer: null,
-      citations: [],
-      skipReason: "no_preference",
-      source: "member",
+    expect(result.ok && result.brief.items.education).toMatchObject({
+      requiredBecause: { kind: "member" },
+      skipReason: "unknown",
       status: "skipped",
     });
     expect(
-      applyMemberBriefAnswer(base, { itemKey: "location", mode: "skip" }),
-    ).toEqual({
-      ok: false,
-      reason: "required_item_cannot_be_skipped",
+      sourcingBriefV2Schema.safeParse(result.ok && result.brief).success,
+    ).toBe(true);
+  });
+
+  it('answers company type "any" and still refuses it for the items with no any', () => {
+    const result = applyMemberBriefAnswer(base, {
+      itemKey: "company_type",
+      mode: "any",
     });
+    expect(result.ok && result.brief.items.company_type).toEqual({
+      answer: {
+        any: true,
+        description: null,
+        fundingStages: [],
+        highGrowth: null,
+        industries: [],
+        minTotalRaisedUsd: null,
+      },
+      citations: [],
+      skipReason: null,
+      source: "member",
+      status: "answered",
+    });
+    expect(
+      sourcingBriefV2Schema.safeParse(result.ok && result.brief).success,
+    ).toBe(true);
+    for (const itemKey of [
+      "education",
+      "compensation",
+      "must_haves",
+    ] as const) {
+      expect(applyMemberBriefAnswer(base, { itemKey, mode: "any" })).toEqual({
+        ok: false,
+        reason: "any_not_supported",
+      });
+    }
   });
 
   it("names the chosen companies by id for the save to ground, and keeps the brief it was given", () => {
@@ -1008,5 +1094,414 @@ describe("applyMemberBriefAnswer", () => {
         quantifier: "any",
       }),
     ).toEqual({ ok: false, reason: "no_companies" });
+  });
+});
+
+describe("applyMemberBriefAnswer on a question card", () => {
+  const seniorityAnswer = (level: "mid" | "senior") => ({
+    any: false,
+    leadsTeam: null,
+    levels: [level],
+    maxYears: null,
+    minYears: null,
+  });
+  const card = sourcingBriefPendingQuestionSchema.parse({
+    kind: "card",
+    questions: [
+      {
+        itemKey: "seniority",
+        kind: "choice",
+        options: [
+          { answer: seniorityAnswer("mid"), label: "Mid", recommended: false },
+          {
+            answer: seniorityAnswer("senior"),
+            label: "Senior",
+            recommended: true,
+          },
+        ],
+        recommendedFrom: { source: "agent" },
+        text: "How senior?",
+      },
+      {
+        itemKey: "target_companies",
+        kind: "companies",
+        options: [
+          { label: "Acme", providerCompanyId: "exa-1", recommended: true },
+          { label: "Globex", providerCompanyId: "exa-2", recommended: true },
+          { label: "Initech", providerCompanyId: "exa-3", recommended: false },
+        ],
+        quantifier: "current",
+        recommendedFrom: { source: "job_description" },
+        text: "Which companies?",
+      },
+    ],
+    toolCallId: id(8),
+    turnId: id(9),
+  });
+  const waiting = { ...emptySourcingBrief(null), pendingQuestion: card };
+
+  it("takes the recommended answer of a choice question as the Member's", () => {
+    const result = applyMemberBriefAnswer(waiting, {
+      itemKey: "seniority",
+      mode: "recommended",
+    });
+    expect(result.ok && result.brief.items.seniority).toEqual({
+      answer: seniorityAnswer("senior"),
+      citations: [],
+      skipReason: null,
+      source: "member",
+      status: "answered",
+    });
+    expect(result.ok && result.brief.pendingQuestion).toEqual(card);
+  });
+
+  it("takes the recommended companies, named by their option labels, with the question's quantifier", () => {
+    const result = applyMemberBriefAnswer(waiting, {
+      itemKey: "target_companies",
+      mode: "recommended",
+    });
+    expect(result.ok && result.brief.items.target_companies).toMatchObject({
+      answer: {
+        any: false,
+        companies: [
+          { name: "Acme", providerCompanyId: "exa-1" },
+          { name: "Globex", providerCompanyId: "exa-2" },
+        ],
+        description: null,
+        quantifier: "current",
+      },
+      source: "member",
+      status: "answered",
+    });
+    expect(
+      sourcingBriefV2Schema.safeParse(result.ok && result.brief).success,
+    ).toBe(true);
+  });
+
+  it("takes a chosen option, and refuses an index the question does not have", () => {
+    const chosen = applyMemberBriefAnswer(waiting, {
+      itemKey: "seniority",
+      mode: "option",
+      optionIndex: 0,
+    });
+    expect(chosen.ok && chosen.brief.items.seniority.answer).toEqual(
+      seniorityAnswer("mid"),
+    );
+    for (const optionIndex of [2, -1, 1.5]) {
+      expect(
+        applyMemberBriefAnswer(waiting, {
+          itemKey: "seniority",
+          mode: "option",
+          optionIndex,
+        }),
+      ).toEqual({ ok: false, reason: "no_such_option" });
+    }
+  });
+
+  it("refuses an option on a companies question, which is answered by recommended or companies", () => {
+    expect(
+      applyMemberBriefAnswer(waiting, {
+        itemKey: "target_companies",
+        mode: "option",
+        optionIndex: 0,
+      }),
+    ).toEqual({ ok: false, reason: "option_not_supported" });
+  });
+
+  it("refuses recommended and option with no card question about the item", () => {
+    const single = {
+      ...emptySourcingBrief(null),
+      pendingQuestion: {
+        itemKey: "seniority" as const,
+        kind: "item" as const,
+        toolCallId: id(8),
+        turnId: id(9),
+      },
+    };
+    for (const brief of [emptySourcingBrief(null), single, waiting]) {
+      for (const answer of [
+        { itemKey: "location", mode: "recommended" },
+        { itemKey: "location", mode: "option", optionIndex: 0 },
+      ] as const) {
+        expect(applyMemberBriefAnswer(brief, answer)).toEqual({
+          ok: false,
+          reason: "no_question",
+        });
+      }
+    }
+    expect(
+      applyMemberBriefAnswer(single, {
+        itemKey: "seniority",
+        mode: "recommended",
+      }),
+    ).toEqual({ ok: false, reason: "no_question" });
+  });
+
+  it("clears the card only when every one of its items is resolved", () => {
+    const first = applyMemberBriefAnswer(waiting, {
+      itemKey: "seniority",
+      mode: "recommended",
+    });
+    expect(first.ok && first.brief.pendingQuestion).not.toBeNull();
+    if (!first.ok) return;
+    const second = applyMemberBriefAnswer(first.brief, {
+      itemKey: "target_companies",
+      mode: "unknown",
+    });
+    expect(second.ok && second.brief.pendingQuestion).toBeNull();
+  });
+
+  it("changes nothing in the brief it was given", () => {
+    const before = JSON.stringify(waiting);
+    applyMemberBriefAnswer(waiting, { itemKey: "seniority", mode: "skip" });
+    expect(JSON.stringify(waiting)).toBe(before);
+  });
+});
+
+describe("saveSourcingBrief and Role Brain citations", () => {
+  const roleBrainLocation = (
+    citations: Items["location"]["citations"],
+  ): Items["location"] => ({
+    answer: {
+      any: false,
+      countryCodes: ["DE"],
+      places: [],
+      relocationOk: null,
+      workMode: "remote",
+    },
+    citations,
+    skipReason: null,
+    source: "role_brain",
+    status: "answered",
+  });
+  const role = (items: readonly { ordinal: number; section: string }[]) =>
+    roleOutcome({
+      roleBrain: {
+        itemCount: items.length,
+        items: items.map((item) => ({
+          ...item,
+          text: "Remote within Germany",
+          truncated: false,
+        })),
+      },
+    });
+  const withLocationRule = role([{ ordinal: 2, section: "location_rule" }]);
+  const cite = (
+    ordinal: number,
+    section: Items["location"]["citations"][number]["section"] = "location_rule",
+  ) => ({
+    ordinal,
+    roleBrainVersionId: brainVersionId,
+    section,
+  });
+  const save = (
+    port: ReturnType<typeof ports>,
+    items: Partial<Items>,
+    command: Partial<SaveSourcingBriefCommand> = {},
+  ) =>
+    saveSourcingBrief(port, {
+      ...base,
+      briefJson: briefWith(items, brainVersionId),
+      ...command,
+    });
+
+  it("saves a Role Brain answer that cites a line of the approved version", async () => {
+    const port = ports({ role: withLocationRule });
+    expect(
+      await save(port, { location: roleBrainLocation([cite(2)]) }),
+    ).toMatchObject({
+      ok: true,
+      outcome: "saved",
+      readiness: { blockers: [], ready: true },
+    });
+    expect(
+      port.saveAgentSourcingBrief.mock.calls[0]![0].briefJson.items.location,
+    ).toMatchObject({ citations: [cite(2)], source: "role_brain" });
+  });
+
+  it.each<[string, Items["location"]["citations"], string]>([
+    ["no citation", [], "citation_missing"],
+    [
+      "a line of another section",
+      [cite(2, "salary_band")],
+      "citation_section_mismatch",
+    ],
+    ["a line the version lacks", [cite(9)], "citation_unknown"],
+  ])(
+    "refuses a Role Brain answer with %s, before the database sees it",
+    async (_name, citations, problem) => {
+      const port = ports({ role: withLocationRule });
+      expect(
+        await save(port, {
+          location: roleBrainLocation(citations),
+        }),
+      ).toEqual({
+        error: {
+          code: "sourcing_brief_role_brain_citation",
+          itemKey: "location",
+          problem,
+        },
+        ok: false,
+      });
+      expect(port.saveAgentSourcingBrief).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses a Role Brain answer when the Role Brain is no longer the approved version the brief names", async () => {
+    const port = ports({
+      role: roleOutcome({ roleBrain: { versionId: id(51) } }),
+    });
+    expect(
+      await save(port, { location: roleBrainLocation([cite(2)]) }),
+    ).toEqual({
+      error: {
+        code: "sourcing_brief_role_brain_citation",
+        itemKey: "location",
+        problem: "citation_wrong_version",
+      },
+      ok: false,
+    });
+  });
+
+  it("accepts an unchanged legacy Role Brain answer with no citation, and refuses it once it changes", async () => {
+    const legacy = roleBrainLocation([]);
+    const stored = briefWith({ location: legacy }, brainVersionId);
+    const load = {
+      outcome: "loaded" as const,
+      record: {
+        briefId: id(8),
+        briefJson: stored,
+        createdAt: new Date("2026-11-14T10:00:00.000Z"),
+        source: "agent" as const,
+        versionNumber: 1,
+      },
+    };
+    const unchanged = ports({ load });
+    expect(
+      await save(unchanged, { location: legacy }, { expectedVersion: 1 }),
+    ).toMatchObject({ ok: true });
+    const changed = ports({ load });
+    expect(
+      await save(
+        changed,
+        {
+          location: {
+            ...legacy,
+            answer: { ...legacy.answer!, countryCodes: ["FR"] },
+          },
+        },
+        { expectedVersion: 1 },
+      ),
+    ).toMatchObject({
+      error: {
+        code: "sourcing_brief_role_brain_citation",
+        problem: "citation_missing",
+      },
+      ok: false,
+    });
+  });
+
+  it("does not ask a Member's own save for a citation", async () => {
+    const port = ports();
+    expect(
+      await save(
+        port,
+        { location: roleBrainLocation([]) },
+        { source: "member", toolCallId: null },
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("checks a Role Brain must-have list that mixes in the Member's words", async () => {
+    const mustHaves = (
+      citations: Items["must_haves"]["citations"],
+    ): Items["must_haves"] => ({
+      answer: {
+        mustHaves: [
+          { origin: "member", text: "Knows our stack" },
+          { origin: "role_brain", text: "Payments work" },
+        ],
+      },
+      citations,
+      skipReason: null,
+      source: "member",
+      status: "answered",
+    });
+    const brain = role([{ ordinal: 0, section: "must_have" }]);
+    expect(
+      await save(ports({ role: brain }), { must_haves: mustHaves([]) }),
+    ).toMatchObject({
+      error: { itemKey: "must_haves", problem: "citation_missing" },
+      ok: false,
+    });
+    expect(
+      await save(ports({ role: brain }), {
+        must_haves: mustHaves([cite(0, "must_have")]),
+      }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("still screens Role Brain text for age wording, though the Member's own words pass", async () => {
+    const brain = role([{ ordinal: 0, section: "must_have" }]);
+    const roleBrainMustHave: Items["must_haves"] = {
+      answer: { mustHaves: [{ origin: "role_brain", text: "Under 30" }] },
+      citations: [cite(0, "must_have")],
+      skipReason: null,
+      source: "role_brain",
+      status: "answered",
+    };
+    const refused = ports({ role: brain });
+    expect(
+      await save(
+        refused,
+        { must_haves: roleBrainMustHave },
+        { memberMessage: "Under 30 only" },
+      ),
+    ).toMatchObject({
+      error: {
+        code: "sourcing_brief_protected_attribute",
+        findings: [{ itemKey: "must_haves", path: "mustHaves[0]" }],
+      },
+      ok: false,
+    });
+    expect(refused.saveAgentSourcingBrief).not.toHaveBeenCalled();
+    expect(
+      await save(
+        ports({ role: brain }),
+        {
+          must_haves: {
+            answer: { mustHaves: [{ origin: "member", text: "Under 30" }] },
+            citations: [],
+            skipReason: null,
+            source: "member",
+            status: "answered",
+          },
+        },
+        { memberMessage: "Under 30 only" },
+      ),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("grounds a Role Brain company answer like any other", async () => {
+    const brain = role([{ ordinal: 0, section: "target_company" }]);
+    const port = ports({ role: brain });
+    const result = await save(port, {
+      target_companies: {
+        answer: {
+          any: false,
+          companies: [{ name: "Invented", providerCompanyId: "exa-9" }],
+          description: null,
+          quantifier: "any",
+        },
+        citations: [cite(0, "target_company")],
+        skipReason: null,
+        source: "role_brain",
+        status: "answered",
+      },
+    });
+    expect(result).toMatchObject({
+      error: { code: "sourcing_brief_company_ungrounded" },
+      ok: false,
+    });
   });
 });

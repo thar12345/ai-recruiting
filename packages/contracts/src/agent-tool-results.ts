@@ -4,6 +4,7 @@ import {
   roleDashboardFilters,
   roleLifecycleStatuses,
   sourcingBriefItemKeys,
+  sourcingBriefReadinessBlockers,
   sourcingBriefV1ItemKeys,
 } from "@provena/domain";
 import { z } from "zod";
@@ -168,6 +169,8 @@ const packCandidate = z.strictObject({
 });
 
 const briefItem = z.strictObject({
+  /** The item's place within its section of the version, which a brief answer cites. Absent in results stored before PRO-604. */
+  ordinal: z.int().min(0).optional(),
   section: z.string().max(64),
   text: z.string().max(briefItemTextMaximum),
 });
@@ -698,9 +701,21 @@ export const toolResultDataSchemas = Object.freeze({
       questionNumber: z.int().min(0),
     }),
     readiness: z.strictObject({
+      /** What stops a search: the Role Brain gate or a waiting question. Absent in results stored before PRO-604. */
+      blockers: z
+        .array(z.enum(sourcingBriefReadinessBlockers))
+        .max(sourcingBriefReadinessBlockers.length)
+        .optional(),
+      /** The in-play items still open, in the order asked. Absent in results stored before PRO-604. */
+      openItems: z
+        .array(z.enum(sourcingBriefItemKeys))
+        .max(sourcingBriefItemKeys.length)
+        .optional(),
+      /** The required items still open, as results stored before PRO-604 name them; new results omit it. */
       openRequiredItems: z
         .array(z.enum(sourcingBriefItemKeys))
-        .max(sourcingBriefItemKeys.length),
+        .max(sourcingBriefItemKeys.length)
+        .optional(),
       ready: z.boolean(),
     }),
     roleId: z.guid(),

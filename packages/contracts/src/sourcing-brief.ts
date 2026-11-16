@@ -2,6 +2,7 @@ import {
   companyBrainSections,
   roleBrainSections,
   sourcingBriefItemKeys,
+  sourcingBriefMaximumAskedQuestions,
   sourcingBriefItemStatuses,
   sourcingBriefSkipReasons,
   sourcingBriefSources,
@@ -38,7 +39,7 @@ export const sourcingBriefMaximumQuestions = 3;
 export const sourcingBriefMaximumOptions = 6;
 export const sourcingBriefMaximumQuestionTextLength = 200;
 export const sourcingBriefMaximumCitations = 10;
-export const sourcingBriefMaximumAskedQuestions = 6;
+export { sourcingBriefMaximumAskedQuestions };
 export const sourcingBriefMaximumBytes = 32_768;
 export const sourcingBriefMaximumCountryCodes = 10;
 export const sourcingBriefMaximumPlaces = 10;
