@@ -72,6 +72,7 @@ values
   ('imports'),
   ('intake_transcripts'),
   ('integration_sync_cursors'),
+  ('interested_reply_notifications'),
   ('job_description_versions'),
   ('job_runs'),
   ('local_outreach_acceptance_database_identity'),

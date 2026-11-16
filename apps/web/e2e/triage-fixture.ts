@@ -296,7 +296,9 @@ async function recordUnmatchedReply(
 }
 
 /** Triage's intake, with the classifier gate off as the suite's worker would. */
-async function acceptReplies(messageIds: readonly string[]): Promise<void> {
+export async function acceptReplies(
+  messageIds: readonly string[],
+): Promise<void> {
   const generations = await withMigrator(async (owner) => {
     const result = await owner.query<{
       dispatch_generation: number;

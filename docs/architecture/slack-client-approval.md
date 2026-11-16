@@ -222,7 +222,9 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
 - Personal data sent to Slack: candidate full name, headline, optional profile
   photo URL and employer name, the Member's note,
   LinkedIn URL snapshot, role title, the Member's first name, and the full email
-  transcript (author names, timestamps, bodies). The content is frozen at claim time in
+  transcript (author names, timestamps, bodies). The internal interested-reply
+  alert, which is not client approval, sends name, LinkedIn URL, Company, Role,
+  step and reply text to one Provena channel; see [triage.md](triage.md). The content is frozen at claim time in
   `delivery_snapshot_json` by `private.submission_delivery_snapshot`. Outbox
   payloads carry ids only, and sensitive content is read or written only inside
   worker steps.
@@ -273,12 +275,13 @@ The race proof is `scripts/local/slack-decision-concurrency.ts`
 
 ## Configuration names
 
-| Name                            | Used by           | Notes                                                                                                                                                            |
-| ------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SLACK_CLIENT_APPROVAL_ENABLED` | web and workflows | Exact `1` turns the subsystem on.                                                                                                                                |
-| `SLACK_SIGNING_SECRET`          | web and workflows | Web verifies signatures and action references. Workflows signs action references. Empty means the card poster treats the gate as off.                            |
-| `SLACK_BOT_TOKEN`               | web and workflows | Web uses it for modals and ephemeral replies. Workflows uses it for everything else.                                                                             |
-| `SLACK_CORE_MEMBER_USER_IDS`    | workflows only    | Exactly three distinct ids. Workflows config refuses to start when the gate is on and they are invalid. Provisioning refuses with `core_members_not_configured`. |
+| Name                                | Used by           | Notes                                                                                                                                                            |
+| ----------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SLACK_CLIENT_APPROVAL_ENABLED`     | web and workflows | Exact `1` turns the subsystem on.                                                                                                                                |
+| `SLACK_SIGNING_SECRET`              | web and workflows | Web verifies signatures and action references. Workflows signs action references. Empty means the card poster treats the gate as off.                            |
+| `SLACK_BOT_TOKEN`                   | web and workflows | Web uses it for modals and ephemeral replies. Workflows uses it for everything else.                                                                             |
+| `SLACK_CORE_MEMBER_USER_IDS`        | workflows only    | Exactly three distinct ids. Workflows config refuses to start when the gate is on and they are invalid. Provisioning refuses with `core_members_not_configured`. |
+| `SLACK_INTERESTED_REPLY_CHANNEL_ID` | workflows only    | The internal interested-reply channel. Independent of the gate; with it set, deploys forward `SLACK_BOT_TOKEN` to workflows. Never a client channel.             |
 
 Web config does not refuse missing secrets. The route answers 503 instead.
 

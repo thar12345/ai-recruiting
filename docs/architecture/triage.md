@@ -31,7 +31,8 @@ are in [slack-client-approval.md](slack-client-approval.md).
 5. **Classify.** The request writes `reply_classification_jobs` and
    `provena/triage-classification.run.requested.v1`. `classify-reply-v1` claims,
    calls the model and completes in one step, then sets the label. A Member's
-   label is never overwritten.
+   label is never overwritten. The first applied `interested` label on a
+   conversation also requests an internal Slack alert (see below).
 6. **Member works the inbox** at `/triage`. A Member opens, relabels, tags or
    classifies again, then decides: Decline, Not interested or Submit. An unmatched
    thread can be linked or dismissed.
@@ -126,6 +127,37 @@ are in [slack-client-approval.md](slack-client-approval.md).
   job, a Member label, unavailable content, unmatched, unavailable prompt and
   `retry_limit_reached`, because each request is a paid call.
 
+## Interested reply alert
+
+- Trigger: `private.complete_reply_classification` calls
+  `private.request_interested_reply_notification` when the classifier's label is
+  applied and sets the conversation's `current_label` to `interested`. A Member
+  relabel, a preserved Member label, a closed thread and an unlabelled reply
+  never alert. With `TRIAGE_CLASSIFIER_ENABLED` off there is no label and no alert.
+- Intent: one `app.interested_reply_notifications` row per conversation (unique
+  `conversation_id`) and the outbox event
+  `provena/interested-reply.notify.requested.v1`, in the label's transaction. A
+  later interested reply, a replay or a retry finds the row and adds nothing.
+- Worker: `notify-interested-reply-v1`
+  (`apps/workflows/src/inngest/notify-interested-reply.ts`) runs
+  `postInterestedReplyAlert` in
+  `packages/application/src/triage/interested-reply-alert.ts`. The claim reads the
+  candidate's name, LinkedIn, Company, Role, the attributed step and the reply
+  body. The step is the sequence step on the reply's Sending observation, or none.
+- Channel: only `SLACK_INTERESTED_REPLY_CHANNEL_ID`. Unset, the claim settles the
+  alert `skipped`. A channel id found in `app.slack_channels` settles it `refused`.
+  The bot token comes from `SLACK_BOT_TOKEN` through `createInternalSlack`, without
+  `SLACK_CLIENT_APPROVAL_ENABLED`.
+- Message: `composeInterestedReplyAlert` in
+  `packages/integrations/src/slack/compose/interested-reply.ts`. Values are
+  escaped, the reply is literal rich text with the Triage quote rule applied and
+  is shortened past 2,400 characters. It links to `/triage?thread=`.
+- Failure: a Slack error releases the row for retry, one minute after the first
+  attempt and doubling after each one. After five event retries, about half an hour,
+  the row is `dead_lettered` and the failed run is reported to Sentry. A five-minute cron resumes pending rows whose event was
+  lost, and the claim dead-letters after ten attempts. A lost Slack answer is
+  retried, so the alert can repeat; it is never silently dropped.
+
 ## Decisions and concurrency
 
 Every Member command takes `expectedLockVersion` and `idempotencyKey`. A stale
@@ -184,13 +216,17 @@ and `verify-triage-phase2-acceptance.ts`, run by `pnpm test:triage-acceptance`.
 
 - Tables: `conversations`, `messages`, `replies`, `reply_classification_handoffs`,
   `reply_classification_jobs`, `reply_label_events`, `reply_label_event_notes`,
-  `triage_edge_cases`, `submissions`, `submission_transcript_messages`. Draft and
+  `triage_edge_cases`, `interested_reply_notifications`, `submissions`,
+  `submission_transcript_messages`. Draft and
   send tables are in [triage-replies.md](triage-replies.md).
 - Doors: `accept_reply_handoff`, the `request_`, `claim_`, `complete_`, `fail_`
-  and `dead_letter_reply_classification` family, `load_triage_inbox`,
+  and `dead_letter_reply_classification` family, the `claim_`, `settle_` and
+  `dead_letter_interested_reply_notification` doors and
+  `list_interested_reply_notifications_to_resume`, `load_triage_inbox`,
   `load_triage_counts`, `load_triage_badge`, `load_triage_thread` and the
   thread commands in the table above.
-- Functions: `accept-reply-v1`, `classify-reply-v1` and the Triage steps of
+- Functions: `accept-reply-v1`, `classify-reply-v1`, `notify-interested-reply-v1`
+  and the Triage steps of
   `reconcile-sending-v1`. See [background-functions.md](background-functions.md).
 
 ## Web surface
@@ -216,7 +252,11 @@ and `verify-triage-phase2-acceptance.ts`, run by `pnpm test:triage-acceptance`.
   note text and `app.submission_slack_transcript_chunks`. Provider HTML is
   converted to inert text before storage. `app.ai_runs.output_json` holds label and
   rationale.
-- Events carry identifiers only. `recordId` is a job, send or submission id.
+- Events carry identifiers only. `recordId` is a job, send, submission or
+  interested-reply notification id.
+- The interested-reply alert sends to the internal channel the candidate's full
+  name, LinkedIn URL, Company name, Role title, sequence step and reply text. The
+  notification row holds identifiers and codes only.
 - Each AI or send attempt is one step that returns outcomes and codes only.
 - The web logs operation, correlation id and outcome only.
 

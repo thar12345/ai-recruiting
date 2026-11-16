@@ -414,7 +414,7 @@ $check$;
 -- build calls the doors, so the web minimum moves to this revision. The worker
 -- minimum and the ledger floor stay put: a worker never calls either door.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261114100700', '20261101021046', null);
+values ('20261116100700', '20261101021046', null);
 
 reset search_path;
 reset role;

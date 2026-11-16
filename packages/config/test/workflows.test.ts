@@ -297,6 +297,33 @@ describe("workflows environment", () => {
     ).toBeUndefined();
   });
 
+  it("reads the internal interested-reply channel without the client-approval gate", () => {
+    expect(
+      parseWorkflowsEnv(hostedWorkflowsEnv).slackInterestedReplyChannelId,
+    ).toBeUndefined();
+    expect(
+      parseWorkflowsEnv({
+        ...hostedWorkflowsEnv,
+        SLACK_INTERESTED_REPLY_CHANNEL_ID: "",
+      }).slackInterestedReplyChannelId,
+    ).toBeUndefined();
+    const configured = parseWorkflowsEnv({
+      ...hostedWorkflowsEnv,
+      SLACK_BOT_TOKEN: "test-only-slack-bot-token",
+      SLACK_INTERESTED_REPLY_CHANNEL_ID: "C0INTERNAL1",
+    });
+    expect(configured.slackInterestedReplyChannelId).toBe("C0INTERNAL1");
+    expect(configured.slackClientApprovalEnabled).toBe(false);
+    for (const value of ["#prov-interested-repl", "U0THARTEST1", "c0lower"]) {
+      expect(() =>
+        parseWorkflowsEnv({
+          ...hostedWorkflowsEnv,
+          SLACK_INTERESTED_REPLY_CHANNEL_ID: value,
+        }),
+      ).toThrow(/SLACK_INTERESTED_REPLY_CHANNEL_ID/u);
+    }
+  });
+
   it("parses only the exact three distinct internal Slack user IDs", () => {
     const config = parseWorkflowsEnv({
       ...hostedWorkflowsEnv,
