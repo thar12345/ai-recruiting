@@ -47,6 +47,7 @@ const prompt = reviewedAgentChatPrompt();
 const readTools = [
   "candidate_get_profile",
   "companies_get",
+  "companies_get_brain",
   "companies_search",
   "roles_get",
   "roles_get_brief",

@@ -37,6 +37,7 @@ export function unusedPorts(): AgentToolPorts {
     loadAgentSourcingPacks: vi.fn(),
     loadAgentSourcingResults: vi.fn(),
     loadAgentSourcingThread: vi.fn(),
+    loadCompanyBrain: vi.fn(),
     loadCompanyIdentityById: vi.fn(),
     loadCompanyRoles: vi.fn(),
     loadRoleDashboard: vi.fn(),

@@ -61,6 +61,11 @@ const schemaPins = [
     version: 1,
   },
   {
+    name: "companies_get_brain",
+    sha256: "0b1e5e31102942643597b426c3797298b7bb2182fac04770cccab7fdabd90f20",
+    version: 1,
+  },
+  {
     name: "company_lookup",
     sha256: "12469d7961049ddcec4c112bb502c263fa04c056e7cced642ad1026dcd375fc1",
     version: 1,
@@ -192,6 +197,13 @@ const declarations = [
     name: "companies_get",
     personalData: "none",
     resultKind: "company_detail",
+    scope: "none",
+    tier: "read",
+  },
+  {
+    name: "companies_get_brain",
+    personalData: "none",
+    resultKind: "company_brain",
     scope: "none",
     tier: "read",
   },
@@ -386,6 +398,23 @@ describe("the agent tool catalogue", () => {
       for (const name of ["roles_get_brief", ...sourcing]) {
         expect(names(focus)).toContain(name);
       }
+    }
+  });
+
+  it("offers the Company Brain read in every focus, with no Role and no gate open", () => {
+    for (const focus of [
+      { companyId: null, roleId: null },
+      { companyId: ids.companyA, roleId: null },
+      { companyId: null, roleId: ids.roleA },
+      { companyId: ids.companyA, roleId: ids.roleA },
+    ]) {
+      expect(
+        selectOfferedTools({
+          catalogue: agentToolCatalogue,
+          focus,
+          gates: [],
+        }).map((tool) => tool.name),
+      ).toContain("companies_get_brain");
     }
   });
 

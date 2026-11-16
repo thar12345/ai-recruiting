@@ -50,6 +50,10 @@ function setup(
 const none = Object.freeze({});
 const search = Object.freeze({ limit: 10, query: "" });
 const forCompany = (companyId: string) => ({ companyId });
+const brainOf = (companyId: string, section: string | null = null) => ({
+  companyId,
+  section,
+});
 const forRole = (roleId: string) => ({ roleId });
 const rolesIn = (companyId: string | null, status: string | null = null) => ({
   companyId,
@@ -361,6 +365,9 @@ describe("agent read tool results against the contract schemas", () => {
       ["whoami", none, noFocus],
       ["companies_search", search, noFocus],
       ["companies_get", forCompany(ids.companyA), noFocus],
+      ["companies_get_brain", brainOf(ids.companyA), noFocus],
+      ["companies_get_brain", brainOf(ids.companyA, "competitor"), noFocus],
+      ["companies_get_brain", brainOf(ids.companyB), noFocus],
       [
         "company_lookup",
         { numResults: 5, query: "payments infrastructure startups" },
@@ -465,6 +472,7 @@ describe("agent read tool refusals", () => {
     ["whoami", none],
     ["companies_search", search],
     ["companies_get", forCompany(ids.companyA)],
+    ["companies_get_brain", brainOf(ids.companyA)],
     ["roles_list", rolesIn(null)],
     ["roles_list", rolesIn(ids.companyA)],
     ["roles_get", forRole(ids.roleA1)],
@@ -499,6 +507,7 @@ describe("agent read tool refusals", () => {
 
     for (const [name, input] of [
       ["companies_get", forCompany(ids.companyB)],
+      ["companies_get_brain", brainOf(ids.companyB)],
       ["roles_list", rolesIn(ids.companyB)],
     ] as const) {
       const outcome = await call(name, context, input);
@@ -563,6 +572,12 @@ describe("agent read tool refusals", () => {
             "company_forbidden",
           ],
           [
+            "companies_get_brain",
+            brainOf(ids.companyA),
+            "loadCompanyBrain",
+            "company_forbidden",
+          ],
+          [
             "roles_get",
             forRole(ids.roleA1),
             "loadRoleIdentity",
@@ -595,6 +610,18 @@ describe("agent read tool refusals", () => {
         "companies_get",
         forCompany(ids.companyA),
         "loadCompanyRoles",
+        "company_not_found",
+      ],
+      [
+        "companies_get_brain",
+        brainOf(ids.companyA),
+        "loadCompanyIdentityById",
+        "company_not_found",
+      ],
+      [
+        "companies_get_brain",
+        brainOf(ids.companyA),
+        "loadCompanyBrain",
         "company_not_found",
       ],
       [
@@ -686,6 +713,17 @@ describe("agent read tool refusals", () => {
 
 describe("agent read tools and personal data", () => {
   const seeded: AgentToolFakeOptions = {
+    companyBrains: [
+      {
+        companyId: ids.companyA,
+        items: [
+          {
+            section: "what_they_do",
+            text: `Contact ${syntheticPersonalData.emailAddress} or ${syntheticPersonalData.phoneNumber} at ${syntheticPersonalData.linkedInUrl}`,
+          },
+        ],
+      },
+    ],
     roles: [
       {
         assignee: {
@@ -720,6 +758,7 @@ describe("agent read tools and personal data", () => {
       ["whoami", none],
       ["companies_search", search],
       ["companies_get", forCompany(ids.companyA)],
+      ["companies_get_brain", brainOf(ids.companyA)],
       ["roles_list", rolesIn(null)],
       ["roles_list", rolesIn(ids.companyA)],
       ["roles_get", forRole(ids.roleA1)],
@@ -744,6 +783,7 @@ describe("agent read tools and personal data", () => {
   it("carries none of it in a failed run either", async () => {
     for (const method of [
       "loadActingMember",
+      "loadCompanyBrain",
       "loadCompanyIdentityById",
       "loadRoleDashboard",
       "loadRoleIdentity",
@@ -758,6 +798,7 @@ describe("agent read tools and personal data", () => {
         call("whoami", context, none),
         call("companies_search", context, search),
         call("companies_get", context, forCompany(ids.companyA)),
+        call("companies_get_brain", context, brainOf(ids.companyA)),
         call("roles_list", context, rolesIn(null)),
         call("roles_get", context, forRole(ids.roleA1)),
       ]);

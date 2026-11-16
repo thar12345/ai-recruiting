@@ -22,6 +22,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -111,6 +112,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -173,6 +175,7 @@
       "message": "Help me with the Staff Engineer role at Northwind Synthetic.",
       "offeredTools": [
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -289,6 +292,7 @@
       "message": "Let's work on Contoso Synthetic.",
       "offeredTools": [
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -382,6 +386,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -487,6 +492,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -571,6 +577,7 @@
       "message": "Let's work on Northwind Synthetic.",
       "offeredTools": [
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -684,6 +691,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -783,6 +791,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -878,6 +887,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -982,6 +992,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -1131,6 +1142,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -1327,6 +1339,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -1453,6 +1466,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -1567,6 +1581,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -1740,6 +1755,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -1903,6 +1919,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2025,6 +2042,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2112,6 +2130,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2235,6 +2254,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2324,6 +2344,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2415,6 +2436,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2582,6 +2604,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2735,6 +2758,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2814,6 +2838,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2877,6 +2902,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -2991,6 +3017,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -3091,6 +3118,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -3154,6 +3182,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -3267,6 +3296,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -3488,6 +3518,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -3621,6 +3652,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -4116,6 +4148,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -4434,6 +4467,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -4514,6 +4548,7 @@
       "message": "Find me a payments engineer.",
       "offeredTools": [
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -4580,6 +4615,7 @@
       "message": "Create a role from this job description. Title: Senior Payments Engineer. We are hiring a senior engineer to build payment APIs for finance teams. You will own the ledger service and work with product.",
       "offeredTools": [
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -4662,6 +4698,7 @@
       "message": "Create a role from jobs.example.test/payments-engineer",
       "offeredTools": [
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -4737,6 +4774,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -5172,6 +5210,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -5275,6 +5314,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -5821,6 +5861,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -5910,6 +5951,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -5997,6 +6039,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -6085,6 +6128,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -6160,6 +6204,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -6236,6 +6281,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -6323,6 +6369,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",
@@ -6395,6 +6442,7 @@
       "offeredTools": [
         "candidate_get_profile",
         "companies_get",
+        "companies_get_brain",
         "companies_search",
         "company_lookup",
         "conversation_rename",

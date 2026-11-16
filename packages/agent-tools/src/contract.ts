@@ -75,7 +75,10 @@ export type AgentToolPorts = Pick<
   RoleDashboardPort,
   "loadRoleDashboard" | "loadRoleIdentity" | "searchActiveRoleCompanies"
 > &
-  Pick<CompanyBrainReadPort, "loadCompanyIdentityById" | "loadCompanyRoles"> &
+  Pick<
+    CompanyBrainReadPort,
+    "loadCompanyBrain" | "loadCompanyIdentityById" | "loadCompanyRoles"
+  > &
   Pick<
     AgentConversationPort,
     | "loadAgentConversationHead"
