@@ -519,3 +519,160 @@ describe("ProposedActionCardView for a batch of candidate decisions", () => {
     );
   });
 });
+
+describe("ProposedActionCardView for a Role activation", () => {
+  const ended = (
+    view: Partial<ProposedActionView>,
+    overrides: Partial<ProposedActionCardViewProps> = {},
+  ) =>
+    setup({
+      outcomeKind: "role_activation",
+      view: { canConfirm: false, ...view },
+      ...overrides,
+    });
+
+  it("offers Confirm and Dismiss while pending, with the time left", () => {
+    setup({ outcomeKind: "role_activation" });
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeEnabled();
+    expect(screen.getByText("Expires in 24:31")).toBeVisible();
+  });
+
+  it("says the Role is now active, and says nothing about a search", () => {
+    ended({ outcomeCode: "role_activated", status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. This Role is now active.",
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("search");
+  });
+
+  it.each([
+    [
+      "role_not_draft",
+      "This Role is already active or isn't a draft any more. Nothing was changed.",
+    ],
+    [
+      "role_brain_not_approved",
+      "The Role Brain isn't approved yet, so nothing was changed.",
+    ],
+    ["company_inactive", "The company isn't active, so nothing was changed."],
+    [
+      "time_zone_missing",
+      "That time zone can't be stored, so nothing was changed.",
+    ],
+    [
+      "actor_forbidden",
+      "You don't have access to activate this Role, so nothing was changed.",
+    ],
+    ["role_not_found", "I couldn't find this Role, so nothing was changed."],
+    ["invalid_request", "That request wasn't valid, so nothing was changed."],
+  ])("explains a failure with the code %s", (outcomeCode, words) => {
+    ended({ outcomeCode, status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+
+  it("says nothing was changed for a failure it has no words for, and never draws the code", () => {
+    ended({ outcomeCode: "something_new", status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+    expect(screen.queryByText("something_new")).toBeNull();
+  });
+
+  it("does not use the search's failure words for a code only the search knows", () => {
+    ended({ outcomeCode: "run_active", status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+  });
+
+  it.each([
+    ["stale", "This Role changed after I proposed it, so nothing was changed."],
+    ["expired", "This expired after 30 minutes, and nothing was changed."],
+    ["cancelled", "This was withdrawn before you could confirm it."],
+  ] as const)("offers Propose again after %s", (status, words) => {
+    const handlers = ended({ outcomeCode: "x", status });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+    fireEvent.click(screen.getByRole("button", { name: "Propose again" }));
+    expect(handlers.onProposeAgain).toHaveBeenCalledOnce();
+  });
+
+  it("says it was dismissed and that nothing was changed", () => {
+    ended({ status: "dismissed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You dismissed this. Nothing was changed.",
+    );
+  });
+
+  it("says it is being confirmed", () => {
+    ended({ canConfirm: true, status: "confirming" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Confirming now. This updates when it finishes.",
+    );
+  });
+
+  it("reads a partly done activation as one that did not go through", () => {
+    ended({ status: "partially_executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+  });
+});
+
+describe("ProposedActionCardView for a Role archive", () => {
+  const ended = (view: Partial<ProposedActionView>) =>
+    setup({
+      outcomeKind: "role_archive",
+      view: { canConfirm: false, ...view },
+    });
+
+  it("says the Role is archived, its outreach stopped and its mailboxes released", () => {
+    ended({ outcomeCode: "role_archived", status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. This Role is archived. Its outreach stopped and its mailboxes were released.",
+    );
+  });
+
+  it("says a Role that was already archived is archived without claiming a change", () => {
+    ended({ outcomeCode: "role_already_archived", status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This Role is archived. It already was, so nothing more was changed.",
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("Done.");
+  });
+
+  it.each([
+    [
+      "outreach_in_flight",
+      "Candidates are still being prepared or contacted for this Role. Archive it once their outreach has finished.",
+    ],
+    [
+      "intro_send_in_flight",
+      "An introduction email for this Role is being sent. Try again once it has finished.",
+    ],
+    [
+      "actor_forbidden",
+      "You don't have access to archive this Role, so nothing was changed.",
+    ],
+    ["role_not_found", "I couldn't find this Role, so nothing was changed."],
+    ["invalid_request", "That request wasn't valid, so nothing was changed."],
+  ])("explains a failure with the code %s", (outcomeCode, words) => {
+    ended({ outcomeCode, status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+
+  it("says nothing was changed for a failure it has no words for", () => {
+    ended({ outcomeCode: "something_new", status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+  });
+
+  it.each([
+    ["expired", "This expired after 30 minutes, and nothing was changed."],
+    ["dismissed", "You dismissed this. Nothing was changed."],
+  ] as const)("says %s and that nothing was changed", (status, words) => {
+    ended({ status });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+});

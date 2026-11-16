@@ -53,6 +53,8 @@ export const toolResultKinds = Object.freeze([
   "sourcing_find_more_proposal",
   "sourcing_feedback",
   "candidate_decision_proposal",
+  "role_activation_proposal",
+  "role_archive_proposal",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -374,6 +376,33 @@ export const toolResultDataSchemas = Object.freeze({
     proposalId: z.guid(),
     requestedMatchCount: z.int().min(1),
     roleId: z.guid(),
+    roleTitle: z.string(),
+  }),
+  /**
+   * The activation of a draft Role the agent proposes. The card shows the Role,
+   * its Company and the time zone activation will store, so confirming it is
+   * the review of that zone. Nothing changes until the Member confirms.
+   */
+  role_activation_proposal: z.strictObject({
+    companyName: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+    proposalId: z.guid(),
+    roleId: z.guid(),
+    roleTitle: z.string(),
+    timeZone: z.string().min(1).max(255),
+    /** Whether the zone is the Role's own or the one the Member named. */
+    timeZoneSource: z.enum(["role", "member"]),
+  }),
+  /**
+   * The archiving of a Role the agent proposes. Archiving is permanent: the
+   * card says so before the Member confirms, and nothing changes until then.
+   */
+  role_archive_proposal: z.strictObject({
+    companyName: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+    proposalId: z.guid(),
+    roleId: z.guid(),
+    roleStatus: z.enum(["draft", "active", "paused"]),
     roleTitle: z.string(),
   }),
   /**
@@ -784,6 +813,12 @@ export const toolResultSchemas = Object.freeze({
   ),
   candidate_decision_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.candidate_decision_proposal,
+  ),
+  role_activation_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_activation_proposal,
+  ),
+  role_archive_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_archive_proposal,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

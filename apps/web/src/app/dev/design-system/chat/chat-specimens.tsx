@@ -57,6 +57,9 @@ import {
   sourcingFeedbackApprovalsOnlyFixture,
   sourcingFeedbackEmptyFixture,
   sourcingFeedbackFixture,
+  roleActivationMemberZoneProposalFixture,
+  roleActivationProposalFixture,
+  roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
   sourcingSearchProposalManyFixture,
@@ -93,9 +96,12 @@ import {
   ProposedActionCardView,
   type ProposedActionCardLoad,
   type ProposedActionNotice,
+  type ProposedActionOutcomeKind,
 } from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { RoleActivationProposalSummary } from "@/features/chat/components/role-activation-proposal-summary";
+import { RoleArchiveProposalSummary } from "@/features/chat/components/role-archive-proposal-summary";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
 import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
@@ -138,6 +144,8 @@ type GroupId =
   | "roleBrief"
   | "roleCard"
   | "roleChoice"
+  | "roleActivationProposal"
+  | "roleArchiveProposal"
   | "roleDraft"
   | "roleList"
   | "sidePanel"
@@ -161,6 +169,12 @@ type GroupId =
 
 type StateId =
   | "approvalsOnly"
+  | "executedAlready"
+  | "failedNotDraft"
+  | "failedOutreachInFlight"
+  | "pendingMemberZone"
+  | "refusedAlreadyArchived"
+  | "refusedNotDraft"
   | "changed"
   | "failedPlanExhausted"
   | "refusedPlanExhausted"
@@ -763,6 +777,130 @@ function ToolResults() {
           />
         </CardSample>
       </Group>
+      <Group group="roleActivationProposal">
+        <Sample state="loading">{loading("role_activation_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "role_activation_proposal",
+              roleActivationProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedNotDraft">
+          <ToolResultView
+            call={stateCall("role_activation_proposal", {
+              code: "state_conflict",
+              reason: "role_not_draft",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample outcomeKind="role_activation" state="pending">
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample outcomeKind="role_activation" state="pendingMemberZone">
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationMemberZoneProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_activation"
+          state="executed"
+          view={{ outcomeCode: "role_activated", status: "executed" }}
+        >
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_activation"
+          state="failedNotDraft"
+          view={{ outcomeCode: "role_not_draft", status: "failed" }}
+        >
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_activation"
+          state="stale"
+          view={{ outcomeCode: "role_changed", status: "stale" }}
+        >
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="roleArchiveProposal">
+        <Sample state="loading">{loading("role_archive_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("role_archive_proposal", roleArchiveProposalFixture)}
+          />
+        </Sample>
+        <Sample state="refusedAlreadyArchived">
+          <ToolResultView
+            call={stateCall("role_archive_proposal", {
+              code: "state_conflict",
+              reason: "role_already_archived",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample outcomeKind="role_archive" state="pending">
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_archive"
+          state="executed"
+          view={{ outcomeCode: "role_archived", status: "executed" }}
+        >
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_archive"
+          state="executedAlready"
+          view={{ outcomeCode: "role_already_archived", status: "executed" }}
+        >
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_archive"
+          state="failedOutreachInFlight"
+          view={{ outcomeCode: "outreach_in_flight", status: "failed" }}
+        >
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
       <Group group="candidateDecisionProposal">
         <Sample state="loading">
           {loading("candidate_decision_proposal")}
@@ -1361,6 +1499,7 @@ function CardSample({
   excluded = [],
   load,
   notice = null,
+  outcomeKind,
   state,
   submitting = null,
   view,
@@ -1370,6 +1509,8 @@ function CardSample({
   excluded?: readonly string[];
   load?: ProposedActionCardLoad;
   notice?: ProposedActionNotice | null;
+  /** Whose words say how the proposal ended; the search's when left out. */
+  outcomeKind?: ProposedActionOutcomeKind;
   state: StateId;
   submitting?: "confirm" | "dismiss" | null;
   view?: Partial<ProposedActionView>;
@@ -1386,6 +1527,7 @@ function CardSample({
         onProposeAgain={noop}
         onRetry={noop}
         onToggleItem={noop}
+        outcomeKind={outcomeKind}
         remainingMs={view?.remainingMs ?? specimenView.remainingMs}
         sendDisabled={false}
         submitting={submitting}

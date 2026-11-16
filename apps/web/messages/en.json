@@ -407,6 +407,27 @@
           "spend": "Spends at most {cap, number, usd}",
           "matches": "Looks for up to {count, number} matches"
         },
+        "roleActivation": {
+          "title": "Activate this Role",
+          "company": "At {company}",
+          "factsLabel": "What will change",
+          "becomesActive": "The Role moves from draft to active.",
+          "timeZone": "{source, select, member {Time zone: {zone}, the one you gave} other {Time zone: {zone}, the one this Role already has}}",
+          "startsNothing": "Confirming stores this time zone. It starts no search and sends no outreach."
+        },
+        "roleArchive": {
+          "title": "Archive this Role",
+          "company": "At {company}",
+          "factsLabel": "What will change",
+          "status": {
+            "draft": "This Role is a draft now.",
+            "active": "This Role is active now.",
+            "paused": "This Role is paused now."
+          },
+          "permanent": "Archiving is permanent.",
+          "stops": "Outreach for this Role stops and its mailboxes are released from it.",
+          "readable": "The Role and its history stay readable."
+        },
         "feedback": {
           "label": "What you decided",
           "summary": "You approved {approved, number} and rejected {rejected, number}{runs, plural, one {} other { across # runs}}.",
@@ -466,6 +487,13 @@
             "packVersionChanged": "That run was made with an earlier version of this search, so I didn't continue it. Ask for a new search for the latest version instead.",
             "planExhausted": "This search has no searches left in its plan. Ask for a new search for the same brief instead.",
             "searchNotApproved": "The latest version of this search is waiting for your confirmation, so I can't continue the earlier one."
+          },
+          "roleStatus": {
+            "alreadyArchived": "This Role is already archived.",
+            "companyInactive": "This Role's company isn't active, so I didn't propose that.",
+            "notDraft": "Only a draft Role can be activated, and this one isn't a draft.",
+            "roleBrainNotApproved": "This Role's Role Brain isn't approved yet. Approve it on the Role's page first.",
+            "timeZoneMissing": "This Role has no time zone yet. Tell me which time zone to use."
           }
         },
         "unavailable": {
@@ -576,6 +604,45 @@
           "factsLabel": "What will run",
           "spend": "Spends at most {cap, number, usd}",
           "matches": "Looks for up to {count, number} matches"
+        },
+        "roleActivation": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. This Role is now active.",
+            "failed": "This didn't go through, and nothing was changed.",
+            "stale": "This Role changed after I proposed it, so nothing was changed.",
+            "expired": "This expired after 30 minutes, and nothing was changed.",
+            "dismissed": "You dismissed this. Nothing was changed.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to activate this Role, so nothing was changed.",
+            "company_inactive": "The company isn't active, so nothing was changed.",
+            "invalid_request": "That request wasn't valid, so nothing was changed.",
+            "role_brain_not_approved": "The Role Brain isn't approved yet, so nothing was changed.",
+            "role_not_draft": "This Role is already active or isn't a draft any more. Nothing was changed.",
+            "role_not_found": "I couldn't find this Role, so nothing was changed.",
+            "time_zone_missing": "That time zone can't be stored, so nothing was changed."
+          }
+        },
+        "roleArchive": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. This Role is archived. Its outreach stopped and its mailboxes were released.",
+            "executedAlready": "This Role is archived. It already was, so nothing more was changed.",
+            "failed": "This didn't go through, and nothing was changed.",
+            "stale": "This Role changed after I proposed it, so nothing was changed.",
+            "expired": "This expired after 30 minutes, and nothing was changed.",
+            "dismissed": "You dismissed this. Nothing was changed.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to archive this Role, so nothing was changed.",
+            "intro_send_in_flight": "An introduction email for this Role is being sent. Try again once it has finished.",
+            "invalid_request": "That request wasn't valid, so nothing was changed.",
+            "outreach_in_flight": "Candidates are still being prepared or contacted for this Role. Archive it once their outreach has finished.",
+            "role_not_found": "I couldn't find this Role, so nothing was changed."
+          }
         },
         "candidateDecisions": {
           "title": {
@@ -5332,6 +5399,8 @@
         "sourcingRunProposal": "Search proposal summary",
         "sourcingSearchProposal": "Search proposal from a brief",
         "sourcingFindMore": "Find more proposal",
+        "roleActivationProposal": "Role activation proposal",
+        "roleArchiveProposal": "Role archive proposal",
         "sourcingFeedback": "Rejection feedback card",
         "roleBrief": "Role context card",
         "sourcingPackList": "Pack list",
@@ -5453,7 +5522,13 @@
         "approvalBatch": "Approval batch",
         "partiallyExecutedBatch": "Partly decided, with an outcome per person",
         "staleBatch": "Everyone changed",
-        "executedBatch": "Decided"
+        "executedBatch": "Decided",
+        "executedAlready": "Executed, already archived",
+        "failedNotDraft": "Failed, no longer a draft",
+        "failedOutreachInFlight": "Failed, outreach still in flight",
+        "pendingMemberZone": "Pending, with a time zone the Member gave",
+        "refusedAlreadyArchived": "Refused, already archived",
+        "refusedNotDraft": "Refused, not a draft"
       },
       "panel": {
         "openReady": "Open panel with details",

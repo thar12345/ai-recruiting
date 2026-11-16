@@ -46,6 +46,9 @@ import {
   sourcingFeedbackApprovalsOnlyFixture,
   sourcingFeedbackEmptyFixture,
   sourcingFeedbackFixture,
+  roleActivationMemberZoneProposalFixture,
+  roleActivationProposalFixture,
+  roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
@@ -1348,6 +1351,110 @@ describe("the Find more and revision views", () => {
     ).toMatchObject({ view: { messageKey: "notices.refused.invalidInput" } });
     expect(
       refused("sourcing_search_proposal", "state_conflict", "plan_exhausted"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+  });
+});
+
+describe("the Role status proposals", () => {
+  it("models an activation for its card with the zone and whose it is, and no ids", () => {
+    const view = toToolCallView(
+      proposedCall("role_activation_proposal", roleActivationProposalFixture),
+    );
+    if (
+      view.kind !== "role_activation_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed activation");
+    expect(view.view.model).toEqual({
+      companyName: "Northwind Synthetic",
+      roleHref: roleHref(ids.roleA1),
+      roleTitle: "Staff Engineer",
+      timeZone: "America/Toronto",
+      timeZoneSource: "role",
+    });
+    expect(view.view.proposalId).toEqual(expect.any(String));
+    expect(JSON.stringify(view.view.model)).not.toContain(
+      roleActivationProposalFixture.proposalId,
+    );
+  });
+
+  it("models a zone the Member named as theirs", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "role_activation_proposal",
+        roleActivationMemberZoneProposalFixture,
+      ),
+    );
+    if (
+      view.kind !== "role_activation_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed activation");
+    expect(view.view.model).toMatchObject({
+      timeZone: "Europe/London",
+      timeZoneSource: "member",
+    });
+  });
+
+  it("models an archive for its card with the Role's status", () => {
+    const view = toToolCallView(
+      proposedCall("role_archive_proposal", roleArchiveProposalFixture),
+    );
+    if (view.kind !== "role_archive_proposal" || view.view.state !== "proposed")
+      throw new Error("expected a proposed archive");
+    expect(view.view.model).toEqual({
+      companyName: "Northwind Synthetic",
+      roleHref: roleHref(ids.roleA1),
+      roleStatus: "active",
+      roleTitle: "Staff Engineer",
+    });
+  });
+
+  it.each([
+    ["role_activation_proposal", "company_inactive", "companyInactive"],
+    [
+      "role_activation_proposal",
+      "role_brain_not_approved",
+      "roleBrainNotApproved",
+    ],
+    ["role_activation_proposal", "role_not_draft", "notDraft"],
+    ["role_activation_proposal", "time_zone_missing", "timeZoneMissing"],
+    ["role_archive_proposal", "company_inactive", "companyInactive"],
+    ["role_archive_proposal", "role_already_archived", "alreadyArchived"],
+  ] as const)(
+    "says why %s was refused for %s without drawing the reason",
+    (kind, reason, key) => {
+      const view = toToolCallView(
+        stateCall(kind, { code: "state_conflict", reason, status: "refused" }),
+      );
+
+      expect(view).toEqual({
+        kind,
+        view: {
+          messageKey: `notices.refused.roleStatus.${key}`,
+          state: "refused",
+        },
+      });
+      expect(keyExists(`notices.refused.roleStatus.${key}`)).toBe(true);
+      expect(JSON.stringify(view)).not.toContain(reason);
+    },
+  );
+
+  it("keeps the generic words for any other refusal and for other kinds", () => {
+    const refused = (
+      kind: "role_activation_proposal" | "sourcing_search_proposal",
+      code: "invalid_input" | "state_conflict",
+      reason: string,
+    ) => toToolCallView(stateCall(kind, { code, reason, status: "refused" }));
+
+    expect(
+      refused("role_activation_proposal", "state_conflict", "something_new"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
+    expect(
+      refused("role_activation_proposal", "invalid_input", "time_zone_invalid"),
+    ).toMatchObject({ view: { messageKey: "notices.refused.invalidInput" } });
+    expect(
+      refused("sourcing_search_proposal", "state_conflict", "role_not_draft"),
     ).toMatchObject({ view: { messageKey: "notices.refused.stateConflict" } });
   });
 });

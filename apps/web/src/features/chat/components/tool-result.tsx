@@ -37,6 +37,9 @@ import { TextComponent } from "@/features/chat/components/display/text-component
 import { DetailsExpiredNotice } from "@/features/chat/components/details-expired-notice";
 import { MemberIdentityLine } from "@/features/chat/components/member-identity-line";
 import { ProposedActionCard } from "@/features/chat/components/proposed-action-card";
+import type { ProposedActionOutcomeKind } from "@/features/chat/components/proposed-action-card-view";
+import { RoleActivationProposalSummary } from "@/features/chat/components/role-activation-proposal-summary";
+import { RoleArchiveProposalSummary } from "@/features/chat/components/role-archive-proposal-summary";
 import { RoleBriefCard } from "@/features/chat/components/role-brief-card";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { RoleChoiceCard } from "@/features/chat/components/role-choice-card";
@@ -88,6 +91,8 @@ export const toolResultComponents = {
   company_list: CompanyListCard,
   company_lookup_results: CompanyLookupCard,
   member_identity: MemberIdentityLine,
+  role_activation_proposal: RoleActivationProposalSummary,
+  role_archive_proposal: RoleArchiveProposalSummary,
   role_brief: RoleBriefCard,
   role_choice: RoleChoiceCard,
   role_detail: RoleCard,
@@ -103,6 +108,20 @@ export const toolResultComponents = {
   sourcing_pack: SourcingPackCard,
   sourcing_pack_list: SourcingPackListCard,
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultComponent<K> };
+
+/** Whose words say how a confirmed proposal of each kind ended. */
+function proposalOutcomeKind(kind: ToolResultKind): ProposedActionOutcomeKind {
+  switch (kind) {
+    case "candidate_decision_proposal":
+      return "candidate_decisions";
+    case "role_activation_proposal":
+      return "role_activation";
+    case "role_archive_proposal":
+      return "role_archive";
+    default:
+      return "search";
+  }
+}
 
 function EmptyResult({
   messageKey,
@@ -170,9 +189,7 @@ function ToolCallBody<K extends ToolResultKind>({
         <ProposedActionCard
           itemLabels={itemLabels}
           onSend={onSend}
-          outcomeKind={
-            decision === null ? "search" : ("candidate_decisions" as const)
-          }
+          outcomeKind={proposalOutcomeKind(kind)}
           proposalId={view.proposalId}
           sendDisabled={sendDisabled}
         >

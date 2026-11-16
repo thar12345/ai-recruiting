@@ -47,6 +47,8 @@ import {
   sourcingRunProposalFixture,
   sourcingFeedbackEmptyFixture,
   sourcingFeedbackFixture,
+  roleActivationProposalFixture,
+  roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
   candidateDecisionProposalFixture,
@@ -85,6 +87,8 @@ const readyCalls = [
   okCall("sourcing_find_more_proposal", sourcingFindMoreProposalFixture),
   okCall("sourcing_feedback", sourcingFeedbackFixture),
   okCall("candidate_decision_proposal", candidateDecisionProposalFixture),
+  okCall("role_activation_proposal", roleActivationProposalFixture),
+  okCall("role_archive_proposal", roleArchiveProposalFixture),
 ] as const;
 
 /** A rename draws nothing: the header shows the title. */
@@ -114,6 +118,8 @@ const readyText: Record<
   sourcing_find_more_proposal: "Find more people",
   sourcing_feedback: "What you decided",
   candidate_decision_proposal: "Reject these candidates",
+  role_activation_proposal: "Activate this Role",
+  role_archive_proposal: "Archive this Role",
 };
 
 const noop = () => undefined;
@@ -375,6 +381,98 @@ describe("tool result components", () => {
     ).toBeVisible();
     expect(document.body).not.toHaveTextContent("something_internal");
   });
+
+  it("frames a proposed activation in the card that confirms it, with the time zone it will store", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall(
+          "role_activation_proposal",
+          roleActivationProposalFixture,
+        )}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByRole("button", { name: "Confirm" }),
+    ).toBeVisible();
+    expect(
+      within(region).getByText(
+        "Time zone: America/Toronto, the one this Role already has",
+      ),
+    ).toBeVisible();
+  });
+
+  it("frames a proposed archive in the card that confirms it and says it is permanent", async () => {
+    vi.mocked(loadProposedActionAction).mockResolvedValue({
+      proposal: {
+        canConfirm: false,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "1",
+        outcomeCode: "role_archived",
+        payloadSha256: "a".repeat(64),
+        remainingMs: 0,
+        result: {
+          releasedInboxCount: 2,
+          roleId: roleArchiveProposalFixture.roleId,
+        },
+        status: "executed",
+      },
+      status: "loaded",
+    });
+    renderWithIntl(
+      <ToolResultView
+        call={proposedCall("role_archive_proposal", roleArchiveProposalFixture)}
+      />,
+    );
+
+    const region = screen.getByRole("group", { name: "Proposed action" });
+    expect(
+      await within(region).findByText(
+        "Done. This Role is archived. Its outreach stopped and its mailboxes were released.",
+      ),
+    ).toBeVisible();
+    expect(within(region).getByText("Archiving is permanent.")).toBeVisible();
+  });
+
+  it.each([
+    ["role_activation_proposal", "role_not_draft", /isn't a draft/u],
+    ["role_activation_proposal", "role_brain_not_approved", /Role Brain/u],
+    ["role_activation_proposal", "time_zone_missing", /no time zone/u],
+    ["role_activation_proposal", "company_inactive", /company isn't active/u],
+    ["role_archive_proposal", "role_already_archived", /already archived/u],
+  ] as const)(
+    "says why %s was refused for %s from a closed reason, and keeps the reason itself to itself",
+    (kind, reason, words) => {
+      renderWithIntl(
+        <ToolResultView
+          call={stateCall(kind, {
+            code: "state_conflict",
+            reason,
+            status: "refused",
+          })}
+        />,
+      );
+
+      expect(screen.getByText(words)).toBeVisible();
+      expect(document.body).not.toHaveTextContent(reason);
+    },
+  );
 
   it("names each proposed candidate on the card, with the band and what they are short on, and lets the Member remove one by name", async () => {
     const data = candidateDecisionProposalFixture;

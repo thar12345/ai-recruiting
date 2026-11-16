@@ -360,6 +360,23 @@ const samples = {
     runNumber: 2,
     truncated: false,
   },
+  role_activation_proposal: {
+    companyName: "Northwind",
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    proposalId: guid,
+    roleId: guid,
+    roleTitle: "Staff Engineer",
+    timeZone: "America/Toronto",
+    timeZoneSource: "role",
+  },
+  role_archive_proposal: {
+    companyName: "Northwind",
+    expiresAt: "2026-11-13T10:30:00.000Z",
+    proposalId: guid,
+    roleId: guid,
+    roleStatus: "active",
+    roleTitle: "Staff Engineer",
+  },
   role_list: {
     company: null,
     counts: { active: 1, archived: 0, draft: 0 },
@@ -998,6 +1015,46 @@ describe("the sourcing_find_more_proposal result", () => {
       { pack: { ...sample.pack, matches: -1 } },
       { pack: { ...sample.pack, extra: true } },
       { pack: { packId: guid } },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
+  });
+});
+
+describe("the role_activation_proposal result", () => {
+  const schema = toolResultDataSchemas.role_activation_proposal;
+  const sample = samples.role_activation_proposal;
+
+  it("refuses an unreadable expiry, an empty or long zone, an unknown source and an unknown key", () => {
+    for (const changed of [
+      { expiresAt: "tomorrow" },
+      { timeZone: "" },
+      { timeZone: "x".repeat(256) },
+      { timeZoneSource: "agent" },
+      { roleId: "not-a-guid" },
+      { extra: true },
+    ]) {
+      expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
+    }
+    expect(
+      schema.safeParse({ ...sample, timeZoneSource: "member" }).success,
+    ).toBe(true);
+  });
+});
+
+describe("the role_archive_proposal result", () => {
+  const schema = toolResultDataSchemas.role_archive_proposal;
+  const sample = samples.role_archive_proposal;
+
+  it("accepts a Role that can still be archived and refuses one that cannot", () => {
+    for (const roleStatus of ["draft", "active", "paused"]) {
+      expect(schema.safeParse({ ...sample, roleStatus }).success).toBe(true);
+    }
+    for (const changed of [
+      { roleStatus: "archived" },
+      { expiresAt: "tomorrow" },
+      { proposalId: "not-a-guid" },
+      { extra: true },
     ]) {
       expect(schema.safeParse({ ...sample, ...changed }).success).toBe(false);
     }

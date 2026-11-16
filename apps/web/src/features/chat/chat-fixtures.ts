@@ -803,6 +803,34 @@ export const sourcingFindMoreProposalFixture: ToolResultData<"sourcing_find_more
     roleTitle: "Staff Engineer",
   };
 
+export const roleActivationProposalFixture: ToolResultData<"role_activation_proposal"> =
+  {
+    companyName: "Northwind Synthetic",
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e03",
+    roleId: chatFixtureIds.roleA1,
+    roleTitle: "Staff Engineer",
+    timeZone: "America/Toronto",
+    timeZoneSource: "role",
+  };
+
+export const roleActivationMemberZoneProposalFixture: ToolResultData<"role_activation_proposal"> =
+  {
+    ...roleActivationProposalFixture,
+    timeZone: "Europe/London",
+    timeZoneSource: "member",
+  };
+
+export const roleArchiveProposalFixture: ToolResultData<"role_archive_proposal"> =
+  {
+    companyName: "Northwind Synthetic",
+    expiresAt: "2026-11-13T12:30:00.000Z",
+    proposalId: "00000000-0000-4000-8000-000000000e04",
+    roleId: chatFixtureIds.roleA1,
+    roleStatus: "active",
+    roleTitle: "Staff Engineer",
+  };
+
 /** Eight rejections, three confirmed in bulk, with every kind of reason. */
 export const sourcingFeedbackFixture: ToolResultData<"sourcing_feedback"> = {
   brainReasons: [

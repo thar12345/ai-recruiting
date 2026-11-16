@@ -37,9 +37,10 @@ export type ProposedActionCardLoad =
 /**
  * Whose words say how a proposal ended. The search's are the default; a batch
  * of candidate decisions counts people, not searches, and says what became of
- * each.
+ * each; a Role's activation or archiving says what became of the Role.
  */
-export type ProposedActionOutcomeKind = "candidate_decisions" | "search";
+export type ProposedActionOutcomeKind =
+  "candidate_decisions" | "role_activation" | "role_archive" | "search";
 
 export type ProposedActionCardViewProps = Readonly<{
   /** The proposed change, drawn by the kind that proposed it. */
@@ -79,11 +80,41 @@ const knownFailures = [
 ] as const;
 type KnownFailure = (typeof knownFailures)[number];
 
+const roleActivationFailures = [
+  "actor_forbidden",
+  "company_inactive",
+  "invalid_request",
+  "role_brain_not_approved",
+  "role_not_draft",
+  "role_not_found",
+  "time_zone_missing",
+] as const;
+type RoleActivationFailure = (typeof roleActivationFailures)[number];
+
+const roleArchiveFailures = [
+  "actor_forbidden",
+  "intro_send_in_flight",
+  "invalid_request",
+  "outreach_in_flight",
+  "role_not_found",
+] as const;
+type RoleArchiveFailure = (typeof roleArchiveFailures)[number];
+
 /** A removed item is struck through and also says "Removed", never colour alone. */
 const removedItemStyle = "text-muted-foreground line-through";
 
 function isKnownFailure(code: string | null): code is KnownFailure {
   return knownFailures.some((known) => known === code);
+}
+
+function isRoleActivationFailure(
+  code: string | null,
+): code is RoleActivationFailure {
+  return roleActivationFailures.some((known) => known === code);
+}
+
+function isRoleArchiveFailure(code: string | null): code is RoleArchiveFailure {
+  return roleArchiveFailures.some((known) => known === code);
 }
 
 /** "24:31". The minutes are not capped: a proposal lives for thirty. */
@@ -354,6 +385,142 @@ function DecisionOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
   }
 }
 
+type RoleStatusMessages = Readonly<{
+  cancelled: string;
+  confirming: string;
+  dismissed: string;
+  executed: string;
+  expired: string;
+  failed: string;
+  stale: string;
+}>;
+
+/**
+ * How a Role status proposal ended, in words about the Role. A Role proposal is
+ * one change that happens whole or not at all, so a partly done proposal reads
+ * as one that did not go through.
+ */
+function RoleStatusOutcome({
+  messages,
+  status,
+}: Readonly<{
+  messages: RoleStatusMessages;
+  status: ProposedActionView["status"];
+}>) {
+  switch (status) {
+    case "confirming":
+      return (
+        <p
+          aria-busy="true"
+          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          role="status"
+        >
+          <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          {messages.confirming}
+        </p>
+      );
+    case "executed":
+      return (
+        <Alert role="status" variant="success">
+          <CircleCheckIcon aria-hidden="true" />
+          <AlertDescription>{messages.executed}</AlertDescription>
+        </Alert>
+      );
+    case "partially_executed":
+    case "failed":
+      return (
+        <Alert role="status" variant="destructive">
+          <CircleAlertIcon aria-hidden="true" />
+          <AlertDescription>{messages.failed}</AlertDescription>
+        </Alert>
+      );
+    case "stale":
+    case "expired":
+      return (
+        <Alert role="status" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{messages[status]}</AlertDescription>
+        </Alert>
+      );
+    case "dismissed":
+    case "cancelled":
+      return (
+        <Alert role="status" variant="info">
+          <InfoIcon aria-hidden="true" />
+          <AlertDescription>{messages[status]}</AlertDescription>
+        </Alert>
+      );
+    case "pending":
+      return null;
+  }
+}
+
+function RoleActivationOutcome({
+  view,
+}: Readonly<{ view: ProposedActionView }>) {
+  const t = useTranslations("Product.Chat.proposal.roleActivation.state");
+  const why = useTranslations("Product.Chat.proposal.roleActivation.failure");
+  return (
+    <RoleStatusOutcome
+      messages={{
+        cancelled: t("cancelled"),
+        confirming: t("confirming"),
+        dismissed: t("dismissed"),
+        executed: t("executed"),
+        expired: t("expired"),
+        failed: isRoleActivationFailure(view.outcomeCode)
+          ? why(view.outcomeCode)
+          : t("failed"),
+        stale: t("stale"),
+      }}
+      status={view.status}
+    />
+  );
+}
+
+function RoleArchiveOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
+  const t = useTranslations("Product.Chat.proposal.roleArchive.state");
+  const failure = useTranslations("Product.Chat.proposal.roleArchive.failure");
+  return (
+    <RoleStatusOutcome
+      messages={{
+        cancelled: t("cancelled"),
+        confirming: t("confirming"),
+        dismissed: t("dismissed"),
+        executed:
+          view.outcomeCode === "role_already_archived"
+            ? t("executedAlready")
+            : t("executed"),
+        expired: t("expired"),
+        failed: isRoleArchiveFailure(view.outcomeCode)
+          ? failure(view.outcomeCode)
+          : t("failed"),
+        stale: t("stale"),
+      }}
+      status={view.status}
+    />
+  );
+}
+
+function EndedOutcome({
+  kind,
+  view,
+}: Readonly<{
+  kind: ProposedActionOutcomeKind;
+  view: ProposedActionView;
+}>) {
+  switch (kind) {
+    case "candidate_decisions":
+      return <DecisionOutcome view={view} />;
+    case "role_activation":
+      return <RoleActivationOutcome view={view} />;
+    case "role_archive":
+      return <RoleArchiveOutcome view={view} />;
+    case "search":
+      return <Outcome view={view} />;
+  }
+}
+
 /** Ended in a way another proposal can answer: the content moved on or time ran out. */
 function offersProposeAgain(status: ProposedActionView["status"]): boolean {
   return status === "stale" || status === "expired" || status === "cancelled";
@@ -460,10 +627,8 @@ export function ProposedActionCardView({
             {t("expiresIn", { time: formatRemaining(remainingMs) })}
           </time>
         </p>
-      ) : outcomeKind === "candidate_decisions" ? (
-        <DecisionOutcome view={view} />
       ) : (
-        <Outcome view={view} />
+        <EndedOutcome kind={outcomeKind} view={view} />
       )}
       {pending && !view.canConfirm ? (
         <p className="type-caption text-muted-foreground">{t("viewerOnly")}</p>

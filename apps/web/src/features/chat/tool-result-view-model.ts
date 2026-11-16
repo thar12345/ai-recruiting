@@ -377,6 +377,27 @@ export type SourcingFindMoreProposalModel = Readonly<{
   threadNumber: number;
 }>;
 
+/**
+ * The activation of a draft Role a proposal card asks the Member to confirm.
+ * `timeZoneSource` says whether the zone is the Role's own or the one the
+ * Member named, so the card can say which one confirming will store.
+ */
+export type RoleActivationProposalModel = Readonly<{
+  companyName: string;
+  roleHref: Route;
+  roleTitle: string;
+  timeZone: string;
+  timeZoneSource: "member" | "role";
+}>;
+
+/** The archiving of a Role a proposal card asks the Member to confirm. */
+export type RoleArchiveProposalModel = Readonly<{
+  companyName: string;
+  roleHref: Route;
+  roleStatus: "active" | "draft" | "paused";
+  roleTitle: string;
+}>;
+
 /** How many decisions were made one candidate at a time and how many in bulk. */
 export type SourcingFeedbackCountsModel = Readonly<{
   agentBatch: number;
@@ -459,6 +480,8 @@ export type ToolResultModels = {
   sourcing_find_more_proposal: SourcingFindMoreProposalModel;
   sourcing_feedback: SourcingFeedbackModel;
   candidate_decision_proposal: CandidateDecisionProposalModel;
+  role_activation_proposal: RoleActivationProposalModel;
+  role_archive_proposal: RoleArchiveProposalModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
 };
@@ -910,6 +933,29 @@ function toSourcingFindMoreProposalModel(
   };
 }
 
+function toRoleActivationProposalModel(
+  data: ToolResultData<"role_activation_proposal">,
+): RoleActivationProposalModel {
+  return {
+    companyName: data.companyName,
+    roleHref: roleHref(data.roleId),
+    roleTitle: data.roleTitle,
+    timeZone: data.timeZone,
+    timeZoneSource: data.timeZoneSource,
+  };
+}
+
+function toRoleArchiveProposalModel(
+  data: ToolResultData<"role_archive_proposal">,
+): RoleArchiveProposalModel {
+  return {
+    companyName: data.companyName,
+    roleHref: roleHref(data.roleId),
+    roleStatus: data.roleStatus,
+    roleTitle: data.roleTitle,
+  };
+}
+
 function feedbackCounts(
   counts: Readonly<{ agentBatch: number; oneByOne: number }>,
 ): SourcingFeedbackCountsModel {
@@ -1187,6 +1233,16 @@ export const toolResultViews = {
     shape: "card",
     toModel: toCandidateDecisionProposalModel,
   },
+  role_activation_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toRoleActivationProposalModel,
+  },
+  role_archive_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toRoleArchiveProposalModel,
+  },
   sourcing_pack: {
     empty: (data) =>
       data.matches === 0 &&
@@ -1255,9 +1311,32 @@ function findMoreRefusalKey(reason: string): FindMoreRefusalKey | null {
   return entry === undefined ? null : entry[1];
 }
 
+/**
+ * The Role status proposals refuse before a card for reasons the Member can act
+ * on, so their state conflicts say which: the reason only picks among these
+ * closed keys and is never drawn.
+ */
+const roleStatusRefusalKeys = {
+  company_inactive: "notices.refused.roleStatus.companyInactive",
+  role_already_archived: "notices.refused.roleStatus.alreadyArchived",
+  role_brain_not_approved: "notices.refused.roleStatus.roleBrainNotApproved",
+  role_not_draft: "notices.refused.roleStatus.notDraft",
+  time_zone_missing: "notices.refused.roleStatus.timeZoneMissing",
+} as const;
+type RoleStatusRefusalKey =
+  (typeof roleStatusRefusalKeys)[keyof typeof roleStatusRefusalKeys];
+
+function roleStatusRefusalKey(reason: string): RoleStatusRefusalKey | null {
+  const entry = Object.entries(roleStatusRefusalKeys).find(
+    ([known]) => known === reason,
+  );
+  return entry === undefined ? null : entry[1];
+}
+
 export type RefusalMessageKey =
   | (typeof refusalMessageKey)[ToolRefusalCode]
   | FindMoreRefusalKey
+  | RoleStatusRefusalKey
   | typeof jobDescriptionUnreadableKey;
 
 function refusalKeyOf(
@@ -1277,6 +1356,14 @@ function refusalKeyOf(
   ) {
     return (
       findMoreRefusalKey(refusal.reason) ?? refusalMessageKey.state_conflict
+    );
+  }
+  if (
+    (kind === "role_activation_proposal" || kind === "role_archive_proposal") &&
+    refusal.code === "state_conflict"
+  ) {
+    return (
+      roleStatusRefusalKey(refusal.reason) ?? refusalMessageKey.state_conflict
     );
   }
   return refusalMessageKey[refusal.code];
@@ -1469,6 +1556,16 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
       return {
         kind: call.kind,
         view: viewOf(call, toolResultViews.candidate_decision_proposal),
+      };
+    case "role_activation_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_activation_proposal),
+      };
+    case "role_archive_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_archive_proposal),
       };
     case "sourcing_pack":
       return {
