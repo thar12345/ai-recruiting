@@ -398,7 +398,7 @@ $check$;
 -- revision; the worker minimum and the ledger floor stay put, because an older
 -- worker settles through the same signature and simply keeps nothing extra.
 insert into app.schema_revisions (revision, minimum_runtime_revision, release_sha)
-values ('20261114100300', '20261101021046', null);
+values ('20261116100300', '20261101021046', null);
 
 reset search_path;
 reset role;

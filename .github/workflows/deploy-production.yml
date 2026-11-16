@@ -264,7 +264,8 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
@@ -368,7 +369,7 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --output "${functions_file}" \
             --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=63")"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=65")"
           if [[ "${functions_status}" != "200" ]]; then
             echo "Production Inngest functions preflight returned HTTP ${functions_status}." >&2
             jq --raw-output '
@@ -1285,7 +1286,8 @@ jobs:
           SLACK_CLIENT_APPROVAL_ENABLED: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED }}
           SLACK_CORE_MEMBER_USER_IDS: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && vars.SLACK_CORE_MEMBER_USER_IDS || '' }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
-          SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
+          SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
           INSTANTLY_API_KEY: ${{ secrets.INSTANTLY_API_KEY }}
@@ -1332,6 +1334,7 @@ jobs:
             --env="SLACK_CORE_MEMBER_USER_IDS=${SLACK_CORE_MEMBER_USER_IDS}" \
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
+            --env="SLACK_INTERESTED_REPLY_CHANNEL_ID=${SLACK_INTERESTED_REPLY_CHANNEL_ID}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
             --env="EXA_API_KEY=${EXA_API_KEY}" \
             --env="INSTANTLY_API_KEY=${INSTANTLY_API_KEY}" \
@@ -1461,7 +1464,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 63 and
+            .function_count == 65 and
             .has_event_key == true and
             .has_signing_key == true and
             .env == null and
@@ -1649,7 +1652,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 63 and
+              .function_count == 65 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -1797,7 +1800,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 63 and
+            .data.functionCount == 65 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1815,7 +1818,7 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --output "${functions_file}" \
             --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=63")"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=65")"
           if [[ "${functions_status}" != "200" ]]; then
             echo "Production Inngest functions verification returned HTTP ${functions_status}." >&2
             jq --raw-output '
@@ -1825,7 +1828,7 @@ jobs:
             exit 1
           fi
           jq --exit-status '
-            (.data | length) == 63 and
+            (.data | length) == 65 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1870,6 +1873,8 @@ jobs:
               "join-ready-sending-mailboxes-v1",
               "launch-campaign-v1",
               "launch-campaign-v1-failure",
+              "notify-interested-reply-v1",
+              "notify-interested-reply-v1-failure",
               "post-submission-card-v1",
               "process-slack-inbox-v1",
               "process-webhook-inbox-v1",
@@ -1935,6 +1940,8 @@ jobs:
               ["join-ready-sending-mailboxes-v1", 1],
               ["launch-campaign-v1", 1],
               ["launch-campaign-v1-failure", 1],
+              ["notify-interested-reply-v1", 2],
+              ["notify-interested-reply-v1-failure", 1],
               ["post-submission-card-v1", 2],
               ["process-slack-inbox-v1", 2],
               ["process-webhook-inbox-v1", 2],
@@ -2739,8 +2746,8 @@ jobs:
           recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
-            recovered_workflow_function_count=63
-            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["post-submission-card-v1",2],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["stop-enrollment-v1",2],["sync-slack-threads-v1",1],["update-submission-card-v1",1]]'
+            recovered_workflow_function_count=65
+            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["notify-interested-reply-v1",2],["notify-interested-reply-v1-failure",1],["post-submission-card-v1",2],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["stop-enrollment-v1",2],["sync-slack-threads-v1",1],["update-submission-card-v1",1]]'
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
             recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi

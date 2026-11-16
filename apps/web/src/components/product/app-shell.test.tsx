@@ -251,6 +251,70 @@ describe("AppShell Triage badge", () => {
       navigation().getByRole("link", { name: "Triage, 2 unread" }),
     ).toBeVisible();
   });
+
+  it.each([null, 0, 7])(
+    "replaces a navigation count with a fresh server read of %s",
+    async (triageUnread) => {
+      fetchBadges.mockResolvedValue(
+        badgesResponse({ tasksOpen: null, triageUnread: 1 }) as Response,
+      );
+      const shell = (readAt: number) => (
+        <AppShell
+          member={member}
+          triageEnabled
+          triageUnread={triageUnread}
+          triageReadAt={readAt}
+        >
+          <p>content</p>
+        </AppShell>
+      );
+      const view = renderWithIntl(shell(1));
+      navigationState.pathname = "/triage";
+      await act(async () => view.rerender(shell(1)));
+      expect(
+        navigation().getByRole("link", { name: "Triage, 1 unread" }),
+      ).toBeVisible();
+
+      view.rerender(shell(2));
+
+      expect(
+        navigation().getByRole("link", {
+          name: triageUnread ? "Triage, 7 unread" : "Triage",
+        }),
+      ).toBeVisible();
+      expect(fetchBadges).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("keeps a fresh zero count when an older navigation read finishes", async () => {
+    let settle: (value: Response) => void = () => undefined;
+    fetchBadges.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const shell = (readAt: number) => (
+      <AppShell
+        member={member}
+        triageEnabled
+        triageUnread={null}
+        triageReadAt={readAt}
+      >
+        <p>content</p>
+      </AppShell>
+    );
+    const view = renderWithIntl(shell(1));
+    navigationState.pathname = "/triage";
+    await act(async () => view.rerender(shell(1)));
+    await act(async () => view.rerender(shell(2)));
+    await act(async () => {
+      settle(badgesResponse({ tasksOpen: null, triageUnread: 1 }) as Response);
+    });
+
+    expect(navigation().getByRole("link", { name: "Triage" })).toBeVisible();
+    expect(fetchBadges).toHaveBeenCalledOnce();
+  });
 });
 
 describe("AppShell Tasks badge", () => {

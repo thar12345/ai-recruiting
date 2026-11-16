@@ -100,15 +100,16 @@ warm-up, and the address stays claimed.
 
 ### Messaging and triage
 
-| Table                                                                                                   | Purpose and key foreign keys                                                     | Status                                                  |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `conversations`                                                                                         | Thread. `company_id`, `role_id`, `candidacy_id`, `campaign_id`, `submission_id`. | **triage_state** unread, open, handled; `close_outcome` |
-| `messages`, `message_participants`, `message_delivery_events`, `message_revisions`                      | Bodies and delivery facts.                                                       | `delivery_status`                                       |
-| `replies`                                                                                               | Keyed by `message_id`.                                                           | **triage_status**, **classification_state**             |
-| `reply_label_events`, `reply_classification_jobs`, `reply_classification_handoffs`, `triage_edge_cases` | Label history, fenced jobs, handoff generations.                                 | job **status**                                          |
-| `message_draft_jobs`, `message_drafts`                                                                  | Reply and note drafts.                                                           | draft **status** suggested to discarded                 |
-| `triage_reply_sends`                                                                                    | Frozen outbound reply.                                                           | **status** queued to failed                             |
-| `webhook_inbox`, `webhook_dedupe_keys`, `sending_observations`                                          | Provider intake.                                                                 | inbox **status**                                        |
+| Table                                                                                                   | Purpose and key foreign keys                                                                          | Status                                                      |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `conversations`                                                                                         | Thread. `company_id`, `role_id`, `candidacy_id`, `campaign_id`, `submission_id`.                      | **triage_state** unread, open, handled; `close_outcome`     |
+| `messages`, `message_participants`, `message_delivery_events`, `message_revisions`                      | Bodies and delivery facts.                                                                            | `delivery_status`                                           |
+| `replies`                                                                                               | Keyed by `message_id`.                                                                                | **triage_status**, **classification_state**                 |
+| `reply_label_events`, `reply_classification_jobs`, `reply_classification_handoffs`, `triage_edge_cases` | Label history, fenced jobs, handoff generations.                                                      | job **status**                                              |
+| `message_draft_jobs`, `message_drafts`                                                                  | Reply and note drafts.                                                                                | draft **status** suggested to discarded                     |
+| `triage_reply_sends`                                                                                    | Frozen outbound reply.                                                                                | **status** queued to failed                                 |
+| `interested_reply_notifications`                                                                        | One internal Slack alert per conversation. `conversation_id` unique, `reply_message_id`, `ai_run_id`. | **status** pending, posted, skipped, refused, dead_lettered |
+| `webhook_inbox`, `webhook_dedupe_keys`, `sending_observations`                                          | Provider intake.                                                                                      | inbox **status**                                            |
 
 ### Client approval and tasks
 

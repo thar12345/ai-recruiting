@@ -35,7 +35,7 @@ vi.mock("@/lib/sourcing-read-diagnostics", () => ({
   sourcingReadReporter: async () => mocks.reporter,
 }));
 
-import { loadTriageBadgeData } from "./badge-data";
+import { loadTriageBadgeData, loadTriageBadgeSnapshot } from "./badge-data";
 import { loadTriageCountsData } from "./counts-data";
 import { loadTriageInboxData } from "./inbox-data";
 import { loadTriageThreadData } from "./thread-data";
@@ -272,6 +272,32 @@ describe("Triage region loaders", () => {
       view: { count: 4, generatedAt },
     });
   });
+
+  it.each([
+    { result: { count: 4, generatedAt, outcome: "loaded" }, count: 4 },
+    { result: { count: 0, generatedAt, outcome: "loaded" }, count: null },
+    { result: { outcome: "actor_forbidden" }, count: null },
+  ])(
+    "identifies a fresh badge read even when its count is $count",
+    async ({ result, count }) => {
+      mocks.loadTriageBadge.mockResolvedValue(result);
+      const clock = vi.spyOn(Date, "now");
+      try {
+        clock.mockReturnValue(1_000);
+        expect(await loadTriageBadgeSnapshot()).toEqual({
+          count,
+          readAt: 1_000,
+        });
+        clock.mockReturnValue(2_000);
+        expect(await loadTriageBadgeSnapshot()).toEqual({
+          count,
+          readAt: 2_000,
+        });
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
 
   it.each([
     ["badge", () => loadTriageBadgeData(), mocks.loadTriageBadge],
