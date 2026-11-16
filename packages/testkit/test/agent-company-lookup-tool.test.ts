@@ -40,9 +40,9 @@ const run = (
 ) => tool.execute(context, input, { openGates: gates });
 
 describe("company_lookup", () => {
-  it("is an ai_work tool behind the Exa gate that names no person and needs no focus", () => {
+  it("is a gate-free ai_work tool that names no person and needs no focus", () => {
     expect(tool).toMatchObject({
-      gates: ["exa_search"],
+      gates: [],
       personalData: "none",
       resultKind: "company_lookup_results",
       scope: "none",
@@ -52,14 +52,11 @@ describe("company_lookup", () => {
     expect(tool.description).toContain("companies_search");
   });
 
-  it("is refused while the Exa gate is closed, before the port is reached", async () => {
+  it("reaches the port while every runtime gate is closed", async () => {
     const { context, lookup } = setup();
     const outcome = await run(context, request, []);
-    expect(outcome.result).toMatchObject({
-      code: "gate_closed",
-      reason: "exa_search",
-    });
-    expect(lookup.requests).toEqual([]);
+    expect(outcome.result).toMatchObject({ status: "ok" });
+    expect(lookup.requests).toEqual([request]);
   });
 
   it("returns what the lookup found, with the query, and the model reads ids and names", async () => {

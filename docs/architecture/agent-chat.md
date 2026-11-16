@@ -154,7 +154,7 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | --------------------------------------------------------------------------------- | -------------------- | ------- | ------------- | ------------ |
 | `whoami`                                                                          | `read`               | none    | none          | None.        |
 | `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`               | none    | none          | None.        |
-| `company_lookup`                                                                  | `ai_work`            | none    | none          | `exa_search` |
+| `company_lookup`                                                                  | `ai_work`            | none    | none          | None.        |
 | `roles_list_open`                                                                 | `read`               | company | none          | None.        |
 | `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`               | role    | none          | None.        |
 | `sourcing_get_feedback`                                                           | `read`               | role    | none          | None.        |
@@ -198,7 +198,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
 - `company_lookup` searches companies on the web, unlike `companies_search`,
   which finds the client Companies in Provena. The web holds no Exa key, so the
   handler binds `ToolContext.providers.companyLookup` to the turn and tool call and
-  sends it to the workflows app's internal company-lookup route. The route runs
+  sends it to the workflows app's internal company-lookup route. The tool has no
+  gate: the route answers `unavailable` before any database call or spend when
+  the workers have no `EXA_API_KEY`, and that key is its only switch. The route runs
   `runAgentCompanyLookup` (`packages/application/src/agent-company-lookup.ts`): it
   refuses a query that asks for an age or gender, waits at most three short
   intervals for the shared Exa gate, calls `private.begin_agent_company_lookup`
@@ -553,7 +555,7 @@ reading a shared chat keeps the link to the Sourcing tab.
 | Pack panel read and decisions                                                | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member, the chat (pilot or everyone) and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences. |
 | `OPENAI_API_KEY`                                                             | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                     |
 | Active `agent_chat_turn` prompt                                              | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                     |
-| `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                                            |
+| `exa_search`                                                                 | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `sourcing_find_more`, not `company_lookup`.                                                                                                                                                                                                                        |
 
 ## Evaluation
 

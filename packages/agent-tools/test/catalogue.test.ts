@@ -186,7 +186,6 @@ const declarations = [
     tier: "read",
   },
   {
-    gates: ["exa_search"],
     name: "company_lookup",
     personalData: "none",
     resultKind: "company_lookup_results",
@@ -456,6 +455,18 @@ describe("the agent tool catalogue", () => {
         names({ companyId: ids.companyA, roleId: ids.roleA }, gates),
       ).toContain("sourcing_propose_decisions");
     }
+  });
+
+  it("offers company_lookup with every runtime gate closed, and withholds the paid search tools", () => {
+    const names = selectOfferedTools({
+      catalogue: agentToolCatalogue,
+      focus: { companyId: ids.companyA, roleId: ids.roleA },
+      gates: [],
+    }).map((tool) => tool.name);
+
+    expect(names).toContain("company_lookup");
+    expect(names).not.toContain("sourcing_propose_search");
+    expect(names).not.toContain("sourcing_find_more");
   });
 
   it("gives every confirm-tier tool an executor of its name, version and gates, and every executor a tool", () => {

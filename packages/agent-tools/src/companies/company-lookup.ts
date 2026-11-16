@@ -95,11 +95,16 @@ function toModel(data: z.infer<typeof output>): ModelOutput {
  * provider's id and name for each, which are the only companies a search brief
  * may name. It acts freely and its cost is recorded against the call: at most ten
  * lookups reach the provider in a turn, and a call is never sent twice.
+ *
+ * It has no gate, so it is offered whatever the `exa_search` flag says, which
+ * covers only paid people search. The workflows route answers `unavailable`
+ * without a database call or any spend when the workers have no `EXA_API_KEY`,
+ * and that key is the only switch.
  */
 export const companyLookup = defineAgentTool({
   description:
     "Search companies on the web (companies_search finds only client Companies). Returns providerCompanyId and name; only these ids can go in a brief. Describe the kind of company, never an age or gender. At most 10 per turn; never repeat one.",
-  gates: ["exa_search"],
+  gates: [],
   input,
   modelOutput,
   name: "company_lookup",
