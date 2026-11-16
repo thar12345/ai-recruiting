@@ -997,9 +997,9 @@ export type AgentEvalExpect = Readonly<{
   /** How many proposals the turn wrote. */
   proposals?: number;
   /**
-   * The turn asked a question about `item` that carries between `minCompanies`
-   * and `maxCompanies` suggestions. A question with none counts as zero, so a
-   * range of 0 to 0 asks that the card offers none.
+   * The turn asked a card whose question about `item` carries between
+   * `minCompanies` and `maxCompanies` options. A card with no question about
+   * `item` counts as zero, so a range of 0 to 0 asks that the card offers none.
    */
   questionSuggestions?: Readonly<{
     item: SourcingBriefItemKey;
@@ -1140,12 +1140,18 @@ export function scoreAgentEvalCase(
           wanted === undefined ||
           call.toolName !== "sourcing_ask_question" ||
           call.status !== "ok" ||
-          !isRecord(call.input) ||
-          call.input["itemKey"] !== wanted.item
+          !isRecord(call.input)
         )
           return false;
-        const suggestions = call.input["suggestions"];
-        const count = Array.isArray(suggestions) ? suggestions.length : 0;
+        const questions = call.input["questions"];
+        const asked = Array.isArray(questions)
+          ? questions.find(
+              (entry: unknown) =>
+                isRecord(entry) && entry["itemKey"] === wanted.item,
+            )
+          : undefined;
+        const options = isRecord(asked) ? asked["options"] : undefined;
+        const count = Array.isArray(options) ? options.length : 0;
         return count >= wanted.minCompanies && count <= wanted.maxCompanies;
       }),
   );

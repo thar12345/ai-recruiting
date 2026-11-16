@@ -426,10 +426,27 @@ describe("agent read tool results against the contract schemas", () => {
       [
         "sourcing_ask_question",
         {
-          itemKey: "location",
+          questions: [
+            {
+              itemKey: "location",
+              options: [
+                {
+                  answerJson: JSON.stringify({ any: true }),
+                  label: "Anywhere",
+                  providerCompanyId: null,
+                  recommended: true,
+                },
+              ],
+              quantifier: null,
+              recommendedFrom: {
+                roleBrainOrdinal: null,
+                section: null,
+                source: "agent",
+              },
+              text: "Where should the person be based?",
+            },
+          ],
           roleId: ids.roleA1,
-          suggestions: null,
-          whyAsking: "Where the person lives decides who can be found.",
         },
         inRole,
       ],

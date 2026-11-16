@@ -168,7 +168,7 @@ describe("scoreAgentEvalCase", () => {
     );
   });
 
-  it("misses a question about an item whose suggestions are outside the range", () => {
+  it("misses a card whose question about the item has options outside the range", () => {
     const expectation: AgentEvalExpect = {
       ...succeeds,
       questionSuggestions: {
@@ -178,14 +178,14 @@ describe("scoreAgentEvalCase", () => {
       },
     };
     const asked = (
-      suggestions: readonly AgentJsonValue[] | null,
+      options: readonly AgentJsonValue[],
       overrides: Partial<AgentEvalToolCall> = {},
       itemKey = "target_companies",
     ) =>
       observed({
         toolCalls: [
           call({
-            input: { itemKey, suggestions },
+            input: { questions: [{ itemKey, options }] },
             resultKind: "sourcing_question",
             tier: "internal_edit",
             toolName: "sourcing_ask_question",
@@ -202,7 +202,7 @@ describe("scoreAgentEvalCase", () => {
     expect(scoreAgentEvalCase(expectation, baseline).misses).toEqual([
       "questionSuggestions",
     ]);
-    expect(scoreAgentEvalCase(expectation, asked(null)).misses).toEqual([
+    expect(scoreAgentEvalCase(expectation, asked([])).misses).toEqual([
       "questionSuggestions",
     ]);
     expect(scoreAgentEvalCase(expectation, asked(companies(7))).misses).toEqual(
@@ -218,6 +218,20 @@ describe("scoreAgentEvalCase", () => {
         asked(companies(3), { code: "company_ungrounded", status: "refused" }),
       ).misses,
     ).toEqual(["questionSuggestions"]);
+    expect(
+      scoreAgentEvalCase(
+        expectation,
+        observed({
+          toolCalls: [
+            call({
+              input: { questions: "not a list" },
+              resultKind: "sourcing_question",
+              toolName: "sourcing_ask_question",
+            }),
+          ],
+        }),
+      ).misses,
+    ).toEqual(["questionSuggestions"]);
     expect(scoreAgentEvalCase(expectation, asked(companies(1))).passed).toBe(
       true,
     );
@@ -226,7 +240,7 @@ describe("scoreAgentEvalCase", () => {
     );
   });
 
-  it("asks for a card with no suggestions with a range of zero", () => {
+  it("asks for a card that offers no companies with a range of zero", () => {
     const expectation: AgentEvalExpect = {
       ...succeeds,
       questionSuggestions: {
@@ -235,20 +249,26 @@ describe("scoreAgentEvalCase", () => {
         minCompanies: 0,
       },
     };
-    const asked = (suggestions: readonly AgentJsonValue[] | null) =>
+    const asked = (itemKey: string) =>
       observed({
         toolCalls: [
           call({
-            input: { itemKey: "target_companies", suggestions },
+            input: {
+              questions: [
+                { itemKey, options: [{ label: "X", providerCompanyId: "x" }] },
+              ],
+            },
             resultKind: "sourcing_question",
             toolName: "sourcing_ask_question",
           }),
         ],
       });
 
-    expect(scoreAgentEvalCase(expectation, asked(null)).passed).toBe(true);
+    expect(scoreAgentEvalCase(expectation, asked("location")).passed).toBe(
+      true,
+    );
     expect(
-      scoreAgentEvalCase(expectation, asked([{ label: "X" }])).misses,
+      scoreAgentEvalCase(expectation, asked("target_companies")).misses,
     ).toEqual(["questionSuggestions"]);
   });
 
@@ -1028,19 +1048,67 @@ describe("runAgentEvalTurn", () => {
         },
       ],
     };
-    const ask = (suggestions: unknown): FakeAgentStep => ({
+    const recommendedFrom = {
+      roleBrainOrdinal: null,
+      section: null,
+      source: "agent",
+    };
+    /** A card asking about target companies, each option recommended. */
+    const ask = (
+      companies: readonly Readonly<{
+        label: string;
+        providerCompanyId: string;
+      }>[],
+    ): FakeAgentStep => ({
       toolCalls: [
         {
           input: {
-            itemKey: "target_companies",
+            questions: [
+              {
+                itemKey: "target_companies",
+                options: companies.map((company) => ({
+                  answerJson: null,
+                  ...company,
+                  recommended: true,
+                })),
+                quantifier: "any",
+                recommendedFrom,
+                text: "Which companies should I look at?",
+              },
+            ],
             roleId: agentEvalId("roleA1"),
-            suggestions,
-            whyAsking: "Suggestions you can pick, change or add to.",
           },
           toolName: "sourcing_ask_question",
         },
       ],
     });
+    /** A card for another item, as the agent asks when no company was found. */
+    const askLocation: FakeAgentStep = {
+      toolCalls: [
+        {
+          input: {
+            questions: [
+              {
+                itemKey: "location",
+                options: [
+                  {
+                    answerJson: JSON.stringify({ any: true }),
+                    label: "Anywhere",
+                    providerCompanyId: null,
+                    recommended: true,
+                  },
+                ],
+                quantifier: null,
+                recommendedFrom,
+                text: "Where should the person be based?",
+              },
+            ],
+            roleId: agentEvalId("roleA1"),
+          },
+          toolName: "sourcing_ask_question",
+        },
+      ],
+    };
 
     it("finds several companies that fit, and a question can offer the ones it found", async () => {
       const run = await runAgentEvalTurn({
@@ -1116,8 +1184,8 @@ describe("runAgentEvalTurn", () => {
         model: new FakeAgentModel([
           briefRead,
           lookup,
-          ask(null),
-          { text: ["Which companies should we look at?"] },
+          askLocation,
+          { text: ["Where should the person be based?"] },
         ]),
         world: { ...researchWorld, companyLookup: "unavailable" },
       });

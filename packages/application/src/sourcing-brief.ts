@@ -13,6 +13,7 @@ import {
   sourcingBriefV2Schema,
   textMentionsProtectedAttribute,
   type SourcingBrief,
+  type SourcingBriefCardAnswer,
   type SourcingBriefCompaniesAnswer,
   type SourcingBriefQuestion,
   type SourcingChecklistRequirementV2,
@@ -712,6 +713,127 @@ function saveFailure(error: SaveSourcingBriefError) {
   return Object.freeze({ error: Object.freeze(error), ok: false as const });
 }
 
+/** The companies a pending card offers, with the labels it shows them under. */
+function cardCompanyOptions(
+  brief: SourcingBrief,
+): readonly Readonly<{ label: string; providerCompanyId: string }>[] {
+  const { pendingQuestion } = brief;
+  if (pendingQuestion?.kind !== "card") return [];
+  return pendingQuestion.questions.flatMap((question) =>
+    question.kind === "companies"
+      ? question.options.map(({ label, providerCompanyId }) => ({
+          label,
+          providerCompanyId,
+        }))
+      : [],
+  );
+}
+
+const maximumOptionLabelLength = 100;
+
+/** A company's name as an option label: a lookup's name can be longer than a label may be. */
+export function sourcingBriefOptionLabel(name: string): string {
+  return name.slice(0, maximumOptionLabelLength).trim();
+}
+
+/** A card's company labels replaced with the lookups' own names, cut to a label's length. */
+function withGroundedCardNames(
+  brief: SourcingBrief,
+  grounded: ReadonlyMap<string, string>,
+): SourcingBrief {
+  const { pendingQuestion } = brief;
+  if (pendingQuestion?.kind !== "card") return brief;
+  return {
+    ...brief,
+    pendingQuestion: {
+      ...pendingQuestion,
+      questions: pendingQuestion.questions.map((question) =>
+        question.kind === "companies"
+          ? {
+              ...question,
+              options: question.options.map((option) => ({
+                ...option,
+                label: sourcingBriefOptionLabel(
+                  grounded.get(option.providerCompanyId) ?? option.label,
+                ),
+              })),
+            }
+          : question,
+      ),
+    },
+  };
+}
+
+/** The free text in a choice option's answer: what a later Member save would trust as read. */
+function optionAnswerTexts(
+  answer: Readonly<Record<string, unknown>>,
+): readonly Readonly<{ path: string; text: string }>[] {
+  const texts: { path: string; text: string }[] = [];
+  for (const key of ["description", "note"]) {
+    const value = answer[key];
+    if (typeof value === "string") texts.push({ path: key, text: value });
+  }
+  for (const key of ["places", "fields", "schools", "industries"]) {
+    const value = answer[key];
+    if (Array.isArray(value)) {
+      value.forEach((entry: unknown, index) => {
+        if (typeof entry === "string") {
+          texts.push({ path: `${key}[${String(index)}]`, text: entry });
+        }
+      });
+    }
+  }
+  const { mustHaves } = answer;
+  if (Array.isArray(mustHaves)) {
+    mustHaves.forEach((entry: unknown, index) => {
+      if (
+        typeof entry === "object" &&
+        entry !== null &&
+        "text" in entry &&
+        typeof entry.text === "string"
+      ) {
+        texts.push({ path: `mustHaves[${String(index)}]`, text: entry.text });
+      }
+    });
+  }
+  return texts;
+}
+
+/**
+ * Age or gender wording in a pending card: the question text, the option labels
+ * and the free text of choice-option answers. A card is the agent's content,
+ * so nothing in it is trusted as the Member's. Paths name the field and never
+ * quote it.
+ */
+function pendingCardFindings(
+  brief: SourcingBrief,
+): readonly SourcingBriefProtectedAttributeFinding[] {
+  const { pendingQuestion } = brief;
+  if (pendingQuestion?.kind !== "card") return [];
+  const findings: SourcingBriefProtectedAttributeFinding[] = [];
+  const screen = (
+    itemKey: SourcingBriefItemKey,
+    path: string,
+    text: string,
+  ) => {
+    if (textMentionsProtectedAttribute(text)) findings.push({ itemKey, path });
+  };
+  for (const question of pendingQuestion.questions) {
+    const { itemKey } = question;
+    screen(itemKey, "pendingQuestion.text", question.text);
+    question.options.forEach((option, index) => {
+      const at = `pendingQuestion.options[${String(index)}]`;
+      screen(itemKey, `${at}.label`, option.label);
+      if ("answer" in option) {
+        for (const { path, text } of optionAnswerTexts(option.answer)) {
+          screen(itemKey, `${at}.answer.${path}`, text);
+        }
+      }
+    });
+  }
+  return findings;
+}
+
 /**
  * Saves one new version of a Role's brief, but only while the Role's current
  * Role Brain is approved, the requirement that unlocks the Sourcing tab. Before
@@ -843,6 +965,23 @@ export async function saveSourcingBrief(
     });
   }
 
+  // A card this save adds or changes is screened in full, whoever writes it;
+  // one the stored brief already holds was screened when it was saved.
+  const cardFindings = pendingCardFindings(brief);
+  if (cardFindings.length > 0) {
+    const stored = await storedBrief();
+    if (!stored.ok) return saveFailure({ code: stored.code });
+    if (
+      JSON.stringify(stored.brief?.pendingQuestion ?? null) !==
+      JSON.stringify(brief.pendingQuestion)
+    ) {
+      return saveFailure({
+        code: "sourcing_brief_protected_attribute",
+        findings: cardFindings,
+      });
+    }
+  }
+
   if (brief.items.education.requiredBecause?.kind === "role_brain") {
     const problem = sourcingBriefEducationProblem(brief, {
       items: role.brief.roleBrain.items,
@@ -892,19 +1031,32 @@ export async function saveSourcingBrief(
     }
   }
 
-  if (sourcingBriefCompanyIds(brief).length > 0) {
-    // A company the stored brief already holds passed this check when it was
-    // saved, so it stays valid however many lookups have happened since: the
-    // known list the grounded read returns is capped at the newest 500.
+  const offered = [
+    ...new Set([
+      ...sourcingBriefCompanyIds(brief),
+      ...cardCompanyOptions(brief).map((option) => option.providerCompanyId),
+    ]),
+  ];
+  if (offered.length > 0) {
+    // A company the stored brief already holds, in an answer or on its card,
+    // passed this check when it was saved, so it stays valid however many
+    // lookups have happened since: the known list the grounded read returns is
+    // capped at the newest 500.
     const stored = await storedBrief();
     if (!stored.ok) return saveFailure({ code: stored.code });
     const kept = new Map<string, string>();
     if (stored.brief !== null) {
-      for (const company of briefCompanies(stored.brief)) {
+      for (const company of [
+        ...briefCompanies(stored.brief),
+        ...cardCompanyOptions(stored.brief).map((option) => ({
+          name: option.label,
+          providerCompanyId: option.providerCompanyId,
+        })),
+      ]) {
         kept.set(company.providerCompanyId, company.name);
       }
     }
-    const added = sourcingBriefCompanyIds(brief).filter((id) => !kept.has(id));
+    const added = offered.filter((id) => !kept.has(id));
 
     const names = new Map(kept);
     if (added.length > 0) {
@@ -935,7 +1087,10 @@ export async function saveSourcingBrief(
       }
       for (const id of added) names.set(id, lookedUp.get(id)!);
     }
-    brief = withGroundedSourcingBriefNames(brief, names);
+    brief = withGroundedCardNames(
+      withGroundedSourcingBriefNames(brief, names),
+      names,
+    );
   }
 
   // The door compares the stored JSON byte for byte, so it would save a new
@@ -1211,4 +1366,100 @@ export function applyMemberBriefAnswer(
     },
   } as SourcingBrief;
   return { brief: clearResolvedPendingQuestion(next), ok: true };
+}
+
+export type MemberCardAnswersRefusal =
+  | MemberBriefAnswerRefusal
+  | "answer_not_on_card"
+  | "answers_incomplete"
+  | "any_not_offered"
+  | "card_not_pending"
+  | "company_not_on_card";
+
+/**
+ * The brief with the Member's answers to a question card, every one saved by
+ * code in one version. While the brief waits on the card named by `toolCallId`
+ * every question of the card must be answered once (`answers_incomplete`), each
+ * answer is for an item the card asks, "any" is refused because the card never
+ * offers it, a recommended answer or an option is the card's own, and companies
+ * must be among the ones that question offered; the card is then cleared. Once
+ * the card is no longer pending (an edit) only answers that need no card are
+ * accepted, which are a skip, a "not sure", "any" and companies, and a question
+ * the brief waits on now is cleared only if those answers resolve every item it
+ * waits on. The given brief is not changed.
+ */
+export function applyMemberCardAnswers(
+  brief: SourcingBrief,
+  command: Readonly<{
+    answers: readonly SourcingBriefCardAnswer[];
+    toolCallId: string;
+  }>,
+):
+  | Readonly<{ brief: SourcingBrief; ok: true }>
+  | Readonly<{ ok: false; reason: MemberCardAnswersRefusal }> {
+  const { pendingQuestion } = brief;
+  const card =
+    pendingQuestion?.kind === "card" &&
+    pendingQuestion.toolCallId === command.toolCallId
+      ? pendingQuestion
+      : null;
+
+  if (
+    card !== null &&
+    card.questions.some(
+      (question) =>
+        !command.answers.some((answer) => answer.itemKey === question.itemKey),
+    )
+  ) {
+    return { ok: false, reason: "answers_incomplete" };
+  }
+
+  let next = brief;
+  for (const answer of command.answers) {
+    if (card !== null) {
+      const question = card.questions.find(
+        (entry) => entry.itemKey === answer.itemKey,
+      );
+      if (question === undefined) {
+        return { ok: false, reason: "answer_not_on_card" };
+      }
+      if (answer.mode === "any") {
+        return { ok: false, reason: "any_not_offered" };
+      }
+      if (
+        answer.mode === "companies" &&
+        question.kind === "companies" &&
+        answer.providerCompanyIds.some(
+          (id) =>
+            !question.options.some((option) => option.providerCompanyId === id),
+        )
+      ) {
+        return { ok: false, reason: "company_not_on_card" };
+      }
+    } else if (answer.mode === "recommended" || answer.mode === "option") {
+      return { ok: false, reason: "card_not_pending" };
+    }
+
+    const applied = applyMemberBriefAnswer(
+      // On the card each step sees it, so a recommended answer or an option resolves.
+      card === null ? next : { ...next, pendingQuestion: card },
+      answer.mode === "companies"
+        ? {
+            companyIds: answer.providerCompanyIds,
+            itemKey: answer.itemKey,
+            mode: "companies",
+            quantifier: answer.quantifier,
+          }
+        : answer,
+    );
+    if (!applied.ok) return applied;
+    next = applied.brief;
+  }
+  return {
+    brief:
+      card === null
+        ? next
+        : clearResolvedPendingQuestion({ ...next, pendingQuestion: card }),
+    ok: true,
+  };
 }

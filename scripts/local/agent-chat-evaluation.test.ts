@@ -492,6 +492,20 @@ describe("what a refusal ceiling catches", () => {
     );
     return Object.fromEntries(Object.entries(input));
   };
+  /** The same card, its first question about another item. */
+  const askingAbout = (
+    input: Record<string, unknown>,
+    itemKey: string,
+  ): Record<string, unknown> => {
+    const { questions } = input;
+    assert.ok(Array.isArray(questions), "the recorded card has no questions");
+    const [first, ...rest] = questions;
+    assert.ok(
+      typeof first === "object" && first !== null && !Array.isArray(first),
+      "the recorded card has no first question",
+    );
+    return { ...input, questions: [{ ...first, itemKey }, ...rest] };
+  };
   const withToolCall = (
     step: Step,
     toolName: string,
@@ -527,12 +541,7 @@ describe("what a refusal ceiling catches", () => {
           steps,
           ask,
           ask,
-          withToolCall(
-            ask,
-            "sourcing_ask_question",
-            { ...toolInput(ask), itemKey: "location", suggestions: null },
-            "call_9",
-          ),
+          withToolCall(ask, "sourcing_ask_question", toolInput(ask), "call_9"),
         );
       },
     },
@@ -547,7 +556,7 @@ describe("what a refusal ceiling catches", () => {
           withToolCall(
             ask,
             "sourcing_ask_question",
-            { ...toolInput(ask), itemKey: "seniority" },
+            askingAbout(toolInput(ask), "seniority"),
             "call_9",
           ),
         );

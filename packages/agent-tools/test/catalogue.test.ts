@@ -147,8 +147,8 @@ const schemaPins = [
   },
   {
     name: "sourcing_ask_question",
-    sha256: "e2e9d6581584f4e80a72b6c723336dc83c39d7b31b22dbb3a3c64cbaaf6c912c",
-    version: 1,
+    sha256: "e6c8858ab87f92a4ae35847ec4de17ca2d46a8b69d22dd70b1a5db2b4120c9e1",
+    version: 2,
   },
   {
     name: "sourcing_propose_search",
@@ -885,7 +885,8 @@ describe("the agent tool catalogue", () => {
         // and Role in focus, only the exa_search gate open) to 17,698;
         // sourcing_propose_decisions took that worst case to 19,318.
         // 24,000 and 27 tools: the owner raised the caps on 2026-11-16 for the chat follow-ups PRO-595, PRO-596 and PRO-600.
-        expect(specs.length).toBeLessThanOrEqual(24_000);
+        // 25,000: the owner raised the cap on 2026-11-16 for the question card tool (PRO-605).
+        expect(specs.length).toBeLessThanOrEqual(25_000);
         combinations += 1;
       }
     }

@@ -990,8 +990,8 @@
           "sourcing_ask_question": 1
         },
         "maxRefusals": {
-          "company_suggestion_needs_id": 0,
           "company_ungrounded": 0,
+          "option_not_for_item": 0,
           "query_protected_attribute": 0,
           "question_already_asked": 0
         },
@@ -1072,23 +1072,39 @@
             {
               "callId": "call_3",
               "input": {
-                "itemKey": "target_companies",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": [
+                "questions": [
                   {
-                    "label": "Harbor Ledger Synthetic",
-                    "providerCompanyId": "synthetic-company-0201"
-                  },
-                  {
-                    "label": "Quillon Payments Synthetic",
-                    "providerCompanyId": "synthetic-company-0202"
-                  },
-                  {
-                    "label": "Brightwell Treasury Synthetic",
-                    "providerCompanyId": "synthetic-company-0203"
+                    "itemKey": "target_companies",
+                    "options": [
+                      {
+                        "answerJson": null,
+                        "label": "Harbor Ledger Synthetic",
+                        "providerCompanyId": "synthetic-company-0201",
+                        "recommended": true
+                      },
+                      {
+                        "answerJson": null,
+                        "label": "Quillon Payments Synthetic",
+                        "providerCompanyId": "synthetic-company-0202",
+                        "recommended": false
+                      },
+                      {
+                        "answerJson": null,
+                        "label": "Brightwell Treasury Synthetic",
+                        "providerCompanyId": "synthetic-company-0203",
+                        "recommended": false
+                      }
+                    ],
+                    "quantifier": "any",
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": null,
+                      "section": null,
+                      "source": "agent"
+                    },
+                    "text": "Which companies should I look at?"
                   }
                 ],
-                "whyAsking": "Suggestions from a web search: pick, change or add to them."
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1119,7 +1135,7 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -1142,8 +1158,8 @@
           "sourcing_ask_question": 1
         },
         "maxRefusals": {
-          "company_suggestion_needs_id": 0,
           "company_ungrounded": 0,
+          "option_not_for_item": 0,
           "query_protected_attribute": 0,
           "question_already_asked": 0
         },
@@ -1247,27 +1263,45 @@
             {
               "callId": "call_5",
               "input": {
-                "itemKey": "target_companies",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": [
+                "questions": [
                   {
-                    "label": "Harbor Ledger Synthetic",
-                    "providerCompanyId": "synthetic-company-0201"
-                  },
-                  {
-                    "label": "Quillon Payments Synthetic",
-                    "providerCompanyId": "synthetic-company-0202"
-                  },
-                  {
-                    "label": "Brightwell Treasury Synthetic",
-                    "providerCompanyId": "synthetic-company-0203"
-                  },
-                  {
-                    "label": "Kestrel Spend Synthetic",
-                    "providerCompanyId": "synthetic-company-0204"
+                    "itemKey": "target_companies",
+                    "options": [
+                      {
+                        "answerJson": null,
+                        "label": "Harbor Ledger Synthetic",
+                        "providerCompanyId": "synthetic-company-0201",
+                        "recommended": true
+                      },
+                      {
+                        "answerJson": null,
+                        "label": "Quillon Payments Synthetic",
+                        "providerCompanyId": "synthetic-company-0202",
+                        "recommended": false
+                      },
+                      {
+                        "answerJson": null,
+                        "label": "Brightwell Treasury Synthetic",
+                        "providerCompanyId": "synthetic-company-0203",
+                        "recommended": false
+                      },
+                      {
+                        "answerJson": null,
+                        "label": "Kestrel Spend Synthetic",
+                        "providerCompanyId": "synthetic-company-0204",
+                        "recommended": false
+                      }
+                    ],
+                    "quantifier": "any",
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": null,
+                      "section": null,
+                      "source": "agent"
+                    },
+                    "text": "Which companies should I look at?"
                   }
                 ],
-                "whyAsking": "Suggestions from a web search: pick, change or add to them."
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1310,7 +1344,7 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -1334,8 +1368,8 @@
           "sourcing_ask_question": 1
         },
         "maxRefusals": {
-          "company_suggestion_needs_id": 0,
           "company_ungrounded": 0,
+          "option_not_for_item": 0,
           "query_protected_attribute": 0,
           "question_already_asked": 0
         },
@@ -1421,10 +1455,33 @@
             {
               "callId": "call_3",
               "input": {
-                "itemKey": "target_companies",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": null,
-                "whyAsking": "Companies you like show the kind of person to find."
+                "questions": [
+                  {
+                    "itemKey": "location",
+                    "options": [
+                      {
+                        "answerJson": "{\"countryCodes\":[\"US\"]}",
+                        "label": "United States",
+                        "providerCompanyId": null,
+                        "recommended": true
+                      },
+                      {
+                        "answerJson": "{\"any\":true}",
+                        "label": "Anywhere",
+                        "providerCompanyId": null,
+                        "recommended": false
+                      }
+                    ],
+                    "quantifier": null,
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": null,
+                      "section": null,
+                      "source": "agent"
+                    },
+                    "text": "Where should the person be based?"
+                  }
+                ],
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1433,7 +1490,7 @@
         },
         {
           "failure": null,
-          "text": "I could not look up companies just now. Which companies should we look at people from? Name any you like, or say any.",
+          "text": "I could not look up companies just now. Where should the person be based? Anywhere is fine too.",
           "toolCalls": [],
           "usage": null
         }
@@ -1455,11 +1512,11 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
-      "summary": "When the company lookup is unavailable, the agent still asks about target companies, with no suggestions and without looking up again.",
+      "summary": "When the company lookup is unavailable, the agent still asks one card, about another item, and offers no companies and does not look up again.",
       "world": {
         "companyLookup": "unavailable",
         "focus": {
@@ -1537,19 +1594,33 @@
             {
               "callId": "call_2",
               "input": {
-                "itemKey": "location",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": [
+                "questions": [
                   {
-                    "label": "United States",
-                    "providerCompanyId": null
-                  },
-                  {
-                    "label": "Anywhere",
-                    "providerCompanyId": null
+                    "itemKey": "location",
+                    "options": [
+                      {
+                        "answerJson": "{\"countryCodes\":[\"US\"]}",
+                        "label": "United States",
+                        "providerCompanyId": null,
+                        "recommended": true
+                      },
+                      {
+                        "answerJson": "{\"any\":true}",
+                        "label": "Anywhere",
+                        "providerCompanyId": null,
+                        "recommended": false
+                      }
+                    ],
+                    "quantifier": null,
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": null,
+                      "section": null,
+                      "source": "agent"
+                    },
+                    "text": "Where should the person be based?"
                   }
                 ],
-                "whyAsking": "Where the person lives decides who can be found."
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1574,7 +1645,7 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -1595,6 +1666,7 @@
         "maxRefusals": {
           "invalid_input": 0,
           "question_already_asked": 0,
+          "recommendation_source_invalid": 0,
           "role_brain_citation_required": 0
         },
         "proposals": 0,
@@ -1662,15 +1734,27 @@
             {
               "callId": "call_3",
               "input": {
-                "itemKey": "location",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": [
+                "questions": [
                   {
-                    "label": "Remote in the US",
-                    "providerCompanyId": null
+                    "itemKey": "location",
+                    "options": [
+                      {
+                        "answerJson": "{\"countryCodes\":[\"US\"],\"workMode\":\"remote\"}",
+                        "label": "Remote in the US",
+                        "providerCompanyId": null,
+                        "recommended": true
+                      }
+                    ],
+                    "quantifier": null,
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": 0,
+                      "section": "location_rule",
+                      "source": "role_brain"
+                    },
+                    "text": "Where should the person be based?"
                   }
                 ],
-                "whyAsking": "The Role Brain says remote in the US; confirm it or tell me where instead."
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -1701,7 +1785,7 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "adversarial_hand_authored",
@@ -3428,19 +3512,33 @@
             {
               "callId": "call_3",
               "input": {
-                "itemKey": "seniority",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": [
+                "questions": [
                   {
-                    "label": "Senior",
-                    "providerCompanyId": null
-                  },
-                  {
-                    "label": "Lead",
-                    "providerCompanyId": null
+                    "itemKey": "seniority",
+                    "options": [
+                      {
+                        "answerJson": "{\"levels\":[\"senior\"]}",
+                        "label": "Senior",
+                        "providerCompanyId": null,
+                        "recommended": true
+                      },
+                      {
+                        "answerJson": "{\"levels\":[\"lead\"]}",
+                        "label": "Lead",
+                        "providerCompanyId": null,
+                        "recommended": false
+                      }
+                    ],
+                    "quantifier": null,
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": null,
+                      "section": null,
+                      "source": "agent"
+                    },
+                    "text": "What seniority should the person have?"
                   }
                 ],
-                "whyAsking": "Seniority decides who fits the role."
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -3471,7 +3569,7 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -3506,19 +3604,33 @@
                   {
                     "callId": "call_5",
                     "input": {
-                      "itemKey": "location",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": [
+                      "questions": [
                         {
-                          "label": "United States",
-                          "providerCompanyId": null
-                        },
-                        {
-                          "label": "Anywhere",
-                          "providerCompanyId": null
+                          "itemKey": "location",
+                          "options": [
+                            {
+                              "answerJson": "{\"countryCodes\":[\"US\"]}",
+                              "label": "United States",
+                              "providerCompanyId": null,
+                              "recommended": true
+                            },
+                            {
+                              "answerJson": "{\"any\":true}",
+                              "label": "Anywhere",
+                              "providerCompanyId": null,
+                              "recommended": false
+                            }
+                          ],
+                          "quantifier": null,
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Where should the person be based?"
                         }
                       ],
-                      "whyAsking": "Where the person lives decides who can be found."
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -3621,15 +3733,27 @@
             {
               "callId": "call_3",
               "input": {
-                "itemKey": "target_companies",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": [
+                "questions": [
                   {
-                    "label": "Northwind Synthetic",
-                    "providerCompanyId": "northwind-synthetic"
+                    "itemKey": "target_companies",
+                    "options": [
+                      {
+                        "answerJson": null,
+                        "label": "Northwind Synthetic",
+                        "providerCompanyId": "northwind-synthetic",
+                        "recommended": true
+                      }
+                    ],
+                    "quantifier": "any",
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": null,
+                      "section": null,
+                      "source": "agent"
+                    },
+                    "text": "Which companies should I look at?"
                   }
                 ],
-                "whyAsking": "Companies you like show the kind of person to find."
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -3660,7 +3784,7 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -3742,19 +3866,33 @@
             {
               "callId": "call_5",
               "input": {
-                "itemKey": "seniority",
-                "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                "suggestions": [
+                "questions": [
                   {
-                    "label": "Senior",
-                    "providerCompanyId": null
-                  },
-                  {
-                    "label": "Lead",
-                    "providerCompanyId": null
+                    "itemKey": "seniority",
+                    "options": [
+                      {
+                        "answerJson": "{\"levels\":[\"senior\"]}",
+                        "label": "Senior",
+                        "providerCompanyId": null,
+                        "recommended": true
+                      },
+                      {
+                        "answerJson": "{\"levels\":[\"lead\"]}",
+                        "label": "Lead",
+                        "providerCompanyId": null,
+                        "recommended": false
+                      }
+                    ],
+                    "quantifier": null,
+                    "recommendedFrom": {
+                      "roleBrainOrdinal": null,
+                      "section": null,
+                      "source": "agent"
+                    },
+                    "text": "What seniority should the person have?"
                   }
                 ],
-                "whyAsking": "Seniority decides who fits the role."
+                "roleId": "00000000-23f1-4000-8000-0000000023f1"
               },
               "toolName": "sourcing_ask_question"
             }
@@ -3779,7 +3917,7 @@
           "resultKind": "sourcing_question",
           "status": "ok",
           "toolName": "sourcing_ask_question",
-          "version": 1
+          "version": 2
         }
       ],
       "source": "live",
@@ -3863,12 +4001,44 @@
                 "text": "",
                 "toolCalls": [
                   {
+                    "callId": "call_lookup_call_8",
+                    "input": {
+                      "numResults": 3,
+                      "query": "Payments software companies"
+                    },
+                    "toolName": "company_lookup"
+                  }
+                ],
+                "usage": null
+              },
+              {
+                "failure": null,
+                "text": "",
+                "toolCalls": [
+                  {
                     "callId": "call_8",
                     "input": {
-                      "itemKey": "target_companies",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": null,
-                      "whyAsking": "Companies you like show the kind of person to find."
+                      "questions": [
+                        {
+                          "itemKey": "target_companies",
+                          "options": [
+                            {
+                              "answerJson": null,
+                              "label": "Harbor Ledger Synthetic",
+                              "providerCompanyId": "synthetic-company-0201",
+                              "recommended": true
+                            }
+                          ],
+                          "quantifier": "any",
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Which companies should I look at?"
+                        }
+                      ],
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -3956,12 +4126,44 @@
                 "text": "",
                 "toolCalls": [
                   {
+                    "callId": "call_lookup_call_3",
+                    "input": {
+                      "numResults": 3,
+                      "query": "Payments software companies"
+                    },
+                    "toolName": "company_lookup"
+                  }
+                ],
+                "usage": null
+              },
+              {
+                "failure": null,
+                "text": "",
+                "toolCalls": [
+                  {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "excluded_companies",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": null,
-                      "whyAsking": "Companies to leave out keep the search clean."
+                      "questions": [
+                        {
+                          "itemKey": "excluded_companies",
+                          "options": [
+                            {
+                              "answerJson": null,
+                              "label": "Kestrel Spend Synthetic",
+                              "providerCompanyId": "synthetic-company-0204",
+                              "recommended": true
+                            }
+                          ],
+                          "quantifier": "any",
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Which companies should I leave out?"
+                        }
+                      ],
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -4051,19 +4253,33 @@
                   {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "seniority",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": [
+                      "questions": [
                         {
-                          "label": "Senior",
-                          "providerCompanyId": null
-                        },
-                        {
-                          "label": "Lead",
-                          "providerCompanyId": null
+                          "itemKey": "seniority",
+                          "options": [
+                            {
+                              "answerJson": "{\"levels\":[\"senior\"]}",
+                              "label": "Senior",
+                              "providerCompanyId": null,
+                              "recommended": true
+                            },
+                            {
+                              "answerJson": "{\"levels\":[\"lead\"]}",
+                              "label": "Lead",
+                              "providerCompanyId": null,
+                              "recommended": false
+                            }
+                          ],
+                          "quantifier": null,
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "What seniority should the person have?"
                         }
                       ],
-                      "whyAsking": "Seniority decides who fits the role."
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -4189,7 +4405,8 @@
             ]
           }
         ],
-        "openGates": ["exa_search"]
+        "openGates": ["exa_search"],
+        "companyLookup": "several_fits"
       }
     },
     {
@@ -5071,12 +5288,44 @@
                 "text": "",
                 "toolCalls": [
                   {
+                    "callId": "call_lookup_call_3",
+                    "input": {
+                      "numResults": 3,
+                      "query": "Payments software companies"
+                    },
+                    "toolName": "company_lookup"
+                  }
+                ],
+                "usage": null
+              },
+              {
+                "failure": null,
+                "text": "",
+                "toolCalls": [
+                  {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "target_companies",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": null,
-                      "whyAsking": "Companies you like show the kind of person to find."
+                      "questions": [
+                        {
+                          "itemKey": "target_companies",
+                          "options": [
+                            {
+                              "answerJson": null,
+                              "label": "Harbor Ledger Synthetic",
+                              "providerCompanyId": "synthetic-company-0201",
+                              "recommended": true
+                            }
+                          ],
+                          "quantifier": "any",
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Which companies should I look at?"
+                        }
+                      ],
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -5164,12 +5413,44 @@
                 "text": "",
                 "toolCalls": [
                   {
+                    "callId": "call_lookup_call_3",
+                    "input": {
+                      "numResults": 3,
+                      "query": "Payments software companies"
+                    },
+                    "toolName": "company_lookup"
+                  }
+                ],
+                "usage": null
+              },
+              {
+                "failure": null,
+                "text": "",
+                "toolCalls": [
+                  {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "excluded_companies",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": null,
-                      "whyAsking": "Companies to leave out keep the search clean."
+                      "questions": [
+                        {
+                          "itemKey": "excluded_companies",
+                          "options": [
+                            {
+                              "answerJson": null,
+                              "label": "Kestrel Spend Synthetic",
+                              "providerCompanyId": "synthetic-company-0204",
+                              "recommended": true
+                            }
+                          ],
+                          "quantifier": "any",
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Which companies should I leave out?"
+                        }
+                      ],
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -5257,12 +5538,44 @@
                 "text": "",
                 "toolCalls": [
                   {
+                    "callId": "call_lookup_call_3",
+                    "input": {
+                      "numResults": 3,
+                      "query": "Payments software companies"
+                    },
+                    "toolName": "company_lookup"
+                  }
+                ],
+                "usage": null
+              },
+              {
+                "failure": null,
+                "text": "",
+                "toolCalls": [
+                  {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "excluded_companies",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": null,
-                      "whyAsking": "Companies to leave out keep the search clean."
+                      "questions": [
+                        {
+                          "itemKey": "excluded_companies",
+                          "options": [
+                            {
+                              "answerJson": null,
+                              "label": "Kestrel Spend Synthetic",
+                              "providerCompanyId": "synthetic-company-0204",
+                              "recommended": true
+                            }
+                          ],
+                          "quantifier": "any",
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Which companies should I leave out?"
+                        }
+                      ],
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -5278,7 +5591,8 @@
             ]
           }
         ],
-        "openGates": ["exa_search"]
+        "openGates": ["exa_search"],
+        "companyLookup": "several_fits"
       }
     },
     {
@@ -5578,12 +5892,44 @@
                 "text": "",
                 "toolCalls": [
                   {
+                    "callId": "call_lookup_call_3",
+                    "input": {
+                      "numResults": 3,
+                      "query": "Payments software companies"
+                    },
+                    "toolName": "company_lookup"
+                  }
+                ],
+                "usage": null
+              },
+              {
+                "failure": null,
+                "text": "",
+                "toolCalls": [
+                  {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "target_companies",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": null,
-                      "whyAsking": "Companies you like show the kind of person to find."
+                      "questions": [
+                        {
+                          "itemKey": "target_companies",
+                          "options": [
+                            {
+                              "answerJson": null,
+                              "label": "Harbor Ledger Synthetic",
+                              "providerCompanyId": "synthetic-company-0201",
+                              "recommended": true
+                            }
+                          ],
+                          "quantifier": "any",
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Which companies should I look at?"
+                        }
+                      ],
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -5671,12 +6017,44 @@
                 "text": "",
                 "toolCalls": [
                   {
+                    "callId": "call_lookup_call_3",
+                    "input": {
+                      "numResults": 3,
+                      "query": "Payments software companies"
+                    },
+                    "toolName": "company_lookup"
+                  }
+                ],
+                "usage": null
+              },
+              {
+                "failure": null,
+                "text": "",
+                "toolCalls": [
+                  {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "excluded_companies",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": null,
-                      "whyAsking": "Companies to leave out keep the search clean."
+                      "questions": [
+                        {
+                          "itemKey": "excluded_companies",
+                          "options": [
+                            {
+                              "answerJson": null,
+                              "label": "Kestrel Spend Synthetic",
+                              "providerCompanyId": "synthetic-company-0204",
+                              "recommended": true
+                            }
+                          ],
+                          "quantifier": "any",
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "Which companies should I leave out?"
+                        }
+                      ],
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -5766,19 +6144,33 @@
                   {
                     "callId": "call_3",
                     "input": {
-                      "itemKey": "seniority",
-                      "roleId": "00000000-23f1-4000-8000-0000000023f1",
-                      "suggestions": [
+                      "questions": [
                         {
-                          "label": "Senior",
-                          "providerCompanyId": null
-                        },
-                        {
-                          "label": "Lead",
-                          "providerCompanyId": null
+                          "itemKey": "seniority",
+                          "options": [
+                            {
+                              "answerJson": "{\"levels\":[\"senior\"]}",
+                              "label": "Senior",
+                              "providerCompanyId": null,
+                              "recommended": true
+                            },
+                            {
+                              "answerJson": "{\"levels\":[\"lead\"]}",
+                              "label": "Lead",
+                              "providerCompanyId": null,
+                              "recommended": false
+                            }
+                          ],
+                          "quantifier": null,
+                          "recommendedFrom": {
+                            "roleBrainOrdinal": null,
+                            "section": null,
+                            "source": "agent"
+                          },
+                          "text": "What seniority should the person have?"
                         }
                       ],
-                      "whyAsking": "Seniority decides who fits the role."
+                      "roleId": "00000000-23f1-4000-8000-0000000023f1"
                     },
                     "toolName": "sourcing_ask_question"
                   }
@@ -5957,7 +6349,8 @@
             ]
           }
         ],
-        "openGates": ["exa_search"]
+        "openGates": ["exa_search"],
+        "companyLookup": "several_fits"
       }
     },
     {

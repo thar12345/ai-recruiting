@@ -2983,12 +2983,14 @@ export {
 } from "./company-creation.ts";
 export {
   applyMemberBriefAnswer,
+  applyMemberCardAnswers,
   clearResolvedPendingQuestion,
   everySourcingBriefCompanyIdKnown,
   loadSourcingBrief,
   saveSourcingBrief,
   sourcingBriefWriters,
   sourcingBriefCodeRequirements,
+  sourcingBriefOptionLabel,
   sourcingBriefCitationProblem,
   sourcingBriefCompanyIds,
   sourcingBriefEducationProblem,
@@ -3006,6 +3008,7 @@ export {
   type LoadSourcingBriefResult,
   type MemberBriefAnswer,
   type MemberBriefAnswerRefusal,
+  type MemberCardAnswersRefusal,
   type SaveAgentSourcingBriefCommand,
   type SaveAgentSourcingBriefOutcome,
   type SaveSourcingBriefCommand,
