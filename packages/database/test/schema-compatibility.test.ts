@@ -705,7 +705,9 @@ describe("schema compatibility", () => {
     // schemaVersion 2 brief, which an older web build reads as unreadable, so the
     // web minimum moves to it. The worker never reads a brief, and the same
     // door signature keeps the ledger floor and the worker minimum.
-    expect(MAX_SCHEMA_REVISION).toBe("20261116211246");
+    // The agent chat prompt v11 revision seeds one more inactive prompt row, so
+    // again only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261117023118");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116211246");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
