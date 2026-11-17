@@ -5,6 +5,8 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import { localWorkerDatabaseUrl } from "../../../scripts/local/environment.js";
 import { createOutreachFixture } from "./outreach-fixture";
 
+const syntheticWorkspaceId = "7646c55a-6b70-4fa1-8f97-5a1b7243a650";
+
 async function withClient<T>(
   worker: boolean,
   operation: (client: Client) => Promise<T>,
@@ -56,67 +58,96 @@ export async function settleSyntheticClientMailbox(
   email: string,
   phase: "initialize" | "connected" | "wrong_email" | "disconnect",
 ) {
-  const workId = await withClient(false, async (client) => {
-    const result = await client.query<{ id: string }>(
-      `select s.id from app.client_mailbox_oauth_sessions s
+  const work = await withClient(false, async (client) => {
+    const result = await client.query<{
+      id: string;
+      connection_id: string;
+      workspace_json: string | null;
+    }>(
+      `select s.id, c.id as connection_id, (c.config_json->'workspace_id')::text as workspace_json
+      from app.client_mailbox_oauth_sessions s
+      join app.provider_connections c on c.id=s.provider_connection_id
       left join app.client_mailbox_invitations i on i.id=s.invitation_id
       left join app.sending_inboxes b on b.id=s.sending_inbox_id
       where coalesce(i.email,b.email::text)=$1 and s.status='pending' order by s.created_at desc limit 1`,
       [email],
     );
-    const id = result.rows[0]?.id;
-    if (id === undefined) throw new Error("Synthetic mailbox work missing");
+    const work = result.rows[0];
+    if (work === undefined) throw new Error("Synthetic mailbox work missing");
+    const bound = await client.query(
+      `update app.provider_connections set config_json=jsonb_set(config_json,'{workspace_id}',to_jsonb($2::text),true)
+       where id=$1 and provider='instantly' and scope_type='global' and scope_key='global'
+         and company_id is null and status='connected' and revoked_at is null`,
+      [work.connection_id, syntheticWorkspaceId],
+    );
+    if (bound.rowCount !== 1)
+      throw new Error("Synthetic mailbox connection unavailable");
     await client.query(
       `update app.client_mailbox_oauth_sessions set next_attempt_at=now()-interval '1 hour' where id=$1`,
-      [id],
+      [work.id],
     );
-    return id;
+    return work;
   });
-  await withClient(true, async (client) => {
-    const result = await client.query<{ value: unknown }>(
-      "select private.claim_client_mailbox_work() as value",
-    );
-    const claim = z
-      .object({
-        id: z.uuid(),
-        claimToken: z.uuid(),
-        operation: z.enum(["initialize", "poll", "disconnect"]),
-      })
-      .passthrough()
-      .parse(result.rows[0]?.value);
-    if (
-      claim.id !== workId ||
-      claim.operation !==
-        (phase === "initialize"
-          ? "initialize"
+  try {
+    await withClient(true, async (client) => {
+      const result = await client.query<{ value: unknown }>(
+        "select private.claim_client_mailbox_work() as value",
+      );
+      const claim = z
+        .object({
+          id: z.uuid(),
+          claimToken: z.uuid(),
+          providerConnectionId: z.literal(work.connection_id),
+          providerWorkspaceId: z.literal(syntheticWorkspaceId),
+          operation: z.enum(["initialize", "poll", "disconnect"]),
+        })
+        .passthrough()
+        .parse(result.rows[0]?.value);
+      if (
+        claim.id !== work.id ||
+        claim.operation !==
+          (phase === "initialize"
+            ? "initialize"
+            : phase === "disconnect"
+              ? "disconnect"
+              : "poll")
+      )
+        throw new Error("Synthetic mailbox claim did not match");
+      const value =
+        phase === "initialize"
+          ? {
+              authorizationUrl:
+                "https://accounts.google.com/o/oauth2/v2/auth?client_id=synthetic-fixture",
+              sessionId: `synthetic-${randomUUID()}`,
+              expiresAt: new Date(Date.now() + 3600000).toISOString(),
+            }
           : phase === "disconnect"
-            ? "disconnect"
-            : "poll")
-    )
-      throw new Error("Synthetic mailbox claim did not match");
-    const value =
-      phase === "initialize"
-        ? {
-            authorizationUrl:
-              "https://accounts.google.com/o/oauth2/v2/auth?client_id=synthetic-fixture",
-            sessionId: `synthetic-${randomUUID()}`,
-            expiresAt: new Date(Date.now() + 3600000).toISOString(),
-          }
-        : phase === "disconnect"
-          ? { status: "disconnected" }
-          : {
-              status: "connected",
-              email: phase === "wrong_email" ? "wrong@example.test" : email,
-            };
-    await client.query(
-      "select private.settle_client_mailbox_work($1,$2,$3::jsonb)",
-      [
-        claim.id,
-        claim.claimToken,
-        JSON.stringify({ outcome: "accepted", value }),
-      ],
-    );
-  });
+            ? { status: "disconnected" }
+            : {
+                status: "connected",
+                email: phase === "wrong_email" ? "wrong@example.test" : email,
+              };
+      await client.query(
+        "select private.settle_client_mailbox_work($1,$2,$3::jsonb)",
+        [
+          claim.id,
+          claim.claimToken,
+          JSON.stringify({ outcome: "accepted", value }),
+        ],
+      );
+    });
+  } finally {
+    await withClient(false, async (client) => {
+      const restored = await client.query(
+        `update app.provider_connections set config_json=case when $2::text is null
+         then config_json-'workspace_id' else jsonb_set(config_json,'{workspace_id}',$2::jsonb,true) end
+         where id=$1 and config_json->>'workspace_id'=$3`,
+        [work.connection_id, work.workspace_json, syntheticWorkspaceId],
+      );
+      if (restored.rowCount !== 1)
+        throw new Error("Synthetic mailbox workspace restoration failed");
+    });
+  }
 }
 
 export async function readSyntheticClientMailbox(email: string) {

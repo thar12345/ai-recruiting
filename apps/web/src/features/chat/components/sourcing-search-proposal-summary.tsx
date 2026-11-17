@@ -1,100 +1,178 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "next-intl";
 
 import { ChatLink } from "@/features/chat/components/chat-link";
+import type { SearchPromptChange } from "@/features/chat/search-prompt-changes";
 import {
-  briefItemMessageKey,
-  useSourcingBriefSummary,
-} from "@/features/chat/sourcing-brief-summary";
+  searchPromptSegments,
+  type SearchPromptSegment,
+} from "@/features/chat/search-prompt-segments";
 import type { SourcingSearchProposalModel } from "@/features/chat/tool-result-view-model";
+import { cn } from "@/lib/utils";
 
-/** A short list is shown open; a long one folds away behind its count. */
-const openSearchesUpTo = 3;
+/** An underline the Member's own words never get; solid and dashed tell the two sources apart. */
+const inferredStyle = "underline decoration-foreground underline-offset-4";
+const roleBrainStyle = `${inferredStyle} decoration-dashed`;
+const changedStyle = "rounded-sm bg-accent text-accent-foreground";
+const replacedStyle = "text-muted-foreground";
+
+const announcedMarks = [
+  {
+    covers: (piece: SearchPromptSegment | undefined) =>
+      piece?.addition === "inferred",
+    key: "inferred",
+    close: "marker.close",
+    start: "marker.inferred",
+  },
+  {
+    covers: (piece: SearchPromptSegment | undefined) =>
+      piece?.addition === "role_brain",
+    key: "roleBrain",
+    close: "marker.close",
+    start: "marker.roleBrain",
+  },
+  {
+    covers: (piece: SearchPromptSegment | undefined) => piece?.changed === true,
+    key: "changed",
+    close: "marker.close",
+    start: "marker.changed",
+  },
+] as const;
 
 /**
- * What confirming would start: the Role, what the search requires (the brief's
- * own words), the web searches it will run and the most it can spend. It is
- * drawn from the proposal itself, so the card says exactly what the
- * confirmation is bound to. The searches fold into a native disclosure, which
- * the keyboard and a screen reader already operate.
+ * What approving would start, said as the prompt the Member reads: whom the
+ * search looks for, with the parts the agent added underlined solid and the
+ * parts that came from the Role Brain dashed, and what it can cost. The search
+ * lines sent to the provider are never drawn. Every mark is also said in words
+ * for assistive technology, so no meaning rests on an underline or a colour.
  */
 export function SourcingSearchProposalSummary({
+  changes = [],
+  expires = null,
   model,
-}: Readonly<{ model: SourcingSearchProposalModel }>) {
+  replaced = false,
+}: Readonly<{
+  /** Ranges of the prompt that differ from the Role's previous proposal. */
+  changes?: readonly SearchPromptChange[];
+  /** The time left to approve, drawn with the facts when there is some. */
+  expires?: ReactNode;
+  model: SourcingSearchProposalModel;
+  /** A newer proposal took this one's place, so it is drawn quietly. */
+  replaced?: boolean;
+}>) {
   const t = useTranslations("Product.Chat.proposal.sourcingSearch");
-  const brief = useTranslations("Product.Chat.sourcingBrief");
-  const summarise = useSourcingBriefSummary();
-
-  const rows = model.rowKeys.flatMap((key) => {
-    const line = summarise(
-      key,
-      model.briefAnswers,
-      key === "target_companies" || key === "excluded_companies"
-        ? model.companyTotals[key]
-        : undefined,
-    );
-    return line === null ? [] : [{ key, line }];
-  });
+  const { prompt } = model;
+  const segments =
+    prompt === null
+      ? []
+      : searchPromptSegments(
+          prompt.text,
+          prompt.additions,
+          replaced ? [] : changes,
+        );
+  const marks = {
+    changed: segments.some((segment) => segment.changed),
+    inferred: segments.some((segment) => segment.addition === "inferred"),
+    roleBrain: segments.some((segment) => segment.addition === "role_brain"),
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <p className="type-label text-muted-foreground">{t("title")}</p>
-      <div className="flex min-w-0 flex-col gap-1">
-        <ChatLink
-          className="w-fit type-card-title font-semibold break-words text-primary"
-          href={model.roleHref}
-        >
-          {model.roleTitle}
-        </ChatLink>
-        <p className="type-caption break-words text-muted-foreground">
-          {t("company", { company: model.companyName })}
+      <p className="type-caption break-words text-muted-foreground">
+        {t.rich("roleAt", {
+          company: model.companyName,
+          role: model.roleTitle,
+          // The message wraps the Role's title in this tag.
+          roleLink: (chunks) => (
+            <ChatLink
+              className="font-medium break-words text-primary"
+              href={model.roleHref}
+            >
+              {chunks}
+            </ChatLink>
+          ),
+        })}
+      </p>
+      {prompt === null ? null : (
+        <p className={cn("type-body break-words", replaced && replacedStyle)}>
+          {segments.map((segment, index) => {
+            // A mark that spans several pieces is announced once, where it
+            // starts and where it ends, so a listener hears which words it
+            // covers and no marker repeats mid-phrase.
+            const marks = announcedMarks.map((mark) => ({
+              ...mark,
+              ends: mark.covers(segment) && !mark.covers(segments[index + 1]),
+              starts: mark.covers(segment) && !mark.covers(segments[index - 1]),
+            }));
+            return (
+              <span
+                className={cn(
+                  segment.addition === "inferred" && inferredStyle,
+                  segment.addition === "role_brain" && roleBrainStyle,
+                  segment.changed && changedStyle,
+                )}
+                key={index}
+              >
+                {marks.map((mark) =>
+                  mark.starts ? (
+                    <span className="sr-only" key={mark.key}>
+                      {t(mark.start)}
+                    </span>
+                  ) : null,
+                )}
+                {segment.text}
+                {[...marks].reverse().map((mark) =>
+                  mark.ends ? (
+                    <span className="sr-only" key={mark.key}>
+                      {t(mark.close)}
+                    </span>
+                  ) : null,
+                )}
+              </span>
+            );
+          })}
         </p>
-      </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="type-label text-muted-foreground">
-          {t("requirements", { version: model.briefVersionNumber })}
-        </p>
+      )}
+      {replaced ||
+      !(marks.inferred || marks.roleBrain || marks.changed) ? null : (
         <ul
-          aria-label={t("requirementsLabel")}
-          className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card"
+          aria-label={t("legend.label")}
+          className="flex flex-wrap gap-x-4 gap-y-1 type-caption text-muted-foreground"
         >
-          {rows.map(({ key, line }) => (
-            <li className="flex min-w-0 flex-col gap-0.5 px-3 py-2" key={key}>
-              <span className="type-body font-medium">
-                {brief(`item.${briefItemMessageKey[key]}`)}
-              </span>
-              <span className="type-caption break-words text-foreground">
-                {line}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <details
-        className="flex min-w-0 flex-col gap-1.5"
-        open={model.searches.length <= openSearchesUpTo}
-      >
-        <summary className="w-fit cursor-pointer type-body font-medium">
-          {t("searches", { count: model.searches.length })}
-        </summary>
-        <ol
-          aria-label={t("searchesLabel")}
-          className="flex list-decimal flex-col gap-1 pl-5"
-        >
-          {model.searches.map((search, index) => (
-            <li className="type-caption break-words" key={index}>
-              {t("search", {
-                query: search.query,
-                results: search.numResults,
+          {marks.inferred ? (
+            <li>
+              {t.rich("legend.inferred", {
+                sample: (chunks) => (
+                  <span className={inferredStyle}>{chunks}</span>
+                ),
               })}
             </li>
-          ))}
-        </ol>
-      </details>
-      <ul aria-label={t("factsLabel")} className="flex flex-col gap-1">
-        <li className="type-body">{t("spend", { cap: model.costCapUsd })}</li>
-        <li className="type-body">
-          {t("matches", { count: model.requestedMatchCount })}
-        </li>
+          ) : null}
+          {marks.roleBrain ? (
+            <li>
+              {t.rich("legend.roleBrain", {
+                sample: (chunks) => (
+                  <span className={roleBrainStyle}>{chunks}</span>
+                ),
+              })}
+            </li>
+          ) : null}
+          {marks.changed ? (
+            <li>
+              {t.rich("legend.changed", {
+                sample: (chunks) => (
+                  <span className={changedStyle}>{chunks}</span>
+                ),
+              })}
+            </li>
+          ) : null}
+        </ul>
+      )}
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 type-caption text-muted-foreground">
+        <li>{t("matches", { count: model.requestedMatchCount })}</li>
+        <li>{t("spend", { cap: model.costCapUsd })}</li>
+        {expires === null ? null : <li>{expires}</li>}
       </ul>
     </div>
   );

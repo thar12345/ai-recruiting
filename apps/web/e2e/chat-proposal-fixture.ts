@@ -39,11 +39,15 @@ const emptyAnswer = Object.freeze({
   degreeLevels: null,
   description: null,
   fields: null,
+  fundingStages: null,
+  highGrowth: null,
+  industries: null,
   leadsTeam: null,
   levels: null,
   max: null,
   maxYears: null,
   min: null,
+  minTotalRaisedUsd: null,
   minYears: null,
   mustHaves: null,
   note: null,
@@ -73,6 +77,50 @@ export const proposedSearches = Object.freeze([
   },
 ]);
 
+/** One part of a search prompt and who wrote it, as the proposal tool takes it. */
+export type PromptSegment = Readonly<{
+  source: "inferred" | "member" | "role_brain";
+  text: string;
+}>;
+
+/** The prompt a seeded proposal carries unless asked for another: all the Member's words. */
+export const plainProposedPrompt: readonly PromptSegment[] = Object.freeze([
+  {
+    source: "member",
+    text: "Synthetic account executives for an analytics company.",
+  },
+]);
+
+/**
+ * A prompt with both marks: a part the Role Brain said and a part the agent
+ * inferred. The Role Brain mark is only accepted when the brief holds a Role
+ * Brain answer, which `roleBrainMustHave` seeds.
+ */
+export const markedProposedPrompt: readonly PromptSegment[] = Object.freeze([
+  { source: "member", text: "Synthetic account executives " },
+  { source: "role_brain", text: "who have sold to banks" },
+  { source: "member", text: ", " },
+  { source: "inferred", text: "at fast-growing analytics companies" },
+  { source: "member", text: "." },
+]);
+
+/** The Role Brain must-have behind `markedProposedPrompt`'s Role Brain part. */
+export const roleBrainMustHave = "Has sold to banks";
+
+/** A revision of `markedProposedPrompt` the agent makes after the Member asks for changes. */
+export const revisedProposedPrompt: readonly PromptSegment[] = Object.freeze([
+  { source: "member", text: "Synthetic account executives " },
+  { source: "role_brain", text: "who have sold to banks" },
+  { source: "member", text: ", ideally " },
+  { source: "inferred", text: "at fast-growing analytics companies" },
+  { source: "member", text: " in Canada." },
+]);
+
+/** The words of a prompt, as the card shows them. */
+export function promptTextOf(prompt: readonly PromptSegment[]): string {
+  return prompt.map((segment) => segment.text).join("");
+}
+
 /**
  * A preference a seeded proposal can carry. The compiler turns it into a
  * ranking criterion that names no company, whose company ids are a JSON null:
@@ -82,54 +130,93 @@ export const proposedSearches = Object.freeze([
  */
 export const proposedPreference = "Has led a team of ten.";
 
+export type SeedProposalOptions = Readonly<{
+  /** The prompt the proposal carries; the Member's own words when left out. */
+  prompt?: readonly PromptSegment[];
+  /**
+   * A must-have the Role Brain contributed to the brief before the search is
+   * proposed, which is what lets the prompt mark a part as from the Role Brain.
+   * The brief tool never records one, so it is written the way a confirmed
+   * question card writes it.
+   */
+  roleBrainMustHave?: string;
+}>;
+
+const briefAnswers = (expectedVersion: number, roleId: string) => ({
+  changes: requiredItems.map((item) => ({
+    answer: { ...emptyAnswer, any: true },
+    educationRequiredBy: null,
+    item,
+    origin: "member",
+    roleBrainCitations: null,
+    roleBrainOrdinal: null,
+    status: "answered",
+  })),
+  expectedVersion,
+  roleId,
+});
+
 export async function seedProposal(
   chat: ChatFixture,
   memberId: string,
   preferences: readonly string[] = [],
+  options: SeedProposalOptions = {},
 ): Promise<ProposalFixture> {
   const role = await createSourcingFixture(memberId);
-  const turn = await chat.worker.scriptedTurn({
-    actor: chat.actor,
-    conversationId: null,
-    focus: { companyId: role.companyId, roleId: role.roleId },
-    message: "Run the search for this role",
-    openGates: ["exa_search"],
-    script: [
-      {
-        toolCalls: [
-          {
-            input: {
-              changes: requiredItems.map((item) => ({
-                answer: { ...emptyAnswer, any: true },
-                educationRequiredBy: null,
-                item,
-                origin: "member",
-                roleBrainOrdinal: null,
-                status: "answered",
-              })),
-              expectedVersion: 0,
-              roleId: role.roleId,
-            },
-            toolName: "sourcing_update_brief",
+  const focus = { companyId: role.companyId, roleId: role.roleId };
+  const propose = [
+    {
+      toolCalls: [
+        {
+          input: {
+            preferences,
+            prompt: options.prompt ?? plainProposedPrompt,
+            roleId: role.roleId,
+            variants: proposedSearches,
           },
-        ],
-      },
+          toolName: "sourcing_propose_search",
+        },
+      ],
+    },
+    { text: ["I proposed the search. Confirm it when you are ready."] },
+  ];
+  const answerBrief = {
+    toolCalls: [
       {
-        toolCalls: [
-          {
-            input: {
-              preferences,
-              roleId: role.roleId,
-              summary: "Synthetic account executives for an analytics company.",
-              variants: proposedSearches,
-            },
-            toolName: "sourcing_propose_search",
-          },
-        ],
+        input: briefAnswers(0, role.roleId),
+        toolName: "sourcing_update_brief",
       },
-      { text: ["I proposed the search. Confirm it when you are ready."] },
     ],
-  });
+  };
+  const proposeTurn = (conversationId: string | null, message: string) =>
+    chat.worker.scriptedTurn({
+      actor: chat.actor,
+      conversationId,
+      focus,
+      message,
+      openGates: ["exa_search"],
+      script: conversationId === null ? [answerBrief, ...propose] : propose,
+    });
+  const roleBrainMustHaveText = options.roleBrainMustHave;
+  let turn: Awaited<ReturnType<typeof proposeTurn>>;
+  if (roleBrainMustHaveText === undefined) {
+    turn = await proposeTurn(null, "Run the search for this role");
+  } else {
+    const answered = await chat.worker.scriptedTurn({
+      actor: chat.actor,
+      conversationId: null,
+      focus,
+      message: "Run the search for this role",
+      openGates: ["exa_search"],
+      script: [answerBrief, { text: ["Your brief is ready."] }],
+    });
+    await addRoleBrainMustHave(
+      chat,
+      answered.conversationId,
+      roleBrainMustHaveText,
+    );
+    turn = await proposeTurn(answered.conversationId, "Propose the search");
+  }
   const versions = await chat.queryOwner<{
     strategyId: string;
     versionId: string;
@@ -161,6 +248,51 @@ export async function seedProposal(
     strategyId: versions[0]?.strategyId ?? "",
     versionId: versions[0]?.versionId ?? "",
   });
+}
+
+/** A newer brief version whose must-have came from the Role Brain, as a confirmed question card saves it. */
+async function addRoleBrainMustHave(
+  chat: ChatFixture,
+  chatId: string,
+  text: string,
+): Promise<void> {
+  await chat.queryOwner(
+    `insert into app.agent_sourcing_briefs (
+       conversation_id, company_id, role_id, version_number, brief_json, source,
+       created_by_member_id)
+     select brief_row.conversation_id, brief_row.company_id, brief_row.role_id,
+       brief_row.version_number + 1,
+       pg_catalog.jsonb_set(brief_row.brief_json,
+         '{items,must_haves}',
+         pg_catalog.jsonb_build_object(
+           'answer', pg_catalog.jsonb_build_object(
+             'mustHaves', pg_catalog.jsonb_build_array(
+               pg_catalog.jsonb_build_object('origin', 'role_brain', 'text', $2::text))),
+           'citations', '[]'::pg_catalog.jsonb,
+           'skipReason', null,
+           'source', 'role_brain',
+           'status', 'answered')),
+       'member', brief_row.created_by_member_id
+     from app.agent_sourcing_briefs as brief_row
+     where brief_row.conversation_id = $1::uuid
+     order by brief_row.version_number desc limit 1`,
+    [chatId, text],
+  );
+}
+
+/** The prompt text a saved version holds, which is what the card showed and approval runs. */
+export async function readSavedPrompt(
+  chat: ChatFixture,
+  versionId: string,
+): Promise<string | null> {
+  const rows = await chat.queryOwner<{ promptText: string | null }>(
+    `select prompt_text as "promptText"
+     from app.strategy_versions where id = $1::uuid`,
+    [versionId],
+  );
+  const row = rows[0];
+  if (row === undefined) throw new Error("Synthetic version is missing.");
+  return row.promptText;
 }
 
 /** The ranking criteria a saved version holds, as the save door stored them. */
@@ -276,7 +408,7 @@ export async function changeBriefAfterProposal(
        brief_row.version_number + 1,
        pg_catalog.jsonb_set(brief_row.brief_json,
          '{items,must_haves}',
-         '{"answer": {"mustHaves": [{"origin": "member", "text": "Has sold to banks"}]}, "source": "member", "status": "answered"}'::pg_catalog.jsonb),
+         '{"answer": {"mustHaves": [{"origin": "member", "text": "Has sold to banks"}]}, "citations": [], "skipReason": null, "source": "member", "status": "answered"}'::pg_catalog.jsonb),
        'member', brief_row.created_by_member_id
      from app.agent_sourcing_briefs as brief_row
      where brief_row.conversation_id = $1::uuid
@@ -444,6 +576,7 @@ export function seniorityChange(which: "lowered" | "original") {
     educationRequiredBy: null,
     item: "seniority",
     origin: "member",
+    roleBrainCitations: null,
     roleBrainOrdinal: null,
     status: "answered",
   };
@@ -492,6 +625,7 @@ export async function seedSearchedChat(
                 educationRequiredBy: null,
                 item,
                 origin: "member",
+                roleBrainCitations: null,
                 roleBrainOrdinal: null,
                 status: "answered",
               })),

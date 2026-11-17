@@ -30,6 +30,8 @@ import type {
   ConversationView as ConversationViewModel,
 } from "@/features/chat/conversation-view-model";
 import { RoleTranscriptProvider } from "@/features/chat/role-transcript-context";
+import { searchProposalStandings } from "@/features/chat/search-proposal-standing";
+import { SearchProposalStandingProvider } from "@/features/chat/search-proposal-standing-context";
 import { useChatRuntime } from "@/features/chat/runtime/chat-runtime-provider";
 import type { LiveTurn } from "@/features/chat/runtime/live-turn";
 import { RunningTurnPoller } from "@/features/chat/runtime/running-turn-poller";
@@ -161,6 +163,7 @@ export function ConversationView({
  * What a transcript card in this chat can do: only the owner of a live chat
  * submits, and the Member's last message, the live one included, is offered as
  * the text to start from. The card copies it into its own box and sends nothing.
+ * A search proposal also learns which later proposal for its Role replaced it.
  */
 function ConversationBody(
   props: Readonly<{
@@ -170,10 +173,13 @@ function ConversationBody(
     view: ConversationViewModel;
   }>,
 ) {
-  const { view } = props;
+  const { messageMaximumCharacters, view } = props;
   const runtime = useChatRuntime();
+  const { live } = runtime.forConversation(view.id);
+  const turns = useMemo(() => drawnTurns(view, live), [live, view]);
+  const standings = useMemo(() => searchProposalStandings(turns), [turns]);
   const latestMemberText =
-    drawnTurns(view, runtime.forConversation(view.id).live)
+    turns
       .map((turn) => turn.memberText)
       .filter((text): text is string => text !== null)
       .at(-1) ?? null;
@@ -186,7 +192,11 @@ function ConversationBody(
     <RoleTranscriptProvider
       value={{ access, conversationId: view.id, latestMemberText }}
     >
-      <ConversationBodyContent {...props} />
+      <SearchProposalStandingProvider
+        value={{ messageMaximumCharacters, standings }}
+      >
+        <ConversationBodyContent {...props} />
+      </SearchProposalStandingProvider>
     </RoleTranscriptProvider>
   );
 }

@@ -354,7 +354,7 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   `company_lookup` is offered whatever the gate says, and the workers'
   `EXA_API_KEY` decides whether it answers. See
   [agent-chat.md](agent-chat.md#gates-and-authority).
-- `agent_chat_turn` has ten seeded, inactive versions. Version 1 is the read-only
+- `agent_chat_turn` has eleven seeded, inactive versions. Version 1 is the read-only
   chat. Version 2 adds the search brief rules and keeps version 1's model,
   reasoning effort and output schema. Version 3 adds two paragraphs on proposing
   the search and keeps version 2's transport. Version 4 adds two paragraphs on
@@ -376,8 +376,15 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   Version 10 adds one paragraph on adding a transcript to a Role from chat: focus
   the right Role first, show the transcript card once, say that only the
   Member's submit adds the transcript and starts extraction, and record nothing
-  from a transcript pasted in a message, with the same transport. Activating one
-  is a reviewed rollout; the others stay inactive.
+  from a transcript pasted in a message, with the same transport. Version 11
+  makes every brief item optional and replaces the one-question flow with the
+  sourcing flow: record what the message covers, record what the Role Brain
+  answers with a citation, say whether the brief is enough, otherwise ask one card
+  of at most three questions with recommended answers and their sources, record a
+  skip and a "not sure" once, and propose the search in the same turn with a
+  persona prompt that marks what was added and what came from the Role Brain,
+  with the same transport. Only version 11 matches the brief and question tools.
+  Activating one is a reviewed rollout; the others stay inactive.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.

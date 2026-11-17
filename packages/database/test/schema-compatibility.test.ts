@@ -701,6 +701,12 @@ describe("schema compatibility", () => {
     // The agent chat prompt v8 revision does the same, and adds no door, so the
     // web minimum stays at the Role activation revision. The v9 and v10 revisions
     // are further inactive prompt rows, so again only the head moves.
+    // The agent sourcing brief v2 revision lets the save door store a
+    // schemaVersion 2 brief, which an older web build reads as unreadable, so the
+    // web minimum moves to it. The worker never reads a brief, and the same
+    // door signature keeps the ledger floor and the worker minimum.
+    // The agent chat prompt v11 revision seeds one more inactive prompt row, so
+    // again only the head moves.
     // Reply routing uses the new historical ownership door, so workers need
     // this revision. Existing SQL reply writers also enforce the guard; the
     // web contract and database minimum runtime floor remain compatible.

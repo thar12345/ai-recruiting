@@ -25,3 +25,6 @@ export type SaveSourcingBriefAnswerCode =
 export type SaveSourcingBriefAnswerState =
   | Readonly<{ status: "saved"; versionNumber: number }>
   | Readonly<{ code: SaveSourcingBriefAnswerCode; status: "error" }>;
+
+/** What the question card learns from saving all of its answers at once. */
+export type SaveSourcingBriefCardAnswersState = SaveSourcingBriefAnswerState;

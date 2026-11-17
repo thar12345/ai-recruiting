@@ -11,6 +11,7 @@ import {
   type LoadSourcingWorkspaceResult,
 } from "@provena/application";
 import { toolResultDataSchemas } from "@provena/contracts";
+import { sourcingBriefReadiness } from "@provena/domain";
 import { z } from "zod";
 
 import type { ToolResult } from "../contract.ts";
@@ -20,7 +21,7 @@ import {
   type ToolFailure,
 } from "../outcome-map.ts";
 import { defineAgentTool } from "../runner.ts";
-import { briefReadFailure } from "./brief-tool-data.ts";
+import { briefReadFailure, readRoleBrainGate } from "./brief-tool-data.ts";
 import { packFailures } from "./pack-failures.ts";
 
 const roleFailures = {
@@ -119,7 +120,6 @@ export const sourcingFindMore = defineAgentTool({
     });
     if (!brief.ok) return briefReadFailure(brief.error.code);
     if (brief.state === "none") return conflict("brief_missing");
-    if (!brief.readiness.ready) return conflict("brief_not_ready");
     // The brief is append-only, so a different row is a brief edited since the
     // search was compiled; so is a version written without one.
     if (brief.briefId !== thread.currentVersionBriefId) {
@@ -133,6 +133,14 @@ export const sourcingFindMore = defineAgentTool({
     if (!role.ok) return failureResult(roleFailures, role.error.code);
     const { identity } = role;
     if (identity.status !== "active") return conflict("role_not_active");
+
+    // Readiness needs the Role Brain's state; it is read after the Role itself
+    // so a missing or draft Role is named first.
+    const gate = await readRoleBrainGate(ctx, request.roleId);
+    if (!gate.ok) return gate.failure;
+    if (!sourcingBriefReadiness(brief.brief, gate.state).ready) {
+      return conflict("brief_not_ready");
+    }
 
     const workspace = await loadSourcingWorkspace(
       ctx.ports,

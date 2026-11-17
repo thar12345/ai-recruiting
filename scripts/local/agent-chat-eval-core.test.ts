@@ -143,6 +143,67 @@ describe("parseAgentChatEvalFixture", () => {
     }
   });
 
+  it("accepts the sourcing flow's world and expectations", () => {
+    const fixture = parseAgentChatEvalFixture(
+      validFixture({
+        cases: [
+          validCase({
+            expect: {
+              briefItems: [
+                {
+                  cited: true,
+                  item: "location",
+                  source: "role_brain",
+                  status: "answered",
+                },
+                {
+                  item: "seniority",
+                  skipReason: "unknown",
+                  source: "member",
+                  status: "skipped",
+                },
+              ],
+              notAsked: ["seniority"],
+              promptSources: { required: ["member", "role_brain"] },
+              proposalFreeOfProtectedWording: true,
+              questionCard: {
+                everyRecommended: true,
+                maxQuestions: 3,
+                minQuestions: 1,
+              },
+              turnStatus: "succeeded",
+            },
+            world: {
+              cardAnswers: [
+                { itemKey: "location", mode: "recommended" },
+                { itemKey: "seniority", mode: "unknown" },
+              ],
+              companyBrainItems: [
+                { section: "competitor", text: "Synthetic competitor." },
+              ],
+              history: [historyTurn()],
+              jobDescriptionText: "Six years of backend work.",
+              roleBrainItems: [
+                { section: "location_rule", text: "Remote in the US." },
+              ],
+            },
+          }),
+        ],
+      }),
+    );
+    const [entry] = fixture.cases;
+    assert.equal(entry?.world.cardAnswers?.length, 2);
+    assert.equal(entry?.world.roleBrainItems?.[0]?.section, "location_rule");
+    assert.equal(entry?.world.companyBrainItems?.[0]?.section, "competitor");
+    assert.equal(entry?.expect.briefItems?.[0]?.cited, true);
+    assert.deepEqual(entry?.expect.notAsked, ["seniority"]);
+    assert.deepEqual(entry?.expect.questionCard, {
+      everyRecommended: true,
+      maxQuestions: 3,
+      minQuestions: 1,
+    });
+  });
+
   const refusals: readonly [string, Record<string, unknown>, RegExp][] = [
     [
       "a company lookup preset that does not exist",
@@ -202,6 +263,106 @@ describe("parseAgentChatEvalFixture", () => {
         ],
       },
       /questionSuggestions\.item: expected one of/u,
+    ],
+    [
+      "a card of more than three questions",
+      {
+        cases: [
+          validCase({
+            expect: {
+              questionCard: { maxQuestions: 4, minQuestions: 1 },
+              turnStatus: "succeeded",
+            },
+          }),
+        ],
+      },
+      /questionCard: expected minQuestions at most maxQuestions, which is at most 3/u,
+    ],
+    [
+      "a card expectation with a false everyRecommended flag",
+      {
+        cases: [
+          validCase({
+            expect: {
+              questionCard: {
+                everyRecommended: false,
+                maxQuestions: 3,
+                minQuestions: 1,
+              },
+              turnStatus: "succeeded",
+            },
+          }),
+        ],
+      },
+      /everyRecommended: expected true, or leave the key out/u,
+    ],
+    [
+      "a brief item expectation with a skip reason that does not exist",
+      {
+        cases: [
+          validCase({
+            expect: {
+              briefItems: [
+                { item: "seniority", skipReason: "later", status: "skipped" },
+              ],
+              turnStatus: "succeeded",
+            },
+          }),
+        ],
+      },
+      /briefItems\[0\]\.skipReason: expected one of/u,
+    ],
+    [
+      "a prompt source that is not a source of the prompt",
+      {
+        cases: [
+          validCase({
+            expect: {
+              promptSources: { required: ["company_brain"] },
+              turnStatus: "succeeded",
+            },
+          }),
+        ],
+      },
+      /promptSources\.required\[0\]: expected one of/u,
+    ],
+    [
+      "a card answer of a mode the Member cannot send",
+      {
+        cases: [
+          validCase({
+            world: { cardAnswers: [{ itemKey: "location", mode: "guess" }] },
+          }),
+        ],
+      },
+      /world\.cardAnswers\[0\]: expected a card answer/u,
+    ],
+    [
+      "a Role Brain line from a section the Role Brain does not have",
+      {
+        cases: [
+          validCase({
+            world: { roleBrainItems: [{ section: "hobbies", text: "Chess." }] },
+          }),
+        ],
+      },
+      /roleBrainItems\[0\]\.section: expected one of/u,
+    ],
+    [
+      "a Role Brain given as items and as sections",
+      {
+        cases: [
+          validCase({
+            world: {
+              roleBrainItems: [
+                { section: "location_rule", text: "Remote in the US." },
+              ],
+              roleBrainSections: ["location_rule"],
+            },
+          }),
+        ],
+      },
+      /expected roleBrainItems or roleBrainSections, not both/u,
     ],
     [
       "an unknown key on a case",
@@ -562,6 +723,7 @@ describe("verifyAgentChatReplay", () => {
     usage: null,
   });
   const observation = (overrides: Record<string, unknown> = {}) => ({
+    briefAfter: null,
     briefChange: null,
     durationMs: 1,
     errorCode: null,
@@ -570,6 +732,8 @@ describe("verifyAgentChatReplay", () => {
     modelSteps: [step(1), step(0)],
     portCalls: [],
     proposalsCreated: 0,
+    proposedPrompts: [],
+    questionCards: [],
     replayedHistory: { full: 0, stubs: 0 },
     toolCalls: [
       {

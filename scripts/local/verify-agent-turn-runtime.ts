@@ -893,6 +893,8 @@ export async function verifyAgentTurnRuntime(
       });
       const answered = (answer: unknown) => ({
         answer,
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       });
@@ -952,8 +954,13 @@ export async function verifyAgentTurnRuntime(
               {
                 input: {
                   preferences: ["Has led a team of ten."],
+                  prompt: [
+                    {
+                      source: "member",
+                      text: "Synthetic engineers for the runtime lane.",
+                    },
+                  ],
                   roleId,
-                  summary: "Synthetic engineers for the runtime lane.",
                   variants: [
                     {
                       numResults: 20,

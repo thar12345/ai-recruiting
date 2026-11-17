@@ -690,16 +690,37 @@
           "factsLabel": "What will run"
         },
         "sourcingSearch": {
-          "title": "Run this search",
-          "company": "At {company}",
-          "requirements": "What it looks for, from brief version {version, number}",
-          "requirementsLabel": "Search requirements",
-          "searches": "{count, plural, one {# web search} other {# web searches}}",
-          "searchesLabel": "Web searches",
-          "search": "{query} (up to {results, number} results)",
-          "factsLabel": "What will run",
-          "spend": "Spends at most {cap, number, usd}",
-          "matches": "Looks for up to {count, number} matches"
+          "heading": "Is this who you want?",
+          "roleAt": "<roleLink>{role}</roleLink> at {company}",
+          "badge": {
+            "waiting": "Waiting for approval",
+            "approving": "Approving",
+            "approved": "Approved",
+            "replaced": "Replaced by a newer proposal"
+          },
+          "legend": {
+            "label": "How this prompt is marked",
+            "inferred": "<sample>Solid underline</sample>: inferred by the AI",
+            "roleBrain": "<sample>Dashed underline</sample>: from the Role Brain",
+            "changed": "<sample>Highlighted</sample>: changed in this version"
+          },
+          "marker": {
+            "inferred": " (inferred by the AI: ",
+            "roleBrain": " (from the Role Brain: ",
+            "changed": " (changed in this version: ",
+            "close": ")"
+          },
+          "matches": "{count, plural, one {Looks for about # person} other {Looks for about # people}}",
+          "spend": "Spend cap {cap, number, usd}",
+          "approve": "Approve",
+          "approving": "Approving",
+          "requestChanges": {
+            "button": "Request changes",
+            "label": "What should change?",
+            "placeholder": "Describe what to change",
+            "update": "Update",
+            "hint": "Press Enter to send or Escape to cancel."
+          }
         },
         "roleActivation": {
           "state": {
@@ -921,16 +942,25 @@
         "archived": "Archived"
       },
       "sourcingBrief": {
-        "label": "Search brief",
+        "label": "What I have so far",
         "version": "Version {version, number}",
         "unsaved": "Nothing saved yet",
-        "ready": "Ready",
+        "ready": "Enough to search",
         "notReady": "Not ready",
-        "readyLine": "Every required item is answered.",
-        "openLine": "{count, plural, one {# required item is still open} other {# required items are still open}}",
+        "gaps": "{count, plural, one {# gap} other {# gaps}}",
+        "readyLine": "Everything the brief asks about is set.",
+        "openLine": "{count, plural, one {# item is not set; the search leaves it open} other {# items are not set; the search leaves them open}}",
+        "blocker": {
+          "questionWaiting": "A question is waiting for your answer before a search can start.",
+          "roleBrainNotExtracted": "Extract the Role's Role Brain before a search can start.",
+          "roleBrainNotApproved": "Approve the Role's Role Brain before a search can start.",
+          "roleBrainChangedSinceApproval": "Approve the Role Brain's latest changes before a search can start."
+        },
+        "notSet": "Not set",
+        "notSure": "Not sure",
+        "noPreference": "No preference",
+        "noValue": "—",
         "itemsLabel": "Brief items",
-        "required": "Required",
-        "optional": "Optional",
         "status": {
           "answered": "Answered",
           "open": "Open",
@@ -939,11 +969,12 @@
         "source": {
           "member": "From you",
           "agent": "Agent's reading",
-          "roleBrain": "From the Role Brain",
+          "roleBrain": "Role Brain",
           "companyBrain": "From the Company Brain"
         },
         "item": {
           "targetCompanies": "Target companies",
+          "companyType": "Company type",
           "excludedCompanies": "Companies to exclude",
           "location": "Location",
           "seniority": "Seniority",
@@ -1011,6 +1042,27 @@
           "mustHaves": {
             "count": "{count, plural, one {# must-have} other {# must-haves}}",
             "list": "{count, plural, one {# must-have: {first}} other {# must-haves, including {first}}}"
+          },
+          "companyType": {
+            "any": "Any kind of company",
+            "stages": "{stages} funding",
+            "raised": "Raised at least {amount}",
+            "highGrowth": "High growth",
+            "notHighGrowth": "Not high growth",
+            "stage": {
+              "preSeed": "Pre-seed",
+              "seed": "Seed",
+              "seriesA": "Series A",
+              "seriesB": "Series B",
+              "seriesC": "Series C",
+              "seriesD": "Series D",
+              "seriesE": "Series E",
+              "seriesF": "Series F",
+              "seriesG": "Series G",
+              "seriesH": "Series H",
+              "growth": "Growth",
+              "ipo": "IPO"
+            }
           }
         },
         "question": {
@@ -1046,6 +1098,63 @@
             "roleBrainNotReady": "Approve the Role's current Role Brain on its Overview before answering.",
             "turnRunning": "A reply is still running. Answer when it has finished.",
             "unavailable": "That answer could not be saved right now. Try again in a moment."
+          },
+          "card": {
+            "title": "A few questions to sharpen the search",
+            "intro": "Recommended answers are already selected. Change any, skip, or send as is.",
+            "numbered": "{number, number}. {question}",
+            "recommended": "Recommended",
+            "optionsLabel": "Answers for {question}",
+            "flagsLabel": "Skip or not sure about {question}",
+            "skipLabel": "Skip {question}",
+            "notSure": "Not sure",
+            "notSureLabel": "Not sure about {question}",
+            "answered": "{answered, number} of {total, number} answered",
+            "send": "Send answers",
+            "noteToggle": "Add a note",
+            "noteLabel": "Note for the agent",
+            "noteHint": "Press Ctrl+Enter to send.",
+            "summaryTitle": "Your answers",
+            "saved": "Saved",
+            "skipped": "Skipped",
+            "notSureAnswer": "Not sure",
+            "noAnswer": "No answer",
+            "answeredValue": "Answered",
+            "edit": "Edit your answers",
+            "sentMessage": "I answered your questions.",
+            "sentMessageWithNote": "I answered your questions. {note}",
+            "noteMessage": "A note about my answers: {note}",
+            "editSavedMessage": "I changed my answers.",
+            "editSavedMessageWithNote": "I changed my answers. {note}",
+            "editMessage": "I changed my answers: {changes}.",
+            "editMessageWithNote": "I changed my answers: {changes}. {note}",
+            "changeLine": "{question} to {answer}",
+            "recommendedFrom": {
+              "roleBrain": {
+                "mustHave": "Recommended from the Role Brain's must-haves",
+                "niceToHave": "Recommended from the Role Brain's nice-to-haves",
+                "antiPattern": "Recommended from the Role Brain's anti-patterns",
+                "targetCompany": "Recommended from the Role Brain's target companies",
+                "targetBackground": "Recommended from the Role Brain's target background",
+                "salaryBand": "Recommended from the Role Brain's salary band",
+                "locationRule": "Recommended from the Role Brain's location rule",
+                "seniority": "Recommended from the Role Brain's seniority",
+                "sellingPoint": "Recommended from the Role Brain's selling points"
+              },
+              "companyBrain": {
+                "whatTheyDo": "Recommended from what the Company Brain says the company does",
+                "customersAndBusinessModel": "Recommended from the Company Brain's customers and business model",
+                "competitor": "Recommended from the Company Brain's competitors",
+                "technologyAndEngineering": "Recommended from the Company Brain's technology and engineering",
+                "stageAndFunding": "Recommended from the Company Brain's stage and funding",
+                "growthAndMomentum": "Recommended from the Company Brain's growth and momentum",
+                "foundersAndTeam": "Recommended from the Company Brain's founders and team",
+                "sellingPoint": "Recommended from the Company Brain's selling points",
+                "talentSource": "Recommended from the Company Brain's talent sources"
+              },
+              "jobDescription": "Recommended from the job description",
+              "agent": "Recommended by Provena"
+            }
           }
         }
       }
@@ -5696,7 +5805,7 @@
         "roleDraft": "Draft Role card",
         "roleTranscript": "Role transcript card",
         "sourcingRunProposal": "Search proposal summary",
-        "sourcingSearchProposal": "Search proposal from a brief",
+        "sourcingSearchProposal": "Search prompt to approve",
         "sourcingFindMore": "Find more proposal",
         "roleActivationProposal": "Role activation proposal",
         "roleArchiveProposal": "Role archive proposal",
@@ -5810,11 +5919,14 @@
         "halted": "No longer updating",
         "withSpend": "With spend so far",
         "partlyAnswered": "Partly answered",
-        "manySearches": "Many searches, folded",
+        "replaced": "Replaced by a newer proposal",
+        "revised": "Revised, with what changed marked",
+        "legacy": "Stored before prompts, no prompt drawn",
         "complete": "Ready to propose",
         "required": "Required question",
         "companyChoices": "With company choices",
         "optional": "Optional question",
+        "recommendedCard": "Card with recommended answers",
         "packLoading": "Loading",
         "packError": "Could not load",
         "packNotReady": "Search not finished",

@@ -131,8 +131,11 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
 async function confirmSearch(page: Page, seeded: ProposalFixture) {
   await page.goto(`/chat/${seeded.chatId}`);
   const confirm = page
-    .getByRole("group", { name: proposal.heading })
-    .getByRole("button", { exact: true, name: proposal.confirm });
+    .getByRole("group", { name: proposal.sourcingSearch.heading })
+    .getByRole("button", {
+      exact: true,
+      name: proposal.sourcingSearch.approve,
+    });
   await expect(confirm).toBeVisible();
   await expectHydrated(confirm);
   await confirm.click();

@@ -3,7 +3,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { test as authenticatedTest } from "./authenticated-test";
 import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import {
-  answerRequiredQuestions,
+  answerBriefCards,
   approveFirstMatch,
   confirmSearch,
   followSearchToDone,
@@ -80,7 +80,7 @@ test.describe("the chat sourcing journey", () => {
 
     const chatId = await startFromHome(journey);
     await pickRole(journey);
-    await answerRequiredQuestions(journey, chatId);
+    await answerBriefCards(journey, chatId);
     await confirmSearch(journey, chatId);
   });
 
@@ -102,7 +102,7 @@ test.describe("the chat sourcing journey", () => {
 
       const chatId = await startFromHome(journey);
       await pickRole(journey);
-      await answerRequiredQuestions(journey, chatId);
+      await answerBriefCards(journey, chatId);
       const search = await confirmSearch(journey, chatId);
       await followSearchToDone(journey, search);
       await openPack(journey);

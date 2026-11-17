@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   emptySourcingBrief,
   isToolResultKind,
+  sourcingSearchProposalDataSchema,
   toolRefusalCodes,
   toolResultDataSchemas,
   toolResultKinds,
@@ -253,8 +254,10 @@ const samples = {
     briefId: null,
     progress: { aboutTotal: 6, questionNumber: 1 },
     readiness: {
-      openRequiredItems: [
+      blockers: ["question_waiting"],
+      openItems: [
         "target_companies",
+        "company_type",
         "excluded_companies",
         "location",
         "seniority",
@@ -266,50 +269,21 @@ const samples = {
     versionNumber: 0,
   },
   sourcing_search_proposal: {
-    brief: {
-      education: null,
-      educationRequired: false,
-      excludedCompanies: {
-        any: true,
-        description: null,
-        names: [],
-        quantifier: "any",
-        total: 0,
-      },
-      location: {
-        any: false,
-        countryCodes: ["US"],
-        places: [],
-        relocationOk: null,
-        workMode: "remote",
-      },
-      mustHaves: ["Has sold to banks"],
-      seniority: {
-        any: false,
-        leadsTeam: null,
-        levels: ["senior"],
-        maxYears: 8,
-        minYears: 5,
-      },
-      targetCompanies: {
-        any: false,
-        description: null,
-        names: ["Northwind Synthetic", "Globex"],
-        quantifier: "current",
-        total: 5,
-      },
-      versionNumber: 4,
-    },
     companyName: "Northwind",
     costCapMicroUsd: 2_500_000,
     expiresAt: "2026-11-13T10:30:00.000Z",
     proposalId: guid,
+    prompt: {
+      additions: [
+        { end: 36, source: "inferred", start: 22 },
+        { end: 64, source: "role_brain", start: 38 },
+      ],
+      promptText:
+        "Senior engineers building payments platforms, who have shipped to banks.",
+    },
     requestedMatchCount: 50,
     roleId: guid,
     roleTitle: "Staff Engineer",
-    searches: [
-      { numResults: 50, query: "staff engineers building payments systems" },
-    ],
   },
   sourcing_find_more_proposal: {
     briefVersionNumber: 4,
@@ -425,6 +399,53 @@ const samples = {
     status: "active",
   },
 } as const satisfies Record<(typeof toolResultKinds)[number], unknown>;
+
+const legacySearchProposal = {
+  brief: {
+    education: null,
+    educationRequired: false,
+    excludedCompanies: {
+      any: true,
+      description: null,
+      names: [],
+      quantifier: "any",
+      total: 0,
+    },
+    location: {
+      any: false,
+      countryCodes: ["US"],
+      places: [],
+      relocationOk: null,
+      workMode: "remote",
+    },
+    mustHaves: ["Has sold to banks"],
+    seniority: {
+      any: false,
+      leadsTeam: null,
+      levels: ["senior"],
+      maxYears: 8,
+      minYears: 5,
+    },
+    targetCompanies: {
+      any: false,
+      description: null,
+      names: ["Northwind Synthetic", "Globex"],
+      quantifier: "current",
+      total: 5,
+    },
+    versionNumber: 4,
+  },
+  companyName: "Northwind",
+  costCapMicroUsd: 2_500_000,
+  expiresAt: "2026-11-13T10:30:00.000Z",
+  proposalId: guid,
+  requestedMatchCount: 50,
+  roleId: guid,
+  roleTitle: "Staff Engineer",
+  searches: [
+    { numResults: 50, query: "staff engineers building payments systems" },
+  ],
+};
 
 describe("tool result kinds", () => {
   it("is a frozen list of unique lowercase tokens", () => {
@@ -632,84 +653,128 @@ describe("tool result data schemas", () => {
     expect(JSON.stringify(widest).length).toBeLessThan(262_144);
   });
 
-  it("bounds a search proposal: its searches, its names, its counts and its size", () => {
+  it("bounds a search proposal: its prompt, its marked ranges and its size", () => {
     const proposal = toolResultDataSchemas.sourcing_search_proposal;
     const sample = samples.sourcing_search_proposal;
     const parse = (value: unknown) => proposal.safeParse(value).success;
-    const search = { numResults: 10, query: "synthetic engineers" };
+    const withPrompt = (prompt: unknown) => ({ ...sample, prompt });
+    const text = sample.prompt.promptText;
     expect(parse(sample)).toBe(true);
-    expect(parse({ ...sample, searches: [] })).toBe(false);
-    expect(parse({ ...sample, searches: Array(25).fill(search) })).toBe(true);
-    expect(parse({ ...sample, searches: Array(26).fill(search) })).toBe(false);
-    expect(
-      parse({ ...sample, searches: [{ ...search, numResults: 101 }] }),
-    ).toBe(false);
-    expect(
-      parse({ ...sample, searches: [{ ...search, query: "x".repeat(241) }] }),
-    ).toBe(false);
-    expect(
-      parse({
-        ...sample,
-        brief: {
-          ...sample.brief,
-          targetCompanies: {
-            ...sample.brief.targetCompanies,
-            names: ["a", "b", "c", "d"],
-          },
-        },
-      }),
-    ).toBe(false);
-    expect(
-      parse({ ...sample, brief: { ...sample.brief, versionNumber: 0 } }),
-    ).toBe(false);
-    expect(
-      parse({
-        ...sample,
-        brief: { ...sample.brief, mustHaves: Array(11).fill("x") },
-      }),
-    ).toBe(false);
+    expect(parse(withPrompt({ additions: [], promptText: text }))).toBe(true);
     expect(parse({ ...sample, expiresAt: "tomorrow" })).toBe(false);
     expect(parse({ ...sample, costCapMicroUsd: -1 })).toBe(false);
-    // The worst card a schema allows still fits the 16 KiB the database keeps.
+    expect(parse({ ...sample, extra: true })).toBe(false);
+    expect(parse({ ...sample, prompt: undefined })).toBe(false);
+
+    const addition = { end: 10, source: "inferred", start: 2 };
+    const tooLong = "a".repeat(1_501);
+    expect(
+      parse(withPrompt({ additions: [], promptText: "a".repeat(1_500) })),
+    ).toBe(true);
+    expect(parse(withPrompt({ additions: [], promptText: tooLong }))).toBe(
+      false,
+    );
+    expect(parse(withPrompt({ additions: [], promptText: "" }))).toBe(false);
+    expect(parse(withPrompt({ additions: [], promptText: "   " }))).toBe(false);
+    expect(
+      parse(withPrompt({ additions: [], promptText: text, extra: 1 })),
+    ).toBe(false);
+
+    for (const bad of [
+      { ...addition, end: 2 },
+      { ...addition, start: 11 },
+      { ...addition, end: text.length + 1 },
+      { ...addition, start: -1 },
+      { ...addition, source: "member" },
+      { ...addition, source: "agent" },
+      { end: 10, start: 2 },
+      { ...addition, extra: true },
+    ])
+      expect(parse(withPrompt({ additions: [bad], promptText: text }))).toBe(
+        false,
+      );
+    // Out of order and overlapping ranges are refused.
+    expect(
+      parse(
+        withPrompt({
+          additions: [
+            { end: 30, source: "inferred", start: 20 },
+            { end: 10, source: "role_brain", start: 2 },
+          ],
+          promptText: text,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      parse(
+        withPrompt({
+          additions: [
+            { end: 12, source: "inferred", start: 2 },
+            { end: 20, source: "role_brain", start: 11 },
+          ],
+          promptText: text,
+        }),
+      ),
+    ).toBe(false);
+    // Touching ranges of different sources are fine; fifty ranges are the most.
+    const run = "ab".repeat(60);
+    const ranges = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        end: index * 2 + 1,
+        source: index % 2 === 0 ? "inferred" : "role_brain",
+        start: index * 2,
+      }));
+    expect(parse(withPrompt({ additions: ranges(50), promptText: run }))).toBe(
+      true,
+    );
+    expect(parse(withPrompt({ additions: ranges(51), promptText: run }))).toBe(
+      false,
+    );
+    expect(
+      parse(
+        withPrompt({
+          additions: [
+            { end: 5, source: "inferred", start: 0 },
+            { end: 9, source: "role_brain", start: 5 },
+          ],
+          promptText: text,
+        }),
+      ),
+    ).toBe(true);
+
+    // The worst card a schema allows still fits the 16 KiB the database keeps,
+    // and the names are the only unbounded text, so they are what the size check catches.
     const widest = {
       ...sample,
-      brief: {
-        education: {
-          degreeLevels: ["bachelor", "master", "doctorate", "other"],
-          fields: Array(10).fill("f".repeat(100)),
-          schools: Array(10).fill("s".repeat(100)),
-        },
-        educationRequired: true,
-        excludedCompanies: {
-          any: false,
-          description: "d".repeat(300),
-          names: Array(3).fill("n".repeat(100)),
-          quantifier: "any",
-          total: 50,
-        },
-        location: {
-          any: false,
-          countryCodes: Array(10).fill("US"),
-          places: Array(10).fill("p".repeat(100)),
-          relocationOk: true,
-          workMode: "hybrid",
-        },
-        mustHaves: Array(10).fill("m".repeat(200)),
-        seniority: sample.brief.seniority,
-        targetCompanies: {
-          any: false,
-          description: "d".repeat(300),
-          names: Array(3).fill("n".repeat(100)),
-          quantifier: "current",
-          total: 50,
-        },
-        versionNumber: 99,
-      },
-      searches: Array(25).fill({ numResults: 100, query: "q".repeat(240) }),
+      prompt: { additions: ranges(50), promptText: "x".repeat(1_500) },
     };
     expect(parse(widest)).toBe(true);
-    // The names are the only unbounded text, so they are what the size check catches.
     expect(parse({ ...widest, companyName: "c".repeat(20_000) })).toBe(false);
+  });
+
+  it("still reads a search proposal stored with its brief and search lines", () => {
+    const proposal = toolResultDataSchemas.sourcing_search_proposal;
+    const parse = (value: unknown) => proposal.safeParse(value).success;
+    expect(parse(legacySearchProposal)).toBe(true);
+    expect(parse({ ...legacySearchProposal, searches: [] })).toBe(false);
+    expect(
+      parse({
+        ...legacySearchProposal,
+        searches: [{ numResults: 101, query: "synthetic engineers" }],
+      }),
+    ).toBe(false);
+    expect(parse({ ...legacySearchProposal, expiresAt: "tomorrow" })).toBe(
+      false,
+    );
+    expect(
+      parse({
+        ...legacySearchProposal,
+        prompt: samples.sourcing_search_proposal.prompt,
+      }),
+    ).toBe(false);
+    expect(
+      sourcingSearchProposalDataSchema.safeParse(legacySearchProposal).success,
+    ).toBe(false);
   });
 
   it("holds a pack to one verdict per requirement for every candidate", () => {
@@ -824,6 +889,25 @@ describe("tool result data schemas", () => {
     expect(
       parse({ ...brief, roleBrain: { ...brief.roleBrain, state: "stale" } }),
     ).toBe(false);
+  });
+
+  it("reads a Role brief item with and without an ordinal", () => {
+    const brief = samples.role_brief;
+    const parse = (items: unknown) =>
+      toolResultDataSchemas.role_brief.safeParse({
+        ...brief,
+        roleBrain: { ...brief.roleBrain, items },
+      }).success;
+    expect(parse([{ ordinal: 2, section: "must_have", text: "Owns" }])).toBe(
+      true,
+    );
+    expect(parse([{ section: "must_have", text: "Owns" }])).toBe(true);
+    expect(parse([{ ordinal: -1, section: "must_have", text: "Owns" }])).toBe(
+      false,
+    );
+    expect(parse([{ ordinal: 1.5, section: "must_have", text: "Owns" }])).toBe(
+      false,
+    );
   });
 
   it("bounds the Company Brain's sections, items and text and keeps sources out", () => {
@@ -1012,11 +1096,27 @@ describe("tool result envelope schemas", () => {
 describe("the sourcing_brief result", () => {
   const schema = toolResultDataSchemas.sourcing_brief;
 
-  it("refuses a brief that is not a version 1 brief and a readiness that names no item", () => {
+  it("reads a readiness in the new and in the stored legacy shape", () => {
+    const parse = (readiness: unknown) =>
+      schema.safeParse({ ...samples.sourcing_brief, readiness }).success;
+    expect(parse({ blockers: [], openItems: [], ready: true })).toBe(true);
+    expect(parse({ ready: true })).toBe(true);
+    expect(
+      parse({ openRequiredItems: ["target_companies"], ready: false }),
+    ).toBe(true);
+    expect(parse({ blockers: ["role_brain_not_approved"], ready: false })).toBe(
+      true,
+    );
+    expect(parse({ blockers: ["salary"], ready: false })).toBe(false);
+    expect(parse({ openItems: ["salary"], ready: false })).toBe(false);
+    expect(parse({ ready: false, surprise: true })).toBe(false);
+  });
+
+  it("refuses a brief of an unknown version and a readiness that names no item", () => {
     expect(
       schema.safeParse({
         ...samples.sourcing_brief,
-        brief: { ...samples.sourcing_brief.brief, schemaVersion: 2 },
+        brief: { ...samples.sourcing_brief.brief, schemaVersion: 3 },
       }).success,
     ).toBe(false);
     expect(
@@ -1027,6 +1127,109 @@ describe("the sourcing_brief result", () => {
     ).toBe(false);
     expect(
       schema.safeParse({ ...samples.sourcing_brief, source: "system" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("the sourcing_brief result of a stored version 1 brief", () => {
+  const schema = toolResultDataSchemas.sourcing_brief;
+
+  it("reads a version 1 brief as version 2 with the same answers", () => {
+    const answer = {
+      any: false,
+      countryCodes: ["US"],
+      places: [],
+      relocationOk: null,
+      workMode: "remote",
+    };
+    const open = { answer: null, source: null, status: "open" };
+    const v1 = {
+      items: {
+        compensation: open,
+        education: { ...open, requiredBecause: null },
+        excluded_companies: open,
+        location: { answer, source: "member", status: "answered" },
+        must_haves: open,
+        seniority: { answer: null, source: "member", status: "skipped" },
+        target_companies: open,
+      },
+      pendingQuestion: { itemKey: "location", toolCallId: guid, turnId: guid },
+      roleBrainVersionId: null,
+      schemaVersion: 1,
+    };
+    const parsed = schema.parse({ ...samples.sourcing_brief, brief: v1 });
+    expect(parsed.brief.schemaVersion).toBe(2);
+    expect(parsed.brief.items.location.answer).toEqual(answer);
+    expect(parsed.brief.items.seniority).toMatchObject({
+      skipReason: "no_preference",
+      status: "skipped",
+    });
+    expect(parsed.brief.pendingQuestion).toEqual({
+      itemKey: "location",
+      kind: "item",
+      toolCallId: guid,
+      turnId: guid,
+    });
+  });
+});
+
+describe("the sourcing_question result", () => {
+  const schema = toolResultDataSchemas.sourcing_question;
+  const card = {
+    kind: "card",
+    questions: [
+      {
+        itemKey: "company_type",
+        kind: "choice",
+        options: [
+          {
+            answer: {
+              any: false,
+              description: null,
+              fundingStages: ["series_b"],
+              highGrowth: null,
+              industries: ["Fintech"],
+              minTotalRaisedUsd: null,
+            },
+            label: "Fintech, Series B+",
+            recommended: true,
+          },
+        ],
+        recommendedFrom: { source: "job_description" },
+        required: false,
+        text: "What kind of companies?",
+      },
+    ],
+    roleId: guid,
+    toolCallId: guid,
+    versionNumber: 2,
+  };
+
+  it("reads the one-item form and the card form", () => {
+    expect(schema.safeParse(samples.sourcing_question).success).toBe(true);
+    expect(schema.safeParse(card).success).toBe(true);
+  });
+
+  it("refuses a card without a question, with a stray key, or with a question missing `required`", () => {
+    expect(schema.safeParse({ ...card, questions: [] }).success).toBe(false);
+    expect(schema.safeParse({ ...card, extra: true }).success).toBe(false);
+    const unrequired = { ...card.questions[0], required: undefined };
+    expect(schema.safeParse({ ...card, questions: [unrequired] }).success).toBe(
+      false,
+    );
+    expect(
+      schema.safeParse({
+        ...card,
+        questions: [
+          {
+            ...card.questions[0],
+            options: [
+              ...(card.questions[0]?.options ?? []),
+              { ...card.questions[0]?.options[0], label: "Another" },
+            ],
+          },
+        ],
+      }).success,
     ).toBe(false);
   });
 });
@@ -1063,6 +1266,40 @@ describe("the sourcing_brief change", () => {
     expect(schema.safeParse(samples.sourcing_brief).success).toBe(true);
     expect(
       schema.safeParse({ ...samples.sourcing_brief, change }).success,
+    ).toBe(true);
+  });
+
+  it("reads version 1 items of a stored change as version 2 items, and takes version 2 items as they are", () => {
+    const parsed = schema.parse({ ...samples.sourcing_brief, change });
+    expect(parsed.change?.items[0]?.after).toMatchObject({
+      citations: [],
+      skipReason: null,
+      status: "answered",
+    });
+    const v2 = (item: Record<string, unknown>) => ({
+      ...item,
+      citations: [],
+      skipReason: null,
+    });
+    const current = {
+      ...change,
+      items: [
+        {
+          ...change.items[0],
+          after: v2(levels(["mid"])),
+          before: v2(levels(["senior"])),
+        },
+      ],
+    };
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, change: current }).success,
+    ).toBe(true);
+    const mixed = {
+      ...current,
+      items: [{ ...current.items[0], before: levels(["senior"]) }],
+    };
+    expect(
+      schema.safeParse({ ...samples.sourcing_brief, change: mixed }).success,
     ).toBe(true);
   });
 

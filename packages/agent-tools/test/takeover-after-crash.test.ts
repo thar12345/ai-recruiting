@@ -143,12 +143,21 @@ function world(
   tool:
     | "sourcing_find_more"
     | "sourcing_propose_search" = "sourcing_propose_search",
+  searchVersion: 1 | 2 = 2,
 ) {
-  const proposal: AgentProposedActionState = { ...state, toolName: tool };
+  // Find more is still at version 1; the search proposal moved to 2 with its
+  // prompt card, and a proposal drawn at version 1 is still run.
+  const toolVersion = tool === "sourcing_find_more" ? 1 : searchVersion;
+  const proposal: AgentProposedActionState = {
+    ...state,
+    toolName: tool,
+    toolVersion,
+  };
   const begin: Extract<BeginAgentProposedActionResult, { outcome: "begun" }> = {
     ...begun,
     payload: tool === "sourcing_find_more" ? findMorePayload : payload,
     toolName: tool,
+    toolVersion,
   };
   let started: RequestedSourcingRun | null = null;
   const settles: SettleAgentProposedActionCommand[] = [];
@@ -281,6 +290,25 @@ describe("a takeover after a first confirmation that already started the search"
     },
   );
 
+  it("takes over a proposal drawn at version 1 and settles it with the first attempt's run", async () => {
+    const fixture = world("sourcing_propose_search", 1);
+    command.mockImplementationOnce(async () => fixture.startRun());
+    fixture.settleFails.next = true;
+    expect(await fixture.click(firstKey)).toEqual({ outcome: "unavailable" });
+    fixture.settleFails.next = false;
+
+    command.mockResolvedValue(
+      drifts[Object.keys(drifts)[0] as keyof typeof drifts],
+    );
+    expect(await fixture.click(takeoverKey)).toMatchObject({
+      outcome: "executed",
+      outcomeCode: "run_requested",
+    });
+    expect(fixture.settles).toEqual([
+      expect.objectContaining({ confirmKey: takeoverKey, status: "executed" }),
+    ]);
+  });
+
   it("never settles failed or stale while the run exists, for any refusal the command can give", async () => {
     for (const refusal of Object.values(drifts)) {
       const fixture = world();
@@ -329,6 +357,16 @@ describe("a takeover after a first confirmation that started nothing", () => {
       expect(fixture.settles.map((settle) => settle.status)).toEqual([status]);
     },
   );
+
+  it("confirms a pending proposal drawn at version 1 and starts the run", async () => {
+    const fixture = world("sourcing_propose_search", 1);
+    command.mockImplementation(async () => fixture.startRun());
+    expect(await fixture.click(firstKey)).toMatchObject({
+      outcome: "executed",
+      outcomeCode: "run_requested",
+    });
+    expect(command).toHaveBeenCalledTimes(1);
+  });
 
   it("starts the run on the takeover when the world is unchanged", async () => {
     const fixture = world();

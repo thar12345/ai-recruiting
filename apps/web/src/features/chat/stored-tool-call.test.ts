@@ -8,6 +8,8 @@ import {
   conversationFocusFixture,
   roleDetailCompleteFixture,
   sourcingRunProposalFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalLegacyFixture,
 } from "@/features/chat/chat-fixtures";
 
 import { toChatToolCall } from "./stored-tool-call";
@@ -151,6 +153,30 @@ describe("toChatToolCall", () => {
       },
       suppressedPersonIds: [],
       toolCallId: callId,
+    });
+  });
+
+  it.each([
+    ["with its prompt", sourcingSearchProposalFixture],
+    [
+      "stored before it carried a prompt, with its brief and search lines",
+      sourcingSearchProposalLegacyFixture,
+    ],
+  ])("reads a stored search proposal %s", (_name, data) => {
+    const proposalId = "00000000-0000-4000-8000-000000000e01";
+    expect(
+      toChatToolCall(
+        stored({
+          result: { data, proposalId, status: "proposed" },
+          resultKind: "sourcing_search_proposal",
+          status: "proposed",
+          tier: "spend",
+          toolName: "sourcing_propose_search",
+        }),
+      ),
+    ).toMatchObject({
+      kind: "sourcing_search_proposal",
+      state: { data, proposalId, status: "proposed" },
     });
   });
 
