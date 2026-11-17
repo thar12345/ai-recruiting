@@ -684,7 +684,30 @@ test.describe("Triage submit", () => {
     await expect(
       preview.getByText(visuals.employerName, { exact: true }),
     ).toBeVisible();
+    await expect(noteField(dialog)).toHaveAttribute("aria-busy", "true");
+    // Audit readable loading text at the faded midpoint if an opacity
+    // animation is reintroduced, rather than sampling a lucky bright frame.
+    await noteField(dialog).evaluate((element) => {
+      for (const animation of element.getAnimations()) {
+        const duration = animation.effect?.getTiming().duration;
+        if (typeof duration === "number") {
+          animation.pause();
+          animation.currentTime = duration / 2;
+        }
+      }
+    });
     await auditDialog(page, testInfo, "submit-card-preview-image-failed");
+    await testInfo.attach("submit-loading-contrast-light", {
+      body: await dialog.screenshot(),
+      contentType: "image/png",
+    });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await auditDialog(page, testInfo, "submit-card-preview-image-failed-dark");
+    await testInfo.attach("submit-loading-contrast-dark", {
+      body: await dialog.screenshot(),
+      contentType: "image/png",
+    });
+    await page.emulateMedia({ colorScheme: "light" });
     await captureDialog(dialog, testInfo, "image-failed-1280");
     await page.setViewportSize({ height: 844, width: 390 });
     await expect(
