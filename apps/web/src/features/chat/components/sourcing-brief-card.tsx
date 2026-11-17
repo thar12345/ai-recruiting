@@ -96,7 +96,7 @@ export function SourcingBriefCard({
               className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1"
               key={key}
             >
-              <span className="w-36 shrink-0 type-body text-muted-foreground">
+              <span className="w-full shrink-0 type-body text-muted-foreground sm:w-36">
                 {t(`item.${briefItemMessageKey[key]}`)}
               </span>
               <span className="sr-only">{t(`status.${item.status}`)}</span>
