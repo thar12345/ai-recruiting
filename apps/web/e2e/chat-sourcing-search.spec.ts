@@ -61,6 +61,26 @@ async function openCard(page: Page, proposal: ProposalFixture) {
   return approve;
 }
 
+async function showReplacedSearch(page: Page): Promise<void> {
+  await expect(card(page)).toHaveCount(1);
+  await expect(
+    page.getByText(shell.conversation.replaced.summary, { exact: true }),
+  ).toBeVisible();
+  const show = page.getByRole("button", {
+    exact: true,
+    name: shell.conversation.replaced.show,
+  });
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  await expectHydrated(show);
+  await show.click();
+  await expect(
+    page.getByRole("button", {
+      exact: true,
+      name: shell.conversation.replaced.hide,
+    }),
+  ).toHaveAttribute("aria-expanded", "true");
+}
+
 /** The card's prompt paragraph, found by its first words. */
 function promptOf(page: Page, text: string) {
   return card(page)
@@ -362,6 +382,7 @@ test.describe("approving the search prompt", () => {
           .getByRole("log", { name: shell.conversation.logLabel })
           .getByText(change),
       ).toBeVisible();
+      await showReplacedSearch(page);
       await expect(card(page)).toHaveCount(2);
       const [older, newer] = [card(page).nth(0), card(page).nth(1)];
       await expect(older.getByText(search.badge.replaced)).toBeVisible();
@@ -457,10 +478,11 @@ test.describe("approving the search prompt", () => {
     const proposal = await seedProposal(chat, syntheticSession.ids.memberId);
     await proposeWiderSearch(chat, proposal);
     await page.goto(`/chat/${proposal.chatId}`);
+    await showReplacedSearch(page);
     await expect(card(page)).toHaveCount(2);
     const first = card(page).first();
 
-    // Replaced is read from the transcript, so it shows with no click.
+    // The transcript marks replacement while the proposal remains pending.
     await expect(first.getByText(search.badge.replaced)).toBeVisible();
     await expect(
       first.getByRole("button", { exact: true, name: search.approve }),
@@ -503,6 +525,7 @@ test.describe("approving the search prompt", () => {
 
     // Read again with the second proposal drawn, the stale card says replaced.
     await page.reload();
+    await showReplacedSearch(page);
     await expect(card(page)).toHaveCount(2);
     await expect(
       card(page).first().getByText(search.badge.replaced),
