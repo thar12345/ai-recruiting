@@ -11,7 +11,7 @@ async function updateAccountLink() {
   if (
     location.origin !== landingOrigin ||
     location.pathname !== "/" ||
-    self !== top ||
+    document.defaultView?.top !== document.defaultView ||
     checkingAccount
   ) {
     return;
