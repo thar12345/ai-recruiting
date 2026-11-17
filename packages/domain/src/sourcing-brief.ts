@@ -121,7 +121,10 @@ export type SourcingBriefRuleInput = Readonly<{
       }>;
     }
   >;
-  /** Null when no question waits; any other value means a card or an item is pending. */
+  /**
+   * Null when no question waits. Otherwise the stored `item` form or `card`
+   * form; the rules read only the items it asks about.
+   */
   pendingQuestion: unknown;
 }>;
 
@@ -153,6 +156,39 @@ export function sourcingBriefOpenItems(
   );
 }
 
+function pendingQuestionItems(pending: unknown): readonly string[] {
+  if (typeof pending !== "object" || pending === null) return [];
+  if ("itemKey" in pending && typeof pending.itemKey === "string") {
+    return [pending.itemKey];
+  }
+  if ("questions" in pending && Array.isArray(pending.questions)) {
+    return pending.questions.flatMap((question: unknown) =>
+      typeof question === "object" &&
+      question !== null &&
+      "itemKey" in question &&
+      typeof question.itemKey === "string"
+        ? [question.itemKey]
+        : [],
+    );
+  }
+  return [];
+}
+
+/**
+ * True while a question the brief asked still has an open item to answer: the
+ * Member can still answer it, so a search waits. A question whose items are all
+ * answered or skipped waits for nothing, which is when it is cleared.
+ */
+export function sourcingBriefQuestionWaiting(
+  brief: Pick<SourcingBriefRuleInput, "items" | "pendingQuestion">,
+): boolean {
+  return pendingQuestionItems(brief.pendingQuestion).some(
+    (key) =>
+      (sourcingBriefItemKeys as readonly string[]).includes(key) &&
+      brief.items[key as SourcingBriefItemKey].status === "open",
+  );
+}
+
 export type SourcingBriefReadiness = Readonly<{
   blockers: readonly SourcingBriefReadinessBlocker[];
   openItems: readonly SourcingBriefItemKey[];
@@ -161,7 +197,7 @@ export type SourcingBriefReadiness = Readonly<{
 
 /**
  * No item is required. A brief is ready when the Role Brain is approved and no
- * question card waits for the Member; items still open or skipped are left to
+ * question card waits for the Member (one with an open item left to answer); items still open or skipped are left to
  * the Role Brain and to the Member's check of the search prompt.
  */
 export function sourcingBriefReadiness(
@@ -171,7 +207,9 @@ export function sourcingBriefReadiness(
   const unlock = projectSourcingUnlock(roleBrainState);
   const blockers: SourcingBriefReadinessBlocker[] = [
     ...(unlock.state === "locked" ? [unlock.missing] : []),
-    ...(brief.pendingQuestion === null ? [] : ["question_waiting" as const]),
+    ...(sourcingBriefQuestionWaiting(brief)
+      ? ["question_waiting" as const]
+      : []),
   ];
   return Object.freeze({
     blockers: Object.freeze(blockers),

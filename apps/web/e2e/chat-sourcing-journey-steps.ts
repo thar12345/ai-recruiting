@@ -353,8 +353,12 @@ export async function answerRequiredQuestions(
   }
 
   // Earlier brief cards in the log may say it too: the newest one must.
+  const newestBrief = log
+    .getByRole("list", { name: brief.itemsLabel })
+    .last()
+    .locator("xpath=ancestor::*[@data-slot='card'][1]");
   await expect(
-    log.getByText(brief.ready, { exact: true }).last(),
+    newestBrief.getByText(brief.ready, { exact: true }),
   ).toBeVisible();
   await expect(log).toContainText("The brief is complete.");
   await expect(log.locator("form")).toHaveCount(0);

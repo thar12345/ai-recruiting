@@ -340,6 +340,8 @@ function applyChange(
   entry: Change,
   roleBrainVersionId: string | null,
   memberMessage: string | null,
+  /** The version this request read. The guards on the Member's input look here, never at `brief`, which earlier changes of the same request have already moved. */
+  readBrief: SourcingBrief,
 ): Applied {
   const { item } = entry;
   // Only education records why it is required, so a Role Brain citation on any
@@ -391,6 +393,19 @@ function applyChange(
   if (entry.status === "answered" && entry.answer === null) {
     return { ok: false, reason: "answer_required" };
   }
+  // Clearing what the Member gave is the Member's to ask for, so the agent
+  // cannot reset it on its own and then fill it.
+  if (entry.status === "open") {
+    const given = readBrief.items[item];
+    if (given.source === "member" && given.status !== "open") {
+      if (entry.origin !== "member") {
+        return { ok: false, reason: "member_answer_required" };
+      }
+      if (memberMessage === null) {
+        return { ok: false, reason: "member_message_required" };
+      }
+    }
+  }
   if (entry.origin === "role_brain" && entry.status !== "open") {
     if (entry.status !== "answered") {
       return { ok: false, reason: "role_brain_cannot_skip" };
@@ -398,11 +413,18 @@ function applyChange(
     if (!citing) return { ok: false, reason: "role_brain_citation_required" };
     // The Member's own words win, and a card the Member has yet to answer is
     // theirs to settle: the Role Brain does not fill either.
-    const stored = brief.items[item];
-    if (stored.source === "member" && stored.status !== "open") {
+    // Both the version read and what this request has written so far: a
+    // Member answer recorded earlier in the same request counts too.
+    if (
+      [readBrief.items[item], brief.items[item]].some(
+        (given) => given.source === "member" && given.status !== "open",
+      )
+    ) {
       return { ok: false, reason: "member_answer_present" };
     }
-    if (sourcingBriefPendingItemKeys(brief.pendingQuestion).includes(item)) {
+    if (
+      sourcingBriefPendingItemKeys(readBrief.pendingQuestion).includes(item)
+    ) {
       return { ok: false, reason: "question_waiting_on_item" };
     }
   }
@@ -563,7 +585,13 @@ export const sourcingUpdateBrief = defineAgentTool({
           entry.educationRequiredBy === "role_brain")
           ? await roleBrainVersionId()
           : null;
-      const applied = applyChange(brief, entry, version, ctx.memberMessage);
+      const applied = applyChange(
+        brief,
+        entry,
+        version,
+        ctx.memberMessage,
+        stored.brief,
+      );
       if (!applied.ok) {
         return {
           code: "invalid_input",

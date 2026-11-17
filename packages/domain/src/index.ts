@@ -911,6 +911,7 @@ export {
   sourcingBriefOpenItems,
   sourcingBriefProgress,
   sourcingBriefQuestionsLeft,
+  sourcingBriefQuestionWaiting,
   sourcingBriefReadiness,
   sourcingBriefReadinessBlockers,
   sourcingBriefRecommendationSources,

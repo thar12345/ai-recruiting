@@ -316,6 +316,10 @@ describe("sourcing_find_more", () => {
               ...readyBrief(),
               briefJson: {
                 ...readyBrief().briefJson,
+                items: {
+                  ...readyBrief().briefJson.items,
+                  location: emptySourcingBrief(null).items.location,
+                },
                 pendingQuestion: {
                   itemKey: "location",
                   kind: "item",

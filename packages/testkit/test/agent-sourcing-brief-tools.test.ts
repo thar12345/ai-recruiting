@@ -2106,6 +2106,133 @@ describe("sourcing_update_brief and the Role Brain's answers", () => {
     expect(waiting.ports.briefSaves).toHaveLength(0);
   });
 
+  describe("clearing the Member's own answer", () => {
+    const memberLocation = () =>
+      withBrain({
+        sourcingBriefVersions: [
+          stored({
+            location: answered({
+              any: true,
+              countryCodes: [],
+              places: [],
+              relocationOk: null,
+              workMode: "any",
+            }),
+          }),
+        ],
+      });
+    const reset = (origin: string) =>
+      change("location", "open", null, { origin });
+
+    it("refuses a reset and a Role Brain fill of the Member's answer in one request", async () => {
+      const { context, ports } = memberLocation();
+      const refused = await run(
+        context,
+        [reset("agent"), fromBrain("location", germany, locationLine)],
+        1,
+      );
+      expect(refused.result).toMatchObject({
+        code: "invalid_input",
+        reason: "member_answer_required",
+      });
+      expect(ports.briefSaves).toHaveLength(0);
+    });
+
+    it("refuses the Role Brain's fill after a Member-origin reset in the same request", async () => {
+      const { context, ports } = memberLocation();
+      const refused = await run(
+        context,
+        [reset("member"), fromBrain("location", germany, locationLine)],
+        1,
+      );
+      expect(refused.result).toMatchObject({ reason: "member_answer_present" });
+      expect(ports.briefSaves).toHaveLength(0);
+    });
+
+    it("refuses the Role Brain's fill over a Member answer recorded earlier in the same request", async () => {
+      const { context, ports } = withBrain();
+      const refused = await run(context, [
+        change("location", "answered", anyAnswer),
+        fromBrain("location", germany, locationLine),
+      ]);
+      expect(refused.result).toMatchObject({ reason: "member_answer_present" });
+      expect(ports.briefSaves).toHaveLength(0);
+    });
+
+    it("refuses a reset that is not the Member's, in a call of its own", async () => {
+      const { context, ports } = memberLocation();
+      for (const origin of ["agent", "role_brain", "company_brain"]) {
+        const refused = await run(context, [reset(origin)], 1);
+        expect(refused.result, origin).toMatchObject({
+          code: "invalid_input",
+          reason: "member_answer_required",
+        });
+      }
+      expect(ports.briefSaves).toHaveLength(0);
+    });
+
+    it("refuses a Member's reset on a turn without a Member message", async () => {
+      const { context, ports } = withBrain(
+        {
+          sourcingBriefVersions: [
+            stored({
+              location: answered({
+                any: true,
+                countryCodes: [],
+                places: [],
+                relocationOk: null,
+                workMode: "any",
+              }),
+            }),
+          ],
+        },
+        null,
+      );
+      const refused = await run(context, [reset("member")], 1);
+      expect(refused.result).toMatchObject({
+        reason: "member_message_required",
+      });
+      expect(ports.briefSaves).toHaveLength(0);
+    });
+
+    it("lets the Role Brain fill an item the Member cleared in an earlier call", async () => {
+      const { context } = memberLocation();
+      const cleared = dataOf(await run(context, [reset("member")], 1));
+      expect(cleared.brief.items.location.status).toBe("open");
+      const filled = dataOf(
+        await run(context, [fromBrain("location", germany, locationLine)], 2),
+      );
+      expect(filled.brief.items.location).toMatchObject({
+        source: "role_brain",
+        status: "answered",
+      });
+    });
+
+    it("still lets the agent reset an item the agent or the Role Brain filled", async () => {
+      const { context } = withBrain({
+        sourcingBriefVersions: [
+          stored({
+            location: {
+              answer: {
+                any: true,
+                countryCodes: [],
+                places: [],
+                relocationOk: null,
+                workMode: "any",
+              },
+              citations: [],
+              skipReason: null,
+              source: "agent",
+              status: "answered",
+            },
+          }),
+        ],
+      });
+      const data = dataOf(await run(context, [reset("agent")], 1));
+      expect(data.brief.items.location.status).toBe("open");
+    });
+  });
+
   it("lets the Role Brain replace its own earlier answer", async () => {
     const earlier = withBrain({
       sourcingBriefVersions: [

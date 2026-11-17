@@ -299,6 +299,35 @@ describe("sourcing_propose_search", () => {
     ]);
   });
 
+  it("proposes while a question waits only on an item the Member already skipped", async () => {
+    const stored = storedBrief({
+      location: {
+        answer: null,
+        citations: [],
+        skipReason: "unknown",
+        source: "member",
+        status: "skipped",
+      },
+    });
+    const { outcome } = propose({
+      sourcingBriefVersions: [
+        {
+          ...stored,
+          briefJson: {
+            ...stored.briefJson,
+            pendingQuestion: {
+              itemKey: "location",
+              kind: "item",
+              toolCallId: testUuid(9990),
+              turnId: testUuid(9991),
+            },
+          },
+        },
+      ],
+    });
+    expect((await outcome).result.status).toBe("proposed");
+  });
+
   it("hands the model its proposal id and nothing from the brief", async () => {
     const { outcome } = propose(
       withBrief({
@@ -459,7 +488,9 @@ describe("sourcing_propose_search", () => {
     });
 
     it("a brief with a question card still waiting", async () => {
-      const stored = storedBrief();
+      const stored = storedBrief({
+        location: emptySourcingBrief(null).items.location,
+      });
       await refusedWith(
         {
           sourcingBriefVersions: [

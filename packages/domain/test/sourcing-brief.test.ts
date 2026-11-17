@@ -122,6 +122,44 @@ describe("sourcing brief readiness", () => {
     }
   });
 
+  it("waits only while an item the question asks about is still open", () => {
+    const waits = (
+      overrides: Parameters<typeof brief>[0],
+      pendingQuestion: unknown,
+    ) =>
+      sourcingBriefReadiness(
+        brief(overrides, null, { pendingQuestion }),
+        "approved",
+      );
+    for (const pendingQuestion of [waitingItem, waitingCard]) {
+      for (const status of ["skipped", "answered"] as const) {
+        expect(waits({ location: { status } }, pendingQuestion)).toMatchObject({
+          blockers: [],
+          ready: true,
+        });
+      }
+      expect(
+        waits({ location: { status: "open" } }, pendingQuestion),
+      ).toMatchObject({
+        blockers: ["question_waiting"],
+        ready: false,
+      });
+    }
+    const twoItems = {
+      kind: "card",
+      questions: [{ itemKey: "location" }, { itemKey: "seniority" }],
+    };
+    expect(
+      waits({ location: { status: "skipped" } }, twoItems).blockers,
+    ).toEqual(["question_waiting"]);
+    expect(
+      waits(
+        { location: { status: "skipped" }, seniority: { status: "answered" } },
+        twoItems,
+      ).blockers,
+    ).toEqual([]);
+  });
+
   it("reports the Role Brain blocker before the waiting question", () => {
     expect(
       sourcingBriefReadiness(

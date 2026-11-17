@@ -302,7 +302,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `packages/contracts/src/sourcing-brief.ts`). No item is required. Each is
   answered, left open, or skipped as "no preference" or "not sure" (`unknown`).
   Code, not the model, decides when the brief is ready: the Role's current Role
-  Brain is approved and no question card waits (`sourcingBriefReadiness` takes
+  Brain is approved and no question card waits, meaning one with an item still
+  open (`sourcingBriefReadiness` takes
   the Role Brain state and returns the `blockers`, the `openItems` and `ready`).
   A blocker is one of the three Role Brain lock reasons or `question_waiting`.
   An open or skipped item blocks nothing. The Role Brain fills what it can and
@@ -453,10 +454,12 @@ lists are in `packages/agent-tools/src/contract.ts`.
   is a form while the brief's `pendingQuestion` names its call and the item is
   open, and a one-line summary with an Edit button after that. The conversation
   page reads the newest brief (`sourcing-brief-data.ts`) into
-  `SourcingBriefProvider`. An answer code can build exactly (any, a skip or a
-  not sure of any item, companies a lookup returned) is saved by
+  `SourcingBriefProvider`. An answer code can build exactly (any, a skip of
+  any item, companies a lookup returned) is saved by
   `saveSourcingBriefAnswerAction` as the Member's own against the version the
-  card showed, and the card then sends a short message so the agent continues. Any
+  card showed. The action reads the version 1 item keys, so company type is not
+  offered on this card, and the card sends `any`, `skip` and `companies` only;
+  it does not offer not sure, a recommended answer or an option yet. After a save the card sends a short message so the agent continues. Any
   other answer is sent as the Member's message and the agent records it. Only the
   owner answers, and the door refuses a save while a turn runs.
 - `roles_get_brief` gives every Role Brain and Company Brain line an `ordinal`
