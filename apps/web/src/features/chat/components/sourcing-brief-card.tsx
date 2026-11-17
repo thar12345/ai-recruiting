@@ -2,6 +2,7 @@ import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { useBriefUpdatedItems } from "@/features/chat/brief-updated-items-context";
 import { SourcingBriefChange } from "@/features/chat/components/sourcing-brief-change";
 import {
   briefItemMessageKey,
@@ -49,6 +50,7 @@ export function SourcingBriefCard({
 }: Readonly<{ model: SourcingBriefModel }>) {
   const t = useTranslations("Product.Chat.sourcingBrief");
   const summarise = useSourcingBriefSummary();
+  const updated = useBriefUpdatedItems();
 
   const headline = model.ready
     ? { text: t("ready"), variant: "info" as const }
@@ -101,6 +103,9 @@ export function SourcingBriefCard({
               </span>
               <span className="sr-only">{t(`status.${item.status}`)}</span>
               <span className={valueClass[item.status]}>{value}</span>
+              {updated.includes(key) ? (
+                <Badge variant="secondary">{t("updated")}</Badge>
+              ) : null}
               {item.source === null ? (
                 <Badge className="italic" variant="outline">
                   {t("notSet")}

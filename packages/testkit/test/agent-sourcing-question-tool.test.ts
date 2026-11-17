@@ -460,10 +460,10 @@ describe("sourcing_ask_question", () => {
         refusal(
           await run(
             context,
-            ask([seniorityQuestion({ text: "a".repeat(201) })]),
+            ask([seniorityQuestion({ text: "a".repeat(301) })]),
           ),
         ),
-      ).toEqual(invalid("question_text_over_200_characters"));
+      ).toEqual(invalid("question_text_over_300_characters"));
       expect(
         refusal(
           await run(
@@ -1023,7 +1023,7 @@ describe("sourcing_ask_question", () => {
       ).toMatchObject({ reason: "role_outside_focus" });
       for (const input of [
         ask([seniorityQuestion({ itemKey: "salary" })]),
-        ask([seniorityQuestion({ text: "w".repeat(201) })]),
+        ask([seniorityQuestion({ text: "w".repeat(301) })]),
         ask([seniorityQuestion({ extra: 1 })]),
         { ...ask(), extra: 1 },
         { roleId: ids.roleA1 },
