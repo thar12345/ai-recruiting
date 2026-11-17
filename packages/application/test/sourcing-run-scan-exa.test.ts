@@ -522,7 +522,7 @@ describe("an Exa scan across its query variants", () => {
     ]);
     for (const row of database.state.persisted) {
       expect(row.checklistEvidence).toMatchObject({
-        evaluatorVersion: 3,
+        evaluatorVersion: 4,
         profileSchemaVersion: 5,
         provider: "exa",
         schemaVersion: 7,

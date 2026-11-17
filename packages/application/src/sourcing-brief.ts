@@ -7,6 +7,7 @@
  */
 
 import {
+  sourcingBriefMaximumOptionLabelLength,
   sourcingBriefPendingItemKeys,
   sourcingBriefStoredSchema,
   sourcingBriefV1Schema,
@@ -729,11 +730,9 @@ function cardCompanyOptions(
   );
 }
 
-const maximumOptionLabelLength = 100;
-
 /** A company's name as an option label: a lookup's name can be longer than a label may be. */
 export function sourcingBriefOptionLabel(name: string): string {
-  return name.slice(0, maximumOptionLabelLength).trim();
+  return name.slice(0, sourcingBriefMaximumOptionLabelLength).trim();
 }
 
 /** A card's company labels replaced with the lookups' own names, cut to a label's length. */

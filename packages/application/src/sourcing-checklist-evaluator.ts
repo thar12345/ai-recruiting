@@ -39,7 +39,6 @@ import {
 } from "@provena/contracts";
 import {
   buildEmployerStints,
-  careerSpanMonths,
   employerStintsForQuantifier,
   monthsBetween,
   readProfile,
@@ -53,6 +52,7 @@ import {
   estimateAge,
   graduationYear,
 } from "./sourcing-age-estimate.ts";
+import { professionalExperienceMonths } from "./sourcing-professional-experience.ts";
 import { titleCloseness } from "./sourcing-title-match.ts";
 import {
   employerDefinitionCloseness,
@@ -355,7 +355,10 @@ function evaluateYearsOfExperienceRule(
   context: RequirementEvaluationContext,
   bounds: Readonly<{ min: number | null; max: number | null }>,
 ): LeafOutcome {
-  const spanMonths = careerSpanMonths(context.stints, context.asOf);
+  const spanMonths = professionalExperienceMonths(
+    context.profile,
+    context.asOf,
+  );
   if (spanMonths === null) {
     return { closeness: null, evidence: { ...emptyEvidenceDetail } };
   }

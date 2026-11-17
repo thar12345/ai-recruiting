@@ -454,6 +454,58 @@ describe("sourcing_ask_question", () => {
       ).toEqual(invalid("recommendation_count"));
     });
 
+    it("names the limit a too-long question or choice label passes, and saves nothing", async () => {
+      const { context, ports } = setup({ groundedCompanies: grounded });
+      expect(
+        refusal(
+          await run(
+            context,
+            ask([seniorityQuestion({ text: "a".repeat(201) })]),
+          ),
+        ),
+      ).toEqual(invalid("question_text_over_200_characters"));
+      expect(
+        refusal(
+          await run(
+            context,
+            ask([
+              seniorityQuestion({
+                options: [
+                  choiceOption("x".repeat(101), flat({ minYears: 5 }), true),
+                ],
+              }),
+            ]),
+          ),
+        ),
+      ).toEqual(invalid("option_label_over_100_characters"));
+      expect(ports.briefSaves).toHaveLength(0);
+    });
+
+    it("refuses a location option that names places without their country", async () => {
+      const { context, ports } = setup({ groundedCompanies: grounded });
+      expect(
+        refusal(
+          await run(
+            context,
+            ask([
+              seniorityQuestion({
+                itemKey: "location",
+                options: [
+                  choiceOption(
+                    "New York City",
+                    flat({ any: false, places: ["New York City"] }),
+                    true,
+                  ),
+                ],
+                text: "Where should candidates be?",
+              }),
+            ]),
+          ),
+        ),
+      ).toEqual(invalid("places_need_country_codes"));
+      expect(ports.briefSaves).toHaveLength(0);
+    });
+
     it("refuses a duplicate item and a duplicate option", async () => {
       const { context } = setup({ groundedCompanies: grounded });
       expect(

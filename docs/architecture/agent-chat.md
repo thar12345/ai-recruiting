@@ -216,8 +216,11 @@ lists are in `packages/agent-tools/src/contract.ts`.
   gate: the route answers `unavailable` before any database call or spend when
   the workers have no `EXA_API_KEY`, and that key is its only switch. The route runs
   `runAgentCompanyLookup` (`packages/application/src/agent-company-lookup.ts`): it
-  refuses a query that asks for an age or gender, waits at most three short
-  intervals for the shared Exa gate, calls `private.begin_agent_company_lookup`
+  refuses a query that asks for an age or gender, waits for the shared Exa gate
+  (up to eleven tries of at most two seconds each, and only while a provider
+  call still fits the 20-second budget: a turn's lookups start together and the
+  gate admits one per interval, so with three tries the fourth of five parallel
+  lookups was refused unsent), calls `private.begin_agent_company_lookup`
   (which takes the turn lock, marks the call dispatched and refuses an eleventh
   lookup in a turn), makes one Exa call, records the cost with
   `private.record_agent_company_lookup_cost`, and on a 429 records the cooldown
@@ -388,12 +391,21 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `role_brain_ordinal_only_for_education` for an education citation on another
   item, `role_brain_ordinal_without_requirement` for a citation that requires
   nothing and `funding_stage_unknown` for a company-type stage that is not one
-  of the stages. A "no preference" answer has one form per item: `any: true` on
+  of the stages. Target companies are a hard filter on the employer, so a
+  Member's target companies are refused (`named_as_examples_record_company_type`)
+  when the Member's message names one of them as an example of a kind: after
+  "like", "such as", "e.g.", "for example" or "similar to" (but not "I'd like" or
+  "would like"), or before "or other", "and similar" or "etc". The kind belongs
+  in the company type's description, which compiles to a ranking preference. A
+  "no preference" answer has one form per item: `any: true` on
   target and excluded companies, company type, location and seniority; `any: true`
   on education, stored as an answer with no degree, field or school; and a skip
   on compensation and must-haves, which have no `any`. Any item can be skipped,
   education included, and skipping it keeps an education requirement. `any: true`
-  beside the item's details is `any_with_details`, and an empty answer to an
+  beside the item's details is `any_with_details`, a location that names places
+  without their country is `places_need_country_codes` (only a country is
+  checked on a profile, so "nyc" alone would go unchecked), and an empty answer
+  to an
   education a Role Brain or the Member requires is
   `required_education_needs_details`: the Member drops the requirement instead. A
   change clears the pending question only once every item it waits on is no
@@ -436,7 +448,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
   (`question_limit_reached`), a repeated item (`duplicate_item`), an option, id
   or quantifier that does not fit its item (`option_not_for_item`), a choice
   question without exactly one recommended answer or a companies question without
-  one (`recommendation_count`), a repeated option (`duplicate_option`), an item
+  one (`recommendation_count`), question text over 200 characters
+  (`question_text_over_200_characters`) or a choice label over 100
+  (`option_label_over_100_characters`), a repeated option (`duplicate_option`), an item
   already answered (`item_answered`) or skipped (`item_not_open`), empty text or age or gender wording in a
   question, an option label or the free text of an option's answer
   (`protected_or_empty_text`), an answer text that is not a JSON object of the
@@ -487,8 +501,10 @@ lists are in `packages/agent-tools/src/contract.ts`.
   one form while the brief's `pendingQuestion` is a card carrying its call: each
   question shows its recommended answers already pressed and labelled
   "Recommended" (a badge and a check, not colour alone), Skip and Not sure, one
-  optional note, a count of questions with a pick and one Send answers. The
-  conversation page reads the newest brief (`sourcing-brief-data.ts`) into
+  optional note, a count of questions with a pick and one Send answers.
+  Clicking a choice question's pressed option again keeps it pressed: the
+  recommended answer starts pressed and an empty pick saves as a skip, so only
+  Skip or Not sure clears a choice. The conversation page reads the newest brief (`sourcing-brief-data.ts`) into
   `SourcingBriefProvider`. Send calls `saveSourcingBriefCardAnswersAction`, which
   saves every pick (the recommended answers, other options, companies, skips and
   not sure; a question with nothing picked is sent as a skip) in one `member`
@@ -535,12 +551,26 @@ lists are in `packages/agent-tools/src/contract.ts`.
   employer and country rules from the brief's code rules, `years_of_experience`,
   one judgement for seniority level and team lead, schools and a degree
   judgement when education is required (a ranking preference when it is only
-  answered), one judgement per must-have, each with the origin of its answer (a
-  Role Brain answer is the agent's), and, for an answered company type that is
+  answered), one judgement per must-have the Member gave or confirmed, each with
+  the origin of its answer (a Role Brain answer is the agent's), and, for an answered company type that is
   not "any", one ranking preference about the current employer ("Works at a
   company that ..." from the description, industries, funding stages, money raised
-  and growth). An open or skipped item compiles nothing. Compensation is not
-  compiled. The spec then passes
+  and growth). A must-have list the Role Brain filled in on its own (the item's
+  source is `role_brain`) compiles each of its Role Brain lines to a ranking
+  preference instead: the judge hides everyone it cannot confirm a must-have for,
+  and lines such as "cares about payroll correctness" are seldom on a profile, so
+  as requirements they hid almost every engineer a company-scoped search
+  returned. A list whose source is the Member, from their words or a confirmed
+  card, keeps every line as a requirement. An open or skipped item compiles
+  nothing. Compensation is not compiled. The search provider reads nothing but each web search's text, so
+  code adds the brief's scope to every web search the agent wrote: the location
+  answer's places, or its country names when it lists no place; its years of
+  experience; and the target companies, by the lookup's names, as "currently at"
+  or "who have worked at". A part the search already says is left out (one of the
+  places, the years text, or every target company) and the result is cut to 500
+  characters. Without it a
+  search for a Role that requires New York and one to four years returned a
+  global, mostly senior pool that the requirements then hid almost entirely. The spec then passes
   `checkSourcingProposalForSave` with `sourcingProposalRunSettings.costCapMicroUsd`
   as its cost limit. The tool refuses a draft Role (`role_not_active`), a missing
   brief, a brief that is not ready (`brief_not_ready`), an ungrounded company,

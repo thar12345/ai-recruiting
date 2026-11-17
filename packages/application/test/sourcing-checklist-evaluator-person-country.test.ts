@@ -170,11 +170,11 @@ describe("named employers and truncated history", () => {
   });
 });
 
-describe("evaluator version 3", () => {
+describe("evaluator version 4", () => {
   it("is the version written into fresh evidence", () => {
-    expect(sourcingChecklistEvaluatorVersion).toBe(3);
+    expect(sourcingChecklistEvaluatorVersion).toBe(4);
     const result = status("Austin, TX", inUnitedStates);
-    expect(result.checklistEvidence.evaluatorVersion).toBe(3);
+    expect(result.checklistEvidence.evaluatorVersion).toBe(4);
     expect(
       sourcingChecklistEvidenceV7Schema.safeParse(result.checklistEvidence)
         .success,

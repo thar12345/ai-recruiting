@@ -180,7 +180,14 @@ describe("sourcing_propose_search", () => {
     expect(saved.spec.ranking.map((entry) => entry.text)).toEqual([
       "Fintech experience",
     ]);
-    expect(saved.spec.queryPlan.variants).toEqual(request.variants);
+    // Code scopes each web search to the brief's target companies, by the
+    // lookup's names.
+    expect(saved.spec.queryPlan.variants).toEqual(
+      request.variants.map((variant) => ({
+        ...variant,
+        query: `${variant.query}, currently at Acme Corporation or Globex.`,
+      })),
+    );
 
     expect(run.result).toEqual({
       data: {
