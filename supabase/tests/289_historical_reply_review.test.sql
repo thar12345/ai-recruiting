@@ -3,6 +3,7 @@ begin;
 select no_plan();
 grant provena_web, provena_worker to postgres with inherit false, set true;
 set local time zone 'UTC';
+set local track_functions = 'all';
 
 create function pg_temp.tid(n integer) returns uuid language sql immutable as $fn$
   select ('27700000-0000-4000-8000-' || pg_catalog.lpad(n::text, 12, '0'))::uuid;
@@ -247,7 +248,19 @@ from app.sequence_enrollments where id=pg_temp.tid(5009);
 insert into app.sending_address_ownership(sending_inbox_id,company_id,normalized_email,person_id,provider_campaign_id,sequence_enrollment_id,claimed_at)
 select sending_inbox_id,company_id,normalized_email,person_id,provider_campaign_id,pg_temp.tid(6009),now()+interval '3 seconds'
 from app.sending_address_ownership where sequence_enrollment_id=pg_temp.tid(5009);
+select coalesce(pg_catalog.sum(calls),0)::bigint as ownership_calls_before
+from pg_catalog.pg_stat_xact_user_functions
+where funcid='private.reply_ownership_candidates(uuid,text,text,text)'::pg_catalog.regprocedure
+\gset
 select is((select count(*)::integer from private.historical_reply_review_candidates((select message_id from captures where n=1))),3,'later ownership is excluded by immutable claim time');
+select is(
+  (select coalesce(pg_catalog.sum(calls),0)::bigint from pg_catalog.pg_stat_xact_user_functions
+    where funcid='private.reply_ownership_candidates(uuid,text,text,text)'::pg_catalog.regprocedure)
+    - :'ownership_calls_before'::bigint,
+  1::bigint,
+  'one reply resolves ownership once despite multiple historical inbox enrollments'
+);
+
 
 set local role provena_web;
 select is(private.load_historical_reply_reviews(pg_temp.tid(13),pg_temp.tid(3),(select conversation_id from captures where n=1))->>'outcome','actor_forbidden','revoked Member cannot read reviews');

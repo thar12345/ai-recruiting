@@ -725,7 +725,8 @@ describe("schema compatibility", () => {
     // fields require the matching web and worker runtimes.
     // Inbound admission adds an ignored result; both runtimes must understand
     // the restrictive privacy boundary before retaining client mailbox content.
-    expect(MAX_SCHEMA_REVISION).toBe("20261117030958");
+    // Bounding historical ownership reads preserves every existing runtime contract.
+    expect(MAX_SCHEMA_REVISION).toBe("20261117094324");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117030958");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117030958");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
