@@ -84,7 +84,12 @@ type School = {
   start?: number | null;
 };
 
-type Job = { start: string | null; companyId?: number };
+type Job = {
+  start: string | null;
+  companyId?: number;
+  end?: string;
+  title?: string;
+};
 
 function row(
   options: {
@@ -107,10 +112,11 @@ function row(
       pastEmployment: jobs.map((job, index) => ({
         companyId: job.companyId ?? 100 + index,
         employerName: `Employer ${String(index)}`,
-        endDate: null,
+        endDate:
+          job.end === undefined ? null : { precision: "day", value: job.end },
         startDate:
           job.start === null ? null : { precision: "day", value: job.start },
-        title: "Engineer",
+        title: job.title ?? "Engineer",
       })),
       schools: (options.schools ?? []).map((school) => ({
         degree: school.degree ?? null,
@@ -415,6 +421,142 @@ describe("years of experience", () => {
       expect(entry.status).toBe("unverified");
       expect(entry.evidence).toEqual(allNullDetail);
     }
+  });
+});
+
+describe("years of experience counts professional work", () => {
+  const oneToFour = { kind: "years_of_experience", max: 4, min: 1 };
+  const bachelors2018To2022 = [{ degree: "BS", end: 2022, start: 2018 }];
+
+  it("ignores internships and student jobs, so an early-career SDR passes 1 to 4 years", () => {
+    const entry = first(oneToFour, {
+      jobs: [
+        {
+          end: "2018-09-01",
+          start: "2018-06-01",
+          title: "Summer Property Maintenance",
+        },
+        { end: "2020-08-01", start: "2020-05-01", title: "Marketing Intern" },
+        { end: "2021-12-01", start: "2021-09-01", title: "Co-op Analyst" },
+        {
+          end: "2022-05-01",
+          start: "2021-01-01",
+          title: "Student Ambassador (Part-time)",
+        },
+        {
+          start: "2023-07-01",
+          title: "Business Development Representative",
+        },
+      ],
+    });
+    expect(entry.status).toBe("pass");
+    expect(entry.evidence).toEqual({
+      ...allNullDetail,
+      months: 30,
+      years: 2.5,
+    });
+  });
+
+  it("does not count a job held before graduation", () => {
+    const entry = first(oneToFour, {
+      jobs: [
+        { end: "2021-08-01", start: "2019-06-01", title: "Kitchen Staff" },
+        { start: "2022-09-01", title: "Sales Development Representative" },
+      ],
+      schools: bachelors2018To2022,
+    });
+    // From the end of June 2022 rather than June 2019.
+    expect(entry.status).toBe("pass");
+    expect(entry.evidence).toEqual({
+      ...allNullDetail,
+      months: 42,
+      years: 3.5,
+    });
+  });
+
+  it("counts a job begun while studying from graduation", () => {
+    const entry = first(oneToFour, {
+      jobs: [{ start: "2021-01-01", title: "Account Executive" }],
+      schools: bachelors2018To2022,
+    });
+    expect(entry.evidence.months).toBe(42);
+  });
+
+  it("counts a job begun after graduation from its own start", () => {
+    const entry = first(oneToFour, {
+      jobs: [
+        { end: "2021-08-01", start: "2021-06-01", title: "Marketing Intern" },
+        { start: "2023-07-01", title: "Account Executive" },
+      ],
+      schools: bachelors2018To2022,
+    });
+    expect(entry.evidence.months).toBe(30);
+  });
+
+  it("does not count a school-age job begun a couple of years before the degree", () => {
+    const entry = first(oneToFour, {
+      jobs: [
+        { end: "2018-06-01", start: "2016-03-01", title: "Cashier" },
+        { start: "2022-09-01", title: "Sales Development Representative" },
+      ],
+      schools: bachelors2018To2022,
+    });
+    // The cashier job began two years before the degree, so experience counts
+    // from graduation in June 2022, not from 2016.
+    expect(entry.status).toBe("pass");
+    expect(entry.evidence.months).toBe(42);
+  });
+
+  it("keeps a mature student's career from before the degree", () => {
+    const entry = first(oneToFour, {
+      jobs: [{ start: "2010-01-01", title: "Operations Manager" }],
+      schools: [{ degree: "BA", end: 2020, start: 2016 }],
+    });
+    expect(entry.status).toBe("fail");
+    expect(entry.evidence.months).toBe(192);
+  });
+
+  it("reads a profile with no school data exactly as before", () => {
+    const entry = first(oneToFour, {
+      jobs: [
+        { end: "2021-12-01", start: "2019-01-01", title: "Retail Associate" },
+        { start: "2022-01-01", title: "Sales Development Representative" },
+      ],
+    });
+    expect(entry.status).toBe("fail");
+    expect(entry.evidence).toEqual({
+      ...allNullDetail,
+      months: 84,
+      years: 7,
+    });
+  });
+
+  it("still fails a senior career against 1 to 4 years", () => {
+    const entry = first(oneToFour, {
+      jobs: [
+        { end: "2015-12-01", start: "2012-07-01", title: "Software Engineer" },
+        { end: "2019-12-01", start: "2016-01-01", title: "Senior Engineer" },
+        { start: "2020-01-01", title: "Engineering Manager" },
+      ],
+      schools: [{ degree: "BS", end: 2012, start: 2008 }],
+    });
+    expect(entry.status).toBe("fail");
+    expect(entry.closeness).toBe(0);
+    expect(entry.evidence.months).toBe(162);
+  });
+
+  it("reads only student work, or a degree still under way, as zero years", () => {
+    expect(
+      first(oneToFour, {
+        jobs: [{ start: "2025-06-01", title: "Software Engineering Intern" }],
+      }).evidence.months,
+    ).toBe(0);
+    expect(
+      first(oneToFour, {
+        jobs: [{ start: "2024-09-01", title: "Research Assistant" }],
+        schools: [{ degree: "BS", end: 2027, start: 2023 }],
+      }).evidence.months,
+    ).toBe(0);
   });
 });
 

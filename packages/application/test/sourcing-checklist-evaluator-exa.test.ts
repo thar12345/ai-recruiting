@@ -251,7 +251,7 @@ describe("evaluating a v5 (Exa) profile against a checklist v2 spec", () => {
       provider: "exa",
       schemaVersion: 7,
     });
-    expect(sourcingChecklistEvaluatorVersion).toBe(3);
+    expect(sourcingChecklistEvaluatorVersion).toBe(4);
     expect(
       sourcingChecklistEvidenceV7Schema.safeParse(result!.checklistEvidence)
         .success,
