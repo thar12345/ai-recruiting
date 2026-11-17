@@ -308,6 +308,14 @@ test.describe("chat component kit", () => {
         }
 
         await expectNoHorizontalOverflow(page);
+      });
+
+      test(`keeps every component accessible at ${String(viewport.width)} px in ${theme} mode`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize(viewport);
+        await openKit(page, theme);
+
         await expectNoAccessibilityViolations({
           attachmentName: `chat-components-${viewport.name}-${theme}-axe-results`,
           include: "main",

@@ -656,6 +656,22 @@ test.describe("historical reply ownership review", () => {
         exact: true,
       }),
     ).toBeVisible();
+    const newerMessage = workspaceMain(page)
+      .getByRole("listitem")
+      .filter({ hasText: fixture.newerBody });
+    await expect(
+      olderMessage.getByRole("button", {
+        name: triage.historicalReview.open,
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await expect(choices).toHaveCount(0);
+    await expect(
+      newerMessage.getByRole("button", {
+        name: triage.historicalReview.open,
+        exact: true,
+      }),
+    ).toBeVisible();
     await testInfo.attach("historical-review-linked-result.png", {
       body: await page.screenshot({ fullPage: true }),
       contentType: "image/png",
