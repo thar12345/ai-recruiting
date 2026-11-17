@@ -287,9 +287,20 @@ test.describe("reading a Company Brain from chat for a Company with no Roles", (
     await expect(log).toContainText(
       "I can only read the focused Company here.",
     );
-    await expect(
-      log.getByText(chatCopy.notices.refused.scopeMismatch),
-    ).toBeVisible();
+    const refusal = log.getByText(chatCopy.notices.refused.scopeMismatch);
+    await expect(refusal).toBeHidden();
+    const checked = log.getByRole("button", {
+      exact: true,
+      name: chatCopy.shell.conversation.checked.summary.replace(
+        "{count, number}",
+        "1",
+      ),
+    });
+    await expect(checked).toHaveAttribute("aria-expanded", "false");
+    await expectHydrated(checked);
+    await checked.click();
+    await expect(checked).toHaveAttribute("aria-expanded", "true");
+    await expect(refusal).toBeVisible();
     await expect(log.getByText(brainCopy.label, { exact: true })).toHaveCount(
       0,
     );

@@ -315,9 +315,22 @@ test.describe("creating a Company from the chat", () => {
 
     await page.goto(`/chat/${chatId}`);
 
-    await expect(
-      page.getByText(chatCopy.notices.refused.companyAlreadyExists),
-    ).toBeVisible();
+    const refusal = page.getByText(
+      chatCopy.notices.refused.companyAlreadyExists,
+    );
+    await expect(refusal).toBeHidden();
+    const checked = page.getByRole("button", {
+      exact: true,
+      name: chatCopy.shell.conversation.checked.summary.replace(
+        "{count, number}",
+        "1",
+      ),
+    });
+    await expect(checked).toHaveAttribute("aria-expanded", "false");
+    await expectHydrated(checked);
+    await checked.click();
+    await expect(checked).toHaveAttribute("aria-expanded", "true");
+    await expect(refusal).toBeVisible();
     await expect(card(page)).toHaveCount(0);
     expect(await countCompaniesNamed(chat, chat.acme.name)).toBe(1);
     const proposals = await chat.queryOwner<{ count: number }>(

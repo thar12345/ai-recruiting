@@ -313,9 +313,22 @@ test.describe("finding more people with the search this chat already ran", () =>
 
     await page.goto(`/chat/${searched.chatId}`);
 
-    await expect(
-      page.getByText(chatCopy.notices.refused.findMore.briefChangedSinceSearch),
-    ).toBeVisible();
+    const refusal = page.getByText(
+      chatCopy.notices.refused.findMore.briefChangedSinceSearch,
+    );
+    await expect(refusal).toBeHidden();
+    const checked = page.getByRole("button", {
+      exact: true,
+      name: chatCopy.shell.conversation.checked.summary.replace(
+        "{count, number}",
+        "1",
+      ),
+    });
+    await expect(checked).toHaveAttribute("aria-expanded", "false");
+    await expectHydrated(checked);
+    await checked.click();
+    await expect(checked).toHaveAttribute("aria-expanded", "true");
+    await expect(refusal).toBeVisible();
     await expect(card(page)).toHaveCount(0);
     expect(await readRunLineage(chat, searched.roleId)).toHaveLength(1);
   });
