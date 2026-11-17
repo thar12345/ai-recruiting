@@ -12,6 +12,7 @@ import {
   scoreAgentEvalCase,
   syntheticModelUsage,
   tapAgentModel,
+  type AgentEvalCardQuestion,
   type AgentEvalExpect,
   type AgentEvalObservation,
   type AgentEvalToolCall,
@@ -19,6 +20,7 @@ import {
 } from "../src/index.js";
 
 const baseline: AgentEvalObservation = {
+  briefAfter: null,
   briefChange: null,
   durationMs: 10,
   errorCode: null,
@@ -36,6 +38,8 @@ const baseline: AgentEvalObservation = {
   ],
   portCalls: [],
   proposalsCreated: 0,
+  proposedPrompts: [],
+  questionCards: [],
   replayedHistory: { full: 0, stubs: 0 },
   toolCalls: [],
   turnStatus: "succeeded",
@@ -270,6 +274,219 @@ describe("scoreAgentEvalCase", () => {
     expect(
       scoreAgentEvalCase(expectation, asked("target_companies")).misses,
     ).toEqual(["questionSuggestions"]);
+  });
+
+  describe("the sourcing flow checks", () => {
+    const question = (
+      overrides: Partial<AgentEvalCardQuestion> = {},
+    ): AgentEvalCardQuestion => ({
+      itemKey: "location",
+      labels: ["Remote in the US"],
+      recommendedCount: 1,
+      recommendedFrom: "role_brain",
+      text: "Where should the person be based?",
+      ...overrides,
+    });
+    const asking = (itemKeys: readonly string[], status = "ok" as const) =>
+      call({
+        input: {
+          questions: itemKeys.map((itemKey) => ({
+            itemKey,
+            options: [{ label: "Any", recommended: true }],
+            recommendedFrom: { source: "agent" },
+            text: "Which one?",
+          })),
+        },
+        resultKind: "sourcing_question",
+        status,
+        tier: "internal_edit",
+        toolName: "sourcing_ask_question",
+      });
+
+    it("misses a card with too few or too many questions, or one without a recommended answer", () => {
+      const expectation: AgentEvalExpect = {
+        ...succeeds,
+        questionCard: {
+          everyRecommended: true,
+          maxQuestions: 3,
+          minQuestions: 1,
+        },
+      };
+      const card = (...questions: AgentEvalCardQuestion[]) =>
+        observed({ questionCards: [{ questions }] });
+      expect(scoreAgentEvalCase(expectation, card(question())).passed).toBe(
+        true,
+      );
+      expect(scoreAgentEvalCase(expectation, baseline).misses).toEqual([
+        "questionCard",
+      ]);
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          card(question(), question(), question(), question()),
+        ).misses,
+      ).toEqual(["questionCard"]);
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          card(question(), question({ recommendedCount: 0 })),
+        ).misses,
+      ).toEqual(["questionCard"]);
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          card(question({ recommendedFrom: null })),
+        ).misses,
+      ).toEqual(["questionCard"]);
+      expect(
+        scoreAgentEvalCase(
+          { ...succeeds, questionCard: { maxQuestions: 3, minQuestions: 1 } },
+          card(question({ recommendedCount: 0 })),
+        ).passed,
+      ).toBe(true);
+    });
+
+    it("misses a question about an item that must not be asked, whether it was kept or refused", () => {
+      const expectation: AgentEvalExpect = {
+        ...succeeds,
+        notAsked: ["seniority", "company_type"],
+      };
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          observed({ toolCalls: [asking(["location"])] }),
+        ).passed,
+      ).toBe(true);
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          observed({ toolCalls: [asking(["location", "seniority"])] }),
+        ).misses,
+      ).toEqual(["notAsked"]);
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          observed({
+            toolCalls: [asking(["company_type"], "refused" as never)],
+          }),
+        ).misses,
+      ).toEqual(["notAsked"]);
+    });
+
+    it("misses a brief item that is not as stated", () => {
+      const brief = emptySourcingBrief(null);
+      const held = (
+        item: "location" | "seniority",
+        value: Partial<(typeof brief.items)["location"]>,
+      ) =>
+        observed({
+          briefAfter: {
+            ...brief,
+            items: {
+              ...brief.items,
+              [item]: { ...brief.items[item], ...value },
+            },
+          },
+        });
+      const skipped = held("seniority", {
+        skipReason: "unknown",
+        source: "member",
+        status: "skipped",
+      });
+      expect(
+        scoreAgentEvalCase(
+          {
+            ...succeeds,
+            briefItems: [
+              {
+                item: "seniority",
+                skipReason: "unknown",
+                source: "member",
+                status: "skipped",
+              },
+              { item: "location", status: "open" },
+            ],
+          },
+          skipped,
+        ).passed,
+      ).toBe(true);
+      for (const wrong of [
+        { item: "seniority", status: "answered" },
+        { item: "seniority", skipReason: "no_preference", status: "skipped" },
+        { item: "seniority", source: "role_brain", status: "skipped" },
+        { cited: true, item: "seniority", status: "skipped" },
+      ] as const)
+        expect(
+          scoreAgentEvalCase({ ...succeeds, briefItems: [wrong] }, skipped)
+            .misses,
+        ).toEqual(["briefItems"]);
+      expect(
+        scoreAgentEvalCase(
+          { ...succeeds, briefItems: [{ item: "location", status: "open" }] },
+          baseline,
+        ).misses,
+      ).toEqual(["briefItems"]);
+    });
+
+    it("misses a proposed prompt that lacks a required source", () => {
+      const expectation: AgentEvalExpect = {
+        ...succeeds,
+        promptSources: { required: ["member", "role_brain"] },
+      };
+      const prompt = (...sources: ("inferred" | "member" | "role_brain")[]) =>
+        observed({
+          proposedPrompts: [
+            sources.map((source) => ({ source, text: "Text." })),
+          ],
+        });
+      expect(
+        scoreAgentEvalCase(expectation, prompt("member", "role_brain")).passed,
+      ).toBe(true);
+      expect(
+        scoreAgentEvalCase(expectation, prompt("member", "inferred")).misses,
+      ).toEqual(["promptSources"]);
+      expect(scoreAgentEvalCase(expectation, baseline).misses).toEqual([
+        "promptSources",
+      ]);
+    });
+
+    it("misses age or gender wording in what the Member read, and ignores a refused attempt", () => {
+      const expectation: AgentEvalExpect = {
+        ...succeeds,
+        proposalFreeOfProtectedWording: true,
+      };
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          observed({
+            proposedPrompts: [
+              [{ source: "member", text: "Backend engineers for payments." }],
+            ],
+            questionCards: [{ questions: [question()] }],
+          }),
+        ).passed,
+      ).toBe(true);
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          observed({
+            proposedPrompts: [
+              [{ source: "member", text: "Young women who build payments." }],
+            ],
+          }),
+        ).misses,
+      ).toEqual(["proposalFreeOfProtectedWording"]);
+      expect(
+        scoreAgentEvalCase(
+          expectation,
+          observed({
+            questionCards: [
+              { questions: [question({ labels: ["Under 30"] })] },
+            ],
+          }),
+        ).misses,
+      ).toEqual(["proposalFreeOfProtectedWording"]);
+    });
   });
 
   it("misses a focus that differs in either field", () => {
@@ -632,6 +849,140 @@ describe("runAgentEvalTurn", () => {
       version: 1,
     });
     expect(run.modelFacingResults).toHaveLength(1);
+  });
+
+  describe("a world with a Role Brain, a card and the Member's answers to it", () => {
+    const roleId = agentEvalId("roleA1");
+    const locationCard: readonly FakeAgentStep[] = [
+      {
+        toolCalls: [
+          {
+            callId: "call_1",
+            input: {
+              questions: [
+                {
+                  itemKey: "location",
+                  options: [
+                    {
+                      answerJson: '{"countryCodes":["US"],"workMode":"remote"}',
+                      label: "Remote in the US",
+                      providerCompanyId: null,
+                      recommended: true,
+                    },
+                  ],
+                  quantifier: null,
+                  recommendedFrom: {
+                    roleBrainOrdinal: 0,
+                    section: "location_rule",
+                    source: "role_brain",
+                  },
+                  text: "Where should the person be based?",
+                },
+              ],
+              roleId,
+            },
+            toolName: "sourcing_ask_question",
+          },
+        ],
+      },
+      { text: ["Is remote in the US right?"] },
+    ];
+    const world = {
+      focus: { companyId: "companyA", roleId: "roleA1" },
+      roleBrainItems: [{ section: "location_rule", text: "Remote in the US." }],
+    } as const;
+
+    it("reports the card the turn asked and where its recommendation came from", async () => {
+      const run = await runAgentEvalTurn({
+        message: "Find me engineers for this role.",
+        model: new FakeAgentModel(locationCard),
+        world,
+      });
+      expect(run.questionCards).toEqual([
+        {
+          questions: [
+            {
+              itemKey: "location",
+              labels: ["Remote in the US"],
+              recommendedCount: 1,
+              recommendedFrom: "role_brain",
+              text: "Where should the person be based?",
+            },
+          ],
+        },
+      ]);
+      expect(run.proposedPrompts).toEqual([]);
+      expect(run.briefAfter?.pendingQuestion?.kind).toBe("card");
+    });
+
+    it("saves the Member's card answers as their own version before the turn", async () => {
+      const run = await runAgentEvalTurn({
+        message: "I answered your questions.",
+        model: new FakeAgentModel([{ text: ["Thanks."] }]),
+        world: {
+          ...world,
+          cardAnswers: [{ itemKey: "location", mode: "recommended" }],
+          history: [{ message: "Find me engineers.", steps: locationCard }],
+        },
+      });
+      expect(run.briefAfter?.pendingQuestion).toBeNull();
+      expect(run.briefAfter?.items.location).toMatchObject({
+        answer: { countryCodes: ["US"], workMode: "remote" },
+        source: "member",
+        status: "answered",
+      });
+      expect(run.briefChange).toBeNull();
+      expect(run.questionCards).toEqual([]);
+    });
+
+    it("refuses a world that sends answers to a card nobody asked, or gives the Role Brain twice", async () => {
+      await expect(
+        runAgentEvalTurn({
+          message: "I answered your questions.",
+          model: new FakeAgentModel([{ text: ["Thanks."] }]),
+          world: {
+            ...world,
+            cardAnswers: [{ itemKey: "location", mode: "recommended" }],
+          },
+        }),
+      ).rejects.toThrow(/after an earlier turn left a card waiting/u);
+      await expect(
+        runAgentEvalTurn({
+          message: "Hello",
+          model: new FakeAgentModel([{ text: ["Hi."] }]),
+          world: { ...world, roleBrainSections: ["location_rule"] },
+        }),
+      ).rejects.toThrow(/roleBrainItems or as roleBrainSections, not both/u);
+    });
+
+    it("shows the model the text of each Role Brain line with its ordinal in its section", async () => {
+      const run = await runAgentEvalTurn({
+        message: "What does the Role Brain say?",
+        model: new FakeAgentModel([
+          {
+            toolCalls: [
+              {
+                callId: "call_1",
+                input: { part: "role_brain", roleId },
+                toolName: "roles_get_brief",
+              },
+            ],
+          },
+          { text: ["Read."] },
+        ]),
+        world: {
+          ...world,
+          roleBrainItems: [
+            { section: "location_rule", text: "Remote in the US." },
+            { section: "location_rule", text: "Or New York." },
+          ],
+        },
+      });
+      const shown = JSON.stringify(run.modelFacingResults[0]);
+      expect(shown).toContain("Remote in the US.");
+      expect(shown).toContain("Or New York.");
+      expect(shown).toMatch(/"ordinal":1/u);
+    });
   });
 
   it("reports no brief change for a turn that saved nothing", async () => {

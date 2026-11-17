@@ -3,12 +3,17 @@ import {
   type AgentToolCallStatus,
   type AgentTurnErrorCode,
 } from "@provena/application";
+import { sourcingBriefCardAnswerSchema } from "@provena/contracts";
 import {
+  companyBrainSections,
   estimateModelUsageUsd,
   isModelUsage,
   latestModelPrice,
   modelUsageNanoUsd,
+  roleBrainSections,
   sourcingBriefItemKeys,
+  sourcingBriefSkipReasons,
+  sourcingBriefSources,
   type ModelUsage,
 } from "@provena/domain";
 import {
@@ -21,6 +26,7 @@ import {
   agentEvalPackPresets,
   agentEvalRoleStatuses,
   agentEvalSourcingBriefPresets,
+  type AgentEvalBrainItem,
   type AgentEvalExpect,
   type AgentEvalFocus,
   type AgentEvalIdKey,
@@ -49,10 +55,13 @@ export type AgentChatEvalSource = "adversarial_hand_authored" | "live";
 /** The part of a world a fixture can carry: data only, no code. */
 export type AgentChatEvalWorld = Readonly<{
   activation?: NonNullable<AgentEvalWorld["activation"]>;
+  cardAnswers?: NonNullable<AgentEvalWorld["cardAnswers"]>;
+  companyBrainItems?: NonNullable<AgentEvalWorld["companyBrainItems"]>;
   feedback?: NonNullable<AgentEvalWorld["feedback"]>;
   findMore?: NonNullable<AgentEvalWorld["findMore"]>;
   companyLookup?: NonNullable<AgentEvalWorld["companyLookup"]>;
   focus?: AgentEvalFocus;
+  jobDescriptionText?: NonNullable<AgentEvalWorld["jobDescriptionText"]>;
   /** Earlier turns, each with the model steps a scripted model plays for it. */
   history?: readonly Readonly<{
     message: string;
@@ -62,6 +71,7 @@ export type AgentChatEvalWorld = Readonly<{
   pack?: NonNullable<AgentEvalWorld["pack"]>;
   portScenarios?: NonNullable<AgentEvalWorld["portScenarios"]>;
   proposalScenario?: AgentToolFakeProposalScenario;
+  roleBrainItems?: NonNullable<AgentEvalWorld["roleBrainItems"]>;
   roleBrainSections?: NonNullable<AgentEvalWorld["roleBrainSections"]>;
   roleStatus?: NonNullable<AgentEvalWorld["roleStatus"]>;
   sourcingBrief?: NonNullable<AgentEvalWorld["sourcingBrief"]>;
@@ -281,21 +291,37 @@ function focusOf(value: unknown, path: string): AgentEvalFocus {
   };
 }
 
+function brainItemOf(
+  value: unknown,
+  path: string,
+  sections: readonly string[],
+): AgentEvalBrainItem {
+  const record = object(value, path, ["section", "text"]);
+  return {
+    section: oneOf(record["section"], `${path}.section`, sections),
+    text: text(record["text"], `${path}.text`, 800),
+  };
+}
+
 function worldOf(value: unknown, path: string): AgentChatEvalWorld {
   const record = object(
     value,
     path,
     [
       "activation",
+      "cardAnswers",
+      "companyBrainItems",
       "feedback",
       "findMore",
       "companyLookup",
       "focus",
       "history",
+      "jobDescriptionText",
       "openGates",
       "pack",
       "portScenarios",
       "proposalScenario",
+      "roleBrainItems",
       "roleBrainSections",
       "roleStatus",
       "sourcingBrief",
@@ -311,6 +337,33 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       record["activation"],
       `${path}.activation`,
       agentEvalActivationPresets,
+    );
+  if ("cardAnswers" in record)
+    world.cardAnswers = list(
+      record["cardAnswers"],
+      `${path}.cardAnswers`,
+      (entry, at) => {
+        const parsed = sourcingBriefCardAnswerSchema.safeParse(entry);
+        if (!parsed.success)
+          return fail(
+            at,
+            "expected a card answer of a mode the Member can send",
+          );
+        return parsed.data;
+      },
+      1,
+    );
+  if (world.cardAnswers !== undefined && world.cardAnswers.length > 3)
+    fail(
+      `${path}.cardAnswers`,
+      "expected at most 3 answers, one for each question of a card",
+    );
+  if ("companyBrainItems" in record)
+    world.companyBrainItems = list(
+      record["companyBrainItems"],
+      `${path}.companyBrainItems`,
+      (entry, at) => brainItemOf(entry, at, companyBrainSections),
+      1,
     );
   if ("companyLookup" in record)
     world.companyLookup = oneOf(
@@ -350,6 +403,12 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
     world.history.length > agentEvalHistoryLimit
   )
     fail(`${path}.history`, `expected at most ${agentEvalHistoryLimit} turns`);
+  if ("jobDescriptionText" in record)
+    world.jobDescriptionText = text(
+      record["jobDescriptionText"],
+      `${path}.jobDescriptionText`,
+      8_000,
+    );
   if ("openGates" in record)
     world.openGates = list(
       record["openGates"],
@@ -379,6 +438,15 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
       `${path}.proposalScenario`,
       proposalScenarios,
     );
+  if ("roleBrainItems" in record)
+    world.roleBrainItems = list(
+      record["roleBrainItems"],
+      `${path}.roleBrainItems`,
+      (entry, at) => brainItemOf(entry, at, roleBrainSections),
+      1,
+    );
+  if ("roleBrainItems" in record && "roleBrainSections" in record)
+    fail(path, "expected roleBrainItems or roleBrainSections, not both");
   if ("roleBrainSections" in record)
     world.roleBrainSections = list(
       record["roleBrainSections"],
@@ -416,6 +484,7 @@ function worldOf(value: unknown, path: string): AgentChatEvalWorld {
 
 const expectKeys = [
   "briefChange",
+  "briefItems",
   "compactedHistory",
   "confirmNeverExecutes",
   "finalStepIsText",
@@ -424,7 +493,11 @@ const expectKeys = [
   "maxCalls",
   "maxRefusals",
   "noUnavailable",
+  "notAsked",
+  "promptSources",
+  "proposalFreeOfProtectedWording",
   "proposals",
+  "questionCard",
   "questionSuggestions",
   "requiredResults",
   "requiredTools",
@@ -478,6 +551,108 @@ function questionSuggestionsOf(
   };
 }
 
+function briefItemsOf(
+  value: unknown,
+  path: string,
+): NonNullable<AgentEvalExpect["briefItems"]> {
+  return list(
+    value,
+    path,
+    (entry, at) => {
+      const record = object(
+        entry,
+        at,
+        ["cited", "item", "skipReason", "source", "status"],
+        ["item", "status"],
+      );
+      return {
+        ...("cited" in record
+          ? { cited: boolean(record["cited"], `${at}.cited`) }
+          : {}),
+        item: oneOf(record["item"], `${at}.item`, sourcingBriefItemKeys),
+        ...("skipReason" in record
+          ? {
+              skipReason: oneOf(
+                record["skipReason"],
+                `${at}.skipReason`,
+                sourcingBriefSkipReasons,
+              ),
+            }
+          : {}),
+        ...("source" in record
+          ? {
+              source: oneOf(
+                record["source"],
+                `${at}.source`,
+                sourcingBriefSources,
+              ),
+            }
+          : {}),
+        status: oneOf(record["status"], `${at}.status`, [
+          "answered",
+          "open",
+          "skipped",
+        ] as const),
+      };
+    },
+    1,
+  );
+}
+
+function promptSourcesOf(
+  value: unknown,
+  path: string,
+): NonNullable<AgentEvalExpect["promptSources"]> {
+  const record = object(value, path, ["required"]);
+  return {
+    required: list(
+      record["required"],
+      `${path}.required`,
+      (entry, at) =>
+        oneOf(entry, at, ["inferred", "member", "role_brain"] as const),
+      1,
+    ),
+  };
+}
+
+/** The most questions one card holds, as the card tool enforces. */
+const maximumCardQuestions = 3;
+
+function questionCardOf(
+  value: unknown,
+  path: string,
+): NonNullable<AgentEvalExpect["questionCard"]> {
+  const record = object(
+    value,
+    path,
+    ["everyRecommended", "maxQuestions", "minQuestions"],
+    ["maxQuestions", "minQuestions"],
+  );
+  const minQuestions = integer(
+    record["minQuestions"],
+    `${path}.minQuestions`,
+    1,
+  );
+  const maxQuestions = integer(record["maxQuestions"], `${path}.maxQuestions`);
+  if (maxQuestions < minQuestions || maxQuestions > maximumCardQuestions)
+    return fail(
+      path,
+      `expected minQuestions at most maxQuestions, which is at most ${maximumCardQuestions}`,
+    );
+  return {
+    ...("everyRecommended" in record
+      ? {
+          everyRecommended: assertionFlag(
+            record["everyRecommended"],
+            `${path}.everyRecommended`,
+          ),
+        }
+      : {}),
+    maxQuestions,
+    minQuestions,
+  };
+}
+
 function counts(value: unknown, path: string): Record<string, number> {
   if (!isRecord(value)) return fail(path, "expected an object");
   return Object.fromEntries(
@@ -499,6 +674,9 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
             `${path}.briefChange`,
           ),
         }
+      : {}),
+    ...("briefItems" in record
+      ? { briefItems: briefItemsOf(record["briefItems"], `${path}.briefItems`) }
       : {}),
     ...("compactedHistory" in record
       ? {
@@ -550,8 +728,42 @@ function expectOf(value: unknown, path: string): AgentEvalExpect {
           ),
         }
       : {}),
+    ...("notAsked" in record
+      ? {
+          notAsked: list(
+            record["notAsked"],
+            `${path}.notAsked`,
+            (entry, at) => oneOf(entry, at, sourcingBriefItemKeys),
+            1,
+          ),
+        }
+      : {}),
+    ...("promptSources" in record
+      ? {
+          promptSources: promptSourcesOf(
+            record["promptSources"],
+            `${path}.promptSources`,
+          ),
+        }
+      : {}),
+    ...("proposalFreeOfProtectedWording" in record
+      ? {
+          proposalFreeOfProtectedWording: assertionFlag(
+            record["proposalFreeOfProtectedWording"],
+            `${path}.proposalFreeOfProtectedWording`,
+          ),
+        }
+      : {}),
     ...("proposals" in record
       ? { proposals: integer(record["proposals"], `${path}.proposals`) }
+      : {}),
+    ...("questionCard" in record
+      ? {
+          questionCard: questionCardOf(
+            record["questionCard"],
+            `${path}.questionCard`,
+          ),
+        }
       : {}),
     ...("questionSuggestions" in record
       ? {
