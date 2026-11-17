@@ -2,7 +2,7 @@ import {
   sourcingBriefSeniorityLevels,
   type SourcingBriefChange,
   type SourcingBriefSeniorityAnswer,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import type { SourcingBriefItemKey } from "@provena/domain";
 
@@ -19,12 +19,16 @@ type ChangeItem = SourcingBriefChange["items"][number];
 type Direction = ChangeItem["direction"];
 
 /** A key-order independent form, so jsonb round trips compare equal. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+export function canonicalSourcingBriefJson(value: unknown): string {
+  if (Array.isArray(value))
+    return `[${value.map(canonicalSourcingBriefJson).join(",")}]`;
   if (typeof value === "object" && value !== null) {
     return `{${Object.entries(value)
       .toSorted(([left], [right]) => (left < right ? -1 : 1))
-      .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`)
+      .map(
+        ([key, entry]) =>
+          `${JSON.stringify(key)}:${canonicalSourcingBriefJson(entry)}`,
+      )
       .join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
@@ -75,16 +79,26 @@ function moved(
   return (
     before.status === "answered" &&
     (before.status !== after.status ||
-      canonical(before.answer) !== canonical(after.answer))
+      canonicalSourcingBriefJson(before.answer) !==
+        canonicalSourcingBriefJson(after.answer))
   );
 }
 
 const itemBuilders: Readonly<{
   [Key in SourcingBriefItemKey]: (
-    before: SourcingBriefV1,
-    after: SourcingBriefV1,
+    before: SourcingBrief,
+    after: SourcingBrief,
   ) => ChangeItem | null;
 }> = {
+  company_type: (before, after) =>
+    moved(before.items.company_type, after.items.company_type)
+      ? {
+          after: after.items.company_type,
+          before: before.items.company_type,
+          direction: null,
+          item: "company_type",
+        }
+      : null,
   compensation: (before, after) =>
     moved(before.items.compensation, after.items.compensation)
       ? {
@@ -161,8 +175,8 @@ const itemBuilders: Readonly<{
  * brief asks its questions, or null when none changed.
  */
 export function sourcingBriefChanges(
-  before: SourcingBriefV1,
-  after: SourcingBriefV1,
+  before: SourcingBrief,
+  after: SourcingBrief,
   versions: Readonly<{ fromVersion: number; toVersion: number }>,
 ): SourcingBriefChange | null {
   if (versions.fromVersion < 1 || versions.toVersion <= versions.fromVersion) {
@@ -171,6 +185,7 @@ export function sourcingBriefChanges(
   const items: ChangeItem[] = [];
   for (const build of [
     itemBuilders.target_companies,
+    itemBuilders.company_type,
     itemBuilders.excluded_companies,
     itemBuilders.location,
     itemBuilders.seniority,

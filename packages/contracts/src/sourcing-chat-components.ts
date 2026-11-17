@@ -45,8 +45,8 @@ const minimumQuestionOptions = 2;
 const maximumQuestionOptions = 4;
 const maximumQuestionPromptLength = 300;
 const maximumQuestionOptionLabelLength = 80;
-const maximumPromptTextLength = 1_500;
-const maximumProposalAdditions = 50;
+export const sourcingPromptTextMaximumLength = 1_500;
+export const sourcingProposalMaximumAdditions = 50;
 const maximumAssumptions = 8;
 const maximumAssumptionLength = 300;
 const maximumSuggestedActions = 4;
@@ -225,7 +225,7 @@ const questionOptionsComponentSchema = z
 const promptTextSchema = z
   .string()
   .min(1)
-  .max(maximumPromptTextLength)
+  .max(sourcingPromptTextMaximumLength)
   .refine((value) => value.trim().length > 0, {
     message: "The prompt text must not be blank.",
   });
@@ -241,14 +241,14 @@ const proposalAdditionSchema = z
 
 const proposalAdditionsSchema = z
   .array(proposalAdditionSchema)
-  .max(maximumProposalAdditions);
+  .max(sourcingProposalMaximumAdditions);
 
 /**
  * `additions` are the ranges of `promptText` this turn added or changed, so
  * the web can underline them: each one non-empty and inside the text, in
  * ascending order, and none overlapping the one before it.
  */
-function validateProposalAdditions(
+export function validateProposalAdditions(
   proposal: Readonly<{
     additions: readonly Readonly<{ end: number; start: number }>[];
     promptText: string;
@@ -685,7 +685,9 @@ export const sourcingChatQuestionOptionsComponentJsonSchema = Object.freeze({
   type: "object",
 } as const);
 
-const promptTextJsonSchema = boundedStringJsonSchema(maximumPromptTextLength);
+const promptTextJsonSchema = boundedStringJsonSchema(
+  sourcingPromptTextMaximumLength,
+);
 
 const proposalAdditionsJsonSchema = {
   items: {
@@ -697,7 +699,7 @@ const proposalAdditionsJsonSchema = {
     required: ["start", "end"],
     type: "object",
   },
-  maxItems: maximumProposalAdditions,
+  maxItems: sourcingProposalMaximumAdditions,
   type: "array",
 } as const;
 

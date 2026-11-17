@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { toolRefusalCodes, toolResultKinds } from "@provena/contracts";
+import {
+  emptySourcingBrief,
+  toolRefusalCodes,
+  toolResultKinds,
+} from "@provena/contracts";
 
 import englishMessages from "../../../messages/en.json";
 
@@ -55,8 +59,12 @@ import {
   roleActivationProposalFixture,
   roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalLegacyFixture,
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
+  sourcingQuestionCardFixture,
+  sourcingQuestionCardToolCallId,
   sourcingQuestionCompaniesFixture,
   sourcingQuestionLocationFixture,
   sourcingPackEmptyFixture,
@@ -508,6 +516,7 @@ describe("role results", () => {
       kind: "sourcing_question",
       view: {
         model: {
+          form: "item",
           itemKey: "location",
           progress: { aboutTotal: 6, questionNumber: 3 },
           required: true,
@@ -540,33 +549,116 @@ describe("role results", () => {
     });
   });
 
-  it("maps a search brief to its items in order and which of them code requires", () => {
-    const itemsOf = (data: Parameters<typeof okCall<"sourcing_brief">>[1]) => {
+  it("maps a card to its questions with their options, recommendations and where they came from", () => {
+    const { view } = toToolCallView(
+      okCall("sourcing_question", sourcingQuestionCardFixture),
+    );
+    if (
+      view.state !== "ready" ||
+      !("form" in view.model) ||
+      view.model.form !== "card"
+    ) {
+      throw new Error("expected a ready card");
+    }
+    expect(view.model).toMatchObject({
+      form: "card",
+      roleId: ids.roleA1,
+      toolCallId: sourcingQuestionCardToolCallId,
+      versionNumber: 2,
+    });
+    const [companies, companyType, seniority] = view.model.questions;
+    expect(companies).toEqual({
+      itemKey: "target_companies",
+      kind: "companies",
+      options: [
+        {
+          answer: null,
+          label: "Stripe",
+          providerCompanyId: "stripe-com",
+          recommended: true,
+        },
+        {
+          answer: null,
+          label: "Plaid",
+          providerCompanyId: "plaid-com",
+          recommended: true,
+        },
+        {
+          answer: null,
+          label: "Ramp",
+          providerCompanyId: "ramp-com",
+          recommended: true,
+        },
+        {
+          answer: null,
+          label: "Brex",
+          providerCompanyId: "brex-com",
+          recommended: false,
+        },
+        {
+          answer: null,
+          label: "Adyen",
+          providerCompanyId: "adyen-com",
+          recommended: false,
+        },
+      ],
+      quantifier: "any",
+      recommendedFrom: { section: "competitor", source: "company_brain" },
+      required: false,
+      text: "Which companies should I look at?",
+    });
+    expect(companyType).toMatchObject({
+      itemKey: "company_type",
+      kind: "choice",
+      quantifier: null,
+      recommendedFrom: { section: "target_background", source: "role_brain" },
+    });
+    expect(companyType?.options[0]).toMatchObject({
+      answer: {
+        fundingStages: ["series_b", "series_c"],
+        industries: ["Fintech"],
+      },
+      label: "Fintech, Series B+",
+      providerCompanyId: null,
+      recommended: true,
+    });
+    expect(seniority?.recommendedFrom).toEqual({
+      section: null,
+      source: "job_description",
+    });
+  });
+
+  it("maps a search brief to every item it asks about, in order, with what stops a search and how many gaps are left", () => {
+    const modelOf = (data: Parameters<typeof okCall<"sourcing_brief">>[1]) => {
       const { view } = toToolCallView(okCall("sourcing_brief", data));
       if (view.state !== "ready" || !("brief" in view.model)) {
         throw new Error("expected a ready brief");
       }
-      return { model: view.model, items: view.model.items };
+      return view.model;
     };
 
-    const empty = itemsOf(sourcingBriefEmptyFixture);
+    const empty = modelOf(sourcingBriefEmptyFixture);
     expect(empty.items).toEqual([
-      { key: "target_companies", required: true },
-      { key: "excluded_companies", required: true },
-      { key: "location", required: true },
-      { key: "seniority", required: true },
-      { key: "compensation", required: false },
-      { key: "must_haves", required: false },
+      { key: "target_companies" },
+      { key: "company_type" },
+      { key: "excluded_companies" },
+      { key: "location" },
+      { key: "seniority" },
+      { key: "compensation" },
+      { key: "must_haves" },
     ]);
-    expect(empty.model).toMatchObject({
+    expect(empty).toMatchObject({
+      blockers: ["role_brain_not_approved"],
+      gaps: 7,
       ready: false,
       roleId: ids.roleA1,
       versionNumber: 0,
     });
 
-    const ready = itemsOf(sourcingBriefReadyFixture);
+    const ready = modelOf(sourcingBriefReadyFixture);
     expect(ready.items.map((item) => item.key)).toEqual([
       "target_companies",
+      "company_type",
       "excluded_companies",
       "location",
       "seniority",
@@ -574,41 +666,87 @@ describe("role results", () => {
       "compensation",
       "must_haves",
     ]);
-    expect(ready.items.find((item) => item.key === "education")).toEqual({
-      key: "education",
-      required: true,
-    });
-    expect(ready.model.ready).toBe(true);
+    expect(ready).toMatchObject({ blockers: [], gaps: 0, ready: true });
 
-    expect(itemsOf(sourcingBriefFixture).model).toMatchObject({
+    expect(modelOf(sourcingBriefFixture)).toMatchObject({
+      blockers: ["question_waiting"],
+      gaps: 3,
       progress: { aboutTotal: 6, questionNumber: 4 },
       ready: false,
       versionNumber: 3,
     });
   });
 
-  it("shows education once it is answered even when it is not required", () => {
-    const optional = {
-      ...sourcingBriefReadyFixture,
-      brief: {
-        ...sourcingBriefReadyFixture.brief,
-        items: {
-          ...sourcingBriefReadyFixture.brief.items,
-          education: {
-            ...sourcingBriefReadyFixture.brief.items.education,
-            requiredBecause: null,
-          },
-        },
-      },
-    };
-    const { view } = toToolCallView(okCall("sourcing_brief", optional));
+  it("reads a result stored before blockers existed as one with none, and still counts its gaps", () => {
+    const { view } = toToolCallView(
+      okCall("sourcing_brief", {
+        ...sourcingBriefFixture,
+        readiness: { openRequiredItems: ["seniority"], ready: false },
+      }),
+    );
     if (view.state !== "ready" || !("brief" in view.model)) {
       throw new Error("expected a ready brief");
     }
-    expect(view.model.items.find((item) => item.key === "education")).toEqual({
-      key: "education",
-      required: false,
-    });
+    expect(view.model).toMatchObject({ blockers: [], gaps: 3, ready: false });
+  });
+
+  it("shows education once it is answered even when it is not required, and leaves it out while it does not matter", () => {
+    const withEducation = (education: object) => {
+      const { view } = toToolCallView(
+        okCall("sourcing_brief", {
+          ...sourcingBriefReadyFixture,
+          brief: {
+            ...sourcingBriefReadyFixture.brief,
+            items: { ...sourcingBriefReadyFixture.brief.items, education },
+          },
+        } as typeof sourcingBriefReadyFixture),
+      );
+      if (view.state !== "ready" || !("brief" in view.model)) {
+        throw new Error("expected a ready brief");
+      }
+      return view.model.items.map((item) => item.key);
+    };
+    const { education } = sourcingBriefReadyFixture.brief.items;
+    expect(withEducation({ ...education, requiredBecause: null })).toContain(
+      "education",
+    );
+    expect(
+      withEducation({
+        answer: null,
+        citations: [],
+        requiredBecause: null,
+        skipReason: null,
+        source: null,
+        status: "open",
+      }),
+    ).not.toContain("education");
+  });
+
+  it("maps a company type change to a row of the card", () => {
+    const { brief } = sourcingBriefReadyFixture;
+    const before = emptySourcingBrief(brief.roleBrainVersionId).items
+      .company_type;
+    const { view } = toToolCallView(
+      okCall("sourcing_brief", {
+        ...sourcingBriefReadyFixture,
+        change: {
+          fromVersion: 7,
+          items: [
+            {
+              after: brief.items.company_type,
+              before,
+              direction: null,
+              item: "company_type",
+            },
+          ],
+          toVersion: 8,
+        },
+      }),
+    );
+    if (view.state !== "ready" || !("brief" in view.model)) {
+      throw new Error("expected a ready brief");
+    }
+    expect(view.model.change?.items).toMatchObject([{ key: "company_type" }]);
   });
 
   it("maps setup to done and not done, and drops the contact details it never had", () => {
@@ -1105,6 +1243,119 @@ describe("parseToolCallPart", () => {
     });
   });
 
+  it("draws a stored version 1 brief result, change included, as the version 2 one with the same rows", () => {
+    const v1Item = (item: object) =>
+      Object.fromEntries(
+        Object.entries(item).filter(
+          ([field]) => field !== "citations" && field !== "skipReason",
+        ),
+      );
+    const { brief } = sourcingBriefChangedFixture;
+    const v1Brief = {
+      items: Object.fromEntries(
+        Object.entries(brief.items)
+          .filter(([key]) => key !== "company_type")
+          .map(([key, item]) => [key, v1Item(item)]),
+      ),
+      pendingQuestion: null,
+      roleBrainVersionId: brief.roleBrainVersionId,
+      schemaVersion: 1,
+    };
+    const [changed] = sourcingBriefChangedFixture.change?.items ?? [];
+    const v1State = {
+      data: {
+        ...sourcingBriefChangedFixture,
+        brief: v1Brief,
+        readiness: { openRequiredItems: [], ready: true },
+        change: {
+          ...sourcingBriefChangedFixture.change,
+          items: [
+            {
+              ...changed,
+              after: v1Item(changed?.after ?? {}),
+              before: v1Item(changed?.before ?? {}),
+            },
+          ],
+        },
+      },
+      replayed: false,
+      status: "ok",
+    };
+    const part = parseToolCallPart(call("sourcing_brief", v1State));
+    expect(part.type).toBe("tool");
+    // Version 1 never held a company type, a citation or a skip reason.
+    const noCitation = <Item extends { citations: unknown }>(item: Item) => ({
+      ...item,
+      citations: [],
+    });
+    const twinItems = Object.fromEntries(
+      Object.entries(brief.items).map(([key, item]) => [
+        key,
+        key === "company_type"
+          ? emptySourcingBrief(null).items.company_type
+          : noCitation(item),
+      ]),
+    );
+    const viewOfV1 = toToolCallView(
+      okCall("sourcing_brief", {
+        ...sourcingBriefChangedFixture,
+        brief: { ...brief, items: twinItems },
+      } as typeof sourcingBriefChangedFixture),
+    );
+    if (part.type !== "tool") return;
+    expect(toToolCallView(part.call)).toEqual(viewOfV1);
+  });
+
+  it("draws a card, and leaves a single question about an item that form never asked unsupported", () => {
+    const ok = (data: unknown) => ({ data, replayed: false, status: "ok" });
+    expect(
+      parseToolCallPart(
+        call("sourcing_question", ok(sourcingQuestionCardFixture)),
+      ),
+    ).toMatchObject({ call: { kind: "sourcing_question" }, type: "tool" });
+    expect(
+      parseToolCallPart(
+        call(
+          "sourcing_question",
+          ok({ ...sourcingQuestionLocationFixture, itemKey: "company_type" }),
+        ),
+      ),
+    ).toEqual(unsupported);
+    expect(
+      parseToolCallPart(
+        call("sourcing_question", ok(sourcingQuestionLocationFixture)),
+      ),
+    ).toMatchObject({ call: { kind: "sourcing_question" }, type: "tool" });
+  });
+
+  it("leaves a malformed card unsupported", () => {
+    const ok = (data: unknown) => ({ data, replayed: false, status: "ok" });
+    const first = sourcingQuestionCardFixture.questions[0];
+    if (first === undefined) throw new Error("the fixture has questions");
+    const noRecommended = {
+      ...sourcingQuestionCardFixture,
+      questions: [
+        {
+          ...first,
+          options: first.options.map((option) => ({
+            ...option,
+            recommended: false,
+          })),
+        },
+      ],
+    };
+    const tooMany = {
+      ...sourcingQuestionCardFixture,
+      questions: [...sourcingQuestionCardFixture.questions, first],
+    };
+    const empty = { ...sourcingQuestionCardFixture, questions: [] };
+    for (const data of [noRecommended, tooMany, empty]) {
+      expect(parseToolCallPart(call("sourcing_question", ok(data)))).toEqual(
+        unsupported,
+      );
+    }
+  });
+
   it("returns a typed call for a pack and refuses one whose verdicts do not match its requirements", () => {
     const state = {
       data: sourcingPackFixture,
@@ -1382,6 +1633,47 @@ describe("the transcript request view", () => {
         }),
       ),
     ).toMatchObject({ view: { messageKey: "notices.refused.scopeMismatch" } });
+  });
+});
+
+describe("the search proposal view", () => {
+  it("models the prompt with its marked ranges, the Role and the cap in dollars", () => {
+    const view = toToolCallView(
+      proposedCall("sourcing_search_proposal", sourcingSearchProposalFixture),
+    );
+    if (
+      view.kind !== "sourcing_search_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed search");
+    expect(view.view.model).toEqual({
+      companyName: "Northwind Synthetic",
+      costCapUsd: 2.5,
+      prompt: {
+        additions: sourcingSearchProposalFixture.prompt.additions,
+        text: sourcingSearchProposalFixture.prompt.promptText,
+      },
+      requestedMatchCount: 50,
+      roleHref: roleHref(ids.roleA1),
+      roleTitle: "Staff Engineer",
+    });
+  });
+
+  it("models a proposal stored before prompts with no prompt, and carries none of its search lines", () => {
+    const view = toToolCallView(
+      proposedCall(
+        "sourcing_search_proposal",
+        sourcingSearchProposalLegacyFixture,
+      ),
+    );
+    if (
+      view.kind !== "sourcing_search_proposal" ||
+      view.view.state !== "proposed"
+    )
+      throw new Error("expected a proposed search");
+    expect(view.view.model.prompt).toBeNull();
+    expect(JSON.stringify(view.view.model)).not.toContain("remotely");
+    expect(view.view.model).not.toHaveProperty("searches");
   });
 });
 

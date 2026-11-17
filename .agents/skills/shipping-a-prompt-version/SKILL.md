@@ -79,7 +79,8 @@ one row per capability with `activated_at` set and `retired_at` null.
    `packages/contracts/test/`. Then embed the same JSON in the migration. The
    schema must stay valid for OpenAI strict structured outputs, and the drift
    test rejects `type: ["array", "null"]` forms.
-7. **Update the drift test (sourcing chat only).**
+7. **Update the drift tests (sourcing chat and agent chat).** For
+   `sourcing_chat_turn`,
    `scripts/database/sourcing-chat-prompt-schema-drift.test.ts` reads the newest
    migration and asserts the embedded `$defs` and checklist branch deep-equal
    `sourcingChecklistSpecJsonSchema`, the embedded `questions` equals
@@ -89,15 +90,34 @@ one row per capability with `activated_at` set and `retired_at` null.
    constants, the version in every test name and message, the paragraph counts
    and the changed-paragraph indexes. Run
    `pnpm exec tsx --test scripts/database/sourcing-chat-prompt-schema-drift.test.ts`.
-   No other capability has a drift test.
+   For `agent_chat_turn`, two files move together. The reader
+   `scripts/local/agent-chat-prompt-template.ts` hard-codes the newest
+   migration's URL and its `do $agent_chat_turn_vN$` block name, and the eval
+   replay and the recorder both stand on it. Then
+   `scripts/database/agent-chat-prompt-drift.test.ts` asserts the embedded
+   schema equals the contracts constant, both hashes are computed in SQL, the
+   row is seeded inactive with the reviewed id, version, model and effort, the
+   ledger floor in the revision literal, and which sentences the template
+   carries and no longer carries. Add one test that relates the new version to
+   the previous one paragraph by paragraph, read with `templateOf`, and move the
+   previous version's test onto its own migration file. Run
+   `pnpm exec tsx --test scripts/database/agent-chat-prompt-drift.test.ts`. The
+   other capabilities have no drift test.
 8. **Update local activation pins (inactive seeds only).** An inactive row
-   needs an entry in `reviewedLocalPrompts` in `scripts/local/ai-prompts.ts`
-   with `capability`, `id`, `model`, `provider`, `schemaHash`, `templateHash` and
-   `version`, plus a pin test in `scripts/local/ai-prompts.test.ts` that reads
-   the migration. Preview with `pnpm local:ai:prompts -- preview`. Activate
-   with `pnpm local:ai:prompts -- activate <id> --confirm-reviewed-local`,
-   local disposable stack only. It refuses when the stored schema revision is
-   not `MAX_SCHEMA_REVISION`. Role Brain and Company Brain pins live in
+   needs one entry per capability in `reviewedLocalPrompts` in
+   `scripts/local/ai-prompts.ts` with `capability`, `id`, `model`, `provider`,
+   `schemaHash`, `templateHash` and `version`. A new version replaces that
+   capability's entry; it never adds a second one, because the readers take the
+   first entry of the capability. Move its pin test in
+   `scripts/local/ai-prompts.test.ts`, which reads the migration. For
+   `agent_chat_turn` the eval fixture header moves with the pin:
+   `recording.promptVersion` and `recording.templateHash` in
+   `scripts/local/agent-chat-evaluation.json`, which
+   `recordingProvenanceProblems` checks against the reviewed prompt. Preview
+   with `pnpm local:ai:prompts -- preview`. Activate with
+   `pnpm local:ai:prompts -- activate <id> --confirm-reviewed-local`, local
+   disposable stack only. It refuses when the stored schema revision is not
+   `MAX_SCHEMA_REVISION`. Role Brain and Company Brain pins live in
    `localAiPromptExpectations` in `scripts/local/ai-status.ts`.
 9. **Update the adapter side.** Adapters take model, template, schema and
    (for sourcing chat and judgement) effort from the stored row, never a
@@ -110,7 +130,16 @@ one row per capability with `activated_at` set and `retired_at` null.
 10. **Update pgTAP.** The six suites `supabase/tests/140_sourcing_chat_agent.test.sql`
     and `150` to `154` assert the active `version:provider:model` string for
     sourcing chat. Change it, add a "retired rather than deleted" assertion in
-    `140` for the withdrawn version and raise its `plan(...)`. The other
+    `140` for the withdrawn version and raise its `plan(...)`. Every
+    `agent_chat_turn` version has its own suite,
+    `supabase/tests/<next N>_agent_chat_turn_prompt_vN.test.sql` (find them with
+    `ls supabase/tests | grep agent_chat_turn_prompt`; other suites sit between
+    their numbers): copy the newest, then assert one row of
+    that version with the reviewed id, inactive and not retired, that no other
+    version is active, that transport and schema equal the previous version's,
+    the template hash literal, the sentences it adds and the ones it drops, that
+    the previous version's hash is unchanged, that a second row of the same
+    version is refused with `23505`, and the revision row. The other
     capabilities' suites are in `references/capabilities.md`.
 11. **Run the gates.** `pnpm test:scripts`, `pnpm --filter @provena/contracts test`,
     `pnpm --filter @provena/integrations test`, then `pnpm check`. For database

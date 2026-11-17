@@ -365,7 +365,7 @@ select is(pg_temp.sv(null, pg_temp.a(), pg_temp.cnv('t1'), pg_temp.role1(), -1,
     pg_temp.brief('[]'), 'agent', pg_temp.cid(1)),
   'invalid_request -', 'a negative expected version is refused');
 select is(pg_temp.sv(null, pg_temp.a(), pg_temp.cnv('t1'), pg_temp.role1(), 2,
-    '{"schemaVersion": 2, "items": {}}'::jsonb, 'agent', pg_temp.cid(1)),
+    '{"schemaVersion": 3, "items": {}}'::jsonb, 'agent', pg_temp.cid(1)),
   'invalid_request -', 'another schema version is refused');
 select is(pg_temp.sv(null, pg_temp.a(), pg_temp.cnv('t1'), pg_temp.role1(), 2,
     '[1]'::jsonb, 'agent', pg_temp.cid(1)),

@@ -59,6 +59,7 @@ const input = z.strictObject({
 const output = toolResultDataSchemas.role_brief;
 
 const modelItem = z.strictObject({
+  ordinal: output.shape.roleBrain.shape.items.element.shape.ordinal,
   section: z.string().max(64),
   text: z.string().max(itemTextLength),
 });
@@ -120,7 +121,11 @@ function budgetsFor(part: Data["part"], scale: number): Budgets {
 function brainView(
   brain: Readonly<{
     itemCount: number;
-    items: readonly Readonly<{ section: string; text: string }>[];
+    items: readonly Readonly<{
+      ordinal?: number | undefined;
+      section: string;
+      text: string;
+    }>[];
     truncated: boolean;
     versionNumber: number | null;
   }>,
@@ -128,6 +133,7 @@ function brainView(
 ) {
   const fitted = fitTextItems(
     brain.items.map((item) => ({
+      ordinal: item.ordinal,
       section: item.section,
       text: maskedText(item.text, itemTextLength),
     })),
@@ -220,6 +226,7 @@ export const rolesGetBrief = defineAgentTool({
       brain: Readonly<{
         itemCount: number;
         items: readonly Readonly<{
+          ordinal: number;
           section: string;
           text: string;
           truncated: boolean;
@@ -230,11 +237,13 @@ export const rolesGetBrief = defineAgentTool({
       const excerpts = wants(source)
         ? brain.items.map((item) => ({
             excerpt: maskedExcerpt(item.text, itemTextLength, item.truncated),
+            ordinal: item.ordinal,
             section: item.section,
           }))
         : [];
       const fitted = fitTextItems(
-        excerpts.map(({ excerpt, section }) => ({
+        excerpts.map(({ excerpt, ordinal, section }) => ({
+          ordinal,
           section,
           text: excerpt.text,
         })),

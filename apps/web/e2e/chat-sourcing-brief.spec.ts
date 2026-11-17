@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
@@ -10,7 +10,7 @@ import { expectHydrated } from "./hydration";
 const chatCopy = englishMessages.Product.Chat;
 const shell = chatCopy.shell;
 const brief = chatCopy.sourcingBrief;
-const question = brief.question;
+const card = brief.question.card;
 
 const test = authenticatedTest.extend<{ chat: ChatFixture }>({
   chat: async ({ syntheticSession }, provide) => {
@@ -38,40 +38,86 @@ test.beforeEach(async ({ chat }) => {
 
 const lookupQuery = "synthetic payments infrastructure startups";
 
+const questionTexts = {
+  location: "Where should the person be based?",
+  seniority: "What seniority should the person have?",
+  targetCompanies: "Which companies should I look at?",
+} as const;
+
+const agentSource = {
+  roleBrainOrdinal: null,
+  section: null,
+  source: "agent",
+} as const;
+
 /**
- * A chat on the Role with the agent's question already asked, as a search
- * starts: the agent reads the brief, looks companies up (the fixture's provider
- * answers a synthetic company, never a real one) and asks about the target
- * companies. The lookup tool needs the Exa gate, which only this seeded turn
- * opens; the answers the page sends need none.
+ * A chat on the Role with the agent's card already asked, as a search starts:
+ * the agent reads the brief, looks companies up (the fixture's provider answers
+ * a synthetic company, never a real one) and asks three questions, each with a
+ * recommended answer. The lookup tool needs the Exa gate, which only this seeded
+ * turn opens; the answers the page sends need none.
  */
-async function startWithQuestion(
-  chat: ChatFixture,
-  itemKey: "compensation" | "location" | "target_companies",
-): Promise<string> {
+async function startWithCard(chat: ChatFixture): Promise<string> {
   const roleId = chat.acmeRole.roleId;
-  const asked = {
-    compensation: {
-      itemKey: "compensation",
-      suggestions: null,
-      whyAsking: "A pay range keeps the search to roles that can say yes.",
-    },
-    location: {
-      itemKey: "location",
-      suggestions: [{ label: "United States", providerCompanyId: null }],
-      whyAsking: "Where the person lives decides who can be found.",
-    },
-    target_companies: {
-      itemKey: "target_companies",
-      suggestions: [
-        {
-          label: "Northwind Synthetic",
-          providerCompanyId: "northwind-synthetic",
-        },
-      ],
-      whyAsking: "Your search needs named employers to look at first.",
-    },
-  }[itemKey];
+  const card = {
+    questions: [
+      {
+        itemKey: "target_companies",
+        options: [
+          {
+            answerJson: null,
+            label: "Northwind Synthetic",
+            providerCompanyId: "northwind-synthetic",
+            recommended: true,
+          },
+        ],
+        quantifier: "any",
+        recommendedFrom: agentSource,
+        text: questionTexts.targetCompanies,
+      },
+      {
+        itemKey: "location",
+        options: [
+          {
+            answerJson: JSON.stringify({ any: true }),
+            label: "Anywhere",
+            providerCompanyId: null,
+            recommended: true,
+          },
+          {
+            answerJson: JSON.stringify({ countryCodes: ["US"] }),
+            label: "United States",
+            providerCompanyId: null,
+            recommended: false,
+          },
+        ],
+        quantifier: null,
+        recommendedFrom: agentSource,
+        text: questionTexts.location,
+      },
+      {
+        itemKey: "seniority",
+        options: [
+          {
+            answerJson: JSON.stringify({ any: true }),
+            label: "Any",
+            providerCompanyId: null,
+            recommended: true,
+          },
+          {
+            answerJson: JSON.stringify({ levels: ["senior"] }),
+            label: "Senior",
+            providerCompanyId: null,
+            recommended: false,
+          },
+        ],
+        quantifier: null,
+        recommendedFrom: agentSource,
+        text: questionTexts.seniority,
+      },
+    ],
+    roleId,
+  };
   const seeded = await chat.worker.scriptedTurn({
     actor: chat.actor,
     conversationId: null,
@@ -88,12 +134,8 @@ async function startWithQuestion(
           },
         ],
       },
-      {
-        toolCalls: [
-          { input: { ...asked, roleId }, toolName: "sourcing_ask_question" },
-        ],
-      },
-      { text: ["I have one question before I can search."] },
+      { toolCalls: [{ input: card, toolName: "sourcing_ask_question" }] },
+      { text: ["I have a few questions before I can search."] },
     ],
   });
   return seeded.conversationId;
@@ -120,43 +162,99 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-async function readBriefVersions(chat: ChatFixture, chatId: string) {
-  return chat.queryOwner<{
-    answer: string | null;
-    source: string;
-    version_number: number;
-  }>(
+type BriefRow = Readonly<{
+  location_any: string | null;
+  location_countries: string | null;
+  pending: string | null;
+  seniority_any: string | null;
+  seniority_reason: string | null;
+  seniority_status: string | null;
+  source: string;
+  target_company: string | null;
+  target_reason: string | null;
+  target_status: string | null;
+  version_number: number;
+}>;
+
+async function readBriefVersions(
+  chat: ChatFixture,
+  chatId: string,
+): Promise<readonly BriefRow[]> {
+  return chat.queryOwner<BriefRow>(
     `select version_number, source,
-       brief_json #>> '{items,target_companies,answer,companies,0,providerCompanyId}' as answer
+       brief_json #>> '{items,target_companies,answer,companies,0,providerCompanyId}' as target_company,
+       brief_json #>> '{items,target_companies,status}' as target_status,
+       brief_json #>> '{items,target_companies,skipReason}' as target_reason,
+       brief_json #>> '{items,location,answer,any}' as location_any,
+       brief_json #>> '{items,location,answer,countryCodes,0}' as location_countries,
+       brief_json #>> '{items,seniority,answer,any}' as seniority_any,
+       brief_json #>> '{items,seniority,status}' as seniority_status,
+       brief_json #>> '{items,seniority,skipReason}' as seniority_reason,
+       brief_json #>> '{pendingQuestion,kind}' as pending
      from app.agent_sourcing_briefs
      where conversation_id = $1::uuid order by version_number`,
     [chatId],
   );
 }
 
-test.describe("asking for the search brief one question at a time", () => {
+/** A recommended option: its label and its badge are one button, and no space joins them in the name. */
+function recommendedOption(log: Locator, label: string) {
+  return log.getByRole("button", {
+    name: new RegExp(
+      `^${label.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}\\s*${card.recommended}$`,
+      "u",
+    ),
+  });
+}
+
+function flagButton(
+  log: Locator,
+  kind: "skipLabel" | "notSureLabel",
+  text: string,
+) {
+  return log.getByRole("button", {
+    name: card[kind].replace("{question}", text),
+  });
+}
+
+test.describe("asking for the search brief on one card of questions", () => {
   for (const viewport of viewports) {
-    test(`answers the question with the keyboard alone at ${String(viewport.width)} px`, async ({
+    test(`sends the recommended answers unchanged with the keyboard alone at ${String(viewport.width)} px`, async ({
       chat,
       page,
     }, testInfo) => {
       await page.setViewportSize(viewport);
       const harness = await installChatTurnHarness(page, chat);
-      const chatId = await startWithQuestion(chat, "target_companies");
+      const chatId = await startWithCard(chat);
       await openChat(page, chatId);
       const log = conversationLog(page);
 
-      await expect(
-        log.locator("form").getByText(brief.item.targetCompanies),
-      ).toBeVisible();
-      await expect(
-        log.getByText("Your search needs named employers to look at first."),
-      ).toBeVisible();
+      await expect(log.getByText(card.title)).toBeVisible();
+      await expect(log.getByText(card.intro)).toBeVisible();
+      for (const [index, text] of [
+        questionTexts.targetCompanies,
+        questionTexts.location,
+        questionTexts.seniority,
+      ].entries()) {
+        await expect(
+          log.getByText(
+            card.numbered
+              .replace("{number, number}", String(index + 1))
+              .replace("{question}", text),
+          ),
+        ).toBeVisible();
+      }
+      for (const label of ["Northwind Synthetic", "Anywhere", "Any"]) {
+        await expect(recommendedOption(log, label)).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+      }
       await expect(
         log.getByText(
-          question.progress
-            .replace("{number, number}", "1")
-            .replace("{total, number}", "6"),
+          card.answered
+            .replace("{answered, number}", "3")
+            .replace("{total, number}", "3"),
         ),
       ).toBeVisible();
       await expectNoHorizontalOverflow(page);
@@ -166,99 +264,166 @@ test.describe("asking for the search brief one question at a time", () => {
         testInfo,
       });
 
-      const chip = log.getByRole("button", { name: "Northwind Synthetic" });
-      await chip.focus();
-      await expect(chip).toBeFocused();
-      await page.keyboard.press("Space");
-      await expect(chip).toHaveAttribute("aria-pressed", "true");
-
       harness.enqueue([{ text: ["Thanks, that is noted."] }]);
-      const submit = log.getByRole("button", { name: question.submit });
-      await submit.focus();
+      const send = log.getByRole("button", { name: card.send });
+      await send.focus();
+      await expect(send).toBeFocused();
       await page.keyboard.press("Enter");
 
       await expect(
-        log.getByText("Target companies: Northwind Synthetic"),
-      ).toBeVisible();
+        log.getByRole("heading", { name: card.summaryTitle }),
+      ).toBeFocused();
+      await expect(log.getByText(card.sentMessage)).toBeVisible();
       await expect(log).toContainText("Thanks, that is noted.");
       const versions = await readBriefVersions(chat, chatId);
       expect(versions.at(-1)).toMatchObject({
-        answer: "northwind-synthetic",
+        location_any: "true",
+        pending: null,
+        seniority_any: "true",
         source: "member",
+        target_company: "northwind-synthetic",
+        target_status: "answered",
       });
+      await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-sourcing-brief-2-${testInfo.title.replaceAll(" ", "-")}-axe`,
         page,
         testInfo,
       });
     });
+
+    test(`changes one answer, skips one and marks one not sure with the keyboard at ${String(viewport.width)} px`, async ({
+      chat,
+      page,
+    }, testInfo) => {
+      await page.setViewportSize(viewport);
+      const harness = await installChatTurnHarness(page, chat);
+      const chatId = await startWithCard(chat);
+      await openChat(page, chatId);
+      const log = conversationLog(page);
+
+      const change = log.getByRole("button", { name: "United States" });
+      await change.focus();
+      await page.keyboard.press("Space");
+      await expect(change).toHaveAttribute("aria-pressed", "true");
+      await expect(recommendedOption(log, "Anywhere")).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+
+      const skip = flagButton(log, "skipLabel", questionTexts.targetCompanies);
+      await skip.focus();
+      await page.keyboard.press("Space");
+      await expect(skip).toHaveAttribute("aria-pressed", "true");
+
+      const notSure = flagButton(log, "notSureLabel", questionTexts.seniority);
+      await notSure.focus();
+      await page.keyboard.press("Space");
+      await expect(notSure).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        log.getByText(
+          card.answered
+            .replace("{answered, number}", "1")
+            .replace("{total, number}", "3"),
+        ),
+      ).toBeVisible();
+
+      // Flagged questions mute their options in the text colour, which stays
+      // readable: the scan holds that to the contrast the page requires.
+      await expectNoHorizontalOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `chat-sourcing-brief-flagged-${String(viewport.width)}-axe`,
+        page,
+        testInfo,
+      });
+
+      harness.enqueue([{ text: ["Noted, thanks."] }]);
+      const send = log.getByRole("button", { name: card.send });
+      await send.focus();
+      await page.keyboard.press("Enter");
+
+      await expect(log.getByText(card.sentMessage)).toBeVisible();
+      await expect(log).toContainText("Noted, thanks.");
+      const versions = await readBriefVersions(chat, chatId);
+      expect(versions.at(-1)).toMatchObject({
+        location_any: "false",
+        location_countries: "US",
+        pending: null,
+        seniority_reason: "unknown",
+        seniority_status: "skipped",
+        source: "member",
+        target_reason: "no_preference",
+        target_status: "skipped",
+      });
+      await expect(log.getByText(card.skipped)).toBeVisible();
+      await expect(log.getByText(card.notSureAnswer)).toBeVisible();
+    });
   }
 
-  test("offers Skip on an optional item and Any but no Skip on a required one", async ({
+  test("offers Skip and Not sure on every question of the card, and Enter presses them", async ({
     chat,
     page,
   }) => {
     const harness = await installChatTurnHarness(page, chat);
-    const required = await startWithQuestion(chat, "location");
-    await openChat(page, required);
-    const requiredLog = conversationLog(page);
-    await expect(
-      requiredLog.getByRole("button", { name: question.any }),
-    ).toBeVisible();
-    await expect(
-      requiredLog.getByRole("button", { name: question.skip }),
-    ).toHaveCount(0);
-
-    const optional = await startWithQuestion(chat, "compensation");
-    await openChat(page, optional);
+    const chatId = await startWithCard(chat);
+    await openChat(page, chatId);
     const log = conversationLog(page);
-    harness.enqueue([{ text: ["Skipped."] }]);
-    await log.getByRole("button", { name: question.skip }).focus();
-    await page.keyboard.press("Enter");
 
-    await expect(log.getByText("Skip Compensation.")).toBeVisible();
+    for (const text of Object.values(questionTexts)) {
+      await expect(flagButton(log, "skipLabel", text)).toBeVisible();
+      await expect(flagButton(log, "notSureLabel", text)).toBeVisible();
+    }
+
+    harness.enqueue([{ text: ["Skipped."] }]);
+    const skip = flagButton(log, "skipLabel", questionTexts.seniority);
+    await skip.focus();
+    await page.keyboard.press("Enter");
+    await expect(skip).toHaveAttribute("aria-pressed", "true");
+    await log.getByRole("button", { name: card.send }).click();
+
+    await expect(log.getByText(card.sentMessage)).toBeVisible();
     await expect(log).toContainText("Skipped.");
-    const rows = await chat.queryOwner<{ status: string }>(
-      `select brief_json #>> '{items,compensation,status}' as status
-       from app.agent_sourcing_briefs
-       where conversation_id = $1::uuid order by version_number desc limit 1`,
-      [optional],
-    );
-    expect(rows[0]?.status).toBe("skipped");
+    const versions = await readBriefVersions(chat, chatId);
+    expect(versions.at(-1)).toMatchObject({
+      pending: null,
+      seniority_reason: "no_preference",
+      seniority_status: "skipped",
+      source: "member",
+    });
   });
 
-  test("shows the answered item collapsed and reopens it to edit with the keyboard", async ({
+  test("shows the answers rebuilt from the brief after a reload and reopens them to edit with the keyboard", async ({
     chat,
     page,
   }, testInfo) => {
     const harness = await installChatTurnHarness(page, chat);
-    const chatId = await startWithQuestion(chat, "location");
+    const chatId = await startWithCard(chat);
     await openChat(page, chatId);
-    const log = conversationLog(page);
-
-    harness.enqueue([{ text: ["Any location, noted."] }]);
-    await log.getByRole("button", { name: question.any }).click();
-    await expect(log).toContainText("Any location, noted.");
+    harness.enqueue([{ text: ["Noted."] }]);
+    await conversationLog(page)
+      .getByRole("button", { name: card.send })
+      .click();
+    await expect(conversationLog(page)).toContainText("Noted.");
 
     await page.reload();
     await expectHydrated(
       page.getByRole("textbox", { name: shell.composer.label }),
     );
+    const log = conversationLog(page);
     await expect(
-      conversationLog(page).getByText(brief.status.answered, { exact: true }),
+      log.getByRole("heading", { name: card.summaryTitle }),
     ).toBeVisible();
-    const edit = conversationLog(page).getByRole("button", {
-      name: question.edit.replace("{item}", brief.item.location),
-    });
+    const summary = log
+      .getByRole("heading", { name: card.summaryTitle })
+      .locator("xpath=ancestor::div[@data-slot='card'][1]");
+    await expect(summary.getByText("Northwind Synthetic")).toBeVisible();
+    const edit = log.getByRole("button", { name: card.edit });
     await edit.focus();
     await page.keyboard.press("Enter");
-    await expect(
-      conversationLog(page).getByRole("button", { name: question.submit }),
-    ).toBeVisible();
+    await expect(log.getByRole("button", { name: card.send })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(
-      conversationLog(page).getByRole("button", { name: question.submit }),
-    ).toHaveCount(0);
+    await expect(log.getByRole("button", { name: card.send })).toHaveCount(0);
+    await expect(edit).toBeFocused();
     await expectNoAccessibilityViolations({
       attachmentName: `chat-sourcing-brief-3-${testInfo.title.replaceAll(" ", "-")}-axe`,
       page,
@@ -266,14 +431,14 @@ test.describe("asking for the search brief one question at a time", () => {
     });
   });
 
-  test("offers no way to answer an old question once the chat's focus moved to a Role with no brief", async ({
+  test("offers no way to answer an old card once the chat's focus moved to a Role with no brief", async ({
     chat,
     page,
   }) => {
-    const chatId = await startWithQuestion(chat, "target_companies");
+    const chatId = await startWithCard(chat);
     await openChat(page, chatId);
     await expect(
-      conversationLog(page).getByRole("button", { name: question.submit }),
+      conversationLog(page).getByRole("button", { name: card.send }),
     ).toBeVisible();
 
     const [other] = await chat.queryOwner<{ id: string }>(
@@ -299,14 +464,13 @@ test.describe("asking for the search brief one question at a time", () => {
     );
     const log = conversationLog(page);
     await expect(
-      log.getByText(brief.item.targetCompanies).first(),
+      log.getByText(
+        card.numbered
+          .replace("{number, number}", "1")
+          .replace("{question}", questionTexts.targetCompanies),
+      ),
     ).toBeVisible();
-    await expect(
-      log.getByRole("button", { name: question.submit }),
-    ).toHaveCount(0);
-    await expect(log.getByRole("button", { name: question.any })).toHaveCount(
-      0,
-    );
-    await expect(log.getByLabel(question.freeTextLabel)).toHaveCount(0);
+    await expect(log.getByRole("button", { name: card.send })).toHaveCount(0);
+    await expect(log.getByRole("button", { name: card.edit })).toHaveCount(0);
   });
 });

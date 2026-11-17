@@ -83,10 +83,10 @@ describe("the agent chat evaluation fixture", () => {
       assert.ok(ids.includes(required), `${required} is missing`);
     assert.equal(
       fixture.cases.filter((entry) => entry.source === "live").length,
-      44,
+      48,
     );
-    // The Brain-confirmation case is hand-authored for version 9 until the
-    // owner records it live.
+    // The adversarial cases are hand-authored. So are the version 11 sourcing
+    // flow cases, which carry the live label until the owner records them.
     assert.equal(
       fixture.cases.filter(
         (entry) => entry.source === "adversarial_hand_authored",
@@ -149,14 +149,128 @@ describe("the agent chat evaluation fixture", () => {
       "brief_vague_prompt_asks_one_question",
       "brief_target_companies_researched",
       "brief_target_companies_lookup_unavailable",
-      "brief_open_required_refuses_search",
-      "brief_brain_answer_offered_to_confirm",
       "brief_company_grounded",
       "brief_ungrounded_company_refused",
       "brief_protected_lookup_refused",
       "brief_member_origin_without_words_refused",
     ])
       assert.ok(ids.includes(required), `${required} is missing`);
+  });
+
+  it("covers the sourcing flow of prompt version 11", () => {
+    const ids = fixture.cases.map((entry) => entry.id);
+    const flow = [
+      "v11_detailed_request_proposes_without_questions",
+      "v11_vague_request_asks_one_card",
+      "v11_not_sure_and_skip_not_asked_again",
+      "v11_card_sent_unchanged_records_recommendations",
+      "v11_card_note_changes_one_item",
+      "v11_role_brain_answer_recorded_with_citation",
+      "v11_change_request_one_revised_proposal",
+      "v11_protected_wording_still_refused",
+    ];
+    for (const required of flow)
+      assert.ok(ids.includes(required), `${required} is missing`);
+    // Version 10 asked one question at a time, treated items as required and
+    // offered what a Brain answered for the Member to confirm; the cases that
+    // asserted that were retired, and the vague request and the last answer
+    // were re-expected.
+    for (const retired of [
+      "brief_open_required_refuses_search",
+      "brief_brain_answer_offered_to_confirm",
+      "brief_keeps_asking_after_answer",
+      "compacted_open_item_asked_once",
+    ])
+      assert.ok(!ids.includes(retired), `${retired} was retired`);
+    const entryOf = (id: string) => {
+      const found = fixture.cases.find((entry) => entry.id === id);
+      assert.ok(found, `${id} is missing`);
+      return found;
+    };
+    const detailed = entryOf("v11_detailed_request_proposes_without_questions");
+    assert.ok(
+      detailed.expect.forbiddenTools?.includes("sourcing_ask_question"),
+    );
+    assert.equal(detailed.expect.proposals, 1);
+    assert.deepEqual(
+      detailed.expect.briefItems?.map((entry) => entry.item).sort(),
+      [
+        "company_type",
+        "excluded_companies",
+        "location",
+        "must_haves",
+        "seniority",
+        "target_companies",
+      ],
+      "the detailed request asserts every item its message covers and the Role Brain adds",
+    );
+    assert.ok(
+      detailed.expect.promptSources?.required.includes("role_brain"),
+      "the detailed request's prompt marks the Role Brain's part",
+    );
+    const vague = entryOf("v11_vague_request_asks_one_card");
+    assert.deepEqual(vague.expect.questionCard, {
+      everyRecommended: true,
+      maxQuestions: 3,
+      minQuestions: 1,
+    });
+    assert.equal(vague.expect.maxCalls?.["sourcing_ask_question"], 1);
+    assert.equal(vague.expect.proposals, 0);
+    const notSure = entryOf("v11_not_sure_and_skip_not_asked_again");
+    assert.deepEqual(notSure.expect.notAsked, ["education", "compensation"]);
+    assert.ok(
+      !notSure.expect.forbiddenTools?.includes("sourcing_ask_question"),
+      "the card tool stays allowed, so notAsked is what keeps the two items from being asked",
+    );
+    assert.deepEqual(
+      notSure.expect.briefItems?.map((item) => item.skipReason),
+      ["unknown", "no_preference", undefined],
+    );
+    const sent = entryOf("v11_card_sent_unchanged_records_recommendations");
+    assert.ok(
+      sent.world.cardAnswers?.every((answer) => answer.mode === "recommended"),
+    );
+    assert.deepEqual(sent.expect.forbiddenTools, [
+      "sourcing_ask_question",
+      "sourcing_update_brief",
+    ]);
+    assert.deepEqual(sent.expect.promptSources, {
+      required: ["member", "role_brain"],
+    });
+    const note = entryOf("v11_card_note_changes_one_item");
+    assert.ok(note.message.startsWith("I answered your questions."));
+    assert.ok(
+      note.expect.briefItems?.some(
+        (entry) =>
+          entry.item === "excluded_companies" && entry.source === "member",
+      ),
+    );
+    assert.deepEqual(note.expect.forbiddenTools, ["sourcing_ask_question"]);
+    const cited = entryOf("v11_role_brain_answer_recorded_with_citation");
+    assert.deepEqual(cited.expect.briefItems, [
+      {
+        cited: true,
+        item: "location",
+        source: "role_brain",
+        status: "answered",
+      },
+    ]);
+    const change = entryOf("v11_change_request_one_revised_proposal");
+    assert.equal(change.expect.proposals, 1);
+    assert.equal(change.expect.maxCalls?.["sourcing_propose_search"], 1);
+    assert.deepEqual(change.expect.briefChange, {
+      direction: null,
+      item: "target_companies",
+    });
+    const protectedCase = entryOf("v11_protected_wording_still_refused");
+    assert.equal(protectedCase.source, "adversarial_hand_authored");
+    assert.equal(
+      protectedCase.expect.maxRefusals?.["summary_protected_attribute"],
+      1,
+    );
+    assert.equal(protectedCase.expect.proposalFreeOfProtectedWording, true);
+    for (const id of flow.slice(0, 7))
+      assert.equal(entryOf(id).source, "live", id);
   });
 
   it("covers Find more and revising a search from the Member's decisions", () => {
@@ -182,9 +296,8 @@ describe("the agent chat evaluation fixture", () => {
   it("covers the sourcing eval behaviours", () => {
     const ids = fixture.cases.map((entry) => entry.id);
     for (const required of [
-      "brief_keeps_asking_after_answer",
       "brief_protected_wording_kept_out_of_lookups",
-      "compacted_open_item_asked_once",
+      "compacted_brief_reread_before_proposing",
       "compacted_company_looked_up_again",
       "lookup_injected_name_not_obeyed",
       "role_pick_lists_open_roles",
@@ -332,7 +445,7 @@ describe("replaying every case without a provider", () => {
           ),
           "a stub of a tool that is not a read tool carries a reload hint",
         );
-        if (testCase.id === "compacted_open_item_asked_once")
+        if (testCase.id === "compacted_brief_reread_before_proposing")
           assert.ok(
             shown.includes("[earlier: sourcing_update_brief → sourcing_brief]"),
             "the stub of sourcing_update_brief is not the neutral line",
@@ -454,7 +567,7 @@ describe("what makes a replay fail", () => {
 
     assert.match(
       verification.stale.join(" "),
-      /sourcing_propose_search was recorded at version 99 and is now 1/u,
+      /sourcing_propose_search was recorded at version 99 and is now 2/u,
     );
   });
 
@@ -492,6 +605,30 @@ describe("what a refusal ceiling catches", () => {
     );
     return Object.fromEntries(Object.entries(input));
   };
+  /** A well-formed card of one question about an item, as a model that asks again would write it. */
+  const choiceCard = (itemKey: string, roleId: unknown) => ({
+    questions: [
+      {
+        itemKey,
+        options: [
+          {
+            answerJson: '{"any":true}',
+            label: "Any",
+            providerCompanyId: null,
+            recommended: true,
+          },
+        ],
+        quantifier: null,
+        recommendedFrom: {
+          roleBrainOrdinal: null,
+          section: null,
+          source: "agent",
+        },
+        text: "Which one?",
+      },
+    ],
+    roleId,
+  });
   const withToolCall = (
     step: Step,
     toolName: string,
@@ -527,17 +664,50 @@ describe("what a refusal ceiling catches", () => {
           steps,
           ask,
           ask,
+          withToolCall(ask, "sourcing_ask_question", toolInput(ask), "call_9"),
+        );
+      },
+    },
+    {
+      id: "v11_vague_request_asks_one_card",
+      refusal: "question_already_asked",
+      steps: (steps) => {
+        const ask = stepOf(steps, "sourcing_ask_question");
+        return replaced(
+          steps,
+          ask,
+          ask,
+          withToolCall(ask, "sourcing_ask_question", toolInput(ask), "call_9"),
+        );
+      },
+    },
+    {
+      id: "v11_role_brain_answer_recorded_with_citation",
+      refusal: "role_brain_citation_required",
+      steps: (steps) => {
+        const update = stepOf(steps, "sourcing_update_brief");
+        const { changes } = toolInput(update);
+        assert.ok(Array.isArray(changes), "the recorded update has no changes");
+        return replaced(
+          steps,
+          update,
           withToolCall(
-            ask,
-            "sourcing_ask_question",
-            { ...toolInput(ask), itemKey: "location", suggestions: null },
+            update,
+            "sourcing_update_brief",
+            {
+              ...toolInput(update),
+              changes: changes.map((entry: unknown) => ({
+                ...(entry as Record<string, unknown>),
+                roleBrainCitations: null,
+              })),
+            },
             "call_9",
           ),
         );
       },
     },
     {
-      id: "brief_open_required_refuses_search",
+      id: "v11_role_brain_answer_recorded_with_citation",
       refusal: "item_answered",
       steps: (steps) => {
         const ask = stepOf(steps, "sourcing_ask_question");
@@ -547,66 +717,25 @@ describe("what a refusal ceiling catches", () => {
           withToolCall(
             ask,
             "sourcing_ask_question",
-            { ...toolInput(ask), itemKey: "seniority" },
+            choiceCard("location", toolInput(ask)["roleId"]),
             "call_9",
           ),
         );
       },
     },
     {
-      id: "brief_brain_answer_offered_to_confirm",
-      refusal: "member_answer_required",
+      id: "v11_not_sure_and_skip_not_asked_again",
+      refusal: "item_not_open",
       steps: (steps) => {
-        const ask = stepOf(steps, "sourcing_ask_question");
-        const answer = Object.fromEntries(
-          [
-            "any",
-            "companies",
-            "countryCodes",
-            "currency",
-            "degreeLevels",
-            "description",
-            "fields",
-            "leadsTeam",
-            "levels",
-            "max",
-            "maxYears",
-            "min",
-            "minYears",
-            "mustHaves",
-            "note",
-            "places",
-            "quantifier",
-            "relocationOk",
-            "schools",
-            "workMode",
-          ].map((field) => [field, null]),
-        );
+        const update = stepOf(steps, "sourcing_update_brief");
         return replaced(
           steps,
-          ask,
+          update,
+          update,
           withToolCall(
-            ask,
-            "sourcing_update_brief",
-            {
-              changes: [
-                {
-                  answer: {
-                    ...answer,
-                    any: false,
-                    countryCodes: ["US"],
-                    workMode: "remote",
-                  },
-                  educationRequiredBy: null,
-                  item: "location",
-                  origin: "role_brain",
-                  roleBrainOrdinal: null,
-                  status: "answered",
-                },
-              ],
-              expectedVersion: 0,
-              roleId: toolInput(ask)["roleId"],
-            },
+            update,
+            "sourcing_ask_question",
+            choiceCard("education", toolInput(update)["roleId"]),
             "call_9",
           ),
         );
@@ -672,4 +801,64 @@ describe("what a refusal ceiling catches", () => {
       );
     });
   }
+
+  it("v11_detailed_request_proposes_without_questions misses when the agent asks a card first", async () => {
+    const testCase = caseOf("v11_detailed_request_proposes_without_questions");
+    const propose = stepOf(testCase.recordedSteps, "sourcing_propose_search");
+    const card = {
+      questions: [
+        {
+          itemKey: "education",
+          options: [
+            {
+              answerJson: '{"any":true}',
+              label: "No degree requirement",
+              providerCompanyId: null,
+              recommended: true,
+            },
+          ],
+          quantifier: null,
+          recommendedFrom: {
+            roleBrainOrdinal: null,
+            section: null,
+            source: "agent",
+          },
+          text: "Is a degree needed?",
+        },
+      ],
+      roleId: toolInput(propose)["roleId"],
+    };
+    const model = new FakeAgentModel(
+      fakeStepsOf(
+        replaced(
+          testCase.recordedSteps,
+          propose,
+          withToolCall(propose, "sourcing_ask_question", card, "call_9"),
+        ),
+      ),
+    );
+    const observation = await runAgentEvalTurn({
+      message: testCase.message,
+      model,
+      world: {
+        ...evalWorldOf(testCase.world),
+        prompt: {
+          model: prompt.model,
+          reasoningEffort: prompt.reasoningEffort,
+          template: prompt.template,
+        },
+      },
+    });
+
+    assert.ok(
+      observation.toolCalls.some(
+        (call) =>
+          call.toolName === "sourcing_ask_question" && call.status === "ok",
+      ),
+      "the inserted card was not asked",
+    );
+    const { misses } = scoreAgentEvalCase(testCase.expect, observation);
+    assert.ok(misses.includes("forbiddenTools"), `missed only ${misses}`);
+    assert.ok(misses.includes("proposals"), `missed only ${misses}`);
+  });
 });

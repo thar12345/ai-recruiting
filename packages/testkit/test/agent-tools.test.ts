@@ -345,11 +345,15 @@ const anyLocationChange = Object.freeze({
     degreeLevels: null,
     description: null,
     fields: null,
+    fundingStages: null,
+    highGrowth: null,
+    industries: null,
     leadsTeam: null,
     levels: null,
     max: null,
     maxYears: null,
     min: null,
+    minTotalRaisedUsd: null,
     minYears: null,
     mustHaves: null,
     note: null,
@@ -362,6 +366,7 @@ const anyLocationChange = Object.freeze({
   educationRequiredBy: null,
   item: "location",
   origin: "member",
+  roleBrainCitations: null,
   roleBrainOrdinal: null,
   status: "answered",
 });
@@ -421,10 +426,27 @@ describe("agent read tool results against the contract schemas", () => {
       [
         "sourcing_ask_question",
         {
-          itemKey: "location",
+          questions: [
+            {
+              itemKey: "location",
+              options: [
+                {
+                  answerJson: JSON.stringify({ any: true }),
+                  label: "Anywhere",
+                  providerCompanyId: null,
+                  recommended: true,
+                },
+              ],
+              quantifier: null,
+              recommendedFrom: {
+                roleBrainOrdinal: null,
+                section: null,
+                source: "agent",
+              },
+              text: "Where should the person be based?",
+            },
+          ],
           roleId: ids.roleA1,
-          suggestions: null,
-          whyAsking: "Where the person lives decides who can be found.",
         },
         inRole,
       ],
@@ -1238,10 +1260,15 @@ describe("roles_get_brief", () => {
         itemCount: 2,
         items: [
           {
+            ordinal: 0,
             section: "what_they_do",
             text: "Builds payments tools for finance teams.",
           },
-          { section: "selling_point", text: "Series B with strong growth." },
+          {
+            ordinal: 0,
+            section: "selling_point",
+            text: "Series B with strong growth.",
+          },
         ],
         truncated: false,
         versionNumber: 1,
@@ -1256,8 +1283,16 @@ describe("roles_get_brief", () => {
       roleBrain: {
         itemCount: 2,
         items: [
-          { section: "must_have", text: "Led a payments or ledger team." },
-          { section: "anti_pattern", text: "Agency recruiters only." },
+          {
+            ordinal: 0,
+            section: "must_have",
+            text: "Led a payments or ledger team.",
+          },
+          {
+            ordinal: 0,
+            section: "anti_pattern",
+            text: "Agency recruiters only.",
+          },
         ],
         state: "approved",
         truncated: false,
@@ -1267,6 +1302,48 @@ describe("roles_get_brief", () => {
       status: "active",
       title: "Staff Engineer",
     });
+  });
+
+  it("numbers each Role Brain item within its section, as the door does, and projects the ordinal", async () => {
+    const { context } = setup({
+      briefs: [
+        {
+          companyBrainItems: [],
+          jobDescriptionText: null,
+          roleBrainItems: [
+            { section: "must_have", text: "First must-have." },
+            { section: "location_rule", text: "Based in Germany." },
+            { section: "must_have", text: "Second must-have." },
+            { section: "location_rule", text: "Open to the EU." },
+            { section: "salary_band", text: "EUR 90k to 120k." },
+          ],
+          roleBrainState: "approved",
+          roleId: ids.roleA1,
+        },
+      ],
+    });
+
+    const outcome = await call("roles_get_brief", context, briefOf(null));
+
+    expect(
+      (
+        outcome.model as {
+          roleBrain: { items: { ordinal: number; section: string }[] };
+        }
+      ).roleBrain.items.map(({ ordinal, section }) => [section, ordinal]),
+    ).toEqual([
+      ["must_have", 0],
+      ["location_rule", 0],
+      ["must_have", 1],
+      ["location_rule", 1],
+      ["salary_band", 0],
+    ]);
+    if (outcome.result.status !== "ok") throw new Error("Expected ok.");
+    expect(
+      toolResultDataSchemas.role_brief
+        .parse(outcome.result.data)
+        .roleBrain.items.map((item) => item.ordinal),
+    ).toEqual([0, 0, 1, 1, 0]);
   });
 
   it("gives one source the room when a part is named and counts the others", async () => {

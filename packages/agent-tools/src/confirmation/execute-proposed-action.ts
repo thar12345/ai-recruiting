@@ -90,7 +90,8 @@ function executorFor(
     : undefined;
   return executor !== undefined &&
     executor.name === toolName &&
-    executor.version === toolVersion
+    (executor.version === toolVersion ||
+      executor.previousVersions.includes(toolVersion))
     ? executor
     : null;
 }

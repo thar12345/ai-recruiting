@@ -142,18 +142,18 @@ const schemaPins = [
   },
   {
     name: "sourcing_update_brief",
-    sha256: "96470d47d4ab5213bad028769abfe10d0290323f7036bd80d0650480f0d5ce88",
-    version: 1,
+    sha256: "4da5632af0cd4cc8f08efa68dad98c81044cddce416b05d54197400943d70046",
+    version: 2,
   },
   {
     name: "sourcing_ask_question",
-    sha256: "e2e9d6581584f4e80a72b6c723336dc83c39d7b31b22dbb3a3c64cbaaf6c912c",
-    version: 1,
+    sha256: "e6c8858ab87f92a4ae35847ec4de17ca2d46a8b69d22dd70b1a5db2b4120c9e1",
+    version: 2,
   },
   {
     name: "sourcing_propose_search",
-    sha256: "849c3b89bfb888c967e363ea9d123e73697c5839803c523c3bd3f2e2c232a4b8",
-    version: 1,
+    sha256: "659d841e0eb97745e78a9237c11b02cd12f3450d29d2233e7f795eab3bbf1ac5",
+    version: 2,
   },
   {
     name: "sourcing_get_feedback",
@@ -885,7 +885,8 @@ describe("the agent tool catalogue", () => {
         // and Role in focus, only the exa_search gate open) to 17,698;
         // sourcing_propose_decisions took that worst case to 19,318.
         // 24,000 and 27 tools: the owner raised the caps on 2026-11-16 for the chat follow-ups PRO-595, PRO-596 and PRO-600.
-        expect(specs.length).toBeLessThanOrEqual(24_000);
+        // 25,000: the owner raised the cap on 2026-11-16 for the question card tool (PRO-605).
+        expect(specs.length).toBeLessThanOrEqual(25_000);
         combinations += 1;
       }
     }

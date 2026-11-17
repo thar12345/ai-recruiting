@@ -2,14 +2,33 @@ import { sourcingBriefReadiness } from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
 import {
-  emptySourcingBrief,
   sourcingBriefMaximumBytes,
   sourcingBriefMaximumMustHaves,
   sourcingBriefV1Schema,
+  upgradeSourcingBriefV1,
   type SourcingBriefV1,
 } from "../src/index.ts";
 
 const roleBrainVersionId = "11111111-1111-4111-8111-111111111111";
+
+/** A brief as version 1 stored it: the legacy reader's input. */
+function emptyV1(roleBrainVersionId: string | null): SourcingBriefV1 {
+  const open = { answer: null, source: null, status: "open" } as const;
+  return {
+    items: {
+      compensation: open,
+      education: { ...open, requiredBecause: null },
+      excluded_companies: open,
+      location: open,
+      must_haves: open,
+      seniority: open,
+      target_companies: open,
+    },
+    pendingQuestion: null,
+    roleBrainVersionId,
+    schemaVersion: 1,
+  };
+}
 
 const anyCompanies: SourcingBriefV1["items"]["target_companies"]["answer"] = {
   any: true,
@@ -32,9 +51,9 @@ const answered = <A>(answer: A) => ({
   status: "answered" as const,
 });
 
-describe("sourcing brief schema", () => {
+describe("sourcing brief schema, version 1 (legacy reader)", () => {
   it("accepts an empty brief and a brief with every required item answered", () => {
-    const empty = emptySourcingBrief(null);
+    const empty = emptyV1(null);
     expect(sourcingBriefV1Schema.parse(empty)).toEqual(empty);
 
     const filled = withItem(
@@ -63,11 +82,13 @@ describe("sourcing brief schema", () => {
       }),
     );
     expect(sourcingBriefV1Schema.safeParse(filled).success).toBe(true);
-    expect(sourcingBriefReadiness(filled).ready).toBe(true);
+    expect(
+      sourcingBriefReadiness(upgradeSourcingBriefV1(filled), "approved").ready,
+    ).toBe(true);
   });
 
   it("refuses an unknown key, a wrong version and a wrong item state", () => {
-    const empty = emptySourcingBrief(roleBrainVersionId);
+    const empty = emptyV1(roleBrainVersionId);
     expect(
       sourcingBriefV1Schema.safeParse({ ...empty, extra: 1 }).success,
     ).toBe(false);
@@ -90,7 +111,7 @@ describe("sourcing brief schema", () => {
   });
 
   it("holds a company answer to its own rules", () => {
-    const empty = emptySourcingBrief(null);
+    const empty = emptyV1(null);
     const company = { name: "Acme", providerCompanyId: "acme" };
     const parse = (answer: unknown) =>
       sourcingBriefV1Schema.safeParse(
@@ -155,7 +176,7 @@ describe("sourcing brief schema", () => {
       quantifier: "any",
     };
     const brief = withItem(
-      withItem(emptySourcingBrief(null), "target_companies", answered(named)),
+      withItem(emptyV1(null), "target_companies", answered(named)),
       "excluded_companies",
       answered(named),
     );
@@ -163,7 +184,7 @@ describe("sourcing brief schema", () => {
   });
 
   it("holds location, seniority, compensation and must-have answers to their rules", () => {
-    const empty = emptySourcingBrief(null);
+    const empty = emptyV1(null);
     const ok = (key: keyof SourcingBriefV1["items"], answer: unknown) =>
       sourcingBriefV1Schema.safeParse(withItem(empty, key, answered(answer)))
         .success;
@@ -230,7 +251,7 @@ describe("sourcing brief schema", () => {
   });
 
   it("requires a required education answer to say something", () => {
-    const empty = emptySourcingBrief(roleBrainVersionId);
+    const empty = emptyV1(roleBrainVersionId);
     const because = {
       kind: "role_brain",
       ordinal: 2,
@@ -267,11 +288,7 @@ describe("sourcing brief schema", () => {
     });
     const brief = withItem(
       withItem(
-        withItem(
-          emptySourcingBrief(null),
-          "target_companies",
-          answered(big(0)),
-        ),
+        withItem(emptyV1(null), "target_companies", answered(big(0))),
         "excluded_companies",
         answered(big(100)),
       ),

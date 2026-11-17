@@ -12,13 +12,17 @@ import {
   sourcingBriefSeniorityLevels,
   sourcingChecklistDefaultAllowance,
   sourcingChecklistSpecV2Schema,
+  type SourcingChecklistFundingStage,
   textMentionsProtectedAttribute,
-  type SourcingBriefV1,
+  type SourcingBrief,
   type SourcingChecklistCriterionV2,
   type SourcingChecklistRequirementV2,
   type SourcingChecklistSpecV2,
 } from "@provena/contracts";
-import { sourcingBriefReadiness } from "@provena/domain";
+import {
+  sourcingBriefReadiness,
+  type RoleBrainApprovalState,
+} from "@provena/domain";
 
 import { sourcingBriefCodeRequirements } from "./sourcing-brief.ts";
 import type { SourcingChatTurnFailureReason } from "./sourcing-chat-turn.ts";
@@ -96,6 +100,21 @@ const degreeLevelLabels = {
   other: "degree",
 } as const satisfies Record<(typeof sourcingBriefDegreeLevels)[number], string>;
 
+const fundingStageLabels = {
+  growth: "growth",
+  ipo: "IPO",
+  pre_seed: "pre-seed",
+  seed: "seed",
+  series_a: "Series A",
+  series_b: "Series B",
+  series_c: "Series C",
+  series_d: "Series D",
+  series_e: "Series E",
+  series_f: "Series F",
+  series_g: "Series G",
+  series_h: "Series H",
+} as const satisfies Record<SourcingChecklistFundingStage, string>;
+
 function orList(values: readonly string[]): string {
   if (values.length <= 1) return values.join("");
   return `${values.slice(0, -1).join(", ")} or ${values.at(-1) ?? ""}`;
@@ -127,7 +146,7 @@ function judgementRequirement(
 
 /** What a person's seniority answer asks, as one sentence; null when it asks nothing of a judge. */
 function seniorityJudgementText(
-  answer: NonNullable<SourcingBriefV1["items"]["seniority"]["answer"]>,
+  answer: NonNullable<SourcingBrief["items"]["seniority"]["answer"]>,
 ): string | null {
   const level =
     answer.levels.length === 0
@@ -145,8 +164,41 @@ function seniorityJudgementText(
   return null;
 }
 
+/**
+ * What a company-type answer asks of the current employer, as one sentence;
+ * null when the answer is "any" or states nothing.
+ */
+function companyTypeJudgementText(
+  answer: NonNullable<SourcingBrief["items"]["company_type"]["answer"]>,
+): string | null {
+  const clauses = [
+    answer.description === null ? null : `matches ${answer.description}`,
+    answer.industries.length === 0
+      ? null
+      : `works in ${orList(answer.industries)}`,
+    answer.fundingStages.length === 0
+      ? null
+      : `is at the ${orList(answer.fundingStages.map((stage) => fundingStageLabels[stage]))} funding stage`,
+    answer.minTotalRaisedUsd === null
+      ? null
+      : `has raised at least $${answer.minTotalRaisedUsd.toLocaleString("en-US")}`,
+    answer.highGrowth === null
+      ? null
+      : answer.highGrowth
+        ? "is growing fast"
+        : "is not a high-growth company",
+  ].filter((clause): clause is string => clause !== null);
+  if (answer.any || clauses.length === 0) return null;
+  const last = clauses.at(-1) ?? "";
+  const body =
+    clauses.length === 1
+      ? last
+      : `${clauses.slice(0, -1).join(", ")} and ${last}`;
+  return `Works at a company that ${body}`;
+}
+
 function educationJudgementText(
-  answer: NonNullable<SourcingBriefV1["items"]["education"]["answer"]>,
+  answer: NonNullable<SourcingBrief["items"]["education"]["answer"]>,
 ): string | null {
   const degree =
     answer.degreeLevels.length === 0
@@ -165,7 +217,7 @@ function educationJudgementText(
  * The requirements and the preferences a brief states, and nothing the agent
  * chose. Null when the brief asks for more than one search holds.
  */
-function briefRequirements(brief: SourcingBriefV1): Readonly<{
+function briefRequirements(brief: SourcingBrief): Readonly<{
   preferences: readonly string[];
   requirements: readonly SourcingChecklistRequirementV2[];
 }> | null {
@@ -174,7 +226,18 @@ function briefRequirements(brief: SourcingBriefV1): Readonly<{
   ];
   const preferences: string[] = [];
 
-  const { education, must_haves: mustHaves, seniority } = brief.items;
+  const {
+    company_type: companyType,
+    education,
+    must_haves: mustHaves,
+    seniority,
+  } = brief.items;
+
+  const companyTypeAnswer = companyType.answer;
+  if (companyType.status === "answered" && companyTypeAnswer !== null) {
+    const text = companyTypeJudgementText(companyTypeAnswer);
+    if (text !== null) preferences.push(text);
+  }
 
   const seniorityAnswer = seniority.answer;
   if (
@@ -298,21 +361,23 @@ function preferenceCriterion(text: string): SourcingChecklistCriterionV2 {
 }
 
 /**
- * Builds the search of a ready brief. The refusals are tokens the tool turns
+ * Builds the search of a ready brief: the Role Brain is approved and no
+ * question waits; open and skipped items add nothing. The refusals are tokens the tool turns
  * into a reason for the agent; none carries brief text. Pure.
  *
  * The compensation answer is not compiled: a search provider's profile holds no
  * pay, so it stays in the brief for the Member and the recruiter to read.
  */
 export function compileSourcingBriefSearch(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   input: SourcingBriefSearchModelInput,
   context: Readonly<{
     grounded: ReadonlyMap<string, string>;
     maximumCostMicroUsd: number;
+    roleBrainState: RoleBrainApprovalState;
   }>,
 ): CompileSourcingBriefSearchResult {
-  if (!sourcingBriefReadiness(brief).ready) {
+  if (!sourcingBriefReadiness(brief, context.roleBrainState).ready) {
     return refused({ reason: "brief_not_ready" });
   }
   if (textMentionsProtectedAttribute(input.summary)) {

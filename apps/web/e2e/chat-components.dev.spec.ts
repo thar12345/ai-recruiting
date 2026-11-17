@@ -103,9 +103,7 @@ test.describe("chat component kit", () => {
 
         // The search brief in each state, and its question as a preview that
         // can be answered but never saves.
-        await expect(
-          page.getByText(chat.sourcingBrief.notReady, { exact: true }).first(),
-        ).toBeVisible();
+        await expect(page.getByText(/^\d+ gaps$/u).first()).toBeVisible();
         await expect(
           page.getByText(chat.sourcingBrief.ready, { exact: true }).first(),
         ).toBeVisible();
@@ -138,21 +136,28 @@ test.describe("chat component kit", () => {
           page.getByText(chat.toolResult.sourcingRunVerdicts.label).first(),
         ).toBeVisible();
 
-        // The search proposal from a brief: its requirements, the web searches
-        // (a long run folded behind its count) and the cap, in four states.
+        // The search prompt to approve: the prompt with its marks and legend,
+        // the cap, the badge in each state, and the card that replaced an
+        // earlier one, which says so and offers nothing.
         const searchProposals = chat.proposal.sourcingSearch;
         await expect(
           page
-            .getByRole("list", { name: searchProposals.requirementsLabel })
+            .getByRole("list", { name: searchProposals.legend.label })
             .first(),
         ).toBeVisible();
         await expect(
-          page.getByText("12 web searches", { exact: true }).first(),
+          page.getByText("Spend cap $2.50", { exact: true }).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(searchProposals.badge.replaced).first(),
+        ).toBeVisible();
+        await expect(
+          page.getByText(searchProposals.badge.approved).first(),
         ).toBeVisible();
         await expect(
           page
-            .getByRole("list", { name: searchProposals.factsLabel })
-            .filter({ hasText: "Spends at most $2.50" })
+            .getByRole("list", { name: searchProposals.legend.label })
+            .filter({ hasText: "Highlighted" })
             .first(),
         ).toBeVisible();
 
