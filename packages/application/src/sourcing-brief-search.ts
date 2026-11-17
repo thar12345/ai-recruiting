@@ -3,8 +3,10 @@
  * checklist spec v2 a paid search runs on. Code builds every requirement from
  * the brief, so the Member's answers are never reworded by a model; the agent
  * writes only a summary, the query variants the search provider is asked, and a
- * few ranking preferences. The result then goes through the same check a
- * proposal of the old sourcing chat passes before it is saved.
+ * few ranking preferences. Code adds the brief's location, experience and target
+ * companies to every variant, because the provider reads nothing else. The
+ * result then goes through the same check a proposal of the old sourcing chat
+ * passes before it is saved.
  */
 
 import {
@@ -12,6 +14,7 @@ import {
   sourcingBriefSeniorityLevels,
   sourcingChecklistDefaultAllowance,
   sourcingChecklistSpecV2Schema,
+  sourcingQueryPlanMaximumQueryLength,
   type SourcingChecklistFundingStage,
   textMentionsProtectedAttribute,
   type SourcingBrief,
@@ -172,7 +175,10 @@ function companyTypeJudgementText(
   answer: NonNullable<SourcingBrief["items"]["company_type"]["answer"]>,
 ): string | null {
   const clauses = [
-    answer.description === null ? null : `matches ${answer.description}`,
+    // A description's own closing stop would end the sentence mid-list.
+    answer.description === null
+      ? null
+      : `matches ${answer.description.replace(/[.;!\s]+$/u, "")}`,
     answer.industries.length === 0
       ? null
       : `works in ${orList(answer.industries)}`,
@@ -213,6 +219,130 @@ function educationJudgementText(
   return null;
 }
 
+/** The years of experience a seniority answer requires; null when it requires none. A floor of 0 requires nothing. */
+function seniorityYears(
+  answer: NonNullable<SourcingBrief["items"]["seniority"]["answer"]>,
+): Readonly<{ max: number | null; min: number | null }> | null {
+  if (answer.any) return null;
+  const min =
+    answer.minYears !== null && answer.minYears > 0 ? answer.minYears : null;
+  const max = answer.maxYears;
+  return min === null && max === null ? null : { max, min };
+}
+
+function yearsText(
+  years: Readonly<{ max: number | null; min: number | null }>,
+): string {
+  const { max, min } = years;
+  if (min !== null && max !== null) {
+    return `${String(min)} to ${String(max)} years of experience`;
+  }
+  return min !== null
+    ? `at least ${String(min)} years of experience`
+    : `at most ${String(max)} years of experience`;
+}
+
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
+
+/** One clause of a web search's scope, and the words that show a search already says it. */
+type ScopePart = Readonly<{
+  named: readonly string[];
+  /** "any": one of the words is enough (a place); "all": every one (target companies). */
+  saidWhen: "all" | "any";
+  text: string;
+}>;
+
+/**
+ * The brief's requirements a search provider can act on, as one clause for
+ * every web search: where the people are, how much experience they have and the
+ * target companies they work at. The agent's searches describe the people and
+ * the provider reads nothing but their text, so without this clause a search
+ * returns a pool the requirements then hide almost whole: a global, mostly
+ * senior pool for a New York Role that asks for one to four years. Empty when
+ * the brief requires none of them. A company is named as the lookup named it.
+ */
+function sourcingBriefSearchScope(
+  brief: SourcingBrief,
+  grounded: ReadonlyMap<string, string>,
+): readonly ScopePart[] {
+  const { location, seniority, target_companies: target } = brief.items;
+  const parts: ScopePart[] = [];
+
+  const locationAnswer = location.answer;
+  if (
+    location.status === "answered" &&
+    locationAnswer !== null &&
+    !locationAnswer.any
+  ) {
+    const places =
+      locationAnswer.places.length > 0
+        ? locationAnswer.places
+        : locationAnswer.countryCodes.map(
+            (code) => regionNames.of(code) ?? code,
+          );
+    if (places.length > 0) {
+      parts.push({
+        named: places,
+        saidWhen: "any",
+        text: `based in ${orList(places)}`,
+      });
+    }
+  }
+
+  const seniorityAnswer = seniority.answer;
+  const years =
+    seniority.status === "answered" && seniorityAnswer !== null
+      ? seniorityYears(seniorityAnswer)
+      : null;
+  if (years !== null) {
+    const text = yearsText(years);
+    parts.push({ named: [text], saidWhen: "any", text: `with ${text}` });
+  }
+
+  const targetAnswer = target.answer;
+  if (
+    target.status === "answered" &&
+    targetAnswer !== null &&
+    !targetAnswer.any &&
+    targetAnswer.companies.length > 0
+  ) {
+    const names = targetAnswer.companies.map(
+      (company) => grounded.get(company.providerCompanyId) ?? company.name,
+    );
+    parts.push({
+      named: names,
+      saidWhen: "all",
+      text:
+        targetAnswer.quantifier === "current"
+          ? `currently at ${orList(names)}`
+          : `who have worked at ${orList(names)}`,
+    });
+  }
+
+  return parts;
+}
+
+/**
+ * A web search with the brief's scope added, kept within what a stored search
+ * holds. A part the search already says is left out: one of its places, its
+ * years of experience, or every target company.
+ */
+function scopedQuery(query: string, scope: readonly ScopePart[]): string {
+  const trimmed = query.trim();
+  const lower = trimmed.toLowerCase();
+  const missing = scope.filter((part) => {
+    const said = part.named.map((name) => lower.includes(name.toLowerCase()));
+    return !(part.saidWhen === "all"
+      ? said.every(Boolean)
+      : said.some(Boolean));
+  });
+  if (missing.length === 0) return trimmed;
+  return cut(
+    `${trimmed.replace(/[.!?\s]+$/u, "")}, ${missing.map((part) => part.text).join(", ")}.`,
+    sourcingQueryPlanMaximumQueryLength,
+  );
+}
+
 /**
  * The requirements and the preferences a brief states, and nothing the agent
  * chose. Null when the brief asks for more than one search holds.
@@ -245,22 +375,14 @@ function briefRequirements(brief: SourcingBrief): Readonly<{
     seniorityAnswer !== null &&
     !seniorityAnswer.any
   ) {
-    const min =
-      seniorityAnswer.minYears !== null && seniorityAnswer.minYears > 0
-        ? seniorityAnswer.minYears
-        : null;
-    const max = seniorityAnswer.maxYears;
-    if (min !== null || max !== null) {
-      const rule = { kind: "years_of_experience" as const, max, min };
+    const years = seniorityYears(seniorityAnswer);
+    if (years !== null) {
+      const rule = { kind: "years_of_experience" as const, ...years };
+      const label = yearsText(years);
       requirements.push({
         allowance: sourcingChecklistDefaultAllowance(rule),
         id: "brief-seniority-years",
-        label:
-          min !== null && max !== null
-            ? `${String(min)} to ${String(max)} years of experience`
-            : min !== null
-              ? `At least ${String(min)} years of experience`
-              : `At most ${String(max)} years of experience`,
+        label: `${label.charAt(0).toUpperCase()}${label.slice(1)}`,
         origin: originOf(seniority.source),
         rule,
       });
@@ -319,10 +441,20 @@ function briefRequirements(brief: SourcingBrief): Readonly<{
 
   const mustHaveAnswer = mustHaves.answer;
   if (mustHaves.status === "answered" && mustHaveAnswer !== null) {
+    // A must-have hides everyone the judge cannot confirm it for, and a Role
+    // Brain line ("cares about payroll correctness") is seldom on a profile.
+    // So only the Member's own must-haves, or a list the Member confirmed on a
+    // card (the item's source is then the Member's), are requirements; a line
+    // the Role Brain filled in on its own ranks the matches instead.
+    const memberList = mustHaves.source === "member";
     const seen = new Set<string>();
     for (const entry of mustHaveAnswer.mustHaves) {
       if (seen.has(entry.text)) continue;
       seen.add(entry.text);
+      if (!memberList && entry.origin !== "member") {
+        preferences.push(entry.text);
+        continue;
+      }
       requirements.push(
         judgementRequirement(
           `brief-must-have-${String(seen.size)}`,
@@ -420,6 +552,7 @@ export function compileSourcingBriefSearch(
     return refused({ reason: "brief_text_too_long" });
   }
 
+  const scope = sourcingBriefSearchScope(brief, context.grounded);
   const checked = checkSourcingProposalForSave(
     {
       additions: [],
@@ -428,7 +561,13 @@ export function compileSourcingBriefSearch(
         definitions: [],
         kind: "checklist",
         notes: { answers: [], assumptions: [] },
-        queryPlan: { schemaVersion: 1, variants: [...input.variants] },
+        queryPlan: {
+          schemaVersion: 1,
+          variants: input.variants.map((variant) => ({
+            numResults: variant.numResults,
+            query: scopedQuery(variant.query, scope),
+          })),
+        },
         ranking,
         requirements: [...built.requirements],
         schemaVersion: 2,
