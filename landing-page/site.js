@@ -175,7 +175,7 @@ function linkedFeatureIndex(hash) {
 }
 
 function openLinkedFeature() {
-  const index = linkedFeatureIndex(window.location.hash);
+  const index = linkedFeatureIndex(document.location.hash);
   if (index === -1) return;
   showFeature(index);
   featureScroller.scrollIntoView({ block: "start", behavior: "instant" });
@@ -183,7 +183,7 @@ function openLinkedFeature() {
 
 featureScroller.classList.add("is-enhanced");
 featureSwitcher.hidden = false;
-showFeature(Math.max(0, linkedFeatureIndex(window.location.hash)));
+showFeature(Math.max(0, linkedFeatureIndex(document.location.hash)));
 openLinkedFeature();
 
 featureButtons.forEach((button, index) => {
@@ -221,7 +221,7 @@ reducedMotion.addEventListener("change", (event) => {
   }
   renderFeaturePlayback();
 });
-window.addEventListener("hashchange", openLinkedFeature);
+addEventListener("hashchange", openLinkedFeature);
 
 const workflow = document.querySelector("#workflow .flow");
 const workflowSteps = Array.from(workflow.children);
@@ -230,7 +230,7 @@ let workflowFrame = null;
 
 function updateWorkflowFocus() {
   workflowFrame = null;
-  const center = window.innerHeight / 2;
+  const center = innerHeight / 2;
   const bounds = workflow.getBoundingClientRect();
   const step =
     !reducedMotion.matches && bounds.top <= center && center < bounds.bottom
@@ -252,9 +252,9 @@ function scheduleWorkflowFocus() {
     workflowFrame = requestAnimationFrame(updateWorkflowFocus);
 }
 
-window.addEventListener("scroll", scheduleWorkflowFocus, { passive: true });
-window.addEventListener("resize", scheduleWorkflowFocus);
-window.addEventListener("load", scheduleWorkflowFocus, { once: true });
+addEventListener("scroll", scheduleWorkflowFocus, { passive: true });
+addEventListener("resize", scheduleWorkflowFocus);
+addEventListener("load", scheduleWorkflowFocus, { once: true });
 reducedMotion.addEventListener("change", scheduleWorkflowFocus);
 scheduleWorkflowFocus();
 
@@ -273,7 +273,7 @@ document.addEventListener("click", (event) => {
   if (index === -1) return;
 
   event.preventDefault();
-  if (window.location.hash !== link.hash)
+  if (document.location.hash !== link.hash)
     history.pushState(null, "", link.hash);
   showFeature(index);
   featureScroller.scrollIntoView({
