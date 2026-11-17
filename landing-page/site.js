@@ -1,69 +1,5 @@
 const menu = document.querySelector(".menu-toggle");
 const nav = document.querySelector("#site-nav");
-const accountLink = document.querySelector("#os-account");
-const landingOrigin =
-  "https://provena-cofounder-preview.stormy-auk-0564.chatgpt.site";
-const landingSessionPath = "/auth/landing-session";
-const landingSessionKey = "provena-landing-session-return";
-let checkingAccount = false;
-
-async function updateAccountLink() {
-  if (
-    location.origin !== landingOrigin ||
-    location.pathname !== "/" ||
-    document.defaultView?.top !== document.defaultView ||
-    checkingAccount
-  ) {
-    return;
-  }
-
-  checkingAccount = true;
-  try {
-    const { hash } = location;
-    const returned =
-      hash === "#provena-session-active" ||
-      hash === "#provena-session-inactive";
-
-    if (returned) {
-      const previousUrl = sessionStorage.getItem(landingSessionKey);
-      sessionStorage.removeItem(landingSessionKey);
-      const cleanUrl = new URL(previousUrl ?? "/", landingOrigin);
-      history.replaceState(history.state, "", cleanUrl);
-      if (previousUrl !== null && hash === "#provena-session-active") {
-        accountLink.textContent = "View dashboard";
-      }
-      if (linkedFeatureIndex(cleanUrl.hash) !== -1) {
-        openLinkedFeature();
-      } else if (cleanUrl.hash) {
-        document
-          .getElementById(decodeURIComponent(cleanUrl.hash.slice(1)))
-          ?.scrollIntoView();
-      }
-      return;
-    }
-
-    accountLink.textContent = "Login";
-    const checkUrl = new URL(landingSessionPath, accountLink.href);
-    // Probe before leaving the page so the link still works on its own.
-    const available = await fetch(checkUrl, {
-      method: "HEAD",
-      credentials: "omit",
-      redirect: "error",
-      cache: "no-store",
-      signal: AbortSignal.timeout(1500),
-    });
-    if (available.status !== 204) return;
-
-    // Top-level navigation lets OS read its existing SameSite=Lax session.
-    // The tab keeps the original URL; only the status comes back from OS.
-    sessionStorage.setItem(landingSessionKey, location.href);
-    location.replace(checkUrl);
-  } catch {
-    // The real OS link works without scripting, storage, or a status check.
-  } finally {
-    checkingAccount = false;
-  }
-}
 
 function setMenu(open) {
   menu.setAttribute("aria-expanded", String(open));
@@ -661,8 +597,3 @@ function mountSignalCloud(canvas) {
 }
 
 mountSignalCloud(document.querySelector(".tech-cloud"));
-
-updateAccountLink();
-addEventListener("pageshow", (event) => {
-  if (event.persisted) updateAccountLink();
-});

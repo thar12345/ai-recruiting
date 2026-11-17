@@ -15,9 +15,9 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireMember: mocks.requireMember,
 }));
 
-import Home from "./page";
+import Dashboard from "./page";
 
-describe("landing", () => {
+describe("dashboard entry", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.requireMember.mockResolvedValue({});
@@ -29,13 +29,13 @@ describe("landing", () => {
     ["unavailable", "/roles"],
   ])("sends a Member who reads %s to %s", async (pilot, destination) => {
     mocks.readCurrentMemberChatPilot.mockResolvedValue(pilot);
-    await Home();
+    await Dashboard();
     expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith(destination);
   });
 
   it("checks the Member before reading the pilot", async () => {
     mocks.requireMember.mockRejectedValue(new Error("redirect"));
-    await expect(Home()).rejects.toThrow("redirect");
+    await expect(Dashboard()).rejects.toThrow("redirect");
     expect(mocks.readCurrentMemberChatPilot).not.toHaveBeenCalled();
     expect(mocks.redirect).not.toHaveBeenCalled();
   });

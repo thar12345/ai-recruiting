@@ -18,7 +18,10 @@ export default async function NotFound() {
         title={t("title")}
         description={t("description")}
         action={
-          <Link className={buttonVariants({ variant: "outline" })} href="/">
+          <Link
+            className={buttonVariants({ variant: "outline" })}
+            href="/dashboard"
+          >
             {t("home")}
           </Link>
         }
