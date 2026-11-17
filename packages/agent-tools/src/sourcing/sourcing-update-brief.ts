@@ -107,6 +107,57 @@ function educationIsFromMember(
   return named.every((text) => memberMessageContains(memberMessage, text));
 }
 
+/**
+ * Words that introduce an example of a kind of company. A "like" after a
+ * pronoun or "would" is a wish ("I'd like Ramp"), not an example.
+ */
+const examplePrefixPattern =
+  /(?:\bsuch as\b|\be\.g\.|\bfor (?:example|instance)\b|\bsimilar to\b|(?<!\b(?:i|we|you|they|would|i'd|we'd|you'd|they'd)\s)\blike\b)[^.;!?\n]*$/u;
+/** Words after a company that make it one of a kind ("Ramp or other startups"). */
+const exampleSuffixPattern =
+  /^[^.;!?\n]*?\b(?:(?:or|and) (?:other|similar)|etc)\b/u;
+/** How far around a company name the words above are read. */
+const exampleWindow = 40;
+
+/**
+ * Whether the Member's message names any of these companies as an example of a
+ * kind ("a startup like Ramp or Rippling or other high-growth startups") rather
+ * than as the companies to search. Target companies are a hard filter on the
+ * employer, so an example recorded there hides everyone who works anywhere else.
+ */
+function companiesNamedAsExamples(
+  memberMessage: string,
+  names: readonly string[],
+): boolean {
+  // A typed apostrophe is often the curly one ("I’d like").
+  const message = memberMessage
+    .normalize("NFC")
+    .toLowerCase()
+    .replaceAll("\u2019", "'");
+  return names.some((name) => {
+    const needle = name.normalize("NFC").toLowerCase().trim();
+    if (needle === "") return false;
+    for (
+      let index = message.indexOf(needle);
+      index !== -1;
+      index = message.indexOf(needle, index + needle.length)
+    ) {
+      const before = message.slice(Math.max(0, index - exampleWindow), index);
+      const after = message.slice(
+        index + needle.length,
+        index + needle.length + exampleWindow,
+      );
+      if (
+        examplePrefixPattern.test(before) ||
+        exampleSuffixPattern.test(after)
+      ) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 /** True when the change's answer lists a must-have the Role Brain supplied. */
 function hasRoleBrainMustHave(entry: Change): boolean {
   return (
@@ -179,6 +230,18 @@ function applyChange(
   }
   if (entry.status === "answered" && entry.answer === null) {
     return { ok: false, reason: "answer_required" };
+  }
+  if (
+    item === "target_companies" &&
+    entry.status === "answered" &&
+    entry.origin === "member" &&
+    memberMessage !== null &&
+    companiesNamedAsExamples(
+      memberMessage,
+      (entry.answer?.companies ?? []).map((company) => company.name),
+    )
+  ) {
+    return { ok: false, reason: "named_as_examples_record_company_type" };
   }
   // Clearing what the Member gave is the Member's to ask for, so the agent
   // cannot reset it on its own and then fill it.

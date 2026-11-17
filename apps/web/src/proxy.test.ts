@@ -120,7 +120,12 @@ describe("root Auth proxy", () => {
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it.each(["/login", "/not-authorized", "/auth/callback"])(
+  it.each([
+    "/login",
+    "/not-authorized",
+    "/auth/callback",
+    "/auth/landing-session",
+  ])(
     "allows the Auth transition %s after session handling",
     async (pathname) => {
       refreshProxySession.mockResolvedValue(session("unavailable"));
@@ -131,6 +136,16 @@ describe("root Auth proxy", () => {
       expect(response.headers.get("x-test-session-applied")).toBe("true");
     },
   );
+
+  it("allows the landing capability check without refreshing a session", async () => {
+    const response = await proxy(
+      new NextRequest("https://app.provena.test/auth/landing-session", {
+        method: "HEAD",
+      }),
+    );
+    await expectNext(response);
+    expect(refreshProxySession).not.toHaveBeenCalled();
+  });
 
   it("redirects an optimistic authenticated login request to the landing, which picks the home", async () => {
     refreshProxySession.mockResolvedValue(session("authenticated"));

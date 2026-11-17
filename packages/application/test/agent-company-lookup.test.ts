@@ -219,11 +219,29 @@ describe("runAgentCompanyLookup", () => {
     });
     expect(tooLong.calls).toEqual(["gate"]);
 
+    // Five lookups that start together wake together; the last one loses
+    // four rounds before the gate admits it, and is still sent.
+    const crowded = setup({
+      admissions: [
+        ...Array.from({ length: 4 }, () => ({
+          outcome: "waiting" as const,
+          retryAfterMs: 100,
+        })),
+        { admissionId: id(9), outcome: "admitted" },
+      ],
+    });
+    expect(
+      await runAgentCompanyLookup(crowded.dependencies, command),
+    ).toMatchObject({ ok: true });
+    expect(crowded.sleeps).toEqual([100, 100, 100, 100]);
+
+    // It tries once more than a turn can have lookups, then gives up unsent.
     const forever = setup({
       admissions: [
-        { outcome: "waiting", retryAfterMs: 100 },
-        { outcome: "waiting", retryAfterMs: 100 },
-        { outcome: "waiting", retryAfterMs: 100 },
+        ...Array.from({ length: 11 }, () => ({
+          outcome: "waiting" as const,
+          retryAfterMs: 100,
+        })),
         { admissionId: id(9), outcome: "admitted" },
       ],
     });
@@ -232,7 +250,7 @@ describe("runAgentCompanyLookup", () => {
     ).toMatchObject({
       code: "unavailable",
     });
-    expect(forever.calls).toEqual(["gate", "gate", "gate"]);
+    expect(forever.calls).toEqual(Array.from({ length: 11 }, () => "gate"));
 
     const closed = setup({ admissions: [{ outcome: "unavailable" }] });
     expect(
@@ -347,6 +365,34 @@ describe("runAgentCompanyLookup", () => {
     });
   });
 
+  it("stops waiting for the gate once a provider call would no longer fit the budget", async () => {
+    let elapsed = 0;
+    const base = new Date("2026-11-14T12:00:00.000Z").getTime();
+    const fixture = setup({
+      admissions: [
+        ...Array.from({ length: 10 }, () => ({
+          outcome: "waiting" as const,
+          retryAfterMs: 2_000,
+        })),
+        { admissionId: id(9), outcome: "admitted" },
+      ],
+    });
+    const result = await runAgentCompanyLookup(
+      {
+        ...fixture.dependencies,
+        now: () => new Date(base + elapsed),
+        sleep: async (ms) => {
+          elapsed += ms;
+        },
+      },
+      command,
+    );
+    expect(result).toMatchObject({ code: "unavailable", ok: false });
+    // Twenty seconds less the five a provider call needs leaves seven waits.
+    expect(elapsed).toBe(14_000);
+    expect(fixture.lookup).not.toHaveBeenCalled();
+  });
+
   it("counts the provider deadline from the start, so gate waits do not extend the call", async () => {
     let elapsed = 0;
     const base = new Date("2026-11-14T12:00:00.000Z").getTime();
@@ -435,6 +481,27 @@ describe("runAgentCompanyLookup", () => {
     );
     expect(capped.ok && capped.companies).toHaveLength(10);
     expect(capped).toMatchObject({ droppedCount: 2 });
+  });
+
+  it("counts results the adapter dropped as unreadable with its own drops", async () => {
+    const result = await runAgentCompanyLookup(
+      setup({
+        outcome: {
+          dispatched: true,
+          droppedCount: 2,
+          metadata: {
+            costMicroUsd: 7_000,
+            requestId: null,
+            retryAfterMs: null,
+          },
+          outcome: "accepted",
+          value: [row(), row({ providerCompanyId: null })],
+        },
+      }).dependencies,
+      command,
+    );
+    expect(result).toMatchObject({ droppedCount: 3, ok: true });
+    expect(result.ok && result.companies).toHaveLength(1);
   });
 
   it("normalises numbers and text it cannot trust to null or a bound", async () => {

@@ -1,6 +1,7 @@
 import {
   emptySourcingBrief,
   sourcingChecklistSpecV2Schema,
+  sourcingQueryPlanMaximumQueryLength,
   sourcingRunDefaultCostCapMicroUsd,
   type SourcingBrief,
 } from "@provena/contracts";
@@ -324,6 +325,32 @@ describe("compiling a brief into a search", () => {
     expect(JSON.stringify(spec)).not.toContain("150000");
   });
 
+  it("ranks the must-haves a Role Brain filled in on its own instead of requiring them", () => {
+    const { spec } = compiled(
+      readyBrief({
+        must_haves: {
+          answer: {
+            mustHaves: [
+              { origin: "role_brain", text: "Has run a sales team" },
+              { origin: "role_brain", text: "Writes sharp outbound email" },
+            ],
+          },
+          citations: [
+            { ordinal: 0, roleBrainVersionId: versionId, section: "must_have" },
+          ],
+          skipReason: null,
+          source: "role_brain",
+          status: "answered",
+        },
+      } as Partial<Items>),
+    );
+    expect(spec.requirements).toEqual([]);
+    expect(spec.ranking.map((criterion) => criterion.text)).toEqual([
+      "Has run a sales team",
+      "Writes sharp outbound email",
+    ]);
+  });
+
   it("adds the agent's preferences as ranking, deduplicated and capped at five", () => {
     const { spec } = compiled(
       readyBrief(),
@@ -445,6 +472,24 @@ describe("compiling a brief into a search", () => {
     ]);
     expect(only({ highGrowth: false })).toEqual([
       "Works at a company that is not a high-growth company",
+    ]);
+  });
+
+  it("drops a company-type description's closing stop before the next clause", () => {
+    const { spec } = compiled(
+      readyBrief({
+        company_type: answered({
+          any: false,
+          description: "Startups like Acme Corporation.",
+          fundingStages: [],
+          highGrowth: true,
+          industries: [],
+          minTotalRaisedUsd: null,
+        }),
+      } as Partial<Items>),
+    );
+    expect(spec.ranking.map((criterion) => criterion.text)).toEqual([
+      "Works at a company that matches Startups like Acme Corporation and is growing fast",
     ]);
   });
 
@@ -700,6 +745,154 @@ describe("compiling a brief into a search", () => {
         context,
       ),
     ).toEqual({ ok: false, refusal: { reason: "proposal_schema_invalid" } });
+  });
+
+  it("adds the brief's place, years and current target companies to every web search", () => {
+    const { spec } = compiled(
+      readyBrief({
+        location: answered({
+          any: false,
+          countryCodes: ["US"],
+          places: ["New York City, NY"],
+          relocationOk: true,
+          workMode: "onsite",
+        }),
+        seniority: answered({
+          any: false,
+          leadsTeam: false,
+          levels: ["junior", "mid"],
+          maxYears: 4,
+          minYears: 1,
+        }),
+        target_companies: answered(
+          companies(
+            [
+              ["exa-1", "Acme Corporation"],
+              ["exa-2", "Globex"],
+            ],
+            "current",
+          ),
+        ),
+      }),
+      input({
+        variants: [
+          { numResults: 40, query: "sales development representatives." },
+          { numResults: 30, query: "outbound business development reps" },
+        ],
+      }),
+    );
+    expect(spec.queryPlan.variants).toEqual([
+      {
+        numResults: 40,
+        query:
+          "sales development representatives, based in New York City, NY, with 1 to 4 years of experience, currently at Acme Corporation or Globex.",
+      },
+      {
+        numResults: 30,
+        query:
+          "outbound business development reps, based in New York City, NY, with 1 to 4 years of experience, currently at Acme Corporation or Globex.",
+      },
+    ]);
+  });
+
+  it("names the countries when the brief lists no place, and past employers for any quantifier", () => {
+    const { spec } = compiled(
+      readyBrief({
+        location: answered({
+          any: false,
+          countryCodes: ["US", "CA"],
+          places: [],
+          relocationOk: null,
+          workMode: "remote",
+        }),
+        seniority: answered({
+          any: false,
+          leadsTeam: null,
+          levels: [],
+          maxYears: null,
+          minYears: 5,
+        }),
+        target_companies: answered(companies([["exa-2", "Globex"]])),
+      }),
+    );
+    expect(spec.queryPlan.variants[0]?.query).toBe(
+      "account executives selling analytics software in Synthetic City, based in United States or Canada, with at least 5 years of experience, who have worked at Globex.",
+    );
+  });
+
+  it("leaves a web search alone when the brief requires nothing a search can scope, or it already says it", () => {
+    expect(compiled(readyBrief()).spec.queryPlan.variants).toEqual(
+      input().variants,
+    );
+    const brief = readyBrief({
+      seniority: answered({
+        any: false,
+        leadsTeam: null,
+        levels: [],
+        maxYears: 3,
+        minYears: null,
+      }),
+    });
+    const scoped = "account executives, with at most 3 years of experience.";
+    expect(
+      compiled(brief, input({ variants: [{ numResults: 10, query: scoped }] }))
+        .spec.queryPlan.variants[0]?.query,
+    ).toBe(scoped);
+  });
+
+  it("leaves out a part of the scope the web search already says", () => {
+    const brief = readyBrief({
+      location: answered({
+        any: false,
+        countryCodes: ["US"],
+        places: ["New York City"],
+        relocationOk: null,
+        workMode: "onsite",
+      }),
+      target_companies: answered(
+        companies(
+          [
+            ["exa-1", "Acme Corporation"],
+            ["exa-2", "Globex"],
+          ],
+          "current",
+        ),
+      ),
+    });
+    const { spec } = compiled(
+      brief,
+      input({
+        variants: [
+          { numResults: 10, query: "New York City SDRs at Acme Corporation" },
+          { numResults: 10, query: "SDRs at Acme Corporation or Globex" },
+        ],
+      }),
+    );
+    expect(spec.queryPlan.variants.map((variant) => variant.query)).toEqual([
+      "New York City SDRs at Acme Corporation, currently at Acme Corporation or Globex.",
+      "SDRs at Acme Corporation or Globex, based in New York City.",
+    ]);
+  });
+
+  it("keeps a scoped web search within what a stored search holds", () => {
+    const many = Array.from(
+      { length: 40 },
+      (_, index) =>
+        [`exa-${String(index)}`, `Company ${String(index)}`] as const,
+    );
+    const { spec } = compileSourcingBriefSearch(
+      readyBrief({ target_companies: answered(companies(many, "current")) }),
+      input({
+        variants: [{ numResults: 10, query: "a".repeat(240) }],
+      }),
+      {
+        ...context,
+        grounded: new Map(many.map(([id, name]) => [id, name])),
+      },
+    ) as Extract<ReturnType<typeof compileSourcingBriefSearch>, { ok: true }>;
+    expect(spec.queryPlan.variants[0]?.query).toHaveLength(
+      sourcingQueryPlanMaximumQueryLength,
+    );
   });
 
   it("refuses a school the provider's wire format cannot carry, as an invalid spec", () => {

@@ -699,8 +699,8 @@ describe("the questions of a card", () => {
     expect(parse(companiesQuestion({ itemKey: "location" }))).toBe(false);
     expect(parse(seniorityQuestion({ kind: "companies" }))).toBe(false);
     expect(parse(seniorityQuestion({ extra: 1 }))).toBe(false);
-    expect(parse(seniorityQuestion({ text: "x".repeat(201) }))).toBe(false);
-    expect(parse(seniorityQuestion({ text: "x".repeat(200) }))).toBe(true);
+    expect(parse(seniorityQuestion({ text: "x".repeat(301) }))).toBe(false);
+    expect(parse(seniorityQuestion({ text: "x".repeat(300) }))).toBe(true);
     expect(parse(seniorityQuestion({ text: " " }))).toBe(false);
     expect(parse(seniorityQuestion({ recommendedFrom: undefined }))).toBe(
       false,

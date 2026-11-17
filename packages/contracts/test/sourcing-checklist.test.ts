@@ -1894,7 +1894,7 @@ describe("evidence v6 and the evaluator version (PRO-343)", () => {
   });
 
   it("exports the evaluator version the database stores in evidence", () => {
-    expect(sourcingChecklistEvaluatorVersion).toBe(3);
+    expect(sourcingChecklistEvaluatorVersion).toBe(4);
   });
 
   it("accepts a v6 row with a positive integer or null evaluator version", () => {
@@ -2908,8 +2908,8 @@ describe("evidence v7 (search-provider evidence)", () => {
     ).toBe(false);
   });
 
-  it("keeps v6 readable and writes v7 under evaluator version 3", () => {
-    expect(sourcingChecklistEvaluatorVersion).toBe(3);
+  it("keeps v6 readable and writes v7 under evaluator version 4", () => {
+    expect(sourcingChecklistEvaluatorVersion).toBe(4);
     const v6Row = {
       schemaVersion: 6,
       closeness: 1,

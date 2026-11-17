@@ -91,6 +91,11 @@ auditConfig:
     # dependency-audit-contract.test.ts permits only that exact legacy version
     # or patched modern versions, preserving the legacy callable API.
     - GHSA-g3hv-75wg-m249
+    # picomatch 4.0.7 is the newest release and GHSA-fc5q-39xc-vjpf names no
+    # patched version. Its backtracking needs an attacker-chosen glob pattern;
+    # Provena calls no glob matcher, and the only runtime paths (next-intl's
+    # message watcher and @sentry/nextjs's Rollup plugins) match fixed build patterns.
+    - GHSA-fc5q-39xc-vjpf
 
 minimumReleaseAgeExclude:
   - openai@7.9.0

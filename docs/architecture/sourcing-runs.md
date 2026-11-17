@@ -281,7 +281,7 @@ Tables `app.company_facts` (key `provider_company_id`),
   does not report absence.
 - `CompanyFactsView.provider` lets the evaluator read a snapshot under the rules
   of the provider that wrote it. Evidence schema 7 records `provider` and
-  `profileSchemaVersion`; evaluator version 3 reads both Crust profiles (schemas
+  `profileSchemaVersion`; evaluator version 4 reads both Crust profiles (schemas
   3 and 4) and Exa profiles (schema 5). A version 1 spec still evaluates over
   either.
 
@@ -354,6 +354,13 @@ Tables `app.company_facts` (key `provider_company_id`),
   null `evaluatorVersion`. A change to either output must bump its constant,
   and `sourcing-profile-projection.test.ts` pins the projection bytes. Version 3
   added the `person_country` rule, which the Known gaps section describes; rows scored under version 2 keep it.
+  Version 4 counts `years_of_experience` from professional work: a job whose
+  title marks an internship or student work (intern, co-op, student, summer,
+  part-time) is left out, and a first counted job begun while studying counts
+  from the end of the first degree, a bare graduation year reading as June.
+  A job begun at least four years before that degree started is a career of
+  its own and still counts (a school-age or gap-year job does not), and a
+  profile with no such titles or school dates reads as before.
   `criterion_evaluations.evidence_json` stays `{"schemaVersion":1}`.
 - Blend: `sourcing-judgement-blend.ts` combines preference judgements with
   signals using weighted tiers.

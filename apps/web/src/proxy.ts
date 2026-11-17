@@ -7,7 +7,12 @@ const operationalPaths = new Set(["/api/health", "/api/ready"]);
  * JSON 401 would answer Slack's retry loop instead.
  */
 const providerIngressPaths = new Set(["/api/slack/events"]);
-const authTransitionPaths = new Set(["/auth/callback", "/not-authorized"]);
+const landingSessionPath = "/auth/landing-session";
+const authTransitionPaths = new Set([
+  "/auth/callback",
+  landingSessionPath,
+  "/not-authorized",
+]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -55,7 +60,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (
     isStaticPath(pathname) ||
     operationalPaths.has(pathname) ||
-    providerIngressPaths.has(pathname)
+    providerIngressPaths.has(pathname) ||
+    (pathname === landingSessionPath && request.method === "HEAD")
   ) {
     return NextResponse.next();
   }

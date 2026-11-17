@@ -461,6 +461,28 @@ describe("ConversationView", () => {
       expect(within(log).getByText("Working")).toBeVisible();
     });
 
+    it("names the step the agent is on instead of drawing a card for it", () => {
+      mocks.state.live = live({
+        blocks: [
+          {
+            key: "lookup",
+            part: {
+              call: {
+                kind: "company_lookup_results",
+                state: { status: "running" },
+                toolCallId: "lookup",
+              },
+              type: "tool",
+            },
+          },
+        ],
+      });
+      render(view());
+      const log = screen.getByRole("log");
+      expect(within(log).getByText("Looking up companies")).toBeVisible();
+      expect(within(log).queryByText("Working")).toBeNull();
+    });
+
     it("stops the live turn from the composer", () => {
       mocks.state.live = live();
       render(view());
@@ -532,7 +554,7 @@ describe("ConversationView", () => {
     ).toBeVisible();
   });
 
-  it("draws a tool result in the transcript", () => {
+  it("keeps the agent's own step under What I checked, one click away", () => {
     const block: ConversationBlock = {
       key: "tool",
       part: {
@@ -545,6 +567,8 @@ describe("ConversationView", () => {
       },
     };
     render(view({}, [turn(1, { blocks: [block] })]));
+    expect(screen.queryByText("Signed in as Synthetic Owner")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "What I checked (1)" }));
     expect(screen.getByText("Signed in as Synthetic Owner")).toBeVisible();
   });
 
@@ -589,6 +613,12 @@ describe("ConversationView", () => {
     it("shows an earlier proposal as replaced once a newer one for the Role arrives, and what changed in the newer one", async () => {
       render(view({}, twoProposals));
 
+      // The replaced proposal is one line until the Member opens it.
+      expect(
+        await screen.findAllByRole("group", { name: "Is this who you want?" }),
+      ).toHaveLength(1);
+      expect(screen.getByText("Replaced by a newer search")).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Show it" }));
       const cards = await screen.findAllByRole("group", {
         name: "Is this who you want?",
       });
@@ -648,6 +678,7 @@ describe("ConversationView", () => {
         ]),
       );
 
+      fireEvent.click(await screen.findByRole("button", { name: "Show it" }));
       const [older] = await screen.findAllByRole("group", {
         name: "Is this who you want?",
       });
@@ -659,7 +690,7 @@ describe("ConversationView", () => {
     it("sends the Member's request for changes into this chat as their message", async () => {
       render(view({}, twoProposals));
 
-      const [, newer] = await screen.findAllByRole("group", {
+      const [newer] = await screen.findAllByRole("group", {
         name: "Is this who you want?",
       });
       fireEvent.click(

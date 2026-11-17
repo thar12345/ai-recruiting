@@ -10,6 +10,7 @@
 
 import {
   agentCompanyLookupBudgetMilliseconds,
+  agentCompanyLookupMaximumPerTurn,
   agentCompanyLookupMaximumDomainLength,
   agentCompanyLookupMaximumResults,
   agentCompanyLookupRequestSchema,
@@ -79,8 +80,15 @@ export type AgentCompanyLookupResult =
       ok: false;
     }>;
 
-/** The same waits the chat's company lookup has always used on the shared gate. */
-const maximumGateAttempts = 3;
+/**
+ * The shared gate admits one Exa request per spacing interval, and a turn's
+ * lookups often start together, waking together each time; one wins each round.
+ * So a lookup may try once more than a turn can have lookups, never waits
+ * longer than this at a time, and stops once a provider call would no longer fit
+ * the budget. Three tries left the fourth of five parallel lookups refused
+ * without ever being sent.
+ */
+const maximumGateAttempts = agentCompanyLookupMaximumPerTurn + 1;
 const maximumGateWaitMilliseconds = 2_000;
 /** A provider call with less time than this left is not worth paying for. */
 const minimumProviderMilliseconds = 5_000;
@@ -194,18 +202,21 @@ function wholeNumber(value: number | null, maximum: number): number | null {
 /** Waits for the shared gate for at most a few short intervals. */
 async function admit(
   dependencies: AgentCompanyLookupDependencies,
+  latestWaitEnd: Date,
 ): Promise<
   | Readonly<{ admissionId: string; outcome: "admitted" }>
   | Readonly<{ outcome: "unavailable" }>
 > {
   const sleep = dependencies.sleep ?? defaultSleep;
+  const now = dependencies.now ?? (() => new Date());
   for (let attempt = 1; ; attempt += 1) {
     const admission = await dependencies.admission.admitExaCompanyLookup();
     if (admission.outcome === "admitted") return admission;
     if (
       admission.outcome !== "waiting" ||
       attempt >= maximumGateAttempts ||
-      admission.retryAfterMs > maximumGateWaitMilliseconds
+      admission.retryAfterMs > maximumGateWaitMilliseconds ||
+      now().getTime() + admission.retryAfterMs > latestWaitEnd.getTime()
     ) {
       return Object.freeze({ outcome: "unavailable" as const });
     }
@@ -240,7 +251,10 @@ export async function runAgentCompanyLookup(
     now().getTime() + agentCompanyLookupBudgetMilliseconds,
   );
 
-  const admission = await admit(dependencies);
+  const admission = await admit(
+    dependencies,
+    new Date(deadline.getTime() - minimumProviderMilliseconds),
+  );
   if (admission.outcome !== "admitted") return failed("unavailable");
   if (deadline.getTime() - now().getTime() < minimumProviderMilliseconds) {
     return failed("unavailable");
@@ -304,7 +318,8 @@ export async function runAgentCompanyLookup(
 
   const kept: AgentCompanyLookupCompany[] = [];
   const seen = new Set<string>();
-  let droppedCount = 0;
+  // Rows the adapter could not read count as dropped too.
+  let droppedCount = outcome.droppedCount ?? 0;
   for (const row of outcome.value) {
     if (
       row.providerCompanyId === null ||

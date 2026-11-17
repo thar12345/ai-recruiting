@@ -162,6 +162,9 @@ export type ExaCallOutcome<Value> =
       value: Value;
       metadata: ExaCallMetadata;
       dispatched: true;
+      /** Results the adapter left out because their entity failed its schema;
+       * absent when it left out none. Only the company lookup drops any. */
+      droppedCount?: number;
     }>
   | Readonly<{
       outcome: "failed";

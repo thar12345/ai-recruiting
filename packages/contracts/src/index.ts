@@ -751,6 +751,7 @@ export {
   sourcingBriefMaximumOptions,
   sourcingBriefMaximumPlaces,
   sourcingBriefMaximumQuestions,
+  sourcingBriefMaximumOptionLabelLength,
   sourcingBriefMaximumQuestionTextLength,
   sourcingBriefMaximumTextLength,
   sourcingBriefMustHavesAnswerSchema,
