@@ -184,10 +184,13 @@ test("routine root commands use isolation without changing release builds", asyn
     "test:e2e",
     "test:e2e:production",
     "test:e2e:development",
+    "test:e2e:ci",
+    "test:e2e:ci:production",
+    "test:e2e:ci:gates",
   ]) {
     assert.match(
       packageJson.scripts[command] ?? "",
-      /require-provider-free-ports/u,
+      /^tsx scripts\/test\/require-provider-free-ports\.ts && pnpm local:members:require-empty && /u,
     );
   }
   assert.doesNotMatch(packageJson.scripts.build ?? "", /provider-free/u);

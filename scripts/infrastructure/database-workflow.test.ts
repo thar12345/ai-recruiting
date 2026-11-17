@@ -18,6 +18,12 @@ const packageJson = JSON.parse(
     "utf8",
   ),
 ) as { readonly scripts: Readonly<Record<string, string>> };
+const webPackageJson = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("../../apps/web/package.json", import.meta.url)),
+    "utf8",
+  ),
+) as { readonly scripts: Readonly<Record<string, string>> };
 
 function scriptSteps(source: string): readonly string[] {
   return [...source.matchAll(/^ {8}run: pnpm ([a-z][^\r\n]+)$/gmu)]
@@ -73,7 +79,69 @@ test("the full regression retains recovery, integration and later concurrency in
     "test:slack-decision-concurrency",
   ]);
   assert.match(regressionWorkflow, /schedule:[\s\S]*workflow_dispatch:/u);
-  assert.match(regressionWorkflow, /pnpm test:e2e:ci/u);
+});
+
+test("full browser regression runs two isolated lanes without cancelling the other on failure", () => {
+  const browser = regressionWorkflow.slice(
+    regressionWorkflow.indexOf("  browser:"),
+  );
+  assert.match(browser, /runs-on: ubuntu-24\.04/u);
+  assert.match(browser, /timeout-minutes: 75/u);
+  assert.match(
+    browser,
+    /strategy:\n {6}fail-fast: false\n {6}max-parallel: 2\n {6}matrix:\n {8}lane: \[production, gates\]/u,
+  );
+  assert.match(
+    browser,
+    /- run: pnpm local:setup\n {6}- run: pnpm test:e2e:install\n {6}- run: pnpm test:e2e:ci:\$\{\{ matrix\.lane \}\}/u,
+  );
+  assert.match(
+    browser,
+    /if: always\(\)[\s\S]*name: regression-browser-\$\{\{ matrix\.lane \}\}-\$\{\{ github\.run_attempt \}\}/u,
+  );
+});
+
+test("browser CI groups partition all eight configurations and the sequential entry builds once", () => {
+  const expectedGroups = {
+    production: ["playwright.config.ts"],
+    gates: [
+      "playwright.publish.config.ts",
+      "playwright.sending-release.config.ts",
+      "playwright.slack.config.ts",
+      "playwright.triage.config.ts",
+      "playwright.triage-reply-gate-off.config.ts",
+      "playwright.chat-everyone.config.ts",
+      "playwright.dev.config.ts",
+    ],
+  };
+  const configurations: string[] = [];
+  for (const [lane, expected] of Object.entries(expectedGroups)) {
+    const script = `test:e2e:ci:${lane}`;
+    const commands = (webPackageJson.scripts[script] ?? "").split(" && ");
+    assert.deepEqual(
+      commands,
+      expected.map((config) => `playwright test --config=${config}`),
+    );
+    configurations.push(
+      ...commands.map((command) =>
+        command.replace("playwright test --config=", ""),
+      ),
+    );
+    assert.equal(
+      packageJson.scripts[script],
+      `tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm build:test && pnpm --filter @provena/web ${script}`,
+    );
+  }
+  assert.equal(configurations.length, 8);
+  assert.equal(new Set(configurations).size, 8);
+  assert.equal(
+    packageJson.scripts["test:e2e:ci"],
+    "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:ci",
+  );
+  assert.equal(
+    webPackageJson.scripts["test:e2e:ci"],
+    "pnpm --workspace-root run build:test && pnpm test:e2e:ci:production && pnpm test:e2e:ci:gates",
+  );
 });
 
 test("the checked enrollment-control lane executes reply, Triage and reply-send concurrency", () => {

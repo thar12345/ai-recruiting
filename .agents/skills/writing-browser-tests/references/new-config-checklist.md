@@ -28,8 +28,8 @@ Do all of these in the same change.
 4. Register the scripts in `apps/web/package.json`.
    - Add `test:e2e:<name>`: `playwright test --config=playwright.<name>.config.ts`. Prefix it with `pnpm --workspace-root run build:test &&` only when it is the first server-backed script to run after a build. Later scripts reuse the build (see the sending-release and slack scripts).
    - Add `pnpm test:e2e:<name>` to the `test:e2e` chain. Contract tests pin the tail of this string with a regular expression, so keep the order they expect or update them.
-   - Add `playwright test --config=playwright.<name>.config.ts` to the `test:e2e:ci` chain.
-5. Root `package.json`: no new script is needed. `test:e2e`, `test:e2e:production`, `test:e2e:development` and `test:e2e:ci` wrap the web scripts, and there is no per-suite root wrapper. Add a root wrapper only if the existing ones stop covering the suite. A root wrapper must repeat the two preflights (`tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty`).
+   - Add `playwright test --config=playwright.<name>.config.ts` to exactly one CI group. `test:e2e:ci:production` contains the production config; `test:e2e:ci:gates` contains publish, sending-release, Slack, Triage, reply-gate-off, chat-everyone and development, in that order. Keep chat-everyone before development and shared-port suites sequential. `test:e2e:ci` builds once and invokes both groups. Update the exact partition contract in `scripts/infrastructure/database-workflow.test.ts` when adding a config.
+5. Root `package.json`: no new script is needed. `test:e2e`, `test:e2e:production`, `test:e2e:development`, `test:e2e:ci`, `test:e2e:ci:production` and `test:e2e:ci:gates` wrap the web scripts. The two CI group wrappers build once after both preflights; their web scripts reuse that build. Add a root wrapper only if the existing ones stop covering the suite. A root wrapper must repeat the two preflights (`tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty`).
 6. Add a browser-contract test at `apps/web/src/features/<feature>/<name>-browser-contract.test.ts`. Model it on:
    - `apps/web/src/features/triage/triage-browser-contract.test.ts` (gate-on suite plus gate-off sibling)
    - `apps/web/src/features/companies/slack-browser-contract.test.ts`
@@ -40,11 +40,11 @@ Do all of these in the same change.
    - `webServer` command, `env` (spread `PROVIDER_FREE_TEST_OVERRIDES`, then `APP_ORIGIN` and the gates), `reuseExistingServer: false` and `url`,
    - that provider keys and execution gates stay blank,
    - that every other suite's server keeps your gate off (add the new config to the `it.each` list in the Triage contract when it concerns a Triage gate),
-   - the `test:e2e` and `test:e2e:ci` script strings,
+   - the `test:e2e` and owning CI group script strings, with `test:e2e:ci` retaining both groups,
    - that production's `testIgnore` lists the new specs.
 
-7. Decide on CI smoke (SKILL.md step 5). If a critical journey lives in the new suite, add a `run_selected` line to the `gates` case in `scripts/ci-browser-smoke.sh`. No workflow edit is needed: `browser_gates` in `.github/workflows/ci.yml` already runs that case and nightly `pnpm test:e2e:ci` runs the whole chain.
-8. If the suite needs a hand-started service or spends provider budget, say so in the config header and keep it out of `test:e2e`, `test:e2e:ci` and every workflow. That is a decision to raise with the user first; provider-backed runs belong in the owner-approved scripts under `scripts/local/`.
+7. Decide on CI smoke (SKILL.md step 5). If a critical journey lives in the new suite, add a `run_selected` line to the `gates` case in `scripts/ci-browser-smoke.sh`. No workflow edit is needed: `browser_gates` in `.github/workflows/ci.yml` already runs that case and the two nightly CI groups cover the full chain on separate runners and databases.
+8. If the suite needs a hand-started service or spends provider budget, say so in the config header and keep it out of `test:e2e`, `test:e2e:ci`, both CI groups and every workflow. That is a decision to raise with the user first; provider-backed runs belong in the owner-approved scripts under `scripts/local/`.
 
 ## Why each place exists
 

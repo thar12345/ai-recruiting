@@ -20,7 +20,9 @@
     "test:e2e:triage": "playwright test --config=playwright.triage.config.ts",
     "test:e2e:triage-reply-gate-off": "playwright test --config=playwright.triage-reply-gate-off.config.ts",
     "test:e2e:chat-everyone": "playwright test --config=playwright.chat-everyone.config.ts",
-    "test:e2e:ci": "pnpm --workspace-root run build:test && playwright test && playwright test --config=playwright.publish.config.ts && playwright test --config=playwright.sending-release.config.ts && playwright test --config=playwright.slack.config.ts && playwright test --config=playwright.triage.config.ts && playwright test --config=playwright.triage-reply-gate-off.config.ts && playwright test --config=playwright.chat-everyone.config.ts && playwright test --config=playwright.dev.config.ts"
+    "test:e2e:ci": "pnpm --workspace-root run build:test && pnpm test:e2e:ci:production && pnpm test:e2e:ci:gates",
+    "test:e2e:ci:production": "playwright test --config=playwright.config.ts",
+    "test:e2e:ci:gates": "playwright test --config=playwright.publish.config.ts && playwright test --config=playwright.sending-release.config.ts && playwright test --config=playwright.slack.config.ts && playwright test --config=playwright.triage.config.ts && playwright test --config=playwright.triage-reply-gate-off.config.ts && playwright test --config=playwright.chat-everyone.config.ts && playwright test --config=playwright.dev.config.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
