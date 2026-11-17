@@ -152,7 +152,11 @@ Neither migrations nor workers invoke it automatically.
 - Dedupe: a content-derived key (`deriveInstantlyDeliveryKey`) plus the payload
   SHA-256 in `webhook_dedupe_keys` for a bounded window, because retries carry the
   original timestamps.
-- Storage: raw payloads go to `webhook_inbox.payload_json`. After retention,
+- Privacy admission precedes payload, dedupe and outbox storage. A known
+  mailbox is required; client-connected mail also needs immutable recipient
+  ownership predating the event. Missing-mailbox informational events are
+  ignored. The guard is `private.sending_mail_is_in_scope`.
+- Storage: admitted raw payloads go to `webhook_inbox.payload_json`. After retention,
   `redact-webhook-payloads-v1` replaces it with a redaction marker and keeps the
   hash, routing and outcome. Pending rows past retention dead-letter first.
   Outbound evidence acknowledgements are redacted on a longer window.
@@ -166,6 +170,12 @@ Neither migrations nor workers invoke it automatically.
   `packages/application/src/sending/`: `send-observation.ts`, `bounce-application.ts`,
   `complaint-application.ts`, `reply-capture.ts` and `observation-router.ts`.
   Attribution reads only the version stored on the execution.
+- Client mailbox privacy admission also guards observation and lower-level
+  reply writers, including content attachment to legacy observations. Ignored
+  inbound history advances its cursor without persisting an observation.
+  Historical disconnected owners remain eligible for late outreach replies.
+  Provisioned mailboxes retain unmatched reply capture. The boundary is in
+  `supabase/migrations/20261117030958_guard_client_mailbox_inbound_privacy.sql`.
 - Replies use `private.find_enrollment_for_reply` to compare the provider match
   with all historical owners of that mailbox and recipient on the connection,
   including any owner of a different actual reply sender address.

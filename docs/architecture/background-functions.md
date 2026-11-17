@@ -44,6 +44,7 @@ Schedules are in each function definition.
 | `enrich-campaign-member-v1` F     | `campaign-member.enrich.requested.v1`      | Enrich one member under SQL admission. Not an outbox event; schema in `packages/contracts/src/enrichment-events.ts`. |
 | `draft-campaign-copy-v1` F        | `campaign-copy.draft.requested.v1`         | AI sequence draft.                                                                                                   |
 | `provision-role-sending-v1`       | `role-sending.setup` and `.mailbox` events | Order a done-for-you domain or mailbox.                                                                              |
+| `connect-client-mailboxes-v1`     | cron                                       | Advance durable Google connection or disconnect intent, then observe newly connected accounts.                       |
 | `launch-campaign-v1` F            | `provider-campaign.launch.requested.v1`    | Create inactive provider campaigns.                                                                                  |
 | `join-ready-sending-mailboxes-v1` | cron                                       | Join ready mailboxes to campaigns.                                                                                   |
 | `execute-provider-command-v1` F   | `provider-command.execute.requested.v1`    | Ordered campaign controls and day authorization.                                                                     |

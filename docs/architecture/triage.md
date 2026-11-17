@@ -15,7 +15,11 @@ are in [slack-client-approval.md](slack-client-approval.md).
    or `record_unattributed_inbound`, binds the conversation thread, and writes
    `app.reply_classification_handoffs` plus the outbox event
    `provena/reply.classify.requested.v1`. The provider history poll is a second
-   path into the same reducer.
+   path into the same reducer. Client mailbox content must first pass Sending's
+   historical-recipient privacy admission. Mail from unknown recipients or
+   predating outreach does not reach the Triage thread, classifier or draft
+   inputs. Other correspondence with a previously contacted person can pass
+   this admission because reliable outreach thread evidence may be absent.
 2. **Thread opens in SQL.** The trigger `replies_open_triage_thread`
    (`private.open_triage_thread_on_reply`) sets the conversation's
    `triage_state = 'unread'`, bumps `triage_lock_version` and, for a handled

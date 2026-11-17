@@ -29,6 +29,11 @@ const navigation = vi.hoisted(() => ({
   router: { refresh: vi.fn() },
 }));
 
+vi.mock("../client-mailbox-actions", () => ({
+  createClientMailboxInvitationAction: vi.fn(),
+  mutateClientMailboxAction: vi.fn(),
+  loadClientMailboxRemediationAction: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => navigation.router,
 }));
@@ -96,6 +101,7 @@ function isoHoursBefore(hours: number): string {
 
 function inbox(overrides: Partial<OutreachInboxView> = {}): OutreachInboxView {
   return Object.freeze({
+    origin: "provisioned",
     effectiveDailyCap: 15,
     elapsedHours: 500,
     email: "sarah@warpcareers.com",
@@ -310,6 +316,57 @@ describe("SendingSetupCard", () => {
     expect(navigation.router.refresh).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["no_domain", "no_inbox", "order_failed"] as const)(
+    "refreshes pending connected inbox health in the %s state",
+    (state) => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const rendered = renderWithIntl(
+        <SendingSetupCard
+          view={view({
+            domain:
+              state === "no_domain"
+                ? null
+                : domain({
+                    status: state === "order_failed" ? "failed" : "ready",
+                  }),
+            state,
+            summaryLine:
+              state === "no_domain"
+                ? null
+                : { kind: "needs_attention", reason: "no_inbox" },
+            inboxes: [
+              inbox({
+                origin: "client_connected",
+                sendable: false,
+                unusableReason: "account_unavailable",
+              }),
+            ],
+          })}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(20_000));
+      expect(navigation.router.refresh).toHaveBeenCalledTimes(2);
+
+      rendered.rerender(
+        <SendingSetupCard
+          view={view({
+            domain: null,
+            state: "ready",
+            summaryLine: null,
+            inboxes: [inbox({ origin: "client_connected", sendable: true })],
+          })}
+        />,
+      );
+      act(() => vi.advanceTimersByTime(59_000));
+      expect(navigation.router.refresh).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(navigation.router.refresh).toHaveBeenCalledTimes(3);
+    },
+  );
+
   it("pauses background refreshes while hidden and refreshes on return", () => {
     vi.useFakeTimers();
     onTestFinished(() => {
@@ -496,7 +553,9 @@ describe("SendingSetupCard", () => {
 
     expect(screen.getByRole("button", { name: "Setup Sending" })).toBeEnabled();
     expect(
-      screen.getByText(/no sending domain for this role yet/iu),
+      screen.getByText(
+        sendingCopy.noDomainDescription.replace("{company}", "Warp"),
+      ),
     ).toBeVisible();
   });
 
@@ -1296,6 +1355,174 @@ describe("LaunchCard", () => {
     expect(screen.getByText("3 gates are not met.")).toBeVisible();
   });
 
+  it.each([
+    [
+      "provider check",
+      { unusableReason: "account_unavailable" },
+      "inbox_unusable",
+      sendingCopy.connectedInbox.unavailable,
+    ],
+    [
+      "identity",
+      { identityStatus: "pending", unusableReason: null },
+      "sender_identity",
+      sendingCopy.inbox.gates.identityPending,
+    ],
+    [
+      "provider limit",
+      { unusableReason: "provider_capacity_unknown" },
+      "inbox_unusable",
+      sendingCopy.connectedInbox.capacityUnknown,
+    ],
+  ] as const)(
+    "explains a connected mailbox's %s blocker without requiring a domain or warm-up",
+    (_state, overrides, gate, detail) => {
+      renderWithIntl(
+        <LaunchCard
+          runtimeAvailable
+          view={view({
+            domain: null,
+            state: "no_domain",
+            inboxes: [
+              inbox({
+                origin: "client_connected",
+                sendable: false,
+                warmupStatus: "not_started",
+                safeToSendAt: null,
+                ...overrides,
+              }),
+            ],
+            launchGates: [gate],
+          })}
+        />,
+      );
+      expect(
+        screen.getByLabelText(sendingCopy.launch.gates.connectedInbox),
+      ).not.toBeChecked();
+      expect(screen.getByText(detail)).toBeVisible();
+      expect(
+        screen.queryByLabelText(sendingCopy.launch.gates.warmedInbox),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(sendingCopy.launch.gates.noDomain),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(sendingCopy.launch.gates.warmingUnknown),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: sendingCopy.launch.action }),
+      ).toBeDisabled();
+    },
+  );
+
+  it.each([false, true])(
+    "keeps a ready connected mailbox subject to sending approval (%s)",
+    (approved) => {
+      const mailbox = inbox({ origin: "client_connected", safeToSendAt: null });
+      renderWithIntl(
+        <LaunchCard
+          runtimeAvailable
+          progress={{
+            ...pauseProgress("paused"),
+            campaignStatus: known("draft"),
+            sendingApprovalRecorded: approved,
+            providerCampaigns: [],
+            mailboxes: [],
+          }}
+          view={view({
+            domain: null,
+            inboxes: [mailbox],
+            launchGates: [],
+            state: "published",
+          })}
+        />,
+      );
+      expect(
+        screen.getByLabelText(sendingCopy.launch.gates.connectedInbox),
+      ).toBeChecked();
+      expect(
+        screen.getByText(
+          sendingCopy.launch.gates.inboxReady.replace("{inbox}", mailbox.email),
+        ),
+      ).toBeVisible();
+      const button = screen.getByRole("button", {
+        name: sendingCopy.launch.action,
+      });
+      if (approved) expect(button).toBeEnabled();
+      else expect(button).toBeDisabled();
+    },
+  );
+
+  it("uses the selected provisioned mailbox's gate when a role also has a connected inbox", () => {
+    renderWithIntl(
+      <LaunchCard
+        view={view({
+          inboxes: [
+            notStartedInbox(),
+            inbox({
+              id: "99999999-9999-4999-8999-999999999999",
+              origin: "client_connected",
+              sendable: false,
+              unusableReason: "account_unavailable",
+            }),
+          ],
+          launchGates: ["warmup_not_started"],
+          state: "warming",
+        })}
+      />,
+    );
+    expect(
+      screen.getByLabelText(sendingCopy.launch.gates.warmedInbox),
+    ).not.toBeChecked();
+    expect(
+      screen.getByText(sendingCopy.launch.gates.warmingUnknown),
+    ).toBeVisible();
+    expect(
+      screen.queryByLabelText(sendingCopy.launch.gates.connectedInbox),
+    ).not.toBeInTheDocument();
+  });
+
+  it("reports a connected mailbox becoming unavailable during launch without a warm-up instruction", async () => {
+    mocks.launchCampaignAction.mockResolvedValue({
+      status: "blocked",
+      block: {
+        unmet: ["inbox_unusable"],
+        healthScore: null,
+        minimumHealthScore: 90,
+        minimumWarmupHours: 96,
+        safeToSendAt: null,
+      },
+    });
+    renderWithIntl(
+      <LaunchCard
+        runtimeAvailable
+        progress={{
+          ...pauseProgress("paused"),
+          campaignStatus: known("draft"),
+          providerCampaigns: [],
+          mailboxes: [],
+        }}
+        view={view({
+          domain: null,
+          inboxes: [inbox({ origin: "client_connected" })],
+          launchGates: [],
+          state: "published",
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: sendingCopy.launch.action }),
+    );
+    expect(
+      await screen.findByText(
+        sendingCopy.launch.reasons.connectedInboxUnusable,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(sendingCopy.launch.reasons.inboxUnusable),
+    ).not.toBeInTheDocument();
+  });
+
   it("reports a warming inbox as the unmet warm-up gate", () => {
     renderWithIntl(
       <LaunchCard
@@ -2019,8 +2246,7 @@ describe("SetupSendingDialog", () => {
     expect(mocks.setupRoleSendingAction).not.toHaveBeenCalled();
   });
 
-  // A Role holds at most three mailboxes: three at fifteen a day is the
-  // forty-five the weekly approval target assumes.
+  // Each sending domain can provision at most three mailboxes.
   it("stops the CPL adding a fourth mailbox", () => {
     openSetupDialog();
 
@@ -2534,21 +2760,22 @@ describe("adding a mailbox from the sending card", () => {
     expect(addTrigger()).toBeVisible();
   });
 
-  // A domain still `requested` has nothing for the provider to attach an
-  // account to, and a failed or retired one never will, so the control is
-  // absent rather than disabled.
   it.each([["requested" as const], ["failed" as const], ["retired" as const]])(
-    "hides the control on a %s domain",
+    "keeps existing-mailbox choices but disables ordering on a %s domain",
     (status) => {
       renderWithIntl(
         <SendingSetupCard view={view({ domain: domain({ status }) })} />,
       );
 
-      expect(addTrigger()).toBeNull();
+      expect(addTrigger()).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+      expect(
+        screen.getByRole("button", { name: "Order new mailbox" }),
+      ).toBeDisabled();
     },
   );
 
-  it("hides the control once the Role holds three live mailboxes", () => {
+  it("keeps existing-mailbox choices at the provisioned mailbox ceiling", () => {
     renderWithIntl(
       <SendingSetupCard
         view={view({
@@ -2561,7 +2788,39 @@ describe("adding a mailbox from the sending card", () => {
       />,
     );
 
-    expect(addTrigger()).toBeNull();
+    expect(addTrigger()).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+    expect(
+      screen.getByRole("button", { name: "Order new mailbox" }),
+    ).toBeDisabled();
+  });
+
+  it("does not count connected emails against purchased mailbox slots", () => {
+    renderWithIntl(
+      <SendingSetupCard
+        view={view({
+          inboxes: [
+            inbox(),
+            liveInbox("22222222-2222-4222-8222-222222222222"),
+            inbox({
+              id: "33333333-3333-4333-8333-333333333333",
+              origin: "client_connected",
+              email: "owner@company.example",
+              effectiveDailyCap: 75,
+            }),
+          ],
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: sendingCopy.addMailbox.trigger }),
+    );
+    expect(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Outreach.clientMailbox.options
+          .provisioned,
+      }),
+    ).toBeEnabled();
   });
 
   // A retired mailbox keeps its address but does not count toward the ceiling,
@@ -2576,6 +2835,7 @@ describe("adding a mailbox from the sending card", () => {
     renderWithIntl(<SendingSetupCard view={view()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
+    fireEvent.click(screen.getByRole("button", { name: "Order new mailbox" }));
     fireEvent.change(screen.getByLabelText("Mailbox address"), {
       target: { value: "ana" },
     });
@@ -2610,6 +2870,51 @@ describe("adding a mailbox from the sending card", () => {
 
     expect(addTrigger()).toBeVisible();
   });
+});
+
+describe("connected inbox sending setup", () => {
+  it.each([true, false])(
+    "shows real connected mailbox readiness without a domain: sendable %s",
+    (sendable) => {
+      renderWithIntl(
+        <SendingSetupCard
+          view={view({
+            domain: null,
+            summaryLine: null,
+            inboxes: [
+              inbox({
+                origin: "client_connected",
+                email: "owner@company.example",
+                sendable,
+                unusableReason: sendable ? null : "account_unavailable",
+                effectiveDailyCap: 75,
+                safeToSendAt: null,
+                timeProgress: null,
+              }),
+            ],
+          })}
+        />,
+      );
+      expect(screen.getByText("owner@company.example")).toBeVisible();
+      expect(
+        screen.getByText(sendingCopy.connectedInbox.description),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          sendable
+            ? sendingCopy.connectedInbox.readyDescription
+            : sendingCopy.connectedInbox.unavailable,
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(sendingCopy.leadTimeTitle),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: sendingCopy.addMailbox.trigger }),
+      ).toBeVisible();
+    },
+  );
 });
 
 describe("AddMailboxDialog", () => {
@@ -2793,7 +3098,7 @@ describe("AddMailboxDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add mailbox" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "A role can have at most three mailboxes.",
+      sendingCopy.addMailbox.feedback.tooManyMailboxes,
     );
     expect(screen.getByLabelText("Mailbox address")).toHaveAttribute(
       "aria-invalid",

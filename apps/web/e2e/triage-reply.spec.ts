@@ -540,7 +540,30 @@ test.describe("Triage reply", () => {
         "placeholder",
         replyCopy.drafting,
       );
+      await expect(bodyField(composer)).toHaveAttribute("aria-busy", "true");
+      // A loading placeholder must remain readable throughout an animation,
+      // including its faded midpoint if a pulse is reintroduced.
+      await bodyField(composer).evaluate((element) => {
+        for (const animation of element.getAnimations()) {
+          const duration = animation.effect?.getTiming().duration;
+          if (typeof duration === "number") {
+            animation.pause();
+            animation.currentTime = duration / 2;
+          }
+        }
+      });
       await audit(page, testInfo, `triage-reply-${viewport.width}-axe`);
+      await testInfo.attach(`reply-loading-${viewport.width}-light`, {
+        body: await composer.screenshot(),
+        contentType: "image/png",
+      });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await audit(page, testInfo, `triage-reply-${viewport.width}-dark-axe`);
+      await testInfo.attach(`reply-loading-${viewport.width}-dark`, {
+        body: await composer.screenshot(),
+        contentType: "image/png",
+      });
+      await page.emulateMedia({ colorScheme: "light" });
     }
   });
 });

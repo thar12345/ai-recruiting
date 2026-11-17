@@ -33,6 +33,8 @@ describe("web authorization inventory", () => {
     const publicOrTransitionPages = new Set([
       "(auth)/login/page.tsx",
       "(auth)/not-authorized/page.tsx",
+      "connect/email/[token]/page.tsx",
+      "connect/email/admin/[token]/page.tsx",
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
@@ -488,12 +490,14 @@ describe("web authorization inventory", () => {
       "features/companies/suppression-actions.ts",
       "features/company-brain/company-brain-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
       "features/outreach/heyreach-export-actions.ts",
       "features/outreach/heyreach-export-preview-actions.ts",
       "features/outreach/member-sending-control-actions.ts",
       "features/outreach/members-actions.ts",
+      "features/outreach/public-mailbox-actions.ts",
       "features/outreach/publish-selection-actions.ts",
       "features/outreach/resume-mailbox-sends-actions.ts",
       "features/outreach/sending-actions.ts",
@@ -541,6 +545,7 @@ describe("web authorization inventory", () => {
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
       "features/outreach/heyreach-export-actions.ts",
@@ -583,6 +588,27 @@ describe("web authorization inventory", () => {
           `${file}:${action[1] ?? ""}`,
         ).toContain("await requireActiveMember()");
       }
+    }
+  });
+
+  it("keeps public mailbox capabilities separate from Member actions", () => {
+    const source = readFileSync(
+      path.join(sourceDirectory, "features/outreach/public-mailbox-actions.ts"),
+      "utf8",
+    );
+    expect(source).toContain("clientMailboxTokenSchema");
+    expect(source).toContain("hashClientMailboxToken(parsed.data.token)");
+    expect(source).toContain("database.requestClientMailboxConnection(");
+    expect(source).not.toContain("commandClientMailbox");
+    for (const [page, kind] of [
+      ["connect/email/[token]/page.tsx", "connect"],
+      ["connect/email/admin/[token]/page.tsx", "admin"],
+    ]) {
+      const text = readFileSync(path.join(appDirectory, page!), "utf8");
+      expect(text).toContain(
+        `loadPublicMailboxInvitationData(token, "${kind}")`,
+      );
+      expect(text).toContain('referrer: "no-referrer"');
     }
   });
 

@@ -2183,8 +2183,458 @@ async function main(): Promise<void> {
       receipts: 1,
     });
 
+    const consentEmail = `consent-${randomUUID()}@example.test`;
+    const consentToken = randomUUID().replaceAll("-", "").repeat(2);
+    const adminToken = randomUUID().replaceAll("-", "").repeat(2);
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      `insert into app.provider_connections(provider,scope_type,scope_key,display_name,status,connected_at,config_json,capabilities_json,created_by_member_id)
+       select 'instantly','global','global','Synthetic mailbox race','connected',now(),'{}','{}',$1
+       where not exists(select 1 from app.provider_connections where provider='instantly' and scope_type='global')`,
+      [memberId],
+    );
+    await owner.query("commit");
+    const consentCommand = {
+      action: "invite",
+      companyId: reply.company,
+      roleId: reply.role,
+      resourceId: null,
+      expectedLockVersion: 0,
+      idempotencyKey: randomUUID(),
+      correlationId,
+      email: consentEmail,
+      firstName: "Synthetic",
+      lastName: "Client",
+      title: "Recruiter",
+      tokenHash: consentToken,
+      adminTokenHash: adminToken,
+    };
+    await owner.query("set role provena_migrator");
+    const commandSql =
+      "select private.command_client_mailbox($1,$2,$3::jsonb) as result";
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    const consentInvite = (
+      await workerA.query<{ result: { outcome: string; resourceId: string } }>(
+        commandSql,
+        [memberId, authUserId, JSON.stringify(consentCommand)],
+      )
+    ).rows[0]?.result;
+    assert.equal(consentInvite?.outcome, "accepted");
+    assert.ok(consentInvite?.resourceId);
+    const startSql =
+      "select private.request_client_mailbox_connection($1)->>'outcome' as outcome";
+    assert.equal(
+      (await workerA.query<{ outcome: string }>(startSql, [consentToken]))
+        .rows[0]?.outcome,
+      "accepted",
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_web");
+    const parallelStart = workerB.query<{ outcome: string }>(startSql, [
+      consentToken,
+    ]);
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.equal((await parallelStart).rows[0]?.outcome, "pending");
+    await workerB.query("commit");
+    assert.equal(
+      (
+        await owner.query<{ count: number }>(
+          "select count(*)::int as count from app.client_mailbox_oauth_sessions where invitation_id=$1",
+          [consentInvite.resourceId],
+        )
+      ).rows[0]?.count,
+      1,
+      "simultaneous starts persist one provider initialization",
+    );
+    type ConsentClaim = { id: string; claimToken: string; operation: string };
+    const claimSql = "select private.claim_client_mailbox_work() as claim";
+    const settleSql =
+      "select private.settle_client_mailbox_work($1,$2,$3::jsonb)";
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    const initClaim = (await workerA.query<{ claim: ConsentClaim }>(claimSql))
+      .rows[0]?.claim;
+    assert.equal(initClaim?.operation, "initialize");
+    assert.ok(initClaim);
+    await workerA.query(settleSql, [
+      initClaim.id,
+      initClaim.claimToken,
+      JSON.stringify({
+        outcome: "accepted",
+        value: {
+          sessionId: "synthetic-race",
+          authorizationUrl:
+            "https://accounts.google.com/o/oauth2/v2/auth?synthetic=true",
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        },
+      }),
+    ]);
+    await workerA.query("commit");
+    await owner.query(
+      "update app.client_mailbox_oauth_sessions set next_attempt_at=now() where id=$1",
+      [initClaim.id],
+    );
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    const pollClaim = (await workerA.query<{ claim: ConsentClaim }>(claimSql))
+      .rows[0]?.claim;
+    assert.equal(pollClaim?.operation, "poll");
+    assert.ok(pollClaim);
+    await workerA.query("commit");
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    const revokeResult = await workerA.query<{ result: { outcome: string } }>(
+      commandSql,
+      [
+        memberId,
+        authUserId,
+        JSON.stringify({
+          ...consentCommand,
+          action: "revoke",
+          resourceId: consentInvite.resourceId,
+          expectedLockVersion: 1,
+          idempotencyKey: randomUUID(),
+        }),
+      ],
+    );
+    assert.equal(revokeResult.rows[0]?.result.outcome, "accepted");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const lateConsent = workerB.query(settleSql, [
+      pollClaim.id,
+      pollClaim.claimToken,
+      JSON.stringify({
+        outcome: "accepted",
+        value: { status: "connected", email: consentEmail },
+      }),
+    ]);
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    await lateConsent;
+    await workerB.query("commit");
+    const consentState = (
+      await owner.query<{
+        status: string;
+        imported: boolean;
+        reason: string;
+        observed_email: string;
+        secret_cleared: boolean;
+      }>(
+        `select v.status,exists(select 1 from app.sending_inboxes i where i.email=v.email::extensions.citext) as imported,
+        s.remediation_reason as reason,s.observed_email,s.provider_session_id is null and s.authorization_url is null as secret_cleared
+       from app.client_mailbox_invitations v join app.client_mailbox_oauth_sessions s on s.invitation_id=v.id where s.id=$1`,
+        [pollClaim.id],
+      )
+    ).rows[0];
+    assert.deepEqual(
+      consentState,
+      {
+        status: "revoked",
+        imported: false,
+        reason: "revoked",
+        observed_email: consentEmail,
+        secret_cleared: true,
+      },
+      "late OAuth success cannot overtake revocation or discard residual-access evidence",
+    );
+
+    const joinRole = randomUUID(),
+      nextJoinRole = randomUUID(),
+      joinCampaign = randomUUID(),
+      joinVersion = randomUUID(),
+      joinInbox = randomUUID(),
+      originalJoinInbox = randomUUID();
+    const joinEmail = `join-${joinInbox}@example.test`;
+    const globalConnection = (
+      await owner.query<{ id: string }>(
+        "select id from app.provider_connections where provider='instantly' and scope_type='global' and status='connected' and revoked_at is null order by id limit 1",
+      )
+    ).rows[0]?.id;
+    assert.ok(globalConnection);
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query(
+      "insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id) values($1,$3,'Mailbox race source','active','UTC',$4),($2,$3,'Mailbox race destination','active','UTC',$4)",
+      [joinRole, nextJoinRole, reply.company, memberId],
+    );
+    await owner.query(
+      "insert into app.campaigns(id,company_id,role_id,created_by_member_id) values($1,$2,$3,$4)",
+      [joinCampaign, reply.company, joinRole, memberId],
+    );
+    await owner.query(
+      "insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash) values($1,$2,$3,1,1,$4,'cpl_edited',repeat('c',64))",
+      [joinVersion, joinCampaign, reply.company, memberId],
+    );
+    await owner.query(
+      "insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,body_template,template_variables_json) values($1,1,0,'Synthetic','<p>Synthetic.</p>','[]'),($1,2,3,null,'<p>Synthetic follow-up.</p>','[]')",
+      [joinVersion],
+    );
+    await owner.query(
+      "update app.campaigns set status='launched',current_version_id=$2,launched_version_id=$2,launched_at=now(),client_reviewed_version_id=$2,client_reviewed_by_member_id=$3,client_reviewed_at=now() where id=$1",
+      [joinCampaign, joinVersion, memberId],
+    );
+    await owner.query(
+      `insert into app.sending_inboxes(id,company_id,local_part,email,first_name,last_name,title,provider_connection_id,origin,client_connection_status,warmup_enabled,warmup_status,health_status,last_health_sync_at,slow_ramp_enabled,provider_reported_daily_cap)
+      values($1,$2,$3,$4,'Synthetic','Client','Recruiter',$5,'client_connected','connected',false,'ready','healthy',now(),false,75)`,
+      [
+        joinInbox,
+        reply.company,
+        `join-${joinInbox}`,
+        joinEmail,
+        globalConnection,
+      ],
+    );
+    await owner.query(
+      "insert into app.client_mailbox_assignments(sending_inbox_id,company_id,role_id,created_by_member_id) values($1,$2,$3,$4)",
+      [joinInbox, reply.company, joinRole, memberId],
+    );
+    await owner.query(
+      `insert into app.sending_inboxes(id,company_id,local_part,email,first_name,last_name,title,provider_connection_id,origin,client_connection_status,warmup_enabled)
+       values($1,$2,'original',$3,'Synthetic','Original','Recruiter',$4,'client_connected','connected',false)`,
+      [
+        originalJoinInbox,
+        reply.company,
+        `original-${originalJoinInbox}@example.test`,
+        globalConnection,
+      ],
+    );
+    await owner.query(
+      "insert into app.client_mailbox_assignments(sending_inbox_id,company_id,role_id,created_by_member_id) values($1,$2,$3,$4)",
+      [originalJoinInbox, reply.company, joinRole, memberId],
+    );
+    await owner.query(
+      "insert into app.provider_campaigns(campaign_id,role_id,company_id,sending_inbox_id,provider_connection_id) values($1,$2,$3,$4,$5)",
+      [
+        joinCampaign,
+        joinRole,
+        reply.company,
+        originalJoinInbox,
+        globalConnection,
+      ],
+    );
+    await owner.query("commit");
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    await workerA.query(
+      "select private.record_sending_inbox_provisioned($1,$2)",
+      [joinInbox, joinEmail],
+    );
+    await workerA.query("commit");
+    const joinIdentity = (
+      await owner.query<{
+        identity_revision: string;
+        provider_mapping_id: string;
+      }>(
+        "select identity_revision,provider_mapping_id from app.sending_inboxes where id=$1",
+        [joinInbox],
+      )
+    ).rows[0];
+    assert.ok(joinIdentity);
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    assert.equal(
+      (
+        await workerA.query<{ outcome: string }>(
+          "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,'Synthetic','Client',clock_timestamp()) as outcome",
+          [
+            joinInbox,
+            joinIdentity.identity_revision,
+            joinIdentity.provider_mapping_id,
+            joinEmail,
+          ],
+        )
+      ).rows[0]?.outcome,
+      "verified",
+    );
+    await workerA.query("commit");
+    assert.equal(
+      (
+        await owner.query<{ usable: boolean }>(
+          "select private.sending_inbox_is_usable($1,clock_timestamp()) as usable",
+          [joinInbox],
+        )
+      ).rows[0]?.usable,
+      true,
+      "race mailbox must be eligible before contention",
+    );
+    const assignmentCommand = {
+      action: "assign",
+      companyId: reply.company,
+      roleId: nextJoinRole,
+      resourceId: joinInbox,
+      expectedLockVersion: 0,
+      idempotencyKey: randomUUID(),
+      correlationId,
+      followupPolicy: "finish",
+    };
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    assert.equal(
+      (
+        await workerA.query<{ result: { outcome: string } }>(commandSql, [
+          memberId,
+          authUserId,
+          JSON.stringify(assignmentCommand),
+        ])
+      ).rows[0]?.result.outcome,
+      "accepted",
+    );
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const joinSql =
+      "select created from private.queue_ready_provider_campaign_joins(200)";
+    assert.equal(
+      (await workerB.query<{ created: number }>(joinSql)).rows[0]?.created,
+      0,
+      "join worker skips the reassignment ancestor lock instead of consuming stale assignment",
+    );
+    await workerB.query("commit");
+    await workerA.query("commit");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    assert.equal(
+      (await workerB.query<{ created: number }>(joinSql)).rows[0]?.created,
+      0,
+      "committed reassignment prevents old-role join",
+    );
+    await workerB.query("commit");
+    assert.equal(
+      (
+        await owner.query<{ count: number }>(
+          "select count(*)::int count from app.provider_campaigns where sending_inbox_id=$1",
+          [joinInbox],
+        )
+      ).rows[0]?.count,
+      0,
+    );
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    assert.equal(
+      (
+        await workerA.query<{ result: { outcome: string } }>(commandSql, [
+          memberId,
+          authUserId,
+          JSON.stringify({
+            ...assignmentCommand,
+            roleId: joinRole,
+            expectedLockVersion: 1,
+            idempotencyKey: randomUUID(),
+          }),
+        ])
+      ).rows[0]?.result.outcome,
+      "accepted",
+    );
+    await workerA.query("commit");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    assert.equal(
+      (await workerB.query<{ created: number }>(joinSql)).rows[0]?.created,
+      1,
+      "same healthy mailbox joins once its current role owns it again",
+    );
+    await workerB.query("commit");
+    assert.equal(
+      (
+        await owner.query<{ cap: number }>(
+          "select provider_reported_daily_cap as cap from app.sending_inboxes where id=$1",
+          [joinInbox],
+        )
+      ).rows[0]?.cap,
+      75,
+      "assignment and join preserve the existing-mailbox cap",
+    );
+
+    const availableInbox = randomUUID();
+    await owner.query(
+      `insert into app.sending_inboxes(id,company_id,local_part,email,first_name,last_name,title,provider_connection_id,origin,client_connection_status,warmup_enabled,provider_reported_daily_cap)
+       values($1,$2,$3,$4,'Synthetic','Available','Recruiter',$5,'client_connected','connected',false,75)`,
+      [
+        availableInbox,
+        reply.company,
+        `available-${availableInbox}`,
+        `available-${availableInbox}@example.test`,
+        globalConnection,
+      ],
+    );
+    const attachCommand = {
+      action: "attach",
+      companyId: reply.company,
+      roleId: joinRole,
+      resourceId: availableInbox,
+      expectedLockVersion: 0,
+      idempotencyKey: randomUUID(),
+      correlationId,
+    };
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    const attached = await workerA.query<{ result: { outcome: string } }>(
+      commandSql,
+      [memberId, authUserId, JSON.stringify(attachCommand)],
+    );
+    assert.equal(attached.rows[0]?.result.outcome, "accepted");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_web");
+    const competingAttach = workerB.query<{ result: { outcome: string } }>(
+      commandSql,
+      [
+        memberId,
+        authUserId,
+        JSON.stringify({
+          ...attachCommand,
+          roleId: nextJoinRole,
+          idempotencyKey: randomUUID(),
+        }),
+      ],
+    );
+    await waitForCompletionBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    assert.equal(
+      (await competingAttach).rows[0]?.result.outcome,
+      "state_conflict",
+      "a second role cannot consume a stale available-inbox selection",
+    );
+    await workerB.query("commit");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_web");
+    const unavailableAttach = await workerB.query<{
+      result: { outcome: string };
+    }>(commandSql, [
+      memberId,
+      authUserId,
+      JSON.stringify({
+        ...attachCommand,
+        roleId: nextJoinRole,
+        expectedLockVersion: 1,
+        idempotencyKey: randomUUID(),
+      }),
+    ]);
+    assert.equal(
+      unavailableAttach.rows[0]?.result.outcome,
+      "mailbox_in_use",
+      "even with a fresh lock version Add mailbox cannot reassign another role's inbox",
+    );
+    await workerB.query("commit");
+    const attachedState = await owner.query<{
+      role_id: string;
+      count: number;
+      cap: number;
+    }>(
+      `select a.role_id,
+       (select count(*)::int from app.client_mailbox_assignments where sending_inbox_id=$1 and ended_at is null) as count,
+       i.provider_reported_daily_cap as cap
+       from app.client_mailbox_assignments a join app.sending_inboxes i on i.id=a.sending_inbox_id
+       where a.sending_inbox_id=$1 and a.ended_at is null`,
+      [availableInbox],
+    );
+    assert.deepEqual(attachedState.rows, [
+      { role_id: joinRole, count: 1, cap: 75 },
+    ]);
+
     process.stdout.write(
-      "SND-14 reply handoff, reply/day-control ordering and health/desired-state fencing, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, serialised late reply content, historical reply ownership recovery, ambiguous-reply obligations and in-flight Resume compensation, historical-review target binding conflicts and concurrent identical-link replay, concurrent missed-send replay verification passed.\n",
+      "SND-14 reply handoff, reply/day-control ordering and health/desired-state fencing, final-send/recovery membership-first ordering, thread-identity lock order, Person-first ordering, reply/Resume compensation, cross-writer external-message identity, serialised late reply content, historical reply ownership recovery, ambiguous-reply obligations and in-flight Resume compensation, historical-review target binding conflicts and concurrent identical-link replay, concurrent client consent starts, revocation-versus-consumed OAuth settlement, reassignment-versus-ready-mailbox join, exclusive available-mailbox attachment, and concurrent missed-send replay verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

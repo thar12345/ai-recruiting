@@ -72,7 +72,7 @@ describe("chat for everyone browser suite", () => {
       expect(suite.testMatch).not.toBe("**/chat-everyone.spec.ts");
   });
 
-  it("runs last in test:e2e and test:e2e:ci, before the development suite in CI", async () => {
+  it("runs last in test:e2e and before development in the CI gates group", async () => {
     const packageJson = JSON.parse(
       await readFile(`${web}package.json`, "utf8"),
     ) as { scripts: Record<string, string> };
@@ -82,7 +82,10 @@ describe("chat for everyone browser suite", () => {
     expect(packageJson.scripts["test:e2e:chat-everyone"]).toBe(
       "playwright test --config=playwright.chat-everyone.config.ts",
     );
-    expect(packageJson.scripts["test:e2e:ci"]).toContain(
+    expect(packageJson.scripts["test:e2e:ci"]).toBe(
+      "pnpm --workspace-root run build:test && pnpm test:e2e:ci:production && pnpm test:e2e:ci:gates",
+    );
+    expect(packageJson.scripts["test:e2e:ci:gates"]).toContain(
       "playwright test --config=playwright.chat-everyone.config.ts && playwright test --config=playwright.dev.config.ts",
     );
   });

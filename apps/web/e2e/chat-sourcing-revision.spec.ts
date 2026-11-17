@@ -14,6 +14,7 @@ import {
   seniorityChange,
 } from "./chat-proposal-fixture";
 import { expectHydrated } from "./hydration";
+import { waitForLandmark } from "./landmarks";
 
 const chatCopy = englishMessages.Product.Chat;
 const copy = chatCopy.proposal;
@@ -142,7 +143,13 @@ test.describe("revising a search from the Member's rejections", () => {
       });
 
       await page.goto(`/chat/${searched.chatId}`);
-      const confirm = card(page).first().getByRole("button", {
+      const conversation = await waitForLandmark(
+        page.getByRole("log", { name: chatCopy.shell.conversation.logLabel }),
+      );
+      const revisedSearch = conversation.getByRole("group", {
+        name: copy.sourcingSearch.heading,
+      });
+      const confirm = revisedSearch.getByRole("button", {
         exact: true,
         name: copy.sourcingSearch.approve,
       });
@@ -150,9 +157,11 @@ test.describe("revising a search from the Member's rejections", () => {
       await expectHydrated(confirm);
 
       // The feedback card: counts as text, the reason and where it points.
-      const reasons = page.getByRole("list", { name: feedback.reasonsLabel });
+      const reasons = conversation.getByRole("list", {
+        name: feedback.reasonsLabel,
+      });
       await expect(
-        page.getByText("You approved 0 and rejected 3."),
+        conversation.getByText("You approved 0 and rejected 3."),
       ).toBeVisible();
       await expect(reasons).toContainText(feedback.standard.too_senior);
       await expect(reasons).toContainText(
@@ -162,7 +171,9 @@ test.describe("revising a search from the Member's rejections", () => {
       );
 
       // The brief card: what changed, as Before and After, and which way.
-      const changed = page.getByRole("region", { name: change.heading });
+      const changed = conversation.getByRole("region", {
+        name: change.heading,
+      });
       await expect(changed).toBeVisible();
       await expect(changed).toContainText(
         change.beforeLine.replace("{answer}", "Senior and Lead"),
@@ -174,9 +185,7 @@ test.describe("revising a search from the Member's rejections", () => {
 
       // The revised search waits on a card; nothing was requested.
       expect(await readRunLineage(chat, searched.roleId)).toHaveLength(1);
-      await expect(
-        card(page).first().getByText("Spend cap $2.50"),
-      ).toBeVisible();
+      await expect(revisedSearch.getByText("Spend cap $2.50")).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-sourcing-revision-${viewport.name}-axe`,
@@ -188,7 +197,7 @@ test.describe("revising a search from the Member's rejections", () => {
         testInfo,
         `pro588-revision-${String(viewport.width)}.png`,
       );
-      await page
+      await conversation
         .getByText(feedback.label, { exact: true })
         .scrollIntoViewIfNeeded();
       await shoot(
@@ -199,7 +208,3 @@ test.describe("revising a search from the Member's rejections", () => {
     });
   }
 });
-
-function card(page: Page) {
-  return page.getByRole("group", { name: copy.sourcingSearch.heading });
-}

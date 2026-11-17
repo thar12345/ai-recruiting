@@ -128,6 +128,10 @@
   roles table, the training data use card, the Slack channel card and the
   operations slot. The card is `apps/web/src/features/companies/components/company-data-use-policy-card.tsx`
   and records through `apps/web/src/features/companies/data-use-policy-actions.ts`.
+- Sending infrastructure combines the domain register and Company-owned connected
+  mailboxes. Connect email creates an invitation without a Role assignment; the
+  mailbox can later be attached through a Role's Add mailbox dialog. See
+  [connection and assignment](outreach-and-sending.md#client-mailbox-connection).
 - Company suppression accepts manual entries and Role intake CSV imports. See
   [outreach-and-sending.md](outreach-and-sending.md).
 - `company_facts`, `company_headcount_history` and `company_funding_rounds` are

@@ -770,6 +770,13 @@ function databaseHandle(
     loadTriageThread: vi.fn(),
     loadHistoricalReplyReviews: vi.fn(),
     reviewHistoricalReply: vi.fn(),
+    commandClientMailbox: vi.fn(),
+    loadClientMailboxes: vi.fn(),
+    loadClientMailboxRemediation: vi.fn(),
+    loadClientMailboxInvitation: vi.fn(),
+    requestClientMailboxConnection: vi.fn(),
+    claimClientMailboxWork: vi.fn(),
+    settleClientMailboxWork: vi.fn(),
 
     declineTriageThread: vi.fn(),
     closeTriageThreadNotInterested: vi.fn(),

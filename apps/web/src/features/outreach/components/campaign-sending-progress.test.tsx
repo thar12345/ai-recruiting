@@ -6,6 +6,8 @@ vi.mock("@/features/outreach/resume-mailbox-sends-actions", () => ({
   resumeMailboxSendsAction: vi.fn(),
 }));
 
+import englishMessages from "../../../../messages/en.json";
+import type { OutreachInboxView } from "../sending-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 import type { CampaignSendingStateView } from "../campaign-sending-state-view-model";
 import { CampaignSendingProgress } from "./campaign-sending-progress";
@@ -73,7 +75,129 @@ function view(): CampaignSendingStateView {
   };
 }
 
+function setupInbox(
+  overrides: Partial<OutreachInboxView> = {},
+): OutreachInboxView {
+  return {
+    id: id(8),
+    origin: "client_connected",
+    sendsAs: "Test Sender",
+    firstName: "Test",
+    lastName: "Sender",
+    title: "Recruiter",
+    effectiveDailyCap: 75,
+    elapsedHours: null,
+    email: "connected@example.com",
+    hasSent: false,
+    identityStatus: "verified",
+    healthScore: null,
+    healthSyncStale: true,
+    isCampaignInbox: false,
+    lastHealthSyncAt: null,
+    localPart: "connected",
+    providerReportedDailyCap: null,
+    safeToSendAt: "2026-09-15T12:00:00.000Z",
+    sendable: false,
+    slowRampEnabled: false,
+    timeProgress: null,
+    unmet: [],
+    unusableReason: "account_unavailable",
+    warmupStatus: "not_started",
+    ...overrides,
+  };
+}
+
+const sendingCopy = englishMessages.Product.Outreach.sending;
+
 describe("CampaignSendingProgress", () => {
+  it.each([
+    ["pending provider check", {}, sendingCopy.connectedInbox.unavailable],
+    [
+      "unconfirmed limit",
+      { unusableReason: "provider_capacity_unknown" },
+      sendingCopy.connectedInbox.capacityUnknown,
+    ],
+    [
+      "paused",
+      { unusableReason: "warmup_paused", warmupStatus: "paused" },
+      sendingCopy.connectedInbox.paused,
+    ],
+    ["halted", { unusableReason: "halted" }, sendingCopy.connectedInbox.paused],
+    [
+      "provider failure",
+      { unusableReason: "warmup_failed", warmupStatus: "failed" },
+      sendingCopy.connectedInbox.failed,
+    ],
+    [
+      "retired",
+      { unusableReason: "retired", warmupStatus: "retired" },
+      sendingCopy.connectedInbox.retired,
+    ],
+    [
+      "identity pending",
+      { unusableReason: null, identityStatus: "pending" },
+      sendingCopy.inbox.gates.identityPending,
+    ],
+    [
+      "identity mismatch",
+      { unusableReason: null, identityStatus: "mismatch" },
+      sendingCopy.inbox.gates.identityMismatch,
+    ],
+    [
+      "ready",
+      { unusableReason: null, sendable: true, warmupStatus: "ready" },
+      sendingCopy.connectedInbox.readyDescription,
+    ],
+  ] satisfies readonly (readonly [
+    string,
+    Partial<OutreachInboxView>,
+    string,
+  ])[])(
+    "shows truthful connected-inbox progress for %s without warm-up or earliest-send dates",
+    (_state, overrides, description) => {
+      renderWithIntl(
+        <CampaignSendingProgress
+          runtimeAvailable
+          view={{
+            ...view(),
+            aggregateState: "not_launched",
+            providerCampaigns: [],
+            mailboxes: [{ kind: "setup", value: setupInbox(overrides) }],
+          }}
+        />,
+      );
+      expect(screen.getByText(description)).toBeVisible();
+      expect(
+        screen.getByRole("list", { name: sendingCopy.progress.mailboxesLabel }),
+      ).not.toHaveTextContent(/warm.up|earliest send date/iu);
+    },
+  );
+
+  it("preserves warm-up progress and earliest-send dates for provisioned inboxes", () => {
+    renderWithIntl(
+      <CampaignSendingProgress
+        runtimeAvailable
+        view={{
+          ...view(),
+          aggregateState: "not_launched",
+          providerCampaigns: [],
+          mailboxes: [
+            { kind: "setup", value: setupInbox({ origin: "provisioned" }) },
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        sendingCopy.progress.setup.replace(
+          "{state}",
+          sendingCopy.progress.setupStates.not_started,
+        ),
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/earliest send date/iu)).toBeVisible();
+  });
+
   it("explains why a recorded launch cannot admit new sending without approval", () => {
     renderWithIntl(
       <CampaignSendingProgress

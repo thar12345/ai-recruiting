@@ -9,6 +9,7 @@ import {
   providerCampaignIsLive,
   type CampaignSendingStateView,
 } from "../campaign-sending-state-view-model";
+import { connectedInboxReadinessKey } from "../sending-view-model";
 import { ResumeMailboxSendsControl } from "./resume-mailbox-sends-control";
 
 function known<T extends string>(
@@ -31,6 +32,7 @@ export function CampaignSendingProgress({
   view: CampaignSendingStateView;
 }>) {
   const t = useTranslations("Product.Outreach.sending.progress");
+  const sending = useTranslations("Product.Outreach.sending");
   const format = useFormatter();
   const halted = view.providerCampaigns.filter(
     (provider) => provider.mailboxHealthHalt !== null,
@@ -116,11 +118,14 @@ export function CampaignSendingProgress({
                   {mailbox.value.email}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {t("setup", {
-                    state: t(`setupStates.${mailbox.value.warmupStatus}`),
-                  })}
+                  {mailbox.value.origin === "client_connected"
+                    ? sending(connectedInboxReadinessKey(mailbox.value))
+                    : t("setup", {
+                        state: t(`setupStates.${mailbox.value.warmupStatus}`),
+                      })}
                 </p>
-                {mailbox.value.safeToSendAt ? (
+                {mailbox.value.origin === "provisioned" &&
+                mailbox.value.safeToSendAt ? (
                   <p className="text-xs text-muted-foreground">
                     {t("safeAt", {
                       date: format.dateTime(

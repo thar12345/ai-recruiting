@@ -384,7 +384,7 @@ from private.record_sending_observation(
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-1',
   now(), now(), pg_temp.sha('reply-fact'),
   (select enrollment_id from ob_slot where slot = 11), null,
-  '49000000-0000-4000-8000-000000000901') as recorded;
+  '49000000-0000-4000-8000-000000000901', null, null, 'taylor@observation-11.example') as recorded;
 
 insert into ob_rec
 select 'unresolved', recorded.outcome, recorded.observation_id, recorded.application_state
@@ -392,7 +392,7 @@ from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'unattributed_inbound', 'webhook',
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-2',
   now(), null, pg_temp.sha('unattributed-fact'), null, null,
-  '49000000-0000-4000-8000-000000000900') as recorded;
+  '49000000-0000-4000-8000-000000000900', null, null, 'taylor@observation-11.example') as recorded;
 
 insert into ob_rec
 select 'conflicted', recorded.outcome, recorded.observation_id, recorded.application_state
@@ -400,7 +400,7 @@ from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'reply', 'webhook',
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'provider-email-3',
   now(), null, pg_temp.sha('conflict-fact'), null, 'ambiguous_address_ownership',
-  '49000000-0000-4000-8000-000000000900') as recorded;
+  '49000000-0000-4000-8000-000000000900', null, null, 'taylor@observation-11.example') as recorded;
 
 insert into ob_rec
 select 'informational', recorded.outcome, recorded.observation_id, recorded.application_state
@@ -408,7 +408,7 @@ from private.record_sending_observation(
   '49000000-0000-4000-8000-000000000030', 'informational', 'webhook',
   (select inbox_row from ob_inbox where label = 'one'), null, null,
   now(), null, pg_temp.sha('informational-fact'), null, null,
-  '49000000-0000-4000-8000-000000000900') as recorded;
+  '49000000-0000-4000-8000-000000000900', null, null, 'taylor@observation-11.example') as recorded;
 
 insert into ob_rec
 select 'unknownconn', recorded.outcome, recorded.observation_id, recorded.application_state
@@ -451,7 +451,7 @@ select is(
   null,
   'a conflicting fact is attached to no enrollment, so no wrong owner is recorded');
 
-select is((select outcome from ob_rec where label = 'unknownconn'), 'not_found',
+select is((select outcome from ob_rec where label = 'unknownconn'), 'ignored',
   'a fact for an unknown connection is refused');
 
 select is(
@@ -2249,8 +2249,8 @@ select is((select outcome from ob_identity_mismatch where label = 'campaign'),
   'observation_mismatch',
   'a wrong observed provider campaign is refused against an otherwise valid chain');
 select is((select outcome from ob_identity_mismatch where label = 'mailbox'),
-  'observation_mismatch',
-  'a wrong observed mailbox is refused against an otherwise valid chain');
+  'not_found',
+  'an unknown mailbox is rejected at admission before a bounce observation exists');
 select is((select outcome from ob_identity_mismatch where label = 'lead'),
   'observation_mismatch',
   'a wrong observed lead address is refused against an otherwise valid chain');
@@ -2303,8 +2303,8 @@ cross join lateral private.record_hard_bounce(
 set local role provena_migrator;
 
 select is((select outcome from ob_bounce where label = 'crossconnection'),
-  'observation_mismatch',
-  'a cross-connection attributed pointer fails closed before bounce evidence exists');
+  'not_found',
+  'a cross-connection mailbox is rejected at admission before bounce evidence exists');
 select is((select delivery_event_id from ob_bounce where label = 'crossconnection'),
   null,
   'a cross-connection mismatch writes no delivery evidence');
@@ -2695,7 +2695,7 @@ from private.record_sending_observation(
   (select inbox_row from ob_inbox where label = 'one'), 'email', 'unmatched-message-1',
   now(), null, pg_temp.sha('stray-fact'), null, null,
   '49000000-0000-4000-8000-000000000900', null, null,
-  'sender@observation-1.example', null, null,
+  'alex@observation-1.example', null, null,
   'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
   'Re: unknown', 'stranger@example.test', false) as recorded;
 
@@ -2704,14 +2704,14 @@ select 'stray', done.outcome, done.operator_task_id, null::uuid
 from private.record_unattributed_inbound(
   (select observation_id from ob_obs where label = 'stray'),
   'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
-  'Re: unknown', 'stranger@example.test', 'sender@observation-1.example', now(),
+  'Re: unknown', 'stranger@example.test', 'alex@observation-1.example', now(),
   '49000000-0000-4000-8000-000000000900') as done;
 insert into ob_three
 select 'stray-evidence-mismatch', done.outcome, done.operator_task_id, null::uuid
 from private.record_unattributed_inbound(
   (select observation_id from ob_obs where label = 'stray'),
   'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
-  'Re: unknown', 'stranger@example.test', 'sender@observation-1.example',
+  'Re: unknown', 'stranger@example.test', 'alex@observation-1.example',
   now() - interval '1 second',
   '49000000-0000-4000-8000-000000000900') as done;
 insert into ob_three
@@ -2719,7 +2719,7 @@ select 'stray-content-mismatch', done.outcome, done.operator_task_id, null::uuid
 from private.record_unattributed_inbound(
   (select observation_id from ob_obs where label = 'stray'),
   'unmatched-message-1', 'unmatched-thread-1', 'Changed body', false,
-  'Re: unknown', 'stranger@example.test', 'sender@observation-1.example', now(),
+  'Re: unknown', 'stranger@example.test', 'alex@observation-1.example', now(),
   '49000000-0000-4000-8000-000000000900') as done;
 insert into ob_three
 select 'stray-sender-alias-mismatch', done.outcome, done.operator_task_id, null::uuid
@@ -2727,7 +2727,7 @@ from private.record_unattributed_inbound(
   (select observation_id from ob_obs where label = 'stray'),
   'unmatched-message-1', 'unmatched-thread-1', 'Who is this?', false,
   'Re: unknown', 'stranger+changed@example.test',
-  'sender@observation-1.example', now(),
+  'alex@observation-1.example', now(),
   '49000000-0000-4000-8000-000000000900') as done;
 set local role provena_migrator;
 
@@ -2879,7 +2879,8 @@ from private.record_sending_observation(
   (select inbox_row from ob_inbox where label = 'one'), 'email', null,
   now(), null, pg_temp.sha('notstray-fact'),
   (select enrollment_id from ob_slot where slot = 6), null,
-  '49000000-0000-4000-8000-000000000900') as recorded;
+  '49000000-0000-4000-8000-000000000900', null, null,
+  (select mailbox_address from ob_slot where slot = 6)) as recorded;
 
 insert into ob_three
 select 'notstray', done.outcome, done.operator_task_id, null::uuid
@@ -3590,10 +3591,17 @@ select pg_temp.ob(9800),pg_temp.ob(30),'instantly',key_row.id,'lead_not_interest
  pg_catalog.jsonb_build_object('event_type','lead_not_interested','campaign_id','provider-campaign-5','lead_email',slot.lead_email,'provena_enrollment_id',slot.enrollment_id),
  pg_temp.sha('missing-mailbox-stop'),now(),now(),now(),now()+interval '30 days',pg_temp.ob(900)
 from key_row,ob_slot slot where slot=5;
-insert into ob_obs
-select 'missing-mailbox-stop',recorded.observation_id from private.record_sending_observation(
- pg_temp.ob(30),'stop_echo','webhook',pg_temp.ob(9800),null,null,now(),null,pg_temp.sha('missing-mailbox-stop-observation'),null,'sending_identity_conflict',pg_temp.ob(900),null,'provider-campaign-5',null,
- (select lead_email from ob_slot where slot=5),(select enrollment_id from ob_slot where slot=5)) recorded;
+-- This repair operates on retained pre-admission rows, inserted as historical fixtures.
+with observed as (
+ insert into app.sending_observations(provider_connection_id, provider, kind, source,
+   webhook_inbox_id, occurred_at, evidence_sha256, association_state, conflict_reason,
+   application_state, correlation_id, observed_provider_campaign_external_id,
+   observed_lead_email, observed_provena_enrollment_id)
+ select pg_temp.ob(30), 'instantly', 'stop_echo', 'webhook', pg_temp.ob(9800), now(),
+   pg_temp.sha('missing-mailbox-stop-observation'), 'conflict', 'sending_identity_conflict',
+   'pending', pg_temp.ob(900), 'provider-campaign-5', lead_email, enrollment_id
+ from ob_slot where slot = 5 returning id)
+insert into ob_obs select 'missing-mailbox-stop', id from observed;
 select is((select outcome from private.record_stop_echo((select observation_id from ob_obs where label='missing-mailbox-stop'),pg_temp.ob(900))), 'not_found', 'unattributed stop echo cannot be applied by the normal reducer');
 select is(private.reconcile_missing_mailbox_stop_echo((select observation_id from ob_obs where label='missing-mailbox-stop')), 'reconciled', 'unique identity plus confirmed reply-stop repairs the false conflict');
 select is((select association_state from app.sending_observations where id=(select observation_id from ob_obs where label='missing-mailbox-stop')), 'attributed', 'the false conflict is cleared from canonical evidence');
@@ -3616,9 +3624,14 @@ begin
  values(pg_temp.ob(n),pg_temp.ob(30),'instantly',key_id,'lead_not_interested',
    pg_catalog.jsonb_build_object('event_type','lead_not_interested','campaign_id','provider-campaign-5','lead_email',slot_row.lead_email,'email_account',mailbox,'provena_enrollment_id',coalesce(custom_id,slot_row.enrollment_id))||transport_patch,
    pg_temp.sha(n::text),now(),now(),now(),now()+interval '30 days',pg_temp.ob(900),case when redacted then now() end);
- select observation_id into result_id from private.record_sending_observation(
-   pg_temp.ob(30),'stop_echo','webhook',pg_temp.ob(n),null,null,occurred,null,pg_temp.sha('observation-'||n::text),null,'sending_identity_conflict',pg_temp.ob(900),null,'provider-campaign-5',mailbox,
-   slot_row.lead_email,coalesce(custom_id,slot_row.enrollment_id));
+ insert into app.sending_observations(provider_connection_id, provider, kind, source,
+   webhook_inbox_id, occurred_at, evidence_sha256, association_state, conflict_reason,
+   application_state, correlation_id, observed_provider_campaign_external_id,
+   observed_mailbox_address, observed_lead_email, observed_provena_enrollment_id)
+ values(pg_temp.ob(30), 'instantly', 'stop_echo', 'webhook', pg_temp.ob(n), occurred,
+   pg_temp.sha('observation-'||n::text), 'conflict', 'sending_identity_conflict',
+   'pending', pg_temp.ob(900), 'provider-campaign-5', mailbox,
+   slot_row.lead_email, coalesce(custom_id,slot_row.enrollment_id)) returning id into result_id;
  return result_id;
 end $fn$;
 select is(private.reconcile_missing_mailbox_stop_echo(pg_temp.stop_case(9801,transport_patch=>'{"workspace":"other-workspace"}')), 'identity_conflict', 'workspace disagreement is not repaired');

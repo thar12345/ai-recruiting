@@ -10,6 +10,23 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/features/outreach/client-mailbox-data", () => ({
+  loadClientMailboxesData: vi.fn(async () => ({
+    status: "ready",
+    view: {
+      companyId: "00000000-0000-4000-8000-000000000301",
+      roleId: null,
+      mailboxes: [],
+      invitations: [],
+    },
+  })),
+}));
+vi.mock("@/features/company-brain/company-brain-data", () => ({
+  loadCompanyRolesPanelData: vi.fn(async () => ({
+    status: "ready",
+    roles: [],
+  })),
+}));
 vi.mock("@/features/companies/company-page-data", () => ({
   loadCompanyOperationsData: mocks.load,
 }));

@@ -272,8 +272,8 @@ async function verifySendingHistoryRepository(
   };
   const missingConnectionId = randomUUID();
   const missingProviderEmailId = randomUUID();
-  await assert.rejects(
-    history.commitPage({
+  assert.deepEqual(
+    await history.commitPage({
       claim: {
         ...claim,
         providerConnectionId: missingConnectionId,
@@ -282,7 +282,7 @@ async function verifySendingHistoryRepository(
       observations: [{ ...page, id: missingProviderEmailId }],
       observedAt: resumedAt,
     }),
-    { code: "query_failed" },
+    { observationsPersisted: 0 },
   );
   const missingObservation = await owner.query<{ count: number }>(
     `select pg_catalog.count(*)::int4 as count
@@ -302,6 +302,30 @@ async function verifySendingHistoryRepository(
     }),
     { observationsPersisted: 1 },
   );
+  const rolledBackEmailId = randomUUID();
+  await assert.rejects(
+    history.commitPage({
+      claim,
+      direction: "outbound",
+      observations: [
+        {
+          ...page,
+          id: rolledBackEmailId,
+          externalMessageId: "synthetic-message-" + randomUUID(),
+        },
+        { ...page, occurredAt: "2026-09-09T13:59:01.000Z" },
+      ],
+      observedAt: resumedAt,
+    }),
+    { code: "query_failed" },
+  );
+  const rolledBackObservation = await owner.query<{ count: number }>(
+    `select pg_catalog.count(*)::int4 as count
+     from app.sending_observations
+     where provider_connection_id=$1::uuid and provider_resource_id=$2`,
+    [connectionId, rolledBackEmailId],
+  );
+  assert.equal(rolledBackObservation.rows[0]?.count, 0);
   assert.deepEqual(
     await history.commitPage({
       claim,
@@ -1108,7 +1132,7 @@ export async function verifySendingWebhookIntegration(): Promise<void> {
         body: JSON.stringify({
           campaign_id: null,
           email: "candidate@example.com",
-          email_account: "sender@example.com",
+          email_account: matched.mailboxAddress,
           email_id: externalMessageId,
           event_type: "reply_received",
           lead_email: "candidate@example.com",

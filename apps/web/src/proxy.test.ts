@@ -44,6 +44,34 @@ describe("root Auth proxy", () => {
     vi.unstubAllEnvs();
   });
 
+  it.each([
+    `/connect/email/${"x".repeat(43)}`,
+    `/connect/email/admin/${"x".repeat(43)}`,
+  ])(
+    "passes exact public capability leaf %s without a Member session",
+    async (pathname) => {
+      const response = await proxy(request(pathname));
+      await expectNext(response);
+      expect(refreshProxySession).not.toHaveBeenCalled();
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    },
+  );
+
+  it.each([
+    "/connect/email",
+    "/connect/email/guess",
+    `/connect/email/${"x".repeat(43)}/other`,
+    `/connect/email/admin/${"x".repeat(43)}/connect`,
+  ])(
+    "does not bypass auth for malformed or adjacent route %s",
+    async (pathname) => {
+      expect((await proxy(request(pathname))).status).toBe(307);
+      expect(refreshProxySession).toHaveBeenCalledOnce();
+    },
+  );
+
   it.each(["/api/health", "/api/ready", "/api/slack/events"])(
     "preserves the %s operational contract without touching Auth",
     async (pathname) => {

@@ -33,6 +33,8 @@ values
   ('chat_pilot_members'),
   ('chat_rollout_policy'),
   ('client_mailbox_assignments'),
+  ('client_mailbox_invitations'),
+  ('client_mailbox_oauth_sessions'),
   ('companies'),
   ('company_brain_items'),
   ('company_brain_sources'),

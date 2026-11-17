@@ -54,7 +54,9 @@ import {
   ProgressValue,
 } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AddMailboxDialog } from "@/features/outreach/components/add-mailbox-dialog";
+import { ConnectedInboxRow } from "./connected-inbox-row";
+import { RoleAddMailboxDialog } from "./client-mailbox-dialogs";
+import type { ClientMailboxesData } from "../client-mailbox-view";
 import { EditMailboxDialog } from "@/features/outreach/components/edit-mailbox-dialog";
 import type { MailboxDraft } from "@/features/outreach/components/mailbox-fields";
 import { outreachRefreshIsBlocked } from "@/features/outreach/components/members-refresher";
@@ -631,7 +633,13 @@ const maximumAutomaticSendingRefreshes = 30;
  * state while the tab is useful, then leave an explicit refresh rather than
  * polling forever through a warm-up that can last days.
  */
-function SendingSetupRefresher({ state }: { state: OutreachSetupState }) {
+function SendingSetupRefresher({
+  state,
+  hasConnectedInbox = false,
+}: {
+  state: OutreachSetupState;
+  hasConnectedInbox?: boolean;
+}) {
   const t = useTranslations("Product.Outreach.sending");
   const router = useRouter();
   const [refreshing, startRefresh] = useTransition();
@@ -642,7 +650,12 @@ function SendingSetupRefresher({ state }: { state: OutreachSetupState }) {
   useEffect(() => {
     refreshCount.current = 0;
   }, [state]);
-  const rapidlyRefreshing = automaticallyRefreshingStates.has(state);
+  const rapidlyRefreshing =
+    automaticallyRefreshingStates.has(state) ||
+    (hasConnectedInbox &&
+      (state === "no_domain" ||
+        state === "no_inbox" ||
+        state === "order_failed"));
   const steadilyRefreshing = steadilyRefreshingStates.has(state);
   const refreshInterval = rapidlyRefreshing
     ? sendingRefreshIntervalMs
@@ -718,11 +731,14 @@ const mailboxAddableStates: ReadonlySet<SendingDomainStatus> = new Set([
 ]);
 
 /**
- * A retired mailbox keeps its address but does not count toward the ceiling,
- * which is how the database counts them too.
+ * The order ceiling counts non-retired provisioned mailboxes on the domain;
+ * connected business inboxes do not consume those slots.
  */
 function liveMailboxCount(inboxes: readonly OutreachInboxView[]): number {
-  return inboxes.filter((inbox) => inbox.unusableReason !== "retired").length;
+  return inboxes.filter(
+    (inbox) =>
+      inbox.origin === "provisioned" && inbox.unusableReason !== "retired",
+  ).length;
 }
 
 /**
@@ -761,10 +777,14 @@ function ArchivedRoleNotice() {
 }
 
 export function SendingSetupCard({
+  clientMailboxes = { status: "unavailable" },
+  companySlug,
   openOrderDialog = false,
   roleArchived = false,
   view,
 }: Readonly<{
+  clientMailboxes?: ClientMailboxesData;
+  companySlug?: string;
   openOrderDialog?: boolean;
   roleArchived?: boolean;
   view: OutreachSendingView;
@@ -774,8 +794,6 @@ export function SendingSetupCard({
   // The dialog unmounts the moment the order is recorded, so what the CPL
   // still needs to know about that order lives here for the rest of the visit.
   const [orderNote, setOrderNote] = useState<SendingOrderNote | null>(null);
-  // A third mailbox closes the control that added it, so the confirmation
-  // belongs to the card for the same reason the order note does.
   const [mailboxAdded, setMailboxAdded] = useState(false);
   // Retiring a refused domain re-renders this card into its no-domain state,
   // and the mailboxes the retirement returned are what the setup dialog then
@@ -784,13 +802,26 @@ export function SendingSetupCard({
     readonly MailboxDraft[] | null
   >(null);
   const summaryText = useSummaryText();
+  const connectedInboxes = view.inboxes.filter(
+    (inbox) => inbox.origin === "client_connected",
+  );
+  const addMailbox = (
+    <RoleAddMailboxDialog
+      data={clientMailboxes}
+      roleId={view.roleId}
+      {...(companySlug === undefined ? {} : { companySlug })}
+      domainName={canAddMailbox(view) ? (view.domain?.name ?? null) : null}
+      onAdded={() => setMailboxAdded(true)}
+    />
+  );
 
   if (view.domain === null || view.summaryLine === null) {
     // Held in a name rather than written inline: the copy lint reads a literal
     // inside a JSX conditional as user-facing text, and the dialog's remount
     // key is neither.
     const setupAction = (
-      <CardAction>
+      <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
+        {addMailbox}
         <SetupSendingDialog
           key={retiredMailboxes === null ? "first" : "after-retire"}
           defaultOpen={openOrderDialog || retiredMailboxes !== null}
@@ -808,13 +839,28 @@ export function SendingSetupCard({
         <CardHeader>
           <CardTitle>{t("title")}</CardTitle>
           <CardDescription>
-            {t("noDomainDescription", { company: view.companyName })}
+            {connectedInboxes.length > 0
+              ? t("connectedInbox.description")
+              : t("noDomainDescription", { company: view.companyName })}
           </CardDescription>
           {roleArchived ? null : setupAction}
         </CardHeader>
+        {!roleArchived && connectedInboxes.length > 0 ? (
+          <SendingSetupRefresher state={view.state} hasConnectedInbox />
+        ) : null}
         <CardContent>
           {roleArchived ? (
             <ArchivedRoleNotice />
+          ) : connectedInboxes.length > 0 ? (
+            <ul className="flex flex-col gap-3">
+              {connectedInboxes.map((inbox) => (
+                <ConnectedInboxRow
+                  key={inbox.id}
+                  inbox={inbox}
+                  generatedAt={view.generatedAt}
+                />
+              ))}
+            </ul>
           ) : (
             <Alert variant="warning" role="status">
               <Clock3Icon aria-hidden="true" />
@@ -850,13 +896,7 @@ export function SendingSetupCard({
           */}
           <CardDescription>{summaryText(view.summaryLine)}</CardDescription>
           <CardAction className="col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap items-center gap-2 justify-self-start sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-self-end">
-            {!roleArchived && canAddMailbox(view) ? (
-              <AddMailboxDialog
-                domainName={domain.name}
-                onAdded={() => setMailboxAdded(true)}
-                roleId={view.roleId}
-              />
-            ) : null}
+            {!roleArchived ? addMailbox : null}
             <DomainStateBadge state={view.state} />
             <CollapsibleTrigger
               render={
@@ -876,7 +916,10 @@ export function SendingSetupCard({
           </CardAction>
         </CardHeader>
 
-        <SendingSetupRefresher state={view.state} />
+        <SendingSetupRefresher
+          state={view.state}
+          hasConnectedInbox={connectedInboxes.length > 0}
+        />
 
         {roleArchived ? (
           <CardContent>
@@ -964,18 +1007,26 @@ export function SendingSetupCard({
               </Empty>
             ) : (
               <ul className="flex flex-col gap-3">
-                {view.inboxes.map((inbox) => (
-                  <InboxRow
-                    key={inbox.id}
-                    domainName={domain.name}
-                    generatedAt={view.generatedAt}
-                    inbox={inbox}
-                    minimumHealthScore={view.minimumHealthScore}
-                    minimumWarmupHours={view.minimumWarmupHours}
-                    roleArchived={roleArchived}
-                    roleId={view.roleId}
-                  />
-                ))}
+                {view.inboxes.map((inbox) =>
+                  inbox.origin === "client_connected" ? (
+                    <ConnectedInboxRow
+                      key={inbox.id}
+                      inbox={inbox}
+                      generatedAt={view.generatedAt}
+                    />
+                  ) : (
+                    <InboxRow
+                      key={inbox.id}
+                      domainName={domain.name}
+                      generatedAt={view.generatedAt}
+                      inbox={inbox}
+                      minimumHealthScore={view.minimumHealthScore}
+                      minimumWarmupHours={view.minimumWarmupHours}
+                      roleArchived={roleArchived}
+                      roleId={view.roleId}
+                    />
+                  ),
+                )}
               </ul>
             )}
           </CardContent>

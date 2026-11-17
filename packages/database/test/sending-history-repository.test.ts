@@ -69,6 +69,52 @@ async function expectCode(promise: Promise<unknown>, code: string) {
 }
 
 describe("sending history cursor repository", () => {
+  it("returns a terminal ignored observation without a fabricated observation id", async () => {
+    const execute = vi.fn<SendingHistoryQueryExecutor>().mockResolvedValue([
+      {
+        outcome: "ignored",
+        observationId: null,
+        applicationState: null,
+        kind: null,
+        sequenceEnrollmentId: null,
+      },
+    ]);
+    const repository = createSendingHistoryRepository(execute, async () => []);
+    await expect(
+      repository.recordInboundObservation({
+        conflictReason: null,
+        correlationId: cursorId,
+        deliveryId: null,
+        evidenceSha256: "a".repeat(64),
+        kind: "unattributed_inbound",
+        observedLeadEmail: "personal@example.com",
+        observedMailboxAddress: "sender@example.com",
+        observedProviderCampaignId: campaignId,
+        observedProvenaEnrollmentId: null,
+        occurredAt: now,
+        providerConnectionId: connectionId,
+        providerResourceId: "private-email",
+        providerResourceType: "email",
+        resourceCreatedAt: now,
+        replyContent: {
+          addressDiffers: false,
+          bodyText: "Synthetic private body",
+          contentUnavailable: false,
+          externalMessageId: "private-email",
+          externalThreadId: null,
+          replySenderAddress: "personal@example.com",
+          subject: null,
+        },
+        sequenceEnrollmentId: null,
+        source: "reconcile",
+        stepOrdinal: null,
+      }),
+    ).resolves.toEqual({ outcome: "ignored" });
+    expect(sqlText(execute.mock.calls[0])).toContain(
+      "left join lateral private.load_sending_observation_route",
+    );
+  });
+
   it.each([
     { outcome: "admitted", retryAt: null },
     { outcome: "deferred", retryAt: new Date("2026-09-09T12:01:00.000Z") },

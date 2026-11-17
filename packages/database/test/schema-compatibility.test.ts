@@ -721,10 +721,15 @@ describe("schema compatibility", () => {
     // Shared mailbox capacity introduces the reply-budget refusal and ledger
     // reservation across outreach and Triage; both runtimes require the matching
     // contract before they can initiate or report a reply send.
-    expect(MAX_SCHEMA_REVISION).toBe("20261117024959");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117024959");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117024959");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117024959");
+    // Connection lifecycle, the reply-budget refusal, and fresh-health reader
+    // fields require the matching web and worker runtimes.
+    // Inbound admission adds an ignored result; both runtimes must understand
+    // the restrictive privacy boundary before retaining client mailbox content.
+    // Bounding historical ownership reads preserves every existing runtime contract.
+    expect(MAX_SCHEMA_REVISION).toBe("20261117094324");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117030958");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117030958");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

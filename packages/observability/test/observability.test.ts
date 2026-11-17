@@ -545,3 +545,65 @@ describe("Sentry transaction scrubbing", () => {
     });
   });
 });
+
+describe("mailbox capability URL redaction", () => {
+  it.each([
+    "x",
+    "lowercase",
+    "synthetic-session",
+    "lower-case-session-with-only-letters",
+  ])(
+    "removes OAuth status session identity %s from provider URLs",
+    (sessionId) => {
+      const path = `/api/v2/oauth/session/status/${sessionId}`;
+      const url = `https://api.instantly.ai${path}`;
+      const expectedPath = "/api/v2/oauth/session/status/[id]";
+      const expectedUrl = `https://api.instantly.ai${expectedPath}`;
+      const event = scrubSentryEvent({
+        request: { url },
+        breadcrumbs: [{ category: "fetch", data: { url } }],
+      });
+      expect(event.request.url).toBe(expectedUrl);
+      expect(event.breadcrumbs[0]?.data.url).toBe("https://api.instantly.ai");
+      const span = scrubSentrySpan({
+        description: `GET ${url}`,
+        data: { "http.target": path, "url.full": `${url}?private=value` },
+      });
+      expect(span.description).toBe(`GET ${expectedUrl}`);
+      expect(span.data["http.target"]).toBe(expectedPath);
+      expect(span.data["url.full"]).toBe(expectedUrl);
+    },
+  );
+
+  it.each(["connect/email", "connect/email/admin"])(
+    "removes every token form from %s error and trace URLs",
+    (route) => {
+      const token = `${"Ab-".repeat(14)}A`;
+      const path = `/${route}/${token}`;
+      const url = `https://provena.example${path}`;
+      const expected = `/${route}/[id]`;
+      const event = scrubSentryEvent({
+        request: { url },
+        transaction: `GET ${path}`,
+        contexts: { nextjs: { request_path: path } },
+        breadcrumbs: [
+          { category: "navigation", data: { from: path, to: url } },
+        ],
+      });
+      expect(event.request.url).toBe(`https://provena.example${expected}`);
+      expect(event.transaction).toBe(`GET ${expected}`);
+      expect(event.contexts.nextjs.request_path).toBe(expected);
+      expect(event.breadcrumbs[0]?.data).toEqual({
+        from: expected,
+        to: `https://provena.example${expected}`,
+      });
+      const span = scrubSentrySpan({
+        description: `GET ${url}`,
+        data: { "http.target": path, "url.full": url },
+      });
+      expect(span.description).toBe(`GET https://provena.example${expected}`);
+      expect(span.data["http.target"]).toBe(expected);
+      expect(JSON.stringify({ event, span })).not.toContain(token);
+    },
+  );
+});

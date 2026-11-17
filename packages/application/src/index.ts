@@ -2988,6 +2988,32 @@ export {
   type CreateCompanyPortCommand,
   type CreateCompanyResult,
 } from "./company-creation.ts";
+export type {
+  MailboxOAuthContext,
+  MailboxOAuthFailureReason,
+  MailboxOAuthPort,
+  MailboxOAuthResult,
+  MailboxOAuthSession,
+  MailboxOAuthStatus,
+} from "./mailbox-oauth-port.ts";
+
+export {
+  processClientMailboxConnection,
+  type ClientMailboxStatus,
+  type ClientMailboxInvitationStatus,
+  type ClientMailboxCommand,
+  type ClientMailboxRefusal,
+  type ClientMailboxCommandResult,
+  type ClientMailboxList,
+  type ClientMailboxRemediation,
+  type PublicClientMailboxInvitation,
+  type ClientMailboxPort,
+  type ClientMailboxWorkClaim,
+  type ClientMailboxWorkerPort,
+  type ClientMailboxDisconnectPort,
+  type ClientMailboxProviderResult,
+} from "./client-mailbox.ts";
+
 export {
   applyMemberBriefAnswer,
   applyMemberCardAnswers,

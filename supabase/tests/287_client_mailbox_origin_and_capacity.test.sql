@@ -50,12 +50,11 @@ insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inb
 select pg_temp.tid(100+n),pg_temp.tid(81),pg_temp.tid(31),pg_temp.tid(21),pg_temp.tid(60+n),
   pg_temp.tid(41),pg_temp.tid(90+n) from generate_series(1,1) as n;
 
-select throws_ok($$insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+select lives_ok($$insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
   provider_connection_id,provider_mapping_id) values
   (pg_temp.tid(102),pg_temp.tid(81),pg_temp.tid(31),pg_temp.tid(21),pg_temp.tid(62),
     pg_temp.tid(41),pg_temp.tid(92))$$,
-  '23514', 'Provider campaign mailbox belongs to a different Role.',
-  'client campaign activation remains unavailable until the lifecycle is installed');
+  'an active client assignment permits a provider campaign for its assigned role');
 
 select ok(exists(select 1 from app.schema_revisions where revision='20261117024934'
   and minimum_runtime_revision='20261117024934'),'the changed reader contract advances the runtime floor');

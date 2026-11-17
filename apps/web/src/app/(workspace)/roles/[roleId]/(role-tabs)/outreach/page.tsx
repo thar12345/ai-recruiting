@@ -1,3 +1,4 @@
+import { loadClientMailboxesData } from "@/features/outreach/client-mailbox-data";
 import { loadCampaignSequenceData } from "@/features/outreach/sequence-data";
 import { loadCampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
 import { loadRoleMailboxHealthData } from "@/features/outreach/mailbox-health-data";
@@ -92,6 +93,10 @@ export default async function RoleOutreachPage(
       sending={sending}
       campaignSending={campaignSending}
       mailboxHealth={mailboxHealth}
+      clientMailboxes={await loadClientMailboxesData({
+        companyId: workspace.view.companyId,
+        roleId,
+      })}
       members={
         <Suspense fallback={<MembersSkeleton />}>
           <MembersSection

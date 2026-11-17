@@ -99,7 +99,7 @@ describe("the Company sending register", () => {
   it("renders an empty state rather than a blank card", () => {
     renderWithIntl(<CompanySendingRegister domains={[]} />);
 
-    expect(screen.getByText(/no sending infrastructure yet/iu)).toBeVisible();
+    expect(screen.getByText(/no sending domains yet/iu)).toBeVisible();
   });
 
   // The register speaks the Outreach tab's vocabulary, derived by the same

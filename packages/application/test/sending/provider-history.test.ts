@@ -106,6 +106,26 @@ function mailHarness(
 }
 
 describe("Sending mail history page processor", () => {
+  it("advances the history cursor past ignored private mail without persisting it", async () => {
+    const h = mailHarness();
+    vi.mocked(h.inboundReducer.reduce).mockResolvedValue({
+      outcome: "ignored",
+      observationPersisted: false,
+    });
+    const processor = createSendingMailHistoryPageProcessor(
+      h.provider,
+      h.store,
+      "inbound",
+      h.inboundReducer,
+    );
+    const result = await processor.processPage(claim(), pageRequest());
+    expect(result).toMatchObject({
+      outcome: "committed",
+      observationsPersisted: 0,
+    });
+    expect(h.store.commitPage).not.toHaveBeenCalled();
+  });
+
   it("reads one bounded inbound page and commits before certifying its watermark", async () => {
     const h = mailHarness();
     const result = await createSendingMailHistoryPageProcessor(

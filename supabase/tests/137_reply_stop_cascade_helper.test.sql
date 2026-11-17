@@ -247,9 +247,20 @@ select is(
 -- replaced function plus only the later, disjoint revisions. The reply ownership
 -- guard changes the identity read outside the stop half. Reverse that exact
 -- fragment only for this historical digest; both differential executions below
--- retain the ownership guard, exercised in suite 286.
+-- retain both ownership and privacy guards, exercised in suites 286 and 292.
+-- Reverse the later admission fragment only for this historical digest.
 select is(
-  (select pg_catalog.md5(pg_catalog.replace(body,
+  (select pg_catalog.md5(pg_catalog.replace(pg_catalog.replace(body,
+    $privacy$  if exists (select 1 from app.sending_observations as privacy_observation
+    where privacy_observation.id = p_observation_id
+      and privacy_observation.kind in ('reply', 'unattributed_inbound')
+      and not private.sending_mail_is_in_scope(privacy_observation.provider_connection_id,
+        privacy_observation.observed_mailbox_address, privacy_observation.observed_lead_email,
+        p_reply_sender_address, privacy_observation.occurred_at)) then
+    return query select 'observation_mismatch'::text, null::uuid, null::text, null::uuid, 0::integer, 0::integer;
+    return;
+  end if;
+$privacy$, ''),
     $guard$  from private.find_enrollment_for_reply(
     p_provider_connection_id, supplied_campaign_scope.provider_campaign_external_id,
     p_lead_email,

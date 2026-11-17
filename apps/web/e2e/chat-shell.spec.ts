@@ -138,7 +138,10 @@ test.describe("the home", () => {
     await chat.addFillerCompanies(60);
     await openHome(page);
 
-    const company = page.getByRole("combobox", { name: shell.focus.company });
+    const company = page.getByRole("combobox", {
+      exact: true,
+      name: shell.focus.company,
+    });
     await company.click();
     await expect(page.getByRole("listbox")).toBeVisible();
     await expect(
@@ -148,7 +151,9 @@ test.describe("the home", () => {
     await company.fill(chat.acme.name);
     await page.getByRole("option", { name: chat.acme.name }).click();
     await expect(company).toHaveValue(chat.acme.name);
-    await page.getByRole("combobox", { name: shell.focus.role }).click();
+    await page
+      .getByRole("combobox", { exact: true, name: shell.focus.role })
+      .click();
     await expect(
       page.getByRole("listbox").getByRole("option", {
         name: chat.acmeRole.title,
@@ -170,9 +175,13 @@ test.describe("the home", () => {
     const harness = await installChatTurnHarness(page, chat);
     const box = await openHome(page);
 
-    await page.getByRole("combobox", { name: shell.focus.company }).click();
+    await page
+      .getByRole("combobox", { exact: true, name: shell.focus.company })
+      .click();
     await page.getByRole("option", { name: chat.acme.name }).click();
-    await page.getByRole("combobox", { name: shell.focus.role }).click();
+    await page
+      .getByRole("combobox", { exact: true, name: shell.focus.role })
+      .click();
     const roleOptions = page.getByRole("listbox").getByRole("option");
     await expect(
       roleOptions.filter({ hasText: "Founding Engineer" }),
@@ -181,7 +190,7 @@ test.describe("the home", () => {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: shell.focus.clearCompany }).click();
     await expect(
-      page.getByRole("combobox", { name: shell.focus.company }),
+      page.getByRole("combobox", { exact: true, name: shell.focus.company }),
     ).toHaveValue("");
 
     await expectNoAccessibilityViolations({

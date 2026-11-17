@@ -74,6 +74,9 @@ const summaryRow = Object.freeze({
 });
 
 const inboxRow = Object.freeze({
+  inboxOrigin: "provisioned",
+  inboxClientConnectionStatus: null,
+  inboxHaltedAt: null,
   inboxEmail: "sarah@warpcareers.com",
   inboxFirstName: "Sarah",
   inboxHasSent: false,
@@ -302,6 +305,9 @@ describe("loading the Role outreach setup", () => {
     // identity per inbox rather than once for the Role.
     expect(setup?.inboxes).toEqual([
       {
+        origin: "provisioned",
+        clientConnectionStatus: null,
+        haltedAt: null,
         email: "sarah@warpcareers.com",
         firstName: "Sarah",
         healthScore: 96,
@@ -418,17 +424,20 @@ describe("loading the Role outreach setup", () => {
     ).rejects.toThrow(safeDatabaseError);
   });
 
-  it("skips the inbox query when no domain has been ordered", async () => {
-    const execute = executorReturning([
-      {
-        ...summaryRow,
-        domainName: null,
-        domainOrderedAt: null,
-        domainProvisioningStartedAt: null,
-        domainStatus: null,
-        sendingDomainId: null,
-      },
-    ]);
+  it("loads role inboxes even when no domain has been ordered", async () => {
+    const execute = executorReturning(
+      [
+        {
+          ...summaryRow,
+          domainName: null,
+          domainOrderedAt: null,
+          domainProvisioningStartedAt: null,
+          domainStatus: null,
+          sendingDomainId: null,
+        },
+      ],
+      [],
+    );
     const setup = await repository(execute).loadRoleOutreachSetup(
       actor,
       roleId,
@@ -436,7 +445,15 @@ describe("loading the Role outreach setup", () => {
 
     expect(setup?.domain).toBeNull();
     expect(setup?.inboxes).toEqual([]);
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(execute).mock.calls[1]?.[0].join("")).toContain(
+      "private.load_role_sending_inboxes_for_activation",
+    );
+    expect(vi.mocked(execute).mock.calls[1]?.slice(1)).toEqual([
+      memberId,
+      authUserId,
+      roleId,
+    ]);
   });
 
   it("reports an unknown Role without querying at all", async () => {
@@ -1071,4 +1088,91 @@ describe("retiring a Role's sending", () => {
     ).rejects.toThrow(safeDatabaseError);
     expect(execute).not.toHaveBeenCalled();
   });
+});
+
+describe("connected mailbox projection", () => {
+  it("loads assigned inboxes without inventing a purchased domain", async () => {
+    const setup = await repository(
+      executorReturning(
+        [
+          {
+            ...summaryRow,
+            domainName: null,
+            domainOrderedAt: null,
+            domainProvisioningStartedAt: null,
+            domainStatus: null,
+            sendingDomainId: null,
+          },
+        ],
+        [
+          {
+            ...inboxRow,
+            inboxOrigin: "client_connected",
+            inboxClientConnectionStatus: "connected",
+            inboxWarmupStartedAt: null,
+            inboxWarmupHealthScore: null,
+            inboxWarmupEnabled: false,
+            inboxSlowRampEnabled: false,
+            inboxProviderReportedDailyCap: 75,
+            inboxSafeToSendAt: null,
+          },
+        ],
+      ),
+    ).loadRoleOutreachSetup(actor, roleId);
+    expect(setup?.domain).toBeNull();
+    expect(setup?.inboxes).toHaveLength(1);
+    expect(setup?.inboxes[0]).toMatchObject({
+      origin: "client_connected",
+      warmupStartedAt: null,
+      healthScore: null,
+      warmupEnabled: false,
+    });
+  });
+
+  it.each([undefined, "active", "CONNECTED", 1])(
+    "rejects unknown client connection status %s",
+    async (inboxClientConnectionStatus) => {
+      await expect(
+        repository(
+          executorReturning(
+            [summaryRow],
+            [
+              {
+                ...inboxRow,
+                inboxOrigin: "client_connected",
+                inboxClientConnectionStatus,
+              },
+            ],
+          ),
+        ).loadRoleOutreachSetup(actor, roleId),
+      ).rejects.toThrow(safeDatabaseError);
+    },
+  );
+
+  it("preserves unavailable legacy client lifecycle instead of inventing connectivity", async () => {
+    const result = await repository(
+      executorReturning(
+        [summaryRow],
+        [
+          {
+            ...inboxRow,
+            inboxOrigin: "client_connected",
+            inboxClientConnectionStatus: null,
+          },
+        ],
+      ),
+    ).loadRoleOutreachSetup(actor, roleId);
+    expect(result?.inboxes[0]?.clientConnectionStatus).toBeNull();
+  });
+
+  it.each([null, undefined, "existing", "CLIENT_CONNECTED", 1])(
+    "rejects unrecognized origin %s",
+    async (inboxOrigin) => {
+      await expect(
+        repository(
+          executorReturning([summaryRow], [{ ...inboxRow, inboxOrigin }]),
+        ).loadRoleOutreachSetup(actor, roleId),
+      ).rejects.toThrow(safeDatabaseError);
+    },
+  );
 });

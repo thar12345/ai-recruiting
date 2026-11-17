@@ -1,5 +1,5 @@
 begin;
-select plan(36);
+select plan(39);
 grant provena_worker, provena_release_operator to postgres with inherit false, set true;
 grant usage on schema extensions to provena_release_operator;
 create function pg_temp.lr(n integer) returns uuid language sql immutable as $fn$
@@ -137,6 +137,53 @@ select is(pg_temp.retry_launch()->>'outcome','provider_evidence_present',
 set local role provena_migrator;
 delete from app.idempotency_records where scope='provider_effect:instantly'
   and idempotency_key='v1|instantly_campaign_create|'||pg_temp.lr(101)::text;
+savepoint cold_provisioned_retry;
+update app.sending_inboxes set warmup_status='not_started',warmup_enabled=false,
+  warmup_started_at=null,warmup_health_score=null,identity_observation_status='pending',
+  identity_verified_revision=null where id=pg_temp.lr(61);
+set local role provena_release_operator;
+insert into lr_results values('cold-retry',pg_temp.retry_launch());
+select is((select value->>'outcome' from lr_results where name='cold-retry'),'queued',
+  'untouched provisioned recovery queues intent while warmup and identity are pending');
+set local role provena_migrator;
+insert into lr_results select 'cold-successor-event',jsonb_build_object('transitionId',t.id,
+  'correlationId',o.correlation_id) from app.provider_campaign_transitions t
+  join app.outbox_events o on o.id=t.outbox_event_id
+  where t.id=(select (value->>'transitionId')::uuid from lr_results where name='cold-retry');
+set local role provena_worker;
+select is(private.load_sending_launch_event(
+  (select (value->>'transitionId')::uuid from lr_results where name='cold-successor-event'),
+  (select (value->>'correlationId')::uuid from lr_results where name='cold-successor-event'))->>'outcome',
+  'blocked','queued recovery still cannot dispatch without current provisioned readiness');
+rollback to cold_provisioned_retry;
+savepoint unverified_client_retry;
+insert into app.sending_inboxes(id,company_id,local_part,email,first_name,last_name,title,
+  provider_connection_id,origin,client_connection_status,warmup_enabled,warmup_status,
+  health_status,last_health_sync_at,slow_ramp_enabled,provider_reported_daily_cap)
+  values(pg_temp.lr(64),pg_temp.lr(21),'client','client@launch-retry.example.test',
+    'Synthetic','Client','Recruiter',pg_temp.lr(51),'client_connected','connected',false,
+    'ready','healthy',now(),false,75);
+insert into app.client_mailbox_assignments(sending_inbox_id,company_id,role_id,created_by_member_id)
+  values(pg_temp.lr(64),pg_temp.lr(21),pg_temp.lr(31),pg_temp.lr(11));
+insert into app.provider_campaigns(id,campaign_id,role_id,company_id,sending_inbox_id,
+  provider_connection_id,launch_state,desired_state,desired_generation)
+  values(pg_temp.lr(94),pg_temp.lr(71),pg_temp.lr(31),pg_temp.lr(21),pg_temp.lr(64),
+    pg_temp.lr(51),'failed','inactive',1);
+insert into app.provider_campaign_transitions(id,provider_campaign_id,campaign_id,role_id,
+  company_id,kind,step,state,failure_code,settled_at,desired_generation,request_hash,
+  inputs_json,created_by_member_id)
+  select pg_temp.lr(104),pg_temp.lr(94),campaign_id,role_id,company_id,kind,step,state,
+    failure_code,settled_at,desired_generation,request_hash,inputs_json||jsonb_build_object(
+      'sendingInboxId',pg_temp.lr(64),'mailboxAddress','client@launch-retry.example.test'),
+    created_by_member_id from app.provider_campaign_transitions where id=pg_temp.lr(101);
+select private.enqueue_provider_campaign_control(t.outbox_event_id,t.provider_campaign_id,
+  'provider_campaign_transition',t.id,'create',t.request_hash,t.desired_generation)
+  from app.provider_campaign_transitions t where t.id=pg_temp.lr(104);
+set local role provena_release_operator;
+select is(private.retry_unattempted_sending_launch(pg_temp.lr(11),pg_temp.lr(1),
+  pg_temp.lr(104),1,pg_temp.lr(300))->>'outcome','lifecycle_unavailable',
+  'client-connected recovery retains strict current identity readiness');
+rollback to unverified_client_retry;
 set local role provena_release_operator;
 insert into lr_results values('retry',pg_temp.retry_launch());
 select is((select value->>'outcome' from lr_results where name='retry'),'queued',

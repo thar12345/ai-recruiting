@@ -52,6 +52,9 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
+    origin: "provisioned",
+    clientConnectionStatus: null,
+    haltedAt: null,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     hasSent: false,
@@ -873,5 +876,198 @@ describe("sending names and identity", () => {
         ...overrides,
       }),
     ).toMatchObject({ error: { code: "invalid_sending_identity" }, ok: false });
+  });
+});
+
+describe("connected inbox readiness", () => {
+  const connectedPolicy = { ...policy, inboxDailySendCap: 150 };
+  function connected(overrides: Partial<SendingInboxSnapshot> = {}) {
+    return inbox({
+      origin: "client_connected",
+      clientConnectionStatus: "connected",
+      lastHealthSyncAt: now,
+      warmupEnabled: false,
+      slowRampEnabled: false,
+      warmupStartedAt: null,
+      healthScore: null,
+      providerReportedDailyCap: 75,
+      ...overrides,
+    });
+  }
+
+  it("can send immediately without a warmup clock or score", () => {
+    const result = evaluateSendingInbox(connected(), connectedPolicy, now);
+    expect(result.sendable).toBe(true);
+    expect(result.effectiveDailyCap).toBe(75);
+    expect(result.gate).toEqual({
+      ready: true,
+      healthScore: null,
+      elapsedHours: null,
+      safeToSendAt: null,
+      unmet: [],
+    });
+  });
+
+  it.each([null, 0, -1, 1.5, NaN, Infinity, 32768])(
+    "refuses invalid provider cap %s",
+    (providerReportedDailyCap) => {
+      const result = evaluateSendingInbox(
+        connected({ providerReportedDailyCap }),
+        connectedPolicy,
+        now,
+      );
+      expect(result.sendable).toBe(false);
+      expect(result.effectiveDailyCap).toBe(0);
+      expect(result.unusableReason).toBe("provider_capacity_unknown");
+    },
+  );
+
+  it.each([
+    "unknown",
+    "connection_error",
+    "maintenance",
+    "paused",
+    "setup_pending",
+    "sending_error",
+    "soft_bounce_error",
+  ])("refuses account health %s", (healthStatus) => {
+    expect(
+      evaluateSendingInbox(connected({ healthStatus }), connectedPolicy, now)
+        .sendable,
+    ).toBe(false);
+  });
+
+  it.each([null, new Date(NaN)])(
+    "requires a recorded provider observation",
+    (lastHealthSyncAt) => {
+      expect(
+        evaluateSendingInbox(
+          connected({ lastHealthSyncAt }),
+          connectedPolicy,
+          now,
+        ).sendable,
+      ).toBe(false);
+    },
+  );
+
+  it.each([
+    [-30 * 60_000, true],
+    [-30 * 60_000 - 1, false],
+    [60_000, true],
+    [60_000 + 1, false],
+  ])("bounds observation age and clock skew (%s ms)", (offset, sendable) => {
+    expect(
+      evaluateSendingInbox(
+        connected({
+          lastHealthSyncAt: new Date(now.getTime() + offset),
+        }),
+        connectedPolicy,
+        now,
+      ).sendable,
+    ).toBe(sendable);
+  });
+
+  it.each([null, "disconnecting", "disconnected"] as const)(
+    "refuses lifecycle connection status %s",
+    (clientConnectionStatus) => {
+      expect(
+        evaluateSendingInbox(
+          connected({ clientConnectionStatus }),
+          connectedPolicy,
+          now,
+        ).sendable,
+      ).toBe(false);
+    },
+  );
+
+  it.each(["not_started", "warming", "paused", "failed", "retired"] as const)(
+    "refuses lifecycle status %s",
+    (warmupStatus) => {
+      expect(
+        evaluateSendingInbox(connected({ warmupStatus }), connectedPolicy, now)
+          .sendable,
+      ).toBe(false);
+    },
+  );
+
+  it.each(["pending", "mismatch"] as const)(
+    "requires verified identity: %s",
+    (identityStatus) => {
+      expect(
+        evaluateSendingInbox(
+          connected({ identityStatus }),
+          connectedPolicy,
+          now,
+        ).sendable,
+      ).toBe(false);
+    },
+  );
+
+  it.each(["client_connected", "provisioned"] as const)(
+    "refuses a halted %s mailbox even with a ready observation",
+    (origin) => {
+      const result = evaluateSendingInbox(
+        inbox({ origin, haltedAt: now, providerReportedDailyCap: 75 }),
+        connectedPolicy,
+        now,
+      );
+      expect(result.sendable).toBe(false);
+      expect(result.unusableReason).toBe("halted");
+    },
+  );
+
+  it("refuses a retired mailbox even if its last observation was ready", () => {
+    expect(
+      evaluateSendingInbox(connected({ retiredAt: now }), connectedPolicy, now)
+        .sendable,
+    ).toBe(false);
+  });
+
+  it("honors provider and policy ceilings and preserves provisioned capacity", () => {
+    expect(
+      evaluateSendingInbox(
+        connected({ providerReportedDailyCap: 200 }),
+        connectedPolicy,
+        now,
+      ).effectiveDailyCap,
+    ).toBe(75);
+    expect(
+      evaluateSendingInbox(
+        connected({ providerReportedDailyCap: 20 }),
+        connectedPolicy,
+        now,
+      ).effectiveDailyCap,
+    ).toBe(20);
+    expect(
+      evaluateSendingInbox(connected(), policy, now).effectiveDailyCap,
+    ).toBe(15);
+    const ready = [
+      evaluateSendingInbox(connected(), connectedPolicy, now),
+      evaluateSendingInbox(inbox(), connectedPolicy, now),
+    ];
+    expect(resolveRoleSendingCapacity(ready, connectedPolicy)).toBe(225);
+  });
+
+  it.each([
+    null,
+    "requested",
+    "provisioning",
+    "warming",
+    "failed",
+    "retired",
+  ] as const)("can send while the purchased domain is %s", (domainStatus) => {
+    const input = {
+      campaignStatus: null,
+      domainStatus,
+      inboxes: [evaluateSendingInbox(connected(), connectedPolicy, now)],
+      memberCounts: emptyMemberCounts,
+    };
+    expect(deriveOutreachSetupState(input)).toBe("ready");
+    expect(
+      deriveOutreachSetupState({
+        ...input,
+        memberCounts: { ...emptyMemberCounts, eligible: 1 },
+      }),
+    ).toBe("published");
   });
 });

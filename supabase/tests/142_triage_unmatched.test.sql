@@ -361,8 +361,12 @@ select pg_temp.unmatched('u7', pg_temp.mailbox(7), 'personal.u7@elsewhere.test')
 select pg_temp.unmatched('u8', pg_temp.mailbox(8), 'personal.u8@elsewhere.test');
 select pg_temp.unmatched('u9', pg_temp.mailbox(9), 'personal.u9@elsewhere.test');
 select pg_temp.unmatched('u10', pg_temp.mailbox(1), 'not-a-candidate@elsewhere.test');
-select pg_temp.unmatched('unrouted', 'nobody@unrouted.example.test', 'stray@elsewhere.test');
+select pg_temp.unmatched('unrouted', pg_temp.mailbox(1), 'stray@elsewhere.test');
 set local role provena_migrator;
+
+-- Retained legacy rows can lack mailbox linkage; current admission requires a known inbox.
+update app.message_participants set sending_inbox_id = null, actor_kind = 'system'
+where role = 'to' and message_id = pg_temp.m('unrouted');
 
 -- Intake accepts slot 6's unmatched reply before anyone links it, and slot 5's
 -- matched reply (moving that candidacy to replied), at the generations Sending wrote.

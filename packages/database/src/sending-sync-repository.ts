@@ -284,10 +284,27 @@ export function createSendingSyncRepository(
       query: Parameters<SendingSyncStore["listMailboxesForSync"]>[0],
     ) {
       if (!isValidSyncBatchQuery(query)) throw createError("invalid_input");
-      const rows = await runQuery(
-        createError,
-        () =>
-          execute`
+      const rows = await runQuery(createError, () =>
+        query.onlyUnobservedClientConnections === true
+          ? execute`
+          select
+            listed.sending_inbox_id as "sendingInboxId",
+            listed.sending_domain_id as "sendingDomainId",
+            listed.email as "email",
+            listed.origin as "origin",
+            listed.identity_revision::text as "identityRevision",
+            listed.first_name as "firstName",
+            listed.last_name as "lastName",
+            listed.title as "title",
+            listed.warmup_status as "warmupStatus",
+            listed.has_sent as "hasSent",
+            listed.provider_mapping_id as "providerMappingId",
+            listed.last_health_sync_at as "lastHealthSyncAt"
+          from private.list_client_mailboxes_needing_initial_sync(
+            ${query.limit}::pg_catalog.int4
+          ) as listed
+        `
+          : execute`
           select
             listed.sending_inbox_id as "sendingInboxId",
             listed.sending_domain_id as "sendingDomainId",

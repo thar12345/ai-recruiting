@@ -94,11 +94,11 @@ select pg_temp.t3_inbound('no-mailbox','nobody@t3-unknown.example');
 reset role;
 
 select is((select pg_catalog.count(*)::integer from t3_recorded
-    where outcome='recorded' and message_id is not null),4,
-  'every fixture reply is written by the unattributed inbound producer');
+    where outcome='recorded' and message_id is not null),3,
+  'only known-mailbox fixture replies are written by the unattributed inbound producer');
 select is((select pg_catalog.count(*)::integer from app.messages message
     join t3_recorded recorded on recorded.message_id=message.id
-    where message.role_id is null and message.company_id is null),4,
+    where message.role_id is null and message.company_id is null),3,
   'the producer leaves an unmatched reply with no Company or Role of its own');
 
 set local role provena_web;
@@ -190,16 +190,16 @@ select is((select (value#>>'{summary,unmatchedReplyCount}')::integer
   'a reply linked to a candidate leaves the unmatched count although its mailbox still resolves to the Role');
 select is((select (value->>'global_unmatched_reply_count')::integer
     from t3_results where name='settings'),
-  (select unmatched from t3_baseline)+5,
-  'the Settings count stays global, including the reply that reached no known mailbox');
+  (select unmatched from t3_baseline)+4,
+  'the Settings count stays global and excludes unknown-mailbox deliveries');
 
 select is((select pg_catalog.count(*)::integer from app.replies reply
     join t3_recorded recorded on recorded.message_id=reply.message_id
     where reply.match_status='unmatched'
       and not exists(select 1 from app.message_participants recipient
         where recipient.message_id=reply.message_id and recipient.role='to'
-          and recipient.sending_inbox_id is not null)),1,
-  'a reply to an unknown mailbox is unmatched and belongs to no Role');
+          and recipient.sending_inbox_id is not null)),0,
+  'unknown-mailbox delivery creates no unmatched reply');
 
 select is((select minimum_runtime_revision from app.schema_revisions
   where revision='20260917043000'),'20260917042941',

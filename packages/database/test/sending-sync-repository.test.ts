@@ -95,6 +95,37 @@ describe("sending sync repository list", () => {
     expect(execute.mock.calls[0]?.slice(1)).toEqual([25]);
   });
 
+  it("uses the bounded initial client mailbox reader only when explicitly requested", async () => {
+    const execute = vi
+      .fn<SendingSyncQueryExecutor>()
+      .mockResolvedValue([
+        candidateRow({ origin: "client_connected", sendingDomainId: null }),
+      ]);
+    const listed = await createSendingSyncRepository(
+      execute,
+    ).listMailboxesForSync({
+      limit: 10,
+      onlyUnobservedClientConnections: true,
+    });
+    expect(listed[0]?.origin).toBe("client_connected");
+    expect(sqlText(execute)).toContain(
+      "private.list_client_mailboxes_needing_initial_sync",
+    );
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([10]);
+  });
+
+  it("refuses an oversized initial observation batch before querying", async () => {
+    const execute = vi.fn<SendingSyncQueryExecutor>();
+    await expectRepositoryError(
+      createSendingSyncRepository(execute).listMailboxesForSync({
+        limit: 11,
+        onlyUnobservedClientConnections: true,
+      }),
+      "invalid_input",
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("lists a company mailbox without a purchased domain", async () => {
     const execute = vi
       .fn<SendingSyncQueryExecutor>()

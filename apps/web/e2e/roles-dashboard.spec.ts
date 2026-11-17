@@ -621,6 +621,7 @@ test.describe("live Roles register", () => {
     ).toBeDisabled();
 
     await page.setViewportSize({ width: 320, height: 800 });
+    await expect(page).toHaveTitle(englishMessages.App.name);
     await expectNoAccessibilityViolations({
       attachmentName: "role-brain-review-relocked-mobile-axe-results",
       page,

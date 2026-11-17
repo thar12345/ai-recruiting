@@ -2834,6 +2834,30 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 423"]),
     version: "20261117024959",
   }),
+  Object.freeze({
+    filename: "20261117030944_add_client_mailbox_connection_lifecycle.sql",
+    name: "add_client_mailbox_connection_lifecycle",
+    statements: Object.freeze(["select 424"]),
+    version: "20261117030944",
+  }),
+  Object.freeze({
+    filename: "20261117030957_activate_client_mailbox_sending.sql",
+    name: "activate_client_mailbox_sending",
+    statements: Object.freeze(["select 425"]),
+    version: "20261117030957",
+  }),
+  Object.freeze({
+    filename: "20261117030958_guard_client_mailbox_inbound_privacy.sql",
+    name: "guard_client_mailbox_inbound_privacy",
+    statements: Object.freeze(["select 426"]),
+    version: "20261117030958",
+  }),
+  Object.freeze({
+    filename: "20261117094324_bound_historical_reply_review_candidates.sql",
+    name: "bound_historical_reply_review_candidates",
+    statements: Object.freeze(["select 427"]),
+    version: "20261117094324",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4680,8 +4704,8 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261117024959");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117024959");
+    assert.equal(MAX_SCHEMA_REVISION, "20261117094324");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),

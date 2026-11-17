@@ -144,7 +144,7 @@ export async function startFromHome(journey: Journey): Promise<string> {
   await expectHydrated(box);
 
   await page
-    .getByRole("combobox", { name: shell.focus.company })
+    .getByRole("combobox", { exact: true, name: shell.focus.company })
     .fill(role.companyName);
   await page.getByRole("option", { name: role.companyName }).click();
 
