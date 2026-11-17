@@ -12,6 +12,7 @@ and `OPENAI_API_KEY`.
 | `/`                                                  | `page.tsx`                                                | `requireMember()`, then `/chat` for a Member who gets the chat (a pilot Member, or everyone once the switch is on) and `/roles` for everyone else, including when the read fails. `/login` for a signed-in Member and the OAuth callback both go here. |
 | `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                                                                                                                                                                                                   |
 | `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                                                                                                                                                                                         |
+| `/auth/landing-session`                              | `auth/landing-session/route.ts`                           | Returns the active Member status to the approved marketing preview.                                                                                                                                                                                    |
 | `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                                                                                                                                                                                                       |
 | `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                                                                                                                                                                                              |
 | `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs. For a Member who gets the chat the Sourcing tab is a landing, and the Candidates tab names the chat that found a candidate as text.                                                                                                         |
@@ -156,6 +157,11 @@ check runs on the server.
   from `requireActiveMember`). Pages use `requireMember`. Actions, loaders and the
   export route use `requireActiveMember`. The chat turn route uses
   `readActiveMember` so it can answer JSON 401, 403 or 503.
+- The marketing preview checks whether the session route exists with a
+  credential-free HEAD request. A top-level visit then uses
+  `readActiveMember` and returns one status bit to the fixed preview origin.
+  Responses are private and uncached. OS keeps the session cookie and performs
+  its usual authorization when the visitor follows the dashboard link.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
   network call while the token's signing key is in the cache. With symmetric keys,

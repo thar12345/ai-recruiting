@@ -1,0 +1,668 @@
+const menu = document.querySelector(".menu-toggle");
+const nav = document.querySelector("#site-nav");
+const accountLink = document.querySelector("#os-account");
+const landingOrigin =
+  "https://provena-cofounder-preview.stormy-auk-0564.chatgpt.site";
+const landingSessionPath = "/auth/landing-session";
+const landingSessionKey = "provena-landing-session-return";
+let checkingAccount = false;
+
+async function updateAccountLink() {
+  if (
+    location.origin !== landingOrigin ||
+    location.pathname !== "/" ||
+    document.defaultView?.top !== document.defaultView ||
+    checkingAccount
+  ) {
+    return;
+  }
+
+  checkingAccount = true;
+  try {
+    const { hash } = location;
+    const returned =
+      hash === "#provena-session-active" ||
+      hash === "#provena-session-inactive";
+
+    if (returned) {
+      const previousUrl = sessionStorage.getItem(landingSessionKey);
+      sessionStorage.removeItem(landingSessionKey);
+      const cleanUrl = new URL(previousUrl ?? "/", landingOrigin);
+      history.replaceState(history.state, "", cleanUrl);
+      if (previousUrl !== null && hash === "#provena-session-active") {
+        accountLink.textContent = "View dashboard";
+      }
+      if (linkedFeatureIndex(cleanUrl.hash) !== -1) {
+        openLinkedFeature();
+      } else if (cleanUrl.hash) {
+        document
+          .getElementById(decodeURIComponent(cleanUrl.hash.slice(1)))
+          ?.scrollIntoView();
+      }
+      return;
+    }
+
+    accountLink.textContent = "Login";
+    const checkUrl = new URL(landingSessionPath, accountLink.href);
+    // Probe before leaving the page so the link still works on its own.
+    const available = await fetch(checkUrl, {
+      method: "HEAD",
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (available.status !== 204) return;
+
+    // Top-level navigation lets OS read its existing SameSite=Lax session.
+    // The tab keeps the original URL; only the status comes back from OS.
+    sessionStorage.setItem(landingSessionKey, location.href);
+    location.replace(checkUrl);
+  } catch {
+    // The real OS link works without scripting, storage, or a status check.
+  } finally {
+    checkingAccount = false;
+  }
+}
+
+function setMenu(open) {
+  menu.setAttribute("aria-expanded", String(open));
+  nav.classList.toggle("is-open", open);
+}
+
+menu.addEventListener("click", () =>
+  setMenu(menu.getAttribute("aria-expanded") === "false"),
+);
+nav.addEventListener("click", (event) => {
+  if (event.target.closest("a")) setMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+    setMenu(false);
+    menu.focus();
+  }
+});
+
+const jobEnding = document.querySelector("#prompt-job");
+const jobEndings = [jobEnding.textContent, "an account executive.", "an SDR."];
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const holdDuration = 2200;
+let jobIndex = 0;
+let visibleCharacters = jobEndings[0].length;
+let deleting = true;
+let animationTimer;
+
+function animateEnding() {
+  const ending = jobEndings[jobIndex];
+  visibleCharacters += deleting ? -1 : 1;
+  jobEnding.textContent = ending.slice(0, visibleCharacters);
+
+  if (deleting && visibleCharacters === 0) {
+    jobIndex = (jobIndex + 1) % jobEndings.length;
+    deleting = false;
+    animationTimer = setTimeout(animateEnding, 250);
+  } else if (!deleting && visibleCharacters === ending.length) {
+    deleting = true;
+    animationTimer = setTimeout(animateEnding, holdDuration);
+  } else {
+    animationTimer = setTimeout(animateEnding, deleting ? 42 : 78);
+  }
+}
+
+function resetPromptAnimation() {
+  clearTimeout(animationTimer);
+  jobIndex = 0;
+  visibleCharacters = jobEndings[0].length;
+  deleting = true;
+  jobEnding.textContent = jobEndings[0];
+  if (!reducedMotion.matches) {
+    animationTimer = setTimeout(animateEnding, holdDuration);
+  }
+}
+
+reducedMotion.addEventListener("change", resetPromptAnimation);
+resetPromptAnimation();
+
+const featureScroller = document.querySelector("#product-features");
+const featureSwitcher = featureScroller.querySelector(".feature-switcher");
+const featureButtons = [
+  ...featureSwitcher.querySelectorAll(".feature-buttons button"),
+];
+const featureStatus = featureSwitcher.querySelector(".feature-status");
+const featurePauseMark = document.createElement("span");
+featurePauseMark.className = "feature-pause-mark";
+featurePauseMark.setAttribute("aria-hidden", "true");
+const featurePanels = featureButtons.map((button) =>
+  document.getElementById(button.getAttribute("aria-controls")),
+);
+const featurePanelGroup = featureScroller.querySelector(".feature-panels");
+const featureDuration = 9000;
+const demoMilestones = [950, 2100, 3450, 4750, 6100];
+const featureDemos = featurePanels.map((panel) =>
+  panel.querySelector(".feature-demo"),
+);
+let currentFeature = 0;
+let featureElapsed = 0;
+let featureFrame = null;
+let lastFeatureFrame = null;
+let featureControlsVisible = false;
+let featurePlaying = !reducedMotion.matches;
+
+function showDemoStep(step) {
+  const demo = featureDemos[currentFeature];
+  const value = String(step);
+  if (demo.dataset.step === value) return;
+  demo.dataset.step = value;
+  demo.style.setProperty("--demo-step", value);
+}
+
+function showFeature(index) {
+  currentFeature = index;
+  featureElapsed = 0;
+  lastFeatureFrame = null;
+
+  featurePanels.forEach((panel, panelIndex) => {
+    const active = index === panelIndex;
+    panel.classList.toggle("is-current", active);
+    panel.inert = !active;
+    const button = featureButtons[panelIndex];
+    button.style.removeProperty("--feature-progress");
+    if (active) {
+      button.setAttribute("aria-current", "step");
+    } else {
+      button.removeAttribute("aria-current");
+      button.removeAttribute("aria-description");
+      button.removeAttribute("title");
+    }
+  });
+
+  showDemoStep(
+    reducedMotion.matches || !featurePlaying ? demoMilestones.length : 0,
+  );
+  renderFeaturePlayback();
+}
+
+function updateFeatureTimer(timestamp) {
+  featureFrame = null;
+  if (lastFeatureFrame !== null) featureElapsed += timestamp - lastFeatureFrame;
+  lastFeatureFrame = timestamp;
+
+  if (featureElapsed >= featureDuration)
+    showFeature((currentFeature + 1) % featurePanels.length);
+
+  featureButtons[currentFeature].style.setProperty(
+    "--feature-progress",
+    featureElapsed / featureDuration,
+  );
+  if (!reducedMotion.matches) {
+    const nextMilestone = demoMilestones.findIndex(
+      (time) => time > featureElapsed,
+    );
+    showDemoStep(nextMilestone === -1 ? demoMilestones.length : nextMilestone);
+  }
+  scheduleFeatureTimer();
+}
+
+function scheduleFeatureTimer() {
+  const canPlay =
+    featurePlaying &&
+    featureControlsVisible &&
+    !document.hidden &&
+    !featurePanelGroup.contains(document.activeElement);
+
+  if (!canPlay) {
+    if (featureFrame !== null) cancelAnimationFrame(featureFrame);
+    featureFrame = null;
+    lastFeatureFrame = null;
+    return;
+  }
+
+  if (featureFrame === null)
+    featureFrame = requestAnimationFrame(updateFeatureTimer);
+}
+
+function renderFeaturePlayback() {
+  const activeButton = featureButtons[currentFeature];
+  const action = featurePlaying
+    ? "Pause automatic rotation"
+    : "Resume automatic rotation";
+  activeButton.setAttribute("aria-description", action);
+  activeButton.title = action;
+  if (featurePlaying) featurePauseMark.remove();
+  else if (featurePauseMark.parentNode !== activeButton)
+    activeButton.append(featurePauseMark);
+  scheduleFeatureTimer();
+}
+
+function linkedFeatureIndex(hash) {
+  return featurePanels.findIndex((panel) => "#" + panel.id === hash);
+}
+
+function openLinkedFeature() {
+  const index = linkedFeatureIndex(document.location.hash);
+  if (index === -1) return;
+  showFeature(index);
+  featureScroller.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+featureScroller.classList.add("is-enhanced");
+featureSwitcher.hidden = false;
+showFeature(Math.max(0, linkedFeatureIndex(document.location.hash)));
+openLinkedFeature();
+
+featureButtons.forEach((button, index) => {
+  button.addEventListener("click", () => {
+    if (index !== currentFeature) {
+      showFeature(index);
+      return;
+    }
+    featurePlaying = !featurePlaying;
+    featureStatus.textContent = featurePlaying
+      ? "Feature rotation resumed."
+      : "Feature rotation paused.";
+    renderFeaturePlayback();
+  });
+});
+
+new IntersectionObserver(
+  ([entry]) => {
+    featureControlsVisible =
+      entry.isIntersecting && entry.intersectionRatio >= 0.5;
+    scheduleFeatureTimer();
+  },
+  { threshold: 0.5 },
+).observe(featureSwitcher);
+
+document.addEventListener("visibilitychange", scheduleFeatureTimer);
+featurePanelGroup.addEventListener("focusin", scheduleFeatureTimer);
+featurePanelGroup.addEventListener("focusout", () =>
+  queueMicrotask(scheduleFeatureTimer),
+);
+reducedMotion.addEventListener("change", (event) => {
+  if (event.matches) {
+    featurePlaying = false;
+    showDemoStep(demoMilestones.length);
+  }
+  renderFeaturePlayback();
+});
+addEventListener("hashchange", openLinkedFeature);
+
+const workflow = document.querySelector("#workflow .flow");
+const workflowSteps = Array.from(workflow.children);
+let focusedWorkflowStep = null;
+let workflowFrame = null;
+
+function updateWorkflowFocus() {
+  workflowFrame = null;
+  const center = innerHeight / 2;
+  const bounds = workflow.getBoundingClientRect();
+  const step =
+    !reducedMotion.matches && bounds.top <= center && center < bounds.bottom
+      ? (workflowSteps.find((row) => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return top <= center && center < bottom;
+        }) ?? null)
+      : null;
+
+  if (step === focusedWorkflowStep) return;
+  focusedWorkflowStep?.classList.remove("is-current");
+  step?.classList.add("is-current");
+  workflow.classList.toggle("has-current", step !== null);
+  focusedWorkflowStep = step;
+}
+
+function scheduleWorkflowFocus() {
+  if (workflowFrame === null)
+    workflowFrame = requestAnimationFrame(updateWorkflowFocus);
+}
+
+addEventListener("scroll", scheduleWorkflowFocus, { passive: true });
+addEventListener("resize", scheduleWorkflowFocus);
+addEventListener("load", scheduleWorkflowFocus, { once: true });
+reducedMotion.addEventListener("change", scheduleWorkflowFocus);
+scheduleWorkflowFocus();
+
+document.addEventListener("click", (event) => {
+  if (
+    event.defaultPrevented ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  const link = event.target.closest('a[href^="#"]');
+  if (!link) return;
+  const index = linkedFeatureIndex(link.hash);
+  if (index === -1) return;
+
+  event.preventDefault();
+  if (document.location.hash !== link.hash)
+    history.pushState(null, "", link.hash);
+  showFeature(index);
+  featureScroller.scrollIntoView({
+    block: "start",
+    behavior: reducedMotion.matches ? "instant" : "smooth",
+  });
+});
+
+function mountTechnologyLoop(card, cues) {
+  const toggle = card.querySelector(".tech-demo-toggle");
+  const duration = 6200;
+  let animations = [];
+  let visible = false;
+  let paused = false;
+
+  function syncPlayback() {
+    const action =
+      (paused ? "Resume " : "Pause ") + toggle.dataset.animationLabel;
+    toggle.textContent = paused ? "▶" : "Ⅱ";
+    toggle.setAttribute("aria-label", action);
+    toggle.title = action;
+    toggle.hidden = reducedMotion.matches;
+
+    if (reducedMotion.matches) {
+      animations.forEach((animation) => animation.cancel());
+      animations = [];
+      return;
+    }
+
+    if (!visible || document.hidden || paused) {
+      animations.forEach((animation) => animation.pause());
+      return;
+    }
+
+    if (!animations.length) {
+      animations = cues.map(({ element, start, end, typing }) => {
+        const hidden = typing
+          ? { clipPath: "inset(0 100% 0 0)" }
+          : { opacity: 0, transform: "translateY(5px)" };
+        const shown = typing
+          ? { clipPath: "inset(0)" }
+          : { opacity: 1, transform: "translateY(0)" };
+        return element.animate(
+          [
+            { ...hidden, offset: 0 },
+            {
+              ...hidden,
+              offset: start / duration,
+              easing: typing ? "steps(24)" : "ease-out",
+            },
+            { ...shown, offset: end / duration },
+            { ...shown, offset: 1 },
+          ],
+          { duration, iterations: Infinity },
+        );
+      });
+    } else {
+      animations.forEach((animation) => animation.play());
+    }
+  }
+
+  new IntersectionObserver(
+    ([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.25;
+      syncPlayback();
+    },
+    { threshold: 0.25 },
+  ).observe(card);
+  toggle.addEventListener("click", () => {
+    paused = !paused;
+    syncPlayback();
+  });
+  document.addEventListener("visibilitychange", syncPlayback);
+  reducedMotion.addEventListener("change", syncPlayback);
+}
+
+const harnessCard = document.querySelector(".tech-harness");
+const harnessCues = [
+  ...harnessCard.querySelectorAll(".tech-tool-list li"),
+].flatMap((row, index) => {
+  const start = 170 + index * 400;
+  return [
+    { element: row, start, end: start + 380 },
+    { element: row.querySelector("i"), start: start + 225, end: start + 510 },
+  ];
+});
+mountTechnologyLoop(harnessCard, harnessCues);
+
+const briefCard = document.querySelector(".tech-fast-brief");
+const briefCues = [
+  {
+    element: briefCard.querySelector(".tech-brief-query"),
+    start: 100,
+    end: 1000,
+    typing: true,
+  },
+  {
+    element: briefCard.querySelector(".tech-brief-output"),
+    start: 1030,
+    end: 1270,
+  },
+  ...[...briefCard.querySelectorAll(".tech-brief-field, .tech-brief-end")].map(
+    (element, index) => ({
+      element,
+      start: 1140 + index * 130,
+      end: 1350 + index * 130,
+    }),
+  ),
+  {
+    element: briefCard.querySelector(".tech-brief-ready"),
+    start: 1670,
+    end: 1880,
+  },
+];
+mountTechnologyLoop(briefCard, briefCues);
+
+function mountSignalCloud(canvas) {
+  const context = canvas.getContext("2d");
+  if (!context) return;
+
+  const toggle = canvas
+    .closest(".tech-model")
+    .querySelector(".tech-cloud-toggle");
+  const labels = [
+    "Layoffs",
+    "Funding information",
+    "Employee hired",
+    "Companies",
+    "Leadership changes",
+    "Open roles",
+    "Team growth",
+    "New investments",
+    "Job changes",
+  ];
+  const shades = [
+    "#c0e4e650",
+    "#bee8e17a",
+    "#c7f0e2ad",
+    "#e0f8ebd4",
+    "#f5fffa",
+  ];
+  const clusters = [
+    { x: -0.67, y: -0.4, z: -0.1, spreadX: 0.38, spreadY: 0.22, spreadZ: 0.47 },
+    { x: -0.24, y: -0.23, z: 0.28, spreadX: 0.5, spreadY: 0.27, spreadZ: 0.34 },
+    { x: 0.11, y: 0.03, z: -0.32, spreadX: 0.5, spreadY: 0.32, spreadZ: 0.48 },
+    { x: 0.5, y: 0.25, z: 0.18, spreadX: 0.35, spreadY: 0.25, spreadZ: 0.51 },
+    { x: 0.6, y: 0.62, z: -0.2, spreadX: 0.22, spreadY: 0.2, spreadZ: 0.3 },
+    { x: -0.46, y: 0.47, z: 0.51, spreadX: 0.25, spreadY: 0.25, spreadZ: 0.29 },
+  ];
+  const jitter = () => Math.random() + Math.random() + Math.random() - 1.5;
+  const scatter = () => Math.random() * 2 - 1;
+  const points = Array.from({ length: 1650 }, (_, index) => {
+    const cluster = clusters[index % clusters.length];
+    const isolated = Math.random() < 0.24;
+    return {
+      x: isolated ? scatter() : cluster.x + jitter() * cluster.spreadX,
+      y: isolated ? scatter() * 0.92 : cluster.y + jitter() * cluster.spreadY,
+      z: isolated ? scatter() : cluster.z + jitter() * cluster.spreadZ,
+      size: isolated ? 0.3 + Math.random() * 0.52 : 0.42 + Math.random() * 0.76,
+      screenX: 0,
+      screenY: 0,
+      depth: 0,
+      shade: 0,
+    };
+  });
+  const slots = [
+    { side: -1, y: -0.52, offset: 0 },
+    { side: 1, y: 0.02, offset: 500 },
+    { side: -1, y: 0.53, offset: 960 },
+  ];
+  let width = 0;
+  let height = 0;
+  let elapsed = 1500;
+  let lastTime = null;
+  let frame = null;
+  let visible = false;
+  let paused = false;
+
+  function drawTag(slot, index, sizeY) {
+    const duration = 4050;
+    const time = elapsed + slot.offset;
+    const cycle = Math.floor(time / duration);
+    const age = time % duration;
+    if (slot.cycle !== cycle) {
+      const candidates = points.filter(
+        (point) =>
+          point.depth > 0.17 &&
+          point.screenX > 10 &&
+          point.screenX < width - 10 &&
+          (point.screenX - width / 2) * slot.side > width * 0.07 &&
+          Math.abs(point.screenY - height / 2 - sizeY * slot.y) < sizeY * 0.16,
+      );
+      slot.point = candidates[Math.floor(Math.random() * candidates.length)];
+      slot.cycle = cycle;
+    }
+    if (!slot.point) return;
+    const { screenX: x, screenY: y } = slot.point;
+    const label = labels[(cycle * slots.length + index) % labels.length];
+    const labelWidth = context.measureText(label).width + 14;
+    const tagX = Math.max(
+      3,
+      Math.min(
+        width - labelWidth - 3,
+        slot.side < 0 ? x - labelWidth - 10 : x + 10,
+      ),
+    );
+    const tagY = Math.max(13, Math.min(height - 13, y - 9));
+    context.globalAlpha = Math.min(1, age / 390, (duration - age) / 380);
+
+    context.strokeStyle = "#b7e9cb9f";
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(slot.side < 0 ? tagX + labelWidth : tagX, tagY);
+    context.stroke();
+
+    context.beginPath();
+    context.arc(x, y, 5.5, 0, 2 * Math.PI);
+    context.stroke();
+    context.fillStyle = "#eaffd2";
+    context.beginPath();
+    context.arc(x, y, 2.3, 0, 2 * Math.PI);
+    context.fill();
+
+    context.beginPath();
+    context.roundRect(tagX, tagY - 10, labelWidth, 20, 3);
+    context.fillStyle = "#102b29";
+    context.fill();
+    context.strokeStyle = "#78bc9ca0";
+    context.stroke();
+    context.fillStyle = "#e7f8dc";
+    context.fillText(label, tagX + 7, tagY);
+    context.globalAlpha = 1;
+  }
+
+  function draw() {
+    if (!width || !height) return;
+    const sizeX = Math.min(width * 0.47, height * 0.55);
+    const sizeY = Math.min(height * 0.46, width * 0.43);
+    const angle = 0.5 + elapsed / 6800;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    context.clearRect(0, 0, width, height);
+
+    for (const point of points) {
+      const horizontal = point.x * cos - point.z * sin;
+      const depth = point.x * sin + point.z * cos;
+      const perspective = 0.91 + depth * 0.13;
+      point.depth = depth;
+      point.shade = Math.max(
+        0,
+        Math.min(shades.length - 1, Math.floor((depth + 1) * 2.5)),
+      );
+      point.screenX =
+        width / 2 + (horizontal + point.y * 0.18) * sizeX * perspective;
+      point.screenY =
+        height / 2 + (point.y - horizontal * 0.2) * sizeY * perspective;
+    }
+
+    for (let layer = 0; layer < shades.length; layer++) {
+      context.fillStyle = shades[layer];
+      context.beginPath();
+      for (const point of points) {
+        if (point.shade !== layer) continue;
+        const radius = point.size * (0.83 + layer * 0.12);
+        context.moveTo(point.screenX + radius, point.screenY);
+        context.arc(point.screenX, point.screenY, radius, 0, 2 * Math.PI);
+      }
+      context.fill();
+    }
+
+    context.font =
+      (width < 240 ? "9px " : "10px ") + getComputedStyle(canvas).fontFamily;
+    context.textBaseline = "middle";
+    slots.forEach((slot, index) => drawTag(slot, index, sizeY));
+  }
+
+  function tick(time) {
+    frame = requestAnimationFrame(tick);
+    lastTime ??= time;
+    const delta = time - lastTime;
+    if (delta < 30) return;
+    elapsed += Math.min(delta, 100);
+    lastTime = time;
+    draw();
+  }
+
+  function syncPlayback() {
+    toggle.hidden = reducedMotion.matches;
+    const action = paused
+      ? "Resume data point rotation"
+      : "Pause data point rotation";
+    toggle.textContent = paused ? "▶" : "Ⅱ";
+    toggle.setAttribute("aria-label", action);
+    toggle.title = action;
+    if (visible && !document.hidden && !paused && !reducedMotion.matches) {
+      frame ??= requestAnimationFrame(tick);
+    } else {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = lastTime = null;
+    }
+  }
+
+  new ResizeObserver(([entry]) => {
+    ({ width, height } = entry.contentRect);
+    const ratio = Math.min(devicePixelRatio || 1, 2);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    draw();
+  }).observe(canvas);
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    syncPlayback();
+  }).observe(canvas);
+  toggle.addEventListener("click", () => {
+    paused = !paused;
+    syncPlayback();
+  });
+  document.addEventListener("visibilitychange", syncPlayback);
+  reducedMotion.addEventListener("change", syncPlayback);
+}
+
+mountSignalCloud(document.querySelector(".tech-cloud"));
+
+updateAccountLink();
+addEventListener("pageshow", (event) => {
+  if (event.persisted) updateAccountLink();
+});

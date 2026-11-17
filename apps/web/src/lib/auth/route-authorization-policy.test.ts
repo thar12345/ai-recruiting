@@ -81,6 +81,7 @@ describe("web authorization inventory", () => {
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
       "auth/callback/route.ts",
+      "auth/landing-session/route.ts",
     ]);
   });
 
