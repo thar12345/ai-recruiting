@@ -5,6 +5,7 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test as authenticatedTest } from "./authenticated-test";
 
 const auth = englishMessages.Product.Auth;
+const landing = englishMessages.Product.Landing;
 const shell = englishMessages.Product.Shell;
 const viewports = [
   { height: 900, label: "desktop", width: 1_440 },
@@ -165,10 +166,37 @@ for (const viewport of viewports) {
 }
 
 anonymousTest(
+  "opens Google sign-in from the public home on the same origin",
+  async ({ page }) => {
+    const response = await page.goto("/");
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()["cache-control"]).toContain("no-store");
+    await expect(page).toHaveURL("/");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const header = page.getByRole("banner");
+    const getStarted = header.getByRole("link", {
+      name: landing.getStarted,
+      exact: true,
+    });
+    await expect(
+      header.getByRole("link", { name: landing.viewDashboard }),
+    ).toHaveCount(0);
+    await expect(getStarted).toHaveAttribute("href", "/login");
+    await expect(getStarted).toHaveCSS("display", "flex");
+    await getStarted.click();
+
+    await expect(page).toHaveURL("/login");
+    await expect(
+      page.getByRole("button", { name: auth.signIn, exact: true }),
+    ).toBeVisible();
+  },
+);
+
+anonymousTest(
   "guards every private page and human API",
   async ({ page, request }) => {
     for (const path of [
-      "/",
+      "/dashboard",
       "/roles",
       `/roles/${crypto.randomUUID()}/sourcing`,
       "/settings",

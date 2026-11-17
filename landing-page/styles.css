@@ -234,8 +234,7 @@ img {
   background: var(--paper);
 }
 .menu-toggle,
-.nav-links .mobile-contact,
-.nav-links .mobile-get-started {
+.nav-links .mobile-contact {
   display: none;
 }
 
@@ -1938,12 +1937,6 @@ table {
   }
 }
 
-@media (max-width: 930px) {
-  .nav-actions .nav-get-started {
-    display: none;
-  }
-}
-
 @media (max-width: 800px) {
   :root {
     --gutter: 24px;
@@ -1990,8 +1983,7 @@ table {
   .nav-links a {
     padding: 10px 4px;
   }
-  .nav-links .mobile-contact,
-  .nav-links .mobile-get-started {
+  .nav-links .mobile-contact {
     display: block;
   }
   .nav-actions .nav-account {
