@@ -40,7 +40,6 @@ const chatCopy = englishMessages.Product.Chat;
 const shell = chatCopy.shell;
 const picker = chatCopy.toolResult.roleChoice;
 const brief = chatCopy.sourcingBrief;
-const question = brief.question;
 const proposalCopy = chatCopy.proposal;
 const searchCopy = proposalCopy.sourcingSearch;
 const jobCopy = chatCopy.job;
@@ -65,7 +64,8 @@ export type Journey = Readonly<{
 
 function fill(template: string, values: Record<string, string>): string {
   return Object.entries(values).reduce(
-    (text, [name, value]) => text.replace(`{${name}}`, value),
+    (text, [name, value]) =>
+      text.replace(`{${name}}`, value).replace(`{${name}, number}`, value),
     template,
   );
 }
@@ -117,7 +117,9 @@ export async function readBriefVersions(
     version_number: number;
   }>(
     `select version_number, source,
-       brief_json #>> '{pendingQuestion,itemKey}' as pending,
+       (select string_agg(asked.question ->> 'itemKey', ',' order by asked.position)
+        from jsonb_array_elements(brief_json #> '{pendingQuestion,questions}')
+          with ordinality as asked(question, position)) as pending,
        (select array_agg(item.key order by item.key)
         from jsonb_each(brief_json -> 'items') as item(key, value)
         where item.value ->> 'status' = 'answered') as answered
@@ -204,68 +206,107 @@ export async function pickRole(journey: Journey): Promise<void> {
   ).toBeVisible();
 }
 
-type Suggestion = Readonly<{
+type CardOption = Readonly<{
+  /** A choice option's answer as the JSON of the item's own fields; null for a company. */
+  answerJson: string | null;
   label: string;
   providerCompanyId: string | null;
+  recommended: boolean;
 }>;
 
-type BriefQuestion = Readonly<{
+type CardQuestion = Readonly<{
   itemKey: string;
-  /** The item's heading on the card. */
-  title: string;
-  /** What the card shows after the Member answered Any. */
-  summary: string;
-  suggestions: readonly Suggestion[] | null;
+  options: readonly CardOption[];
+  quantifier: "any" | null;
+  text: string;
+}>;
+
+type BriefCard = Readonly<{
   /** The agent looks a company up first, through a fake lookup that reaches no provider. */
   lookup: boolean;
-  whyAsking: string;
+  questions: readonly CardQuestion[];
 }>;
 
+const card = brief.question.card;
 const companyLookupQuery = "synthetic payments infrastructure startups";
 
-/** The four required items, in the order the agent asks them; the Member answers each with Any. */
-const requiredQuestions: readonly BriefQuestion[] = [
+const northwindOption = (): CardOption => ({
+  answerJson: null,
+  label: "Northwind Synthetic",
+  providerCompanyId: "northwind-synthetic",
+  recommended: true,
+});
+
+/**
+ * The two cards the agent asks. The first carries the items the search needs
+ * most, each with its recommended answer already chosen, and the Member sends it
+ * unchanged. The second asks which companies to leave out, and the Member skips.
+ */
+const cards: readonly BriefCard[] = [
   {
-    itemKey: "location",
-    lookup: false,
-    suggestions: [{ label: "United States", providerCompanyId: null }],
-    summary: brief.summary.location.any,
-    title: brief.item.location,
-    whyAsking: "Where the person lives decides who can be found.",
-  },
-  {
-    itemKey: "seniority",
-    lookup: false,
-    suggestions: [{ label: "Senior", providerCompanyId: null }],
-    summary: brief.summary.seniority.any,
-    title: brief.item.seniority,
-    whyAsking: "Seniority decides who fits the role.",
-  },
-  {
-    itemKey: "target_companies",
     lookup: true,
-    suggestions: [
+    questions: [
       {
-        label: "Northwind Synthetic",
-        providerCompanyId: "northwind-synthetic",
+        itemKey: "target_companies",
+        options: [northwindOption()],
+        quantifier: "any",
+        text: "Which companies should I look at?",
+      },
+      {
+        itemKey: "location",
+        options: [
+          {
+            answerJson: JSON.stringify({ any: true }),
+            label: "Anywhere",
+            providerCompanyId: null,
+            recommended: true,
+          },
+          {
+            answerJson: JSON.stringify({ countryCodes: ["US"] }),
+            label: "United States",
+            providerCompanyId: null,
+            recommended: false,
+          },
+        ],
+        quantifier: null,
+        text: "Where should the person be based?",
+      },
+      {
+        itemKey: "seniority",
+        options: [
+          {
+            answerJson: JSON.stringify({ any: true }),
+            label: "Any",
+            providerCompanyId: null,
+            recommended: true,
+          },
+          {
+            answerJson: JSON.stringify({ levels: ["senior"] }),
+            label: "Senior",
+            providerCompanyId: null,
+            recommended: false,
+          },
+        ],
+        quantifier: null,
+        text: "What seniority should the person have?",
       },
     ],
-    summary: brief.summary.companies.anyTarget,
-    title: brief.item.targetCompanies,
-    whyAsking: "Your search needs named employers to look at first.",
   },
   {
-    itemKey: "excluded_companies",
     lookup: false,
-    suggestions: null,
-    summary: brief.summary.companies.anyExcluded,
-    title: brief.item.excludedCompanies,
-    whyAsking: "Companies to leave out keep the search clean.",
+    questions: [
+      {
+        itemKey: "excluded_companies",
+        options: [northwindOption()],
+        quantifier: "any",
+        text: "Which companies should I leave out?",
+      },
+    ],
   },
 ];
 
-/** The scripted turn in which the agent reads the brief and asks one question. */
-function enqueueQuestion(journey: Journey, asked: BriefQuestion): void {
+/** The scripted turn in which the agent reads the brief and asks a card. */
+function enqueueCard(journey: Journey, asked: BriefCard): void {
   const { harness, role } = journey;
   harness.enqueue(
     [
@@ -286,28 +327,33 @@ function enqueueQuestion(journey: Journey, asked: BriefQuestion): void {
         toolCalls: [
           {
             input: {
-              itemKey: asked.itemKey,
+              questions: asked.questions.map((entry) => ({
+                ...entry,
+                recommendedFrom: {
+                  roleBrainOrdinal: null,
+                  section: null,
+                  source: "agent",
+                },
+              })),
               roleId: role.roleId,
-              suggestions: asked.suggestions,
-              whyAsking: asked.whyAsking,
             },
             toolName: "sourcing_ask_question",
           },
         ],
       },
-      { text: [`Question about ${asked.title}.`] },
+      { text: ["I have a few questions."] },
     ],
     asked.lookup ? { openGates: ["exa_search"] } : undefined,
   );
 }
 
 /**
- * Step 3. The agent asks the four required items one at a time and the Member
- * answers each with Any from the card. Each answer saves a `member` brief
- * version through the real Server Action, then sends the answer as a message.
- * The brief ends ready: every required item answered, none pending.
+ * Step 3. The agent asks two cards of questions. The Member sends the first with
+ * every recommended answer as it is and skips the one question of the second.
+ * Each Send answers saves one `member` brief version through the real Server
+ * Action, then posts one short message. The brief ends ready: no card pending.
  */
-export async function answerRequiredQuestions(
+export async function answerBriefCards(
   journey: Journey,
   chatId: string,
 ): Promise<void> {
@@ -315,44 +361,74 @@ export async function answerRequiredQuestions(
   const log = conversationLog(page);
   const box = page.getByRole("textbox", { name: shell.composer.label });
 
-  const [first, ...rest] = requiredQuestions;
-  if (first === undefined) throw new Error("No brief question is defined.");
-  enqueueQuestion(journey, first);
+  const [first, second] = cards;
+  if (first === undefined || second === undefined) {
+    throw new Error("The journey defines two cards.");
+  }
+  enqueueCard(journey, first);
   await box.fill("Set up the search for this role");
   await box.press("Enter");
 
-  const asks = [first, ...rest];
-  for (const [index, asked] of asks.entries()) {
-    const form = log.locator("form");
-    await expect(form.getByText(asked.title, { exact: true })).toBeVisible();
-    await expect(form.getByText(asked.whyAsking)).toBeVisible();
-    await checkState(journey, `question-${asked.itemKey}`);
-
-    const next = asks[index + 1];
-    if (next === undefined) {
-      harness.enqueue([
-        {
-          toolCalls: [
-            {
-              input: { roleId: journey.role.roleId },
-              toolName: "sourcing_get_brief",
-            },
-          ],
-        },
-        {
-          text: [
-            "The brief is complete. Say the word and I will propose the search.",
-          ],
-        },
-      ]);
-    } else enqueueQuestion(journey, next);
-    await form.getByRole("button", { exact: true, name: question.any }).click();
+  const form = log.locator("form");
+  for (const [index, entry] of first.questions.entries()) {
     await expect(
-      log.getByText(fill(question.anyMessage, { item: asked.title })),
+      form.getByText(
+        fill(card.numbered, {
+          number: String(index + 1),
+          question: entry.text,
+        }),
+      ),
     ).toBeVisible();
   }
+  await expect(
+    form.getByText(fill(card.answered, { answered: "3", total: "3" })),
+  ).toBeVisible();
+  await checkState(journey, "question-card");
 
-  await expect(log.getByText(brief.readyLine)).toHaveCount(1);
+  enqueueCard(journey, second);
+  await form.getByRole("button", { exact: true, name: card.send }).click();
+  await expect(log.getByText(card.sentMessage)).toHaveCount(1);
+
+  const [skipped] = second.questions;
+  if (skipped === undefined)
+    throw new Error("The second card asks one question.");
+  await expect(
+    form.getByText(
+      fill(card.numbered, { number: "1", question: skipped.text }),
+    ),
+  ).toBeVisible();
+  harness.enqueue([
+    {
+      toolCalls: [
+        {
+          input: { roleId: journey.role.roleId },
+          toolName: "sourcing_get_brief",
+        },
+      ],
+    },
+    {
+      text: [
+        "The brief is complete. Say the word and I will propose the search.",
+      ],
+    },
+  ]);
+  await form
+    .getByRole("button", {
+      exact: true,
+      name: fill(card.skipLabel, { question: skipped.text }),
+    })
+    .click();
+  await form.getByRole("button", { exact: true, name: card.send }).click();
+  await expect(log.getByText(card.sentMessage)).toHaveCount(2);
+
+  // Earlier brief cards in the log may say it too: the newest one must.
+  const newestBrief = log
+    .getByRole("list", { name: brief.itemsLabel })
+    .last()
+    .locator("xpath=ancestor::*[@data-slot='card'][1]");
+  await expect(
+    newestBrief.getByText(brief.ready, { exact: true }),
+  ).toBeVisible();
   await expect(log).toContainText("The brief is complete.");
   await expect(log.locator("form")).toHaveCount(0);
   await checkState(journey, "brief-ready");
@@ -363,61 +439,46 @@ export async function answerRequiredQuestions(
     page.getByRole("textbox", { name: shell.composer.label }),
   );
   const reloaded = conversationLog(page);
-  for (const asked of asks) {
-    // A brief card above may repeat the words, so one match is enough.
+  await expect(
+    reloaded.getByRole("heading", { name: card.summaryTitle }),
+  ).toHaveCount(2);
+  for (const label of ["Northwind Synthetic", "Anywhere", "Any"]) {
     await expect(
-      reloaded.getByText(asked.summary, { exact: true }).first(),
-    ).toBeVisible();
-    await expect(
-      reloaded.getByRole("button", {
-        name: fill(question.edit, { item: asked.title }),
-      }),
+      reloaded.getByText(label, { exact: true }).first(),
     ).toBeVisible();
   }
+  const summaries = reloaded
+    .getByRole("heading", { name: card.summaryTitle })
+    .locator("xpath=ancestor::div[@data-slot='card'][1]");
+  await expect(summaries.last().getByText(card.skipped)).toBeVisible();
+  await expect(reloaded.getByRole("button", { name: card.edit })).toHaveCount(
+    2,
+  );
 
   expect(await readBriefVersions(chat, chatId)).toEqual([
-    { answered: [], pending: "location", source: "agent", version: 1 },
-    { answered: ["location"], pending: null, source: "member", version: 2 },
     {
-      answered: ["location"],
-      pending: "seniority",
+      answered: [],
+      pending: "target_companies,location,seniority",
       source: "agent",
-      version: 3,
-    },
-    {
-      answered: ["location", "seniority"],
-      pending: null,
-      source: "member",
-      version: 4,
-    },
-    {
-      answered: ["location", "seniority"],
-      pending: "target_companies",
-      source: "agent",
-      version: 5,
+      version: 1,
     },
     {
       answered: ["location", "seniority", "target_companies"],
       pending: null,
       source: "member",
-      version: 6,
+      version: 2,
     },
     {
       answered: ["location", "seniority", "target_companies"],
       pending: "excluded_companies",
       source: "agent",
-      version: 7,
+      version: 3,
     },
     {
-      answered: [
-        "excluded_companies",
-        "location",
-        "seniority",
-        "target_companies",
-      ],
+      answered: ["location", "seniority", "target_companies"],
       pending: null,
       source: "member",
-      version: 8,
+      version: 4,
     },
   ]);
 }
@@ -471,8 +532,13 @@ export async function confirmSearch(
           {
             input: {
               preferences: [],
+              prompt: [
+                {
+                  source: "member",
+                  text: "Synthetic payments engineers for a fintech company.",
+                },
+              ],
               roleId: role.roleId,
-              summary: "Synthetic payments engineers for a fintech company.",
               variants: proposedSearches,
             },
             toolName: "sourcing_propose_search",
@@ -486,19 +552,22 @@ export async function confirmSearch(
   await box.fill("Yes, propose the search");
   await box.press("Enter");
 
-  const card = log.getByRole("group", { name: proposalCopy.heading });
-  await expect(card.getByText(searchCopy.title)).toBeVisible();
+  const card = log.getByRole("group", { name: searchCopy.heading });
   await expect(card.getByText(role.roleTitle)).toBeVisible();
-  const requirements = card.getByRole("list", {
-    name: searchCopy.requirementsLabel,
-  });
-  await expect(requirements).toContainText(brief.summary.location.any);
-  await expect(requirements).toContainText(brief.summary.seniority.any);
-  await expect(requirements).toContainText(brief.summary.companies.anyTarget);
-  await expect(requirements).toContainText(brief.summary.companies.anyExcluded);
-  await expect(card.getByText("2 web searches")).toBeVisible();
-  await expect(card.getByText("Spends at most $2.50")).toBeVisible();
-  await expect(card.getByText("Looks for up to 50 matches")).toBeVisible();
+  await expect(
+    card.getByText("Synthetic payments engineers for a fintech company."),
+  ).toBeVisible();
+  // What goes to Exa stays behind the scenes: the card shows no search lines
+  // and no requirement rows.
+  for (const line of proposedSearches) {
+    await expect(card.getByText(line.query)).toHaveCount(0);
+  }
+  await expect(card.getByText(/web search/u)).toHaveCount(0);
+  await expect(card.getByRole("list", { name: /requirements/iu })).toHaveCount(
+    0,
+  );
+  await expect(card.getByText("Spend cap $2.50")).toBeVisible();
+  await expect(card.getByText("Looks for about 50 people")).toBeVisible();
   // Nothing is spent or started by a proposal, or by the Member saying yes.
   expect(await countSearchRuns(chat, role.roleId)).toBe(0);
   await checkState(journey, "proposal");
@@ -512,7 +581,7 @@ export async function confirmSearch(
 
   const confirm = card.getByRole("button", {
     exact: true,
-    name: proposalCopy.confirm,
+    name: searchCopy.approve,
   });
   await expectHydrated(confirm);
   await confirm.click();

@@ -12,10 +12,12 @@ import { useTranslations } from "next-intl";
 import type { CandidateDecisionBatchOutcome } from "@provena/contracts";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ChatLink } from "@/features/chat/components/chat-link";
 import { ProposalCardShell } from "@/features/chat/components/proposal-card-shell";
+import { SearchApprovalActions } from "@/features/chat/components/search-approval-actions";
 import {
   candidateDecisionBatchResultOf,
   candidateDecisionOutcomesOf,
@@ -49,9 +51,31 @@ export type ProposedActionOutcomeKind =
   | "role_archive"
   | "search";
 
+/**
+ * What a search proposal asks of its card beyond the generic proposal: it is
+ * approved rather than confirmed, the Member can ask for changes, and a newer
+ * proposal for the same Role can replace it.
+ */
+export type SearchApproval = Readonly<{
+  /** Where the Member's change request goes; null when there is no composer to send it through. */
+  requestChanges: Readonly<{
+    maxLength: number;
+    onSubmit: (text: string) => void;
+  }> | null;
+  /** A newer proposal for the same Role is drawn after this one. */
+  superseded: boolean;
+}>;
+
+/** What a kind's body can draw around: whether it was replaced, and the time left. */
+export type ProposedActionBodyState = Readonly<{
+  /** The time left to approve, as a line to draw with the facts; null when it is not counting. */
+  expires: ReactNode;
+  replaced: boolean;
+}>;
+
 export type ProposedActionCardViewProps = Readonly<{
   /** The proposed change, drawn by the kind that proposed it. */
-  children: ReactNode;
+  children: ReactNode | ((state: ProposedActionBodyState) => ReactNode);
   /** Item keys the Member has left out while the proposal is pending. */
   excludedItemKeys: readonly string[];
   /** Names for batch items; an item without one is named by its key. */
@@ -67,6 +91,8 @@ export type ProposedActionCardViewProps = Readonly<{
   onToggleItem: (key: string) => void;
   /** Milliseconds left, counted down by the caller from the database clock. */
   remainingMs: number;
+  /** Set for a search proposal, which is approved and can be changed. */
+  searchApproval?: SearchApproval | undefined;
   sendDisabled: boolean;
   submitting: "confirm" | "dismiss" | null;
 }>;
@@ -620,6 +646,38 @@ function EndedOutcome({
   }
 }
 
+/** A proposal a newer one can replace is one that was never decided and can no longer be. */
+function canBeReplaced(status: ProposedActionView["status"]): boolean {
+  return (
+    status === "pending" ||
+    status === "stale" ||
+    status === "expired" ||
+    status === "cancelled"
+  );
+}
+
+/** Where a search proposal stands, as the words beside its heading. */
+function SearchBadge({
+  replaced,
+  status,
+}: Readonly<{
+  replaced: boolean;
+  status: ProposedActionView["status"];
+}>) {
+  const t = useTranslations("Product.Chat.proposal.sourcingSearch.badge");
+  if (replaced) return <Badge variant="outline">{t("replaced")}</Badge>;
+  switch (status) {
+    case "pending":
+      return <Badge variant="secondary">{t("waiting")}</Badge>;
+    case "confirming":
+      return <Badge variant="secondary">{t("approving")}</Badge>;
+    case "executed":
+      return <Badge variant="success">{t("approved")}</Badge>;
+    default:
+      return null;
+  }
+}
+
 /** Ended in a way another proposal can answer: the content moved on or time ran out. */
 function offersProposeAgain(status: ProposedActionView["status"]): boolean {
   return status === "stale" || status === "expired" || status === "cancelled";
@@ -643,15 +701,22 @@ export function ProposedActionCardView({
   onToggleItem,
   outcomeKind = "search",
   remainingMs,
+  searchApproval,
   sendDisabled,
   submitting,
 }: ProposedActionCardViewProps) {
   const t = useTranslations("Product.Chat.proposal");
+  const searchCopy = useTranslations("Product.Chat.proposal.sourcingSearch");
+  const heading =
+    searchApproval === undefined ? undefined : searchCopy("heading");
 
-  if (load.kind === "loading") return <ProposalCardShell state="loading" />;
+  if (load.kind === "loading") {
+    return <ProposalCardShell heading={heading} state="loading" />;
+  }
   if (load.kind === "failed") {
     return (
       <ProposalCardShell
+        heading={heading}
         actions={
           <Button onClick={onRetry} size="sm" type="button" variant="outline">
             {t("retry")}
@@ -668,8 +733,26 @@ export function ProposedActionCardView({
   const allRemoved =
     view.items.length > 0 && excludedItemKeys.length >= view.items.length;
   const canAct = view.canConfirm && (pending || view.status === "confirming");
+  const replaced =
+    searchApproval?.superseded === true && canBeReplaced(view.status);
+  const expires = pending ? (
+    <time dateTime={isoDuration(remainingMs)}>
+      {t("expiresIn", { time: formatRemaining(remainingMs) })}
+    </time>
+  ) : null;
 
-  const actions = canAct ? (
+  const actions = replaced ? undefined : canAct && searchApproval ? (
+    <SearchApprovalActions
+      approving={submitting === "confirm"}
+      busy={busy}
+      onApprove={onConfirm}
+      requestChanges={
+        pending && searchApproval.requestChanges !== null
+          ? { ...searchApproval.requestChanges, sendDisabled }
+          : null
+      }
+    />
+  ) : canAct ? (
     <>
       <Button
         aria-busy={submitting === "confirm"}
@@ -705,9 +788,24 @@ export function ProposedActionCardView({
     </Button>
   ) : undefined;
 
+  const body =
+    typeof children === "function"
+      ? children({ expires: replaced ? null : expires, replaced })
+      : children;
+
   return (
-    <ProposalCardShell actions={actions} state={pending ? "pending" : "ended"}>
-      {children}
+    <ProposalCardShell
+      actions={actions}
+      badge={
+        searchApproval === undefined ? undefined : (
+          <SearchBadge replaced={replaced} status={view.status} />
+        )
+      }
+      heading={heading}
+      hideWaitingLine={searchApproval !== undefined}
+      state={pending ? "pending" : "ended"}
+    >
+      {body}
       <Items
         decision={
           candidateDecisionBatchResultOf(view.result)?.decision ?? "reject"
@@ -720,16 +818,13 @@ export function ProposedActionCardView({
         submitting={busy}
         toggleable={pending && view.canConfirm}
       />
-      {pending ? (
-        <p className="type-caption text-muted-foreground">
-          <time dateTime={isoDuration(remainingMs)}>
-            {t("expiresIn", { time: formatRemaining(remainingMs) })}
-          </time>
-        </p>
-      ) : (
+      {searchApproval === undefined && pending ? (
+        <p className="type-caption text-muted-foreground">{expires}</p>
+      ) : null}
+      {pending || replaced ? null : (
         <EndedOutcome kind={outcomeKind} view={view} />
       )}
-      {pending && !view.canConfirm ? (
+      {pending && !view.canConfirm && !replaced ? (
         <p className="type-caption text-muted-foreground">{t("viewerOnly")}</p>
       ) : null}
       {notice === null ? null : <NoticeAlert notice={notice} />}

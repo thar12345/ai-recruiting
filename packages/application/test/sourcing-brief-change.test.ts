@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   emptySourcingBrief,
   sourcingBriefChangeSchema,
-  sourcingBriefV1Schema,
+  sourcingBriefV2Schema,
   type SourcingBriefSeniorityAnswer,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 
 import {
@@ -26,9 +26,9 @@ const seniority = (
   ...overrides,
 });
 
-function withItems(items: Partial<SourcingBriefV1["items"]>): SourcingBriefV1 {
+function withItems(items: Partial<SourcingBrief["items"]>): SourcingBrief {
   const empty = emptySourcingBrief(null);
-  return sourcingBriefV1Schema.parse({
+  return sourcingBriefV2Schema.parse({
     ...empty,
     items: { ...empty.items, ...items },
   });
@@ -36,6 +36,8 @@ function withItems(items: Partial<SourcingBriefV1["items"]>): SourcingBriefV1 {
 
 const answeredSeniority = (answer: SourcingBriefSeniorityAnswer) => ({
   answer,
+  citations: [],
+  skipReason: null,
   source: "member" as const,
   status: "answered" as const,
 });
@@ -115,7 +117,13 @@ describe("sourcingBriefChanges", () => {
     expect(
       sourcingBriefChanges(
         withItems({
-          seniority: { answer: null, source: "member", status: "skipped" },
+          seniority: {
+            answer: null,
+            citations: [],
+            skipReason: "no_preference",
+            source: "member",
+            status: "skipped",
+          },
         }),
         answered,
         versions,
@@ -171,6 +179,8 @@ describe("sourcingBriefChanges", () => {
       items: {
         ...before.items,
         seniority: {
+          citations: [],
+          skipReason: null,
           status: "answered" as const,
           source: "member" as const,
           answer: {
@@ -196,6 +206,8 @@ describe("sourcingBriefChanges", () => {
           relocationOk: null,
           workMode: "any",
         },
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
@@ -210,6 +222,8 @@ describe("sourcingBriefChanges", () => {
           relocationOk: null,
           workMode: "remote",
         },
+        citations: [],
+        skipReason: null,
         source: "member",
         status: "answered",
       },
@@ -220,6 +234,37 @@ describe("sourcingBriefChanges", () => {
       ["location", null],
       ["seniority", "higher"],
     ]);
+  });
+
+  it("reports an answered company_type that moved, between target_companies and excluded_companies", () => {
+    const companyType = (industry: string) => ({
+      answer: {
+        any: false,
+        description: null,
+        fundingStages: [],
+        highGrowth: null,
+        industries: [industry],
+        minTotalRaisedUsd: null,
+      },
+      citations: [],
+      skipReason: null,
+      source: "member" as const,
+      status: "answered" as const,
+    });
+    const before = withItems({
+      company_type: companyType("Fintech"),
+      seniority: answeredSeniority(seniority({ levels: ["junior"] })),
+    });
+    const after = withItems({
+      company_type: companyType("Insurtech"),
+      seniority: answeredSeniority(seniority({ levels: ["senior"] })),
+    });
+    const change = sourcingBriefChanges(before, after, versions);
+    expect(change?.items.map((item) => item.item)).toEqual([
+      "company_type",
+      "seniority",
+    ]);
+    expect(sourcingBriefChangeSchema.safeParse(change).success).toBe(true);
   });
 
   it("is null when the versions do not move forward", () => {

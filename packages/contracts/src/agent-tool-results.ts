@@ -4,6 +4,8 @@ import {
   roleDashboardFilters,
   roleLifecycleStatuses,
   sourcingBriefItemKeys,
+  sourcingBriefReadinessBlockers,
+  sourcingBriefV1ItemKeys,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -17,7 +19,8 @@ import {
   sourcingBriefLocationAnswerSchema,
   sourcingBriefQuantifiers,
   sourcingBriefSeniorityAnswerSchema,
-  sourcingBriefV1Schema,
+  sourcingBriefStoredSchema,
+  sourcingQuestionResultCardSchema,
 } from "./sourcing-brief.ts";
 import {
   candidateDecisionBatchDecisions,
@@ -25,6 +28,11 @@ import {
   candidateDecisionBatchReasonCodeSchema,
 } from "./candidate-decision-batch.ts";
 import { sourcingQueryPlanMaximumVariants } from "./sourcing-checklist.ts";
+import {
+  sourcingPromptTextMaximumLength,
+  sourcingProposalMaximumAdditions,
+  validateProposalAdditions,
+} from "./sourcing-chat-components.ts";
 
 /**
  * The closed set of result kinds an agent tool can declare. The chat renderer
@@ -166,6 +174,8 @@ const packCandidate = z.strictObject({
 });
 
 const briefItem = z.strictObject({
+  /** The item's place within its section of the version, which a brief answer cites. Absent in results stored before PRO-604. */
+  ordinal: z.int().min(0).optional(),
   section: z.string().max(64),
   text: z.string().max(briefItemTextMaximum),
 });
@@ -197,6 +207,108 @@ const searchProposalCompanies = z.strictObject({
   quantifier: z.enum(sourcingBriefQuantifiers),
   total: z.int().min(0).max(50),
 });
+
+/** Who wrote a part of a search prompt, when it is not the Member's own words. */
+export const searchPromptSources = ["inferred", "role_brain"] as const;
+
+/**
+ * A character range of the prompt text the Member did not write, in UTF-16
+ * code units: the unit `String.prototype.slice` and the web's rendering count
+ * in. `inferred` is what the agent added; `role_brain` is what the Role Brain
+ * already said.
+ */
+export const searchPromptAdditionSchema = z.strictObject({
+  end: z.int().min(0),
+  source: z.enum(searchPromptSources),
+  start: z.int().min(0),
+});
+
+export type SearchPromptAddition = z.infer<typeof searchPromptAdditionSchema>;
+
+const searchProposalFields = {
+  companyName: z.string(),
+  costCapMicroUsd: z.int().min(0),
+  expiresAt: z.iso.datetime({ offset: true }),
+  proposalId: z.guid(),
+  requestedMatchCount: z.int().min(1),
+  roleId: z.guid(),
+  roleTitle: z.string(),
+};
+
+function searchProposalFitsItsCard(proposal: object): boolean {
+  return (
+    searchProposalEncoder.encode(JSON.stringify(proposal)).length <=
+    searchProposalMaximumBytes
+  );
+}
+
+const searchProposalTooLarge = {
+  message: "The proposal is too large for its card.",
+};
+
+/**
+ * The paid search the agent proposes for a ready brief, as a prompt in the
+ * Member's words: the text, and which ranges of it the agent added or the Role
+ * Brain supplied. The search lines sent to the provider are not part of it.
+ * Nothing runs until the Member approves the card.
+ */
+export const sourcingSearchProposalDataSchema = z
+  .strictObject({
+    ...searchProposalFields,
+    prompt: z
+      .strictObject({
+        additions: z
+          .array(searchPromptAdditionSchema)
+          .max(sourcingProposalMaximumAdditions),
+        promptText: z
+          .string()
+          .min(1)
+          .max(sourcingPromptTextMaximumLength)
+          .refine((value) => value.trim().length > 0, {
+            message: "The prompt text must not be blank.",
+          }),
+      })
+      .superRefine(validateProposalAdditions),
+  })
+  .refine(searchProposalFitsItsCard, searchProposalTooLarge);
+
+/**
+ * The search proposal as it was stored before it carried a prompt: the brief
+ * lines and the search lines. Rows written then still read, and render without
+ * a prompt.
+ */
+const legacySourcingSearchProposalDataSchema = z
+  .strictObject({
+    brief: z.strictObject({
+      education: sourcingBriefEducationAnswerSchema.nullable(),
+      educationRequired: z.boolean(),
+      excludedCompanies: searchProposalCompanies,
+      location: sourcingBriefLocationAnswerSchema,
+      mustHaves: z.array(z.string().min(1).max(200)).max(10),
+      seniority: sourcingBriefSeniorityAnswerSchema,
+      targetCompanies: searchProposalCompanies,
+      versionNumber: z.int().min(1),
+    }),
+    ...searchProposalFields,
+    searches: z
+      .array(
+        z.strictObject({
+          numResults: z.int().min(1).max(100),
+          query: z
+            .string()
+            .min(1)
+            .max(sourcingSearchProposalMaximumQueryLength),
+        }),
+      )
+      .min(1)
+      .max(sourcingQueryPlanMaximumVariants),
+  })
+  .refine(searchProposalFitsItsCard, searchProposalTooLarge);
+
+const storedSourcingSearchProposalDataSchema = z.union([
+  sourcingSearchProposalDataSchema,
+  legacySourcingSearchProposalDataSchema,
+]);
 
 /**
  * How many decisions came from each way of deciding. A decision the agent
@@ -237,6 +349,47 @@ const roleSetup = z.strictObject({
   schedulingConfigured: z.boolean(),
   slackChannelConfigured: z.boolean(),
   weeklyApprovalTarget: z.int().min(0),
+});
+
+/**
+ * One question about one brief item, the form the ask tool returns.
+ * `suggestions` are labels the agent proposes; one that names a company carries
+ * the provider id of a company a lookup in this chat returned.
+ */
+export const sourcingQuestionItemResultSchema = z.strictObject({
+  itemKey: z.enum(sourcingBriefV1ItemKeys),
+  progress: z.strictObject({
+    aboutTotal: z.int().min(0),
+    questionNumber: z.int().min(0),
+  }),
+  required: z.boolean(),
+  roleId: z.guid(),
+  skippable: z.boolean(),
+  suggestions: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1).max(100),
+        providerCompanyId: z.string().min(1).max(64).nullable(),
+      }),
+    )
+    .max(6),
+  toolCallId: z.guid(),
+  versionNumber: z.int().min(1),
+  whyAsking: z.string().min(1).max(160),
+});
+
+/**
+ * A card of one to three questions, each about a different item with its
+ * options, its recommended answer and where the recommendation came from.
+ * `toolCallId` names the call that asked it, so the card knows whether it is
+ * the question the brief is waiting on.
+ */
+export const sourcingQuestionCardResultSchema = z.strictObject({
+  kind: z.literal("card"),
+  questions: sourcingQuestionResultCardSchema,
+  roleId: z.guid(),
+  toolCallId: z.guid(),
+  versionNumber: z.int().min(1),
 });
 
 /**
@@ -370,51 +523,7 @@ export const toolResultDataSchemas = Object.freeze({
     }),
     versionNumber: z.int().min(1),
   }),
-  /**
-   * The paid search the agent proposes for a ready brief: what the search will
-   * require, the web searches it will run, the most it can spend and how many
-   * matches it asks for. Nothing runs until the Member confirms the card. The
-   * brief lines are what code built the requirements from, as the Member
-   * answered them.
-   */
-  sourcing_search_proposal: z
-    .strictObject({
-      brief: z.strictObject({
-        education: sourcingBriefEducationAnswerSchema.nullable(),
-        educationRequired: z.boolean(),
-        excludedCompanies: searchProposalCompanies,
-        location: sourcingBriefLocationAnswerSchema,
-        mustHaves: z.array(z.string().min(1).max(200)).max(10),
-        seniority: sourcingBriefSeniorityAnswerSchema,
-        targetCompanies: searchProposalCompanies,
-        versionNumber: z.int().min(1),
-      }),
-      companyName: z.string(),
-      costCapMicroUsd: z.int().min(0),
-      expiresAt: z.iso.datetime({ offset: true }),
-      proposalId: z.guid(),
-      requestedMatchCount: z.int().min(1),
-      roleId: z.guid(),
-      roleTitle: z.string(),
-      searches: z
-        .array(
-          z.strictObject({
-            numResults: z.int().min(1).max(100),
-            query: z
-              .string()
-              .min(1)
-              .max(sourcingSearchProposalMaximumQueryLength),
-          }),
-        )
-        .min(1)
-        .max(sourcingQueryPlanMaximumVariants),
-    })
-    .refine(
-      (proposal) =>
-        searchProposalEncoder.encode(JSON.stringify(proposal)).length <=
-        searchProposalMaximumBytes,
-      { message: "The proposal is too large for its card." },
-    ),
+  sourcing_search_proposal: storedSourcingSearchProposalDataSchema,
   /**
    * The paid continuation of a search the agent proposes: the next searches of
    * the same plan, as a new pack that carries the pack it continues. Nothing
@@ -492,7 +601,7 @@ export const toolResultDataSchemas = Object.freeze({
     standardReasons: z
       .array(
         z.strictObject({
-          briefItem: z.enum(sourcingBriefItemKeys),
+          briefItem: z.enum(sourcingBriefV1ItemKeys),
           code: z.enum(candidateReviewStandardReasonCodes),
           counts: feedbackCounts,
           direction: z.enum(["higher", "lower"]).nullable(),
@@ -643,7 +752,7 @@ export const toolResultDataSchemas = Object.freeze({
    * `progress`.
    */
   sourcing_brief: z.strictObject({
-    brief: sourcingBriefV1Schema,
+    brief: sourcingBriefStoredSchema,
     briefId: z.guid().nullable(),
     /**
      * What this save changed in an answer that was already given. Left out when
@@ -655,7 +764,21 @@ export const toolResultDataSchemas = Object.freeze({
       questionNumber: z.int().min(0),
     }),
     readiness: z.strictObject({
-      openRequiredItems: z.array(z.enum(sourcingBriefItemKeys)).max(7),
+      /** What stops a search: the Role Brain gate or a waiting question. Absent in results stored before PRO-604. */
+      blockers: z
+        .array(z.enum(sourcingBriefReadinessBlockers))
+        .max(sourcingBriefReadinessBlockers.length)
+        .optional(),
+      /** The in-play items still open, in the order asked. Absent in results stored before PRO-604. */
+      openItems: z
+        .array(z.enum(sourcingBriefItemKeys))
+        .max(sourcingBriefItemKeys.length)
+        .optional(),
+      /** The required items still open, as results stored before PRO-604 name them; new results omit it. */
+      openRequiredItems: z
+        .array(z.enum(sourcingBriefItemKeys))
+        .max(sourcingBriefItemKeys.length)
+        .optional(),
       ready: z.boolean(),
     }),
     roleId: z.guid(),
@@ -675,33 +798,14 @@ export const toolResultDataSchemas = Object.freeze({
     query: z.string().min(1).max(200),
   }),
   /**
-   * One question about one brief item, which the chat draws as a card the
-   * Member answers. `toolCallId` names the call that asked it, so the card knows
-   * whether it is the question the brief is waiting on. `suggestions` are labels
-   * the agent proposes; one that names a company carries the provider id of a
-   * company a lookup in this chat returned.
+   * What the brief asks the Member, which the chat draws as a card: one
+   * question about one item, or a card of up to three questions with a
+   * recommended answer each.
    */
-  sourcing_question: z.strictObject({
-    itemKey: z.enum(sourcingBriefItemKeys),
-    progress: z.strictObject({
-      aboutTotal: z.int().min(0),
-      questionNumber: z.int().min(0),
-    }),
-    required: z.boolean(),
-    roleId: z.guid(),
-    skippable: z.boolean(),
-    suggestions: z
-      .array(
-        z.strictObject({
-          label: z.string().min(1).max(100),
-          providerCompanyId: z.string().min(1).max(64).nullable(),
-        }),
-      )
-      .max(6),
-    toolCallId: z.guid(),
-    versionNumber: z.int().min(1),
-    whyAsking: z.string().min(1).max(160),
-  }),
+  sourcing_question: z.union([
+    sourcingQuestionItemResultSchema,
+    sourcingQuestionCardResultSchema,
+  ]),
   /**
    * How many of a run's judged Hidden people each requirement hid, by the
    * judge's verdict. Counts only: no person, no explanation, and no label for a

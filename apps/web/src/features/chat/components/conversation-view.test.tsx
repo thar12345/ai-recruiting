@@ -36,6 +36,7 @@ vi.mock("@/features/chat/runtime/running-turn-poller", () => ({
 }));
 vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: vi.fn(),
+  saveSourcingBriefCardAnswersAction: vi.fn(),
 }));
 vi.mock("@/features/chat/role-transcript-actions", () => ({
   submitChatRoleTranscriptAction: vi.fn(),
@@ -64,8 +65,12 @@ vi.mock("@/features/chat/conversation-actions", () => ({
 import {
   memberIdentityFixture,
   okCall,
+  proposedCall,
   roleTranscriptRequestFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalRevisedFixture,
 } from "@/features/chat/chat-fixtures";
+import { loadProposedActionAction } from "@/features/chat/proposal-actions";
 import type { ConversationBlock } from "@/features/chat/conversation-blocks";
 import type {
   ConversationTurnView,
@@ -541,6 +546,142 @@ describe("ConversationView", () => {
     };
     render(view({}, [turn(1, { blocks: [block] })]));
     expect(screen.getByText("Signed in as Synthetic Owner")).toBeVisible();
+  });
+
+  describe("search proposals", () => {
+    const proposalBlock = (
+      key: string,
+      data: typeof sourcingSearchProposalFixture,
+    ): ConversationBlock => ({
+      key,
+      part: {
+        call: proposedCall("sourcing_search_proposal", data, data.proposalId),
+        type: "tool",
+      },
+    });
+    const pendingProposal = {
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    } as const;
+    const twoProposals = [
+      turn(1, {
+        blocks: [proposalBlock("first", sourcingSearchProposalFixture)],
+      }),
+      turn(2, {
+        blocks: [proposalBlock("second", sourcingSearchProposalRevisedFixture)],
+      }),
+    ];
+
+    beforeEach(() => {
+      vi.mocked(loadProposedActionAction).mockResolvedValue(pendingProposal);
+    });
+
+    it("shows an earlier proposal as replaced once a newer one for the Role arrives, and what changed in the newer one", async () => {
+      render(view({}, twoProposals));
+
+      const cards = await screen.findAllByRole("group", {
+        name: "Is this who you want?",
+      });
+      expect(cards).toHaveLength(2);
+      const [older, newer] = cards as [HTMLElement, HTMLElement];
+      expect(
+        await within(older).findByText("Replaced by a newer proposal"),
+      ).toBeVisible();
+      expect(within(older).queryByRole("button")).toBeNull();
+      expect(
+        await within(newer).findByRole("button", { name: "Approve" }),
+      ).toBeVisible();
+      expect(within(newer).getByText("Waiting for approval")).toBeVisible();
+      expect(
+        within(newer).getByText("Highlighted", { exact: false }),
+      ).toBeVisible();
+      expect(
+        within(newer).getAllByText(/\(changed in this version:/u).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it("does not replace a proposal that stands alone", async () => {
+      render(
+        view({}, [
+          turn(1, {
+            blocks: [proposalBlock("only", sourcingSearchProposalFixture)],
+          }),
+        ]),
+      );
+
+      const card = await screen.findByRole("group", {
+        name: "Is this who you want?",
+      });
+      expect(
+        await within(card).findByRole("button", { name: "Approve" }),
+      ).toBeVisible();
+      expect(
+        within(card).queryByText("Replaced by a newer proposal"),
+      ).toBeNull();
+      expect(
+        within(card).queryByText(/\(changed in this version:/u),
+      ).toBeNull();
+    });
+
+    it("replaces a proposal when the newer one is the live turn's", async () => {
+      Object.assign(mocks.state, {
+        live: live({
+          blocks: [proposalBlock("live", sourcingSearchProposalRevisedFixture)],
+          sequence: 2,
+        }),
+      });
+      render(
+        view({}, [
+          turn(1, {
+            blocks: [proposalBlock("first", sourcingSearchProposalFixture)],
+          }),
+        ]),
+      );
+
+      const [older] = await screen.findAllByRole("group", {
+        name: "Is this who you want?",
+      });
+      expect(
+        await within(older!).findByText("Replaced by a newer proposal"),
+      ).toBeVisible();
+    });
+
+    it("sends the Member's request for changes into this chat as their message", async () => {
+      render(view({}, twoProposals));
+
+      const [, newer] = await screen.findAllByRole("group", {
+        name: "Is this who you want?",
+      });
+      fireEvent.click(
+        await within(newer!).findByRole("button", { name: "Request changes" }),
+      );
+      const field = within(newer!).getByRole("textbox", {
+        name: "What should change?",
+      });
+      expect(field).toHaveAttribute("maxlength", "8000");
+      fireEvent.change(field, { target: { value: "Drop the Go requirement" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+
+      expect(mocks.controller.send).toHaveBeenCalledExactlyOnceWith(
+        {
+          conversationId: chatId,
+          focus: null,
+          message: "Drop the Go requirement",
+          retryOfTurnId: null,
+        },
+        { onNotStarted: expect.anything() },
+      );
+    });
   });
 
   describe("chat details", () => {

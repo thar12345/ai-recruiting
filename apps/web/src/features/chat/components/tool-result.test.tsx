@@ -9,6 +9,7 @@ vi.mock("@/features/chat/conversation-actions", () => ({
 }));
 vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: vi.fn(),
+  saveSourcingBriefCardAnswersAction: vi.fn(),
 }));
 vi.mock("@/features/chat/role-transcript-actions", () => ({
   submitChatRoleTranscriptAction: vi.fn(),
@@ -43,6 +44,7 @@ import {
   sourcingPackEmptyFixture,
   sourcingBriefFixture,
   companyLookupFixture,
+  sourcingQuestionCardFixture,
   sourcingQuestionLocationFixture,
   sourcingRunVerdictsFixture,
   sourcingPackFixture,
@@ -117,14 +119,14 @@ const readyText: Record<
   role_draft: "Draft Role created",
   role_list: "Data Scientist",
   sourcing_pack: "12 matches · 2 near misses",
-  sourcing_brief: "Search brief",
+  sourcing_brief: "What I have so far",
   company_lookup_results: "Companies found on the web",
   // Drawn with no brief to answer into, so only its title and a plain status.
   sourcing_question: "Not answered in this chat",
   sourcing_run_verdicts: "Who the judge left out",
   sourcing_pack_list: "Candidate packs",
   sourcing_run_proposal: "Costs up to $2.50",
-  sourcing_search_proposal: "Run this search",
+  sourcing_search_proposal: "Staff Engineer",
   sourcing_find_more_proposal: "Find more people",
   sourcing_feedback: "What you decided",
   candidate_decision_proposal: "Reject these candidates",
@@ -182,6 +184,27 @@ describe("tool result components", () => {
       expect(screen.getByRole("status")).toHaveTextContent("Details expired");
     },
   );
+
+  it("draws a question card result as the card, and the single question as the older card", () => {
+    const card = renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_question", sourcingQuestionCardFixture)}
+      />,
+    );
+    expect(
+      screen.getByText("1. Which companies should I look at?"),
+    ).toBeVisible();
+    expect(screen.getByText("Not answered in this chat")).toBeVisible();
+    card.unmount();
+
+    renderWithIntl(
+      <ToolResultView
+        call={okCall("sourcing_question", sourcingQuestionLocationFixture)}
+      />,
+    );
+    expect(screen.getByText("Location")).toBeVisible();
+    expect(screen.getByText("Not answered in this chat")).toBeVisible();
+  });
 
   it("draws a finished rename as nothing at all", () => {
     const { container } = renderWithIntl(
@@ -293,7 +316,7 @@ describe("tool result components", () => {
     expect(loadProposedActionAction).toHaveBeenCalledOnce();
   });
 
-  it("frames a proposed search from a brief in the card that confirms it", async () => {
+  it("frames a proposed search as the question the Member answers, with Approve and Request changes", async () => {
     vi.mocked(loadProposedActionAction).mockResolvedValue({
       proposal: {
         canConfirm: true,
@@ -317,12 +340,20 @@ describe("tool result components", () => {
       />,
     );
 
-    const region = screen.getByRole("group", { name: "Proposed action" });
+    const region = screen.getByRole("group", { name: "Is this who you want?" });
     expect(
-      await within(region).findByRole("button", { name: "Confirm" }),
+      await within(region).findByRole("button", { name: "Approve" }),
     ).toBeVisible();
-    expect(within(region).getByText("Spends at most $2.50")).toBeVisible();
-    expect(within(region).getByText("2 web searches")).toBeVisible();
+    expect(within(region).getByText("Spend cap $2.50")).toBeVisible();
+    expect(within(region).getByText("Waiting for approval")).toBeVisible();
+    expect(
+      within(region).getByText(/Senior platform engineers/u),
+    ).toBeVisible();
+    expect(within(region).queryByText(/web search/u)).toBeNull();
+    // Outside a chat there is no composer to send a change request through.
+    expect(
+      within(region).queryByRole("button", { name: "Request changes" }),
+    ).toBeNull();
   });
 
   it("draws an empty feedback read as an empty result", () => {

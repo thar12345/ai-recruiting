@@ -18,6 +18,7 @@ import { installChatTurnHarness } from "./chat-turn-harness";
 import { expectHydrated } from "./hydration";
 
 const copy = englishMessages.Product.Chat.proposal;
+const search = copy.sourcingSearch;
 const shell = englishMessages.Product.Chat.shell;
 
 const test = authenticatedTest.extend<{ chat: ChatFixture }>({
@@ -47,14 +48,14 @@ const executedText =
   );
 
 function card(page: Page) {
-  return page.getByRole("group", { name: copy.heading });
+  return page.getByRole("group", { name: search.heading });
 }
 
 async function openProposal(page: Page, proposal: ProposalFixture) {
   await page.goto(`/chat/${proposal.chatId}`);
   const confirm = card(page).getByRole("button", {
     exact: true,
-    name: copy.confirm,
+    name: search.approve,
   });
   await expect(confirm).toBeVisible();
   await expectHydrated(confirm);
@@ -87,11 +88,11 @@ test.describe("confirming a paid search", () => {
 
       await expect(card(page).getByText(proposal.roleTitle)).toBeVisible();
       await expect(card(page).getByText(proposal.companyName)).toBeVisible();
-      await expect(card(page).getByText("Spends at most $2.50")).toBeVisible();
+      await expect(card(page).getByText("Spend cap $2.50")).toBeVisible();
       await expect(
         card(page).getByText(/^Expires in \d+:\d\d$/u),
       ).toBeVisible();
-      await expect(card(page).getByText(copy.waiting)).toBeVisible();
+      await expect(card(page).getByText(search.badge.waiting)).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-proposal-pending-${viewport.name}-axe`,
@@ -109,9 +110,10 @@ test.describe("confirming a paid search", () => {
         card(page).getByRole("status").filter({ hasText: executedText }),
       ).toBeVisible();
       await expect(
-        card(page).getByRole("button", { exact: true, name: copy.confirm }),
+        card(page).getByRole("button", { exact: true, name: search.approve }),
       ).toHaveCount(0);
-      await expect(card(page).getByText(copy.waiting)).toHaveCount(0);
+      await expect(card(page).getByText(search.badge.waiting)).toHaveCount(0);
+      await expect(card(page).getByText(search.badge.approved)).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `chat-proposal-executed-${viewport.name}-axe`,
@@ -212,7 +214,7 @@ test.describe("confirming a paid search", () => {
       card(page).getByRole("status").filter({ hasText: copy.state.stale }),
     ).toBeVisible();
     await expect(
-      card(page).getByRole("button", { exact: true, name: copy.confirm }),
+      card(page).getByRole("button", { exact: true, name: search.approve }),
     ).toHaveCount(0);
     expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
     expect(await readProposal(chat, proposal.proposalId)).toMatchObject({
@@ -249,7 +251,7 @@ test.describe("confirming a paid search", () => {
       card(page).getByRole("status").filter({ hasText: copy.state.expired }),
     ).toBeVisible();
     await expect(
-      card(page).getByRole("button", { exact: true, name: copy.confirm }),
+      card(page).getByRole("button", { exact: true, name: search.approve }),
     ).toHaveCount(0);
     await expect(
       card(page).getByRole("button", { exact: true, name: copy.proposeAgain }),
@@ -275,12 +277,12 @@ test.describe("confirming a paid search", () => {
       card(page).getByRole("status").filter({ hasText: copy.state.expired }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(
-      card(page).getByRole("button", { exact: true, name: copy.confirm }),
+      card(page).getByRole("button", { exact: true, name: search.approve }),
     ).toHaveCount(0);
     expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
   });
 
-  test("dismisses a proposal and starts nothing", async ({
+  test("offers no Dismiss on a search prompt, only Approve and Request changes", async ({
     chat,
     page,
     syntheticSession,
@@ -288,21 +290,19 @@ test.describe("confirming a paid search", () => {
     const proposal = await seedProposal(chat, syntheticSession.ids.memberId);
     await openProposal(page, proposal);
 
-    await card(page)
-      .getByRole("button", { exact: true, name: copy.dismiss })
-      .click();
-
     await expect(
-      card(page).getByRole("status").filter({ hasText: copy.state.dismissed }),
+      card(page).getByRole("button", {
+        exact: true,
+        name: search.requestChanges.button,
+      }),
     ).toBeVisible();
+    await expect(
+      card(page).getByRole("button", { exact: true, name: copy.dismiss }),
+    ).toHaveCount(0);
     expect(await countSearchRuns(chat, proposal.roleId)).toBe(0);
     expect((await readProposal(chat, proposal.proposalId)).status).toBe(
-      "dismissed",
+      "pending",
     );
-    await page.reload();
-    await expect(
-      card(page).getByRole("status").filter({ hasText: copy.state.dismissed }),
-    ).toBeVisible();
   });
 
   test("sends a Member who is no longer active away and leaves the proposal alone", async ({

@@ -132,14 +132,46 @@ test("the template builds the search brief before any search and no longer says 
     template!,
     /Record what a Brain already answers with the brief update tool/u,
   );
-  assert.match(
-    template!,
+  // Version 10's one-question, required-item rules are gone.
+  for (const retired of [
+    /Ask exactly one question per turn/u,
+    /a required item cannot be skipped/u,
     /Never record an answer from a Brain, the job description or your own judgement/u,
-  );
-  assert.match(template!, /Ask exactly one question per turn/u);
+    /While any required item is open/u,
+    /Code decides which are required/u,
+    /propose it only when the Member agrees/u,
+  ])
+    assert.doesNotMatch(template!, retired);
   assert.match(
     template!,
-    /any is an answer, not a gap, and a required item cannot be skipped/u,
+    /No item is required: code decides when the brief is ready to search, never you/u,
+  );
+  assert.match(
+    template!,
+    /record every item it covers with the brief update tool, in one call, with the origin set to the Member and without asking again/u,
+  );
+  assert.match(
+    template!,
+    /record each open item that a line of the approved Role Brain answers outright, with the origin set to the Role Brain and a citation of every line it rests on/u,
+  );
+  assert.match(
+    template!,
+    /Never record an answer from the Company Brain, the job description or your own judgement/u,
+  );
+  assert.match(
+    template!,
+    /say in one sentence whether the brief is enough to search/u,
+  );
+  assert.match(template!, /When the brief is not enough, ask once\./u);
+  assert.match(template!, /one card of at most three questions/u);
+  assert.match(template!, /exactly one recommended answer/u);
+  assert.match(
+    template!,
+    /A skip and "not sure" are answers: when the Member says either, record it from their words with the skipped or not sure status, and never ask about that item again/u,
+  );
+  assert.match(
+    template!,
+    /When the Member sends a card, code saves the answers on it: read the brief again and never record those answers yourself\. A note sent with the card, or a message that edits what they sent, is the Member's message of this turn: record what it covers with the origin set to the Member and act on it/u,
   );
   assert.match(
     template!,
@@ -155,7 +187,7 @@ test("the template builds the search brief before any search and no longer says 
   );
   assert.match(
     template!,
-    /While any required item is open, do not propose a search and do not describe one as ready/u,
+    /While a card waits for the Member, the brief tool says it is not ready: do not propose a search and do not describe one as ready/u,
   );
   assert.match(
     template!,
@@ -185,9 +217,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000010'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000011'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000010");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000011");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -198,15 +230,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 10, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 11, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 10);
+  assert.equal(pinned!.version, 11);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261116181739', '20261101021046', null\)/u,
+    /values \('20261117023118', '20261101021046', null\)/u,
   );
 });
 
@@ -606,7 +638,9 @@ test("version 10 is version 9 plus one transcript paragraph before the last one"
   const before = templateOf(
     "20261116161317_agent_chat_turn_prompt_v9.sql",
   ).split("\n\n");
-  const after = template!.split("\n\n");
+  const after = templateOf(
+    "20261116181739_agent_chat_turn_prompt_v10.sql",
+  ).split("\n\n");
   assert.equal(after.length, before.length + 1);
   const added = after[before.length - 1]!;
   assert.deepEqual(
@@ -667,6 +701,159 @@ test("version 10 is version 9 plus one transcript paragraph before the last one"
   );
   assert.match(after.at(-1)!, /^Answer in plain text/u);
   assert.equal(after[before.length - 2], before[before.length - 2]);
+});
+
+test("version 11 is version 10 with paragraphs 6, 7, 10, 11, 12 and 13 replaced and the seventh split in two", () => {
+  const before = templateOf(
+    "20261116181739_agent_chat_turn_prompt_v10.sql",
+  ).split("\n\n");
+  const after = template!.split("\n\n");
+  assert.equal(before.length, 23);
+  assert.equal(after.length, 24);
+  // The kept paragraphs, by their place in each version: 0 to 5, then version
+  // 10's 8 and 9 (the brief-moving and company-lookup rules, which hold the
+  // education sentence), then 14 to 22.
+  const kept: readonly (readonly [number, number])[] = [
+    ...[0, 1, 2, 3, 4, 5].map((index) => [index, index] as const),
+    [8, 9],
+    [9, 10],
+    ...[14, 15, 16, 17, 18, 19, 20, 21, 22].map(
+      (index) => [index, index + 1] as const,
+    ),
+  ];
+  for (const [was, now] of kept)
+    assert.equal(after[now], before[was], `paragraph ${was} is not kept`);
+  // Everything else is new text, and nothing else was added.
+  const replaced = after.filter(
+    (_paragraph, index) => !kept.some(([, now]) => now === index),
+  );
+  assert.equal(replaced.length, 24 - kept.length);
+  for (const paragraph of replaced)
+    assert.ok(!before.includes(paragraph), "a replaced paragraph is unchanged");
+
+  assert.match(
+    after[6]!,
+    /^Before any search, build the search brief of the focused Role\./u,
+  );
+  assert.match(
+    after[6]!,
+    /The brief has items: target companies, company type, companies to exclude, location, seniority, education, compensation and must-haves\./u,
+  );
+  assert.match(
+    after[6]!,
+    /No item is required: code decides when the brief is ready to search, never you, and the brief tool says whether it is and which items are still open\.$/u,
+  );
+  assert.match(
+    after[7]!,
+    /^Work through the brief in this order\. First read/u,
+  );
+  assert.match(
+    after[7]!,
+    /"any", "no preference" and "skip" cover an item too/u,
+  );
+  assert.match(
+    after[7]!,
+    /using the section and ordinal the Role read tool shows, and never ask about that item\. The Member checks those answers when they approve the search, so say in your reply which ones came from the Role Brain\. A Role Brain line that only points toward an answer, such as a background that suggests a kind of company, can be the source of a card recommendation instead\./u,
+  );
+  assert.match(
+    after[7]!,
+    /never record over an answer the Member gave or one a card is waiting on: offer those as the recommended answer on a card instead/u,
+  );
+  assert.match(
+    after[7]!,
+    /It is enough when the brief tool says it is ready and no item still open would change who the search finds; otherwise say what is still missing\.$/u,
+  );
+  assert.match(after[8]!, /^When the brief is not enough, ask once\./u);
+  assert.match(
+    after[8]!,
+    /about the open items that would change the search most, and about nothing the brief already holds, whether answered, skipped or not sure/u,
+  );
+  assert.match(
+    after[8]!,
+    /say where the recommendation came from: a Role Brain line that only points toward the answer, a section of the Company Brain, the job description or your own judgement/u,
+  );
+  assert.match(
+    after[8]!,
+    /Ask at most one card in a turn, then stop and wait: never ask a second card in the same turn/u,
+  );
+  assert.match(
+    after[8]!,
+    /The brief tool shows questionsLeft: ask at most that many questions, and when none are left, or the question tool refuses a card for asking more than are left, ask fewer or stop asking\./u,
+  );
+  assert.match(
+    after[8]!,
+    /A note sent with the card, or a message that edits what they sent, is the Member's message of this turn: record what it covers with the origin set to the Member and act on it\. Then write the search unless the brief tool says it is not ready\.$/u,
+  );
+  assert.match(
+    after[11]!,
+    /^When target companies are still open after the Role Brain's answers, and only when the company lookup tool is offered, research them before you ask: call it once, or twice at most/u,
+  );
+  assert.match(
+    after[11]!,
+    /Never put an age, a generation or a gender in that description\./u,
+  );
+  assert.match(
+    after[11]!,
+    /as the options of the companies question, the best fits recommended, each with the id the lookup returned; leave out the Role's own Company and any company the brief already excludes/u,
+  );
+  assert.match(
+    after[11]!,
+    /leave the target companies question off the card and do not look up again for it/u,
+  );
+  assert.match(
+    after[11]!,
+    /those are answers: look the names up once and record them with the citation, as above, and do not ask about that item\. Never record a company that the Company Brain or a lookup suggested: the Member picks it on the card\.$/u,
+  );
+  assert.match(
+    after[12]!,
+    /^While a card waits for the Member, the brief tool says it is not ready: do not propose a search/u,
+  );
+  assert.match(
+    after[12]!,
+    /write the search and propose it in the same turn, without asking the Member to agree first: the card is where they approve it, and nothing runs until they do\.$/u,
+  );
+  assert.match(
+    after[13]!,
+    /^To propose the search, call the search tool once with three things only: the persona prompt, the web searches to run, and up to five preferences worth ranking higher\./u,
+  );
+  assert.match(
+    after[13]!,
+    /Write it in one to three sentences that restate their request in their terms, with every gap in the brief filled, as parts that each say where they came from: the Member's own words and the answers they gave on a card are member, what you added is inferred, and what you took from the answers the Role Brain gave in the brief is role_brain\./u,
+  );
+  assert.match(
+    after[13]!,
+    /Never write requirements in the web searches or the preferences, and never repeat the brief's answers there as conditions: code builds every requirement from the brief\. The persona prompt is different: it restates the brief for the Member\./u,
+  );
+  assert.match(after[13]!, /at most 240 characters/u);
+  assert.match(
+    after[13]!,
+    /at most 25 searches and at most 100 results for each/u,
+  );
+  assert.match(
+    after[13]!,
+    /Never put an age, a generation or a gender in a search, a persona prompt or a preference, and never name a company that is not in the brief\. The Member sees the persona prompt and never the web searches\.$/u,
+  );
+  assert.match(
+    after[14]!,
+    /^After the search tool answers that it proposed the search, tell the Member in one or two sentences who the card says the search looks for, with the parts you added and the parts from the Role Brain marked, and that nothing runs until they approve the card/u,
+  );
+  assert.match(
+    after[14]!,
+    /If it refuses a part marked role_brain because the brief holds no Role Brain answer, mark that part inferred and propose once more\./u,
+  );
+  assert.match(
+    after[14]!,
+    /If the brief asks for too many requirements, ask the Member which must-haves to drop\./u,
+  );
+  assert.match(
+    after[14]!,
+    /If a search or persona prompt was refused for protected wording, write it again without that wording, once\./u,
+  );
+  assert.match(
+    after[14]!,
+    /When the Member asks for a change to the proposed search, update the brief first if an answer changed, revise the persona prompt from their words and propose again once: the newer card replaces the earlier one\. Propose at most once in a turn/u,
+  );
+  assert.match(after.at(-1)!, /^Answer in plain text/u);
 });
 
 test("the shared price table has a price for the model", () => {

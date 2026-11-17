@@ -114,8 +114,13 @@ test.describe("revising a search from the Member's rejections", () => {
               {
                 input: {
                   preferences: [],
+                  prompt: [
+                    {
+                      source: "member",
+                      text: "Mid-level and senior synthetic account executives.",
+                    },
+                  ],
                   roleId: searched.roleId,
-                  summary: "Mid-level and senior synthetic account executives.",
                   variants: [
                     {
                       numResults: 40,
@@ -137,9 +142,10 @@ test.describe("revising a search from the Member's rejections", () => {
       });
 
       await page.goto(`/chat/${searched.chatId}`);
-      const confirm = card(page)
-        .first()
-        .getByRole("button", { exact: true, name: copy.confirm });
+      const confirm = card(page).first().getByRole("button", {
+        exact: true,
+        name: copy.sourcingSearch.approve,
+      });
       await expect(confirm).toBeVisible();
       await expectHydrated(confirm);
 
@@ -169,7 +175,7 @@ test.describe("revising a search from the Member's rejections", () => {
       // The revised search waits on a card; nothing was requested.
       expect(await readRunLineage(chat, searched.roleId)).toHaveLength(1);
       await expect(
-        card(page).first().getByText("Spends at most $2.50"),
+        card(page).first().getByText("Spend cap $2.50"),
       ).toBeVisible();
       await expectNoHorizontalOverflow(page);
       await expectNoAccessibilityViolations({
@@ -195,5 +201,5 @@ test.describe("revising a search from the Member's rejections", () => {
 });
 
 function card(page: Page) {
-  return page.getByRole("group", { name: copy.heading });
+  return page.getByRole("group", { name: copy.sourcingSearch.heading });
 }

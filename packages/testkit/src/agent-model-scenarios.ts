@@ -69,8 +69,13 @@ export const agentModelScenarios = Object.freeze({
         {
           input: {
             preferences: [],
+            prompt: [
+              {
+                source: "member",
+                text: "Account executives for a synthetic analytics company.",
+              },
+            ],
             roleId: ids.roleA1,
-            summary: "Account executives for a synthetic analytics company.",
             variants: [
               {
                 numResults: 50,

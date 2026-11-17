@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 
-import type { SourcingBriefV1 } from "@provena/contracts";
+import type { SourcingBrief } from "@provena/contracts";
 
 /**
  * The newest saved brief of the chat's focused Role, as the page read it, so a
@@ -12,7 +12,7 @@ import type { SourcingBriefV1 } from "@provena/contracts";
  * The design-system specimens use the explicit preview provider instead.
  */
 export type SourcingBriefContextValue = Readonly<{
-  brief: SourcingBriefV1;
+  brief: SourcingBrief;
   conversationId: string;
   /** Only the owner answers; a Member reading a shared chat only reads. */
   canAnswer: boolean;

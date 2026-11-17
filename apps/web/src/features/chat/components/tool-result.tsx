@@ -56,6 +56,7 @@ import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card"
 import { SourcingPackListCard } from "@/features/chat/components/sourcing-pack-list-card";
 import { SourcingRunVerdictsCard } from "@/features/chat/components/sourcing-run-verdicts-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SourcingSearchProposalCard } from "@/features/chat/components/sourcing-search-proposal-card";
 import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
@@ -65,6 +66,7 @@ import {
   toToolCallView,
   type CandidateDecisionProposalModel,
   type EmptyMessageKey,
+  type SourcingSearchProposalModel,
   type ToolCallView,
   type ToolResultModels,
 } from "@/features/chat/tool-result-view-model";
@@ -193,6 +195,16 @@ function ToolCallBody<K extends ToolResultKind>({
         />
       );
     case "proposed":
+      if (kind === "sourcing_search_proposal") {
+        return (
+          <SourcingSearchProposalCard
+            model={view.model as unknown as SourcingSearchProposalModel}
+            onSend={onSend}
+            proposalId={view.proposalId}
+            sendDisabled={sendDisabled}
+          />
+        );
+      }
       return (
         <ProposedActionCard
           itemLabels={itemLabels}
