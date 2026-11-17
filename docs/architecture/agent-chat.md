@@ -448,8 +448,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
   (`question_limit_reached`), a repeated item (`duplicate_item`), an option, id
   or quantifier that does not fit its item (`option_not_for_item`), a choice
   question without exactly one recommended answer or a companies question without
-  one (`recommendation_count`), question text over 200 characters
-  (`question_text_over_200_characters`) or a choice label over 100
+  one (`recommendation_count`), question text over 300 characters
+  (`question_text_over_300_characters`) or a choice label over 100
   (`option_label_over_100_characters`), a repeated option (`duplicate_option`), an item
   already answered (`item_answered`) or skipped (`item_not_open`), empty text or age or gender wording in a
   question, an option label or the free text of an option's answer
