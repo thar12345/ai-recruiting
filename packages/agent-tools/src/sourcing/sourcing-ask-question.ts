@@ -119,7 +119,7 @@ function answerTexts(answer: BriefAnswerFields): readonly string[] {
 
 /** The refusal reason for the first problem in a question's shape, or null. */
 /**
- * A card holds a question of at most 200 characters and an option label of at
+ * A card holds a question of at most 300 characters and an option label of at
  * most 100. The refusal says which limit was passed, so the model shortens that
  * text instead of guessing; a company label is cut to the lookup's name later.
  */
