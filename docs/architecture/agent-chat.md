@@ -100,6 +100,34 @@ copies the turn's result to `app.ai_runs`. `scripts/operators/ai-spend.ts`, run 
 | Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/` (the pack panel is `pack-panel*.ts`, `pack-decision-actions.ts` and `components/pack-*.tsx`; the search prompt card is `components/sourcing-search-proposal-*.tsx`)         |
 | Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                                                          |
 
+The transcript draws only some tool results as cards
+(`apps/web/src/features/chat/conversation-card-visibility.ts`, applied to the
+saved and live turns together in `conversation-view.tsx`). Drawing every call
+gave about four cards a turn on local sourcing chats, the brief twice with
+almost nothing changed, and a refusal card for each step the agent recovered
+from.
+
+- **Always drawn:** cards the Member acts on (question cards, search, find-more,
+  run, decision, activation, archive and company proposals, Role drafts,
+  transcript requests) and results only a Member's question leads to (company
+  lists, candidate profiles, packs, run verdicts, feedback, Role choices and
+  lists, the focus line). A search proposal a newer one replaced is drawn as one
+  line ("Replaced by a newer search") that opens the card.
+- **Drawn on a turn that did no sourcing work:** the Role, Role Brain, Company
+  and Company Brain reads, the last of each kind, where they answer the Member.
+- **The brief:** at most one card a turn, the turn's last brief once the turn
+  settles. It is drawn when something was saved to it and its items differ from
+  the brief drawn before it, or on a turn that did no sourcing work. Rows that
+  changed since the brief drawn before carry an "Updated" badge.
+- **Never drawn:** company lookups, the title and identity lines, and any
+  refused, unavailable or conflicting call; the agent's reply says what
+  happened.
+
+What a settled turn leaves out is listed under a collapsed "What I checked (n)"
+that opens the cards. While a turn runs, the line under it names the step its
+newest undrawn call is on ("Looking up companies", "Reading the Role Brain"),
+and the brief and the reads wait until the turn settles.
+
 ## Storage and retention
 
 PostgreSQL holds every part of a chat. Each table is written only through its
