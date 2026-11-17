@@ -14,11 +14,14 @@ import { Composer } from "@/features/chat/components/composer";
 import { ConversationActionOutcome } from "@/features/chat/components/conversation-action-outcome";
 import { FailedTurnNotice } from "@/features/chat/components/failed-turn-notice";
 import { PackPanel } from "@/features/chat/components/pack-panel";
-import { ChatPartView } from "@/features/chat/components/tool-result";
+import { TurnBlocks } from "@/features/chat/components/turn-cards";
 import { TurnNotice } from "@/features/chat/components/turn-notice";
 import { idleConversationAction } from "@/features/chat/conversation-action-state";
 import { restoreConversationAction } from "@/features/chat/conversation-actions";
-import type { ConversationBlock } from "@/features/chat/conversation-blocks";
+import {
+  turnCards,
+  type TurnCards,
+} from "@/features/chat/conversation-card-visibility";
 import {
   PackPanelHostProvider,
   toolCallTurns,
@@ -70,24 +73,6 @@ function MemberMessage({ text }: Readonly<{ text: string }>) {
         {text}
       </p>
     </div>
-  );
-}
-
-function Block({
-  block,
-  onSend,
-  sendDisabled,
-}: Readonly<{
-  block: ConversationBlock;
-  onSend: (message: string) => void;
-  sendDisabled: boolean;
-}>) {
-  return (
-    <ChatPartView
-      onSend={onSend}
-      part={block.part}
-      sendDisabled={sendDisabled}
-    />
   );
 }
 
@@ -223,6 +208,10 @@ function ConversationBodyContent({
 
   const { live, notice, outgoing, pending } = runtime.forConversation(view.id);
   const turns = drawnTurns(view, live);
+  const standings = searchProposalStandings(turns);
+  const cards = turnCards(turns, standings);
+  const cardsOf = (turn: DrawnTurn): TurnCards =>
+    cards.get(turn.turnId) ?? { checked: [], shown: [], workingStep: null };
   const liveRunning = live !== null && live.status === "running";
   const storedRunning = !liveRunning && view.latestTurn?.status === "running";
   const running = pending || liveRunning || storedRunning;
@@ -355,6 +344,7 @@ function ConversationBodyContent({
               {turns.map((turn) => {
                 const turnRunning = turn.status === "running";
                 const isLatest = turn.turnId === latestTurnId;
+                const turnCardsOf = cardsOf(turn);
                 return (
                   <article
                     className="flex min-w-0 flex-col gap-3"
@@ -364,20 +354,20 @@ function ConversationBodyContent({
                       <MemberMessage text={turn.memberText} />
                     )}
                     <div className="flex min-w-0 flex-col gap-3">
-                      {turn.blocks.map((block) => (
-                        <Block
-                          block={block}
-                          key={block.key}
-                          onSend={send}
-                          sendDisabled={sendDisabled}
-                        />
-                      ))}
+                      <TurnBlocks
+                        cards={turnCardsOf}
+                        onSend={send}
+                        running={turnRunning}
+                        sendDisabled={sendDisabled}
+                      />
                       {turnRunning ? (
                         <p
                           className="type-caption text-muted-foreground"
                           role="status"
                         >
-                          {t("conversation.working")}
+                          {turnCardsOf.workingStep === null
+                            ? t("conversation.working")
+                            : t(`conversation.step.${turnCardsOf.workingStep}`)}
                         </p>
                       ) : null}
                       {turn.status === "cancelled" ? (
