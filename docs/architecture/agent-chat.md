@@ -710,8 +710,8 @@ wasReplayed}` the search tool's proposal settles with.
   brief. The target companies paragraph names the Role Brain's targets in the
   research lookup and offers them first, and looks up the companies the Role
   Brain excludes to offer them for confirmation. Versions 2 to 8 record a Brain's
-  answer themselves, which the brief tool now refuses, so only version 9 or a
-  later one can be activated. Version 10
+  answer themselves, which the brief tool refuses unless it carries a citation.
+  Version 10
   (`20261116181739_agent_chat_turn_prompt_v10.sql`) is version 9 plus one
   paragraph before the plain-text rule, on adding a transcript to a Role. The
   agent puts the right Role in focus first: it finds a named Company and Role
@@ -725,8 +725,47 @@ wasReplayed}` the search tool's proposal settles with.
   Brain or records brief answers from it, although version 9 records what a
   message says. It says the Role Brain is approved on the Role's page before a
   search can use it, and for an archived Role or an inactive Company says so and
-  changes nothing. Nothing activates versions 2 to 10; a reviewed rollout does,
-  with `scripts/local/ai-prompts.ts`.
+  changes nothing. Version 11
+  (`20261117023118_agent_chat_turn_prompt_v11.sql`) is version 10 with six
+  paragraphs replaced and one of them split in two, so it has 24. No brief item
+  is required. The agent records every item the Member's message covers in one
+  `sourcing_update_brief` call, then records each open item the approved Role
+  Brain answers outright with the origin `role_brain` and a citation of the lines
+  it read (the section and ordinal `roles_get_brief` shows), and never asks about
+  it. It says in one sentence
+  whether the brief is enough to search. When it is not, it asks once: one
+  `sourcing_ask_question` card of at most three questions about the open items
+  that change the search most, each with one recommended answer (several
+  recommended companies for a companies question) and where it came from, and no
+  more questions than `questionsLeft` in the brief allows. It
+  never records an answer from the Company Brain, the job description or its own
+  judgement: those are card recommendations for the Member to confirm, as is a Role Brain
+  line that only points toward an answer. A skip
+  and a "not sure" are recorded from the Member's words and never asked again. A
+  card the Member sends is saved by code, so the agent reads the brief again,
+  records none of its answers and writes the search unless the brief tool says it
+  is not ready; a note sent with the card, or a message that edits it, is the
+  Member's message of the turn and is recorded from their words. The company
+  research runs only while target companies are still open and offers the
+  lookup's companies as the options of the companies question. The Role Brain's
+  own target and excluded companies are answers: they are looked up once and
+  recorded with a citation. When the brief is enough and
+  `sourcing_propose_search` is offered, the agent proposes in the same turn
+  without asking the Member to agree first, because the approval card is the
+  confirmation. The persona prompt restates the Member's request in one to three
+  sentences in their terms with every gap in the brief filled, as `prompt`
+  segments marked `member` (their words and their card answers), `inferred` or
+  `role_brain`. The tool description no
+  longer carries that guidance, because the offered tools share a fixed size
+  budget (`packages/agent-tools/test/catalogue.test.ts`), so the prompt does. When
+  the tool refuses a `role_brain` part for lack of a Role Brain answer in the
+  brief (`prompt_role_brain_ungrounded`), the agent marks it inferred and proposes
+  once more. A change request updates the brief where an answer changed, rewrites
+  the persona prompt and proposes once more, and the newer card replaces the
+  earlier one. Versions 2 to 10 speak of required items and of one question with
+  suggestions, which the brief and question tools no longer take, so only version
+  11 matches the tools. Nothing activates versions 2 to 11; a reviewed rollout
+  does, with `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
@@ -966,18 +1005,37 @@ cover Find more and revising from the Member's rejections: Find more proposes
 once, a plan with no search left offers a new search, a brief edited since the
 search is refused, a closed gate offers no Find more, and five too-senior
 rejections lead to a lowered seniority (the expectation `briefChange`) and one
-revised proposal. Further cases cover a brief answer followed by the next
-question, a long chat whose oldest turns replay as stubs, a company name that
-reads as an instruction and picking or creating a Role. Five cases cover adding
+revised proposal. Further cases cover a long chat whose oldest turns replay as
+stubs, a company name that reads as an instruction and picking or creating a
+Role. Five cases cover adding
 a transcript from chat: the card once with a Role in focus, the Role picker
 first with none, a named Role focused before its card, a transcript pasted in
 the message that gets the card and no brief answer, and an archived Role
-refused. The world can preset a stored brief, the Role Brain sections, the
+refused. Eight cases cover the sourcing flow of prompt version 11 and carry the
+live label while their steps are hand-authored: a detailed first message goes
+straight to a proposal with no question, a vague one records what the Role Brain
+answers with its citation and asks one card of at most three recommended
+questions about the rest, "not sure" and skip are recorded and not asked again,
+a card sent unchanged is saved as the recommended answers and ends in a
+proposal that marks them as the Member's, a note sent with a card is recorded
+from the Member's words, a Role Brain answer is recorded with its citation, a
+change request leads to one revised proposal, and age or gender wording is
+refused and left out of everything the Member reads. The world can preset a
+stored brief, the Role Brain sections or lines with their text
+(`roleBrainItems`), Company Brain lines (`companyBrainItems`), the job
+description (`jobDescriptionText`), the Member's answers to the card an earlier
+turn left (`cardAnswers`, saved as a Member version of the brief), the
 focused Role's status, the decisions the Member made
 (`feedback`) and a finished search (`findMore`), and can carry up to 24 earlier
 turns that run first through the real runner and the same fakes, each played by
 its own scripted model. Only the last turn is observed, and a case can require
-that the context held at least one stub. Its recorded steps are hand-authored,
+that the context held at least one stub. A case can also expect a card of at
+most three questions that each have a recommended option and a source
+(`questionCard`), items that were never asked about (`notAsked`), the status,
+source, skip reason and citation of brief items after the turn (`briefItems`),
+the sources of a kept persona prompt (`promptSources`) and no age or gender
+wording in anything the Member read (`proposalFreeOfProtectedWording`). Its
+recorded steps are hand-authored,
 so the recording stays `provisional_hand_authored` until a reviewed live
 recording replaces it. See
 [ai-platform.md](ai-platform.md#evaluation) and
