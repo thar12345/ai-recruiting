@@ -159,6 +159,22 @@
             "tooLong": "This chat is too long to continue. Start a new chat.",
             "notSetUp": "Chat isn't set up on this server.",
             "generic": "I couldn't finish that answer."
+          },
+          "step": {
+            "brief": "Reading the search brief",
+            "company": "Reading the Company",
+            "companies": "Looking up companies",
+            "role": "Reading the Role",
+            "roleBrain": "Reading the Role Brain",
+            "search": "Preparing the search"
+          },
+          "checked": {
+            "summary": "What I checked ({count, number})"
+          },
+          "replaced": {
+            "summary": "Replaced by a newer search",
+            "show": "Show it",
+            "hide": "Hide it"
           }
         },
         "details": {
@@ -1156,7 +1172,8 @@
               "agent": "Recommended by Provena"
             }
           }
-        }
+        },
+        "updated": "Updated"
       }
     },
     "Shell": {

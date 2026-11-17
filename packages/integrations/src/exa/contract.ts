@@ -8,6 +8,7 @@ import type {
 import {
   boundSourcingCompanyDescription,
   unknownExaCallMetadata,
+  zodIssuesToFailureIssues,
 } from "@provena/application";
 import { z } from "zod";
 import { normalizePublicSourceUrl } from "@provena/domain";
@@ -270,17 +271,29 @@ export function exaCostMicroUsd(total: unknown): number | null {
     : null;
 }
 
+/**
+ * One schema failure in a response body: the zod issue code and the field path
+ * (keys from the schema and array indices), first ten only. Never a value,
+ * since a body holds provider data, so it can be logged.
+ */
+export type ExaResponseIssue = Readonly<{ code: string; path: string }>;
+
 export type ExaInterpretedResponse<Value> =
   | Readonly<{
       ok: true;
       value: Value;
       costMicroUsd: number | null;
       requestId: string | null;
+      /** Results left out because their entity failed its schema. */
+      droppedCount: number;
+      /** Why those results were left out; empty when none were. */
+      issues: readonly ExaResponseIssue[];
     }>
   | Readonly<{
       ok: false;
       errorCode:
         "provider_response_malformed" | "provider_response_over_cardinality";
+      issues: readonly ExaResponseIssue[];
     }>;
 
 function rangeOf(
@@ -380,20 +393,40 @@ function companyOf(
   });
 }
 
-function envelopeFailure(
-  error: z.ZodError,
-): "provider_response_malformed" | "provider_response_over_cardinality" {
-  return error.issues.some(
-    (issue) => issue.code === "too_big" && issue.path[0] === "results",
-  )
-    ? "provider_response_over_cardinality"
-    : "provider_response_malformed";
+function envelopeFailure(error: z.ZodError): ExaInterpretedResponse<never> {
+  return Object.freeze({
+    ok: false,
+    errorCode: error.issues.some(
+      (issue) => issue.code === "too_big" && issue.path[0] === "results",
+    )
+      ? "provider_response_over_cardinality"
+      : "provider_response_malformed",
+    issues: zodIssuesToFailureIssues(error.issues),
+  });
 }
 
-const malformed = Object.freeze({
-  ok: false,
-  errorCode: "provider_response_malformed",
-} as const);
+type IssueAtPath = Readonly<{ code: string; path: readonly PropertyKey[] }>;
+
+/** An entity's issues with the path of the result that holds it. */
+function entityIssues(
+  resultIndex: number,
+  error: z.ZodError,
+): readonly IssueAtPath[] {
+  return error.issues.map((issue) => ({
+    code: issue.code,
+    path: ["results", resultIndex, "entities", 0, ...issue.path],
+  }));
+}
+
+function malformed(
+  issues: readonly IssueAtPath[],
+): ExaInterpretedResponse<never> {
+  return Object.freeze({
+    ok: false,
+    errorCode: "provider_response_malformed",
+    issues: zodIssuesToFailureIssues(issues),
+  });
+}
 
 /**
  * A result with no `entities` yields `entity: null` and the call still
@@ -406,16 +439,16 @@ export function interpretExaPeopleSearchResponse(
   body: unknown,
 ): ExaInterpretedResponse<readonly ExaSourcingRunSearchRow[]> {
   const parsed = peopleEnvelopeSchema.safeParse(body);
-  if (!parsed.success)
-    return { ok: false, errorCode: envelopeFailure(parsed.error) };
+  if (!parsed.success) return envelopeFailure(parsed.error);
   const envelope = parsed.data;
   const rows: ExaSourcingRunSearchRow[] = [];
-  for (const result of envelope.results) {
+  for (const [index, result] of envelope.results.entries()) {
     const candidate = result.entities?.[0];
     let entity: ExaPersonEntity | null = null;
     if (candidate !== undefined && candidate !== null) {
       const entityParsed = exaPersonEntitySchema.safeParse(candidate);
-      if (!entityParsed.success) return malformed;
+      if (!entityParsed.success)
+        return malformed(entityIssues(index, entityParsed.error));
       entity = personEntityOf(entityParsed.data);
     }
     rows.push(
@@ -434,26 +467,37 @@ export function interpretExaPeopleSearchResponse(
     value: Object.freeze(rows),
     costMicroUsd: exaCostMicroUsd(envelope.costDollars?.total),
     requestId: readExaRequestId(envelope.requestId),
+    droppedCount: 0,
+    issues: [],
   };
 }
 
 /**
- * A result with no `entities` is dropped, since a lookup row is the entity. A
- * present entity that fails the company schema fails the call as malformed.
+ * A result with no `entities` is skipped, since a lookup row is the entity. A
+ * present entity that fails the company schema drops its result alone, never
+ * partly read, and is counted in `droppedCount`, so one odd company does not
+ * discard the rest of a paid answer. When entities were present and none
+ * parsed, the call fails as malformed: that is a shape change, never an empty
+ * answer.
  */
 export function interpretExaCompanySearchResponse(
   body: unknown,
 ): ExaInterpretedResponse<readonly SourcingCompanyLookupCompany[]> {
   const parsed = companyEnvelopeSchema.safeParse(body);
-  if (!parsed.success)
-    return { ok: false, errorCode: envelopeFailure(parsed.error) };
+  if (!parsed.success) return envelopeFailure(parsed.error);
   const envelope = parsed.data;
   const companies: SourcingCompanyLookupCompany[] = [];
-  for (const result of envelope.results) {
+  const droppedIssues: IssueAtPath[] = [];
+  let droppedCount = 0;
+  for (const [index, result] of envelope.results.entries()) {
     const candidate = result.entities?.[0];
     if (candidate === undefined || candidate === null) continue;
     const entityParsed = exaCompanyEntitySchema.safeParse(candidate);
-    if (!entityParsed.success) return malformed;
+    if (!entityParsed.success) {
+      droppedCount += 1;
+      droppedIssues.push(...entityIssues(index, entityParsed.error));
+      continue;
+    }
     const logoUrl =
       typeof result.image === "string"
         ? normalizePublicSourceUrl(result.image)
@@ -466,11 +510,15 @@ export function interpretExaCompanySearchResponse(
       }),
     );
   }
+  if (droppedCount > 0 && companies.length === 0)
+    return malformed(droppedIssues);
   return {
     ok: true,
     value: Object.freeze(companies),
     costMicroUsd: exaCostMicroUsd(envelope.costDollars?.total),
     requestId: readExaRequestId(envelope.requestId),
+    droppedCount,
+    issues: zodIssuesToFailureIssues(droppedIssues),
   };
 }
 
@@ -495,6 +543,9 @@ export function exaOutcomeFromInterpreted<Value>(
       retryAfterMs: null,
     },
     dispatched: true,
+    ...(interpreted.droppedCount > 0
+      ? { droppedCount: interpreted.droppedCount }
+      : {}),
   };
 }
 

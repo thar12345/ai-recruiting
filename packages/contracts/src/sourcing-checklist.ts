@@ -2021,9 +2021,11 @@ export type SourcingChecklistEvidenceV5 = z.infer<
  * can be tied to the exact evaluator logic that scored it. Any change to the
  * evaluator that can change its output for the same inputs must bump this
  * constant. Version 3 added the `person_country` rule, which turns a
- * requirement that was unverified or absent into a pass or a fail.
+ * requirement that was unverified or absent into a pass or a fail. Version 4
+ * counts `years_of_experience` from professional work, leaving out
+ * internships, student jobs and time before graduation.
  */
-export const sourcingChecklistEvaluatorVersion = 3 as const;
+export const sourcingChecklistEvaluatorVersion = 4 as const;
 
 /** The PRO-343 evidence envelope, which the database read boundary also
  * produces from a stored v1 to v5 row. Fresh evidence is v7

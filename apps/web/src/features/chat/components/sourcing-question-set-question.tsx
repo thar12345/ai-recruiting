@@ -77,7 +77,8 @@ function recommendedFromKey(
  * One question of a card: its numbered text, where the recommendation came
  * from, the options with the recommended ones already pressed and labelled
  * "Recommended", and Skip and Not sure. Pressing Skip or Not sure clears the
- * picks and mutes the options; picking an option clears the flag.
+ * picks and mutes the options; picking an option clears the flag. A choice
+ * question always keeps one option pressed until Skip or Not sure is.
  */
 export function SourcingQuestionSetQuestion({
   disabled,
@@ -99,8 +100,13 @@ export function SourcingQuestionSetQuestion({
   const multiple = question.kind === "companies";
   const flagged = state.flag !== null;
 
-  const chooseOptions = (next: readonly string[]) =>
+  // A single-choice question keeps its pick when the pressed option is clicked
+  // again: an empty pick saves as a skip, and the recommended answer starts
+  // pressed, so clicking the option a Member wants would otherwise skip it.
+  const chooseOptions = (next: readonly string[]) => {
+    if (!multiple && next.length === 0) return;
     onChange({ extras: state.extras, flag: null, picks: next });
+  };
 
   const chooseFlag = (next: readonly string[]) => {
     const [value] = next;

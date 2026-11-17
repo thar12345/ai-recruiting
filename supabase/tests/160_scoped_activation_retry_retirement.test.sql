@@ -2,6 +2,12 @@
 -- Synthetic PostgreSQL lifecycle; no provider transport or real contact data.
 begin;
 select no_plan();
+-- The scoped calendar requires the real clock inside its first Asia/Tokyo day's
+-- send window, and a window ends no later than 23:59, so no window holds the
+-- day's last minute. Start after Tokyo midnight rather than in or near it.
+select pg_sleep(case when (clock_timestamp() at time zone 'Asia/Tokyo')::time>=time '23:58'
+ then extract(epoch from date_trunc('day',clock_timestamp() at time zone 'Asia/Tokyo')+interval '1 day 1 second'
+  -(clock_timestamp() at time zone 'Asia/Tokyo')) else 0 end);
 grant provena_web,provena_worker,provena_backup to postgres with inherit false,set true;
 -- pgTAP is test-only; give the operator schema visibility for assertions here.
 grant usage on schema extensions to provena_release_operator;

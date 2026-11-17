@@ -989,6 +989,43 @@ describe("sourcing_update_brief", () => {
     }
   });
 
+  it("refuses a location that names places without their country, which nothing could check", async () => {
+    const { context, ports } = setup({}, "They must be in nyc.");
+    const placesOnly = await call(
+      "sourcing_update_brief",
+      context,
+      update([
+        change("location", "answered", {
+          any: false,
+          places: ["New York City"],
+        }),
+      ]),
+    );
+    expect(placesOnly.result).toMatchObject({
+      reason: "places_need_country_codes",
+      status: "refused",
+    });
+    expect(ports.sourcingBriefVersions).toHaveLength(0);
+
+    const data = dataOf(
+      await call(
+        "sourcing_update_brief",
+        context,
+        update([
+          change("location", "answered", {
+            any: false,
+            countryCodes: ["US"],
+            places: ["New York City"],
+          }),
+        ]),
+      ),
+    );
+    expect(data.brief.items.location.answer).toMatchObject({
+      countryCodes: ["US"],
+      places: ["New York City"],
+    });
+  });
+
   it("grounds a company and writes the lookup's own name", async () => {
     const { context, ports } = setup({ groundedCompanies: groundedAcme });
     const data = dataOf(
@@ -1011,6 +1048,68 @@ describe("sourcing_update_brief", () => {
     ]);
     expect(ports.sourcingBriefVersions).toHaveLength(1);
   });
+
+  it.each([
+    "SDRs at a high growth startup like Acme Corporation or Globex",
+    "fintech startups such as Globex",
+    "Acme Corporation, Globex or other high-growth startups",
+    "companies similar to Acme Corporation",
+    "payments companies, e.g. Globex.",
+  ])(
+    "refuses target companies the Member named as examples: %s",
+    async (memberMessage) => {
+      const { context, ports } = setup(
+        { groundedCompanies: groundedAcme },
+        memberMessage,
+      );
+      const run = await call(
+        "sourcing_update_brief",
+        context,
+        update([
+          change("target_companies", "answered", {
+            any: false,
+            companies: groundedAcme,
+            quantifier: "current",
+          }),
+        ]),
+      );
+      expect(run.result).toMatchObject({
+        reason: "named_as_examples_record_company_type",
+        status: "refused",
+      });
+      expect(ports.sourcingBriefVersions).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    "Only source from Acme Corporation and Globex.",
+    "I'd like Acme Corporation and Globex.",
+    "I\u2019d like Acme Corporation and Globex.",
+    "Target companies: Acme Corporation, Globex",
+    "I like the brief. Acme Corporation and Globex only.",
+  ])(
+    "records target companies the Member named as the companies to search: %s",
+    async (memberMessage) => {
+      const { context } = setup(
+        { groundedCompanies: groundedAcme },
+        memberMessage,
+      );
+      const data = dataOf(
+        await call(
+          "sourcing_update_brief",
+          context,
+          update([
+            change("target_companies", "answered", {
+              any: false,
+              companies: groundedAcme,
+              quantifier: "current",
+            }),
+          ]),
+        ),
+      );
+      expect(data.brief.items.target_companies.status).toBe("answered");
+    },
+  );
 
   it("refuses target companies the agent or the Company Brain gave until the Member gives them", async () => {
     const { context, ports } = setup({ groundedCompanies: groundedAcme });

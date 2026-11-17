@@ -19,8 +19,15 @@ vi.mock("@provena/integrations/exa", () => ({
   createExaCompanySearch: mocks.createExaCompanySearch,
   createExaPeopleSearch: mocks.createExaPeopleSearch,
 }));
+vi.mock("../observability", () => ({
+  workflowsLogger: { warn: vi.fn() },
+}));
 
-import { createExaSourcingPorts } from "./exa-sourcing-search";
+import { workflowsLogger } from "../observability";
+import {
+  createExaSourcingPorts,
+  logExaCompanySearchIssues,
+} from "./exa-sourcing-search";
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -58,6 +65,34 @@ describe("createExaSourcingPorts", () => {
     expect(mocks.createExaPeopleSearch).toHaveBeenCalledTimes(1);
     expect(mocks.createExaPeopleSearch).toHaveBeenCalledWith("test-key");
     expect(mocks.createExaCompanySearch).toHaveBeenCalledTimes(1);
-    expect(mocks.createExaCompanySearch).toHaveBeenCalledWith("test-key");
+    expect(mocks.createExaCompanySearch).toHaveBeenCalledWith("test-key", {
+      onResponseIssues: logExaCompanySearchIssues,
+    });
+  });
+
+  it("logs a company answer's issues as codes, counts and paths only", () => {
+    logExaCompanySearchIssues({
+      correlationId: "job",
+      droppedCount: 1,
+      errorCode: null,
+      issues: [
+        { code: "invalid_type", path: "results.1.entities.0.properties.name" },
+      ],
+    });
+
+    expect(vi.mocked(workflowsLogger.warn)).toHaveBeenCalledWith(
+      {
+        correlation_id: "job",
+        dropped_count: 1,
+        error_code: null,
+        issues: [
+          {
+            code: "invalid_type",
+            path: "results.1.entities.0.properties.name",
+          },
+        ],
+      },
+      "exa_company_search_response_issues",
+    );
   });
 });

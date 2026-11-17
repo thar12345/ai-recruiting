@@ -5565,7 +5565,7 @@
                     "answer": {
                       "any": null,
                       "companies": null,
-                      "countryCodes": null,
+                      "countryCodes": ["US"],
                       "currency": null,
                       "degreeLevels": null,
                       "description": null,

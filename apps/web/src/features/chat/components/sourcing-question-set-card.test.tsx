@@ -318,17 +318,18 @@ describe("SourcingQuestionSetCard while the brief waits on it", () => {
     );
   });
 
-  it("sends a question with nothing picked as a skip", async () => {
+  it("keeps a choice pressed when the pressed option is clicked again, so it is never sent as a skip", async () => {
     renderCard(waiting());
 
     fireEvent.click(option("5-8 years"));
-    expect(screen.getByText("2 of 3 answered")).toBeVisible();
+    expect(option("5-8 years")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("3 of 3 answered")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Send answers" }));
 
     await waitFor(() => expect(mocks.saveCard).toHaveBeenCalled());
     expect(posted().payload.answers[2]).toEqual({
       itemKey: "seniority",
-      mode: "skip",
+      mode: "recommended",
     });
   });
 

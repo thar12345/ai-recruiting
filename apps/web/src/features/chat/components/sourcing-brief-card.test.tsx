@@ -8,6 +8,7 @@ import {
   sourcingBriefFixture,
   sourcingBriefReadyFixture,
 } from "@/features/chat/chat-fixtures";
+import { BriefUpdatedItemsProvider } from "@/features/chat/brief-updated-items-context";
 import { toToolCallView } from "@/features/chat/tool-result-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -172,6 +173,16 @@ describe("SourcingBriefCard", () => {
 
     expect(screen.getByText("Not ready")).toBeVisible();
     expect(screen.queryByText(/before a search can start/u)).toBeNull();
+  });
+
+  it("marks the items that changed since the brief drawn before it", () => {
+    renderWithIntl(
+      <BriefUpdatedItemsProvider value={["location"]}>
+        <SourcingBriefCard model={modelOf(sourcingBriefFixture)} />
+      </BriefUpdatedItemsProvider>,
+    );
+    expect(row("Location").getByText("Updated")).toBeVisible();
+    expect(row("Seniority").queryByText("Updated")).toBeNull();
   });
 
   it("names the list of items for assistive technology", () => {

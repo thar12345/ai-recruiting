@@ -5,7 +5,9 @@ import {
 } from "@provena/application";
 import {
   sourcingBriefMaximumBytes,
+  sourcingBriefMaximumOptionLabelLength,
   sourcingBriefMaximumOptions,
+  sourcingBriefMaximumQuestionTextLength,
   sourcingBriefMaximumQuestions,
   sourcingBriefPendingQuestionSchema,
   sourcingBriefQuantifiers,
@@ -116,8 +118,28 @@ function answerTexts(answer: BriefAnswerFields): readonly string[] {
 }
 
 /** The refusal reason for the first problem in a question's shape, or null. */
+/**
+ * A card holds a question of at most 300 characters and an option label of at
+ * most 100. The refusal says which limit was passed, so the model shortens that
+ * text instead of guessing; a company label is cut to the lookup's name later.
+ */
+const questionTextTooLong = `question_text_over_${String(sourcingBriefMaximumQuestionTextLength)}_characters`;
+const optionLabelTooLong = `option_label_over_${String(sourcingBriefMaximumOptionLabelLength)}_characters`;
+
 function structureProblem(entry: Question): string | null {
+  if (entry.text.trim().length > sourcingBriefMaximumQuestionTextLength) {
+    return questionTextTooLong;
+  }
   const companies = isCompanyItem(entry.itemKey);
+  if (
+    !companies &&
+    entry.options.some(
+      (choice) =>
+        choice.label.trim().length > sourcingBriefMaximumOptionLabelLength,
+    )
+  ) {
+    return optionLabelTooLong;
+  }
   if ((entry.quantifier !== null) !== companies) return "option_not_for_item";
   for (const choice of entry.options) {
     if (companies) {

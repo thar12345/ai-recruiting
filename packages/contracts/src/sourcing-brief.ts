@@ -38,7 +38,9 @@ export const sourcingBriefSchemaVersion = 2 as const;
 export const sourcingBriefV1SchemaVersion = 1 as const;
 export const sourcingBriefMaximumQuestions = 3;
 export const sourcingBriefMaximumOptions = 6;
-export const sourcingBriefMaximumQuestionTextLength = 200;
+/** The model writes a card question of about 140 to 230 characters, its reason included. */
+export const sourcingBriefMaximumQuestionTextLength = 300;
+export const sourcingBriefMaximumOptionLabelLength = 100;
 export const sourcingBriefMaximumCitations = 10;
 export { sourcingBriefMaximumAskedQuestions };
 export const sourcingBriefMaximumBytes = 32_768;
@@ -571,7 +573,7 @@ function questionSchemaWith<Extra extends z.ZodRawShape>(extra: Extra) {
       options: z
         .array(
           z.strictObject({
-            label: text(maximumLabelLength),
+            label: text(sourcingBriefMaximumOptionLabelLength),
             providerCompanyId: sourcingProviderCompanyIdSchema,
             recommended: z.boolean(),
           }),
@@ -606,7 +608,7 @@ function questionSchemaWith<Extra extends z.ZodRawShape>(extra: Extra) {
         .array(
           z.strictObject({
             answer,
-            label: text(maximumLabelLength),
+            label: text(sourcingBriefMaximumOptionLabelLength),
             recommended: z.boolean(),
           }),
         )

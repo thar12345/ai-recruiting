@@ -178,6 +178,15 @@ export function answerFor(
       };
     }
     case "location":
+      // Only a country is checked on a profile, so a place with no country
+      // ("nyc") would leave the Member's location unchecked.
+      if (
+        flat.any !== true &&
+        (flat.places ?? []).length > 0 &&
+        (flat.countryCodes ?? []).length === 0
+      ) {
+        return { ok: false, reason: "places_need_country_codes" };
+      }
       return {
         answer: {
           any: flat.any ?? false,
