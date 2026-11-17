@@ -14,7 +14,6 @@ import {
   sourcingChatProposalPayloadSchemaV6,
   sourcingChecklistSpecV2Schema,
   sourcingQueryPlanProjectedCostMicroUsd,
-  sourcingRunMaximumCostCapMicroUsd,
   type SourcingChatProposalPayloadV6,
   type SourcingChecklistSpecV2,
 } from "@provena/contracts";
@@ -72,14 +71,13 @@ export function checkSourcingProposalForSave(
   context: Readonly<{
     baseSpec: SourcingChecklistSpecV2 | null;
     grounded: ReadonlyMap<string, string>;
-    /** Micro-USD the plan may project at most; the run cap's own ceiling
-     * unless a caller holds a tighter one. */
-    maximumCostMicroUsd?: number;
+    /** Micro-USD the plan may project at most: the cap of the run the
+     * caller will start from it. Required, so a caller cannot check against a
+     * looser limit than the one its run gets. */
+    maximumCostMicroUsd: number;
   }>,
 ): SourcingProposalCheck {
-  const { baseSpec, grounded } = context;
-  const maximumCostMicroUsd =
-    context.maximumCostMicroUsd ?? sourcingRunMaximumCostCapMicroUsd;
+  const { baseSpec, grounded, maximumCostMicroUsd } = context;
 
   const parsed = sourcingChatProposalPayloadSchemaV6.safeParse(rawProposal);
   if (!parsed.success) {

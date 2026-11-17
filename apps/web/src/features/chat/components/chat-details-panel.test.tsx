@@ -8,6 +8,9 @@ const actions = vi.hoisted(() => ({
   restore: vi.fn(),
   visibility: vi.fn(),
 }));
+vi.mock("@/features/chat/chat-focus-search-actions", () => ({
+  searchChatFocusCompaniesAction: vi.fn(),
+}));
 vi.mock("@/features/chat/conversation-actions", () => ({
   archiveConversationAction: actions.archive,
   renameConversationAction: actions.rename,
@@ -206,9 +209,20 @@ describe("ChatDetailsPanel", () => {
     });
     expect(
       within(dialog).getByRole("combobox", { name: "Company" }),
-    ).toHaveTextContent("Zed Industries");
+    ).toHaveValue("Zed Industries");
     expect(
       within(dialog).getByRole("combobox", { name: "Role" }),
     ).toHaveTextContent("Archivist");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Open company options" }),
+      );
+    });
+    expect(
+      await screen.findByRole("option", {
+        name: "Zed Industries",
+        selected: true,
+      }),
+    ).toBeVisible();
   });
 });

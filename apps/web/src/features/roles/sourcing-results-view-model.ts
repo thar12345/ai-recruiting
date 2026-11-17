@@ -313,6 +313,20 @@ export type SourcingResultsDecisionPresentation =
       cardsShown: number;
       band: "match" | "near_miss";
       promptVersionId: string;
+    }>
+  | Readonly<{
+      /** PRO-587. A row in the chat's pack side panel (decision context
+       * version 5): the chat, the agent turn and the tool call whose card
+       * opened the panel, the row's place in the tab's list, and the strategy
+       * version the run was pinned to. */
+      kind: "pack_panel";
+      conversationId: string;
+      toolCallId: string;
+      turnId: string;
+      cardOrdinal: number;
+      cardsShown: number;
+      band: "match" | "near_miss";
+      promptVersionId: string;
     }>;
 
 export type SourcingResultsView =

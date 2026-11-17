@@ -26,7 +26,7 @@ const modelOutput = z.strictObject({
 
 export const companiesGet = defineAgentTool({
   description:
-    "Get one Company by id: its name, slug, primary domain and how many Roles it has that are active (paused included), draft and archived.",
+    "Get one Company by id: name, slug, primary domain and its Role counts: active (paused included), draft and archived.",
   gates: [],
   input,
   modelOutput,

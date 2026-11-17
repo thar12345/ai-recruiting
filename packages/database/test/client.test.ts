@@ -1364,6 +1364,7 @@ it("serves the proposed action doors only to an open web handle", async () => {
         status: "executed",
       }),
     () => database.loadAgentProposedAction({ ...actor, proposalId }),
+    () => database.loadAgentProposedActionOrigin({ ...actor, proposalId }),
     () =>
       database.findRequestedSourcingRun({
         ...actor,
@@ -1527,6 +1528,11 @@ it("serves the agent conversation doors only to an open web handle", async () =>
       database.loadAgentConversationHead({
         ...actor,
         conversationId: change.conversationId,
+      }),
+    () =>
+      database.findAgentConversationForRole({
+        ...actor,
+        roleId: change.conversationId,
       }),
     () => database.loadChatPilotEnrollment(actor),
     () =>

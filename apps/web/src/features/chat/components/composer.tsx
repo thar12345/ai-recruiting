@@ -1,6 +1,12 @@
 "use client";
 
-import { useId, type ReactNode, type Ref } from "react";
+import {
+  useId,
+  useState,
+  type ClipboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useTranslations } from "next-intl";
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 
@@ -63,7 +69,24 @@ export function Composer({
   const t = useTranslations("Product.Chat.shell.composer");
   const hintId = useId();
   const noticeId = useId();
+  const pasteId = useId();
   const canSend = !running && value.trim() !== "";
+  const [pasteTooLong, setPasteTooLong] = useState(false);
+
+  // The box's own limit would cut a long paste off without a word, and a
+  // transcript sent as half a message reads as a whole one. Refuse the paste and
+  // say where a transcript goes instead; the box is left as it was.
+  function guardPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const pasted = event.clipboardData.getData("text");
+    const { selectionEnd, selectionStart } = event.currentTarget;
+    const selected = Math.max(0, selectionEnd - selectionStart);
+    if (value.length - selected + pasted.length > maxLength) {
+      event.preventDefault();
+      setPasteTooLong(true);
+    } else {
+      setPasteTooLong(false);
+    }
+  }
 
   function submit() {
     if (canSend) onSend();
@@ -82,12 +105,15 @@ export function Composer({
         {t("label")}
       </label>
       <Textarea
-        aria-describedby={`${hintId}${notice === null ? "" : ` ${noticeId}`}`}
+        aria-describedby={`${hintId}${notice === null ? "" : ` ${noticeId}`}${pasteTooLong ? ` ${pasteId}` : ""}`}
         autoFocus={autoFocus}
         className="max-h-60 min-h-20 resize-none"
         id={`${hintId}-message`}
         maxLength={maxLength}
-        onChange={(event) => onValueChange(event.target.value)}
+        onChange={(event) => {
+          setPasteTooLong(false);
+          onValueChange(event.target.value);
+        }}
         onKeyDown={(event) => {
           if (
             event.key === "Enter" &&
@@ -98,6 +124,7 @@ export function Composer({
             submit();
           }
         }}
+        onPaste={guardPaste}
         placeholder={t("placeholder")}
         ref={textareaRef}
         value={value}
@@ -123,6 +150,11 @@ export function Composer({
           </Button>
         )}
       </div>
+      {pasteTooLong ? (
+        <Alert id={pasteId} role="status" variant="info">
+          <AlertDescription>{t("pasteTooLong")}</AlertDescription>
+        </Alert>
+      ) : null}
       {notice === null ? null : (
         <Alert id={noticeId} variant="destructive">
           <AlertDescription>

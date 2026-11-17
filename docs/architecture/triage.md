@@ -114,7 +114,7 @@ are in [slack-client-approval.md](slack-client-approval.md).
   resolves only that reply. Latest-message dismissal closes the thread even with
   older pending reviews; older decisions preserve the latest closing facts.
   Neither decision resumes sending. See [hold behavior](sending-authority.md#observation-history-and-reply-handoff).
-  The doors are in `supabase/migrations/20261114223831_add_historical_reply_review.sql`.
+  The doors are in `supabase/migrations/20261117024949_add_historical_reply_review.sql`.
 
 ## Classification
 

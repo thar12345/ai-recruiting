@@ -634,6 +634,73 @@ describe("schema compatibility", () => {
     // worker never calls them, and a notification event it cannot route stays
     // pending for the new worker's sweep, so the web minimum and the ledger
     // floor stay.
+    // The agent sourcing briefs revision adds the table that holds a Role's
+    // search brief and the three doors that save and read it. Only the web build
+    // calls them, and an older schema would fail a card answer at the click
+    // instead of at readiness, so the web minimum moves to it. The worker
+    // minimum and the ledger floor stay put: no worker reads or writes a brief.
+    // The agent company lookup revision adds two nullable columns to the tool
+    // call log and the two worker doors that admit a lookup to the search
+    // provider and record its cost. The workflows build is what calls them, and
+    // an older worker would answer a lookup route without the cap and the
+    // dispatch record, so the worker minimum moves to it. The web minimum and
+    // the ledger floor stay put: the web build reaches the doors only through the
+    // workflows route, and an older web build never calls that route.
+    // The agent chat prompt v2 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves: no build reads the row until a
+    // reviewed rollout activates it.
+    // The hidden judgement verdicts revision adds a nullable column, a helper and
+    // the web's read of a run's Hidden verdicts, and patches two bodies that
+    // behave as before for every row but a judged Hidden one. The web build
+    // calls the new read, so the web minimum moves to it. The worker minimum and
+    // the ledger floor stay put: an older worker settles through the same
+    // signature and simply keeps nothing extra.
+    // The agent sourcing search revision adds two nullable columns, the web's door
+    // that saves a search version from a brief and a wider tool-name check in the
+    // settle door. The web build calls the door, so the web minimum moves to it.
+    // The worker minimum and the ledger floor stay put: a worker never reads or
+    // writes either column.
+    // The agent chat prompt v3 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    // The agent pack review revision adds a decision context validator and
+    // dispatcher branch that no deployed build writes, and a web-only read of a
+    // pack's suppression. The web build writes version 5 and calls the read, so
+    // the web minimum moves to it. The worker minimum and the ledger floor stay
+    // put: nothing a worker runs touches either.
+    // The agent sourcing find more revision adds two web-only reads (the thread
+    // of a chat's search and the decisions made on it) and widens the settle
+    // door's tool-name check once more. The web build calls the reads, so the
+    // web minimum moves to it. The worker minimum and the ledger floor stay put:
+    // a worker never calls either door.
+    // The agent chat prompt v4 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    // The agent batch decision context revision narrows the version 5 validator
+    // to pair view agent_batch with source agent_proposal. The web build writes
+    // that view when the Member confirms an agent batch, so the web minimum moves
+    // to it. The worker minimum and the ledger floor stay put: no worker writes a
+    // decision.
+    // The agent chat prompt v5 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    // The chat rollout revision adds a one-row table, replaces the pilot read
+    // with the same signature and columns, and adds the operator switch and the
+    // web's read of a Role's chat. The web build calls the new read, so the web
+    // minimum moves to it. The worker minimum and the ledger floor stay put: no
+    // worker reads any of it.
+    // Archived system Instantly connections may retain their absent creator.
+    // Only a revoked workspace row gains this shape; existing runtime reads and
+    // writes keep their contracts, so the head alone advances.
+    // The agent chat prompt v6 revision seeds an inactive prompt row and nothing
+    // else, so neither runtime minimum moves.
+    // The Role activation revision adds a web-only read and a web-only command
+    // that activate a draft Role without a sourcing strategy. The chat's
+    // confirm action in the web build calls them, so the web minimum moves to
+    // it. The worker minimum and the ledger floor stay put: no worker calls
+    // either door and nothing an older build reads or writes changes.
+    // The agent chat prompt v7 revision seeds an inactive prompt row and nothing
+    // else, so the head alone advances.
+    // The agent chat prompt v8 revision does the same, and adds no door, so the
+    // web minimum stays at the Role activation revision. The v9 and v10 revisions
+    // are further inactive prompt rows, so again only the head moves.
     // Reply routing uses the new historical ownership door, so workers need
     // this revision. Existing SQL reply writers also enforce the guard; the
     // web contract and database minimum runtime floor remain compatible.
@@ -645,14 +712,13 @@ describe("schema compatibility", () => {
     // Historical review adds a conditional inbox field that older strict web
     // readers reject. Advance the database floor with the web minimum; the
     // worker contract remains compatible at its existing minimum.
-    // Connection lifecycle, the reply-budget refusal, and fresh-health reader
-    // fields require the matching web and worker runtimes.
-    // Inbound admission adds an ignored result; both runtimes must understand
-    // the restrictive privacy boundary before retaining client mailbox content.
-    expect(MAX_SCHEMA_REVISION).toBe("20261115004812");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261115004812");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261115004812");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261115004812");
+    // Shared mailbox capacity introduces the reply-budget refusal and ledger
+    // reservation across outreach and Triage; both runtimes require the matching
+    // contract before they can initiate or report a reply send.
+    expect(MAX_SCHEMA_REVISION).toBe("20261117024959");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117024959");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117024959");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117024959");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

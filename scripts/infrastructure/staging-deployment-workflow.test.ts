@@ -1565,3 +1565,360 @@ test("permits cleanup or renewal of an existing drill without relaxing serving r
     }
   }
 });
+
+test("archived staging resumption is opt-in and brackets canonical readiness before registry sync", () => {
+  assert.match(
+    workflow,
+    /resume_archived_workflows:\n\s+description:[^\n]+\n\s+required: true\n\s+default: false\n\s+type: boolean/u,
+  );
+  const admission = step(
+    "Verify archived staging workflow resumption",
+    "Claim release lane",
+  );
+  const wait = step(
+    "Wait for staging operator unarchive",
+    "Sync and verify staging workflow registry",
+  );
+  for (const source of [admission, wait]) {
+    assert.match(source, /if: \$\{\{ inputs[.]resume_archived_workflows \}\}/u);
+    assert.match(
+      source,
+      /INNGEST_API_KEY: \$\{\{ secrets[.]INNGEST_API_KEY \}\}/u,
+    );
+    assert.match(source, /test "\$\{INNGEST_ENVIRONMENT\}" = "staging"/u);
+    assert.match(
+      source,
+      /[.]data[.]latestSync[.]url == "https:\/\/provena-workflows-staging[.]vercel[.]app\/api\/inngest"/u,
+    );
+    assert.doesNotMatch(source, /--request|--data|PATCH|POST|DELETE/u);
+  }
+  assert.ok(
+    workflow.indexOf("- name: Verify archived staging workflow resumption") <
+      workflow.indexOf("- name: Claim release lane"),
+  );
+  assert.ok(
+    workflow.indexOf("- name: Check canonical staging workflow") <
+      workflow.indexOf("- name: Wait for staging operator unarchive"),
+  );
+  assert.match(wait, /deadline=\$\(\(SECONDS \+ 120\)\)/u);
+  assert.match(wait, /attempt <= 60/u);
+  assert.match(wait, /request_timeout > 10/u);
+  assert.match(wait, /--max-time "\$\{request_timeout\}"/u);
+});
+
+test("staging resume admission and operator wait execute fail-closed identity, scope and polling checks", () => {
+  const script = (name: string, next: string) => {
+    const source = step(name, next);
+    const marker = "        run: |\n";
+    const start = source.indexOf(marker);
+    assert.notEqual(start, -1);
+    return source.slice(start + marker.length);
+  };
+  const admission = script(
+    "Verify archived staging workflow resumption",
+    "Claim release lane",
+  );
+  const wait = script(
+    "Wait for staging operator unarchive",
+    "Sync and verify staging workflow registry",
+  );
+  const root = mkdtempSync(join(tmpdir(), "provena-staging-unarchive-"));
+  const countFile = join(root, "count");
+  const argumentsFile = join(root, "arguments");
+  const sleepFile = join(root, "sleeps");
+  const latestSync = {
+    url: "https://provena-workflows-staging.vercel.app/api/inngest",
+  };
+  const archived = {
+    data: { id: "provena-workflows", isArchived: true, latestSync },
+  };
+  const active = {
+    data: { id: "provena-workflows", isArchived: false, latestSync },
+  };
+  writeFileSync(
+    join(root, "sleep"),
+    '#!/bin/sh\nprintf "%s\\n" "$1" >> "$SLEEP_FILE"\n',
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    join(root, "curl"),
+    `#!/bin/bash
+set -eu
+count=0
+if [[ -f "$COUNT_FILE" ]]; then count="$(cat "$COUNT_FILE")"; fi
+count=$((count + 1))
+printf '%s' "$count" > "$COUNT_FILE"
+printf '%s\\n' "$@" >> "$ARGUMENTS_FILE"
+write_status=false
+while (($#)); do
+  if [[ "$1" == "--dump-header" ]]; then printf 'Retry-After: %s\\r\\n' "$RETRY_AFTER" > "$2"; shift;
+  elif [[ "$1" == "--output" ]]; then output="$2"; shift;
+  elif [[ "$1" == "--write-out" ]]; then write_status=true; shift; fi
+  shift
+done
+if [[ "$MODE" != "fixed" && "$count" -ge 3 ]]; then
+  printf '%s' "$ACTIVE_RESPONSE" > "$output"
+  status=200
+else
+  printf '%s' "$RESPONSE" > "$output"
+  status="$HTTP_STATUS"
+fi
+if [[ "$MODE" == "transport" && "$count" -lt 3 ]]; then echo "untrusted provider transport detail" >&2; exit 28; fi
+if [[ "$write_status" == "true" ]]; then printf '%s' "$status";
+elif [[ "$status" != "200" ]]; then exit 22; fi
+`,
+    { mode: 0o755 },
+  );
+  const execute = (
+    source: string,
+    response: unknown,
+    overrides: Record<string, string> = {},
+  ) => {
+    rmSync(countFile, { force: true });
+    writeFileSync(argumentsFile, "");
+    writeFileSync(sleepFile, "");
+    return spawnSync("bash", ["-eu", "-c", source], {
+      encoding: "utf8",
+      timeout: 10_000,
+      env: {
+        PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+        RUNNER_TEMP: root,
+        COUNT_FILE: countFile,
+        ARGUMENTS_FILE: argumentsFile,
+        SLEEP_FILE: sleepFile,
+        RETRY_AFTER: "",
+        GITHUB_REF: "refs/heads/main",
+        RELEASE_BATCH: "",
+        RELEASE_BATCHES_ENABLED: "",
+        MAINTENANCE_REQUESTED: "false",
+        INNGEST_API_KEY: "synthetic",
+        INNGEST_ENVIRONMENT: "staging",
+        VERCEL_WORKFLOWS_ORIGIN: "https://provena-workflows-staging.vercel.app",
+        SENDING_RELEASE_ENABLED: "",
+        SND06_INACTIVE_CAMPAIGN_ENABLED: "",
+        TRIAGE_REPLY_SEND_ENABLED: "",
+        MODE: "fixed",
+        RESPONSE: JSON.stringify(response),
+        ACTIVE_RESPONSE: JSON.stringify(active),
+        HTTP_STATUS: "200",
+        ...overrides,
+      },
+    });
+  };
+  try {
+    assert.equal(execute(admission, archived).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "1");
+    for (const overrides of [
+      { GITHUB_REF: "refs/heads/other" },
+      { RELEASE_BATCH: "123" },
+      { RELEASE_BATCHES_ENABLED: "1" },
+      { MAINTENANCE_REQUESTED: "true" },
+      { INNGEST_API_KEY: "" },
+      { INNGEST_ENVIRONMENT: "production" },
+      { VERCEL_WORKFLOWS_ORIGIN: "https://provena-workflows.vercel.app" },
+      { SENDING_RELEASE_ENABLED: "1" },
+      { SND06_INACTIVE_CAMPAIGN_ENABLED: "1" },
+      { TRIAGE_REPLY_SEND_ENABLED: "1" },
+    ]) {
+      assert.notEqual(execute(admission, archived, overrides).status, 0);
+      assert.equal(readFileSync(argumentsFile, "utf8"), "");
+    }
+    for (const response of [
+      active,
+      { data: { id: "provena-workflows", latestSync } },
+      { data: { id: "another-app", isArchived: true, latestSync } },
+      {
+        data: {
+          id: "provena-workflows",
+          isArchived: true,
+          latestSync: {
+            url: "https://provena-workflows.vercel.app/api/inngest",
+          },
+        },
+      },
+      null,
+    ]) {
+      assert.notEqual(execute(admission, response).status, 0);
+    }
+    assert.notEqual(
+      execute(admission, archived, { HTTP_STATUS: "403" }).status,
+      0,
+    );
+    assert.equal(execute(wait, archived, { MODE: "active" }).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "3");
+    assert.doesNotMatch(
+      readFileSync(argumentsFile, "utf8"),
+      /--request|--data/u,
+    );
+    for (const response of [
+      active,
+      { data: { id: "provena-workflows", latestSync } },
+    ]) {
+      assert.equal(execute(wait, response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    assert.notEqual(execute(wait, archived).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "60");
+    for (const response of [
+      { data: { id: "another-app", isArchived: false, latestSync } },
+      { data: { id: "provena-workflows", isArchived: null, latestSync } },
+      { data: { id: "provena-workflows", isArchived: "false", latestSync } },
+      { data: { id: "provena-workflows", isArchived: false } },
+      {
+        data: {
+          id: "provena-workflows",
+          isArchived: false,
+          latestSync: {
+            url: "https://provena-workflows.vercel.app/api/inngest",
+          },
+        },
+      },
+      null,
+    ]) {
+      assert.notEqual(execute(wait, response).status, 0);
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    for (const status of ["429", "500", "502", "503", "504"]) {
+      assert.equal(
+        execute(wait, archived, { MODE: "transient", HTTP_STATUS: status })
+          .status,
+        0,
+      );
+      assert.equal(readFileSync(countFile, "utf8"), "3");
+    }
+    assert.notEqual(execute(wait, archived, { HTTP_STATUS: "503" }).status, 0);
+    assert.equal(readFileSync(countFile, "utf8"), "60");
+    const transport = execute(wait, archived, { MODE: "transport" });
+    assert.equal(transport.status, 0);
+    assert.doesNotMatch(
+      transport.stderr,
+      /untrusted provider transport detail/u,
+    );
+    assert.match(transport.stderr, /reason=transport_failed/u);
+    assert.equal(
+      execute(wait, archived, {
+        MODE: "transient",
+        HTTP_STATUS: "429",
+        RETRY_AFTER: "9",
+      }).status,
+      0,
+    );
+    assert.equal(readFileSync(sleepFile, "utf8"), "9\n9\n");
+    for (const status of ["400", "401", "403", "404"]) {
+      assert.notEqual(
+        execute(wait, archived, { HTTP_STATUS: status }).status,
+        0,
+      );
+      assert.equal(readFileSync(countFile, "utf8"), "1");
+    }
+    assert.notEqual(
+      execute(wait, active, { INNGEST_ENVIRONMENT: "production" }).status,
+      0,
+    );
+    assert.equal(readFileSync(argumentsFile, "utf8"), "");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("archived staging resumption rejects enabled or unproven retained runtime gates before provisioning", () => {
+  const root = mkdtempSync(join(tmpdir(), "provena-staging-retained-gates-"));
+  const revision = "20260920150000";
+  const ready = {
+    minimumRuntimeSchemaRevision: revision,
+    runtimeMaximumSchemaRevision: revision,
+    runtimeMinimumSchemaRevision: revision,
+    schemaRevision: revision,
+    sendingReleaseEnabled: false,
+    status: "ready",
+  };
+  writeFileSync(
+    join(root, "pnpm"),
+    `#!/bin/bash
+set -eu
+while (($#)); do
+  if [[ "$1" == "--output" ]]; then output="$2"; shift; fi
+  shift
+done
+printf '%s' "$RESPONSE" > "$output"
+printf '200'
+`,
+    { mode: 0o755 },
+  );
+  try {
+    for (const { name, next, body, gates } of [
+      {
+        name: "Preflight serving web deployment compatibility",
+        next: "Preflight serving workflow deployment compatibility",
+        body: ready,
+        gates: ["sendingReleaseEnabled"],
+      },
+      {
+        name: "Preflight serving workflow deployment compatibility",
+        next: "Provision hosted database",
+        body: {
+          ...ready,
+          contactEnrichmentEnabled: false,
+          instantlyProviderExecutionEnabled: false,
+          snd06InactiveCampaignEnabled: false,
+        },
+        gates: [
+          "sendingReleaseEnabled",
+          "instantlyProviderExecutionEnabled",
+          "snd06InactiveCampaignEnabled",
+        ],
+      },
+    ]) {
+      const source = step(name, next);
+      assert.match(
+        source,
+        /RESUME_ARCHIVED_WORKFLOWS: \$\{\{ inputs[.]resume_archived_workflows \}\}/u,
+      );
+      assert.ok(
+        workflow.indexOf(`- name: ${name}`) <
+          workflow.indexOf("- name: Provision hosted database"),
+      );
+      const marker = "        run: |\n";
+      const start = source.indexOf(marker);
+      assert.notEqual(start, -1);
+      const script = source.slice(start + marker.length);
+      const execute = (response: unknown, resume = "true") => {
+        const output = join(root, "outputs");
+        writeFileSync(output, "");
+        const result = spawnSync("bash", ["-eu", "-c", script], {
+          encoding: "utf8",
+          timeout: 10_000,
+          env: {
+            PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+            RUNNER_TEMP: root,
+            GITHUB_OUTPUT: output,
+            VERCEL_CLI_VERSION: "synthetic",
+            PREVIOUS_DEPLOYMENT_URL: "synthetic-staging.vercel.app",
+            HEALTHCHECK_TOKEN: "synthetic",
+            TARGET_SCHEMA_HEAD: revision,
+            TARGET_SCHEMA_MINIMUM_RUNTIME: revision,
+            RESUME_ARCHIVED_WORKFLOWS: resume,
+            RESPONSE: JSON.stringify(response),
+          },
+        });
+        return { ...result, outputs: readFileSync(output, "utf8") };
+      };
+      assert.equal(execute(body).status, 0);
+      for (const gate of gates) {
+        for (const value of [true, null, "false", undefined]) {
+          const result = execute({ ...body, [gate]: value });
+          assert.notEqual(result.status, 0, `${name}: ${gate}=${value}`);
+          assert.equal(result.outputs, "");
+        }
+        // Ordinary deployments must still be able to replace an enabled runtime.
+        assert.equal(execute({ ...body, [gate]: true }, "false").status, 0);
+      }
+      const legacy = { ...ready };
+      Reflect.deleteProperty(legacy, "sendingReleaseEnabled");
+      assert.notEqual(execute(legacy).status, 0);
+      assert.equal(execute(legacy, "false").status, 0);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -87,7 +87,7 @@ test.describe("confirming a paid search", () => {
 
       await expect(card(page).getByText(proposal.roleTitle)).toBeVisible();
       await expect(card(page).getByText(proposal.companyName)).toBeVisible();
-      await expect(card(page).getByText("Costs up to $2.50")).toBeVisible();
+      await expect(card(page).getByText("Spends at most $2.50")).toBeVisible();
       await expect(
         card(page).getByText(/^Expires in \d+:\d\d$/u),
       ).toBeVisible();

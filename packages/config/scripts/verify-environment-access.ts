@@ -93,6 +93,10 @@ const CONFIG_BOOTSTRAP_PATHS = new Set([
 
 const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   [
+    "scripts/operators/instantly-staging-rollover.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/local/verify-company-brain-regeneration-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],
@@ -144,6 +148,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/infrastructure/instantly-staging-maintenance.ts",
+    new Set(["argv", "exitCode", "stdout", "stderr"]),
+  ],
+  [
     "scripts/backup/staging-maintenance-snapshot.ts",
     new Set(["argv", "exitCode", "stdout", "stderr"]),
   ],
@@ -185,6 +193,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["apps/web/e2e/chat-worker.ts", new Set(["exit", "on", "send"])],
   ["apps/web/e2e/company-brain-harness-client.ts", new Set(["cwd"])],
   ["apps/web/e2e/company-brain-harness.ts", new Set(["exit", "once", "send"])],
+  ["apps/web/e2e/role-brain-harness-client.ts", new Set(["cwd"])],
+  ["apps/web/e2e/role-brain-harness.ts", new Set(["exit", "once", "send"])],
   [
     "apps/web/e2e/outreach-enrichment-worker-fixture.ts",
     new Set(["exit", "kill", "once", "pid", "send"]),
@@ -417,6 +427,8 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ],
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   ["scripts/members/chat-pilot.ts", new Set(["argv", "exitCode"])],
+  ["scripts/members/chat-rollout.ts", new Set(["argv", "exitCode"])],
+  ["scripts/database/sourcing-row-counts.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/outreach/admit-staging-ready-pool.ts",
     new Set(["argv", "exitCode"]),

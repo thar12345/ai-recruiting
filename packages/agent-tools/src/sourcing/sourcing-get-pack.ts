@@ -55,7 +55,7 @@ type ModelOutput = z.infer<typeof modelOutput>;
 
 export const sourcingGetPack = defineAgentTool({
   description:
-    "Read one candidate pack of the focused Role by id: its status, how many matches and near misses it holds, its requirements (an index, a label and how many candidates are met, not confirmed or short on each) and the first candidates as ids with the requirement indexes they are short on. The met, not confirmed and short counts cover only the first candidates the pack holds, and countedCandidates says how many; when countsAreSample is true that is fewer than matches plus nearMisses, so never state them as the whole pack. It never returns names or profile text; call candidate_get_profile for one candidate. Requirements that test a protected attribute are counted, not shown. A pack still being found is refused as not ready.",
+    "Read one candidate pack of the focused Role by id: status, match and near-miss counts, requirements (index, label, met, not confirmed and short counts) and the first candidates as ids with the requirement indexes they are short on. Counts cover only countedCandidates; when countsAreSample is true never state them as the whole pack. No names or profile text (use candidate_get_profile). Protected-attribute requirements are counted, not shown. A pack still being found is refused as not ready.",
   gates: [],
   input,
   modelOutput,

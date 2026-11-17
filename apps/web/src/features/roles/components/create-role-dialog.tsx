@@ -10,6 +10,7 @@ import {
   isValidOptionalRoleJobDescriptionUrl,
   isValidOptionalRoleSchedulingUrl,
   isValidRoleCompanyName,
+  roleWeeklyApprovalTargetDefault,
 } from "@provena/domain";
 import { CircleAlertIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -107,7 +108,7 @@ const initialValues: DraftValues = Object.freeze({
   pastedJobDescription: "",
   roleTitle: "",
   schedulingUrl: "",
-  weeklyApprovalTarget: "3",
+  weeklyApprovalTarget: String(roleWeeklyApprovalTargetDefault),
 });
 
 function matchesCompany(company: RoleCompanyOption, query: string): boolean {

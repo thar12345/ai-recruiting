@@ -21,6 +21,9 @@ export type SourcingCompanyLookupCompany = Readonly<{
   name: string | null;
   /** Display-only image from the same provider result as this entity. */
   logoUrl?: string | null;
+  /** The provider result's page address, as reported. It may name an
+   * aggregator rather than the company; `runAgentCompanyLookup` decides. */
+  website?: string | null;
   /** What the company says it does, bounded by
    * `boundSourcingCompanyDescription`; null when Exa gave none. */
   description: string | null;

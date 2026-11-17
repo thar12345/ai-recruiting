@@ -1,0 +1,886 @@
+/**
+ * PRO-585. The checks the application makes on a Role's search brief before it
+ * is stored or used: every company is one a lookup in this conversation found,
+ * age and gender wording only ever comes from the Member, and a requirement for
+ * education cites a Role Brain item that is about education.
+ */
+
+import {
+  sourcingBriefV1Schema,
+  textMentionsProtectedAttribute,
+  type SourcingBriefV1,
+  type SourcingChecklistRequirementV2,
+} from "@provena/contracts";
+import {
+  projectSourcingUnlock,
+  sourcingBriefReadiness,
+  sourcingBriefSkipRefusal,
+  type SourcingBriefItemKey,
+  type SourcingBriefReadiness,
+  type SourcingLockReason,
+} from "@provena/domain";
+
+import { isUuid } from "./agent-conversation.ts";
+import {
+  loadAgentRoleBrief,
+  type AgentRoleBriefPort,
+} from "./agent-role-brief.ts";
+
+type CompanyAnswerKey = Extract<
+  SourcingBriefItemKey,
+  "excluded_companies" | "target_companies"
+>;
+const companyAnswerKeys = Object.freeze([
+  "target_companies",
+  "excluded_companies",
+] as const satisfies readonly CompanyAnswerKey[]);
+
+/** The most ungrounded ids one refusal names. */
+const maximumReportedIds = 20;
+
+function briefCompanies(brief: SourcingBriefV1) {
+  return companyAnswerKeys.flatMap(
+    (key) => brief.items[key].answer?.companies ?? [],
+  );
+}
+
+/** Every provider company id the brief names, deduplicated in first-seen order. */
+export function sourcingBriefCompanyIds(
+  brief: SourcingBriefV1,
+): readonly string[] {
+  return Object.freeze([
+    ...new Set(
+      briefCompanies(brief).map((company) => company.providerCompanyId),
+    ),
+  ]);
+}
+
+/**
+ * The ids a brief names that no lookup in the conversation returned,
+ * deduplicated in first-seen order and bounded to twenty. A company the model
+ * only remembers or guesses is never searched for.
+ */
+export function ungroundedSourcingBriefCompanyIds(
+  brief: SourcingBriefV1,
+  known: ReadonlySet<string>,
+): readonly string[] {
+  return Object.freeze(
+    sourcingBriefCompanyIds(brief)
+      .filter((id) => !known.has(id))
+      .slice(0, maximumReportedIds),
+  );
+}
+
+export function everySourcingBriefCompanyIdKnown(
+  brief: SourcingBriefV1,
+  known: ReadonlySet<string>,
+): boolean {
+  return sourcingBriefCompanyIds(brief).every((id) => known.has(id));
+}
+
+/**
+ * A grounded id's display name is overwritten with the lookup's own name: the
+ * model's spelling is discarded, as it is for a checklist spec.
+ */
+export function withGroundedSourcingBriefNames(
+  brief: SourcingBriefV1,
+  grounded: ReadonlyMap<string, string>,
+): SourcingBriefV1 {
+  if (grounded.size === 0) return brief;
+  const regrounded = (key: CompanyAnswerKey) => {
+    const item = brief.items[key];
+    const { answer } = item;
+    if (answer === null) return item;
+    return {
+      ...item,
+      answer: {
+        ...answer,
+        companies: answer.companies.map((company) => ({
+          ...company,
+          name: grounded.get(company.providerCompanyId) ?? company.name,
+        })),
+      },
+    };
+  };
+  return {
+    ...brief,
+    items: {
+      ...brief.items,
+      excluded_companies: regrounded("excluded_companies"),
+      target_companies: regrounded("target_companies"),
+    },
+  };
+}
+
+export type SourcingBriefProtectedAttributeFinding = Readonly<{
+  itemKey: SourcingBriefItemKey;
+  /** `places[0]`, `mustHaves[1]`, `note` or the like; never the text itself. */
+  path: string;
+}>;
+
+/**
+ * Age and gender are requirements the Member asked for and nothing else. Free
+ * text the agent wrote, or a Brain supplied, may not ask for either. Text
+ * claimed as the Member's is left alone only when `isMemberText` confirms it,
+ * so a writer cannot launder wording by naming the Member as its origin. Company names are not screened: they come from a
+ * lookup whose own query is screened, and a company called "Young & Co" is
+ * still a company.
+ */
+export function sourcingBriefProtectedAttributeFindings(
+  brief: SourcingBriefV1,
+  /** Whether text a writer claims is the Member's really is: Member-origin text that is not is screened like the agent's. */
+  isMemberText: (text: string) => boolean,
+): readonly SourcingBriefProtectedAttributeFinding[] {
+  const findings: SourcingBriefProtectedAttributeFinding[] = [];
+  const screen = (
+    itemKey: SourcingBriefItemKey,
+    origin: string | null,
+    path: string,
+    value: string | null,
+  ) => {
+    if (value === null) return;
+    if (origin === "member" && isMemberText(value)) return;
+    if (textMentionsProtectedAttribute(value)) findings.push({ itemKey, path });
+  };
+
+  for (const key of companyAnswerKeys) {
+    const item = brief.items[key];
+    screen(key, item.source, "description", item.answer?.description ?? null);
+  }
+  const {
+    education,
+    location,
+    compensation,
+    must_haves: mustHaves,
+  } = brief.items;
+  location.answer?.places.forEach((place, index) => {
+    screen("location", location.source, `places[${String(index)}]`, place);
+  });
+  education.answer?.fields.forEach((field, index) => {
+    screen("education", education.source, `fields[${String(index)}]`, field);
+  });
+  education.answer?.schools.forEach((school, index) => {
+    screen("education", education.source, `schools[${String(index)}]`, school);
+  });
+  screen(
+    "compensation",
+    compensation.source,
+    "note",
+    compensation.answer?.note ?? null,
+  );
+  mustHaves.answer?.mustHaves.forEach((entry, index) => {
+    screen(
+      "must_haves",
+      entry.origin,
+      `mustHaves[${String(index)}]`,
+      entry.text,
+    );
+  });
+  return Object.freeze(findings);
+}
+
+const educationKeywordPattern =
+  /\b(?:degree|diploma|bachelor|bachelors|master|masters|doctorate|doctoral|phd|ph\.d|mba|bsc|b\.sc|msc|m\.sc|university|college|graduate|graduated|alumni|alumnus)\b/iu;
+
+/** True when a Role Brain item is about education. */
+export function textMentionsEducation(text: string): boolean {
+  return educationKeywordPattern.test(text.normalize("NFC"));
+}
+
+export type SourcingBriefRoleBrainItems = Readonly<{
+  items: readonly Readonly<{
+    ordinal: number;
+    section: string;
+    text: string;
+  }>[];
+  versionId: string | null;
+}>;
+
+export type SourcingBriefEducationProblem =
+  | "education_cite_not_education"
+  | "education_cite_unknown"
+  | "education_cite_wrong_version";
+
+/**
+ * The Role Brain cannot name an education section, so the agent must cite the
+ * `must_have` item it read the requirement from. The cited item has to exist in
+ * the Role Brain version the brief was built against and has to be about
+ * education, so a model cannot make education required, or drop it, by
+ * inventing a citation. The Member's own say-so needs no citation.
+ */
+export function sourcingBriefEducationProblem(
+  brief: SourcingBriefV1,
+  roleBrain: SourcingBriefRoleBrainItems,
+): SourcingBriefEducationProblem | null {
+  const because = brief.items.education.requiredBecause;
+  if (because === null || because.kind === "member") return null;
+  if (
+    roleBrain.versionId === null ||
+    because.roleBrainVersionId !== roleBrain.versionId ||
+    because.roleBrainVersionId !== brief.roleBrainVersionId
+  ) {
+    return "education_cite_wrong_version";
+  }
+  const cited = roleBrain.items.find(
+    (item) => item.ordinal === because.ordinal && item.section === "must_have",
+  );
+  if (cited === undefined) return "education_cite_unknown";
+  return textMentionsEducation(cited.text)
+    ? null
+    : "education_cite_not_education";
+}
+
+const maximumRequirementLabelLength = 200;
+
+function companiesLabel(prefix: string, names: readonly string[]): string {
+  const label = `${prefix} ${names.join(", ")}`;
+  return label.length <= maximumRequirementLabelLength
+    ? label
+    : `${label.slice(0, maximumRequirementLabelLength - 1)}\u2026`;
+}
+
+/**
+ * PRO-494. The code rules a brief says in full: named employers, excluded
+ * employers and the countries a person may be located in. An item answered
+ * "any", or only by a description or a place no country can be read from,
+ * produces nothing here. Seniority, education, the query plan and ranking are
+ * left to the step that turns a ready brief into a search. A requirement is
+ * the Member's own when the Member gave the answer, and the agent's otherwise.
+ */
+export function sourcingBriefCodeRequirements(
+  brief: SourcingBriefV1,
+): readonly SourcingChecklistRequirementV2[] {
+  const requirements: SourcingChecklistRequirementV2[] = [];
+  const allowance = { max: null, min: null } as const;
+  const originOf = (source: string | null) =>
+    source === "member" ? ("member" as const) : ("agent" as const);
+
+  const {
+    excluded_companies: excluded,
+    location,
+    target_companies: target,
+  } = brief.items;
+
+  const targetAnswer = target.answer;
+  if (
+    target.status === "answered" &&
+    targetAnswer !== null &&
+    !targetAnswer.any &&
+    targetAnswer.companies.length > 0
+  ) {
+    requirements.push({
+      allowance,
+      id: "brief-target-companies",
+      label: companiesLabel(
+        targetAnswer.quantifier === "current" ? "Currently at" : "Worked at",
+        targetAnswer.companies.map((company) => company.name),
+      ),
+      origin: originOf(target.source),
+      rule: {
+        companyIds: targetAnswer.companies.map((c) => c.providerCompanyId),
+        kind: "employer",
+        quantifier: targetAnswer.quantifier,
+        values: targetAnswer.companies.map((company) => company.name),
+      },
+    });
+  }
+
+  const excludedAnswer = excluded.answer;
+  if (
+    excluded.status === "answered" &&
+    excludedAnswer !== null &&
+    !excludedAnswer.any &&
+    excludedAnswer.companies.length > 0
+  ) {
+    requirements.push({
+      allowance,
+      id: "brief-excluded-companies",
+      label: companiesLabel(
+        excludedAnswer.quantifier === "current"
+          ? "Not currently at"
+          : "Never worked at",
+        excludedAnswer.companies.map((company) => company.name),
+      ),
+      origin: originOf(excluded.source),
+      rule: {
+        kind: "group",
+        op: "not",
+        rules: [
+          {
+            companyIds: excludedAnswer.companies.map(
+              (company) => company.providerCompanyId,
+            ),
+            kind: "employer",
+            quantifier: excludedAnswer.quantifier,
+            values: excludedAnswer.companies.map((company) => company.name),
+          },
+        ],
+      },
+    });
+  }
+
+  const locationAnswer = location.answer;
+  if (
+    location.status === "answered" &&
+    locationAnswer !== null &&
+    !locationAnswer.any &&
+    locationAnswer.countryCodes.length > 0
+  ) {
+    requirements.push({
+      allowance,
+      id: "brief-location",
+      label: `Located in ${locationAnswer.countryCodes.join(", ")}`,
+      origin: originOf(location.source),
+      rule: {
+        countryCodes: [...locationAnswer.countryCodes],
+        kind: "person_country",
+      },
+    });
+  }
+  return Object.freeze(requirements);
+}
+
+// ---------------------------------------------------------------------------
+// The port and the two commands over it
+// ---------------------------------------------------------------------------
+
+export type SourcingBriefActor = Readonly<{
+  actorAuthUserId: string;
+  actorMemberId: string;
+}>;
+
+export const sourcingBriefWriters = Object.freeze(["agent", "member"] as const);
+export type SourcingBriefWriter = (typeof sourcingBriefWriters)[number];
+
+/** One stored version as the database returns it, before the brief is validated. */
+export type StoredSourcingBriefRecord = Readonly<{
+  briefId: string;
+  briefJson: unknown;
+  createdAt: Date;
+  source: SourcingBriefWriter;
+  versionNumber: number;
+}>;
+
+type BriefRefusal<Outcome extends string> = Readonly<{ outcome: Outcome }>;
+
+export type LoadAgentSourcingBriefOutcome =
+  | Readonly<{ outcome: "loaded"; record: StoredSourcingBriefRecord }>
+  | BriefRefusal<"actor_forbidden" | "invalid_request" | "none" | "not_found">;
+
+export type SaveAgentSourcingBriefCommand = SourcingBriefActor &
+  Readonly<{
+    briefJson: SourcingBriefV1;
+    conversationId: string;
+    correlationId: string;
+    expectedVersion: number;
+    roleId: string;
+    source: SourcingBriefWriter;
+    /** The running tool call of an `agent` write; null for a `member` write. */
+    toolCallId: string | null;
+  }>;
+
+export type SaveAgentSourcingBriefOutcome =
+  | Readonly<{
+      briefId: string;
+      outcome: "saved" | "unchanged";
+      versionNumber: number;
+    }>
+  | Readonly<{
+      currentVersion: number;
+      outcome: "company_ungrounded" | "conflict";
+    }>
+  | BriefRefusal<
+      | "actor_forbidden"
+      | "conversation_archived"
+      | "invalid_request"
+      | "not_found"
+      | "role_archived"
+      | "role_not_in_focus"
+      | "turn_running"
+    >;
+
+export type GroundedCompany = Readonly<{
+  name: string;
+  providerCompanyId: string;
+}>;
+
+export type LoadAgentConversationGroundedCompaniesOutcome =
+  | Readonly<{ companies: readonly GroundedCompany[]; outcome: "loaded" }>
+  | BriefRefusal<"actor_forbidden" | "invalid_request" | "not_found">;
+
+export interface SourcingBriefPort {
+  loadAgentSourcingBrief(
+    command: SourcingBriefActor &
+      Readonly<{ conversationId: string; roleId: string }>,
+  ): Promise<LoadAgentSourcingBriefOutcome>;
+  saveAgentSourcingBrief(
+    command: SaveAgentSourcingBriefCommand,
+  ): Promise<SaveAgentSourcingBriefOutcome>;
+  loadAgentConversationGroundedCompanies(
+    command: SourcingBriefActor & Readonly<{ conversationId: string }>,
+  ): Promise<LoadAgentConversationGroundedCompaniesOutcome>;
+}
+
+export type SourcingBriefReadError =
+  | "sourcing_brief_forbidden"
+  | "sourcing_brief_not_found"
+  | "sourcing_brief_unreadable";
+
+export type LoadSourcingBriefQuery = SourcingBriefActor &
+  Readonly<{ conversationId: string; roleId: string }>;
+
+export type LoadSourcingBriefResult =
+  | Readonly<{
+      brief: SourcingBriefV1;
+      briefId: string;
+      createdAt: Date;
+      ok: true;
+      readiness: SourcingBriefReadiness;
+      source: SourcingBriefWriter;
+      state: "loaded";
+      versionNumber: number;
+    }>
+  | Readonly<{ ok: true; state: "none" }>
+  | Readonly<{ error: Readonly<{ code: SourcingBriefReadError }>; ok: false }>;
+
+function readFailure(code: SourcingBriefReadError) {
+  return Object.freeze({
+    error: Object.freeze({ code }),
+    ok: false as const,
+  });
+}
+
+/**
+ * The newest version of a Role's brief in a conversation, validated as a
+ * version 1 brief and with its readiness worked out. A brief that no longer
+ * parses is `sourcing_brief_unreadable` and is never half read.
+ */
+export async function loadSourcingBrief(
+  port: Pick<SourcingBriefPort, "loadAgentSourcingBrief">,
+  query: LoadSourcingBriefQuery,
+): Promise<LoadSourcingBriefResult> {
+  if (
+    !isUuid(query.actorMemberId) ||
+    !isUuid(query.actorAuthUserId) ||
+    !isUuid(query.conversationId) ||
+    !isUuid(query.roleId)
+  ) {
+    return readFailure("sourcing_brief_not_found");
+  }
+  const loaded = await port.loadAgentSourcingBrief(query);
+  switch (loaded.outcome) {
+    case "none":
+      return Object.freeze({ ok: true as const, state: "none" as const });
+    case "actor_forbidden":
+      return readFailure("sourcing_brief_forbidden");
+    case "invalid_request":
+    case "not_found":
+      return readFailure("sourcing_brief_not_found");
+    case "loaded": {
+      const parsed = sourcingBriefV1Schema.safeParse(loaded.record.briefJson);
+      if (!parsed.success) return readFailure("sourcing_brief_unreadable");
+      return Object.freeze({
+        brief: parsed.data,
+        briefId: loaded.record.briefId,
+        createdAt: loaded.record.createdAt,
+        ok: true as const,
+        readiness: sourcingBriefReadiness(parsed.data),
+        source: loaded.record.source,
+        state: "loaded" as const,
+        versionNumber: loaded.record.versionNumber,
+      });
+    }
+  }
+}
+
+export type SaveSourcingBriefError =
+  | Readonly<{ code: "sourcing_brief_conflict"; currentVersion: number }>
+  | Readonly<{
+      code: "sourcing_brief_role_brain_not_ready";
+      missing: SourcingLockReason;
+    }>
+  | Readonly<{
+      code: "sourcing_brief_company_ungrounded";
+      companyIds: readonly string[];
+    }>
+  | Readonly<{
+      code: "sourcing_brief_education_citation";
+      problem: SourcingBriefEducationProblem;
+    }>
+  | Readonly<{
+      code: "sourcing_brief_protected_attribute";
+      findings: readonly SourcingBriefProtectedAttributeFinding[];
+    }>
+  | Readonly<{
+      code:
+        | "sourcing_brief_conversation_archived"
+        | "sourcing_brief_forbidden"
+        | "sourcing_brief_invalid"
+        | "sourcing_brief_not_found"
+        | "sourcing_brief_role_archived"
+        | "sourcing_brief_role_not_in_focus"
+        | "sourcing_brief_turn_running";
+    }>;
+
+export type SaveSourcingBriefCommand = SaveAgentSourcingBriefCommand &
+  Readonly<{
+    /**
+     * The Member's own words the writer is answering, for an agent write. Text
+     * the brief claims is the Member's, and a protected requirement in it, is
+     * accepted only when it appears here. A Member write needs none.
+     */
+    memberMessage?: string | null;
+  }>;
+
+function normalisedWords(text: string): string {
+  return text.normalize("NFC").toLowerCase().replace(/\s+/gu, " ").trim();
+}
+
+/** True when `text` appears in the Member's message, ignoring case and spacing. */
+export function memberMessageContains(
+  message: string | null | undefined,
+  text: string,
+): boolean {
+  if (message === null || message === undefined) return false;
+  const wanted = normalisedWords(text);
+  return wanted !== "" && normalisedWords(message).includes(wanted);
+}
+
+export type SaveSourcingBriefResult =
+  | Readonly<{
+      brief: SourcingBriefV1;
+      briefId: string;
+      ok: true;
+      outcome: "saved" | "unchanged";
+      readiness: SourcingBriefReadiness;
+      versionNumber: number;
+    }>
+  | Readonly<{ error: SaveSourcingBriefError; ok: false }>;
+
+const saveRefusalCodes = {
+  actor_forbidden: "sourcing_brief_forbidden",
+  conversation_archived: "sourcing_brief_conversation_archived",
+  invalid_request: "sourcing_brief_invalid",
+  not_found: "sourcing_brief_not_found",
+  role_archived: "sourcing_brief_role_archived",
+  role_not_in_focus: "sourcing_brief_role_not_in_focus",
+  turn_running: "sourcing_brief_turn_running",
+} as const;
+
+function saveFailure(error: SaveSourcingBriefError) {
+  return Object.freeze({ error: Object.freeze(error), ok: false as const });
+}
+
+/**
+ * Saves one new version of a Role's brief, but only while the Role's current
+ * Role Brain is approved, the requirement that unlocks the Sourcing tab. Before
+ * the database sees it the brief is parsed as a version 1 brief, screened for age and gender wording
+ * the Member did not write, checked against the Role Brain item an education
+ * requirement cites, and held to the companies the conversation's lookups
+ * returned, whose names are then replaced with the lookups' own. The database
+ * checks the writer, the focus, the version and the grounding again.
+ */
+export async function saveSourcingBrief(
+  port: SourcingBriefPort & AgentRoleBriefPort,
+  command: SaveSourcingBriefCommand,
+): Promise<SaveSourcingBriefResult> {
+  if (
+    !isUuid(command.actorMemberId) ||
+    !isUuid(command.actorAuthUserId) ||
+    !isUuid(command.conversationId) ||
+    !isUuid(command.roleId) ||
+    !isUuid(command.correlationId) ||
+    !Number.isSafeInteger(command.expectedVersion) ||
+    command.expectedVersion < 0 ||
+    (command.source === "agent") !== (command.toolCallId !== null) ||
+    (command.toolCallId !== null && !isUuid(command.toolCallId))
+  ) {
+    return saveFailure({ code: "sourcing_brief_invalid" });
+  }
+  const parsed = sourcingBriefV1Schema.safeParse(command.briefJson);
+  if (!parsed.success) return saveFailure({ code: "sourcing_brief_invalid" });
+  let brief = parsed.data;
+
+  const role = await loadAgentRoleBrief(port, {
+    actorAuthUserId: command.actorAuthUserId,
+    actorMemberId: command.actorMemberId,
+    roleId: command.roleId,
+  });
+  if (!role.ok) {
+    return saveFailure({
+      code:
+        role.error.kind === "forbidden"
+          ? "sourcing_brief_forbidden"
+          : "sourcing_brief_not_found",
+    });
+  }
+  if (role.brief.roleStatus === "archived") {
+    return saveFailure({ code: "sourcing_brief_role_archived" });
+  }
+  const unlock = projectSourcingUnlock(role.brief.roleBrain.state);
+  if (unlock.state === "locked") {
+    return saveFailure({
+      code: "sourcing_brief_role_brain_not_ready",
+      missing: unlock.missing,
+    });
+  }
+
+  let storedLoad:
+    | Promise<
+        | Readonly<{ brief: SourcingBriefV1 | null; ok: true }>
+        | Readonly<{
+            code: (typeof saveRefusalCodes)[keyof typeof saveRefusalCodes];
+            ok: false;
+          }>
+      >
+    | undefined;
+  const storedBrief = () =>
+    (storedLoad ??= (async () => {
+      const stored = await port.loadAgentSourcingBrief({
+        actorAuthUserId: command.actorAuthUserId,
+        actorMemberId: command.actorMemberId,
+        conversationId: command.conversationId,
+        roleId: command.roleId,
+      });
+      if (stored.outcome === "none") return { brief: null, ok: true as const };
+      if (stored.outcome !== "loaded") {
+        return { code: saveRefusalCodes[stored.outcome], ok: false as const };
+      }
+      const previous = sourcingBriefV1Schema.safeParse(stored.record.briefJson);
+      return {
+        brief: previous.success ? previous.data : null,
+        ok: true as const,
+      };
+    })());
+
+  const { memberMessage, ...portCommand } = command;
+  // A Member's own write is theirs. An agent write earns that trust only for
+  // wording the Member's message of this turn contains.
+  let findings = sourcingBriefProtectedAttributeFindings(
+    brief,
+    command.source === "member"
+      ? () => true
+      : (text) => memberMessageContains(memberMessage, text),
+  );
+  if (findings.length > 0 && command.source === "agent") {
+    // Wording the stored brief already holds was screened when it was saved.
+    const stored = await storedBrief();
+    if (!stored.ok) return saveFailure({ code: stored.code });
+    const previous = stored.brief;
+    findings = findings.filter(
+      (finding) =>
+        previous === null ||
+        JSON.stringify(previous.items[finding.itemKey]) !==
+          JSON.stringify(brief.items[finding.itemKey]),
+    );
+  }
+  if (findings.length > 0) {
+    return saveFailure({
+      code: "sourcing_brief_protected_attribute",
+      findings,
+    });
+  }
+
+  if (brief.items.education.requiredBecause?.kind === "role_brain") {
+    const problem = sourcingBriefEducationProblem(brief, {
+      items: role.brief.roleBrain.items,
+      versionId: role.brief.roleBrain.versionId,
+    });
+    if (problem !== null) {
+      return saveFailure({
+        code: "sourcing_brief_education_citation",
+        problem,
+      });
+    }
+  }
+
+  if (sourcingBriefCompanyIds(brief).length > 0) {
+    // A company the stored brief already holds passed this check when it was
+    // saved, so it stays valid however many lookups have happened since: the
+    // known list the grounded read returns is capped at the newest 500.
+    const stored = await storedBrief();
+    if (!stored.ok) return saveFailure({ code: stored.code });
+    const kept = new Map<string, string>();
+    if (stored.brief !== null) {
+      for (const company of briefCompanies(stored.brief)) {
+        kept.set(company.providerCompanyId, company.name);
+      }
+    }
+    const added = sourcingBriefCompanyIds(brief).filter((id) => !kept.has(id));
+
+    const names = new Map(kept);
+    if (added.length > 0) {
+      const grounded = await port.loadAgentConversationGroundedCompanies({
+        actorAuthUserId: command.actorAuthUserId,
+        actorMemberId: command.actorMemberId,
+        conversationId: command.conversationId,
+      });
+      if (grounded.outcome !== "loaded") {
+        return saveFailure({
+          code: saveRefusalCodes[grounded.outcome],
+        });
+      }
+      const lookedUp = new Map(
+        grounded.companies.map((company) => [
+          company.providerCompanyId,
+          company.name,
+        ]),
+      );
+      const ungrounded = added
+        .filter((id) => !lookedUp.has(id))
+        .slice(0, maximumReportedIds);
+      if (ungrounded.length > 0) {
+        return saveFailure({
+          code: "sourcing_brief_company_ungrounded",
+          companyIds: ungrounded,
+        });
+      }
+      for (const id of added) names.set(id, lookedUp.get(id)!);
+    }
+    brief = withGroundedSourcingBriefNames(brief, names);
+  }
+
+  const saved = await port.saveAgentSourcingBrief({
+    ...portCommand,
+    briefJson: brief,
+  });
+  switch (saved.outcome) {
+    case "saved":
+    case "unchanged":
+      return Object.freeze({
+        brief,
+        briefId: saved.briefId,
+        ok: true as const,
+        outcome: saved.outcome,
+        readiness: sourcingBriefReadiness(brief),
+        versionNumber: saved.versionNumber,
+      });
+    case "conflict":
+      return saveFailure({
+        code: "sourcing_brief_conflict",
+        currentVersion: saved.currentVersion,
+      });
+    case "company_ungrounded":
+      return saveFailure({
+        code: "sourcing_brief_company_ungrounded",
+        companyIds: sourcingBriefCompanyIds(brief).slice(0, maximumReportedIds),
+      });
+    default:
+      return saveFailure({ code: saveRefusalCodes[saved.outcome] });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The answers a card can save without the agent
+// ---------------------------------------------------------------------------
+
+/**
+ * What a question card can save itself, because code can build the whole answer
+ * exactly: "any" for an item that has one, a skip for an optional item, and a
+ * list of companies a lookup in this chat returned. Anything the Member types or
+ * picks as text goes to the agent in a message instead, which records it.
+ */
+export type MemberBriefAnswer =
+  | Readonly<{ itemKey: SourcingBriefItemKey; mode: "any" | "skip" }>
+  | Readonly<{
+      companyIds: readonly string[];
+      itemKey: CompanyAnswerKey;
+      mode: "companies";
+      quantifier: "any" | "current";
+    }>;
+
+export type MemberBriefAnswerRefusal =
+  | "any_not_supported"
+  | "no_companies"
+  | "required_item_cannot_be_skipped"
+  | "companies_not_supported";
+
+/**
+ * The name the brief holds a company under until `saveSourcingBrief` replaces it
+ * with the lookup's own, which it does for every company it grounds.
+ */
+const groundedNamePlaceholder = "Company";
+
+/** The brief with one item answered by the Member; the given brief is not changed. */
+export function applyMemberBriefAnswer(
+  brief: SourcingBriefV1,
+  answer: MemberBriefAnswer,
+):
+  | Readonly<{ brief: SourcingBriefV1; ok: true }>
+  | Readonly<{ ok: false; reason: MemberBriefAnswerRefusal }> {
+  const { itemKey } = answer;
+  let stored: unknown;
+  if (answer.mode === "skip") {
+    if (sourcingBriefSkipRefusal(brief, itemKey) !== null) {
+      return { ok: false, reason: "required_item_cannot_be_skipped" };
+    }
+    stored = { answer: null, source: "member", status: "skipped" };
+  } else if (answer.mode === "companies") {
+    if (answer.companyIds.length === 0)
+      return { ok: false, reason: "no_companies" };
+    if (itemKey !== "target_companies" && itemKey !== "excluded_companies") {
+      return { ok: false, reason: "companies_not_supported" };
+    }
+    stored = {
+      answer: {
+        any: false,
+        companies: answer.companyIds.map((providerCompanyId) => ({
+          name: groundedNamePlaceholder,
+          providerCompanyId,
+        })),
+        description: null,
+        quantifier: answer.quantifier,
+      },
+      source: "member",
+      status: "answered",
+    };
+  } else {
+    const anyAnswers: Partial<Record<SourcingBriefItemKey, unknown>> = {
+      excluded_companies: {
+        any: true,
+        companies: [],
+        description: null,
+        quantifier: "any",
+      },
+      location: {
+        any: true,
+        countryCodes: [],
+        places: [],
+        relocationOk: null,
+        workMode: "any",
+      },
+      seniority: {
+        any: true,
+        leadsTeam: null,
+        levels: [],
+        maxYears: null,
+        minYears: null,
+      },
+      target_companies: {
+        any: true,
+        companies: [],
+        description: null,
+        quantifier: "any",
+      },
+    };
+    const built = anyAnswers[itemKey];
+    if (built === undefined) return { ok: false, reason: "any_not_supported" };
+    stored = { answer: built, source: "member", status: "answered" };
+  }
+  const next = {
+    ...brief,
+    items: {
+      ...brief.items,
+      [itemKey]:
+        itemKey === "education"
+          ? {
+              ...(stored as object),
+              requiredBecause: brief.items.education.requiredBecause,
+            }
+          : stored,
+    },
+    pendingQuestion:
+      brief.pendingQuestion?.itemKey === itemKey ? null : brief.pendingQuestion,
+  } as SourcingBriefV1;
+  return { brief: next, ok: true };
+}

@@ -33,7 +33,7 @@ describe("synthetic Publish executor boundary", () => {
     expect(await json(`${web}package.json`)).toMatchObject({
       scripts: {
         "test:e2e":
-          "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release && pnpm test:e2e:slack && pnpm test:e2e:triage && pnpm test:e2e:triage-reply-gate-off",
+          "pnpm test:e2e:production && pnpm test:e2e:development && pnpm test:e2e:publish && pnpm test:e2e:sending-release && pnpm test:e2e:slack && pnpm test:e2e:triage && pnpm test:e2e:triage-reply-gate-off && pnpm test:e2e:chat-everyone",
         "test:e2e:publish":
           "playwright test --config=playwright.publish.config.ts",
       },

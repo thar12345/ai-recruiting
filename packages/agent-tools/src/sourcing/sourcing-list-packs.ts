@@ -36,7 +36,7 @@ const modelOutput = z.strictObject({
 
 export const sourcingListPacks = defineAgentTool({
   description:
-    "List the focused Role's candidate packs, newest first: one per sourcing search run, with its id, run number, status, when it started and how many matches and near misses it holds. `readable` is false for a pack that is still being found or failed. Returns ids and counts only, never candidates.",
+    "List the focused Role's candidate packs, newest first, one per sourcing run: id, run number, status, start time and match and near-miss counts. `readable` is false while a pack is still being found or failed. Never candidates.",
   gates: [],
   input,
   modelOutput,

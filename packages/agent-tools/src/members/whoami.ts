@@ -33,7 +33,7 @@ const modelOutput = z.strictObject({
 
 export const whoami = defineAgentTool({
   description:
-    "Return the signed-in Member's id and display name, and the Company and Role the conversation is focused on, if any. Use it to answer who the user is or what is in focus.",
+    "The signed-in Member's id and display name, and the chat's focused Company and Role, if any.",
   gates: [],
   input,
   modelOutput,

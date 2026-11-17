@@ -305,7 +305,7 @@ insert into app.ai_prompt_versions (
   id, capability, version_number, provider, model_default, prompt_template,
   output_schema_json, schema_hash
 ) values (
-  '00000000-0000-4000-8000-000000028241', 'agent_chat_turn', 2, 'pgtap-provider',
+  '00000000-0000-4000-8000-000000028241', 'agent_chat_turn', 142, 'pgtap-provider',
   'pgtap-model', 'pgTAP agent prompt', '{"type":"string"}'::jsonb, 'sha256:pgtap-cost');
 update app.ai_prompt_versions
 set activated_at = pg_catalog.transaction_timestamp()

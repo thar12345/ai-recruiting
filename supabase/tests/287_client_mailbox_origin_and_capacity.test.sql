@@ -57,8 +57,8 @@ select throws_ok($$insert into app.provider_campaigns(id,campaign_id,role_id,com
   '23514', 'Provider campaign mailbox belongs to a different Role.',
   'client campaign activation remains unavailable until the lifecycle is installed');
 
-select ok(exists(select 1 from app.schema_revisions where revision='20261114221513'
-  and minimum_runtime_revision='20261114221513'),'the changed reader contract advances the runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261117024934'
+  and minimum_runtime_revision='20261117024934'),'the changed reader contract advances the runtime floor');
 select is(private.sending_inbox_daily_cap(pg_temp.tid(61)),150,'purchased inboxes retain the 150 product ceiling');
 select is(private.sending_inbox_daily_cap(pg_temp.tid(62)),75,'client inboxes have the 75 product ceiling');
 select ok((select sending_domain_id is null and warmup_started_at is null and not warmup_enabled

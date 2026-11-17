@@ -31,7 +31,7 @@ import type { CandidateDetailResponse } from "@/features/roles/candidate-detail-
 /** What the route sends, before the browser parses it. */
 type DetailBody = Omit<CandidateDetailResponse, "profile"> &
   Readonly<{ profile: SourcingReviewFacetsProfile | null }>;
-import { riverProfile } from "./sourcing/results-test-fixtures";
+import { riverProfile } from "@/features/roles/components/candidate-review/results-test-fixtures";
 import { CandidatesTable } from "./candidates-table";
 import { CandidatesScreen, CandidatesTableSkeleton } from "./candidates-screen";
 
@@ -83,11 +83,13 @@ function ready(overrides: Partial<RoleCandidatesView> = {}) {
 function tableElement(
   data: Exclude<RoleCandidatesData, { status: "not_found" }>,
   initialCandidacyId: string | null = null,
+  linkFoundBy = true,
 ) {
   return (
     <CandidatesTable
       data={data}
       initialCandidacyId={initialCandidacyId}
+      linkFoundBy={linkFoundBy}
       roleId={roleId}
     />
   );
@@ -96,8 +98,9 @@ function tableElement(
 function renderTable(
   data: Exclude<RoleCandidatesData, { status: "not_found" }>,
   initialCandidacyId: string | null = null,
+  linkFoundBy = true,
 ) {
-  return renderWithIntl(tableElement(data, initialCandidacyId));
+  return renderWithIntl(tableElement(data, initialCandidacyId, linkFoundBy));
 }
 
 describe("CandidatesTable", () => {
@@ -180,6 +183,34 @@ describe("CandidatesTable", () => {
     const fourth = within(table).getByRole("row", { name: /Candidate 4/u });
     expect(within(fourth).getByText(copy.foundBy.none)).toBeVisible();
     expect(within(fourth).queryByRole("link")).toBeNull();
+  });
+
+  it("names the chat that found a candidate as text, with no link, when found-by is not linked", () => {
+    const threadId = "22222222-2222-4222-8222-222222222222";
+    renderTable(
+      ready({
+        rows: [
+          row(1, {
+            foundBy: { kind: "chat", threadId, title: "SDRs from competitors" },
+          }),
+          row(2, { foundBy: { kind: "chat", threadId, title: null } }),
+        ],
+      }),
+      null,
+      false,
+    );
+
+    const table = screen.getByRole("table");
+    const first = within(table).getByRole("row", { name: /Candidate 1/u });
+    expect(within(first).getByText("SDRs from competitors")).toBeVisible();
+    expect(within(first).queryByRole("link")).toBeNull();
+    const second = within(table).getByRole("row", { name: /Candidate 2/u });
+    expect(
+      within(second).getByText(
+        englishMessages.Product.Role.sourcing.threads.untitled,
+      ),
+    ).toBeVisible();
+    expect(within(second).queryByRole("link")).toBeNull();
   });
 
   it("shows no sample candidate or count it was not given", () => {

@@ -16,6 +16,7 @@ import {
   ProposedActionCardView,
   type ProposedActionCardLoad,
   type ProposedActionNotice,
+  type ProposedActionOutcomeKind,
 } from "@/features/chat/components/proposed-action-card-view";
 import type { LoadProposedActionState } from "@/features/chat/proposal-action-state";
 import {
@@ -60,12 +61,15 @@ export function ProposedActionCard({
   children,
   itemLabels,
   onSend,
+  outcomeKind,
   proposalId,
   sendDisabled,
 }: Readonly<{
   children: ReactNode;
-  itemLabels?: Readonly<Record<string, string>>;
+  itemLabels?: Readonly<Record<string, string>> | undefined;
   onSend: (message: string) => void;
+  /** Whose words describe how the proposal ended; the search's are the default. */
+  outcomeKind?: ProposedActionOutcomeKind | undefined;
   proposalId: string;
   sendDisabled: boolean;
 }>) {
@@ -269,6 +273,7 @@ export function ProposedActionCard({
         itemLabels={itemLabels}
         load={load}
         notice={notice}
+        outcomeKind={outcomeKind}
         onConfirm={() => void confirm()}
         onDismiss={() => void dismiss()}
         onProposeAgain={() => {

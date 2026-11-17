@@ -7,7 +7,7 @@
 -- rows cannot be reviewed.
 begin;
 
-select plan(91);
+select plan(107);
 
 select ok(
   exists (
@@ -615,6 +615,161 @@ select ok(
   'the judged-hidden row never gets an evaluation'
 );
 
+-- ---------------------------------------------------------------------------
+-- PRO-494: the verdicts of a judged Hidden row are kept, never profile text.
+-- ---------------------------------------------------------------------------
+
+select ok(
+  exists (
+    select 1
+    from pg_catalog.pg_attribute as column_row
+    where column_row.attrelid = 'app.sourcing_run_results'::regclass
+      and column_row.attname = 'hidden_judgement_evidence_json'
+      and column_row.attnum > 0
+      and not column_row.attisdropped
+      and not column_row.attnotnull
+  ) and exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'app.sourcing_run_results'::regclass
+      and conname = 'sourcing_run_results_hidden_judgement_check'
+  ),
+  'sourcing_run_results carries a nullable hidden_judgement_evidence_json and its check'
+);
+
+select is(
+  (select hidden_judgement_evidence_json
+    from app.sourcing_run_results where id = :'willhide_id'::uuid),
+  '{"schemaVersion":1,"requirements":[{"id":"payments-infra","status":"fail","verdict":"not","explanation":"No payments-related work in the profile."}]}'::jsonb,
+  'a judged Hidden row keeps the assessed requirement''s status, verdict and explanation, and nothing else'
+);
+
+select ok(
+  (select hidden_judgement_evidence_json is null
+    from app.sourcing_run_results where id = :'hidden_id'::uuid),
+  'a row the code rules hid keeps no judged verdicts'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sourcing_run_results
+    where sourcing_run_id = :'claim_run_id'::uuid
+      and band is distinct from 'hidden'
+      and hidden_judgement_evidence_json is not null),
+  0,
+  'a row that is not hidden never carries hidden verdicts'
+);
+
+select throws_ok(
+  pg_catalog.format(
+    $sql$update app.sourcing_run_results
+      set hidden_judgement_evidence_json = '{"schemaVersion":1,"requirements":[]}'::jsonb
+      where id = %L::uuid$sql$,
+    :'eligible_id'
+  ),
+  '23514',
+  null,
+  'hidden verdicts on a row that is not hidden are refused'
+);
+
+select throws_ok(
+  pg_catalog.format(
+    $sql$update app.sourcing_run_results
+      set hidden_judgement_evidence_json = '{"schemaVersion":2,"requirements":[]}'::jsonb
+      where id = %L::uuid$sql$,
+    :'willhide_id'
+  ),
+  '23514',
+  null,
+  'hidden verdicts of another schema version are refused'
+);
+
+select person_id as willhide_person_id
+from app.sourcing_run_results where id = :'willhide_id'::uuid \gset
+
+reset role;
+grant provena_web to postgres with inherit false, set true;
+set local role provena_web;
+
+select outcome, hidden_count, row_json, has_next
+from private.load_sourcing_run_hidden_verdicts(
+  '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+  '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid, null, 10
+) \gset hv_
+
+select is(
+  :'hv_outcome'::text || ':' || :'hv_hidden_count'::text || ':' || :'hv_has_next'::text,
+  'loaded:1:f',
+  'the hidden verdicts read lists the one judged Hidden row of the run'
+);
+
+select is(
+  :'hv_row_json'::jsonb,
+  pg_catalog.jsonb_build_object(
+    'personId', :'willhide_person_id'::uuid,
+    'requirements', pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+      'explanation', 'No payments-related work in the profile.',
+      'id', 'payments-infra',
+      'label', 'Worked on payments infrastructure',
+      'status', 'fail',
+      'verdict', 'not'
+    )),
+    'resultId', :'willhide_id'::uuid
+  ),
+  'the row is the person id, the result id and the requirement with its label, verdict and explanation, and no name or profile text'
+);
+
+select is(
+  (select outcome from private.load_sourcing_run_hidden_verdicts(
+    pg_catalog.gen_random_uuid(), '00000000-0000-4000-8000-000000017901',
+    '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid, null, 10)),
+  'actor_forbidden',
+  'the hidden verdicts read refuses a Member who does not exist'
+);
+
+select is(
+  (select outcome from private.load_sourcing_run_hidden_verdicts(
+    '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+    pg_catalog.gen_random_uuid(), :'claim_run_id'::uuid, null, 10)),
+  'run_not_found',
+  'the hidden verdicts read finds no run under another Role'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from private.load_sourcing_run_hidden_verdicts(
+    '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+    '00000000-0000-4000-8000-000000017904', :'claim_run_id'::uuid,
+    :'willhide_id'::uuid, 10) where row_json is not null),
+  0,
+  'a page after the last result id is empty'
+);
+
+select throws_ok(
+  pg_catalog.format(
+    $sql$select * from private.load_sourcing_run_hidden_verdicts(
+      %L::uuid, %L::uuid, %L::uuid, %L::uuid, null, 101)$sql$,
+    '00000000-0000-4000-8000-000000017902', '00000000-0000-4000-8000-000000017901',
+    '00000000-0000-4000-8000-000000017904', :'claim_run_id'
+  ),
+  '22023',
+  null,
+  'a page limit above 100 is refused'
+);
+
+reset role;
+
+select ok(
+  pg_catalog.has_function_privilege('provena_web',
+    'private.load_sourcing_run_hidden_verdicts(uuid,uuid,uuid,uuid,uuid,integer)', 'execute')
+  and not pg_catalog.has_function_privilege('provena_worker',
+    'private.load_sourcing_run_hidden_verdicts(uuid,uuid,uuid,uuid,uuid,integer)', 'execute')
+  and not pg_catalog.has_function_privilege('anon',
+    'private.load_sourcing_run_hidden_verdicts(uuid,uuid,uuid,uuid,uuid,integer)', 'execute')
+  and not pg_catalog.has_function_privilege('provena_web',
+    'private.sourcing_hidden_judgement_evidence(jsonb)', 'execute'),
+  'only the web runs the hidden verdicts read, and no runtime runs the projection helper'
+);
+
+set local role provena_migrator;
+
 select is(
   (select eligibility from app.sourcing_run_results where id = :'duplicate_id'::uuid),
   'duplicate',
@@ -1212,6 +1367,30 @@ select is(
       and ce.evaluation_kind <> 'checklist'),
   0,
   'the deterministic backfill never writes to a banded checklist row'
+);
+
+-- PRO-494: redacting the snapshot of a judged Hidden row nulls its explanations
+-- and keeps the verdict words.
+select ok(
+  (select redacted_count from private.redact_expired_filtered_profile_snapshots(
+    250, pg_catalog.clock_timestamp() + interval '400 days')) >= 1,
+  'the redaction pass redacts the snapshots only filtered rows reference'
+);
+
+select is(
+  (select hidden_judgement_evidence_json
+    from app.sourcing_run_results where id = :'willhide_id'::uuid),
+  '{"schemaVersion":1,"requirements":[{"id":"payments-infra","status":"fail","verdict":"not","explanation":null}]}'::jsonb,
+  'redaction nulls the explanation and keeps the status and the verdict'
+);
+
+select is(
+  (select pg_catalog.count(*)::integer from app.sourcing_run_results
+    where sourcing_run_id = :'claim_run_id'::uuid
+      and hidden_judgement_evidence_json is not null
+      and hidden_judgement_evidence_json::text like '%No payments-related work%'),
+  0,
+  'no kept explanation outlives its redacted profile'
 );
 
 select * from finish();

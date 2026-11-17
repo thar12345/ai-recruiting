@@ -15,7 +15,12 @@ const workflowsRoot = fileURLToPath(
 const fixtureRoot = fileURLToPath(new URL("./fixtures/", import.meta.url));
 /** Repeated literally in `eslint.config.mjs`; the checks below fail if it drifts. */
 const agentToolConfirmationNames = [
+  "activateRole",
+  "activateRoleForSourcing",
   "approveAndRunSourcingProposal",
+  "approveReviewedCandidate",
+  "archiveRole",
+  "rejectReviewedCandidate",
   "requestExaSourcingRun",
   "requestSourcingRun",
 ] as const;

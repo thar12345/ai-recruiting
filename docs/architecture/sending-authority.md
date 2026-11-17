@@ -190,7 +190,7 @@ Neither migrations nor workers invoke it automatically.
   confirmed pause and ordinary sending eligibility. A reviewed ambiguity hold
   may collapse into a provider-applied `replied_on_other_role` hold; that exact
   pair can Resume together. Other holds and unresolved obligations block it.
-  See `supabase/migrations/20261114222927_add_reply_ownership_followup_holds.sql`.
+  See `supabase/migrations/20261117024942_add_reply_ownership_followup_holds.sql`.
 - A hold during Resume preserves the exact in-flight effect claim and blocks
   new Resume dispatch. Release or settlement queues a compensating Stop through
   `private.queue_reply_stop_after_resume`; ambiguous outcomes need readback.

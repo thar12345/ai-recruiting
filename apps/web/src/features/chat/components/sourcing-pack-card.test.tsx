@@ -1,7 +1,8 @@
-import { screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => import("@/test/next-link-stub"));
+vi.mock("next/navigation", () => import("@/test/next-navigation-search-stub"));
 
 import {
   chatFixtureIds as ids,
@@ -10,9 +11,14 @@ import {
   sourcingPackMatchesOnlyFixture,
 } from "@/features/chat/chat-fixtures";
 import { toToolCallView } from "@/features/chat/tool-result-view-model";
+import { PackPanelHostProvider } from "@/features/chat/pack-panel-host";
+import { followHistory } from "@/test/next-navigation-search-stub";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { SourcingPackCard } from "./sourcing-pack-card";
+
+/** A tool call's id is a row id in a real chat, and the panel's URL checks it. */
+const callId = "00000000-0000-4000-8000-000000000f99";
 
 function modelOf(
   data: Parameters<typeof okCall<"sourcing_pack">>[1],
@@ -22,15 +28,16 @@ function modelOf(
     ...data.matchCandidates,
     ...data.nearMissCandidates,
   ].map((candidate) => candidate.personId);
-  const { view } = toToolCallView(
-    okCall(
+  const { view } = toToolCallView({
+    ...okCall(
       "sourcing_pack",
       data,
       suppressedPersonIds === undefined
         ? undefined
         : { checkedPersonIds, suppressedPersonIds },
     ),
-  );
+    toolCallId: callId,
+  });
   if (view.state !== "ready" || !("requirementLabels" in view.model)) {
     throw new Error("expected a ready pack");
   }
@@ -183,5 +190,52 @@ describe("SourcingPackCard", () => {
 
     expect(container).not.toHaveTextContent(ids.person(1));
     expect(container).not.toHaveTextContent(ids.candidate(1));
+  });
+});
+
+describe("SourcingPackCard opener", () => {
+  let restore: () => void = () => undefined;
+  beforeEach(() => {
+    restore = followHistory();
+  });
+  afterEach(() => {
+    restore();
+  });
+
+  it("links the Sourcing tab where the chat offers no panel", () => {
+    renderWithIntl(<SourcingPackCard model={modelOf(sourcingPackFixture)} />);
+    expect(
+      screen.getByRole("link", { name: "Open run 2 in Sourcing" }),
+    ).toHaveAttribute("href", expect.stringContaining("/sourcing"));
+    expect(screen.queryByRole("button", { name: /in the panel/u })).toBeNull();
+  });
+
+  it("opens the pack in the panel where the chat has one, saying which region it controls", () => {
+    renderWithIntl(
+      <PackPanelHostProvider turnOf={new Map()}>
+        <SourcingPackCard model={modelOf(sourcingPackFixture)} />
+      </PackPanelHostProvider>,
+    );
+    const open = screen.getByRole("button", {
+      name: "Open run 2 candidates in the panel",
+    });
+    expect(open).toHaveTextContent("Open in panel");
+    expect(open).toHaveAttribute("aria-controls", "pack-panel");
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: /in Sourcing/u })).toBeNull();
+
+    fireEvent.click(open);
+    expect(new URLSearchParams(location.search).get("pack")).toBe(
+      sourcingPackFixture.packId,
+    );
+    expect(open).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("names the pack, Role and tool call it opens", () => {
+    expect(modelOf(sourcingPackFixture).opener).toEqual({
+      packId: sourcingPackFixture.packId,
+      roleId: sourcingPackFixture.roleId,
+      toolCallId: callId,
+    });
   });
 });

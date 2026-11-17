@@ -1,7 +1,12 @@
 import type {
   AgentJsonObject,
   ApproveAndRunSourcingProposalPort,
+  CandidateReviewPort,
+  CompanyCreationPort,
   RequestedSourcingRunLookupPort,
+  RoleActivationPort,
+  RoleDashboardPort,
+  SourcingBriefPort,
 } from "@provena/application";
 import type { z } from "zod";
 
@@ -9,7 +14,15 @@ import type { RuntimeGate, ToolActor } from "../contract.ts";
 
 /** The ports an executor needs; the database satisfies all of them. */
 export type ProposalExecutorPorts = ApproveAndRunSourcingProposalPort &
-  RequestedSourcingRunLookupPort;
+  RequestedSourcingRunLookupPort &
+  Pick<CompanyCreationPort, "createCompany"> &
+  Pick<SourcingBriefPort, "loadAgentSourcingBrief"> &
+  Pick<RoleActivationPort, "activateRole"> &
+  Pick<RoleDashboardPort, "archiveRole"> &
+  Pick<
+    CandidateReviewPort,
+    "approveReviewedCandidate" | "rejectReviewedCandidate"
+  >;
 
 export type ProposalExecutorContext = Readonly<{
   actor: ToolActor;
@@ -19,6 +32,17 @@ export type ProposalExecutorContext = Readonly<{
   /** The proposal id: the key under which a repeated execution replays. */
   idempotencyKey: string;
   ports: ProposalExecutorPorts;
+  /**
+   * What the database says about the proposal being confirmed, read from its
+   * own row before the confirmation began and never from a form, so an
+   * executor can hold a payload to the chat, turn and tool call the proposal
+   * was written under.
+   */
+  proposal: Readonly<{
+    conversationId: string;
+    toolCallId: string;
+    turnId: string;
+  }>;
 }>;
 
 /** How an execution ended, as the one thing that is written down. */

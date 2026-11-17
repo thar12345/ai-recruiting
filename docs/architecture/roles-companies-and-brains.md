@@ -58,7 +58,10 @@
   Companies and replays under the `company.create` idempotency scope. It calls
   `private.record_company_data_use_policy` and
   `private.start_company_brain_generation` in the same transaction. It creates
-  no Role.
+  no Role. The New company dialog and a confirmed `companies_create` proposal
+  from the chat both reach it through `createCompany`
+  (`packages/application/src/company-creation.ts`); the chat path is described in
+  [agent-chat.md](agent-chat.md#approvals).
 - The same transaction creates a `company_brains` row, a `generate-company-brain-v1`
   job run, the outbox event `provena/company-brain.generate.requested.v1` and an
   audit row. Company research therefore starts automatically.
@@ -158,12 +161,29 @@ None has a UI. They are migration-recreated in backups.
   event, an empty `role_brains` row, the job description version and any Company
   suppressions. See
   [outreach-and-sending.md#suppression](outreach-and-sending.md#suppression).
+  The agent's `roles_create_draft` calls the same command for the focused
+  Company. See [agent-chat.md](agent-chat.md#tools).
 - `private.update_role_scheduling_url` edits the scheduling URL later, called by
   `apps/web/src/features/roles/role-scheduling-actions.ts`.
-- Lifecycle: `draft` to `active` only through `private.activate_role_for_sourcing`.
-  It refuses `company_inactive`, `role_inactive`, `time_zone_missing`,
+- Lifecycle: `draft` to `active` only through two doors, both web only.
+  `private.activate_role_for_sourcing` is the Sourcing tab's. It refuses
+  `company_inactive`, `role_inactive`, `time_zone_missing`,
   `role_brain_not_approved`, `strategy_not_approved` and `strategy_empty`. Stale
   expected ids return `conflict`. It stores the reviewed time zone.
+  `private.activate_role` is the chat's, called by the confirmed
+  `roles_propose_activation` proposal. A chat holds no strategy for a draft Role
+  (the search tool refuses a draft, and a strategy is approved only inside the
+  confirmed search), so the first door can never succeed there. It refuses the
+  same states except the two strategy ones, locks Company, Role and Role Brain in
+  that order, and answers `conflict` when the Role's lock version or the current
+  Role Brain version is not the one the card showed. It stores the reviewed
+  time zone, writes one `role.activated` audit row, and writes no strategy,
+  outbox row, campaign or run. Its idempotency key is the proposal id, and a
+  repeat of a finished activation answers `replayed` before any check of the
+  Role as it is now. `private.load_role_activation` is its read: status, lock
+  version, stored time zone, current Role Brain version and a readiness of
+  `ready`, `company_inactive`, `not_draft`, `role_brain_not_approved` or
+  `time_zone_missing`.
 - Archive: the Archive card on the Overview tab opens a confirmation dialog and
   `archiveRoleAction` in `apps/web/src/features/roles/role-archive-actions.ts`
   calls `private.archive_role`. The door checks the active Member pair, locks the
@@ -174,7 +194,9 @@ None has a UI. They are migration-recreated in backups.
   returns `already_archived`. Otherwise it sets `released_at` on every live
   mailbox of the Role, archives the Role, and writes one `role.archived` audit
   row that holds the status and the released count only. Archive is permanent,
-  and no command un-archives a Role.
+  and no command un-archives a Role. The chat reaches the same door and the same
+  `archiveRole` command through the confirmed `roles_propose_archive` proposal,
+  which adds no door; see [agent-chat.md](agent-chat.md#approvals).
 - Archive triggers: `roles_archive_stops_campaign`,
   `roles_archive_withdraws_slack_submissions` and
   `roles_archive_refuses_inflight_intro`. They fire on the status change the
@@ -218,7 +240,10 @@ None has a UI. They are migration-recreated in backups.
   of another Role reads as not found.
 - Locking: `projectRoleReadiness` in `packages/domain/src/role-readiness.ts`
   locks tabs other than Overview unless `role_brains.current_version_id` equals
-  `latest_approved_version_id`.
+  `latest_approved_version_id`. The same condition, `projectSourcingUnlock`,
+  holds chat search brief writes (see [agent-chat.md](agent-chat.md#tools)) and
+  removes the start and continue links from the Sourcing landing for a Member who
+  gets the chat.
 - The publish checklist reads the Role's sending setup through
   `loadRoleOutreachSetup` in `apps/web/src/features/roles/role-workspace-data.ts`.
   A sendable mailbox satisfies the warmed-mailbox prerequisite using the same
@@ -251,7 +276,8 @@ Destination policy (`packages/integrations/src/jd-extraction/destination-policy.
 - The connection is pinned to the vetted address with the hostname kept for SNI.
 
 The web calls it synchronously, after the preflight door and before the write
-transaction, so no provider call runs inside a transaction. It is composed in one
+transaction, so no provider call runs inside a transaction. The Create Role action
+and the agent's `roles_create_draft` are the two callers. It is composed in one
 file, `apps/web/src/server/job-description-resolver.ts`, enforced by
 `scripts/architecture/verify-boundaries.ts`. Storage is
 `app.job_description_versions` with `source_kind`, `source_url`, `pasted_text`,
@@ -273,6 +299,18 @@ transcript. Every AI item cites transcript lines. Sections are in
 | Worker             | `generate-role-brain-v1` and the `claim_`, `complete_`, `fail_`, `dead_letter_role_brain_generation` doors                           | `groundRoleBrainGeneration` resolves line numbers to evidence ids.                                                                                                                   |
 | Review and approve | `edit_role_brain`, `approve_role_brain`, `load_role_brain_approval`                                                                  | An edit writes a `human_edit` version. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
 | Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                       |
+
+The Role page records a transcript and requests extraction as two Member actions.
+The chat's transcript card is a second caller of the same doors:
+`submitRoleTranscriptForExtraction`
+(`packages/application/src/role-brain-transcript-extraction.ts`) records the
+transcript, then requests a first generation when the Role has no current Role
+Brain and a refinement comparison when it has one, so a chat submit never fails
+the generation door's refusal of a Role that already has a Role Brain. Both
+callers share the paste and upload parsing in
+`apps/web/src/features/roles/role-brain/transcript-submission.ts`. The chat path
+is described in [agent-chat.md](agent-chat.md#tools); approval stays on the
+Role's page.
 
 Storage: `role_brains` (pointers), `role_brain_versions`, `role_brain_items`
 (`origin_kind` `ai_extracted` or `human_authored`), `role_brain_item_evidence`,
@@ -377,9 +415,11 @@ an unrelated edit preserves its saved contents.
   edit, each with an idempotency key and optimistic lock. The panel presents
   section headings, bullet items, coverage labels and each item's source links.
 - Consumers: sourcing chat lines, campaign copy (refuses `company_brain_pending`
-  while research runs), the triage drafter summary, and role activation. These
-  consumers read the saved Company Brain. Role Brain generation receives only
-  transcript lines.
+  while research runs), the triage drafter summary, role activation, and the
+  agent chat tool `companies_get_brain`, which reads it through
+  `private.load_company_brain_state` for a Company with or without Roles and
+  gives the model masked text without sources. These consumers read the saved
+  Company Brain. Role Brain generation receives only transcript lines.
 
 ## Tasks
 
@@ -422,8 +462,8 @@ pipeline including a Ready pool. Reference data is in
 
 ## Known gaps
 
-- No product command pauses or resumes a Role. `paused` is only read. No
-  command un-archives a Role.
+- No product command pauses or resumes a Role. `paused` is only read, and chat
+  says pausing is not available. No command un-archives a Role.
 - No command archives a Company or changes its time zone.
 - `role_requests` and the `role_request_alert` task have no producer after the
   baseline migration.

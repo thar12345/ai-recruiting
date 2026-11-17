@@ -103,7 +103,7 @@ import {
   reviewRun,
   row as cardRow,
   run as cardsRun,
-} from "./results-test-fixtures";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 

@@ -61,10 +61,13 @@ function WaitingEntry({ item }: Readonly<{ item: WaitingItem }>) {
  * a few suggestions, the Member's active Roles and what waits on them.
  */
 export function ChatHome({
+  initialFocus = noFocus,
   messageMaximumCharacters,
   options,
   waiting,
 }: Readonly<{
+  /** The Company and Role the pickers start on, such as the Role a link came from. */
+  initialFocus?: ChatFocusValue;
   messageMaximumCharacters: number;
   /** Null when the Companies and Roles could not be read. */
   options: ChatFocusOptions | null;
@@ -76,7 +79,7 @@ export function ChatHome({
   const state = runtime.forConversation(null);
   const clearNotice = runtime.clearNotice;
   const [message, setMessage] = useState("");
-  const [focus, setFocus] = useState<ChatFocusValue>(noFocus);
+  const [focus, setFocus] = useState<ChatFocusValue>(initialFocus);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const activeRoles = (options?.roles ?? []).filter((role) =>
     roleStatusMatchesDashboardFilter(role.status, "active"),

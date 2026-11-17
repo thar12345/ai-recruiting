@@ -62,19 +62,58 @@ export const agentModelScenarios = Object.freeze({
   providerFailure: Object.freeze<readonly FakeAgentStep[]>([
     { fail: { errorCode: "provider_unavailable", retryable: true } },
   ]),
-  /** A paid search is proposed for the focused Role, never started. */
+  /** A paid search is proposed for the focused Role's ready brief, never started. */
   proposePaidSearch: Object.freeze<readonly FakeAgentStep[]>([
     {
       toolCalls: [
         {
-          input: { roleId: ids.roleA1, threadId: null },
-          toolName: "sourcing_run_search",
+          input: {
+            preferences: [],
+            roleId: ids.roleA1,
+            summary: "Account executives for a synthetic analytics company.",
+            variants: [
+              {
+                numResults: 50,
+                query: "account executives selling analytics software",
+              },
+            ],
+          },
+          toolName: "sourcing_propose_search",
         },
       ],
     },
     {
       text: [
         "I proposed the search. Nothing runs until you confirm it on the card.",
+      ],
+    },
+  ]),
+  /** The activation of the focused draft Role is proposed, never done. */
+  proposeRoleActivation: Object.freeze<readonly FakeAgentStep[]>([
+    {
+      toolCalls: [
+        {
+          input: { roleId: ids.roleA2, timeZone: null },
+          toolName: "roles_propose_activation",
+        },
+      ],
+    },
+    {
+      text: [
+        "I proposed activating the Role. It stays a draft until you confirm it on the card.",
+      ],
+    },
+  ]),
+  /** The archiving of the focused Role is proposed, never done. */
+  proposeRoleArchive: Object.freeze<readonly FakeAgentStep[]>([
+    {
+      toolCalls: [
+        { input: { roleId: ids.roleA2 }, toolName: "roles_propose_archive" },
+      ],
+    },
+    {
+      text: [
+        "I proposed archiving the Role. Archiving is permanent, and nothing changes until you confirm it on the card.",
       ],
     },
   ]),

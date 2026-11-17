@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => {
     state,
   };
 });
+vi.mock("@/features/chat/chat-focus-search-actions", () => ({
+  searchChatFocusCompaniesAction: vi.fn(),
+}));
 vi.mock("next/link", () => import("@/test/next-link-stub"));
 vi.mock("@/features/chat/runtime/chat-runtime-provider", () => ({
   useChatRuntime: () => mocks.controller,
@@ -31,10 +34,24 @@ vi.mock("@/features/chat/runtime/running-turn-poller", () => ({
     return null;
   },
 }));
+vi.mock("@/features/chat/sourcing-brief-actions", () => ({
+  saveSourcingBriefAnswerAction: vi.fn(),
+}));
+vi.mock("@/features/chat/role-transcript-actions", () => ({
+  submitChatRoleTranscriptAction: vi.fn(),
+}));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
   dismissProposedActionAction: vi.fn(),
   loadProposedActionAction: vi.fn(),
+}));
+vi.mock("@/features/chat/pack-decision-actions", () => ({
+  approveCandidateFromPackAction: vi.fn(),
+  rejectCandidateFromPackAction: vi.fn(),
+}));
+vi.mock("@/features/roles/candidate-decision-actions", () => ({
+  approveCandidateFromResultsAction: vi.fn(),
+  rejectCandidateFromResultsAction: vi.fn(),
 }));
 vi.mock("@/features/chat/conversation-actions", () => ({
   archiveConversationAction: vi.fn(),
@@ -44,7 +61,11 @@ vi.mock("@/features/chat/conversation-actions", () => ({
   setConversationVisibilityAction: vi.fn(),
 }));
 
-import { memberIdentityFixture } from "@/features/chat/chat-fixtures";
+import {
+  memberIdentityFixture,
+  okCall,
+  roleTranscriptRequestFixture,
+} from "@/features/chat/chat-fixtures";
 import type { ConversationBlock } from "@/features/chat/conversation-blocks";
 import type {
   ConversationTurnView,
@@ -123,6 +144,92 @@ function render(
     />,
   );
 }
+
+const transcriptCard = (n: number): ConversationBlock => ({
+  key: `transcript${n}`,
+  part: {
+    call: okCall("role_transcript_request", roleTranscriptRequestFixture),
+    type: "tool",
+  },
+});
+
+describe("a transcript card in a chat", () => {
+  beforeEach(() => {
+    Object.assign(mocks.state, {
+      live: null,
+      notice: null,
+      outgoing: null,
+      pending: false,
+    });
+  });
+
+  const withCard = (overrides: Partial<ViewModel> = {}) =>
+    view(overrides, [
+      turn(1, { memberText: "First message" }),
+      turn(2, {
+        blocks: [transcriptCard(2)],
+        memberText: "here's the transcript: Manager: hi",
+      }),
+    ]);
+
+  it("lets the owner of a live chat submit, and offers their last message as the text to start from", () => {
+    render(withCard());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use the text from your message" }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Transcript text" }),
+    ).toHaveValue("here's the transcript: Manager: hi");
+    expect(mocks.controller.send).not.toHaveBeenCalled();
+  });
+
+  it("offers the message of the live turn when it is the newest", () => {
+    Object.assign(mocks.state, {
+      live: live({
+        memberText: "Live words",
+        sequence: 3,
+        turnId: "00000000-0000-4000-8000-000000000303",
+      }),
+    });
+    render(withCard());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use the text from your message" }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Transcript text" }),
+    ).toHaveValue("Live words");
+  });
+
+  it("shows a teammate reading a shared chat the card with no form", () => {
+    render(withCard({ isOwner: false }));
+
+    expect(
+      screen.getByText(
+        /Only the person who started this chat can add a transcript here/u,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("textbox", { name: "Transcript text" }),
+    ).toBeNull();
+  });
+
+  it("shows an archived chat's card with no form", () => {
+    render(withCard({ archived: true }));
+
+    expect(
+      screen.getByText(
+        /This chat is archived, so a transcript can't be added here/u,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("textbox", { name: "Transcript text" }),
+    ).toBeNull();
+  });
+});
 
 describe("ConversationView", () => {
   beforeEach(() => {

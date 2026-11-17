@@ -25,9 +25,16 @@ import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourc
  * `contextCardOrdinal`, `contextCardsShown` and `contextPromptVersionId`; a card
  * with no turn to name is version 2, which carries the page fields. The fields
  * the other shape does not use are posted empty.
+ *
+ * PRO-587: a decision made in the chat's pack side panel is version 5. It
+ * carries `contextConversationId` and `contextToolCallId` besides the version 3
+ * fields, and `contextView` is `pack_panel`. The old forms post both new fields
+ * empty, and each Server Action admits only the versions of its own surface.
  */
 export const candidateDecisionContextFieldNames = [
   "contextSchemaVersion",
+  "contextConversationId",
+  "contextToolCallId",
   "contextTurnId",
   "contextCardOrdinal",
   "contextCardsShown",
@@ -52,6 +59,8 @@ export type CandidateDecisionContextFieldName =
 export const candidateDecisionContextFieldsSchema = z
   .object({
     contextSchemaVersion: z.string(),
+    contextConversationId: z.string(),
+    contextToolCallId: z.string(),
     contextTurnId: z.string(),
     contextCardOrdinal: z.string(),
     contextCardsShown: z.string(),
@@ -86,9 +95,31 @@ export type CandidateDecisionPresentationFields = Omit<
 export function toCandidateDecisionPresentationFields(
   presentation: SourcingResultsDecisionPresentation,
 ): CandidateDecisionPresentationFields {
+  if (presentation.kind === "pack_panel") {
+    return {
+      contextSchemaVersion: "5",
+      contextConversationId: presentation.conversationId,
+      contextToolCallId: presentation.toolCallId,
+      contextTurnId: presentation.turnId,
+      contextCardOrdinal: String(presentation.cardOrdinal),
+      contextCardsShown: String(presentation.cardsShown),
+      contextPromptVersionId: presentation.promptVersionId,
+      contextBand: presentation.band,
+      contextReview: "",
+      contextTier: "",
+      contextScore: "",
+      contextCompany: "",
+      contextView: "pack_panel",
+      contextPage: "",
+      contextPageSize: "",
+      contextOrdinalOnPage: "",
+    };
+  }
   if (presentation.kind === "chat") {
     return {
       contextSchemaVersion: "3",
+      contextConversationId: "",
+      contextToolCallId: "",
       contextTurnId: presentation.turnId,
       contextCardOrdinal: String(presentation.cardOrdinal),
       contextCardsShown: String(presentation.cardsShown),
@@ -106,6 +137,8 @@ export function toCandidateDecisionPresentationFields(
   }
   return {
     contextSchemaVersion: "2",
+    contextConversationId: "",
+    contextToolCallId: "",
     contextTurnId: "",
     contextCardOrdinal: "",
     contextCardsShown: "",
@@ -164,8 +197,11 @@ function clientClock(value: string): number | null {
  * `strategyVersionId` is the one the same form fences the decision to: a chat
  * card's `promptVersionId` names the strategy version its run was pinned to, so
  * a form that names another version is not a card the Member decided and is
- * refused. The turn id is checked by its shape alone; no read confirms that the
- * turn exists.
+ * refused. A version 3 turn id is checked by its shape alone. A version 5 turn
+ * and tool call are checked here by shape too, and the pack panel's action reads
+ * the chat's record before this runs to confirm that the tool call is in the
+ * conversation, belongs to the turn and shows the pack
+ * (`verifyAgentPackProvenance`).
  */
 export function toCandidateDecisionContext(
   fields: CandidateDecisionContextFields,
@@ -191,6 +227,26 @@ export function toCandidateDecisionContext(
       dwellMs,
       dialogOpenMs,
       firstReasonCode,
+    });
+    return parsed.success ? parsed.data : null;
+  }
+  if (fields.contextSchemaVersion === "5") {
+    if (fields.contextPromptVersionId !== strategyVersionId) return null;
+    const parsed = candidateDecisionContextSchema.safeParse({
+      schemaVersion: 5,
+      view: fields.contextView,
+      conversationId: fields.contextConversationId,
+      turnId: fields.contextTurnId,
+      toolCallId: fields.contextToolCallId,
+      cardOrdinal: integer(fields.contextCardOrdinal),
+      cardsShown: integer(fields.contextCardsShown),
+      band: fields.contextBand,
+      promptVersionId: fields.contextPromptVersionId,
+      dwellMs,
+      dialogOpenMs,
+      firstReasonCode,
+      source: "member",
+      proposedActionId: null,
     });
     return parsed.success ? parsed.data : null;
   }

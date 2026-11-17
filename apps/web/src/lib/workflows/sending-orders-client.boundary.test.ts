@@ -8,14 +8,15 @@ import { describe, expect, it } from "vitest";
 /**
  * The web deployable must never hold the provider key, and the internal
  * service token it does hold may be read only in the reviewed server-only
- * client for sending orders.
+ * clients: the one for sending orders and the one for the agent's company
+ * lookup.
  * These assertions run over the source rather than the build so they fail in
  * the same test run as the code that would break them.
  */
 
 const sourceRoot = path.resolve(__dirname, "../..");
 const clientModule = "lib/workflows/sending-orders-client.ts";
-const clientModules = [clientModule];
+const clientModules = ["lib/workflows/company-lookup-client.ts", clientModule];
 const testFilePattern = /\.(?:test|spec)\.tsx?$/u;
 
 function productionSources(directory: string): string[] {

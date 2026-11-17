@@ -462,6 +462,7 @@ export function interpretExaCompanySearchResponse(
       Object.freeze({
         ...companyOf(entityParsed.data),
         ...(logoUrl === null ? {} : { logoUrl }),
+        website: result.url ?? null,
       }),
     );
   }

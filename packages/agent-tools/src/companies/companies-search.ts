@@ -47,7 +47,7 @@ const modelOutput = z.strictObject({
 
 export const companiesSearch = defineAgentTool({
   description:
-    "Search the Companies by name and return up to `limit` matches, each with its id, name and slug. An empty query lists Companies alphabetically. Use the returned companyId with companies_get or roles_list.",
+    "Search Companies by name; returns up to `limit` matches with id, name and slug. An empty query lists them alphabetically. Use the companyId with companies_get or roles_list.",
   gates: [],
   input,
   modelOutput,

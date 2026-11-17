@@ -979,6 +979,12 @@ describe("opening, renaming, archiving and restoring a thread", () => {
     expect(
       (await refused.port.restoreSourcingChatThread(threadCommand)).outcome,
     ).toBe("thread_limit");
+    const clashing = repository([
+      { lockVersion: 2n, outcome: "conversation_thread_open", strategyId },
+    ]);
+    expect(
+      (await clashing.port.restoreSourcingChatThread(threadCommand)).outcome,
+    ).toBe("conversation_thread_open");
   });
 
   it("wraps an unrecognised outcome as the caller's runtime error", async () => {
