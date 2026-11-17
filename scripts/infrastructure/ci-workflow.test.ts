@@ -298,13 +298,13 @@ test("an empty browser smoke selection fails before executing tests", () => {
   }
 });
 
-test("production smoke selects only the narrow-screen client mailbox journey", () => {
+test("production smoke selects both narrow-screen client mailbox journeys", () => {
   const smoke = readFileSync(join(root, "scripts/ci-browser-smoke.sh"), "utf8");
   const mailboxSelections = smoke
     .split("\n")
     .filter((line) => line.includes("e2e/client-mailbox.spec.ts"));
   assert.deepEqual(mailboxSelections, [
-    "    run_selected playwright.config.ts e2e/client-mailbox.spec.ts 'connects and reuses a client inbox without starting outreach at 320px$' 'Client mailbox connection and reuse'",
+    "    run_selected playwright.config.ts e2e/client-mailbox.spec.ts 'connects a company inbox without starting outreach at 320px$|reuses, transfers and disconnects a company inbox at 320px$' 'Client mailbox connection and reuse'",
   ]);
   assert.ok(
     smoke.indexOf(mailboxSelections[0]!) < smoke.indexOf("  gates)"),

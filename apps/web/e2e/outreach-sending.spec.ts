@@ -991,11 +991,25 @@ test.describe("adding a mailbox to an ordered domain", () => {
         exact: true,
       })
       .click();
-    const at = (key: string) => dialog.getByLabel(key, { exact: true }).first();
+    const at = (key: string) =>
+      dialog.getByRole("textbox", { exact: true, name: key });
+    // The chooser hands focus to a new dialog on the next animation frame.
+    // Let that initial focus settle before typing can move to another field.
+    await expect(at(sending.order.fields.localPartLabel)).toBeFocused();
     await at(sending.order.fields.localPartLabel).fill(person.localPart);
     await at(sending.order.fields.firstName).fill(person.firstName);
     await at(sending.order.fields.lastName).fill(person.lastName);
     await at(sending.order.fields.titleLabel).fill(person.title);
+    await expect(at(sending.order.fields.localPartLabel)).toHaveValue(
+      person.localPart,
+    );
+    await expect(at(sending.order.fields.firstName)).toHaveValue(
+      person.firstName,
+    );
+    await expect(at(sending.order.fields.lastName)).toHaveValue(
+      person.lastName,
+    );
+    await expect(at(sending.order.fields.titleLabel)).toHaveValue(person.title);
   }
 
   test("records a second mailbox as not started without contacting a provider", async ({

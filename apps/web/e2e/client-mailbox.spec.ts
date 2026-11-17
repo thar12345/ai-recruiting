@@ -56,7 +56,7 @@ test.use({
 });
 
 for (const width of [1440, 320]) {
-  test(`connects and reuses a client inbox without starting outreach at ${width}px`, async ({
+  test(`connects a company inbox without starting outreach at ${width}px`, async ({
     page,
     browser,
     syntheticSession,
@@ -214,6 +214,27 @@ for (const width of [1440, 320]) {
       body: await inventory.screenshot(),
       contentType: "image/png",
     });
+  });
+
+  test(`reuses, transfers and disconnects a company inbox at ${width}px`, async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    const fixture = await createClientMailboxFixture(
+      syntheticSession.ids.memberId,
+    );
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/companies/${fixture.companySlug}`);
+    await page
+      .getByRole("button", { name: copy.connectEmail, exact: true })
+      .click();
+    const invitation = await waitForLandmark(
+      page.getByRole("dialog", { name: copy.connectTitle, exact: true }),
+    );
+    const { connectionUrl } = await fillInvitation(invitation, fixture.email);
+    await page.goto(connectionUrl);
+    await completeSyntheticConnection(page, fixture.email);
     await page.goto(`/roles/${fixture.roleId}/outreach`);
     const add = await openAddMailbox(page);
     await expect(
