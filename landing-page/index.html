@@ -1,0 +1,1328 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f8f7f2" />
+    <meta
+      name="description"
+      content="Provena gives AI agents the tools to find and evaluate candidates, manage hiring pipelines, and coordinate approved outreach."
+    />
+    <title>Provena — Recruiting infrastructure for AI agents</title>
+    <link rel="icon" href="assets/provena-mark.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="assets/heading.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="site.js" defer></script>
+  </head>
+  <body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="nav-shell">
+        <a class="brand" href="#top" aria-label="Provena home"
+          ><img
+            src="assets/provena-mark.svg"
+            width="22"
+            height="22"
+            alt=""
+          />provena</a
+        >
+        <button
+          class="menu-toggle"
+          type="button"
+          aria-controls="site-nav"
+          aria-expanded="false"
+        >
+          Menu <span aria-hidden="true">☰</span>
+        </button>
+        <nav class="nav-links" id="site-nav" aria-label="Main navigation">
+          <a href="#platform">Platform</a><a href="#pricing">Pricing</a
+          ><a href="#customers">Customers</a
+          ><a class="mobile-contact" href="#contact">Talk to us</a>
+        </nav>
+        <div class="nav-actions">
+          <a class="underlined" href="#contact">Talk to us</a
+          ><a class="button" href="#connect-agent">Get started</a>
+        </div>
+      </div>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-art"></div>
+        <div class="hero-copy">
+          <h1 id="hero-title">
+            <span class="headline-word" style="--word-order: 0">Turn</span>
+            <span class="headline-word" style="--word-order: 1">your</span>
+            <span class="headline-word" style="--word-order: 2">agent</span>
+            <span class="headline-word" style="--word-order: 3">into</span>
+            <span class="headline-word" style="--word-order: 4">a</span
+            ><br class="desktop-break" />
+            <em class="headline-word" style="--word-order: 5">world‑class</em>
+            <span class="headline-word" style="--word-order: 6">recruiter</span>
+          </h1>
+          <div class="hero-details">
+            <p class="hero-description">
+              Give your agent the tools to find and evaluate candidates, manage
+              hiring pipelines, and coordinate outreach. Hire through the
+              assistant you already use.
+            </p>
+            <a
+              class="button prompt-send"
+              href="#candidate-evaluation-demo"
+              aria-label="View example candidate search"
+            >
+              <span class="prompt-prefix" aria-hidden="true">›</span>
+              <span class="prompt-text" aria-hidden="true"
+                >Find me <span id="prompt-job">a founding engineer.</span></span
+              >
+              <svg
+                class="send-arrow"
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linejoin="round"
+              >
+                <path d="M3 3.5 17 10 3 16.5 5.8 10 3 3.5ZM5.8 10H17" />
+              </svg>
+            </a>
+            <div
+              class="hero-stats"
+              role="group"
+              aria-label="Recruiting metrics"
+            >
+              <div>
+                <b>80% cheaper</b><span>vs traditional recruiters</span>
+              </div>
+              <div><b>3× faster</b><span>Hiring speed target</span></div>
+              <div><b>1M+</b><span>Candidates processed</span></div>
+            </div>
+          </div>
+        </div>
+        <div
+          class="terminal hero-terminal"
+          id="candidate-evaluation-demo"
+          tabindex="-1"
+        >
+          <div class="terminal-bar">
+            <span><strong>MCP</strong> &nbsp; find_candidates</span>
+            <span class="terminal-note">Example · Founding engineer</span>
+          </div>
+          <div class="terminal-columns">
+            <div class="terminal-cell">
+              <p class="terminal-label">Request</p>
+              <pre>
+{
+  "role": "Founding Engineer",
+  "criteria": [
+    "early-stage ownership",
+    "data platform experience"
+  ]
+}</pre>
+            </div>
+            <section
+              class="terminal-cell evaluation"
+              aria-labelledby="provena-evaluation-title"
+            >
+              <h3 class="section-title" id="provena-evaluation-title">
+                Evaluation
+              </h3>
+              <p class="summary-count">5 of 5 evaluated · 3 passed</p>
+              <ol class="candidate-list">
+                <li class="candidate">
+                  <span class="initials" aria-hidden="true">MP</span>
+                  <span class="details"
+                    ><strong>Maya Patel</strong
+                    ><span class="reason"
+                      >Built a data platform as the first infra hire.</span
+                    ></span
+                  >
+                  <span class="verdict is-passed">✓ Passed</span>
+                </li>
+                <li class="candidate">
+                  <span class="initials" aria-hidden="true">AR</span>
+                  <span class="details"
+                    ><strong>Alex Rivera</strong
+                    ><span class="reason"
+                      >No evidence of platform ownership.</span
+                    ></span
+                  >
+                  <span class="verdict is-rejected">× Rejected</span>
+                </li>
+                <li class="candidate">
+                  <span class="initials" aria-hidden="true">JK</span>
+                  <span class="details"
+                    ><strong>Jordan Kim</strong
+                    ><span class="reason"
+                      >Owned ingestion at a seed-stage startup.</span
+                    ></span
+                  >
+                  <span class="verdict is-passed">✓ Passed</span>
+                </li>
+                <li class="candidate">
+                  <span class="initials" aria-hidden="true">SB</span>
+                  <span class="details"
+                    ><strong>Sam Brooks</strong
+                    ><span class="reason"
+                      >Analytics background with limited infrastructure
+                      work.</span
+                    ></span
+                  >
+                  <span class="verdict is-rejected">× Rejected</span>
+                </li>
+                <li class="candidate">
+                  <span class="initials" aria-hidden="true">CN</span>
+                  <span class="details"
+                    ><strong>Casey Nguyen</strong
+                    ><span class="reason"
+                      >Built and ran a streaming platform from scratch.</span
+                    ></span
+                  >
+                  <span class="verdict is-passed">✓ Passed</span>
+                </li>
+              </ol>
+            </section>
+            <section
+              class="terminal-cell response"
+              aria-labelledby="provena-response-title"
+            >
+              <h3 class="section-title" id="provena-response-title">
+                Response
+              </h3>
+              <div class="response-inner">
+                <p class="posting">Posted to Slack</p>
+                <p class="response-copy">
+                  I found <strong>3 people</strong> who match your brief.
+                  They’re in <span class="channel">#hiring</span> for review.
+                </p>
+                <div
+                  class="slack-preview"
+                  aria-label="Example Slack message in hiring"
+                >
+                  <div class="slack-top">
+                    <span class="channel-label"
+                      ><span aria-hidden="true">#</span>hiring</span
+                    >
+                    <span class="channel-description">Slack preview</span>
+                  </div>
+                  <div class="slack-body">
+                    <p class="sender">Provena <small>APP</small></p>
+                    <ul class="shortlist">
+                      <li>
+                        <span
+                          ><b>Maya Patel</b> · First infra hire who built the
+                          data platform</span
+                        >
+                      </li>
+                      <li>
+                        <span
+                          ><b>Jordan Kim</b> · Owned data ingestion at seed
+                          stage</span
+                        >
+                      </li>
+                      <li>
+                        <span
+                          ><b>Casey Nguyen</b> · Shipped a streaming platform
+                          from scratch</span
+                        >
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+                <p class="review-notice">Outreach waits for your approval</p>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="platform-features wrap"
+        id="product-features"
+        aria-label="Recruiting features"
+      >
+        <div class="feature-stage">
+          <div class="feature-switcher" hidden>
+            <div
+              class="feature-buttons"
+              role="group"
+              aria-label="Explore recruiting features"
+            >
+              <button
+                type="button"
+                aria-controls="connect-agent"
+                aria-current="step"
+              >
+                Connect
+              </button>
+              <button type="button" aria-controls="company-context">
+                Company context
+              </button>
+              <button type="button" aria-controls="sourcing">Sourcing</button>
+              <button type="button" aria-controls="evaluation">
+                Evaluation
+              </button>
+              <button type="button" aria-controls="pipeline">
+                Pipeline &amp; outreach
+              </button>
+            </div>
+            <span class="feature-status" role="status"></span>
+          </div>
+          <div class="feature-panels">
+            <section id="connect-agent" class="feature">
+              <div class="feature-copy">
+                <p class="eyebrow">Connect your agent</p>
+                <h2>Give your AI assistant recruiting tools.</h2>
+                <p>
+                  Add Provena as an MCP connection in the assistant you already
+                  use. Once you authorize it, you can start a search or check a
+                  shortlist from the same conversation.
+                </p>
+                <ul class="checklist">
+                  <li>
+                    Open the connector settings in your MCP-compatible
+                    assistant.
+                  </li>
+                  <li>
+                    Add Provena and authorize access to your recruiting
+                    workspace.
+                  </li>
+                  <li>Tell your agent who you need to hire.</li>
+                </ul>
+                <a class="text-link" href="#contact"
+                  >Talk to us about setup <span aria-hidden="true">↗</span></a
+                >
+              </div>
+              <div
+                class="painted green panel-frame feature-art"
+                role="img"
+                aria-label="An AI assistant connects to Provena over MCP and receives recruiting tools after authorization."
+              >
+                <div class="terminal panel feature-demo" aria-hidden="true">
+                  <div class="terminal-bar">
+                    <span><i>Connection</i></span
+                    ><span class="terminal-note">MCP</span>
+                  </div>
+                  <div class="demo-surface">
+                    <div class="connection-demo">
+                      <div class="demo-app">
+                        <span class="demo-icon">›_</span><b>Your agent</b>
+                      </div>
+                      <div class="demo-wire">
+                        <span class="demo-reveal" style="--reveal-at: 1"
+                          >MCP</span
+                        >
+                      </div>
+                      <div class="demo-app">
+                        <img
+                          class="demo-icon demo-logo"
+                          src="assets/provena-mark.svg"
+                          alt=""
+                        /><b>Provena</b>
+                      </div>
+                    </div>
+                    <div class="demo-line demo-reveal" style="--reveal-at: 2">
+                      <span>Workspace access</span
+                      ><strong class="demo-success">✓ Authorized</strong>
+                    </div>
+                    <div class="demo-line demo-reveal" style="--reveal-at: 3">
+                      <span>Recruiting tools</span
+                      ><strong class="demo-success">● Ready</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="company-context" class="feature">
+              <div class="feature-copy">
+                <p class="eyebrow">Company context</p>
+                <h2>Know what the hire needs to do.</h2>
+                <p>
+                  Provena researches the company context you make available to
+                  your agent. Your roadmap, team structure, and hiring
+                  conversations help explain why the role exists and what
+                  success looks like.
+                </p>
+                <ul class="checklist">
+                  <li>Use only the sources you authorize.</li>
+                  <li>Connect the role to the work your team needs done.</li>
+                  <li>
+                    Bring assumptions and tradeoffs back to you for review.
+                  </li>
+                </ul>
+              </div>
+              <div
+                class="painted sand panel-frame feature-art"
+                role="img"
+                aria-label="Three Provena research agents explore the authorized product roadmap, team structure, and hiring notes in parallel. They return findings that form a role brief."
+              >
+                <div class="terminal panel feature-demo" aria-hidden="true">
+                  <div class="terminal-bar">
+                    <span><i>Company research</i></span
+                    ><span class="terminal-note">Authorized sources</span>
+                  </div>
+                  <div class="demo-surface">
+                    <div class="research-hub">
+                      <span class="research-hub-icon">›_</span
+                      ><strong>Provena</strong>
+                      <span class="demo-state">
+                        <span class="demo-until" style="--until: 1"
+                          >Ready to deploy</span
+                        >
+                        <span
+                          class="demo-reveal demo-until"
+                          style="--reveal-at: 1; --until: 5"
+                          >3 agents deployed</span
+                        >
+                        <strong
+                          class="demo-reveal demo-success"
+                          style="--reveal-at: 5"
+                          >3 findings collected</strong
+                        >
+                      </span>
+                    </div>
+                    <div class="research-lanes">
+                      <div
+                        class="research-lane"
+                        style="--finding-at: 2; --dispatch-delay: 0ms"
+                      >
+                        <div class="research-path">
+                          <span class="research-agent">Agent 1</span>
+                        </div>
+                        <div class="research-source">
+                          <strong>Product roadmap</strong
+                          ><span
+                            class="research-reading demo-until"
+                            style="--until: 2"
+                            >Reading…</span
+                          >
+                          <p class="demo-reveal" style="--reveal-at: 2">
+                            <mark>Launch the data platform</mark>
+                          </p>
+                        </div>
+                        <div class="research-return"></div>
+                      </div>
+                      <div
+                        class="research-lane"
+                        style="--finding-at: 3; --dispatch-delay: 85ms"
+                      >
+                        <div class="research-path">
+                          <span class="research-agent">Agent 2</span>
+                        </div>
+                        <div class="research-source">
+                          <strong>Team structure</strong
+                          ><span
+                            class="research-reading demo-until"
+                            style="--until: 3"
+                            >Reading…</span
+                          >
+                          <p class="demo-reveal" style="--reveal-at: 3">
+                            <mark>First infrastructure hire</mark>
+                          </p>
+                        </div>
+                        <div class="research-return"></div>
+                      </div>
+                      <div
+                        class="research-lane"
+                        style="--finding-at: 4; --dispatch-delay: 170ms"
+                      >
+                        <div class="research-path">
+                          <span class="research-agent">Agent 3</span>
+                        </div>
+                        <div class="research-source">
+                          <strong>Hiring notes</strong
+                          ><span
+                            class="research-reading demo-until"
+                            style="--until: 4"
+                            >Reading…</span
+                          >
+                          <p class="demo-reveal" style="--reveal-at: 4">
+                            <mark>Hands-on ownership</mark>
+                          </p>
+                        </div>
+                        <div class="research-return"></div>
+                      </div>
+                    </div>
+                    <div
+                      class="demo-brief research-brief demo-reveal"
+                      style="--reveal-at: 5"
+                    >
+                      <span>Role brief</span
+                      ><strong
+                        >Find a hands-on builder to own the data
+                        platform.</strong
+                      >
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="sourcing" class="feature">
+              <div class="feature-copy">
+                <p class="eyebrow">Sourcing</p>
+                <h2>Turn a prompt into a market-wide search.</h2>
+                <p>
+                  Tell your agent who you need. Provena turns your prompt and
+                  company context into a candidate persona, then researches the
+                  talent market to find people who fit.
+                </p>
+                <ul class="checklist">
+                  <li>
+                    Define what the hire needs to own and which experience
+                    matters most.
+                  </li>
+                  <li>
+                    Confirm the must-haves and where you’re willing to flex.
+                  </li>
+                  <li>
+                    Research candidates across teams, industries, and company
+                    stages.
+                  </li>
+                </ul>
+                <a class="text-link" href="#workflow"
+                  >See how a search works <span aria-hidden="true">↗</span></a
+                >
+              </div>
+              <div
+                class="painted amber panel-frame feature-art"
+                role="img"
+                aria-label="A founding engineer prompt becomes a candidate persona. The market scan highlights three examples that match."
+              >
+                <div class="terminal panel feature-demo" aria-hidden="true">
+                  <div class="terminal-bar">
+                    <span><i>Candidate search</i></span
+                    ><span class="terminal-note">founding engineer</span>
+                  </div>
+                  <div class="demo-surface">
+                    <p class="demo-query">
+                      <span>›</span> Find me a founding engineer.
+                    </p>
+                    <div class="demo-brief demo-reveal" style="--reveal-at: 1">
+                      <span>Candidate persona</span
+                      ><strong
+                        >Early-stage ownership · Built production data
+                        systems</strong
+                      >
+                    </div>
+                    <div class="demo-market demo-reveal" style="--reveal-at: 2">
+                      <div class="demo-line">
+                        <span>Talent market</span
+                        ><span class="demo-state"
+                          ><span class="demo-until" style="--until: 4"
+                            >Searching…</span
+                          ><strong
+                            class="demo-reveal demo-success"
+                            style="--reveal-at: 4"
+                            >3 matches</strong
+                          ></span
+                        >
+                      </div>
+                      <div class="market-signals">
+                        <i></i><i class="is-match"></i><i></i><i></i><i></i
+                        ><i></i><i></i><i></i> <i></i><i></i><i></i><i></i
+                        ><i class="is-match"></i><i></i><i></i><i></i> <i></i
+                        ><i></i><i></i><i></i><i></i><i></i
+                        ><i class="is-match"></i><i></i>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="evaluation" class="feature">
+              <div class="feature-copy">
+                <p class="eyebrow">Evaluation</p>
+                <h2>Every recommendation comes with evidence.</h2>
+                <p>
+                  See why a candidate fits, which parts of their experience
+                  support the recommendation, and what you should verify before
+                  moving forward.
+                </p>
+                <ul class="checklist">
+                  <li>Evaluate against the criteria you agreed on.</li>
+                  <li>See concrete evidence next to each assessment.</li>
+                  <li>Bring shortlist decisions into your agent or Slack.</li>
+                  <li>Capture why you approved, passed, or asked to adjust.</li>
+                </ul>
+                <a class="text-link" href="#candidate-evaluation-demo"
+                  >See a candidate review <span aria-hidden="true">↗</span></a
+                >
+              </div>
+              <div
+                class="painted peach panel-frame feature-art"
+                role="img"
+                aria-label="Three example candidates are evaluated against the role. Maya and Jordan qualify. Alex is missing evidence of ownership."
+              >
+                <div class="terminal panel feature-demo" aria-hidden="true">
+                  <div class="terminal-bar">
+                    <span><i>Candidate evaluation</i></span
+                    ><span class="terminal-note">founding engineer</span>
+                  </div>
+                  <div class="demo-surface">
+                    <div class="demo-evaluations">
+                      <div class="demo-decision">
+                        <span class="demo-avatar">MP</span
+                        ><span
+                          ><b>Maya Patel</b
+                          ><small>Built the first data platform</small></span
+                        >
+                        <span class="demo-state"
+                          ><span class="demo-until" style="--until: 1"
+                            >Reviewing</span
+                          ><strong
+                            class="demo-reveal demo-success"
+                            style="--reveal-at: 1"
+                            >✓ Passed</strong
+                          ></span
+                        >
+                      </div>
+                      <div class="demo-decision">
+                        <span class="demo-avatar">AR</span
+                        ><span
+                          ><b>Alex Rivera</b
+                          ><small
+                            >No evidence of platform ownership</small
+                          ></span
+                        >
+                        <span class="demo-state"
+                          ><span class="demo-until" style="--until: 2"
+                            >Reviewing</span
+                          ><strong
+                            class="demo-reveal demo-rejected"
+                            style="--reveal-at: 2"
+                            >× Rejected</strong
+                          ></span
+                        >
+                      </div>
+                      <div class="demo-decision">
+                        <span class="demo-avatar">JK</span
+                        ><span
+                          ><b>Jordan Kim</b
+                          ><small>Owned production data ingestion</small></span
+                        >
+                        <span class="demo-state"
+                          ><span class="demo-until" style="--until: 3"
+                            >Reviewing</span
+                          ><strong
+                            class="demo-reveal demo-success"
+                            style="--reveal-at: 3"
+                            >✓ Passed</strong
+                          ></span
+                        >
+                      </div>
+                    </div>
+                    <div class="demo-line demo-reveal" style="--reveal-at: 4">
+                      <span>Shortlist</span
+                      ><strong class="demo-success">2 ready for review</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="pipeline" class="feature">
+              <div class="feature-copy">
+                <p class="eyebrow">Pipeline &amp; outreach</p>
+                <h2>Reach out in your voice.</h2>
+                <p>
+                  Provena drafts each message in your voice using examples you
+                  share and what stood out about the candidate. Once you approve
+                  outreach, it keeps replies and introductions in the same
+                  pipeline.
+                </p>
+                <ul class="checklist">
+                  <li>
+                    Tell each candidate why you wanted to reach out to them.
+                  </li>
+                  <li>Review the message before it goes out.</li>
+                  <li>
+                    Pick up replies and introductions from the same search.
+                  </li>
+                </ul>
+                <a class="text-link" href="#workflow"
+                  >See the full workflow <span aria-hidden="true">↗</span></a
+                >
+              </div>
+              <div
+                class="painted blue panel-frame feature-art"
+                role="img"
+                aria-label="A personalized candidate message is drafted in your voice, sent after approval, and receives a reply."
+              >
+                <div class="terminal panel feature-demo" aria-hidden="true">
+                  <div class="terminal-bar">
+                    <span><i>Outreach</i></span
+                    ><span class="terminal-note">Casey Nguyen</span>
+                  </div>
+                  <div class="demo-surface">
+                    <div class="demo-message">
+                      <div class="demo-line">
+                        <span>Drafted in your voice</span
+                        ><span class="demo-state"
+                          ><span class="demo-until" style="--until: 3"
+                            >Drafting…</span
+                          ><strong
+                            class="demo-reveal demo-success"
+                            style="--reveal-at: 3"
+                            >✓ Approved</strong
+                          ></span
+                        >
+                      </div>
+                      <p class="demo-reveal" style="--reveal-at: 1">
+                        Hey Casey, we’re hiring our first engineer to own the
+                        data platform. You’ve built something similar from
+                        scratch, and I’d love to hear how you approached it.
+                      </p>
+                      <p class="demo-reveal" style="--reveal-at: 2">
+                        Open to a quick chat next week?
+                      </p>
+                    </div>
+                    <div class="demo-line demo-reveal" style="--reveal-at: 4">
+                      <span>Outreach</span
+                      ><strong class="demo-success"
+                        >✓ Sent after approval</strong
+                      >
+                    </div>
+                    <div class="demo-line demo-reveal" style="--reveal-at: 5">
+                      <span>Candidate reply</span
+                      ><strong>“Happy to chat.”</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section
+        class="section wrap technology"
+        id="technology"
+        aria-labelledby="technology-title"
+      >
+        <header class="technology-head">
+          <p class="eyebrow">Under the hood</p>
+          <h2 id="technology-title">
+            What makes your agent a better recruiter.
+          </h2>
+        </header>
+        <div class="technology-grid">
+          <article class="technology-card">
+            <div class="technology-art tech-harness">
+              <div class="tech-art-label">Agent harness</div>
+              <div class="tech-run" aria-hidden="true">
+                <div class="tech-run-input">
+                  <span>›</span> Find me a founding engineer.
+                </div>
+                <ol class="tech-tool-list">
+                  <li><span>01</span><b>Read company context</b><i>✓</i></li>
+                  <li><span>02</span><b>Search the market</b><i>✓</i></li>
+                  <li><span>03</span><b>Evaluate candidates</b><i>✓</i></li>
+                  <li>
+                    <span>04</span><b>Draft outreach</b
+                    ><i class="tech-held">Ⅱ</i>
+                  </li>
+                </ol>
+              </div>
+              <button
+                class="tech-demo-toggle"
+                type="button"
+                data-animation-label="agent harness animation"
+                aria-label="Pause agent harness animation"
+                hidden
+              >
+                Ⅱ
+              </button>
+            </div>
+            <h3>A specialized agent harness</h3>
+            <p>
+              Turns one prompt into a sequence of recruiting tools, carrying
+              company context from the search brief to the outreach you approve.
+            </p>
+            <a class="tech-link" href="#workflow"
+              >See how the agent works <span aria-hidden="true">→</span></a
+            >
+          </article>
+
+          <article class="technology-card">
+            <div class="technology-art tech-model">
+              <div class="tech-art-label">Recruiting model</div>
+              <div class="tech-model-field">
+                <canvas
+                  class="tech-cloud"
+                  role="img"
+                  aria-label="Company and talent data points tagged with signals such as layoffs, funding, hires, and companies."
+                ></canvas>
+              </div>
+              <div class="tech-art-foot">
+                <span
+                  ><span class="tech-dot" aria-hidden="true"></span>Company and
+                  talent signals</span
+                >
+                <button
+                  class="tech-cloud-toggle"
+                  type="button"
+                  aria-label="Pause data point rotation"
+                  hidden
+                >
+                  Ⅱ
+                </button>
+              </div>
+            </div>
+            <h3>A custom-trained recruiting model</h3>
+            <p>
+              Evaluates what people built, owned, and shipped against what the
+              role actually needs, beyond titles and keywords.
+            </p>
+            <a class="tech-link" href="#evaluation"
+              >Explore candidate evaluation <span aria-hidden="true">→</span></a
+            >
+          </article>
+
+          <article class="technology-card">
+            <div class="technology-art tech-fast-brief">
+              <div class="tech-art-label">Low-latency search</div>
+              <div class="tech-brief" aria-hidden="true">
+                <div class="tech-brief-prompt">
+                  <span>›</span
+                  ><span class="tech-brief-query"
+                    >Find me a growth person.</span
+                  >
+                </div>
+                <div class="tech-brief-output">
+                  <div class="tech-brief-bar">
+                    <span>Search brief</span
+                    ><span class="tech-brief-ready">● Ready</span>
+                  </div>
+                  <div class="tech-brief-code">
+                    <div>{</div>
+                    <div class="tech-brief-field">
+                      <span>"role":</span> "Founding growth lead",
+                    </div>
+                    <div class="tech-brief-field">
+                      <span>"focus":</span> "Build acquisition from zero",
+                    </div>
+                    <div class="tech-brief-field">
+                      <span>"signals":</span> ["B2B SaaS", "Hands-on"],
+                    </div>
+                    <div class="tech-brief-field">
+                      <span>"clarify":</span> "Which channel comes first?"
+                    </div>
+                    <div class="tech-brief-end">}</div>
+                  </div>
+                </div>
+              </div>
+              <button
+                class="tech-demo-toggle"
+                type="button"
+                data-animation-label="search brief animation"
+                aria-label="Pause search brief animation"
+                hidden
+              >
+                Ⅱ
+              </button>
+            </div>
+            <h3>Fast answers to vague prompts</h3>
+            <p>
+              Describe the hire in your own words. Provena quickly turns your
+              prompt and company context into a search brief that spells out the
+              assumptions and open questions.
+            </p>
+            <a class="tech-link" href="#sourcing"
+              >See how sourcing works <span aria-hidden="true">→</span></a
+            >
+          </article>
+        </div>
+      </section>
+
+      <section id="platform" class="section grid-paper">
+        <div class="wrap">
+          <div class="section-head">
+            <h2>Recruiting infrastructure built for AI agents.</h2>
+            <p>
+              Agencies run the search for you at a high cost. Self-serve tools
+              leave the work to your team. With Provena, your agent sources and
+              evaluates candidates on its own, then handles the outreach you
+              approve, at a fraction of the agency cost.
+            </p>
+          </div>
+          <div
+            class="table-scroll comparison"
+            role="region"
+            aria-label="Recruiting approaches"
+            tabindex="0"
+          >
+            <table aria-describedby="comparison-caption">
+              <thead>
+                <tr>
+                  <th scope="col">Capability</th>
+                  <th scope="col">Agencies &amp; recruiters</th>
+                  <th scope="col">Self-serve tools</th>
+                  <th scope="col">Provena</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Start a search in your AI assistant</th>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Included"
+                      >✓</span
+                    >
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    Use connected company docs to define the role
+                  </th>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Included"
+                      >✓</span
+                    >
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Search candidate profiles on demand</th>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Typically included"
+                      >✓</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Included"
+                      >✓</span
+                    >
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Hand off sourcing and outreach</th>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Typically included"
+                      >✓</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Included"
+                      >✓</span
+                    >
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Apply your feedback to the next round</th>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Typically included"
+                      >✓</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Included"
+                      >✓</span
+                    >
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Approve outreach from your AI assistant</th>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-limited"
+                      role="img"
+                      aria-label="Not typically included"
+                      >×</span
+                    >
+                  </td>
+                  <td>
+                    <span
+                      class="comparison-mark is-included"
+                      role="img"
+                      aria-label="Included"
+                      >✓</span
+                    >
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="comparison-caption caption" id="comparison-caption">
+            ✓ Included or typically offered. × Not typically offered. Options
+            vary by provider.
+          </p>
+        </div>
+      </section>
+
+      <section id="workflow" class="section dotted">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow">Workflow</p>
+            <h2>What happens after you ask for a hire.</h2>
+            <p>
+              Six steps take a conversation through search, review, and
+              authorized candidate outreach.
+            </p>
+          </div>
+          <ol class="flow" role="list">
+            <li>
+              <div>
+                <span>01</span>
+                <h3>Ask</h3>
+                <p>
+                  Describe the person you need in the assistant you already use.
+                </p>
+              </div>
+              <img src="assets/step1.webp" alt="" loading="lazy" />
+            </li>
+            <li>
+              <div>
+                <span>02</span>
+                <h3>Define</h3>
+                <p>
+                  Your agent pulls in authorized company context and proposes a
+                  candidate persona.
+                </p>
+              </div>
+              <img src="assets/step2.webp" alt="" loading="lazy" />
+            </li>
+            <li>
+              <div>
+                <span>03</span>
+                <h3>Source</h3>
+                <p>
+                  Provena searches for people with experience that matches the
+                  role.
+                </p>
+              </div>
+              <img src="assets/step3.webp" alt="" loading="lazy" />
+            </li>
+            <li>
+              <div>
+                <span>04</span>
+                <h3>Evaluate</h3>
+                <p>
+                  Each recommendation comes with supporting evidence and open
+                  questions.
+                </p>
+              </div>
+              <img src="assets/step4.webp" alt="" loading="lazy" />
+            </li>
+            <li>
+              <div>
+                <span>05</span>
+                <h3>Review</h3>
+                <p>
+                  Approve, pass, or refine the search in your agent or Slack.
+                </p>
+              </div>
+              <img src="assets/step5.webp" alt="" loading="lazy" />
+            </li>
+            <li>
+              <div>
+                <span>06</span>
+                <h3>Follow through</h3>
+                <p>
+                  Provena coordinates authorized outreach, replies, and
+                  introductions.
+                </p>
+              </div>
+              <img src="assets/step6.webp" alt="" loading="lazy" />
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section trust" id="controls">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow">Permissions & approvals</p>
+            <h2>You decide what your agent can do.</h2>
+            <p>
+              Company context comes from sources you authorize. Candidate
+              outreach follows the permissions and approvals you set.
+            </p>
+          </div>
+          <div class="trust-grid">
+            <article>
+              <img src="assets/trust1.webp" alt="" loading="lazy" />
+              <div>
+                <p class="eyebrow">01</p>
+                <h3>Authorized context</h3>
+                <p>
+                  Your agent uses the company information you choose to connect.
+                </p>
+              </div>
+            </article>
+            <article>
+              <img src="assets/trust2.webp" alt="" loading="lazy" />
+              <div>
+                <p class="eyebrow">02</p>
+                <h3>Human decisions</h3>
+                <p>Approve, pass, or refine what the agent is looking for.</p>
+              </div>
+            </article>
+            <article>
+              <img src="assets/trust3.webp" alt="" loading="lazy" />
+              <div>
+                <p class="eyebrow">03</p>
+                <h3>Outreach controls</h3>
+                <p>
+                  Provena checks authorization before contacting candidates.
+                </p>
+              </div>
+            </article>
+            <article>
+              <img src="assets/trust4.webp" alt="" loading="lazy" />
+              <div>
+                <p class="eyebrow">04</p>
+                <h3>Persistent records</h3>
+                <p>
+                  Review the criteria, decisions, and activity tied to each
+                  search.
+                </p>
+              </div>
+            </article>
+          </div>
+          <a class="text-link" href="#faq"
+            >Read about permissions <span aria-hidden="true">↗</span></a
+          >
+        </div>
+      </section>
+
+      <section class="section wrap" id="customers">
+        <div class="section-head">
+          <p class="eyebrow">Customers</p>
+          <h2>Built from real recruiting searches.</h2>
+          <p>
+            Provena’s managed recruiting service put intake, sourcing, review,
+            and outreach to work for early-stage teams.
+          </p>
+        </div>
+        <div class="customer-grid">
+          <article class="painted amber customer-lead">
+            <p>String <span>· Design partner</span></p>
+            <h3>One search grew into three active roles.</h3>
+            <div class="mini-stats">
+              <div><b>3</b><span>Active roles</span></div>
+              <div><b>2 weeks</b><span>To first hire</span></div>
+            </div>
+          </article>
+          <article class="painted peach">
+            <p>Outreach</p>
+            <h3>15% candidate reply rate.</h3>
+            <span>Early managed searches</span>
+          </article>
+          <article class="painted blue">
+            <p>Shortlists</p>
+            <h3>About three client approvals per week.</h3>
+            <span>Early managed searches</span>
+          </article>
+          <article class="painted green">
+            <p>Searches</p>
+            <h3>From go-to-market to engineering.</h3>
+            <span>Design partner roles</span>
+          </article>
+          <article class="painted sand" id="pricing">
+            <p>Managed recruiting</p>
+            <h3>A flat monthly fee per active role.</h3>
+            <span>Talk to us about your hiring needs.</span>
+          </article>
+        </div>
+      </section>
+
+      <section class="wrap faq" id="faq">
+        <div class="section-head">
+          <p class="eyebrow">Questions</p>
+          <h2>What teams ask before they start.</h2>
+          <p>
+            Have another question?
+            <a class="underlined" href="#contact">Talk to us.</a>
+          </p>
+        </div>
+        <div class="faq-list">
+          <details name="faq" open>
+            <summary>Do I need to switch to a new recruiting app?</summary>
+            <p>
+              Use Provena through an MCP-compatible assistant. Your team can
+              review candidates there or in Slack.
+            </p>
+          </details>
+          <details name="faq">
+            <summary>What company context does my agent use?</summary>
+            <p>
+              It uses the information you’ve authorized it to access, such as
+              product plans, team structure, company docs, and hiring
+              discussions.
+            </p>
+          </details>
+          <details name="faq">
+            <summary>Can I see why a candidate was recommended?</summary>
+            <p>
+              Yes. A recommendation shows the evidence for the match, the
+              criteria it relates to, and any gaps to verify.
+            </p>
+          </details>
+          <details name="faq">
+            <summary>Who decides when a candidate gets contacted?</summary>
+            <p>
+              Your team controls permissions and approvals. Provena uses that
+              authority to coordinate outreach, replies, and introductions.
+            </p>
+          </details>
+          <details name="faq">
+            <summary>What happens if I resume a search later?</summary>
+            <p>
+              The role criteria, candidates, evaluations, feedback, and outreach
+              are stored with the search so your agent can pick up from the
+              current state.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section class="closing" id="contact">
+        <h2>Make your next hire through your agent.</h2>
+        <p>
+          Tell your assistant who you need. Provena runs the recruiting workflow
+          behind it.
+        </p>
+        <div>
+          <a class="button" href="#connect-agent">Get started</a
+          ><a class="button secondary" href="mailto:hayk@useprovena.ai"
+            >Talk to us</a
+          >
+        </div>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="footer-main">
+          <div>
+            <a class="brand" href="#top" aria-label="Provena home"
+              ><img
+                src="assets/provena-mark.svg"
+                width="22"
+                height="22"
+                alt=""
+              />provena</a
+            >
+            <p>Recruiting infrastructure for AI agents.</p>
+          </div>
+          <div>
+            <p>Product</p>
+            <a href="#platform">Platform</a><a href="#sourcing">Sourcing</a
+            ><a href="#evaluation">Evaluation</a><a href="#pipeline">Pipeline</a
+            ><a href="#pricing">Pricing</a>
+          </div>
+          <div>
+            <p>Developers</p>
+            <a href="#connect-agent">Connect your agent</a
+            ><a href="#workflow">Workflow</a>
+          </div>
+          <div>
+            <p>Company</p>
+            <a href="#customers">Customers</a><a href="#contact">Contact</a>
+          </div>
+          <div>
+            <p>Controls</p>
+            <a href="#controls">Permissions</a><a href="#faq">FAQ</a>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <a href="#top">↑ Back to top</a><span>© 2026 Provena AI, Inc.</span>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
