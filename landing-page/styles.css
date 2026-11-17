@@ -193,6 +193,7 @@ img {
 }
 .nav-actions {
   justify-content: flex-end;
+  gap: 16px;
 }
 .underlined {
   text-decoration-color: #bdbbb2;
@@ -220,6 +221,10 @@ img {
 .button:hover {
   background: #33332d;
 }
+.nav-actions .nav-account {
+  min-width: 134px;
+  color: white;
+}
 .button.secondary {
   color: var(--ink);
   border-color: #bdbbb2;
@@ -229,7 +234,8 @@ img {
   background: var(--paper);
 }
 .menu-toggle,
-.nav-links .mobile-contact {
+.nav-links .mobile-contact,
+.nav-links .mobile-get-started {
   display: none;
 }
 
@@ -1901,6 +1907,12 @@ table {
   text-decoration: none;
 }
 
+@media (max-width: 1150px) {
+  .nav-actions .underlined {
+    display: none;
+  }
+}
+
 @media (max-width: 1050px) {
   .nav-shell {
     gap: 19px;
@@ -1926,6 +1938,12 @@ table {
   }
 }
 
+@media (max-width: 930px) {
+  .nav-actions .nav-get-started {
+    display: none;
+  }
+}
+
 @media (max-width: 800px) {
   :root {
     --gutter: 24px;
@@ -1939,7 +1957,8 @@ table {
   .nav-shell {
     position: relative;
     min-height: 63px;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    column-gap: 8px;
   }
   .menu-toggle {
     display: inline-flex;
@@ -1971,11 +1990,15 @@ table {
   .nav-links a {
     padding: 10px 4px;
   }
-  .nav-links .mobile-contact {
+  .nav-links .mobile-contact,
+  .nav-links .mobile-get-started {
     display: block;
   }
-  .nav-actions {
-    display: none;
+  .nav-actions .nav-account {
+    min-height: 40px;
+    min-width: 0;
+    padding-inline: 10px;
+    font-size: 14px;
   }
   .hero {
     padding-top: 65px;
@@ -2045,6 +2068,16 @@ table {
   .footer-main > div:first-child {
     grid-column: 1 / -1;
     margin-bottom: 15px;
+  }
+}
+
+@media (max-width: 370px) {
+  .nav-shell {
+    padding-inline: 16px;
+  }
+  .menu-toggle .menu-label {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }
 
