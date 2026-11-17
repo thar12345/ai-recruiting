@@ -203,7 +203,19 @@ test.describe("approving the search prompt", () => {
       expect(await readSavedPrompt(chat, proposal.versionId)).toBe(
         promptTextOf(markedProposedPrompt),
       );
+      // A must-have the Role Brain filled in on its own ranks matches rather
+      // than requiring them, so it is saved ahead of the agent's preference.
       expect(await readSavedRanking(chat, proposal.versionId)).toEqual([
+        {
+          companyIds: null,
+          kind: "judgement",
+          max: null,
+          min: null,
+          signal: null,
+          text: roleBrainMustHave,
+          values: null,
+          weight: "medium",
+        },
         {
           companyIds: null,
           kind: "judgement",
