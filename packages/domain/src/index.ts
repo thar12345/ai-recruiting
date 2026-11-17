@@ -938,3 +938,11 @@ export {
   type SourcingRejectionReasonKey,
 } from "./sourcing-brief-feedback.ts";
 export { personLocationCountry } from "./person-location.ts";
+
+export {
+  clientConnectedInboxDailySendCap,
+  isSendingInboxOrigin,
+  sendingInboxOrigins,
+  resolveSendingInboxDailyCap,
+  type SendingInboxOrigin,
+} from "./sending-inbox-origin.ts";

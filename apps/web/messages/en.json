@@ -4587,6 +4587,8 @@
             "healthUnavailable": "The mailbox is paused for health; its identity is unavailable.",
             "replyRole": "Replied on {role}. Reply recorded; Triage unavailable.",
             "replyRoleUnavailable": "Replied on another Role. Reply recorded; Triage unavailable.",
+            "replyOwnershipPending": "We could not confirm which Role this reply belongs to. Review it in Triage before resuming follow-ups.",
+            "replyOwnershipReviewed": "Reply ownership has been reviewed. Follow-ups remain paused until you resume them.",
             "other": "Sending is held for a reason this view cannot classify.",
             "multipleHolds": "{count, plural, one {# active hold} other {# active holds}} apply. Resume cannot clear them together."
           },
@@ -4596,7 +4598,8 @@
             "archive": "Role archive hold.",
             "mailboxUnusable": "Mailbox unavailable hold.",
             "mailboxHealth": "Mailbox health hold.",
-            "repliedOnOtherRole": "Reply on another Role hold."
+            "repliedOnOtherRole": "Reply on another Role hold.",
+            "replyOwnership": "Reply ownership review hold."
           },
           "unknownHold": "Stored Sending hold code: {code}",
           "unknownCode": "Stored Sending detail code: {code}",
@@ -4849,6 +4852,7 @@
         "loadingMore": "Loading more replies…",
         "moreUnavailable": "More replies could not be loaded.",
         "row": {
+          "pendingHistoricalReview": "Reply needs role review",
           "unread": "Unread",
           "unnamed": "Unknown sender",
           "youPrefix": "You: {snippet}",
@@ -5056,7 +5060,8 @@
           "expired": "it waited more than a day to go out",
           "lost": "Instantly did not confirm it and no sent copy was found",
           "provider_refused": "Instantly refused it",
-          "could_not_send": "it could not be sent"
+          "could_not_send": "it could not be sent",
+          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets"
         },
         "editAndResend": "Edit and resend"
       },
@@ -5278,6 +5283,20 @@
         "noSchedulingLink": "This Role has no scheduling link yet.",
         "addSchedulingLink": "Add one on the Role overview",
         "sent": "Intro sent {date}."
+      },
+      "historicalReview": {
+        "open": "Review this reply's role",
+        "title": "Choose the conversation this reply belongs to",
+        "description": "We could not confirm which outreach conversation this reply belongs to. Review this specific message against the historical enrollments below. Follow-ups remain held until explicitly resumed.",
+        "candidates": "Historical outreach conversations",
+        "candidate": "{name} · {role} at {company}",
+        "enrolled": "Enrolled {date}",
+        "unknownEnrollment": "Enrollment date unavailable",
+        "link": "Link {name} on {role}",
+        "confirm": "Link this specific reply to {name}'s enrollment for {role} at {company}. That sequence will be marked replied and stopped. Other follow-ups will not resume automatically.",
+        "empty": "No eligible historical conversation remains. You can dismiss this reply if it is not from a candidate.",
+        "reviewed": "This reply has been reviewed. Follow-ups have not been resumed.",
+        "unavailable": "Reply ownership reviews could not be loaded."
       },
       "unmatched": {
         "header": "{name} · {address}",

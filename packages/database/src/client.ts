@@ -146,6 +146,7 @@ import type {
   MessageDraftStorePort,
   MessageDraftStatePort,
   TriageReplySendStorePort,
+  HistoricalReplyReviewPort,
   UnmatchedReplyStorePort,
   UnmatchedReplyReadPort,
   RoleSubmissionsReadPort,
@@ -321,6 +322,7 @@ import { createTriageIntakeRepository } from "./triage-intake-repository.ts";
 import { createTriageReadRepository } from "./triage-read-repository.ts";
 import { createTriageReplySendRepository } from "./triage-reply-send-repository.ts";
 import { createTriageThreadRepository } from "./triage-thread-repository.ts";
+import { createHistoricalReplyReviewRepository } from "./historical-reply-review-repository.ts";
 import { createTriageUnmatchedRepository } from "./triage-unmatched-repository.ts";
 import {
   createSendingSyncRepository,
@@ -532,6 +534,7 @@ export interface Database
     MessageDraftStorePort,
     MessageDraftStatePort,
     TriageReplySendStorePort,
+    HistoricalReplyReviewPort,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -1228,6 +1231,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const triageDrafts = createTriageDraftRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const historicalReplyReviews = createHistoricalReplyReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2470,6 +2477,20 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageDrafts.loadMessageDraftState(...arguments_);
+    },
+    loadHistoricalReplyReviews: async (
+      ...args: Parameters<
+        HistoricalReplyReviewPort["loadHistoricalReplyReviews"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return historicalReplyReviews.loadHistoricalReplyReviews(...args);
+    },
+    reviewHistoricalReply: async (
+      ...args: Parameters<HistoricalReplyReviewPort["reviewHistoricalReply"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return historicalReplyReviews.reviewHistoricalReply(...args);
     },
     linkUnmatchedReply: async (
       ...arguments_: Parameters<UnmatchedReplyStorePort["linkUnmatchedReply"]>

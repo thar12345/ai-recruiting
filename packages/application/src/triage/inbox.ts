@@ -73,6 +73,8 @@ export type LoadTriageCountsQuery = TriageInboxFilter;
  * whose receiving mailbox resolves to no Role.
  */
 export type TriageInboxRow = Readonly<{
+  /** Exact-message review may remain pending after the latest reply is handled. */
+  pendingHistoricalReplyReview?: true;
   candidateName: string | null;
   companyId: string | null;
   companyName: string | null;
@@ -104,7 +106,7 @@ export type TriageInboxPageResult =
     }>
   | TriageReadRefusal;
 
-/** Open work only: a handled thread is never counted. */
+/** Open work, including handled threads with unresolved exact-message ownership review. */
 export type TriageCountsResult =
   | Readonly<{
       actorHasAssignedRoles: boolean;

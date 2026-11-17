@@ -18,6 +18,7 @@ function observation(
   overrides: Record<string, unknown> = {},
 ): InboxWarmupWrite {
   return {
+    origin: "provisioned",
     healthStatus: "healthy",
     observedAt,
     providerReportedDailyCap: 30,
@@ -36,6 +37,7 @@ function observation(
 function candidateRow(overrides: Record<string, unknown> = {}) {
   return {
     email: "sample@sync-lane.example.invalid",
+    origin: "provisioned",
     identityRevision: "1",
     firstName: "Sample",
     hasSent: false,
@@ -93,6 +95,22 @@ describe("sending sync repository list", () => {
     expect(execute.mock.calls[0]?.slice(1)).toEqual([25]);
   });
 
+  it("lists a company mailbox without a purchased domain", async () => {
+    const execute = vi
+      .fn<SendingSyncQueryExecutor>()
+      .mockResolvedValue([
+        candidateRow({ origin: "client_connected", sendingDomainId: null }),
+      ]);
+    await expect(
+      createSendingSyncRepository(execute).listMailboxesForSync({ limit: 1 }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        origin: "client_connected",
+        sendingDomainId: null,
+      }),
+    ]);
+  });
+
   it("returns an empty list when nothing is due", async () => {
     const execute = vi.fn<SendingSyncQueryExecutor>().mockResolvedValue([]);
 
@@ -115,6 +133,15 @@ describe("sending sync repository list", () => {
   );
 
   it.each([
+    ["an unknown origin", [candidateRow({ origin: "imported" })]],
+    [
+      "a provisioned mailbox without a domain",
+      [candidateRow({ sendingDomainId: null })],
+    ],
+    [
+      "a client mailbox with a purchased domain",
+      [candidateRow({ origin: "client_connected" })],
+    ],
     ["an extra column", [candidateRow({ dailyCap: 30 })]],
     [
       "a missing column",
@@ -163,6 +190,22 @@ describe("sending sync repository list", () => {
 });
 
 describe("sending sync repository observation", () => {
+  it("accepts a connected mailbox health observation without a fabricated warmup clock", async () => {
+    const execute = vi
+      .fn<SendingSyncQueryExecutor>()
+      .mockResolvedValue([{ domainStatus: null, inboxStatus: "ready" }]);
+    await expect(
+      createSendingSyncRepository(execute).recordSendingInboxObservation(
+        observation({
+          origin: "client_connected",
+          warmupStatus: "ready",
+          warmupStartedAt: null,
+          warmupHealthScore: null,
+        }),
+      ),
+    ).resolves.toEqual({ domainStatus: null, inboxStatus: "ready" });
+  });
+
   it("sends every field to the function in its parameter order", async () => {
     const execute = vi
       .fn<SendingSyncQueryExecutor>()

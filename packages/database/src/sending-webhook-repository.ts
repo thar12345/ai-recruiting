@@ -78,11 +78,13 @@ export interface SendingWebhookStore
   ) => Promise<SendingWebhookFinalizationOutcome>;
   readonly findSendingEnrollment: (
     request: Readonly<{
+      kind: SendingObservationKind;
       leadEmail: string | null;
       mailboxAddress: string | null;
       providerCampaignId: string | null;
       providerConnectionId: string;
       provenaEnrollmentId: string | null;
+      replySenderEmail: string | null;
       workspaceId: string | null;
     }>,
   ) => Promise<SendingIdentityResolution>;
@@ -454,6 +456,13 @@ export function createSendingWebhookRepository(
           ? null
           : uuid(input.provenaEnrollmentId);
       if (
+        ![
+          "hard_bounce",
+          "reply",
+          "send",
+          "sequence_completed",
+          "stop_echo",
+        ].includes(input.kind) ||
         connectionId === null ||
         (input.providerCampaignId !== null && campaignExternalId === null) ||
         (input.provenaEnrollmentId !== null && enrollmentId === null)
@@ -463,10 +472,30 @@ export function createSendingWebhookRepository(
           state: "conflict" as const,
         });
       }
-      const rows = await query(
-        execute,
-        createError,
-        () => execute`
+      const rows = await query(execute, createError, () =>
+        input.kind === "reply"
+          ? execute`
+        select
+          matched.outcome,
+          matched.sequence_enrollment_id::text as "sequenceEnrollmentId",
+          matched.campaign_membership_id::text as "campaignMembershipId",
+          matched.company_id::text as "companyId",
+          matched.person_id::text as "personId",
+          matched.sending_inbox_id::text as "sendingInboxId",
+          matched.provider_campaign_id::text as "providerCampaignInternalId",
+          matched.channel,
+          matched.mailbox_address as "mailboxAddress",
+          matched.provider_lead_id as "providerLeadId"
+        from private.find_enrollment_for_reply(
+          ${connectionId}::pg_catalog.uuid,
+          ${campaignExternalId}::pg_catalog.text,
+          ${input.leadEmail}::pg_catalog.text,
+          ${enrollmentId}::pg_catalog.uuid,
+          ${input.mailboxAddress}::pg_catalog.text,
+          ${input.replySenderEmail}::pg_catalog.text
+        ) as matched
+      `
+          : execute`
         select
           matched.outcome,
           matched.sequence_enrollment_id::text as "sequenceEnrollmentId",

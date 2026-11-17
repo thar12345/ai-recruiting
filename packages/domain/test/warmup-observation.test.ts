@@ -49,6 +49,7 @@ function project(
     analytics:
       overrides.analytics === undefined ? analytics : overrides.analytics,
     candidate: {
+      origin: "provisioned",
       sendingInboxId,
       warmupStatus: overrides.warmupStatus ?? "not_started",
     },
@@ -119,6 +120,7 @@ describe("projectInboxObservation", () => {
       );
 
       expect(write).toEqual({
+        origin: "provisioned",
         healthStatus,
         observedAt: now,
         providerReportedDailyCap: 30,
@@ -294,5 +296,83 @@ describe("identityHash", () => {
         title: "Different Title",
       }),
     ).not.toBe(base);
+  });
+});
+
+describe("connected inbox observations", () => {
+  function connected(account: ObservedMailbox | null) {
+    return projectInboxObservation({
+      candidate: {
+        origin: "client_connected",
+        sendingInboxId,
+        warmupStatus: "ready",
+      },
+      analytics: null,
+      now,
+      observation: account,
+    });
+  }
+
+  it("becomes ready with active account and paused warmup without clock or analytics", () => {
+    expect(
+      connected(
+        observation({
+          warmupStatus: "paused",
+          warmupStartedAt: null,
+          slowRampEnabled: false,
+        }),
+      ),
+    ).toMatchObject({
+      origin: "client_connected",
+      healthStatus: "healthy",
+      warmupStatus: "ready",
+      warmupStartedAt: null,
+      warmupHealthScore: null,
+      slowRampEnabled: false,
+    });
+  });
+
+  it.each([true, null])(
+    "requires explicit disabled provider ramp (%s)",
+    (slowRampEnabled) => {
+      expect(
+        connected(
+          observation({
+            dailyLimit: 75,
+            slowRampEnabled,
+            warmupStartedAt: null,
+          }),
+        ),
+      ).toMatchObject({
+        healthStatus: "healthy",
+        warmupStatus: "paused",
+        slowRampEnabled: true,
+      });
+    },
+  );
+
+  it.each(accountStatuses.filter((status) => status !== "active"))(
+    "blocks operational state %s despite a ready prior observation",
+    (accountStatus) => {
+      expect(
+        connected(observation({ accountStatus, warmupStartedAt: null })),
+      ).toMatchObject({
+        healthStatus: accountStatus,
+        warmupStatus: "paused",
+        warmupStartedAt: null,
+      });
+    },
+  );
+
+  it("blocks pending setup and missing accounts", () => {
+    expect(connected(observation({ setupPending: true }))).toMatchObject({
+      healthStatus: "setup_pending",
+      setupPending: true,
+    });
+    expect(connected(null)).toMatchObject({
+      healthStatus: "connection_error",
+      warmupStatus: "paused",
+      providerReportedDailyCap: null,
+    });
   });
 });

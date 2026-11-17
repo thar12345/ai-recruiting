@@ -52,8 +52,8 @@ select is(
   'TABLE(sending_inbox_id uuid, sending_domain_id uuid, email text, '
   || 'first_name text, last_name text, title text, '
   || 'warmup_status text, has_sent boolean, provider_mapping_id uuid, '
-  || 'last_health_sync_at timestamp with time zone, identity_revision bigint)',
-  'the list returns each mailbox with its person, status, sync facts, and identity revision'
+  || 'last_health_sync_at timestamp with time zone, identity_revision bigint, origin text)',
+  'the list returns each mailbox with its person, status, sync facts, identity revision, and origin'
 );
 
 select is(

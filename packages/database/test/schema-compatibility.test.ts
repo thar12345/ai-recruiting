@@ -707,10 +707,24 @@ describe("schema compatibility", () => {
     // door signature keeps the ledger floor and the worker minimum.
     // The agent chat prompt v11 revision seeds one more inactive prompt row, so
     // again only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261117023118");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261116211246");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261116100100");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261101021046");
+    // Reply routing uses the new historical ownership door, so workers need
+    // this revision. Existing SQL reply writers also enforce the guard; the
+    // web contract and database minimum runtime floor remain compatible.
+    // Client mailbox origin changes worker sync results and the web role reader;
+    // both runtime minimums and the database floor move together.
+    // Reply ownership holds add a conditional facet field consumed by the web
+    // parser. Advance its minimum and the database floor; worker doors keep
+    // their existing shape and the worker minimum stays at the origin revision.
+    // Historical review adds a conditional inbox field that older strict web
+    // readers reject. Advance the database floor with the web minimum; the
+    // worker contract remains compatible at its existing minimum.
+    // Shared mailbox capacity introduces the reply-budget refusal and ledger
+    // reservation across outreach and Triage; both runtimes require the matching
+    // contract before they can initiate or report a reply send.
+    expect(MAX_SCHEMA_REVISION).toBe("20261117024959");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117024959");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117024959");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117024959");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

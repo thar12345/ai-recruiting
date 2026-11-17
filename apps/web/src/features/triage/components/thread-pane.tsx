@@ -8,7 +8,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import type {
@@ -40,6 +40,7 @@ import {
 } from "./client-decision-panel";
 import { DeclineDialog } from "./decline-dialog";
 import { LabelControl, type TriageRelabelConfirmation } from "./label-control";
+import { HistoricalReplyReviewControls } from "./historical-reply-review";
 import { MessageHistory, ThreadScrollBody } from "./message-history";
 import { NotInterestedDialog } from "./not-interested-dialog";
 import { ReplyComposer, type ReplyComposerClose } from "./reply-composer";
@@ -479,11 +480,44 @@ function ReadyThread({
       <MessageHistory
         thread={thread}
         messageBodies={latest.messageBodies ?? {}}
+        afterMessage={(messageId) => {
+          const reviews = latest.historicalReviews;
+          if (reviews?.status !== "ready") return null;
+          const review = reviews.replies.find(
+            (item) => item.replyMessageId === messageId,
+          );
+          return review === undefined ? null : (
+            <HistoricalReplyReviewControls
+              key={messageId}
+              review={review}
+              expectedLockVersion={reviews.triageLockVersion}
+              model={model}
+              onConflict={setConflict}
+              onLinked={onLinked}
+              onReload={reload}
+              settledFocusRef={headingRef}
+            />
+          );
+        }}
       />
     </>
   );
   const banners = (
     <>
+      {latest.historicalReviews?.status === "unavailable" ||
+      (unmatched && latest.historicalReviews === undefined) ? (
+        <p role="alert" className="type-caption text-destructive">
+          {t("historicalReview.unavailable")}{" "}
+          <Button
+            type="button"
+            variant="underlined-link"
+            size="sm"
+            onClick={reload}
+          >
+            {t("actions.reload")}
+          </Button>
+        </p>
+      ) : null}
       {model.clientState?.decision || model.clientState?.correction ? null : (
         <SubmissionDeliveryBanner
           state={model.clientDelivery}
@@ -543,6 +577,12 @@ function ReadyThread({
         headingId={headingId}
         headingRef={headingRef}
         history={history}
+        legacyActionsBlocked={
+          latest.historicalReviews?.status !== "ready" ||
+          latest.historicalReviews.replies.some(
+            (review) => review.replyMessageId === thread.latestReplyMessageId,
+          )
+        }
         model={model}
         onConflict={setConflict}
         focusAfterDismiss={() => nextAfterDecision(conversationId)}

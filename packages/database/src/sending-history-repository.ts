@@ -112,7 +112,6 @@ const resourceKinds = new Set<SendingHistoryResourceKind>([
   "inbound",
   "outbound",
 ]);
-const observationKinds = new Set(["bounce", "reply", "send", "unsubscribe"]);
 
 type CursorState = Readonly<{
   cursor: string | null;
@@ -721,7 +720,7 @@ export function createSendingHistoryRepository(
         !uuidPattern.test(input.providerConnectionId) ||
         !uuidPattern.test(input.correlationId) ||
         (input.deliveryId !== null && !uuidPattern.test(input.deliveryId)) ||
-        !observationKinds.has(input.kind) ||
+        !["reply", "unattributed_inbound"].includes(input.kind) ||
         !/^[0-9a-f]{64}$/u.test(input.evidenceSha256) ||
         !validDate(input.occurredAt) ||
         !validDate(input.resourceCreatedAt) ||
@@ -790,7 +789,7 @@ export function createSendingHistoryRepository(
           String(row.outcome),
         ) ||
         typeof row.kind !== "string" ||
-        !observationKinds.has(row.kind) ||
+        !["reply", "unattributed_inbound"].includes(row.kind) ||
         (row.sequenceEnrollmentId !== null &&
           (typeof row.sequenceEnrollmentId !== "string" ||
             !uuidPattern.test(row.sequenceEnrollmentId)))

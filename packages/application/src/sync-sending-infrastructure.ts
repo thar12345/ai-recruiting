@@ -1,4 +1,5 @@
 import {
+  clientConnectedInboxDailySendCap,
   deriveEffectSubject,
   identityDiffers,
   identityHash,
@@ -48,9 +49,10 @@ import {
  * provider has finished setting up into Provena's configuration exactly once.
  *
  * The run keys on the address rather than a provider mapping so a hand-placed
- * order is observed the same way as an ordered one, and it writes nothing for
- * a mailbox the provider does not report: a sync failure leaves the last
- * observation standing. Configuration, legacy ramp alignment and identity
+ * order is observed the same way as an ordered one. Missing provisioned
+ * mailboxes retain their last observation; a missing client mailbox loses
+ * readiness so a removed connection cannot keep sending. Configuration,
+ * legacy ramp alignment and identity
  * carry go through the durable effect executor, so a lost response is
  * reconciled before the same configuration can be attempted again.
  */
@@ -106,7 +108,7 @@ export type SendingSyncCounts = Readonly<{
   listed: number;
   observed: number;
   probed: number;
-  /** Candidates the provider did not report; their rows were left alone. */
+  /** Provisioned candidates the provider did not report; their rows were left alone. */
   skipped: number;
 }>;
 
@@ -266,9 +268,10 @@ async function readBack(
 }
 
 /**
- * Configure a mailbox the provider has finished setting up: slow ramp off, the
- * stored names, and warm-up enabled and seen to succeed. The whole sequence is
- * one effect because a mailbox that has half of it is not one Provena will send
+ * Configure a mailbox the provider has finished setting up. Client connections
+ * receive only the shared sending cap and disabled slow ramp. Provisioned
+ * mailboxes also receive the stored names and verified warm-up enablement. The
+ * sequence is one effect because a mailbox that has half of it is not sent
  * from. No signature is written: Provena composes the closing into the message,
  * so the provider's account signature stays as it starts.
  */
@@ -281,14 +284,22 @@ async function performConfigure(
   const configured = await run.provider.configureMailbox(
     {
       email: candidate.email,
-      firstName: candidate.firstName,
-      lastName: candidate.lastName,
+      ...(candidate.origin === "provisioned"
+        ? { firstName: candidate.firstName, lastName: candidate.lastName }
+        : {}),
       slowRamp: false,
-      dailyLimit: 150,
+      dailyLimit:
+        candidate.origin === "client_connected"
+          ? clientConnectedInboxDailySendCap
+          : 150,
     },
     context,
   );
   if (configured.outcome !== "accepted") return configured;
+
+  if (candidate.origin === "client_connected") {
+    return Object.freeze({ externalId: candidate.email, outcome: "accepted" });
+  }
 
   const enabled = await run.provider.enableWarmup(
     { emails: [candidate.email] },
@@ -339,12 +350,19 @@ async function reconcileConfigure(
   if (
     result.mailbox === null ||
     result.mailbox.slowRampEnabled !== false ||
-    result.mailbox.dailyLimit !== 150 ||
-    identityDiffers(candidate, result.mailbox)
+    result.mailbox.dailyLimit !==
+      (candidate.origin === "client_connected"
+        ? clientConnectedInboxDailySendCap
+        : 150) ||
+    (candidate.origin === "provisioned" &&
+      identityDiffers(candidate, result.mailbox))
   ) {
     return Object.freeze({ observedAt, state: "absent" });
   }
-  if (result.mailbox.warmupStatus === "active") {
+  if (
+    candidate.origin === "client_connected" ||
+    result.mailbox.warmupStatus === "active"
+  ) {
     return Object.freeze({
       externalId: candidate.email,
       observedAt,
@@ -523,7 +541,14 @@ async function alignProviderSendingLimits(
     candidate,
     async (identity) => {
       const configured = await run.provider.configureMailbox(
-        { email: candidate.email, slowRamp: false, dailyLimit: 150 },
+        {
+          email: candidate.email,
+          slowRamp: false,
+          dailyLimit:
+            candidate.origin === "client_connected"
+              ? clientConnectedInboxDailySendCap
+              : 150,
+        },
         effectContext(run.command, identity),
       );
       return configured.outcome === "accepted"
@@ -543,7 +568,11 @@ async function alignProviderSendingLimits(
         };
       }
       const observedAt = run.command.now();
-      return result.mailbox.slowRampEnabled || result.mailbox.dailyLimit !== 150
+      return result.mailbox.slowRampEnabled ||
+        result.mailbox.dailyLimit !==
+          (candidate.origin === "client_connected"
+            ? clientConnectedInboxDailySendCap
+            : 150)
         ? { observedAt, state: "absent" }
         : { externalId: candidate.email, observedAt, state: "confirmed" };
     },
@@ -563,20 +592,21 @@ async function observeCandidate(
     now: run.command.now(),
     observation,
   });
-  if (write === null || observation === null) {
+  if (write === null) {
     run.counts.skipped += 1;
     return;
   }
 
-  await run.ports.store.recordIdentityObservation({
-    sendingInboxId: candidate.sendingInboxId,
-    identityRevision: candidate.identityRevision,
-    providerMappingId: candidate.providerMappingId,
-    email: observation.email,
-    firstName: observation.firstName,
-    lastName: observation.lastName,
-    observedAt: run.command.now(),
-  });
+  if (observation !== null)
+    await run.ports.store.recordIdentityObservation({
+      sendingInboxId: candidate.sendingInboxId,
+      identityRevision: candidate.identityRevision,
+      providerMappingId: candidate.providerMappingId,
+      email: observation.email,
+      firstName: observation.firstName,
+      lastName: observation.lastName,
+      observedAt: run.command.now(),
+    });
   const result = await run.ports.store.recordObservation(write);
   run.counts.observed += 1;
   run.ports.telemetry.record(
@@ -584,22 +614,31 @@ async function observeCandidate(
     sendingSyncObservationTelemetry(write, result),
   );
 
-  if (run.ports.observeOnly) return;
+  if (run.ports.observeOnly || observation === null) return;
   if (candidate.providerMappingId === null && !observation.setupPending) {
-    // The configuration carries the stored identity, so the observation the
-    // run holds is stale by the time it could be compared; the next run reads
-    // the provider again and carries any remaining difference.
+    // Configuration changes provider state after this observation. Only the
+    // next read can verify limits and, for provisioned mailboxes, identity.
     await configureOnce(run, candidate);
   } else {
     // Align existing accounts with the canonical provider capacity and avoid a
     // second, lower ramp after the policy starts at its full daily allowance.
     if (
       !observation.setupPending &&
-      (observation.slowRampEnabled === true || observation.dailyLimit !== 150)
+      ((candidate.origin === "client_connected"
+        ? observation.slowRampEnabled !== false
+        : observation.slowRampEnabled === true) ||
+        observation.dailyLimit !==
+          (candidate.origin === "client_connected"
+            ? clientConnectedInboxDailySendCap
+            : 150))
     ) {
       await alignProviderSendingLimits(run, candidate);
     }
-    if (!candidate.hasSent && identityDiffers(candidate, observation)) {
+    if (
+      candidate.origin === "provisioned" &&
+      !candidate.hasSent &&
+      identityDiffers(candidate, observation)
+    ) {
       await carryIdentity(run, candidate);
     }
   }
@@ -647,9 +686,13 @@ async function readChunk(
   const observedEmails = new Set(
     mailboxes.value.map((mailbox) => normalizeAddress(mailbox.email)),
   );
-  const availableEmails = emails.filter((email) =>
-    observedEmails.has(normalizeAddress(email)),
-  );
+  const availableEmails = chunk
+    .filter(
+      (candidate) =>
+        candidate.origin === "provisioned" &&
+        observedEmails.has(normalizeAddress(candidate.email)),
+    )
+    .map((candidate) => candidate.email);
   if (availableEmails.length === 0) {
     return { analytics: [], mailboxes: mailboxes.value, ok: true };
   }
@@ -781,7 +824,24 @@ export async function syncSendingInfrastructure(
   for (let offset = 0; offset < candidates.length; offset += readChunkSize) {
     if (deadlineExhausted(run)) break;
     const chunk = candidates.slice(offset, offset + readChunkSize);
-    if ((await observeChunk(run, chunk)) === "stop") break;
+    // A warm-up analytics outage must not block health observations for client
+    // mailboxes, which do not participate in warm-up.
+    const clientMailboxes = chunk.filter(
+      ({ origin }) => origin === "client_connected",
+    );
+    const provisionedMailboxes = chunk.filter(
+      ({ origin }) => origin === "provisioned",
+    );
+    if (
+      clientMailboxes.length > 0 &&
+      (await observeChunk(run, clientMailboxes)) === "stop"
+    )
+      break;
+    if (
+      provisionedMailboxes.length > 0 &&
+      (await observeChunk(run, provisionedMailboxes)) === "stop"
+    )
+      break;
   }
   return finish(run);
 }

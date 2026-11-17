@@ -57,7 +57,15 @@ are in [triage.md](triage.md). The generic provider-effect protocol is in
   `send_in_flight`, `thread_closed`, `thread_unmatched`, `no_inbound_to_answer`,
   `recipient_unverified`, `intro_not_approved`, `intro_already_sent`.
 - `claim_triage_reply_send` rechecks suppression, mailbox, recipient,
-  `send_expired` and `thread_closed`.
+  `send_expired` and `thread_closed`. It locks the inbox and reserves one unit
+  against shared mailbox/day capacity before dispatch, or refuses with
+  `mailbox_daily_limit`. The ceiling is 75 for client-connected inboxes and 150
+  for provisioned inboxes, tightened by policy, provider, ledger and scoped
+  limits. Sequence reservations, replies and introductions all count across
+  Role assignments. `budget_policy_day` and `budget_time_zone` pin the claim.
+  Confirmed sends count on their actual sent day. Unresolved claims and
+  ambiguous or unknown outcomes retain capacity on possible later days; only
+  definite refusal or proven non-delivery releases it.
 - `sendTriageReply` in `packages/application/src/triage/reply-send.ts` appends the
   sender closing and calls the provider inside `executeProviderEffect`. It never
   resends. An outcome that may hide a delivered email settles the row `ambiguous`.

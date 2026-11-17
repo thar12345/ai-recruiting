@@ -1,5 +1,7 @@
 import {
   sendingDomainStatuses,
+  isSendingInboxOrigin,
+  type SendingInboxOrigin,
   type InboxWarmupStatus,
   type SendingDomainStatus,
 } from "@provena/domain";
@@ -27,6 +29,7 @@ export { sendingDomainStatuses, type SendingDomainStatus };
  * provider: an identity that has sent is frozen.
  */
 export type SyncMailboxCandidate = Readonly<{
+  origin: SendingInboxOrigin;
   identityRevision: string;
   email: string;
   firstName: string;
@@ -34,7 +37,7 @@ export type SyncMailboxCandidate = Readonly<{
   lastHealthSyncAt: Date | null;
   lastName: string;
   providerMappingId: string | null;
-  sendingDomainId: string;
+  sendingDomainId: string | null;
   sendingInboxId: string;
   title: string;
   warmupStatus: InboxWarmupStatus;
@@ -62,6 +65,7 @@ export const observedInboxWarmupStatuses = Object.freeze([
  * before writing.
  */
 export type InboxWarmupWrite = Readonly<{
+  origin: SendingInboxOrigin;
   /** A lowercase label such as `healthy` or `connection_error`. */
   healthStatus: string;
   observedAt: Date;
@@ -74,14 +78,14 @@ export type InboxWarmupWrite = Readonly<{
   warmupHealthScore: number | null;
   warmupInboxCount: number | null;
   warmupSentCount: number | null;
-  /** Required unless the status is `not_started` or `failed`. */
+  /** Provisioned mailboxes require a clock unless `not_started` or `failed`. */
   warmupStartedAt: Date | null;
   warmupStatus: ObservedInboxWarmupStatus;
 }>;
 
 /** What was stored, after the gate and the domain's forward-only rule. */
 export type ObservationResult = Readonly<{
-  domainStatus: SendingDomainStatus;
+  domainStatus: SendingDomainStatus | null;
   inboxStatus: InboxWarmupStatus;
 }>;
 
@@ -118,7 +122,9 @@ export type ConnectionState = Readonly<{
   status: ConnectionStatus;
 }>;
 
-export type SyncBatchQuery = Readonly<{ limit: number }>;
+export type SyncBatchQuery = Readonly<{
+  limit: number;
+}>;
 
 export type ProvisionedMailbox = Readonly<{
   /** The provider's identity for the account: its address, as the provider spells it. */
@@ -147,7 +153,7 @@ export interface SendingSyncStore {
   readonly recordIdentityObservation: (
     write: MailboxIdentityObservation,
   ) => Promise<"verified" | "mismatch" | "stale">;
-  /** Live mailboxes on live domains, never-synced first, then oldest sync. */
+  /** Live company mailboxes and mailboxes on live domains, oldest sync first. */
   readonly listMailboxesForSync: (
     query: SyncBatchQuery,
   ) => Promise<readonly SyncMailboxCandidate[]>;
@@ -218,12 +224,14 @@ export function warmupStatusNeedsClock(
 
 export function isValidInboxWarmupWrite(write: InboxWarmupWrite): boolean {
   return (
+    isSendingInboxOrigin(write.origin) &&
     isUuid(write.sendingInboxId) &&
     observedInboxWarmupStatuses.includes(write.warmupStatus) &&
     typeof write.healthStatus === "string" &&
     labelPattern.test(write.healthStatus) &&
     (write.warmupStartedAt === null || isUsableDate(write.warmupStartedAt)) &&
     !(
+      write.origin === "provisioned" &&
       write.warmupStartedAt === null &&
       warmupStatusNeedsClock(write.warmupStatus)
     ) &&

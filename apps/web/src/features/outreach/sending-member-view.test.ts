@@ -17,6 +17,7 @@ const hold = (index: number, cause: string) => ({
       "mailbox_unusable",
       "mailbox_health",
       "replied_on_other_role",
+      "reply_ownership_ambiguous",
     ].includes(cause)
       ? ("known" as const)
       : ("unknown" as const),
@@ -279,6 +280,74 @@ describe("Sending member row projection", () => {
         resume: { disabledReason: null },
         reassignUnavailable: false,
       },
+    });
+  });
+
+  it.each([true, undefined])(
+    "requires reply review evidence before Resume (%s)",
+    (reviewPending) => {
+      const reviewHold = {
+        ...hold(1, "reply_ownership_ambiguous"),
+        ...(reviewPending === undefined ? {} : { reviewPending }),
+      };
+      expect(
+        projectSendingMember(
+          sendingFacetRowFixture(undefined, {
+            enrollment: sendingEnrollmentFixture({
+              state: { kind: "known", value: "paused" },
+              activeHolds: [reviewHold],
+            }),
+          }),
+        ),
+      ).toMatchObject({
+        kind: "waiting",
+        reason: "reply_ownership_pending",
+        actions: { resume: null },
+      });
+    },
+  );
+
+  it("permits explicit Resume after review while preserving other gates", () => {
+    const reviewHold = {
+      ...hold(1, "reply_ownership_ambiguous"),
+      reviewPending: false,
+    };
+    const project = (
+      extra: Parameters<typeof sendingEnrollmentFixture>[0] = {},
+    ) =>
+      projectSendingMember(
+        sendingFacetRowFixture(undefined, {
+          enrollment: sendingEnrollmentFixture({
+            state: { kind: "known", value: "paused" },
+            activeHolds: [reviewHold],
+            ...extra,
+          }),
+        }),
+      );
+    expect(project()).toMatchObject({
+      kind: "waiting",
+      reason: "reply_ownership_reviewed",
+      actions: { resume: { disabledReason: null } },
+    });
+    expect(
+      project({ activeHolds: [reviewHold, hold(2, "manual")] }),
+    ).toMatchObject({ actions: { resume: { disabledReason: "other_hold" } } });
+    expect(
+      project({ activeHolds: [reviewHold, hold(2, "replied_on_other_role")] }),
+    ).toMatchObject({ actions: { resume: { disabledReason: null } } });
+    expect(
+      project({
+        activeHolds: [
+          { ...reviewHold, reviewPending: true },
+          hold(2, "replied_on_other_role"),
+        ],
+      }),
+    ).toMatchObject({ actions: { resume: null } });
+    expect(project({ mailboxReleasable: false })).toMatchObject({
+      actions: { resume: { disabledReason: "mailbox_not_releasable" } },
+    });
+    expect(project({ latestControl: control("stop") })).toMatchObject({
+      actions: { resume: null },
     });
   });
 

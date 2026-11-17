@@ -1,3 +1,4 @@
+import type { HistoricalReplyReviewsState } from "./triage-action-state";
 import type { TriageMessageBodies } from "./message-body-view";
 
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
@@ -234,6 +235,7 @@ export type TriageRowSecondLine =
   | Readonly<{ kind: "empty" }>;
 
 export type TriageInboxRowView = Readonly<{
+  pendingHistoricalReplyReview?: true;
   candidateName: string | null;
   conversationId: string;
   lastActivityAt: string;
@@ -279,6 +281,9 @@ export function toTriageInboxRowView(
   options: Readonly<{ showClosed: boolean }>,
 ): TriageInboxRowView {
   return Object.freeze({
+    ...(row.pendingHistoricalReplyReview === true
+      ? { pendingHistoricalReplyReview: true as const }
+      : {}),
     candidateName: row.candidateName,
     conversationId: row.conversationId,
     lastActivityAt: row.lastActivityAt,
@@ -607,6 +612,7 @@ export type TriageReplyNotSentReason =
   | "expired"
   | "lost"
   | "mailbox_unusable"
+  | "mailbox_daily_limit"
   | "person_suppressed"
   | "provider_disconnected"
   | "provider_refused"
@@ -631,6 +637,7 @@ export function toTriageReplyNotSentReason(
   switch (code) {
     case "person_suppressed":
     case "mailbox_unusable":
+    case "mailbox_daily_limit":
     case "provider_disconnected":
     case "recipient_unverified":
     case "thread_closed":
@@ -992,6 +999,7 @@ export type TriageThreadViewModel = Readonly<{
   clientDelivery?: SubmissionDeliveryState;
   /** Sanitized sequence presentation prepared only by the server loader. */
   messageBodies?: TriageMessageBodies;
+  historicalReviews?: HistoricalReplyReviewsState;
   banners: readonly TriageBanner[];
   /** The header overflow's Classify again (§C). */
   classifyAgainOffered: boolean;

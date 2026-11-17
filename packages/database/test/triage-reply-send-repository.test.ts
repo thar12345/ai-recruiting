@@ -650,6 +650,24 @@ describe("claimTriageReplySend refusing an unverified recipient", () => {
     ).resolves.toStrictEqual({ code: "send_expired", outcome: "refused" });
   });
 
+  it("maps mailbox_daily_limit at claim", async () => {
+    const { port } = repository([
+      {
+        ...emptyClaim,
+        outcome: "refused",
+        refusalCode: "mailbox_daily_limit",
+        sendId: ids.send,
+      },
+    ]);
+
+    await expect(
+      port.claimTriageReplySend({ now, sendId: ids.send }),
+    ).resolves.toStrictEqual({
+      code: "mailbox_daily_limit",
+      outcome: "refused",
+    });
+  });
+
   it("maps recipient_unverified at claim", async () => {
     const { port } = repository([
       {

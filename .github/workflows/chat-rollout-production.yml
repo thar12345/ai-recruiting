@@ -100,7 +100,10 @@ jobs:
               ;;
             enroll | withdraw)
               test -n "${CHAT_PILOT_MEMBER_EMAILS}"
-              mapfile -t emails < <(printf '%s\n' "${CHAT_PILOT_MEMBER_EMAILS}" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | sed -e '/^$/d')
+              emails=()
+              while IFS= read -r email; do
+                emails+=("${email}")
+              done < <(printf '%s\n' "${CHAT_PILOT_MEMBER_EMAILS}" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | sed -e '/^$/d')
               test "${#emails[@]}" -ge 1
               pnpm db:sourcing-counts --environment production --write "${before}"
               for email in "${emails[@]}"; do

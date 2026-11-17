@@ -121,11 +121,13 @@ describe("M12 observation routing", () => {
       sequenceEnrollmentId: match.sequenceEnrollmentId,
     });
     expect(test.findEnrollment).toHaveBeenCalledWith({
+      kind: "send",
       leadEmail: "candidate@example.com",
       mailboxAddress: "sender@example.com",
       providerCampaignId: "campaign-1",
       providerConnectionId: "connection-1",
       provenaEnrollmentId: match.sequenceEnrollmentId,
+      replySenderEmail: null,
       workspaceId: "workspace-1",
     });
   });

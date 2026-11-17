@@ -34,7 +34,9 @@ test.describe("Outreach Members bounce acknowledgement", () => {
         page.getByRole("region", { name: members.title, exact: true }),
       );
     const header = () =>
-      page.getByTestId("members-card").locator('[data-slot="card-header"]');
+      page
+        .getByRole("region", { name: members.title, exact: true })
+        .locator('[data-slot="card-header"]');
 
     for (const width of [320, 768, 1280]) {
       await page.setViewportSize({ width, height: 900 });

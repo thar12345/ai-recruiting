@@ -1,3 +1,4 @@
+import type { SendingInboxOrigin } from "./sending-inbox-origin.ts";
 import type { InboxWarmupStatus } from "./inbox-warmup.ts";
 import {
   deriveEffectSubject,
@@ -63,6 +64,7 @@ export type ObservedWarmupAnalytics = Readonly<{
 }>;
 
 export type InboxObservationCandidate = Readonly<{
+  origin: SendingInboxOrigin;
   sendingInboxId: string;
   warmupStatus: InboxWarmupStatus;
 }>;
@@ -75,6 +77,8 @@ export type ProjectedInboxWarmupStatus = Exclude<InboxWarmupStatus, "retired">;
  * mailbox is not sendable without re-reading the provider.
  */
 export type InboxHealthStatus =
+  | "maintenance"
+  | "paused"
   | "banned"
   | "connection_error"
   | "healthy"
@@ -85,6 +89,7 @@ export type InboxHealthStatus =
   | "suspended";
 
 export type InboxObservationProjection = Readonly<{
+  origin: SendingInboxOrigin;
   healthStatus: InboxHealthStatus;
   observedAt: Date;
   providerReportedDailyCap: number | null;
@@ -190,24 +195,39 @@ function mapStatuses(observation: ObservedMailbox): Readonly<{
  * Translate one observation into the write the sync stores, or null when
  * nothing should be written.
  *
- * Null is the answer whenever the provider reports no account: a mailbox the
- * provider has never seen stays `not_started`, and one it has lost keeps its
- * last observation and timestamp rather than being reset. `not_started` is
+ * A missing provisioned account keeps its last observation. A missing connected
+ * account is unavailable immediately, so a disconnected client mailbox cannot
+ * retain a ready observation. `not_started` is
  * only ever written when the provider reports the account and it carries no
  * warm-up clock, which is what a freshly ordered account looks like.
  *
  * While the provider is still setting the account up the candidate's own
  * status is kept and `setupPending` marks the write, which holds the domain
  * at `provisioning`; the projection never advances a mailbox on a pending
- * setup. `ready` is never produced here: the store decides readiness from the
- * clock and the score under the stored policy.
+ * setup. Provisioned inbox readiness is decided by the store from the clock
+ * and score. Connected inboxes use operational account health instead.
  */
 export function projectInboxObservation(
   input: ProjectInboxObservationInput,
 ): InboxObservationProjection | null {
   const { analytics, candidate, now, observation } = input;
-  if (observation === null || candidate.warmupStatus === "retired") {
-    return null;
+  if (candidate.warmupStatus === "retired") return null;
+  if (observation === null) {
+    if (candidate.origin === "provisioned") return null;
+    return Object.freeze({
+      origin: candidate.origin,
+      healthStatus: "connection_error",
+      observedAt: now,
+      providerReportedDailyCap: null,
+      sendingInboxId: candidate.sendingInboxId,
+      setupPending: false,
+      slowRampEnabled: false,
+      warmupHealthScore: null,
+      warmupInboxCount: null,
+      warmupSentCount: null,
+      warmupStartedAt: null,
+      warmupStatus: "paused",
+    });
   }
 
   const warmupStartedAt = usableDate(observation.warmupStartedAt);
@@ -217,6 +237,16 @@ export function projectInboxObservation(
   if (observation.setupPending) {
     healthStatus = "setup_pending";
     warmupStatus = candidate.warmupStatus;
+  } else if (candidate.origin === "client_connected") {
+    healthStatus =
+      observation.accountStatus === "active"
+        ? "healthy"
+        : observation.accountStatus;
+    warmupStatus =
+      observation.accountStatus === "active" &&
+      observation.slowRampEnabled === false
+        ? "ready"
+        : "paused";
   } else {
     ({ healthStatus, warmupStatus } = mapStatuses(observation));
   }
@@ -224,11 +254,16 @@ export function projectInboxObservation(
   // A status that needs the warm-up clock cannot be stored without one. The
   // provider reporting the account with no clock is exactly "warm-up not
   // started", so that is what is written, under the same health label.
-  if (needsClock(warmupStatus) && warmupStartedAt === null) {
+  if (
+    candidate.origin === "provisioned" &&
+    needsClock(warmupStatus) &&
+    warmupStartedAt === null
+  ) {
     warmupStatus = "not_started";
   }
 
   return Object.freeze({
+    origin: candidate.origin,
     healthStatus,
     observedAt: now,
     providerReportedDailyCap: boundedInteger(
@@ -238,7 +273,10 @@ export function projectInboxObservation(
     ),
     sendingInboxId: candidate.sendingInboxId,
     setupPending: observation.setupPending,
-    slowRampEnabled: observation.slowRampEnabled ?? false,
+    // The stored flag is non-nullable. Connected inboxes must prove the
+    // provider ramp is disabled; an absent reading keeps that gate closed.
+    slowRampEnabled:
+      observation.slowRampEnabled ?? candidate.origin === "client_connected",
     warmupHealthScore: boundedInteger(analytics?.healthScore, 0, 100),
     warmupInboxCount: boundedInteger(analytics?.landedInbox, 0, maximumCount),
     warmupSentCount: boundedInteger(analytics?.sent, 0, maximumCount),

@@ -316,9 +316,11 @@ export function ThreadScrollBody({ children }: { children: ReactNode }) {
 export function MessageHistory({
   thread,
   messageBodies = {},
+  afterMessage,
 }: {
   thread: TriageThreadView;
   messageBodies?: TriageMessageBodies;
+  afterMessage?: (messageId: string) => ReactNode;
 }) {
   const t = useTranslations("Product.Triage");
   const format = useFormatter();
@@ -387,6 +389,7 @@ export function MessageHistory({
               bodyView={messageBodies[message.messageId]}
               thread={thread}
             />
+            {afterMessage?.(message.messageId)}
           </li>
         ))}
       </ol>
