@@ -50,7 +50,7 @@ import {
   roleId,
   runId,
   threadId,
-} from "./results-test-fixtures";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
 
 const copy = englishMessages.Product.Role.sourcing.components.import;
 

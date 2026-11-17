@@ -295,6 +295,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-aaaa/synthetic-bbbb",
         name: "Northwind Synthetic",
+        website: "https://northwind-synthetic.example.test",
         description: "A synthetic company used only in tests.",
         foundedYear: 2018,
         headcount: 120,
@@ -315,6 +316,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-cccc/synthetic-dddd",
         name: "Contoso Synthetic",
+        website: "https://contoso-synthetic.example.test",
         description: null,
         foundedYear: null,
         headcount: null,
@@ -326,6 +328,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-eeee/synthetic-ffff",
         name: "Fabrikam Synthetic",
+        website: "https://fabrikam-synthetic.example.test",
         description: null,
         foundedYear: 2020,
         headcount: 8,
@@ -342,6 +345,7 @@ describe("Exa company search response", () => {
         providerCompanyId:
           "https://exa.ai/library/synthetic-gggg/synthetic-hhhh",
         name: "Litware Synthetic",
+        website: "https://litware-synthetic.example.test",
         description: null,
         foundedYear: 2016,
         headcount: 40,
@@ -350,6 +354,23 @@ describe("Exa company search response", () => {
         headquarters: null,
       },
     ]);
+  });
+
+  it.each([
+    [{ url: null }, null],
+    [{ url: undefined }, null],
+    [
+      { url: "https://www.northwind-synthetic.example.test/about" },
+      "https://www.northwind-synthetic.example.test/about",
+    ],
+  ])("keeps the result url as the website for %j", (override, expected) => {
+    const result = interpretExaCompanySearchResponse({
+      results: [
+        { ...syntheticExaCompanySearchResponse.results[0], ...override },
+      ],
+    });
+    if (!result.ok) throw new Error("fixture must parse");
+    expect(result.value[0]?.website).toBe(expected);
   });
 
   it("ignores extra keys such as revenueAnnual and webTraffic", () => {

@@ -23,15 +23,18 @@ import {
   sourcingChecklistPoolFieldKeys,
   sourcingChecklistRuleDepth,
   sourcingChecklistRuleKinds,
+  sourcingChecklistRuleKindsV2Only,
   sourcingChecklistSpecJsonSchema,
   sourcingChecklistSpecSchema,
   sourcingChecklistSpecV2JsonSchema,
   sourcingChecklistSpecV2Schema,
   sourcingChecklistV2Signals,
   sourcingCrustSearchSpecSchema,
+  sourcingQueryPlanMaximumResultsPerVariant,
   sourcingQueryPlanMaximumVariants,
   sourcingQueryPlanProjectedCostMicroUsd,
   sourcingQueryPlanSchema,
+  sourcingRunDefaultCostCapMicroUsd,
   sourcingSearchSignals,
   sourcingSearchSorts,
   sourcingSearchSpecSchema,
@@ -1891,7 +1894,7 @@ describe("evidence v6 and the evaluator version (PRO-343)", () => {
   });
 
   it("exports the evaluator version the database stores in evidence", () => {
-    expect(sourcingChecklistEvaluatorVersion).toBe(2);
+    expect(sourcingChecklistEvaluatorVersion).toBe(3);
   });
 
   it("accepts a v6 row with a positive integer or null evaluator version", () => {
@@ -2905,8 +2908,8 @@ describe("evidence v7 (search-provider evidence)", () => {
     ).toBe(false);
   });
 
-  it("keeps v6 readable and writes v7 under evaluator version 2", () => {
-    expect(sourcingChecklistEvaluatorVersion).toBe(2);
+  it("keeps v6 readable and writes v7 under evaluator version 3", () => {
+    expect(sourcingChecklistEvaluatorVersion).toBe(3);
     const v6Row = {
       schemaVersion: 6,
       closeness: 1,
@@ -3036,5 +3039,102 @@ describe("Zod and JSON Schema agreement (checklist v2)", () => {
     ] as const) {
       expect(defs[shared]).toBe(sourcingChecklistSpecJsonSchema.$defs[shared]);
     }
+  });
+});
+
+describe("the v2-only person_country rule", () => {
+  const requirementWith = (rule: Record<string, unknown>) =>
+    v2Requirement({ id: "in-country", label: "Located in the US", rule });
+  const personCountry = { countryCodes: ["US"], kind: "person_country" };
+
+  it("is accepted by a v2 spec, alone or inside a group", () => {
+    for (const rule of [
+      personCountry,
+      { kind: "group", op: "not", rules: [personCountry] },
+    ]) {
+      const result = sourcingChecklistSpecV2Schema.safeParse(
+        v2Spec({ requirements: [requirementWith(rule)] }),
+      );
+      expect(result.success, JSON.stringify(rule)).toBe(true);
+    }
+  });
+
+  it("refuses lowercase, empty, repeated and extra country fields", () => {
+    for (const rule of [
+      { countryCodes: ["us"], kind: "person_country" },
+      { countryCodes: [], kind: "person_country" },
+      { countryCodes: ["US", "US"], kind: "person_country" },
+      { countryCodes: ["USA"], kind: "person_country" },
+      { countryCodes: ["US"], kind: "person_country", min: 1 },
+    ]) {
+      expect(
+        sourcingChecklistSpecV2Schema.safeParse(
+          v2Spec({ requirements: [requirementWith(rule)] }),
+        ).success,
+        JSON.stringify(rule),
+      ).toBe(false);
+    }
+  });
+
+  it("is refused by a checklist v1 spec", () => {
+    const v1 = sourcingChecklistSpecSchema.safeParse({
+      definitions: [],
+      filters: [],
+      kind: "checklist",
+      notes: { answers: [], assumptions: [] },
+      ranking: [],
+      requirements: [
+        {
+          allowance: { max: null, min: null },
+          id: "in-country",
+          label: "Located in the US",
+          origin: "agent",
+          rule: personCountry,
+        },
+      ],
+      schemaVersion: 1,
+      sort: "stable",
+    });
+    expect(v1.success).toBe(false);
+  });
+
+  it("stays out of the model-facing rule kinds and both hand-written JSON schemas", () => {
+    expect(sourcingChecklistRuleKindsV2Only).toEqual(["person_country"]);
+    expect(sourcingChecklistRuleKinds).not.toContain("person_country");
+    for (const schema of [
+      sourcingChecklistSpecJsonSchema,
+      sourcingChecklistSpecV2JsonSchema,
+    ]) {
+      expect(
+        schema.$defs.checklistRulePredicate.properties.kind.enum,
+      ).not.toContain("person_country");
+    }
+  });
+
+  it("has no allowance and no bound", () => {
+    const rule = sourcingChecklistSpecV2Schema.parse(
+      v2Spec({ requirements: [requirementWith(personCountry)] }),
+    ).requirements[0]!.rule;
+    expect(sourcingChecklistAllowanceUnit(rule)).toBe("none");
+    expect(sourcingChecklistDefaultAllowance(rule)).toEqual({
+      max: null,
+      min: null,
+    });
+  });
+});
+
+describe("the largest query plan and the default run cap", () => {
+  it("projects no more than a run is allowed to spend on its variants", () => {
+    const largest = {
+      variants: Array.from(
+        { length: sourcingQueryPlanMaximumVariants },
+        () => ({
+          numResults: sourcingQueryPlanMaximumResultsPerVariant,
+        }),
+      ),
+    };
+    expect(sourcingQueryPlanProjectedCostMicroUsd(largest)).toBeLessThanOrEqual(
+      sourcingRunDefaultCostCapMicroUsd,
+    );
   });
 });

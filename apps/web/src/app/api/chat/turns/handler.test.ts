@@ -20,12 +20,17 @@ const sentry = vi.hoisted(() => ({
 vi.mock("@sentry/nextjs", () => sentry);
 
 import type { AgentProposalCreationPort } from "@provena/application";
+import {
+  emptySourcingBrief,
+  type AgentCompanyLookupRequest,
+} from "@provena/contracts";
 import type { ActiveMember } from "@provena/domain";
 import { createLogger } from "@provena/observability";
 import {
   FakeAgentModel,
   FakeAgentToolPorts,
   FakeAgentTurnStore,
+  FakeJobDescriptionResolver,
   RecordingAgentAuditContext,
   agentToolFakeIds as ids,
   assertNoPersonalData,
@@ -47,12 +52,68 @@ const member = {
   authUserId: ids.authUserId,
   id: ids.memberId,
 } as unknown as ActiveMember;
+const jobUrl = "https://jobs.example.test/payments-engineer";
 const rolesCall = {
   input: { companyId: null, status: null },
   toolName: "roles_list",
 };
 
 type Overrides = Partial<ChatTurnsHandlerDependencies>;
+
+/** A brief with the four required items answered "any", as the Member would leave it. */
+function readyBrief() {
+  const empty = emptySourcingBrief(null);
+  const anyCompanies = {
+    answer: {
+      any: true,
+      companies: [],
+      description: null,
+      quantifier: "any" as const,
+    },
+    source: "member" as const,
+    status: "answered" as const,
+  };
+  return {
+    briefJson: {
+      ...empty,
+      items: {
+        ...empty.items,
+        excluded_companies: anyCompanies,
+        location: {
+          answer: {
+            any: true,
+            countryCodes: [],
+            places: [],
+            relocationOk: null,
+            workMode: "any" as const,
+          },
+          source: "member" as const,
+          status: "answered" as const,
+        },
+        seniority: {
+          answer: {
+            any: true,
+            leadsTeam: null,
+            levels: [],
+            maxYears: null,
+            minYears: null,
+          },
+          source: "member" as const,
+          status: "answered" as const,
+        },
+        target_companies: anyCompanies,
+      },
+    },
+    source: "member" as const,
+  };
+}
+
+const proposeSearchInput = {
+  preferences: [],
+  roleId: ids.roleA1,
+  summary: "Staff engineers for payments platforms.",
+  variants: [{ numResults: 20, query: "staff engineers building payments" }],
+};
 
 function setup(
   script: readonly FakeAgentStep[] = [
@@ -72,6 +133,10 @@ function setup(
     ...options.tools,
     auditContext: audit,
   });
+  const resolver = new FakeJobDescriptionResolver(
+    { [jobUrl]: { text: "Own payments reliability." } },
+    tools,
+  );
   const logs: ChatTurnLogFields[] = [];
   const tasks: Promise<unknown>[] = [];
   const opened: string[] = [];
@@ -79,11 +144,35 @@ function setup(
     AgentProposalCreationPort["createAgentProposedAction"]
   >[0][] = [];
   const runnerTokens: string[] = [];
+  const lookups: {
+    correlationId: string;
+    request: AgentCompanyLookupRequest;
+  }[] = [];
   let closed = 0;
   let nextId = 0;
   const dependencies: ChatTurnsHandlerDependencies = {
     agentModel: () => model,
     clock: { nowMs: () => Date.now() },
+    companyLookup: async (request, correlationId) => {
+      lookups.push({ correlationId, request });
+      return {
+        companies: [
+          {
+            description: null,
+            foundedYear: null,
+            fundingTotalUsd: null,
+            headcount: null,
+            headquarters: null,
+            latestRound: null,
+            name: "Northwind Synthetic",
+            providerCompanyId: "northwind",
+          },
+        ],
+        droppedCount: 0,
+        outcome: "found",
+      };
+    },
+    jobDescriptions: resolver,
     loadConfig: () => ({
       appOrigin: origin,
       databaseUrl: "postgresql://synthetic",
@@ -130,9 +219,11 @@ function setup(
     handle: createChatTurnsHandler(dependencies),
     tools,
     logs,
+    lookups,
     model,
     opened,
     proposals,
+    resolver,
     runnerTokens,
     settled: () => Promise.all(tasks),
     store,
@@ -305,20 +396,57 @@ describe("a normal turn", () => {
     expect(audit.active).toBeNull();
   });
 
+  it("reads a job description link through the injected resolver, inside the turn's audit context", async () => {
+    const { audit, handle, resolver, settled, store, tools } = setup([
+      {
+        toolCalls: [
+          {
+            input: {
+              jobDescription: { kind: "url", url: jobUrl },
+              title: "Payments Engineer",
+            },
+            toolName: "roles_create_draft",
+          },
+        ],
+      },
+      { text: ["Created a draft."] },
+    ]);
+    const response = await handle(
+      post(body({ focus: { companyId: ids.companyA, roleId: null } })),
+    );
+    await response.text();
+    await settled();
+
+    expect(resolver.calls).toMatchObject([
+      { correlationId: testUuid(7001), sourceUrl: jobUrl },
+    ]);
+    expect(store.toolCalls[0]?.resultJson).toMatchObject({
+      data: { jobDescription: { sourceKind: "url" }, status: "draft" },
+      status: "ok",
+    });
+    const created = tools.calls.indexOf("createDraftRole");
+    expect(created).toBeGreaterThanOrEqual(0);
+    expect(tools.contextsAtCall[created]).toMatchObject({ kind: "turn" });
+    expect(audit.active).toBeNull();
+  });
+
   it("binds a proposal to the turn's fence without handing the runner token to the tool", async () => {
     const { handle, proposals, runnerTokens, settled, store } = setup(
       [
         {
           toolCalls: [
             {
-              input: { roleId: ids.roleA1, threadId: null },
-              toolName: "sourcing_run_search",
+              input: proposeSearchInput,
+              toolName: "sourcing_propose_search",
             },
           ],
         },
         { text: ["I proposed it."] },
       ],
-      { overrides: { openGates: () => ["exa_search"] } },
+      {
+        overrides: { openGates: () => ["exa_search"] },
+        tools: { sourcingBriefVersions: [readyBrief()] },
+      },
     );
     const response = await handle(
       post(body({ focus: { companyId: ids.companyA, roleId: ids.roleA1 } })),
@@ -348,14 +476,181 @@ describe("a normal turn", () => {
     }
   });
 
+  it("binds a company lookup to its own turn and call while the paid search gate is closed", async () => {
+    const { handle, lookups, settled, store } = setup(
+      [
+        {
+          toolCalls: [
+            {
+              input: {
+                numResults: 5,
+                query: "payments infrastructure startups",
+              },
+              toolName: "company_lookup",
+            },
+          ],
+        },
+        { text: ["I found one."] },
+      ],
+      {},
+    );
+    const response = await handle(post());
+    await response.text();
+    await settled();
+
+    expect(lookups).toEqual([
+      {
+        correlationId: testUuid(7001),
+        request: {
+          numResults: 5,
+          query: "payments infrastructure startups",
+          toolCallId: store.toolCalls[0]?.toolCallId,
+          turnId: store.turns[0]?.id,
+        },
+      },
+    ]);
+    expect(store.toolCalls[0]?.resultJson).toMatchObject({
+      data: { companies: [{ providerCompanyId: "northwind" }] },
+      status: "ok",
+    });
+  });
+
+  it("saves the target companies a Member names from their own lookups while the paid search gate is closed", async () => {
+    const named = [
+      { name: "Northwind Synthetic", providerCompanyId: "northwind" },
+      { name: "Contoso Synthetic", providerCompanyId: "contoso" },
+      { name: "Fabrikam Synthetic", providerCompanyId: "fabrikam" },
+    ];
+    const lookupInput = (company: { name: string }) => ({
+      input: { numResults: 3, query: company.name },
+      toolName: "company_lookup",
+    });
+    const flat = {
+      any: null,
+      companies: named,
+      countryCodes: null,
+      currency: null,
+      degreeLevels: null,
+      description: null,
+      fields: null,
+      leadsTeam: null,
+      levels: null,
+      max: null,
+      maxYears: null,
+      min: null,
+      minYears: null,
+      mustHaves: null,
+      note: null,
+      places: null,
+      quantifier: "current",
+      relocationOk: null,
+      schools: null,
+      workMode: null,
+    };
+    const lookups: AgentCompanyLookupRequest[] = [];
+    const { handle, settled, store, tools } = setup(
+      [
+        {
+          toolCalls: [
+            { input: { roleId: ids.roleA1 }, toolName: "sourcing_get_brief" },
+          ],
+        },
+        { toolCalls: named.map(lookupInput) },
+        {
+          toolCalls: [
+            {
+              input: {
+                changes: [
+                  {
+                    answer: flat,
+                    educationRequiredBy: null,
+                    item: "target_companies",
+                    origin: "member",
+                    roleBrainOrdinal: null,
+                    status: "answered",
+                  },
+                ],
+                expectedVersion: 1,
+                roleId: ids.roleA1,
+              },
+              toolName: "sourcing_update_brief",
+            },
+          ],
+        },
+        { text: ["Added all three."] },
+      ],
+      {
+        overrides: {
+          companyLookup: async (request) => {
+            lookups.push(request);
+            const company = named.find(
+              (candidate) => candidate.name === request.query,
+            );
+            return company === undefined
+              ? { code: "unavailable", outcome: "failed" }
+              : {
+                  companies: [
+                    {
+                      description: null,
+                      foundedYear: null,
+                      fundingTotalUsd: null,
+                      headcount: null,
+                      headquarters: null,
+                      latestRound: null,
+                      ...company,
+                    },
+                  ],
+                  droppedCount: 0,
+                  outcome: "found",
+                };
+          },
+        },
+        tools: {
+          groundedCompanies: named,
+          sourcingBriefVersions: [
+            { briefJson: emptySourcingBrief(null), source: "member" },
+          ],
+        },
+      },
+    );
+    const response = await handle(
+      post(
+        body({
+          focus: { companyId: ids.companyA, roleId: ids.roleA1 },
+          message: "Target Northwind, Contoso and Fabrikam Synthetic.",
+        }),
+      ),
+    );
+    await response.text();
+    await settled();
+
+    expect(store.turns[0]).toMatchObject({ status: "succeeded" });
+    expect(lookups).toEqual(
+      named.map((company, index) => ({
+        numResults: 3,
+        query: company.name,
+        toolCallId: store.toolCalls[index + 1]?.toolCallId,
+        turnId: store.turns[0]?.id,
+      })),
+    );
+    expect(new Set(lookups.map((lookup) => lookup.toolCallId)).size).toBe(3);
+    expect(tools.sourcingBriefVersions).toHaveLength(2);
+    expect(
+      tools.sourcingBriefVersions[1]?.briefJson.items.target_companies,
+    ).toMatchObject({
+      answer: { companies: named },
+      status: "answered",
+    });
+  });
+
   it("offers and runs the paid search tool only while the gate is open", async () => {
     const { handle, proposals, settled, store } = setup(
       [
         {
           toolCalls: [
             {
-              input: { roleId: ids.roleA1, threadId: null },
-              toolName: "sourcing_run_search",
+              input: proposeSearchInput,
+              toolName: "sourcing_propose_search",
             },
           ],
         },

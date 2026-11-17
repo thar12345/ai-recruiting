@@ -210,8 +210,8 @@ $fn$;
 
 grant execute on function pg_temp.capture(integer,integer,uuid) to provena_worker;
 
-select ok(exists(select 1 from app.schema_revisions where revision='20261114222927'
-  and minimum_runtime_revision='20261114222927'),'strict facet consumers require the current web runtime');
+select ok(exists(select 1 from app.schema_revisions where revision='20261117024942'
+  and minimum_runtime_revision='20261117024942'),'strict facet consumers require the current web runtime');
 select ok((select relrowsecurity from pg_catalog.pg_class where oid='app.reply_ownership_hold_obligations'::regclass),'obligations use RLS');
 select ok(not exists(select 1 from pg_catalog.unnest(array['provena_web','provena_worker','anon','authenticated','service_role']) caller(name)
   where pg_catalog.has_table_privilege(caller.name,'app.reply_ownership_hold_obligations','SELECT,INSERT,UPDATE,DELETE')),'runtime roles cannot access obligation rows directly');

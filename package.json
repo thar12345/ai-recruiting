@@ -13,6 +13,7 @@
     "build:workflows:test": "tsx scripts/test/run-provider-free.ts build-workflows",
     "members:bootstrap": "tsx scripts/members/bootstrap.ts",
     "members:chat-pilot": "tsx scripts/members/chat-pilot.ts",
+    "members:chat-rollout": "tsx scripts/members/chat-rollout.ts",
     "outreach:admit-staging-ready-pool": "tsx scripts/outreach/admit-staging-ready-pool.ts",
     "ai:spend": "tsx scripts/operators/ai-spend.ts",
     "sending-release:authority": "tsx scripts/operators/sending-release-authority.ts",
@@ -91,6 +92,7 @@
     "db:hosted:provision": "pnpm db:generate && tsx scripts/database/provision-hosted-database.ts",
     "db:reset": "pnpm supabase:start && tsx scripts/database/local-supabase-cli.ts reset",
     "db:seed": "pnpm supabase:start && tsx scripts/seed/seed.ts",
+    "db:sourcing-counts": "tsx scripts/database/sourcing-row-counts.ts",
     "db:test": "pnpm supabase:start && pnpm local:members:require-empty && tsx scripts/database/local-supabase-cli.ts test",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
@@ -121,7 +123,7 @@
     "@provena/testkit": "workspace:*"
   },
   "devDependencies": {
-    "@next/env": "16.4.1",
+    "@next/env": "16.4.6",
     "@playwright/mcp": "0.0.78",
     "@provena/config": "workspace:*",
     "@types/node": "24.13.3",

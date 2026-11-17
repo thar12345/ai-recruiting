@@ -200,6 +200,7 @@ export {
   normalizeRoleSchedulingUrl,
   roleJobDescriptionUrlMaximumCharacters,
   rolePastedJobDescriptionMaximumCharacters,
+  roleWeeklyApprovalTargetDefault,
   roleWeeklyApprovalTargetMaximum,
   roleWeeklyApprovalTargetMinimum,
   type NormalizedRoleCompanySelection,
@@ -229,9 +230,14 @@ export {
   type TranscriptSourceKind,
 } from "./role-brain-transcript.ts";
 export {
+  classifyRoleBrainApproval,
   projectRoleReadiness,
+  projectSourcingUnlock,
+  roleBrainApprovalStates,
   rolePublishChecklistIds,
+  sourcingLockReasons,
   type RoleBrainApprovalOperand,
+  type RoleBrainApprovalState,
   type RolePublishChecklistId,
   type RolePublishChecklistItem,
   type RolePublishChecklistState,
@@ -239,6 +245,8 @@ export {
   type RoleReadinessOperand,
   type RoleReadinessProjection,
   type RoleWorkspaceTabGate,
+  type SourcingLockReason,
+  type SourcingUnlockGate,
 } from "./role-readiness.ts";
 export {
   normalizeMemberEmail,
@@ -889,6 +897,36 @@ export {
   type SlackTranscriptLine,
 } from "./slack/transcript.ts";
 export { resolveCandidateNames } from "./candidate-names.ts";
+export { employerNameMatches } from "./employer-name-match.ts";
+export {
+  candidateCareerFigures,
+  type CandidateCareerFigures,
+} from "./candidate-career.ts";
+export {
+  sourcingBriefAlwaysRequiredItemKeys,
+  sourcingBriefItemKeys,
+  sourcingBriefItemRequired,
+  sourcingBriefItemStatuses,
+  sourcingBriefOpenItems,
+  sourcingBriefProgress,
+  sourcingBriefReadiness,
+  sourcingBriefSkipRefusal,
+  sourcingBriefSources,
+  type SourcingBriefItemKey,
+  type SourcingBriefItemStatus,
+  type SourcingBriefProgress,
+  type SourcingBriefReadiness,
+  type SourcingBriefRuleInput,
+  type SourcingBriefSkipRefusal,
+  type SourcingBriefSource,
+} from "./sourcing-brief.ts";
+export {
+  isSourcingRejectionStandardReason,
+  sourcingRejectionReasonBriefHints,
+  type SourcingRejectionReasonBriefHint,
+  type SourcingRejectionReasonKey,
+} from "./sourcing-brief-feedback.ts";
+export { personLocationCountry } from "./person-location.ts";
 
 export {
   clientConnectedInboxDailySendCap,

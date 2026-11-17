@@ -175,7 +175,7 @@ Neither migrations nor workers invoke it automatically.
   inbound history advances its cursor without persisting an observation.
   Historical disconnected owners remain eligible for late outreach replies.
   Provisioned mailboxes retain unmatched reply capture. The boundary is in
-  `supabase/migrations/20261115010335_guard_client_mailbox_inbound_privacy.sql`.
+  `supabase/migrations/20261117030958_guard_client_mailbox_inbound_privacy.sql`.
 - Replies use `private.find_enrollment_for_reply` to compare the provider match
   with all historical owners of that mailbox and recipient on the connection,
   including any owner of a different actual reply sender address.
@@ -200,7 +200,7 @@ Neither migrations nor workers invoke it automatically.
   confirmed pause and ordinary sending eligibility. A reviewed ambiguity hold
   may collapse into a provider-applied `replied_on_other_role` hold; that exact
   pair can Resume together. Other holds and unresolved obligations block it.
-  See `supabase/migrations/20261114222927_add_reply_ownership_followup_holds.sql`.
+  See `supabase/migrations/20261117024942_add_reply_ownership_followup_holds.sql`.
 - A hold during Resume preserves the exact in-flight effect claim and blocks
   new Resume dispatch. Release or settlement queues a compensating Stop through
   `private.queue_reply_stop_after_resume`; ambiguous outcomes need readback.

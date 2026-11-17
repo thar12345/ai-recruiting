@@ -70,14 +70,14 @@ rules are in `apps/web/eslint.config.mjs`.
 
 ## Runtime topology
 
-| Process         | Role                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------- |
-| Web app         | Product UI, server actions, `POST /api/chat/turns`, `POST /api/slack/events`, probes. |
-| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders API.                    |
-| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.                      |
-| Inngest         | Durable function runtime. Holds no business state.                                    |
-| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                                        |
-| AWS             | Backup storage only. No runtime receives AWS credentials.                             |
+| Process         | Role                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------- |
+| Web app         | Product UI, server actions, `POST /api/chat/turns`, `POST /api/slack/events`, probes.  |
+| Workflows app   | Inngest callbacks, Instantly webhook, internal sending-orders and company-lookup APIs. |
+| Supabase        | Postgres (source of truth), Auth (Google sign-in only), Storage.                       |
+| Inngest         | Durable function runtime. Holds no business state.                                     |
+| Sentry and OTLP | Error and trace sinks, one DSN per deployable.                                         |
+| AWS             | Backup storage only. No runtime receives AWS credentials.                              |
 
 How the parts talk:
 
@@ -93,17 +93,23 @@ How the parts talk:
 - Inngest to workflows: signed callbacks to `/api/inngest`, served by
   `apps/workflows/src/app/api/inngest/route.ts`.
 - Web to OpenAI: the agent chat turn only. See [agent-chat.md](agent-chat.md).
-- Web to workflows: one synchronous internal call,
-  `apps/web/src/lib/workflows/sending-orders-client.ts`. It reaches
-  `apps/workflows/src/app/api/internal/sending-orders/route.ts` with a bearer
-  `INTERNAL_SERVICE_TOKEN`.
+- Web to workflows: two synchronous internal calls, each with a bearer
+  `INTERNAL_SERVICE_TOKEN`. `apps/web/src/lib/workflows/sending-orders-client.ts`
+  reaches `apps/workflows/src/app/api/internal/sending-orders/route.ts`, and
+  `apps/web/src/lib/workflows/company-lookup-client.ts` reaches
+  `apps/workflows/src/app/api/internal/company-lookup/route.ts`, which runs the
+  agent chat's company search. The web holds no Exa key and never reaches the
+  provider.
 - Slack to web: signed events and interactions at `/api/slack/events`. See
   [slack-client-approval.md](slack-client-approval.md).
 - Instantly to workflows: webhooks at `/api/webhooks/instantly/[connectionPublicId]`.
   The handler stores the delivery before any processing. See
   [outreach-and-sending.md](outreach-and-sending.md).
 - Workflows to providers: OpenAI, Instantly, Crustdata and Slack, called only
-  from Inngest steps through adapters wired in the Inngest route. See
+  from Inngest steps through adapters wired in the Inngest route. The one
+  exception is Exa company search for the agent chat, which the company-lookup
+  route calls outside any Inngest step, once per request and never retried,
+  after the shared Exa gate admits it and a worker door records the dispatch. See
   [providers-and-integrations.md](providers-and-integrations.md).
 
 Both apps are stateless. Configuration and the Inngest client are built per
@@ -154,7 +160,8 @@ Gate names, all parsed as the exact string `1` in
 - `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
   flag opens the `exa_search` runtime gate in
   `apps/web/src/server/agent-runtime-gates.ts`: the agent is offered
-  `sourcing_run_search` and the confirm action runs only while it is open. The
+  `sourcing_propose_search` and `sourcing_find_more`, and the confirm action runs only while it is open. It does not affect
+  `company_lookup`, which the workers' `EXA_API_KEY` alone enables. The
   workers still need the key, so the flag alone spends nothing.
 
 ## Readiness probes

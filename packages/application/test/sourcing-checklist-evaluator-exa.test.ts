@@ -238,7 +238,7 @@ describe("evaluating a v5 (Exa) profile against a checklist v2 spec", () => {
     ).toBe("female");
   });
 
-  it("writes v7 evidence naming Exa and the profile schema version, under evaluator version 2", () => {
+  it("writes v7 evidence naming Exa and the profile schema version, under the current evaluator version", () => {
     const spec = specV2([
       requirement("promoted", { kind: "promotion_count", max: null, min: 1 }),
     ]);
@@ -251,7 +251,7 @@ describe("evaluating a v5 (Exa) profile against a checklist v2 spec", () => {
       provider: "exa",
       schemaVersion: 7,
     });
-    expect(sourcingChecklistEvaluatorVersion).toBe(2);
+    expect(sourcingChecklistEvaluatorVersion).toBe(3);
     expect(
       sourcingChecklistEvidenceV7Schema.safeParse(result!.checklistEvidence)
         .success,

@@ -3151,7 +3151,7 @@ async function exerciseCompanyFacts(
   if (
     firstResult.rows[0]?.band !== "match" ||
     firstResult.rows[0]?.checklist_evidence_json.schemaVersion !== 7 ||
-    firstResult.rows[0]?.checklist_evidence_json.evaluatorVersion !== 2 ||
+    firstResult.rows[0]?.checklist_evidence_json.evaluatorVersion !== 3 ||
     firstResult.rows[0]?.checklist_evidence_json.provider !== "crust" ||
     firstResult.rows[0]?.checklist_evidence_json.profileSchemaVersion !== 4 ||
     firstRequirement?.status !== "pass" ||
@@ -3671,7 +3671,7 @@ async function exerciseExaScan(
         (row) =>
           row.evidence.schemaVersion !== 7 ||
           row.evidence.provider !== "exa" ||
-          row.evidence.evaluatorVersion !== 2 ||
+          row.evidence.evaluatorVersion !== 3 ||
           row.evidence.profileSchemaVersion !== 5,
       )
     ) {

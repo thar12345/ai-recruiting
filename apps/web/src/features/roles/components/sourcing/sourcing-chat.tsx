@@ -67,7 +67,7 @@ import type {
 import { CitedText } from "@/features/chat/components/display/cited-text";
 import type { SourcingChatCardsData } from "@/features/roles/sourcing-chat-cards-data";
 
-import type { CandidateDecisionActor } from "./candidate-decision-saves";
+import type { CandidateDecisionActor } from "@/features/roles/components/candidate-review/candidate-decision-saves";
 import {
   actionsAttachedTo,
   ChatComponent,

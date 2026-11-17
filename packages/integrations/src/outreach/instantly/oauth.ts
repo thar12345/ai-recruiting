@@ -1,10 +1,11 @@
 import "server-only";
 
 import { ResponseError } from "@instantlyai/sdk";
+import { z } from "zod";
 import type {
   MailboxOAuthPort,
   MailboxOAuthResult,
-  ProviderCallContext,
+  MailboxOAuthContext,
 } from "@provena/application";
 
 import {
@@ -57,6 +58,43 @@ const unavailable = Object.freeze({
   retryAfterMs: null,
 });
 
+const workspaceSchema = z.object({ id: z.uuid() });
+
+async function assertMailboxWorkspace(
+  client: ReturnType<typeof createInstantlyClient>,
+  context: MailboxOAuthContext,
+  signal: AbortSignal,
+): Promise<void> {
+  let workspaceId: string;
+  try {
+    const response = await client.workspaces.getWorkspaceRaw({
+      signal,
+      redirect: "error",
+    });
+    workspaceId = workspaceSchema.parse(
+      await readOAuthJson(response.raw, signal),
+    ).id;
+    signal.throwIfAborted();
+  } catch (error: unknown) {
+    if (error instanceof ResponseError)
+      void error.response.body?.cancel().catch(() => undefined);
+    throw new ProviderCallError("provider_workspace_unconfirmed", {
+      kind: "unauthorized",
+      status: null,
+      retryable: false,
+      retryAfterMs: null,
+    });
+  }
+  if (workspaceId.toLowerCase() !== context.providerWorkspaceId.toLowerCase()) {
+    throw new ProviderCallError("provider_workspace_mismatch", {
+      kind: "unauthorized",
+      status: null,
+      retryable: false,
+      retryAfterMs: null,
+    });
+  }
+}
+
 export const unavailableMailboxOAuth: MailboxOAuthPort =
   Object.freeze<MailboxOAuthPort>({
     initializeGoogle: () => Promise.resolve(unavailable),
@@ -74,14 +112,19 @@ export function createInstantlyMailboxOAuth(
 
   async function execute<T>(
     method: OAuthMethod,
-    context: ProviderCallContext,
+    context: MailboxOAuthContext,
     requestValid: boolean,
     request: (signal: AbortSignal) => Promise<Readonly<{ raw: Response }>>,
     parse: (value: unknown) => T,
   ): Promise<MailboxOAuthResult<T>> {
     const startedAt = now();
     const remaining = context.deadline.getTime() - startedAt;
-    if (!requestValid || !Number.isFinite(remaining) || remaining <= 0) {
+    if (
+      !requestValid ||
+      !z.uuid().safeParse(context.providerWorkspaceId).success ||
+      !Number.isFinite(remaining) ||
+      remaining <= 0
+    ) {
       return Object.freeze({
         errorCode: "provider_request_invalid",
         kind: "invalid_request",
@@ -107,6 +150,7 @@ export function createInstantlyMailboxOAuth(
         try {
           await Promise.race([
             (async () => {
+              await assertMailboxWorkspace(client, context, signal);
               const response = await request(signal);
               statusBucket = bucketHttpStatus(response.raw.status);
               const value = parse(await readOAuthJson(response.raw, signal));
@@ -207,7 +251,11 @@ export function createInstantlyMailboxDisconnect(
   const client = createInstantlyClient({ apiKey, fetchApi: options.fetchApi });
   return {
     async disconnectMailbox(email, context) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email) || email.length > 254)
+      if (
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email) ||
+        email.length > 254 ||
+        !z.uuid().safeParse(context.providerWorkspaceId).success
+      )
         return {
           ...unavailable,
           errorCode: "provider_request_invalid",
@@ -217,6 +265,7 @@ export function createInstantlyMailboxDisconnect(
         context,
         async (signal) => {
           try {
+            await assertMailboxWorkspace(client, context, signal);
             const response = await client.accounts.delete(email, {
               signal,
               redirect: "error",

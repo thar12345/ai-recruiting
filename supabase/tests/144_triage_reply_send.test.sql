@@ -2339,8 +2339,8 @@ select is(private.sending_inbox_daily_cap(pg_temp.s(99,'inbox_id')),75,'client a
 select ok(not has_function_privilege('provena_web','private.triage_reply_day_usage(uuid,date,uuid)','execute')
  and not has_function_privilege('provena_worker','private.triage_reply_capacity_refusal(uuid)','execute'),
  'runtime callers cannot reserve budget outside the fenced claim');
-select ok(exists(select 1 from app.schema_revisions where revision='20261115004812'
- and minimum_runtime_revision='20261115004812'),'new named refusal raises the compatibility floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261117024959'
+ and minimum_runtime_revision='20261117024959'),'new named refusal raises the compatibility floor');
 select is(private.sending_day_outstanding(pg_temp.s(99,'inbox_id'),(now() at time zone (select send_time_zone from app.sending_policy where id))::date),1,
  'refused retries cannot erase the confirmed send debit');
 

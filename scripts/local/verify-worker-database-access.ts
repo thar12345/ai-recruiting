@@ -926,6 +926,7 @@ async function verifyClientMailboxSettlement(
       claimToken,
       correlationId,
       providerConnectionId,
+      providerWorkspaceId: null,
       operation: "initialize" as const,
       sessionId: null,
       email: null,

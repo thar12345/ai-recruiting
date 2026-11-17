@@ -17,6 +17,7 @@ const options: BuildAgentTurnInputOptions = {
   fullTurns: agentContextLimits.fullTurns,
   minimumTurns: agentContextLimits.minimumTurns,
   openGates: ["triage_inbox"],
+  reloadableTools: new Set(["roles_list"]),
   today: new Date("2026-11-13T08:30:00.000Z"),
 };
 
@@ -422,6 +423,50 @@ describe("buildAgentTurnInput", () => {
         ].join("\n"),
         toolCalls: [],
       },
+    ]);
+  });
+
+  it("hints a reload only for a tool in the reloadable set, and leaves a neutral line for any other", () => {
+    const stubbed = (
+      reloadableTools: ReadonlySet<string>,
+    ): readonly string[] => {
+      const messages = messagesOf(
+        build(
+          [
+            turn(1, {
+              full: false,
+              items: [
+                toolCall(11),
+                toolCall(12, {
+                  resultKind: "sourcing_brief",
+                  toolName: "sourcing_update_brief",
+                }),
+                toolCall(13, {
+                  resultKind: null,
+                  status: "proposed",
+                  toolName: "sourcing_run_search",
+                }),
+              ],
+            }),
+          ],
+          { reloadableTools },
+        ),
+      );
+      const stub = messages.find((message) => message.role === "assistant") as {
+        text: string;
+      };
+      return stub.text.split("\n");
+    };
+
+    expect(stubbed(new Set(["roles_list"]))).toEqual([
+      "[earlier: roles_list → role_list; call roles_list to reload]",
+      "[earlier: sourcing_update_brief → sourcing_brief]",
+      "[earlier: sourcing_run_search → proposed]",
+    ]);
+    expect(stubbed(new Set())).toEqual([
+      "[earlier: roles_list → role_list]",
+      "[earlier: sourcing_update_brief → sourcing_brief]",
+      "[earlier: sourcing_run_search → proposed]",
     ]);
   });
 

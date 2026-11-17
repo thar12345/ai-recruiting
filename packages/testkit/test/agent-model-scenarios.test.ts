@@ -51,11 +51,16 @@ describe("the named fake model scenarios, through the real runner", () => {
     const run = await play("proposePaidSearch", {
       ...aRoleInFocus,
       openGates: ["exa_search"],
+      sourcingBrief: "ready",
     });
 
     expect(run.turnStatus).toBe("succeeded");
     expect(run.toolCalls).toMatchObject([
-      { status: "proposed", tier: "spend", toolName: "sourcing_run_search" },
+      {
+        status: "proposed",
+        tier: "spend",
+        toolName: "sourcing_propose_search",
+      },
     ]);
     expect(run.proposalsCreated).toBe(1);
   });
@@ -64,7 +69,7 @@ describe("the named fake model scenarios, through the real runner", () => {
     const run = await play("proposePaidSearch", aRoleInFocus);
 
     expect(run.modelSteps[0]?.offeredTools).not.toContain(
-      "sourcing_run_search",
+      "sourcing_propose_search",
     );
     expect(run.turnStatus).toBe("failed");
     expect(run.errorCode).toBe("model_output_invalid");

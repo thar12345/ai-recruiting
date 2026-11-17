@@ -976,6 +976,93 @@ describe("the history", () => {
   });
 });
 
+describe("the stubs of older turns", () => {
+  const stubbedTurn = (
+    sequence: number,
+    toolName: string,
+    resultKind: string,
+  ) => ({
+    full: false,
+    items: [
+      {
+        input: null,
+        kind: "tool_call" as const,
+        modelResult: null,
+        ordinal: 1,
+        outcomeReason: null,
+        providerCallId: `call-${sequence}`,
+        resultKind,
+        status: "ok" as const,
+        toolName,
+      },
+    ],
+    memberText: `Question ${sequence}`,
+    sequence,
+    status: "succeeded" as const,
+    turnId: id(sequence),
+  });
+
+  it("hints a reload only for a read tool the turn is offered", async () => {
+    const harness = createHarness([step(text("Done"), finish())]);
+    harness.toolbox.descriptors = [rolesList, rolesUpdate];
+    harness.doors.context = emptyContext({
+      history: [
+        stubbedTurn(2, "roles_update", "role_update"),
+        stubbedTurn(1, "roles_list", "role_list"),
+      ],
+    });
+
+    await run(harness);
+
+    const sent = JSON.stringify(harness.model.requests[0]?.messages);
+    expect(sent).toContain(
+      "[earlier: roles_list → role_list; call roles_list to reload]",
+    );
+    expect(sent).toContain("[earlier: roles_update → role_update]");
+    expect(sent).not.toContain("call roles_update to reload");
+  });
+
+  it("leaves out the hint for an ai_work tool, which a refresh must not repeat", async () => {
+    const companyLookup: AgentToolDescriptor = {
+      ...rolesList,
+      name: "company_lookup",
+      resultKind: "company_lookup_results",
+      tier: "ai_work",
+    };
+    const harness = createHarness([step(text("Done"), finish())]);
+    harness.toolbox.descriptors = [rolesList, companyLookup];
+    harness.doors.context = emptyContext({
+      history: [
+        stubbedTurn(2, "company_lookup", "company_lookup_results"),
+        stubbedTurn(1, "roles_list", "role_list"),
+      ],
+    });
+
+    await run(harness);
+
+    const sent = JSON.stringify(harness.model.requests[0]?.messages);
+    expect(sent).toContain(
+      "[earlier: company_lookup → company_lookup_results]",
+    );
+    expect(sent).not.toContain("call company_lookup to reload");
+    expect(sent).toContain("call roles_list to reload");
+  });
+
+  it("leaves out the hint for a read tool that is not offered this turn", async () => {
+    const harness = createHarness([step(text("Done"), finish())]);
+    harness.toolbox.descriptors = [rolesUpdate];
+    harness.doors.context = emptyContext({
+      history: [stubbedTurn(1, "roles_list", "role_list")],
+    });
+
+    await run(harness);
+
+    const sent = JSON.stringify(harness.model.requests[0]?.messages);
+    expect(sent).toContain("[earlier: roles_list → role_list]");
+    expect(sent).not.toContain("to reload");
+  });
+});
+
 describe("a door that fails", () => {
   it("never rejects and leaves the turn to expire when no door answers", async () => {
     const harness = createHarness([step(text("Done"), finish())]);

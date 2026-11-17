@@ -138,13 +138,14 @@ export type ClientMailboxWorkClaim = Readonly<{
   correlationId: string;
   operation: "initialize" | "poll" | "disconnect";
   providerConnectionId: string;
+  providerWorkspaceId: string | null;
   email: string | null;
   sessionId: string | null;
 }>;
 export interface ClientMailboxDisconnectPort {
   disconnectMailbox(
     email: string,
-    context: import("./outreach-ports.ts").ProviderCallContext,
+    context: import("./mailbox-oauth-port.ts").MailboxOAuthContext,
   ): Promise<MailboxOAuthResult<Readonly<{ status: "disconnected" }>>>;
 }
 export type ClientMailboxProviderResult = MailboxOAuthResult<
@@ -169,7 +170,18 @@ export async function processClientMailboxConnection(
 ): Promise<Readonly<{ outcome: "idle" | "settled"; recordId: string | null }>> {
   const claim = await repository.claimClientMailboxWork();
   if (claim === null) return { outcome: "idle", recordId: null };
+  if (claim.providerWorkspaceId === null) {
+    await repository.settleClientMailboxWork(claim, {
+      outcome: "rejected",
+      errorCode: "provider_connection_unavailable",
+      kind: "unauthorized",
+      retryable: false,
+      retryAfterMs: null,
+    });
+    return { outcome: "settled", recordId: claim.id };
+  }
   const context = {
+    providerWorkspaceId: claim.providerWorkspaceId,
     correlationId: claim.correlationId,
     deadline: new Date(now().getTime() + 10_000),
     idempotencyKey: claim.id,

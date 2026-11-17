@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { checkSourcingProposalForSave } from "../src/sourcing-proposal-check.ts";
-import { sourcingChecklistSpecV2Schema } from "@provena/contracts";
+import {
+  sourcingChecklistSpecV2Schema,
+  sourcingRunDefaultCostCapMicroUsd,
+} from "@provena/contracts";
+import { checkSourcingChatEnvelopeV6 } from "../src/sourcing-chat-turn-v6.ts";
 import {
   employerRule,
+  envelope,
   predicate,
   proposalPayload,
   requirement,
@@ -11,6 +16,7 @@ import {
 } from "./sourcing-chat-v6-fixtures.ts";
 
 const grounded = new Map([["synthetic-company-1", "Northwind Synthetic 1"]]);
+const maximumCostMicroUsd = sourcingRunDefaultCostCapMicroUsd;
 
 const withEmployer = (
   ids: readonly string[],
@@ -28,7 +34,7 @@ describe("checkSourcingProposalForSave", () => {
       proposalPayload(
         withEmployer(["synthetic-company-1"], ["a guess at the name"]),
       ),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -42,7 +48,7 @@ describe("checkSourcingProposalForSave", () => {
   it("names an ungrounded company id and offers a repair", () => {
     const result = checkSourcingProposalForSave(
       proposalPayload(withEmployer(["made-up-id"], ["Made Up Co"])),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -59,7 +65,7 @@ describe("checkSourcingProposalForSave", () => {
     );
     const result = checkSourcingProposalForSave(
       proposalPayload(withEmployer(["carried-id"], ["Carried Co"])),
-      { baseSpec: base, grounded: new Map() },
+      { baseSpec: base, grounded: new Map(), maximumCostMicroUsd },
     );
     expect(result.ok).toBe(true);
   });
@@ -70,7 +76,7 @@ describe("checkSourcingProposalForSave", () => {
     );
     const result = checkSourcingProposalForSave(
       proposalPayload(withEmployer(["carried-id"], ["A guess at the name"])),
-      { baseSpec: base, grounded: new Map() },
+      { baseSpec: base, grounded: new Map(), maximumCostMicroUsd },
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -85,7 +91,7 @@ describe("checkSourcingProposalForSave", () => {
     );
     const result = checkSourcingProposalForSave(
       proposalPayload(withEmployer(["synthetic-company-1"], ["Old Name"])),
-      { baseSpec: base, grounded },
+      { baseSpec: base, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -97,7 +103,7 @@ describe("checkSourcingProposalForSave", () => {
   it("refuses a payload that is not a v2 proposal", () => {
     const result = checkSourcingProposalForSave(
       proposalPayload(specV2({ schemaVersion: 1 })),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -107,7 +113,7 @@ describe("checkSourcingProposalForSave", () => {
   it("refuses an addition that passes the end of the text", () => {
     const result = checkSourcingProposalForSave(
       proposalPayload(specV2(), { additions: [{ end: 9_999, start: 0 }] }),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -121,7 +127,7 @@ describe("checkSourcingProposalForSave", () => {
     }));
     const result = checkSourcingProposalForSave(
       proposalPayload(specV2({ queryPlan: { schemaVersion: 1, variants } })),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -142,7 +148,7 @@ describe("checkSourcingProposalForSave", () => {
             },
           }),
         ),
-        { baseSpec: null, grounded },
+        { baseSpec: null, grounded, maximumCostMicroUsd },
       );
       expect(result.ok).toBe(false);
       if (result.ok) return;
@@ -165,7 +171,7 @@ describe("checkSourcingProposalForSave", () => {
           ],
         }),
       ),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(true);
   });
@@ -181,7 +187,7 @@ describe("checkSourcingProposalForSave", () => {
           proposalPayload(
             specV2({ requirements: [requirement("protected", rule, origin)] }),
           ),
-          { baseSpec: null, grounded },
+          { baseSpec: null, grounded, maximumCostMicroUsd },
         );
         expect(result.ok).toBe(false);
         if (result.ok) continue;
@@ -211,7 +217,7 @@ describe("checkSourcingProposalForSave", () => {
           ],
         }),
       ),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(true);
   });
@@ -240,7 +246,7 @@ describe("checkSourcingProposalForSave", () => {
           ],
         }),
       ),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -267,14 +273,14 @@ describe("checkSourcingProposalForSave", () => {
           ],
         }),
       ),
-      { baseSpec: null, grounded },
+      { baseSpec: null, grounded, maximumCostMicroUsd },
     );
     expect(result.ok).toBe(true);
   });
 
   it("refuses a plan projected above the cost ceiling it is given", () => {
-    // 25 variants of 100 results project to $2.425 -- inside the run cap's own
-    // $10 ceiling, so a tighter ceiling is the only way to reach this refusal.
+    // 25 variants of 100 results project to $2.425, inside the default run cap,
+    // so a tighter ceiling is the only way to reach this refusal.
     const variants = Array.from({ length: 25 }, (_, index) => ({
       numResults: 100,
       query: `account executive in synthetic city variant ${String(index)}`,
@@ -284,6 +290,7 @@ describe("checkSourcingProposalForSave", () => {
       checkSourcingProposalForSave(proposalPayload(spec), {
         baseSpec: null,
         grounded,
+        maximumCostMicroUsd,
       }).ok,
     ).toBe(true);
     const result = checkSourcingProposalForSave(proposalPayload(spec), {
@@ -320,10 +327,48 @@ describe("checkSourcingProposalForSave", () => {
           ["synthetic-company-1", "Same Name"],
           ["synthetic-company-2", "Same Name"],
         ]),
+        maximumCostMicroUsd,
       },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.detail.reason).toBe("proposal_regrounded_invalid");
+  });
+});
+
+describe("checkSourcingChatEnvelopeV6 cost cap", () => {
+  const largestPlan = () =>
+    specV2({
+      queryPlan: {
+        schemaVersion: 1,
+        variants: Array.from({ length: 25 }, (_, index) => ({
+          numResults: 100,
+          query: `account executive in synthetic city variant ${String(index)}`,
+        })),
+      },
+    });
+  const proposal = () =>
+    envelope({ kind: "proposal", proposal: proposalPayload(largestPlan()) });
+  const context = (cap: number) => ({
+    answeringQuestions: false,
+    baseSpec: null,
+    grounded,
+    maximumCostMicroUsd: cap,
+  });
+
+  it("holds the old chat's proposal to the cap it is given, not a looser ceiling", () => {
+    const refused = checkSourcingChatEnvelopeV6(
+      proposal(),
+      context(sourcingRunDefaultCostCapMicroUsd - 500_000),
+    );
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.detail).toEqual({ reason: "query_plan_over_cost_cap" });
+    expect(
+      checkSourcingChatEnvelopeV6(
+        proposal(),
+        context(sourcingRunDefaultCostCapMicroUsd),
+      ).ok,
+    ).toBe(true);
   });
 });

@@ -7,6 +7,50 @@ const id = "10000000-0000-4000-8000-000000000001";
 const actor = { actorMemberId: id, actorAuthUserId: id };
 const error = () => new Error("database_unavailable");
 describe("client mailbox database boundary", () => {
+  it.each([null, id])(
+    "reads the canonical workspace binding %s",
+    async (providerWorkspaceId) => {
+      const value = {
+        id,
+        claimToken: id,
+        correlationId: id,
+        operation: "initialize",
+        providerConnectionId: id,
+        providerWorkspaceId,
+        sessionId: null,
+        email: null,
+      };
+      const execute = vi.fn().mockResolvedValue([{ value }]);
+      expect(
+        await createClientMailboxWorkerRepository(
+          execute,
+          error,
+        ).claimClientMailboxWork(),
+      ).toEqual(value);
+    },
+  );
+  it.each([undefined, "malformed"])(
+    "rejects missing or malformed workspace identity %s",
+    async (providerWorkspaceId) => {
+      const value = {
+        id,
+        claimToken: id,
+        correlationId: id,
+        operation: "initialize",
+        providerConnectionId: id,
+        providerWorkspaceId,
+        sessionId: null,
+        email: null,
+      };
+      const execute = vi.fn().mockResolvedValue([{ value }]);
+      await expect(
+        createClientMailboxWorkerRepository(
+          execute,
+          error,
+        ).claimClientMailboxWork(),
+      ).rejects.toThrow("database_unavailable");
+    },
+  );
   it("rejects malformed capabilities without database access", async () => {
     const execute = vi.fn();
     const repository = createClientMailboxRepository(execute, error);
@@ -121,6 +165,7 @@ describe("client mailbox database boundary", () => {
           correlationId: id,
           operation: "unknown",
           providerConnectionId: id,
+          providerWorkspaceId: id,
           sessionId: "private-session",
           email: null,
         },

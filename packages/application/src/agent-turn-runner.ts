@@ -669,11 +669,23 @@ export async function runAgentTurn(
         loaded.outcome === "stopped" ? stoppedOutcome : lostOutcome,
       );
     const { context } = loaded;
+    // Offered now, not by catalogue tier: a read tool that is not offered this
+    // turn would be a hint the model cannot follow.
+    const reloadableTools = new Set(
+      deps.toolbox
+        .offered({
+          companyId: context.conversation.companyId,
+          roleId: context.conversation.roleId,
+        })
+        .filter((tool) => tool.tier === "read")
+        .map((tool) => tool.name),
+    );
     const input = buildAgentTurnInput(context, {
       budgetTokens: agentContextLimits.budgetTokens,
       fullTurns: agentContextLimits.fullTurns,
       minimumTurns: agentContextLimits.minimumTurns,
       openGates: deps.toolbox.openGates,
+      reloadableTools,
       today: new Date(deps.clock.nowMs()),
     });
     if (!input.ok) return finish(await failTurn(input.error.code));

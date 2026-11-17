@@ -6,6 +6,7 @@ import {
   beginAgentToolCall,
   completeAgentTurn,
   failAgentTurn,
+  findAgentConversationForRole,
   listAgentConversations,
   loadAgentConversation,
   loadAgentConversationHead,
@@ -59,6 +60,7 @@ const port = () => {
       stopAgentTurn: call,
       loadAgentConversation: call,
       loadAgentConversationHead: call,
+      findAgentConversationForRole: call,
       listAgentConversations: call,
       renameAgentConversation: call,
       archiveAgentConversation: call,
@@ -390,6 +392,27 @@ describe("agent conversation commands", () => {
         loadAgentConversationHead(ports, {
           ...actor,
           conversationId: id(5),
+          ...patch,
+        }),
+      ).resolves.toEqual({ outcome: "invalid_request" });
+    }
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it("validates the find of a Role's conversation", async () => {
+    const { call, conversation: ports } = port();
+    await findAgentConversationForRole(ports, { ...actor, roleId: id(6) });
+    expect(call).toHaveBeenCalledTimes(1);
+    for (const patch of [
+      { roleId: "nope" },
+      { roleId: "" },
+      { actorMemberId: "nope" },
+      { actorAuthUserId: "" },
+    ]) {
+      await expect(
+        findAgentConversationForRole(ports, {
+          ...actor,
+          roleId: id(6),
           ...patch,
         }),
       ).resolves.toEqual({ outcome: "invalid_request" });

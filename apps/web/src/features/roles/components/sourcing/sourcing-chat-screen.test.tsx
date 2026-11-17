@@ -60,8 +60,8 @@ import {
   reviewRun,
   row as cardRow,
   run as cardsRun,
-} from "./results-test-fixtures";
-import { CalibrationDisclosure } from "./calibration-disclosure";
+} from "@/features/roles/components/candidate-review/results-test-fixtures";
+import { CalibrationDisclosure } from "@/features/roles/components/calibration/calibration-disclosure";
 import { SourcingChatScreen } from "./sourcing-chat-screen";
 
 const roleId = "11111111-1111-4111-8111-111111111111";

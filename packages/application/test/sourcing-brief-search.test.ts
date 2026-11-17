@@ -1,0 +1,506 @@
+import {
+  emptySourcingBrief,
+  sourcingChecklistSpecV2Schema,
+  sourcingRunDefaultCostCapMicroUsd,
+  type SourcingBriefV1,
+} from "@provena/contracts";
+import { describe, expect, it } from "vitest";
+
+import {
+  compileSourcingBriefSearch,
+  type SourcingBriefSearchModelInput,
+} from "../src/index.ts";
+
+const versionId = "11111111-1111-4111-8111-111111111111";
+type Items = SourcingBriefV1["items"];
+
+const answered = <T>(
+  answer: T,
+  source: "agent" | "member" = "member",
+): Readonly<{ answer: T; source: "agent" | "member"; status: "answered" }> => ({
+  answer,
+  source,
+  status: "answered",
+});
+
+const companies = (
+  list: readonly (readonly [string, string])[],
+  quantifier: "any" | "current" = "any",
+) => ({
+  any: false,
+  companies: list.map(([providerCompanyId, name]) => ({
+    name,
+    providerCompanyId,
+  })),
+  description: null,
+  quantifier,
+});
+
+const anyCompanies = {
+  any: true,
+  companies: [],
+  description: null,
+  quantifier: "any" as const,
+};
+
+function readyBrief(overrides: Partial<Items> = {}): SourcingBriefV1 {
+  const empty = emptySourcingBrief(versionId);
+  return {
+    ...empty,
+    items: {
+      ...empty.items,
+      excluded_companies: answered(anyCompanies),
+      location: answered({
+        any: true,
+        countryCodes: [],
+        places: [],
+        relocationOk: null,
+        workMode: "any",
+      }),
+      seniority: answered({
+        any: true,
+        leadsTeam: null,
+        levels: [],
+        maxYears: null,
+        minYears: null,
+      }),
+      target_companies: answered(anyCompanies),
+      ...overrides,
+    } as Items,
+  };
+}
+
+const input = (
+  overrides: Partial<SourcingBriefSearchModelInput> = {},
+): SourcingBriefSearchModelInput => ({
+  preferences: [],
+  summary: "Account executives for a synthetic analytics company.",
+  variants: [
+    {
+      numResults: 50,
+      query: "account executives selling analytics software in Synthetic City",
+    },
+  ],
+  ...overrides,
+});
+
+const context = {
+  grounded: new Map([
+    ["exa-1", "Acme Corporation"],
+    ["exa-2", "Globex"],
+    ["exa-9", "Initech"],
+  ]),
+  maximumCostMicroUsd: sourcingRunDefaultCostCapMicroUsd,
+};
+
+function compiled(brief: SourcingBriefV1, model = input()) {
+  const result = compileSourcingBriefSearch(brief, model, context);
+  if (!result.ok) throw new Error(`refused: ${result.refusal.reason}`);
+  return result;
+}
+
+describe("compiling a brief into a search", () => {
+  it("makes a valid spec with no requirement when every item answers any", () => {
+    const { spec, promptText } = compiled(readyBrief());
+    expect(sourcingChecklistSpecV2Schema.safeParse(spec).success).toBe(true);
+    expect(spec.requirements).toEqual([]);
+    expect(spec.ranking).toEqual([]);
+    expect(spec.definitions).toEqual([]);
+    expect(spec.queryPlan.variants).toHaveLength(1);
+    expect(promptText).toBe(input().summary);
+  });
+
+  it("turns the company answers into an employer rule and a not group, under the lookup's names", () => {
+    const { spec } = compiled(
+      readyBrief({
+        excluded_companies: answered(companies([["exa-9", "initech guess"]])),
+        target_companies: answered(
+          companies(
+            [
+              ["exa-1", "acme guess"],
+              ["exa-2", "globex guess"],
+            ],
+            "current",
+          ),
+        ),
+      }),
+    );
+    expect(spec.requirements.map((requirement) => requirement.id)).toEqual([
+      "brief-target-companies",
+      "brief-excluded-companies",
+    ]);
+    expect(spec.requirements[0]?.rule).toMatchObject({
+      companyIds: ["exa-1", "exa-2"],
+      kind: "employer",
+      quantifier: "current",
+      values: ["Acme Corporation", "Globex"],
+    });
+    expect(spec.requirements[1]?.rule).toMatchObject({
+      kind: "group",
+      op: "not",
+    });
+  });
+
+  it("maps a country list to person_country and keeps the Member as the origin", () => {
+    const { spec } = compiled(
+      readyBrief({
+        location: answered({
+          any: false,
+          countryCodes: ["US", "CA"],
+          places: [],
+          relocationOk: null,
+          workMode: "remote",
+        }),
+      }),
+    );
+    expect(spec.requirements).toHaveLength(1);
+    expect(spec.requirements[0]).toMatchObject({
+      origin: "member",
+      rule: { countryCodes: ["US", "CA"], kind: "person_country" },
+    });
+  });
+
+  it("makes years a years_of_experience rule with the default allowance and level one judgement", () => {
+    const { spec } = compiled(
+      readyBrief({
+        seniority: answered(
+          {
+            any: false,
+            leadsTeam: true,
+            levels: ["senior", "lead"],
+            maxYears: 8,
+            minYears: 5,
+          },
+          "agent",
+        ),
+      }),
+    );
+    expect(spec.requirements).toEqual([
+      {
+        allowance: { max: 2, min: 1 },
+        id: "brief-seniority-years",
+        label: "5 to 8 years of experience",
+        origin: "agent",
+        rule: { kind: "years_of_experience", max: 8, min: 5 },
+      },
+      {
+        allowance: { max: null, min: null },
+        id: "brief-seniority-level",
+        label: "Works at the senior or lead level and leads a team",
+        origin: "agent",
+        rule: {
+          kind: "judgement",
+          text: "Works at the senior or lead level and leads a team",
+        },
+      },
+    ]);
+  });
+
+  it("treats a minimum of zero years as no bound", () => {
+    const { spec } = compiled(
+      readyBrief({
+        seniority: answered({
+          any: false,
+          leadsTeam: false,
+          levels: [],
+          maxYears: null,
+          minYears: 0,
+        }),
+      }),
+    );
+    expect(spec.requirements.map((requirement) => requirement.id)).toEqual([
+      "brief-seniority-level",
+    ]);
+    expect(spec.requirements[0]?.rule).toEqual({
+      kind: "judgement",
+      text: "Does not lead a team",
+    });
+  });
+
+  it("requires schools and a degree judgement when a Brain item requires education", () => {
+    const { spec } = compiled(
+      readyBrief({
+        education: {
+          answer: {
+            degreeLevels: ["bachelor", "master"],
+            fields: ["computer science"],
+            schools: ["Synthetic University"],
+          },
+          requiredBecause: { kind: "member" },
+          source: "member",
+          status: "answered",
+        },
+      }),
+    );
+    expect(spec.requirements.map((requirement) => requirement.rule)).toEqual([
+      { kind: "school", values: ["Synthetic University"] },
+      {
+        kind: "judgement",
+        text: "Holds a bachelor's degree or master's degree in computer science",
+      },
+    ]);
+    expect(spec.ranking).toEqual([]);
+  });
+
+  it("ranks education instead of requiring it when nothing requires it", () => {
+    const { spec } = compiled(
+      readyBrief({
+        education: {
+          answer: {
+            degreeLevels: ["master"],
+            fields: [],
+            schools: ["Synthetic University"],
+          },
+          requiredBecause: null,
+          source: "member",
+          status: "answered",
+        },
+      }),
+    );
+    expect(spec.requirements).toEqual([]);
+    expect(spec.ranking).toEqual([
+      {
+        companyIds: null,
+        kind: "judgement",
+        max: null,
+        min: null,
+        signal: null,
+        text: "Holds a master's degree; studied at Synthetic University",
+        values: null,
+        weight: "medium",
+      },
+    ]);
+  });
+
+  it("makes each must-have a judgement requirement with its own origin and never compiles compensation", () => {
+    const { spec } = compiled(
+      readyBrief({
+        compensation: answered({
+          currency: "USD",
+          max: 200_000,
+          min: 150_000,
+          note: null,
+        }),
+        must_haves: answered({
+          mustHaves: [
+            { origin: "member", text: "Has sold to banks" },
+            { origin: "role_brain", text: "Has run a sales team" },
+            { origin: "member", text: "Has sold to banks" },
+          ],
+        }),
+      }),
+    );
+    expect(
+      spec.requirements.map((requirement) => [
+        requirement.id,
+        requirement.origin,
+        requirement.rule,
+      ]),
+    ).toEqual([
+      [
+        "brief-must-have-1",
+        "member",
+        { kind: "judgement", text: "Has sold to banks" },
+      ],
+      [
+        "brief-must-have-2",
+        "agent",
+        { kind: "judgement", text: "Has run a sales team" },
+      ],
+    ]);
+    expect(JSON.stringify(spec)).not.toContain("150000");
+  });
+
+  it("adds the agent's preferences as ranking, deduplicated and capped at five", () => {
+    const { spec } = compiled(
+      readyBrief(),
+      input({
+        preferences: [
+          "Fintech experience",
+          "Fintech experience",
+          "Startup experience",
+          "Enterprise sales",
+          "Open source",
+          "Public speaking",
+          "Writes publicly",
+        ],
+      }),
+    );
+    expect(spec.ranking.map((criterion) => criterion.text)).toEqual([
+      "Fintech experience",
+      "Startup experience",
+      "Enterprise sales",
+      "Open source",
+    ]);
+  });
+
+  it("refuses a brief that is not ready", () => {
+    const result = compileSourcingBriefSearch(
+      emptySourcingBrief(versionId),
+      input(),
+      context,
+    );
+    expect(result).toEqual({
+      ok: false,
+      refusal: { reason: "brief_not_ready" },
+    });
+  });
+
+  it("refuses more than twelve judgement criteria, or more than twelve requirements", () => {
+    const mustHaves = Array.from({ length: 10 }, (_, index) => ({
+      origin: "member" as const,
+      text: `Must have number ${String(index)}`,
+    }));
+    const brief = readyBrief({ must_haves: answered({ mustHaves }) });
+    expect(
+      compileSourcingBriefSearch(
+        brief,
+        input({ preferences: ["One", "Two"] }),
+        context,
+      ).ok,
+    ).toBe(true);
+    const tooMany = compileSourcingBriefSearch(
+      brief,
+      input({ preferences: ["One", "Two", "Three"] }),
+      context,
+    );
+    expect(tooMany).toEqual({
+      ok: false,
+      refusal: { reason: "brief_too_many_requirements" },
+    });
+    const withSeniority = compileSourcingBriefSearch(
+      readyBrief({
+        must_haves: answered({ mustHaves }),
+        seniority: answered({
+          any: false,
+          leadsTeam: true,
+          levels: ["senior"],
+          maxYears: null,
+          minYears: 5,
+        }),
+        target_companies: answered(companies([["exa-1", "Acme"]])),
+      }),
+      input({ preferences: ["One"] }),
+      context,
+    );
+    expect(withSeniority).toEqual({
+      ok: false,
+      refusal: { reason: "brief_too_many_requirements" },
+    });
+  });
+
+  it("refuses a judgement built from the brief that passes what a criterion holds", () => {
+    const fields = Array.from(
+      { length: 6 },
+      (_, index) => `${"field ".repeat(8)}${String(index)}`,
+    );
+    const result = compileSourcingBriefSearch(
+      readyBrief({
+        education: {
+          answer: { degreeLevels: [], fields, schools: [] },
+          requiredBecause: { kind: "member" },
+          source: "member",
+          status: "answered",
+        },
+      }),
+      input(),
+      context,
+    );
+    expect(result).toEqual({
+      ok: false,
+      refusal: { reason: "brief_text_too_long" },
+    });
+  });
+
+  it("refuses a summary that asks for an age or a gender", () => {
+    const result = compileSourcingBriefSearch(
+      readyBrief(),
+      input({ summary: "Young account executives in Synthetic City." }),
+      context,
+    );
+    expect(result).toEqual({
+      ok: false,
+      refusal: { reason: "summary_protected_attribute" },
+    });
+  });
+
+  it("lets only a Member-origin must-have carry protected wording, never a variant", () => {
+    const protectedMustHave = (origin: "agent" | "member") =>
+      readyBrief({
+        must_haves: answered({
+          mustHaves: [{ origin, text: "Is under 30 years old" }],
+        }),
+      });
+    expect(
+      compileSourcingBriefSearch(protectedMustHave("member"), input(), context)
+        .ok,
+    ).toBe(true);
+    expect(
+      compileSourcingBriefSearch(protectedMustHave("agent"), input(), context),
+    ).toEqual({ ok: false, refusal: { reason: "spec_protected_attribute" } });
+    expect(
+      compileSourcingBriefSearch(
+        readyBrief(),
+        input({
+          variants: [{ numResults: 10, query: "women account executives" }],
+        }),
+        context,
+      ),
+    ).toEqual({
+      ok: false,
+      refusal: { reason: "query_plan_protected_attribute" },
+    });
+  });
+
+  it("refuses a company no lookup grounded and a plan over the cost cap", () => {
+    const ungrounded = readyBrief({
+      target_companies: answered(companies([["exa-404", "Nowhere Inc"]])),
+    });
+    expect(compileSourcingBriefSearch(ungrounded, input(), context)).toEqual({
+      ok: false,
+      refusal: { reason: "proposal_company_ungrounded" },
+    });
+    const variants = Array.from({ length: 25 }, (_, index) => ({
+      numResults: 100,
+      query: `account executives in synthetic city variant ${String(index)}`,
+    }));
+    expect(
+      compileSourcingBriefSearch(readyBrief(), input({ variants }), {
+        ...context,
+        maximumCostMicroUsd: 2_000_000,
+      }),
+    ).toEqual({ ok: false, refusal: { reason: "query_plan_over_cost_cap" } });
+    expect(
+      compileSourcingBriefSearch(readyBrief(), input({ variants }), context).ok,
+    ).toBe(true);
+  });
+
+  it("refuses a variant list the schema refuses", () => {
+    expect(
+      compileSourcingBriefSearch(
+        readyBrief(),
+        input({ variants: [] }),
+        context,
+      ),
+    ).toEqual({ ok: false, refusal: { reason: "proposal_schema_invalid" } });
+  });
+
+  it("refuses a school the provider's wire format cannot carry, as an invalid spec", () => {
+    const result = compileSourcingBriefSearch(
+      readyBrief({
+        education: {
+          answer: { degreeLevels: [], fields: [], schools: ["A | B"] },
+          requiredBecause: { kind: "member" },
+          source: "member",
+          status: "answered",
+        },
+      }),
+      input(),
+      context,
+    );
+    expect(result).toEqual({
+      ok: false,
+      refusal: { reason: "proposal_schema_invalid" },
+    });
+  });
+});

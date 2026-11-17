@@ -257,7 +257,9 @@ every release.
 - Cloud agent sessions: the `SessionStart` hook in `.claude/settings.json` runs
   `scripts/claude-cloud/session-start.sh`. It installs the pinned Node, the
   frozen dependencies and Chromium, passes provider credentials through, forces
-  the three send switches off and starts Docker. Codex VM scripts are in
+  the three send switches off and starts Docker. With a `GH_TOKEN` in the
+  environment's variables it also installs `gh` and the `github/gh-stack`
+  extension. Codex VM scripts are in
   `scripts/codex/`.
 
 ## Configuration classes

@@ -22,6 +22,16 @@ const memberBootstrapWorkflow = readFileSync(
   "utf8",
 );
 
+const chatRolloutWorkflow = readFileSync(
+  fileURLToPath(
+    new URL(
+      "../../.github/workflows/chat-rollout-production.yml",
+      import.meta.url,
+    ),
+  ),
+  "utf8",
+);
+
 function step(name: string, nextName: string): string {
   const start = workflow.indexOf(`- name: ${name}`);
   const end = workflow.indexOf(`- name: ${nextName}`, start);
@@ -1421,6 +1431,137 @@ test("Member bootstrap uses the branch allowed by the production environment", (
     memberBootstrapWorkflow,
     /GITHUB_REF.*refs\/heads\/main/u,
   );
+});
+
+test("chat rollout is a protected production dispatch with a closed action list", () => {
+  assert.match(chatRolloutWorkflow, /on:\n {2}workflow_dispatch:/u);
+  assert.doesNotMatch(
+    chatRolloutWorkflow,
+    /\n {2}(push|pull_request|schedule):/u,
+  );
+  assert.match(chatRolloutWorkflow, /environment: production/u);
+  assert.match(
+    chatRolloutWorkflow,
+    /GITHUB_REF.*refs\/heads\/production-release/u,
+  );
+  assert.doesNotMatch(chatRolloutWorkflow, /GITHUB_REF.*refs\/heads\/main/u);
+  assert.match(
+    chatRolloutWorkflow,
+    /test "\$\{CONFIRM_PRODUCTION_PROJECT_REF\}" = "\$\{PRODUCTION_SUPABASE_PROJECT_REF\}"/u,
+  );
+  assert.match(
+    chatRolloutWorkflow,
+    /group: production-chat-rollout\n\s+cancel-in-progress: false/u,
+  );
+  assert.match(
+    chatRolloutWorkflow,
+    /type: choice\n\s+options:\n\s+- counts\n\s+- enroll\n\s+- withdraw\n\s+- everyone\n\s+- pilot_only\n/u,
+  );
+  assert.match(chatRolloutWorkflow, /PROVENA_GITHUB_ENVIRONMENT: production/u);
+  assert.match(
+    chatRolloutWorkflow,
+    /CHAT_PILOT_MEMBER_EMAILS: \$\{\{ secrets[.]CHAT_PILOT_MEMBER_EMAILS \}\}/u,
+  );
+  assert.doesNotMatch(chatRolloutWorkflow, /inputs[.](email|emails)/u);
+});
+
+test("chat rollout never interpolates an input into a script and counts around every change", () => {
+  const scripts = [
+    ...chatRolloutWorkflow.matchAll(/ {8}run: \|\n((?: {10}.*\n|\n)+)/gu),
+  ].map((match) => match[1] ?? "");
+  assert.equal(scripts.length, 3);
+  for (const script of scripts) assert.doesNotMatch(script, /\$\{\{/u);
+  const start = chatRolloutWorkflow.indexOf(
+    "- name: Run the chosen chat rollout action",
+  );
+  const marker = "        run: |\n";
+  const script = chatRolloutWorkflow
+    .slice(chatRolloutWorkflow.indexOf(marker, start) + marker.length)
+    .replace(/^ {10}/gmu, "");
+  const root = mkdtempSync(path.join(tmpdir(), "provena-chat-rollout-"));
+  const callsFile = path.join(root, "calls.txt");
+  writeFileSync(
+    path.join(root, "pnpm"),
+    '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS_FILE"\n',
+    { mode: 0o755 },
+  );
+  function run(
+    action: string,
+    emails = "",
+  ): { calls: string[]; status: number | null } {
+    writeFileSync(callsFile, "");
+    const result = spawnSync("bash", ["-eu", "-c", script], {
+      encoding: "utf8",
+      env: {
+        CALLS_FILE: callsFile,
+        CHAT_PILOT_MEMBER_EMAILS: emails,
+        CHAT_ROLLOUT_ACTION: action,
+        PATH: `${root}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`,
+        RUNNER_TEMP: root,
+      },
+    });
+    return {
+      calls: readFileSync(callsFile, "utf8")
+        .trimEnd()
+        .split("\n")
+        .filter(Boolean),
+      status: result.status,
+    };
+  }
+  try {
+    const before = `db:sourcing-counts --environment production --write ${root}/sourcing-counts-before.json`;
+    const after = `db:sourcing-counts --environment production --compare ${root}/sourcing-counts-before.json`;
+    assert.deepEqual(run("counts"), {
+      calls: ["db:sourcing-counts --environment production"],
+      status: 0,
+    });
+    assert.deepEqual(run("everyone"), {
+      calls: [
+        before,
+        "members:chat-rollout --environment production --everyone",
+        after,
+      ],
+      status: 0,
+    });
+    assert.deepEqual(run("pilot_only"), {
+      calls: [
+        before,
+        "members:chat-rollout --environment production --pilot-only",
+        after,
+      ],
+      status: 0,
+    });
+    assert.deepEqual(
+      run("enroll", "a@example.test\r\n  b@example.test  \n\n"),
+      {
+        calls: [
+          before,
+          "members:chat-pilot --email a@example.test --environment production --enroll",
+          "members:chat-pilot --email b@example.test --environment production --enroll",
+          after,
+        ],
+        status: 0,
+      },
+    );
+    assert.deepEqual(run("withdraw", "a@example.test"), {
+      calls: [
+        before,
+        "members:chat-pilot --email a@example.test --environment production --withdraw",
+        after,
+      ],
+      status: 0,
+    });
+    for (const [action, emails] of [
+      ["enroll", ""],
+      ["withdraw", " \n\n"],
+      ["rollback", ""],
+      ["", ""],
+    ] as const) {
+      assert.deepEqual(run(action, emails), { calls: [], status: 1 });
+    }
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 test("web deploy forwards reviewed gates and the gated Slack credentials", () => {

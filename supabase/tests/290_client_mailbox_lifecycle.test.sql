@@ -1,5 +1,5 @@
 begin;
-select plan(115);
+select plan(121);
 grant provena_web,provena_worker to postgres with inherit false,set true;
 create function pg_temp.tid(n integer) returns uuid language sql immutable as $fn$
  select ('27800000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
@@ -20,7 +20,7 @@ insert into app.roles(id,company_id,title,status,time_zone,created_by_member_id)
  (pg_temp.tid(31),pg_temp.tid(21),'Initial Role','active','UTC',pg_temp.tid(11)),
  (pg_temp.tid(32),pg_temp.tid(21),'Next Role','active','UTC',pg_temp.tid(11));
 insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,config_json,capabilities_json,connected_at,created_by_member_id)
- values(pg_temp.tid(41),'instantly','global','global','Synthetic Provider','connected','{}','{}',now(),pg_temp.tid(11));
+ values(pg_temp.tid(41),'instantly','global','global','Synthetic Provider','connected',jsonb_build_object('workspace_id',pg_temp.tid(51)),'{}',now(),pg_temp.tid(11));
 select ok((select relrowsecurity from pg_class where oid='app.client_mailbox_invitations'::regclass),'invitation rows require RLS');
 select ok((select relrowsecurity from pg_class where oid='app.client_mailbox_oauth_sessions'::regclass),'session rows require RLS');
 select ok(not has_table_privilege('provena_web','app.client_mailbox_invitations','select'),'web cannot read private invitation table');
@@ -45,6 +45,7 @@ select is(private.request_client_mailbox_connection(repeat('a',64))->>'outcome',
 set local role provena_worker;
 insert into results values('claim',private.claim_client_mailbox_work());
 select is((select value->>'operation' from results where name='claim'),'initialize','worker claims initialization');
+select is((select value->>'providerWorkspaceId' from results where name='claim'),pg_temp.tid(51)::text,'a fresh bound connection admits first OAuth without an inbound webhook');
 select is(private.claim_client_mailbox_work(),null::jsonb,'claimed attempt cannot be claimed twice');
 select private.settle_client_mailbox_work((select (value->>'id')::uuid from results where name='claim'),pg_temp.tid(999),
  pg_catalog.jsonb_build_object('outcome','accepted','value',pg_catalog.jsonb_build_object('sessionId','synthetic-session','authorizationUrl','https://accounts.google.com/o/oauth2/v2/auth?synthetic=true','expiresAt',now()+interval '1 hour')));
@@ -412,6 +413,32 @@ select is((select count(*)::integer from app.client_mailbox_oauth_sessions
 select ok((select status='pending' and lock_version=0 from app.client_mailbox_invitations
  where id=(select(value->>'resourceId')::uuid from results where name='unusedExpiredInvite')),
  'expiry refusal does not move the unused invitation into a connection attempt');
+
+set local role provena_migrator;
+update app.provider_connections set config_json='{}' where id=pg_temp.tid(41);
+insert into app.client_mailbox_oauth_sessions(id,sending_inbox_id,provider_connection_id,operation,correlation_id,next_attempt_at)
+ values(pg_temp.tid(9000),pg_temp.tid(3000),pg_temp.tid(41),'disconnect',pg_temp.tid(9001),now()-interval '1 hour');
+set local role provena_worker;
+insert into results values('unboundDisconnect',private.claim_client_mailbox_work());
+select is((select value->>'providerWorkspaceId' from results where name='unboundDisconnect'),null::text,'an unbound active connection cannot authorize a provider call');
+select private.settle_client_mailbox_work(pg_temp.tid(9000),(select(value->>'claimToken')::uuid from results where name='unboundDisconnect'),
+ '{"outcome":"rejected","errorCode":"provider_connection_unavailable","kind":"unauthorized","retryable":false,"retryAfterMs":null}'::jsonb);
+set local role provena_migrator;
+select ok((select status='settled' and result_code='failed' and completed_at is not null from app.client_mailbox_oauth_sessions where id=pg_temp.tid(9000)),
+ 'workspace refusal settles deletion permanently instead of replaying it');
+update app.provider_connections set config_json=jsonb_build_object('workspace_id',pg_temp.tid(51)),status='revoked',revoked_at=now(),scope_type='workspace',scope_key=pg_temp.tid(51)::text where id=pg_temp.tid(41);
+insert into app.provider_connections(id,provider,scope_type,scope_key,display_name,status,config_json,capabilities_json,connected_at,created_by_member_id)
+ values(pg_temp.tid(42),'instantly','global','global','Replacement Provider','connected',jsonb_build_object('workspace_id',pg_temp.tid(52)),'{}',now(),pg_temp.tid(11));
+insert into app.client_mailbox_oauth_sessions(id,sending_inbox_id,provider_connection_id,operation,correlation_id,next_attempt_at)
+ values(pg_temp.tid(9002),pg_temp.tid(3000),pg_temp.tid(41),'disconnect',pg_temp.tid(9003),now()-interval '1 hour');
+set local role provena_worker;
+insert into results values('revokedDisconnect',private.claim_client_mailbox_work());
+select is((select value->>'providerConnectionId' from results where name='revokedDisconnect'),pg_temp.tid(41)::text,'old deletion intent retains its original connection');
+select is((select value->>'providerWorkspaceId' from results where name='revokedDisconnect'),null::text,'a replacement global connection never lends its workspace to a revoked claim');
+select private.settle_client_mailbox_work(pg_temp.tid(9002),(select(value->>'claimToken')::uuid from results where name='revokedDisconnect'),
+ '{"outcome":"rejected","errorCode":"provider_connection_unavailable","kind":"unauthorized","retryable":false,"retryAfterMs":null}'::jsonb);
+set local role provena_migrator;
+select is((select client_connection_status from app.sending_inboxes where id=pg_temp.tid(3000)),'connected','refusing old-workspace deletion does not mark the current inbox disconnected');
 
 reset role;
 select * from finish();

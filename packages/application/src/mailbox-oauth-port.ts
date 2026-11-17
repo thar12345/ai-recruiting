@@ -3,6 +3,11 @@ import type {
   ProviderCallOutcome,
 } from "./outreach-ports.ts";
 
+export type MailboxOAuthContext = ProviderCallContext &
+  Readonly<{
+    providerWorkspaceId: string;
+  }>;
+
 export type MailboxOAuthSession = Readonly<{
   authorizationUrl: string;
   expiresAt: Date;
@@ -32,10 +37,10 @@ export type MailboxOAuthResult<T> =
  */
 export interface MailboxOAuthPort {
   initializeGoogle(
-    context: ProviderCallContext,
+    context: MailboxOAuthContext,
   ): Promise<MailboxOAuthResult<MailboxOAuthSession>>;
   consumeStatus(
     input: Readonly<{ sessionId: string }>,
-    context: ProviderCallContext,
+    context: MailboxOAuthContext,
   ): Promise<MailboxOAuthResult<MailboxOAuthStatus>>;
 }

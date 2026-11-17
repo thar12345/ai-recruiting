@@ -67,6 +67,9 @@ export type CandidatesTableProps = Readonly<{
   /** The candidacy the address names (`?candidate=`), whose details open with
    * the page; null when it names none. */
   initialCandidacyId: string | null;
+  /** False for a Member whose Sourcing tab no longer lists chats: the chat
+   * that found a candidate is then text, not a link. */
+  linkFoundBy: boolean;
   roleId: string;
 }>;
 
@@ -99,6 +102,7 @@ function writeCandidateAddress(candidacyId: string | null) {
 export function CandidatesTable({
   data,
   initialCandidacyId,
+  linkFoundBy,
   roleId,
 }: CandidatesTableProps) {
   const t = useTranslations("Product.Role.candidates");
@@ -201,6 +205,7 @@ export function CandidatesTable({
           tableTitle.current ??
           true
         }
+        linkFoundBy={linkFoundBy}
         onOpenChange={setSheetOpen}
         open={selection.open}
         roleId={roleId}
@@ -322,7 +327,11 @@ export function CandidatesTable({
                       <CompanyRole row={row} />
                     </TableCell>
                     <TableCell className="whitespace-normal text-muted-foreground">
-                      <CandidateFoundBy foundBy={row.foundBy} roleId={roleId} />
+                      <CandidateFoundBy
+                        foundBy={row.foundBy}
+                        linkFoundBy={linkFoundBy}
+                        roleId={roleId}
+                      />
                     </TableCell>
                     <TableCell>
                       <CandidateTierBadge score={row.score} tier={row.tier} />

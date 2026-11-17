@@ -12,6 +12,7 @@ const claim: ClientMailboxWorkClaim = {
   correlationId: id,
   operation: "poll",
   providerConnectionId: id,
+  providerWorkspaceId: id,
   sessionId: "one-time-result",
   email: null,
 };
@@ -38,6 +39,30 @@ function setup(work: ClientMailboxWorkClaim | null = claim) {
   return { repository, provider, disconnect };
 }
 describe("client mailbox durable provider work", () => {
+  it.each(["initialize", "poll", "disconnect"] as const)(
+    "settles an unbound or revoked %s claim without touching any provider",
+    async (operation) => {
+      const work = {
+        ...claim,
+        operation,
+        providerWorkspaceId: null,
+        email: "synthetic@example.test",
+      };
+      const { repository, provider, disconnect } = setup(work);
+      await processClientMailboxConnection(repository, provider, disconnect);
+      expect(provider.initializeGoogle).not.toHaveBeenCalled();
+      expect(provider.consumeStatus).not.toHaveBeenCalled();
+      expect(disconnect.disconnectMailbox).not.toHaveBeenCalled();
+      expect(repository.settleClientMailboxWork).toHaveBeenCalledWith(
+        work,
+        expect.objectContaining({
+          outcome: "rejected",
+          errorCode: "provider_connection_unavailable",
+          retryable: false,
+        }),
+      );
+    },
+  );
   it("does not touch provider without durable admission", async () => {
     const { repository, provider, disconnect } = setup(null);
     expect(

@@ -4,6 +4,8 @@ import { useTranslations } from "next-intl";
 import { Card } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { SourcingPackStatusBadge } from "@/features/chat/components/sourcing-pack-status-badge";
+import { PackOpenButton } from "@/features/chat/components/pack-open-button";
+import { usePackPanelHost } from "@/features/chat/pack-panel-host";
 import { SuppressionGate } from "@/features/chat/components/suppression-gate";
 import type {
   SourcingPackChipModel,
@@ -69,13 +71,14 @@ function CandidateInitials({
 
 /**
  * A candidate pack in the chat: who it holds as initials, how many, what it was
- * searched for, and where to open it. Names and profiles stay on the Sourcing
- * tab.
+ * searched for, and where to open it: the side panel where the chat has one, the
+ * Sourcing tab otherwise. Names and profiles are read in the panel.
  */
 export function SourcingPackCard({
   model,
 }: Readonly<{ model: SourcingPackModel }>) {
   const t = useTranslations("Product.Chat.toolResult.pack");
+  const host = usePackPanelHost();
   const hiddenLabels =
     model.requirementLabels.length - maximumRequirementLabels;
   return (
@@ -138,13 +141,21 @@ export function SourcingPackCard({
         </div>
       )}
       <div>
-        <Link
-          aria-label={t("openLabel", { run: model.runNumber })}
-          className={buttonVariants({ size: "sm", variant: "outline" })}
-          href={model.href}
-        >
-          {t("open")}
-        </Link>
+        {host === null ? (
+          <Link
+            aria-label={t("openLabel", { run: model.runNumber })}
+            className={buttonVariants({ size: "sm", variant: "outline" })}
+            href={model.href}
+          >
+            {t("open")}
+          </Link>
+        ) : (
+          <PackOpenButton
+            label={t("openInPanelLabel", { run: model.runNumber })}
+            opener={model.opener}
+            text={t("openInPanel")}
+          />
+        )}
       </div>
     </Card>
   );

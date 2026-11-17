@@ -214,3 +214,34 @@ describe("executedRunId", () => {
     expect(executedRunId(proposal)).toBeNull();
   });
 });
+
+describe("the pack opener of a finished search", () => {
+  const done = watch({
+    matchCount: 7,
+    settledAt: "2026-11-13T10:05:00.000Z",
+    state: "done",
+  });
+
+  it("names the run, its Role and the tool call that started it", () => {
+    expect(toJobStatusModel(done).opener).toEqual({
+      packId: done.runId,
+      roleId: done.roleId,
+      toolCallId: done.toolCallId,
+    });
+  });
+
+  it("is absent until the search is done, and when the Role is unknown", () => {
+    expect(toJobStatusModel(null).opener).toBeNull();
+    for (const state of ["queued", "searching", "judging"] as const) {
+      expect(toJobStatusModel(watch({ state })).opener).toBeNull();
+    }
+    for (const state of ["failed", "stopped"] as const) {
+      expect(
+        toJobStatusModel(
+          watch({ settledAt: "2026-11-13T10:05:00.000Z", state }),
+        ).opener,
+      ).toBeNull();
+    }
+    expect(toJobStatusModel({ ...done, roleId: null }).opener).toBeNull();
+  });
+});

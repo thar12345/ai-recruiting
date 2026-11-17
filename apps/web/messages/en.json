@@ -105,6 +105,7 @@
           "stop": "Stop",
           "starting": "Starting",
           "hint": "Enter sends. Shift and Enter adds a line.",
+          "pasteTooLong": "Too long for a message. To add a transcript to a Role, ask me to add it and use the card.",
           "notice": {
             "busy": "An answer is already on its way in this chat. Wait for it, or stop it.",
             "rateLimited": "You're sending messages quickly. Wait a moment and try again.",
@@ -123,6 +124,11 @@
           "company": "Company",
           "role": "Role",
           "anyCompany": "Any company",
+          "companyOptions": "Open company options",
+          "clearCompany": "Clear company",
+          "companySearching": "Searching companies…",
+          "companyEmpty": "No company found.",
+          "companySearchUnavailable": "Company search is unavailable. Try again.",
           "anyRole": "Any role",
           "roleWithCompany": "{role} at {company}",
           "companyLabel": "Company: {name}",
@@ -133,6 +139,7 @@
         },
         "conversation": {
           "logLabel": "Conversation",
+          "scrollLabel": "Scrollable conversation",
           "you": "You",
           "working": "Working",
           "sending": "Sending",
@@ -232,6 +239,73 @@
             "archived": "Archived roles"
           }
         },
+        "roleChoice": {
+          "label": "Open roles",
+          "company": "At {company}",
+          "useLabel": "Use {title}, {status}",
+          "useMessage": "Use the {title} Role at {company}.",
+          "showing": "Showing {shown, number} of {total, number} open roles",
+          "create": "Create a new Role",
+          "createMessage": "I want to create a new Role."
+        },
+        "roleDraft": {
+          "label": "Draft Role created",
+          "open": "Open the Role",
+          "openLabel": "Open {title}",
+          "undoHint": "Not right? Archive it from the Role page to undo.",
+          "source": {
+            "pastedText": "From pasted text",
+            "url": "From a link"
+          },
+          "focusMoved": "Chat focus moved to this Role",
+          "focusNotMoved": "Chat focus left as it was"
+        },
+        "roleTranscript": {
+          "label": "Add a transcript",
+          "roleLine": "{title} at {company}",
+          "openRole": "Open the Role",
+          "openRoleLabel": "Open {title}",
+          "introExtract": "Paste or upload the intake transcript. Adding it saves it on this Role and starts extracting the Role Brain.",
+          "introRefine": "Paste or upload the transcript. Adding it saves it on this Role and proposes changes to its Role Brain for you to review.",
+          "privacy": "The transcript is saved on the Role and read by the AI to extract the Role Brain. It is never sent as a chat message. You review and approve the result on the Role's page.",
+          "inputMethodLabel": "How to add the transcript",
+          "methods": {
+            "paste": "Paste text",
+            "upload": "Upload file"
+          },
+          "pasteLabel": "Transcript text",
+          "pastePlaceholder": "Paste the transcript here…",
+          "pasteHelp": "Up to 900 KB of plain text.",
+          "usePrompt": "Use the text from your message",
+          "usePromptHelp": "Copies your last message into the box so you can check it first. Nothing is added until you submit.",
+          "uploadLabel": "Transcript file",
+          "uploadHelp": ".txt, .md or .vtt, up to 900 KB",
+          "submitExtract": "Add transcript and extract",
+          "submitRefine": "Add transcript and propose changes",
+          "submitting": "Adding…",
+          "notOwner": "Only the person who started this chat can add a transcript here.",
+          "chatArchived": "This chat is archived, so a transcript can't be added here. Restore the chat to continue.",
+          "errors": {
+            "title": "The transcript was not added",
+            "conversationUnavailable": "This chat is no longer open for you to add a transcript. Nothing was saved."
+          },
+          "status": {
+            "extractingGeneration": "Transcript added (version {version, number}); extracting the Role Brain…",
+            "extractingRefinement": "Transcript added (version {version, number}); working out proposed changes to the Role Brain…",
+            "doneGeneration": "Role Brain extracted ({count, plural, one {# item} other {# items}}). Review and approve it on the Role's page.",
+            "doneRefinement": "{count, plural, =0 {No supported changes were found, so the Role Brain is unchanged.} one {# proposed change is ready to review on the Role's page.} other {# proposed changes are ready to review on the Role's page.}}",
+            "failedTitle": "Extraction did not complete",
+            "failedHint": "The transcript is saved on the Role (version {version, number}).",
+            "retry": "Try extraction again",
+            "retrying": "Starting…",
+            "superseded": "A newer transcript or a change to the Role Brain replaced this extraction. Open the Role's page to see where it stands.",
+            "stalled": "This is taking longer than usual. Open the Role's page to check on it.",
+            "connectionLost": "I can't check on the extraction any more. Open the Role's page to see where it stands.",
+            "notStartedTitle": "Transcript added, but extraction did not start",
+            "notStartedUnavailable": "The transcript is saved on the Role (version {version, number}), but extraction can't start right now. Open the Role's page to run it from there.",
+            "notStartedConflict": "The transcript is saved on the Role (version {version, number}), but an extraction is already running or the Role Brain changed. Open the Role's page to see where it stands."
+          }
+        },
         "counts": "{active, number} active, {draft, number} draft, {archived, number} archived",
         "role": {
           "unassigned": "Unassigned",
@@ -255,6 +329,10 @@
             "title": "No companies found",
             "description": "No company matches that search."
           },
+          "roleChoice": {
+            "title": "No open roles",
+            "description": "This company has no open roles yet. Paste a job description or a link and I'll create a draft."
+          },
           "roleList": {
             "title": "No roles to show",
             "description": "There are no roles in this view."
@@ -266,6 +344,39 @@
           "sourcingPack": {
             "title": "No candidates in this pack",
             "description": "This run found no matches or near misses."
+          },
+          "companyLookup": {
+            "title": "No companies found",
+            "description": "The web search found nothing for that description, so nothing can be added to the brief from it."
+          },
+          "sourcingRunVerdicts": {
+            "title": "No judged verdicts to show",
+            "description": "The judge hid no one in this run, or the verdicts were not kept for the people it hid."
+          },
+          "sourcingFeedback": {
+            "title": "No decisions to read yet",
+            "description": "You haven't approved or rejected anyone in this search yet, so there is nothing to refine it from."
+          }
+        },
+        "companyBrain": {
+          "label": "Company Brain",
+          "items": "{count, plural, one {# item} other {# items}} in {sections, plural, one {# section} other {# sections}}",
+          "noItems": "Nothing saved yet",
+          "contentState": {
+            "absent": "Not started",
+            "completed": "Complete",
+            "partial": "Partly filled",
+            "empty": "Nothing found",
+            "legacyUnverified": "Not verified"
+          },
+          "research": {
+            "notStarted": "Research not started",
+            "pending": "Research queued",
+            "processing": "Researching now",
+            "retrying": "Retrying research",
+            "failed": "Research failed",
+            "deadLettered": "Research stopped after repeated failures",
+            "stale": "Research result not applied"
           }
         },
         "roleBrief": {
@@ -312,7 +423,9 @@
             "partiallyCompleted": "Partly finished",
             "completed": "Finished",
             "failed": "Failed"
-          }
+          },
+          "openInPanel": "Open in panel",
+          "openInPanelLabel": "Open run {run, number} candidates in the panel"
         },
         "candidate": {
           "at": "{title} at {company}",
@@ -330,6 +443,102 @@
             "notConfirmed": "Not confirmed",
             "short": "Short"
           }
+        },
+        "companyLookup": {
+          "label": "Companies found on the web",
+          "query": "Searched for: {query}",
+          "listLabel": "Companies found",
+          "domain": "Website: {domain}",
+          "headcount": "{count, number} people",
+          "founded": "Founded {year}",
+          "round": "Latest round: {round}",
+          "dropped": "{count, plural, one {# result} other {# results}} left out because the provider gave no usable id or name."
+        },
+        "sourcingRunVerdicts": {
+          "label": "Who the judge left out",
+          "summary": "{hidden, plural, one {# person was} other {# people were}} hidden by the judge in run {run, number}.",
+          "sample": "These counts cover the first {counted, number} of {hidden, number} people.",
+          "listLabel": "Hidden people by requirement",
+          "met": "Met {count, number}",
+          "partly": "Partly met {count, number}",
+          "notMet": "Not met {count, number}",
+          "notEnoughEvidence": "Not enough evidence {count, number}",
+          "protected": "{count, plural, one {# requirement is} other {# requirements are}} counted but not shown, because it tests a protected attribute."
+        },
+        "companyCreateProposal": {
+          "title": "Create this Company",
+          "factsLabel": "What will be created",
+          "domain": "Website: {domain}",
+          "noDomain": "No website given",
+          "trainingUse": "Training use: {use}. You can change this on the Company page.",
+          "research": "Company research starts when you confirm."
+        },
+        "findMore": {
+          "title": "Find more people",
+          "company": "At {company}",
+          "factsLabel": "What will run",
+          "continues": "Continues run {run, number} with the searches left in its plan",
+          "packCounts": "Run {run, number} has {matches, plural, one {# match} other {# matches}} and {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "carries": "Carries this run's candidates and decisions into a new run. Run {run, number} becomes read-only once the new run is ready.",
+          "brief": "From the same brief, version {version, number}",
+          "spend": "Spends at most {cap, number, usd}",
+          "matches": "Looks for up to {count, number} matches"
+        },
+        "roleActivation": {
+          "title": "Activate this Role",
+          "company": "At {company}",
+          "factsLabel": "What will change",
+          "becomesActive": "The Role moves from draft to active.",
+          "timeZone": "{source, select, member {Time zone: {zone}, the one you gave} other {Time zone: {zone}, the one this Role already has}}",
+          "startsNothing": "Confirming stores this time zone. It starts no search and sends no outreach."
+        },
+        "roleArchive": {
+          "title": "Archive this Role",
+          "company": "At {company}",
+          "factsLabel": "What will change",
+          "status": {
+            "draft": "This Role is a draft now.",
+            "active": "This Role is active now.",
+            "paused": "This Role is paused now."
+          },
+          "permanent": "Archiving is permanent.",
+          "stops": "Outreach for this Role stops and its mailboxes are released from it.",
+          "readable": "The Role and its history stay readable."
+        },
+        "feedback": {
+          "label": "What you decided",
+          "summary": "You approved {approved, number} and rejected {rejected, number}{runs, plural, one {} other { across # runs}}.",
+          "split": "{oneByOne, number} one at a time, {agentBatch, number} in a bulk confirmation",
+          "reasonsLabel": "Reasons for rejecting",
+          "reasonCount": "{count, number}",
+          "standard": {
+            "too_senior": "Too senior",
+            "too_junior": "Too junior",
+            "wrong_industry": "Wrong industry",
+            "tenure_too_long": "Tenure too long",
+            "already_done_exact_role": "Already done this exact role"
+          },
+          "points": "Points at {item}",
+          "pointsDirection": "Points at {item}: {direction}",
+          "direction": {
+            "lower": "lower",
+            "higher": "higher"
+          },
+          "brainReason": "Role Brain: {text}",
+          "custom": "Their own wording",
+          "customNote": "Not shown here, and never sent to the assistant.",
+          "none": "No reasons were given."
+        },
+        "briefChange": {
+          "heading": "What changed",
+          "versions": "Brief version {from, number} to version {to, number}",
+          "beforeLine": "Before: {answer}",
+          "afterLine": "After: {answer}",
+          "notAnswered": "Not answered",
+          "direction": {
+            "lower": "Lower than before",
+            "higher": "Higher than before"
+          }
         }
       },
       "notices": {
@@ -337,6 +546,9 @@
         "refused": {
           "title": "I couldn't do that",
           "invalidInput": "That request wasn't valid, so I didn't run it.",
+          "jobDescriptionUnreadable": "I couldn't read that link, so I didn't create a Role. Paste the job description text instead.",
+          "companyAlreadyExists": "A Company with that name already exists, so I didn't propose a new one.",
+          "roleArchived": "That Role is archived, so a transcript can't be added to it.",
           "actorForbidden": "You don't have access to that.",
           "notFound": "I couldn't find that.",
           "scopeMismatch": "That is outside what this chat is focused on.",
@@ -345,7 +557,23 @@
           "suppressed": "That is blocked because the person is suppressed.",
           "idempotencyConflict": "That request was already used for something different.",
           "limitReached": "A limit was reached, so I stopped.",
-          "notAllowed": "That isn't allowed."
+          "notAllowed": "That isn't allowed.",
+          "findMore": {
+            "briefChangedSinceSearch": "The brief changed after that search ran, so I didn't continue it. Ask for a revised search instead.",
+            "noSearch": "This chat has no finished search to continue yet.",
+            "notNewestPack": "That isn't the newest run of this search, so I didn't continue it.",
+            "packNotFinished": "That run hasn't finished yet, so there is nothing to continue.",
+            "packVersionChanged": "That run was made with an earlier version of this search, so I didn't continue it. Ask for a new search for the latest version instead.",
+            "planExhausted": "This search has no searches left in its plan. Ask for a new search for the same brief instead.",
+            "searchNotApproved": "The latest version of this search is waiting for your confirmation, so I can't continue the earlier one."
+          },
+          "roleStatus": {
+            "alreadyArchived": "This Role is already archived.",
+            "companyInactive": "This Role's company isn't active, so I didn't propose that.",
+            "notDraft": "Only a draft Role can be activated, and this one isn't a draft.",
+            "roleBrainNotApproved": "This Role's Role Brain isn't approved yet. Approve it on the Role's page first.",
+            "timeZoneMissing": "This Role has no time zone yet. Tell me which time zone to use."
+          }
         },
         "unavailable": {
           "title": "Temporarily unavailable",
@@ -389,7 +617,16 @@
           "remove": "Remove {item}",
           "restore": "Restore {item}",
           "removed": "Removed",
-          "keepOne": "Keep at least one item to confirm."
+          "keepOne": "Keep at least one item to confirm.",
+          "outcome": {
+            "decidedReject": "Rejected",
+            "decidedApprove": "Approved",
+            "changed": "Changed since proposed",
+            "suppressed": "Suppressed",
+            "superseded": "Search replaced by a newer one",
+            "blocked": "Not decided: this Role or search can't take decisions now",
+            "failed": "Not decided"
+          }
         },
         "state": {
           "confirming": "Confirming now. This updates when it finishes.",
@@ -410,7 +647,11 @@
           "role_brain_not_approved": "The Role Brain isn't approved yet.",
           "role_locked": "The Role isn't active.",
           "run_active": "A search is already running for this Role.",
-          "turn_in_flight": "The search chat is busy. Try again in a moment."
+          "turn_in_flight": "The search chat is busy. Try again in a moment.",
+          "continuation_unavailable": "This search can't be continued any more. Ask me for a new one.",
+          "plan_exhausted": "The plan has no searches left to run.",
+          "pool_changed": "The people this search draws from changed, so it can't be continued.",
+          "thread_archived": "This search was archived."
         },
         "error": {
           "archived": "This chat is archived. Restore it to confirm.",
@@ -421,6 +662,23 @@
           "stale": "This proposal is out of date. Ask me to propose it again.",
           "unavailable": "That didn't go through. Try again."
         },
+        "company": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. The Company was created and its research has started.",
+            "failed": "This didn't go through, and no Company was created.",
+            "stale": "What this was based on changed after I proposed it, so no Company was created.",
+            "expired": "This expired after 30 minutes, and no Company was created.",
+            "dismissed": "You dismissed this. No Company was created.",
+            "cancelled": "This was withdrawn before you could confirm it.",
+            "open": "Open the Company"
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to create Companies.",
+            "company_already_exists": "A Company with that name already exists, so none was created.",
+            "company_inactive": "A Company with that name exists but isn't active, so none was created."
+          }
+        },
         "sourcingRun": {
           "title": "Run the saved search",
           "company": "At {company}",
@@ -430,6 +688,109 @@
           "spend": "Costs up to {cap, number, usd}",
           "matches": "Looks for up to {count, number} matches",
           "factsLabel": "What will run"
+        },
+        "sourcingSearch": {
+          "title": "Run this search",
+          "company": "At {company}",
+          "requirements": "What it looks for, from brief version {version, number}",
+          "requirementsLabel": "Search requirements",
+          "searches": "{count, plural, one {# web search} other {# web searches}}",
+          "searchesLabel": "Web searches",
+          "search": "{query} (up to {results, number} results)",
+          "factsLabel": "What will run",
+          "spend": "Spends at most {cap, number, usd}",
+          "matches": "Looks for up to {count, number} matches"
+        },
+        "roleActivation": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. This Role is now active.",
+            "failed": "This didn't go through, and nothing was changed.",
+            "stale": "This Role changed after I proposed it, so nothing was changed.",
+            "expired": "This expired after 30 minutes, and nothing was changed.",
+            "dismissed": "You dismissed this. Nothing was changed.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to activate this Role, so nothing was changed.",
+            "company_inactive": "The company isn't active, so nothing was changed.",
+            "invalid_request": "That request wasn't valid, so nothing was changed.",
+            "role_brain_not_approved": "The Role Brain isn't approved yet, so nothing was changed.",
+            "role_not_draft": "This Role is already active or isn't a draft any more. Nothing was changed.",
+            "role_not_found": "I couldn't find this Role, so nothing was changed.",
+            "time_zone_missing": "That time zone can't be stored, so nothing was changed."
+          }
+        },
+        "roleArchive": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. This Role is archived. Its outreach stopped and its mailboxes were released.",
+            "executedAlready": "This Role is archived. It already was, so nothing more was changed.",
+            "failed": "This didn't go through, and nothing was changed.",
+            "stale": "This Role changed after I proposed it, so nothing was changed.",
+            "expired": "This expired after 30 minutes, and nothing was changed.",
+            "dismissed": "You dismissed this. Nothing was changed.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to archive this Role, so nothing was changed.",
+            "intro_send_in_flight": "An introduction email for this Role is being sent. Try again once it has finished.",
+            "invalid_request": "That request wasn't valid, so nothing was changed.",
+            "outreach_in_flight": "Candidates are still being prepared or contacted for this Role. Archive it once their outreach has finished.",
+            "role_not_found": "I couldn't find this Role, so nothing was changed."
+          }
+        },
+        "candidateDecisions": {
+          "title": {
+            "reject": "Reject these candidates",
+            "approve": "Approve these candidates"
+          },
+          "company": "At {company}",
+          "pack": "From search run {number, number}",
+          "reason": "Reason: {reasons}",
+          "reasonCodes": {
+            "too_senior": "Too senior",
+            "too_junior": "Too junior",
+            "wrong_industry": "Wrong industry",
+            "tenure_too_long": "Tenure too long",
+            "already_done_exact_role": "Already done this exact role",
+            "strong_trajectory": "Strong trajectory",
+            "target_company_match": "Target company match",
+            "exact_skill_match": "Exact skill match",
+            "brain_must_have_met": "Role Brain must-have met",
+            "near_miss_worth_a_look": "Near miss worth a look"
+          },
+          "count": "{count, plural, one {# candidate} other {# candidates}} listed",
+          "note": "Nothing is decided until you confirm. Remove anyone first to keep them out.",
+          "leftOut": "Left out: {parts}",
+          "leftOutParts": {
+            "alreadyDecided": "{count, number} already decided",
+            "suppressed": "{count, number} suppressed",
+            "notReviewable": "{count, number} not reviewable"
+          },
+          "factsLabel": "What will be decided",
+          "who": {
+            "full": "{name}, {title} at {company}",
+            "titleOnly": "{name}, {title}",
+            "companyOnly": "{name} at {company}",
+            "nameOnly": "{name}"
+          },
+          "band": {
+            "match": "Match",
+            "near_miss": "Near miss"
+          },
+          "item": "{who}. {band}{hasShortOn, select, true {, short on {requirements}} other {}}.",
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executedReject": "Done. {count, plural, one {# candidate was} other {# candidates were}} rejected.",
+            "executedApprove": "Done. {count, plural, one {# candidate was} other {# candidates were}} approved.",
+            "partiallyExecuted": "Partly done. {decided, number} decided and {others, number} not. Each person below says which.",
+            "failed": "This didn't go through, and no one was decided.",
+            "stale": "Everyone on this list changed after I proposed it, so no one was decided.",
+            "expired": "This expired after 30 minutes, and no one was decided.",
+            "dismissed": "You dismissed this. No one was decided.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          }
         }
       },
       "job": {
@@ -457,7 +818,8 @@
         "spend": "Spent {spent, number, usd} of {cap, number, usd}",
         "spendUncapped": "Spent {spent, number, usd}",
         "openSourcing": "Open the Sourcing tab",
-        "halted": "This status stopped updating. Reload the page to see where the search is."
+        "halted": "This status stopped updating. Reload the page to see where the search is.",
+        "openPack": "Open pack"
       },
       "labels": {
         "suppressed": "Suppressed"
@@ -473,11 +835,219 @@
           "description": "Try again in a moment."
         }
       },
+      "packPanel": {
+        "title": "Run {run, number} candidates",
+        "titleFallback": "Candidates",
+        "description": "Candidates from search {thread, number}.",
+        "loading": "Loading candidates",
+        "tabsLabel": "Candidate groups",
+        "tabs": {
+          "matches": "Matches ({count, number})",
+          "nearMisses": "Near misses ({count, number})",
+          "approved": "Approved ({count, number})",
+          "rejected": "Rejected ({count, number})"
+        },
+        "listLabel": "Candidates",
+        "empty": {
+          "matches": "No undecided matches. Everyone who matched has been decided.",
+          "nearMisses": "No undecided near misses.",
+          "approved": "No one approved yet.",
+          "rejected": "No one rejected yet."
+        },
+        "showMore": "Show more",
+        "showMoreFailed": "More candidates couldn't be loaded. Try again.",
+        "backToList": "Back to candidates",
+        "noSelection": "Pick a candidate to review.",
+        "band": {
+          "match": "Match",
+          "nearMiss": "Near miss"
+        },
+        "summary": {
+          "met": "Meets {met, number} of {total, number} {total, plural, one {requirement} other {requirements}}",
+          "metNotConfirmed": "Meets {met, number} of {total, number} {total, plural, one {requirement} other {requirements}}, {notConfirmed, number} not confirmed"
+        },
+        "shortOn": "Short on {items}",
+        "requirements": "Against the requirements",
+        "experience": "Experience and education",
+        "fullProfile": {
+          "linkedin": "LinkedIn profile",
+          "candidate": "Open in Candidates",
+          "newTab": "(opens in a new tab)"
+        },
+        "skip": "Skip",
+        "shortcuts": {
+          "label": "Keyboard shortcuts",
+          "next": "next",
+          "previous": "previous",
+          "approve": "approve",
+          "reject": "reject",
+          "close": "close"
+        },
+        "suppressed": {
+          "undecided": "This person is on a do-not-contact list, so they can't be approved or rejected here.",
+          "decided": "This person is now on a do-not-contact list and is left out of outreach."
+        },
+        "banner": {
+          "readOnly": "This chat is archived. You can read these candidates, but not decide them here.",
+          "noTurn": "These candidates can't be decided from here. Review them on the Sourcing tab.",
+          "sourcingLink": "Open the Sourcing tab"
+        },
+        "notReady": {
+          "title": "This search isn't finished",
+          "description": "Open the candidates again once the search has finished."
+        },
+        "notFound": {
+          "title": "These candidates couldn't be found",
+          "description": "The search may have been removed, or you may not have access to it."
+        },
+        "error": {
+          "title": "Couldn't load the candidates",
+          "description": "Try again in a moment.",
+          "retry": "Retry"
+        },
+        "profileUnavailable": "The saved profile couldn't be loaded.",
+        "profileRetry": "Try again",
+        "outreach": {
+          "suggestion": "Draft outreach for these {count, number}?",
+          "link": "Draft outreach",
+          "suppressedLeftOut": "People on a do-not-contact list are left out.",
+          "blocked": "Everyone you approved is on a do-not-contact list, so there is nothing to draft outreach for."
+        }
+      },
       "roleStatus": {
         "active": "Active",
         "draft": "Draft",
         "paused": "Paused",
         "archived": "Archived"
+      },
+      "sourcingBrief": {
+        "label": "Search brief",
+        "version": "Version {version, number}",
+        "unsaved": "Nothing saved yet",
+        "ready": "Ready",
+        "notReady": "Not ready",
+        "readyLine": "Every required item is answered.",
+        "openLine": "{count, plural, one {# required item is still open} other {# required items are still open}}",
+        "itemsLabel": "Brief items",
+        "required": "Required",
+        "optional": "Optional",
+        "status": {
+          "answered": "Answered",
+          "open": "Open",
+          "skipped": "Skipped"
+        },
+        "source": {
+          "member": "From you",
+          "agent": "Agent's reading",
+          "roleBrain": "From the Role Brain",
+          "companyBrain": "From the Company Brain"
+        },
+        "item": {
+          "targetCompanies": "Target companies",
+          "excludedCompanies": "Companies to exclude",
+          "location": "Location",
+          "seniority": "Seniority",
+          "education": "Education",
+          "compensation": "Compensation",
+          "mustHaves": "Must-haves"
+        },
+        "summary": {
+          "companies": {
+            "anyTarget": "Any company",
+            "anyExcluded": "No companies to exclude",
+            "currentTarget": "Currently at {names}",
+            "pastTarget": "Has worked at {names}",
+            "currentExcluded": "Not currently at {names}",
+            "pastExcluded": "Has never worked at {names}",
+            "moreNames": "{names} and {count, number} more",
+            "kind": "{description}",
+            "kindWithNames": "{description}; {names}"
+          },
+          "location": {
+            "any": "Anywhere",
+            "in": "In {where}",
+            "workMode": {
+              "onsite": "On site",
+              "hybrid": "Hybrid",
+              "remote": "Remote",
+              "any": "Any work mode"
+            },
+            "relocation": "open to relocation",
+            "withMode": "{where}; {mode}"
+          },
+          "seniority": {
+            "any": "Any seniority",
+            "levels": {
+              "junior": "Junior",
+              "mid": "Mid-level",
+              "senior": "Senior",
+              "lead": "Lead",
+              "manager": "Manager",
+              "director": "Director",
+              "executive": "Executive"
+            },
+            "years": "{min, number} to {max, number} years",
+            "yearsAtLeast": "At least {min, number} years",
+            "yearsAtMost": "Up to {max, number} years",
+            "leadsTeam": "leads a team"
+          },
+          "education": {
+            "none": "No preference",
+            "degreeLevels": {
+              "bachelor": "Bachelor's",
+              "master": "Master's",
+              "doctorate": "Doctorate",
+              "other": "Other degree"
+            },
+            "fields": "in {fields}",
+            "schools": "from {schools}"
+          },
+          "compensation": {
+            "range": "{min} to {max}",
+            "atLeast": "At least {min}",
+            "atMost": "Up to {max}",
+            "withNote": "{amount}; {note}"
+          },
+          "mustHaves": {
+            "count": "{count, plural, one {# must-have} other {# must-haves}}",
+            "list": "{count, plural, one {# must-have: {first}} other {# must-haves, including {first}}}"
+          }
+        },
+        "question": {
+          "progress": "Question {number, number} of about {total, number}",
+          "required": "Required",
+          "optional": "Optional",
+          "suggestionsLabel": "Suggestions for {item}",
+          "freeTextLabel": "Or answer in your own words",
+          "freeTextHint": "Press Ctrl+Enter to send.",
+          "quantifierLabel": "Where did they work?",
+          "quantifier": {
+            "current": "They work there now",
+            "any": "They work or worked there"
+          },
+          "submit": "Send answer",
+          "any": "Any",
+          "skip": "Skip",
+          "cancel": "Cancel",
+          "edit": "Edit {item}",
+          "editLabel": "Edit",
+          "waiting": "Waiting for your answer",
+          "notWaiting": "Not answered in this chat",
+          "sent": "Sent: {answer}",
+          "answerMessage": "{item}: {answer}",
+          "anyMessage": "{item}: any is fine.",
+          "skipMessage": "Skip {item}.",
+          "editMessage": "Change {item} to: {answer}",
+          "turnRunning": "Wait for the reply to finish before answering.",
+          "error": {
+            "conflict": "The brief changed while this question was open. Reload the chat and answer again.",
+            "invalid": "That answer could not be saved. Try again, or answer in your own words.",
+            "notFound": "This brief is no longer available to answer here.",
+            "roleBrainNotReady": "Approve the Role's current Role Brain on its Overview before answering.",
+            "turnRunning": "A reply is still running. Answer when it has finished.",
+            "unavailable": "That answer could not be saved right now. Try again in a moment."
+          }
+        }
       }
     },
     "Shell": {
@@ -1481,6 +2051,15 @@
             "sheetDescription": "Label sampled profiles against this Role's criteria.",
             "close": "Close calibration"
           }
+        },
+        "landing": {
+          "title": "Search for candidates in chat",
+          "description": "Find candidates for this Role by talking to the agent. People you approve show up on the Candidates tab.",
+          "continue": "Continue the chat about this Role",
+          "start": "Start a chat about this Role",
+          "archived": "This Role is archived, so there is nothing to search for.",
+          "locked": "Add the intake transcript, extract the Role Brain and approve it on the Overview tab to search for candidates.",
+          "unavailable": "We couldn't check for an earlier chat about this Role. You can still start a new one."
         },
         "unavailableTitle": "The Sourcing tab isn't available right now",
         "unavailableDescription": "Reload the page in a moment. If this keeps happening, contact support.",
@@ -5099,6 +5678,10 @@
         "panel": {
           "title": "Side panel",
           "description": "Docks to the right on a wide screen and fills the screen on a phone."
+        },
+        "packPanel": {
+          "title": "Pack panel",
+          "description": "Reviews a pack's candidates beside the chat: tabs with counts, the list, the chosen candidate and the outreach suggestion, in the states it can be in. Narrow samples show how it reads on a phone."
         }
       },
       "groups": {
@@ -5109,7 +5692,17 @@
         "companyCard": "Company card",
         "roleList": "Role list",
         "roleCard": "Role card",
+        "roleChoice": "Role picker",
+        "roleDraft": "Draft Role card",
+        "roleTranscript": "Role transcript card",
         "sourcingRunProposal": "Search proposal summary",
+        "sourcingSearchProposal": "Search proposal from a brief",
+        "sourcingFindMore": "Find more proposal",
+        "roleActivationProposal": "Role activation proposal",
+        "roleArchiveProposal": "Role archive proposal",
+        "companyCreateProposal": "Company proposal",
+        "sourcingFeedback": "Rejection feedback card",
+        "companyBrain": "Company Brain card",
         "roleBrief": "Role context card",
         "sourcingPackList": "Pack list",
         "sourcingPack": "Pack card",
@@ -5131,7 +5724,13 @@
         "proposalShell": "Proposal card shell",
         "proposalCard": "Proposed action card",
         "jobStatusCard": "Search status card",
-        "sidePanel": "Side panel"
+        "sidePanel": "Side panel",
+        "sourcingBrief": "Search brief card",
+        "companyLookup": "Company lookup results",
+        "sourcingQuestion": "Search brief question card",
+        "sourcingRunVerdicts": "Hidden verdict counts card",
+        "packPanel": "Pack panel",
+        "candidateDecisionProposal": "Candidate decision batch"
       },
       "states": {
         "loading": "Loading",
@@ -5148,6 +5747,22 @@
         "setupIncomplete": "Setup incomplete",
         "refusedNotFound": "Refused: not found",
         "refusedSuppressed": "Refused: suppressed",
+        "refusedUnreadableLink": "Refused: link could not be read",
+        "transcriptRefine": "Role with a Role Brain",
+        "transcriptNotOwner": "Teammate reading a shared chat",
+        "transcriptArchived": "Archived chat",
+        "transcriptSubmitting": "Adding",
+        "transcriptError": "Refused",
+        "transcriptExtracting": "Extracting",
+        "transcriptDone": "Role Brain extracted",
+        "transcriptDoneRefinement": "Changes proposed",
+        "transcriptFailed": "Extraction failed",
+        "transcriptNotStarted": "Added, extraction not started",
+        "transcriptSuperseded": "Replaced by something newer",
+        "refusedRoleArchived": "Refused, Role archived",
+        "cutShort": "Cut to the first rows",
+        "sample": "Counts from a sample",
+        "focusKept": "Focus left as it was",
         "unavailableRetryable": "Unavailable, can retry",
         "unavailableFinal": "Unavailable, cannot retry",
         "default": "Default",
@@ -5183,6 +5798,7 @@
         "suppressedCandidate": "With a suppressed candidate in the pack",
         "redacted": "Redacted",
         "withoutBrains": "Nothing saved yet",
+        "researching": "Research running, no Brain yet",
         "withoutDetails": "Without career details",
         "suppressedProfile": "With a suppressed person",
         "queued": "Queued",
@@ -5192,7 +5808,44 @@
         "done": "Done",
         "stopped": "Stopped",
         "halted": "No longer updating",
-        "withSpend": "With spend so far"
+        "withSpend": "With spend so far",
+        "partlyAnswered": "Partly answered",
+        "manySearches": "Many searches, folded",
+        "complete": "Ready to propose",
+        "required": "Required question",
+        "companyChoices": "With company choices",
+        "optional": "Optional question",
+        "packLoading": "Loading",
+        "packError": "Could not load",
+        "packNotReady": "Search not finished",
+        "packMatches": "Matches with the first candidate chosen",
+        "packNearMiss": "Near miss chosen",
+        "packEmptyTab": "Empty tab",
+        "packSuppressed": "Suppressed candidate",
+        "packApproved": "Approved tab",
+        "packOutreach": "Outreach suggestion",
+        "packOutreachBlocked": "Outreach blocked by suppression",
+        "packReadOnly": "Archived chat, read only",
+        "packNoTurn": "Pack that cannot be decided from here",
+        "packPhoneList": "Phone, candidate list",
+        "packPhoneDetail": "Phone, chosen candidate",
+        "changed": "With a changed answer",
+        "approvalsOnly": "Approvals only, no reasons",
+        "refusedPlanExhausted": "Refused, no searches left",
+        "failedPlanExhausted": "Failed, no searches left",
+        "refusedCompanyExists": "Refused, name already taken",
+        "failedCompanyExists": "Failed, name already taken",
+        "executedCompany": "Created, with a link to the Company",
+        "approvalBatch": "Approval batch",
+        "partiallyExecutedBatch": "Partly decided, with an outcome per person",
+        "staleBatch": "Everyone changed",
+        "executedBatch": "Decided",
+        "executedAlready": "Executed, already archived",
+        "failedNotDraft": "Failed, no longer a draft",
+        "failedOutreachInFlight": "Failed, outreach still in flight",
+        "pendingMemberZone": "Pending, with a time zone the Member gave",
+        "refusedAlreadyArchived": "Refused, already archived",
+        "refusedNotDraft": "Refused, not a draft"
       },
       "panel": {
         "openReady": "Open panel with details",

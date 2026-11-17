@@ -3,16 +3,29 @@ import type {
   AgentConversationPort,
   AgentJsonObject,
   AgentRoleBriefPort,
+  AgentSourcingFeedbackPort,
+  AgentSourcingSearchPort,
+  AgentSourcingThreadPort,
   CompanyBrainReadPort,
   CreateAgentProposedActionResult,
   ProposalConfirmTier,
+  PublicJobDescriptionResolverPort,
+  RoleActivationPort,
   RoleDashboardPort,
+  RoleIntakePort,
+  SourcingBriefPort,
+  SourcingHiddenVerdictsPort,
+  SourcingReviewFacetsPort,
   SourcingWorkspacePort,
   SourcingCardProfilesPort,
   SourcingPacksPort,
   SourcingRunPort,
 } from "@provena/application";
-import type { ToolResult, ToolResultKind } from "@provena/contracts";
+import type {
+  AgentCompanyLookupResponse,
+  ToolResult,
+  ToolResultKind,
+} from "@provena/contracts";
 import type { z } from "zod";
 
 export { toolRefusalCodes } from "@provena/contracts";
@@ -62,17 +75,28 @@ export type AgentToolPorts = Pick<
   RoleDashboardPort,
   "loadRoleDashboard" | "loadRoleIdentity" | "searchActiveRoleCompanies"
 > &
-  Pick<CompanyBrainReadPort, "loadCompanyIdentityById" | "loadCompanyRoles"> &
+  Pick<
+    CompanyBrainReadPort,
+    "loadCompanyBrain" | "loadCompanyIdentityById" | "loadCompanyRoles"
+  > &
   Pick<
     AgentConversationPort,
     | "loadAgentConversationHead"
     | "renameAgentConversation"
     | "setAgentConversationFocus"
   > &
+  Pick<RoleIntakePort, "createDraftRole" | "preflightDraftRole"> &
+  Pick<RoleActivationPort, "loadRoleActivation"> &
   Pick<SourcingWorkspacePort, "loadSourcingWorkspace"> &
   Pick<SourcingRunPort, "loadSourcingRunResultsPage"> &
   SourcingCardProfilesPort &
   SourcingPacksPort &
+  SourcingReviewFacetsPort &
+  SourcingBriefPort &
+  AgentSourcingSearchPort &
+  AgentSourcingThreadPort &
+  AgentSourcingFeedbackPort &
+  SourcingHiddenVerdictsPort &
   AgentRoleBriefPort &
   ActingMemberPort;
 
@@ -96,6 +120,23 @@ export type ToolProposalPort = Readonly<{
   create: (proposal: ToolProposal) => Promise<CreateAgentProposedActionResult>;
 }>;
 
+/**
+ * Searches companies on the web for the agent. The host binds it to the turn and
+ * the tool call it runs for and sends it to the workflows app, which holds the
+ * provider key, so a tool never reaches the provider or the turn's cap itself.
+ * It never throws: a fault is an `unavailable` answer.
+ */
+export type ToolCompanyLookupPort = Readonly<{
+  lookup: (
+    request: Readonly<{ numResults: number; query: string }>,
+  ) => Promise<AgentCompanyLookupResponse>;
+}>;
+
+/** The providers a tool may call, each bound by the host to its own call. */
+export type ToolProviders = Readonly<{
+  companyLookup: ToolCompanyLookupPort;
+}>;
+
 export type ToolContext = Readonly<{
   /** The conversation owner, rechecked by every door. */
   actor: ToolActor;
@@ -107,9 +148,22 @@ export type ToolContext = Readonly<{
   correlationId: string;
   /** Equals `agent.toolCallId`; commands that take a key receive this one. */
   idempotencyKey: string;
+  /**
+   * Reads a public job description link. A tool never imports the network
+   * adapter, so the host passes the resolver and a test passes a fake.
+   */
+  jobDescriptions: PublicJobDescriptionResolverPort;
+  /**
+   * The Member's own words this turn answers, as the host read them, or null
+   * when it has none (a retried turn). A tool that records what the Member
+   * said, such as a protected requirement or an education requirement, accepts
+   * a claim of the Member's authorship only for wording that appears here.
+   */
+  memberMessage: string | null;
   now: () => Date;
   ports: AgentToolPorts;
   proposals: ToolProposalPort;
+  providers: ToolProviders;
   scope: ToolFocus;
 }>;
 

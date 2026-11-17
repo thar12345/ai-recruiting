@@ -33,8 +33,11 @@ export {
 } from "./sourcing-version-requirement-labels-repository.ts";
 export {
   createAgentRoleBriefRepository,
+  createAgentPackSuppressionRepository,
+  createAgentSourcingFeedbackRepository,
   createAgentSourcingPacksRepository,
   createAgentSourcingResultsRepository,
+  createAgentSourcingThreadRepository,
   type AgentSourcingReadQueryExecutor,
 } from "./agent-sourcing-read-repository.ts";
 export {
@@ -317,6 +320,22 @@ export {
   createAgentJobWatchRepository,
   type AgentJobWatchQueryExecutor,
 } from "./agent-job-watch-repository.ts";
+export {
+  createAgentCompanyLookupRepository,
+  type AgentCompanyLookupQueryExecutor,
+} from "./agent-company-lookup-repository.ts";
+export {
+  createSourcingHiddenVerdictsRepository,
+  type SourcingHiddenVerdictsQueryExecutor,
+} from "./sourcing-hidden-verdicts-repository.ts";
+export {
+  createAgentSourcingBriefRepository,
+  type AgentSourcingBriefQueryExecutor,
+} from "./agent-sourcing-brief-repository.ts";
+export {
+  createAgentSourcingSearchRepository,
+  type AgentSourcingSearchQueryExecutor,
+} from "./agent-sourcing-search-repository.ts";
 export {
   createAgentProposedActionRepository,
   type AgentProposedActionQueryExecutor,

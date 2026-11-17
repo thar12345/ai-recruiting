@@ -162,7 +162,7 @@ after capture is in [triage.md](triage.md).
 
 The application contract is `packages/application/src/client-mailbox.ts`.
 The lifecycle doors are in
-`supabase/migrations/20261115004817_add_client_mailbox_connection_lifecycle.sql`.
+`supabase/migrations/20261117030944_add_client_mailbox_connection_lifecycle.sql`.
 
 ## Sending policy
 

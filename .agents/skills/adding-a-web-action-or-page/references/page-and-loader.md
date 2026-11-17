@@ -92,7 +92,7 @@ A pure module that turns an application result into a frozen, serialisable view 
 
 A component that takes the loader data as props and handles every status. It stays a Server Component unless it needs state. Make only the interactive leaves `"use client"`. Examples: `apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx` (server composition) and `apps/web/src/features/triage/components/triage-page.tsx`.
 
-A client form uses `useActionState` with the server action and the idle constant from the `*-action-state.ts` file, as `apps/web/src/features/roles/components/sourcing/candidate-decision-controls.tsx` does.
+A client form uses `useActionState` with the server action and the idle constant from the `*-action-state.ts` file, as `apps/web/src/features/roles/components/candidate-review/candidate-decision-controls.tsx` does.
 
 ## Independent regions
 
@@ -108,6 +108,6 @@ If a runtime gate hides the feature, check it first and read nothing when closed
 ## Tests
 
 - Loader and `*.server.ts` tests: first line `// @vitest-environment node`, mock `server-only`, `@provena/config/web-server`, `@provena/database` and `@/lib/auth/require-member` (`apps/web/src/features/roles/role-workspace-data.test.ts`, `apps/web/src/features/triage/triage-runtime-availability.server.test.ts`).
-- Screens and client components: default jsdom with `renderWithIntl` from `@/test/render-with-intl`, mocking the action module (`apps/web/src/features/roles/components/sourcing/candidate-decision-controls.test.tsx`).
+- Screens and client components: default jsdom with `renderWithIntl` from `@/test/render-with-intl`, mocking the action module (`apps/web/src/features/roles/components/candidate-review/candidate-decision-controls.test.tsx`).
 - Cover each status: ready, empty, not found, unavailable, and a closed gate.
 - User-visible change: hand off to `writing-browser-tests`.

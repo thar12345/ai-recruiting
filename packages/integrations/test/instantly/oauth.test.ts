@@ -9,7 +9,7 @@ import {
   API_KEY,
   EMAIL,
   assertNoPersonalData,
-  context,
+  context as providerContext,
   createFakeFetch,
   fixture,
   fixtureWith,
@@ -22,6 +22,18 @@ import {
 // These tests establish parsing and transport safety, not live account behavior.
 const NOW = new Date("2026-11-12T12:00:00.000Z");
 const SESSION = { sessionId: "synthetic-session" };
+const WORKSPACE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const context = (...args: Parameters<typeof providerContext>) => ({
+  ...providerContext(...args),
+  providerWorkspaceId: WORKSPACE,
+});
+function createMailboxFetch(route: FakeRoute) {
+  return createFakeFetch((request) =>
+    request.url.pathname === "/api/v2/workspaces/current"
+      ? jsonResponse({ id: WORKSPACE })
+      : route(request),
+  );
+}
 
 installNetworkGuard();
 beforeEach(() => {
@@ -31,7 +43,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 function harness(route: FakeRoute) {
-  const { fetchApi, requests } = createFakeFetch(route);
+  const { fetchApi, requests } = createMailboxFetch(route);
   const events: InstantlyMailboxOAuthTelemetryEvent[] = [];
   const redirects: (string | undefined)[] = [];
   const adapter = createInstantlyMailboxOAuth({
@@ -52,6 +64,97 @@ function harness(route: FakeRoute) {
 }
 
 describe("Google mailbox OAuth", () => {
+  it.each(["", "malformed"])(
+    "rejects an invalid workspace binding %s before network",
+    async (providerWorkspaceId) => {
+      const { createInstantlyMailboxDisconnect } =
+        await import("../../src/outreach/instantly/index.ts");
+      const fetchApi = vi.fn<typeof fetch>();
+      const options = {
+        apiKey: API_KEY,
+        executionEnabled: true,
+        fetchApi,
+        telemetry: { record: vi.fn() },
+      };
+      const oauth = createInstantlyMailboxOAuth(options);
+      const invalidContext = { ...context(), providerWorkspaceId };
+      expect((await oauth.initializeGoogle(invalidContext)).outcome).toBe(
+        "rejected",
+      );
+      expect((await oauth.consumeStatus(SESSION, invalidContext)).outcome).toBe(
+        "rejected",
+      );
+      expect(
+        (
+          await createInstantlyMailboxDisconnect(options).disconnectMailbox(
+            EMAIL,
+            invalidContext,
+          )
+        ).outcome,
+      ).toBe("rejected");
+      expect(fetchApi).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["initialize", "poll", "disconnect"] as const)(
+    "refuses %s when the configured credential belongs to another workspace",
+    async (operation) => {
+      const { createInstantlyMailboxDisconnect } =
+        await import("../../src/outreach/instantly/index.ts");
+      const { fetchApi, requests } = createFakeFetch(() =>
+        jsonResponse({ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }),
+      );
+      const options = {
+        apiKey: API_KEY,
+        executionEnabled: true,
+        fetchApi,
+        telemetry: { record: vi.fn() },
+      };
+      const oauth = createInstantlyMailboxOAuth(options);
+      const result =
+        operation === "initialize"
+          ? await oauth.initializeGoogle(context())
+          : operation === "poll"
+            ? await oauth.consumeStatus(SESSION, context())
+            : await createInstantlyMailboxDisconnect(options).disconnectMailbox(
+                EMAIL,
+                context(),
+              );
+      expect(result).toMatchObject({
+        outcome: "rejected",
+        errorCode: "provider_workspace_mismatch",
+        retryable: false,
+      });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.url.pathname).toBe("/api/v2/workspaces/current");
+      expect(requests[0]?.method).toBe("GET");
+      expect(requests[0]?.headers.get("authorization")).toBe(
+        `Bearer ${API_KEY}`,
+      );
+    },
+  );
+  it.each([{}, { id: "invalid" }, null, 401, 404, 503])(
+    "never deletes an account after unreadable workspace identity: %j",
+    async (body) => {
+      const { createInstantlyMailboxDisconnect } =
+        await import("../../src/outreach/instantly/index.ts");
+      const { fetchApi, requests } = createFakeFetch(() =>
+        typeof body === "number" ? jsonResponse({}, body) : jsonResponse(body),
+      );
+      const adapter = createInstantlyMailboxDisconnect({
+        apiKey: API_KEY,
+        executionEnabled: true,
+        fetchApi,
+        telemetry: { record: vi.fn() },
+      });
+      expect(await adapter.disconnectMailbox(EMAIL, context())).toMatchObject({
+        outcome: "rejected",
+        errorCode: "provider_workspace_unconfirmed",
+        retryable: false,
+      });
+      expect(requests).toHaveLength(1);
+      expect(requests.every((request) => request.method === "GET")).toBe(true);
+    },
+  );
   it("initializes once through the SDK with redirects disabled", async () => {
     const h = harness(() =>
       jsonResponse(fixture("oauth-init-documented.json")),
@@ -66,13 +169,13 @@ describe("Google mailbox OAuth", () => {
         sessionId: SESSION.sessionId,
       },
     });
-    expect(h.requests).toHaveLength(1);
-    expect(h.requests[0]?.url.pathname).toBe("/api/v2/oauth/google/init");
-    expect(h.requests[0]?.method).toBe("POST");
-    expect(h.requests[0]?.headers.get("authorization")).toBe(
+    expect(h.requests).toHaveLength(2);
+    expect(h.requests[1]?.url.pathname).toBe("/api/v2/oauth/google/init");
+    expect(h.requests[1]?.method).toBe("POST");
+    expect(h.requests[1]?.headers.get("authorization")).toBe(
       `Bearer ${API_KEY}`,
     );
-    expect(h.redirects).toEqual(["error"]);
+    expect(h.redirects).toEqual(["error", "error"]);
     expect(h.events).toHaveLength(1);
     expect(h.events[0]).toMatchObject({
       method: "initialize_google_oauth",
@@ -113,7 +216,7 @@ describe("Google mailbox OAuth", () => {
     expect((await h.adapter.initializeGoogle(context())).outcome).toBe(
       "ambiguous",
     );
-    expect(h.requests).toHaveLength(1);
+    expect(h.requests).toHaveLength(2);
   });
 
   it.each([
@@ -142,14 +245,14 @@ describe("Google mailbox OAuth", () => {
       outcome: "accepted",
       value: { email: EMAIL, status: "connected" },
     });
-    expect(h.requests[0]?.method).toBe("GET");
-    expect(h.requests[0]?.url.pathname).toBe(
+    expect(h.requests[1]?.method).toBe("GET");
+    expect(h.requests[1]?.url.pathname).toBe(
       "/api/v2/oauth/session/status/synthetic-session",
     );
     expect(await h.adapter.consumeStatus(SESSION, context())).toMatchObject({
       outcome: "ambiguous",
     });
-    expect(h.requests).toHaveLength(2);
+    expect(h.requests).toHaveLength(4);
     expect(JSON.stringify(h.events)).not.toContain(EMAIL);
     expect(JSON.stringify(h.events)).not.toContain(SESSION.sessionId);
   });
@@ -164,7 +267,7 @@ describe("Google mailbox OAuth", () => {
 
   it("preserves a consumed terminal result when telemetry throws", async () => {
     let calls = 0;
-    const { fetchApi, requests } = createFakeFetch(() =>
+    const { fetchApi, requests } = createMailboxFetch(() =>
       ++calls === 1
         ? jsonResponse(fixture("oauth-success-documented.json"))
         : jsonResponse({}, 404),
@@ -184,13 +287,13 @@ describe("Google mailbox OAuth", () => {
       value: { email: EMAIL, status: "connected" },
     });
     expect(record).toHaveBeenCalledOnce();
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
     await expect(
       adapter.consumeStatus(SESSION, context()),
     ).resolves.toMatchObject({
       outcome: "ambiguous",
     });
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(4);
   });
 
   it.each([
@@ -251,7 +354,7 @@ describe("Google mailbox OAuth", () => {
         outcome: "rejected",
         retryable: false,
       });
-      expect(h.requests).toHaveLength(1);
+      expect(h.requests).toHaveLength(2);
     },
   );
 
@@ -265,7 +368,7 @@ describe("Google mailbox OAuth", () => {
       expect((await h.adapter.consumeStatus(SESSION, context())).outcome).toBe(
         "ambiguous",
       );
-      expect(h.requests).toHaveLength(2);
+      expect(h.requests).toHaveLength(4);
     },
   );
 
@@ -285,7 +388,7 @@ describe("Google mailbox OAuth", () => {
         retryAfterMs,
         retryable: true,
       });
-      expect(h.requests).toHaveLength(1);
+      expect(h.requests).toHaveLength(2);
     },
   );
 
@@ -296,7 +399,7 @@ describe("Google mailbox OAuth", () => {
     const result = await h.adapter.initializeGoogle(context());
     expect(result.outcome).toBe("ambiguous");
     expect(JSON.stringify(result)).not.toContain(EMAIL);
-    expect(h.requests).toHaveLength(1);
+    expect(h.requests).toHaveLength(2);
   });
 
   it.each([
@@ -338,7 +441,7 @@ describe("Google mailbox OAuth", () => {
       outcome: "ambiguous",
       reasonCode: "provider_call_deadline_exceeded",
     });
-    expect(h.requests[0]?.signal?.aborted).toBe(true);
+    expect(h.requests[1]?.signal?.aborted).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -393,7 +496,7 @@ describe("client mailbox disconnection", () => {
   it("deletes exactly the admitted mailbox with redirects disabled", async () => {
     const { createInstantlyMailboxDisconnect } =
       await import("../../src/outreach/instantly/index.ts");
-    const { fetchApi, requests } = createFakeFetch(() =>
+    const { fetchApi, requests } = createMailboxFetch(() =>
       jsonResponse({ email: EMAIL }),
     );
     const adapter = createInstantlyMailboxDisconnect({
@@ -406,16 +509,18 @@ describe("client mailbox disconnection", () => {
       outcome: "accepted",
       value: { status: "disconnected" },
     });
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.method).toBe("DELETE");
-    expect(requests[0]?.url.pathname).toBe(
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.method).toBe("DELETE");
+    expect(requests[1]?.url.pathname).toBe(
       `/api/v2/accounts/${encodeURIComponent(EMAIL)}`,
     );
   });
   it("treats server errors as ambiguous rather than confirming removal", async () => {
     const { createInstantlyMailboxDisconnect } =
       await import("../../src/outreach/instantly/index.ts");
-    const { fetchApi, requests } = createFakeFetch(() => jsonResponse({}, 503));
+    const { fetchApi, requests } = createMailboxFetch(() =>
+      jsonResponse({}, 503),
+    );
     const adapter = createInstantlyMailboxDisconnect({
       apiKey: API_KEY,
       executionEnabled: true,
@@ -425,6 +530,6 @@ describe("client mailbox disconnection", () => {
     expect((await adapter.disconnectMailbox(EMAIL, context())).outcome).toBe(
       "ambiguous",
     );
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
   });
 });

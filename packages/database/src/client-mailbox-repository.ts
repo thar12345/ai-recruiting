@@ -314,6 +314,7 @@ export function createClientMailboxWorkerRepository(
           "correlationId",
           "operation",
           "providerConnectionId",
+          "providerWorkspaceId",
           "sessionId",
           "email",
         ]);
@@ -327,6 +328,10 @@ export function createClientMailboxWorkerRepository(
             "disconnect",
           ]),
           providerConnectionId: readUuid(row.providerConnectionId),
+          providerWorkspaceId:
+            row.providerWorkspaceId === null
+              ? null
+              : readUuid(row.providerWorkspaceId),
           sessionId: readNullableString(row.sessionId),
           email: readNullableString(row.email),
         };

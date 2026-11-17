@@ -211,8 +211,8 @@ $fn$;
 
 grant execute on function pg_temp.capture(integer,integer,uuid,timestamptz) to provena_worker;
 
-select ok(exists(select 1 from app.schema_revisions where revision='20261114223831'
-  and minimum_runtime_revision='20261114223831'),'historical inbox fields require the updated runtime floor');
+select ok(exists(select 1 from app.schema_revisions where revision='20261117024949'
+  and minimum_runtime_revision='20261117024949'),'historical inbox fields require the updated runtime floor');
 select ok(pg_catalog.has_function_privilege('provena_web','private.load_historical_reply_reviews(uuid,uuid,uuid)','EXECUTE')
   and pg_catalog.has_function_privilege('provena_web','private.review_historical_reply(uuid,uuid,uuid,uuid,uuid,text,text,bigint,uuid,uuid,boolean)','EXECUTE'),'review doors are Member web capabilities');
 select ok(not exists(select 1 from pg_catalog.unnest(array['anon','authenticated','service_role','provena_worker','provena_backup','provena_release_operator']) caller(name)

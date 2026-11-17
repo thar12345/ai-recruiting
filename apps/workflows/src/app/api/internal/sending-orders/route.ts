@@ -20,6 +20,7 @@ import {
 } from "@provena/observability";
 
 import { bearerTokenMatches } from "../../../../lib/bearer-token";
+import { readBoundedBody } from "../../../../lib/bounded-body";
 import {
   createSendingInfrastructure,
   instantlyTelemetry,
@@ -42,10 +43,6 @@ type CompletedRequest = Readonly<{
   status: 200 | 400 | 401 | 413 | 500 | 503;
 }>;
 
-type BoundedBody =
-  | Readonly<{ ok: true; text: string }>
-  | Readonly<{ ok: false; reason: "too_large" }>;
-
 function log(correlationId: string, completed: CompletedRequest): void {
   workflowsLogger.info(
     {
@@ -66,42 +63,6 @@ function fixedResponse(
     return new Response(null, { status, headers: responseHeaders });
   }
   return Response.json(body, { status, headers: responseHeaders });
-}
-
-/**
- * Read at most `maximumBodyBytes` from the stream. A declared length above the
- * cap is refused before any byte is read; an undeclared or understated length
- * is caught as the stream is drained.
- */
-async function readBoundedBody(request: Request): Promise<BoundedBody> {
-  const tooLarge = Object.freeze({ ok: false, reason: "too_large" } as const);
-  const declaredLength = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > maximumBodyBytes) {
-    return tooLarge;
-  }
-  if (request.body === null) {
-    return Object.freeze({ ok: true, text: "" });
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let receivedBytes = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
-    }
-    receivedBytes += value.byteLength;
-    if (receivedBytes > maximumBodyBytes) {
-      await reader.cancel();
-      return tooLarge;
-    }
-    chunks.push(value);
-  }
-  return Object.freeze({
-    ok: true,
-    text: new TextDecoder().decode(Buffer.concat(chunks)),
-  });
 }
 
 function parseRequest(text: string): SendingOrderRequest | null {
@@ -277,7 +238,7 @@ async function handle(
     return fixedResponse(401, null);
   }
 
-  const body = await readBoundedBody(request);
+  const body = await readBoundedBody(request, maximumBodyBytes);
   if (!body.ok) {
     log(correlationId, { mode: null, outcome: null, status: 413 });
     return fixedResponse(413, { status: "too_large" });

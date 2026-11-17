@@ -15,6 +15,7 @@ describe("client mailbox connection worker", () => {
           correlationId: id,
           operation: "poll",
           providerConnectionId: id,
+          providerWorkspaceId: id,
           sessionId: "private-session",
           email: null,
         })

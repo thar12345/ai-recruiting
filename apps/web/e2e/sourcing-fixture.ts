@@ -509,7 +509,7 @@ const emptyRoleBrainCoverage = Object.freeze({
   target_company: "not_covered",
 } satisfies Readonly<Record<RoleBrainSection, RoleBrainCoverage>>);
 
-async function ensureApprovedRoleBrain(
+export async function ensureApprovedRoleBrain(
   owner: Client,
   roleId: string,
   memberId: string,

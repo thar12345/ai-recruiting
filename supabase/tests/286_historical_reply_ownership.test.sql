@@ -143,7 +143,7 @@ select pg_temp.slot(1, pg_temp.tid(20));
 select pg_temp.slot(2, pg_temp.tid(21), 1);
 
 select ok(exists(select 1 from app.schema_revisions
-  where revision = '20261114192919' and minimum_runtime_revision = '20261101021046'),
+  where revision = '20261117024927' and minimum_runtime_revision = '20261101021046'),
   'the revision preserves the compatible database floor');
 select has_function('private', 'find_enrollment_for_reply',
   array['uuid','text','text','uuid','text','text'], 'reply matching has its own protected door');

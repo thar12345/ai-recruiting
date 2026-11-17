@@ -447,6 +447,9 @@ function databaseHandle(
     loadAgentConversationHead: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    findAgentConversationForRole: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadAgentTurnAudit: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
@@ -463,6 +466,9 @@ function databaseHandle(
     settleAgentProposedAction: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentProposedActionOrigin: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
     loadAgentProposedAction: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
@@ -473,6 +479,34 @@ function databaseHandle(
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
     listAgentWaitingJobs: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    beginAgentCompanyLookup: vi.fn().mockResolvedValue({ outcome: "stale" }),
+    recordAgentCompanyLookupCost: vi
+      .fn()
+      .mockResolvedValue({ outcome: "not_found" }),
+    loadAgentSourcingBrief: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    saveAgentSourcingBrief: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentConversationGroundedCompanies: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    saveAgentSourcingSearch: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadSourcingRunHiddenVerdicts: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentPackSuppression: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentSourcingThread: vi
+      .fn()
+      .mockResolvedValue({ outcome: "actor_forbidden" }),
+    loadAgentSourcingFeedback: vi
       .fn()
       .mockResolvedValue({ outcome: "actor_forbidden" }),
     listAgentConversations: vi
@@ -778,7 +812,9 @@ function databaseHandle(
     recordSequenceCompleted: vi.fn(),
     settleAttribution: vi.fn(),
     listRelevant: vi.fn().mockResolvedValue([]),
+    loadRoleActivation: vi.fn(),
     loadRoleSourcingActivation: vi.fn(),
+    activateRole: vi.fn(),
     activateRoleForSourcing: vi.fn(),
     loadCompanyFacts: vi.fn(),
     reserveSnapshots: vi.fn(),

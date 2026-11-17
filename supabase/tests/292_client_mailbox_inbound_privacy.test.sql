@@ -168,8 +168,8 @@ $fn$;
 
 grant execute on function pg_temp.admit(text,text,timestamptz,text) to provena_worker;
 
-select ok(exists(select 1 from app.schema_revisions where revision='20261115010335'
-  and minimum_runtime_revision='20261115010335'),'privacy revision requires its runtime');
+select ok(exists(select 1 from app.schema_revisions where revision='20261117030958'
+  and minimum_runtime_revision='20261117030958'),'privacy revision requires its runtime');
 select ok(pg_catalog.has_function_privilege('provena_worker',
  'private.accept_instantly_webhook(uuid,text,jsonb,text,text,timestamptz,timestamptz,uuid,text,text,text,timestamptz)','EXECUTE'),
  'worker can admit authenticated webhooks');

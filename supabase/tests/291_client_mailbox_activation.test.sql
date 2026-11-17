@@ -159,7 +159,7 @@ select is(private.sending_inbox_current_role(pg_temp.tid(1007)),null::uuid,'unas
 select ok(has_function_privilege('provena_web','private.load_role_sending_inboxes_for_activation(uuid,uuid,uuid)','execute'),'web can read activation projection');
 select ok(not has_function_privilege('provena_worker','private.load_role_sending_inboxes_for_activation(uuid,uuid,uuid)','execute'),'worker cannot call Member reader');
 select ok(not exists(select 1 from unnest(array['anon','authenticated','service_role','provena_web','provena_worker','provena_backup','provena_release_operator']) as r(name) where has_function_privilege(r.name,'private.sending_inbox_is_usable(uuid,timestamptz)','execute') or has_function_privilege(r.name,'private.sending_inbox_is_assigned_to_role(uuid,uuid)','execute') or has_function_privilege(r.name,'private.sending_inbox_current_role(uuid)','execute')),'internal availability helpers have no runtime grants');
-select is((select minimum_runtime_revision from app.schema_revisions where revision='20261115004836'),'20261115004836','activation declares its runtime floor');
+select is((select minimum_runtime_revision from app.schema_revisions where revision='20261117030957'),'20261117030957','activation declares its runtime floor');
 update app.sending_inboxes set last_health_sync_at=null where id=pg_temp.tid(2007);
 set local role provena_worker;
 select is((select count(*) from private.list_client_mailboxes_needing_initial_sync(10)),1::bigint,'initial sync picks only unobserved connected client mailbox');
