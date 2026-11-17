@@ -7,12 +7,7 @@ const operationalPaths = new Set(["/api/health", "/api/ready"]);
  * JSON 401 would answer Slack's retry loop instead.
  */
 const providerIngressPaths = new Set(["/api/slack/events"]);
-const landingSessionPath = "/auth/landing-session";
-const authTransitionPaths = new Set([
-  "/auth/callback",
-  landingSessionPath,
-  "/not-authorized",
-]);
+const publicSessionPaths = new Set(["/", "/auth/callback", "/not-authorized"]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -22,6 +17,7 @@ function isStaticPath(pathname: string): boolean {
   return (
     hasPathPrefix(pathname, "/_next") ||
     hasPathPrefix(pathname, "/brand") ||
+    hasPathPrefix(pathname, "/landing-assets") ||
     pathname === "/favicon.ico" ||
     pathname === "/robots.txt" ||
     pathname === "/sitemap.xml"
@@ -60,8 +56,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   if (
     isStaticPath(pathname) ||
     operationalPaths.has(pathname) ||
-    providerIngressPaths.has(pathname) ||
-    (pathname === landingSessionPath && request.method === "HEAD")
+    providerIngressPaths.has(pathname)
   ) {
     return NextResponse.next();
   }
@@ -92,14 +87,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       session.state === "authenticated"
         ? fixedRedirect(
             request,
-            "/",
+            "/dashboard",
             request.method === "GET" || request.method === "HEAD" ? 307 : 303,
           )
         : NextResponse.next({ request }),
     );
   }
 
-  if (authTransitionPaths.has(pathname)) {
+  if (publicSessionPaths.has(pathname)) {
     return session.applyTo(NextResponse.next({ request }));
   }
 
@@ -123,5 +118,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  matcher: ["/((?!_next/|brand/|api/health$|api/ready$|api/slack/events$).*)"],
+  matcher: [
+    "/((?!_next/|brand/|landing-assets/|api/health$|api/ready$|api/slack/events$).*)",
+  ],
 };

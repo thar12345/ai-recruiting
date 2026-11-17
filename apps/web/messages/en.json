@@ -1203,6 +1203,10 @@
       "tasks": "My Tasks",
       "tasksOpen": "My Tasks, {count, number} open"
     },
+    "Landing": {
+      "getStarted": "Get started",
+      "viewDashboard": "View dashboard"
+    },
     "Auth": {
       "appName": "Provena OS",
       "signIn": "Sign in with Google",

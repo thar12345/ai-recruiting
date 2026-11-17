@@ -78,8 +78,9 @@ Run these from the repository root.
    pnpm dev
    ```
 
-   Open <http://127.0.0.1:3000> and sign in with one of the configured
-   accounts. Automated tests never need Google; they create synthetic users.
+   Open <http://127.0.0.1:3000> for the landing page. Select **Get started** and sign in
+   with one of the configured accounts, or select **View dashboard** if you
+   already have a session. Automated tests create synthetic users.
 
 | Service                   | Address                                   |
 | ------------------------- | ----------------------------------------- |
