@@ -59,6 +59,8 @@ describe("root Auth proxy", () => {
     "/_next/static/app.js",
     "/brand/google-g.png",
     "/brand/provena-logo.svg",
+    "/landing-assets/site.js",
+    "/landing-assets/assets/heading.woff2",
     "/favicon.ico",
     "/robots.txt",
     "/sitemap.xml",
@@ -92,13 +94,8 @@ describe("root Auth proxy", () => {
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it.each([
-    "/login",
-    "/not-authorized",
-    "/auth/callback",
-    "/auth/landing-session",
-  ])(
-    "allows the Auth transition %s after session handling",
+  it.each(["/", "/login", "/not-authorized", "/auth/callback"])(
+    "allows the public route %s after session handling",
     async (pathname) => {
       refreshProxySession.mockResolvedValue(session("unavailable"));
 
@@ -109,17 +106,13 @@ describe("root Auth proxy", () => {
     },
   );
 
-  it("allows the landing capability check without refreshing a session", async () => {
-    const response = await proxy(
-      new NextRequest("https://app.provena.test/auth/landing-session", {
-        method: "HEAD",
-      }),
-    );
+  it("serves the public landing to anonymous visitors", async () => {
+    const response = await proxy(request("/"));
     await expectNext(response);
-    expect(refreshProxySession).not.toHaveBeenCalled();
+    expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it("redirects an optimistic authenticated login request to the landing, which picks the home", async () => {
+  it("redirects an optimistic authenticated login request to the dashboard", async () => {
     refreshProxySession.mockResolvedValue(session("authenticated"));
 
     const response = await proxy(
@@ -127,11 +120,13 @@ describe("root Auth proxy", () => {
     );
 
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("https://app.provena.test/");
+    expect(response.headers.get("location")).toBe(
+      "https://app.provena.test/dashboard",
+    );
     expect(response.headers.get("x-test-session-applied")).toBe("true");
   });
 
-  it("does not replay an authenticated login mutation against the landing", async () => {
+  it("does not replay an authenticated login mutation against the dashboard", async () => {
     refreshProxySession.mockResolvedValue(session("authenticated"));
 
     const response = await proxy(
@@ -142,7 +137,9 @@ describe("root Auth proxy", () => {
     );
 
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe("https://app.provena.test/");
+    expect(response.headers.get("location")).toBe(
+      "https://app.provena.test/dashboard",
+    );
   });
 
   it("redirects an anonymous human request to one fixed login path", async () => {
@@ -206,7 +203,7 @@ describe("root Auth proxy", () => {
     },
   );
 
-  it.each(["/", "/roles", "/api/candidates"])(
+  it.each(["/dashboard", "/roles", "/api/candidates"])(
     "passes an authenticated optimistic request for %s to the final guard",
     async (pathname) => {
       refreshProxySession.mockResolvedValue(session("authenticated"));
@@ -235,6 +232,7 @@ describe("proxy matcher", () => {
     "/sitemap.xml-secret",
     "/brand",
     "/brandish/private",
+    "/landing-assets-extra/private",
     "/_next",
   ])("matches the guarded or explicitly classified path %s", (url) => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
@@ -250,6 +248,7 @@ describe("proxy matcher", () => {
     "/_next/image",
     "/brand/google-g.png",
     "/brand/provena-logo.svg",
+    "/landing-assets/styles.css",
   ])("excludes the static/framework path %s", (url) => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url })).toBe(
       false,

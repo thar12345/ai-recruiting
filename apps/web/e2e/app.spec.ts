@@ -25,12 +25,26 @@ async function selectApplicationTheme(page: Page, themeName: string) {
 }
 
 test.describe("application shell", () => {
-  test("redirects home into the accessible roles workspace", async ({
+  test("opens the accessible roles workspace from the signed-in home", async ({
     page,
   }, testInfo) => {
     const response = await page.goto("/");
 
     expect(response?.status()).toBe(200);
+    expect(response?.headers()["cache-control"]).toContain("no-store");
+    await expect(page).toHaveURL("/");
+    const header = page.getByRole("banner");
+    const dashboard = header.getByRole("link", {
+      name: englishMessages.Product.Landing.viewDashboard,
+      exact: true,
+    });
+    await expect(
+      header.getByRole("link", {
+        name: englishMessages.Product.Landing.getStarted,
+      }),
+    ).toHaveCount(0);
+    await expect(dashboard).toHaveAttribute("href", "/dashboard");
+    await dashboard.click();
     await expect(page).toHaveURL("/roles");
     await expect(page).toHaveTitle(englishMessages.App.name);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
