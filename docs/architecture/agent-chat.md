@@ -216,8 +216,11 @@ lists are in `packages/agent-tools/src/contract.ts`.
   gate: the route answers `unavailable` before any database call or spend when
   the workers have no `EXA_API_KEY`, and that key is its only switch. The route runs
   `runAgentCompanyLookup` (`packages/application/src/agent-company-lookup.ts`): it
-  refuses a query that asks for an age or gender, waits at most three short
-  intervals for the shared Exa gate, calls `private.begin_agent_company_lookup`
+  refuses a query that asks for an age or gender, waits for the shared Exa gate
+  (up to eleven tries of at most two seconds each, and only while a provider
+  call still fits the 20-second budget: a turn's lookups start together and the
+  gate admits one per interval, so with three tries the fourth of five parallel
+  lookups was refused unsent), calls `private.begin_agent_company_lookup`
   (which takes the turn lock, marks the call dispatched and refuses an eleventh
   lookup in a turn), makes one Exa call, records the cost with
   `private.record_agent_company_lookup_cost`, and on a 429 records the cooldown
