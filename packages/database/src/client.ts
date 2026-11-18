@@ -57,6 +57,7 @@ import type {
   AgentTurnRunnerPort,
   ChatPilotPort,
   CampaignCopyDraftPort,
+  CandidateDecisionSwitchPort,
   CandidateReviewPort,
   LinkedInImportReadPort,
   LinkedInImportRequestPort,
@@ -229,6 +230,7 @@ import {
   type SourcingLabelSampleStore,
   type SourcingProfileRedactionStore,
 } from "./sourcing-run-repository.ts";
+import { createCandidateDecisionSwitchRepository } from "./candidate-decision-switch-repository.ts";
 import { createCandidateReviewRepository } from "./candidate-review-repository.ts";
 import { createLinkedInImportRepository } from "./linkedin-import-repository.ts";
 import { createSourcingReviewFacetsRepository } from "./sourcing-review-facets-repository.ts";
@@ -471,6 +473,7 @@ export interface Database
     Omit<LinkedInImportRunPort, "persistSourcingRunChunk">,
     CompanyFactsMaintenanceStore,
     CandidateReviewPort,
+    CandidateDecisionSwitchPort,
     SourcingReviewFacetsPort,
     SourcingCardProfilesPort,
     SourcingDuplicateDecisionRowsPort,
@@ -999,6 +1002,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const candidateReview = createCandidateReviewRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const candidateDecisionSwitch = createCandidateDecisionSwitchRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4467,6 +4474,36 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return candidateReview.loadUnfinishedCandidateReviewRuns(...arguments_);
+    },
+    switchReviewedCandidateToApproved: async (
+      ...arguments_: Parameters<
+        CandidateDecisionSwitchPort["switchReviewedCandidateToApproved"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateDecisionSwitch.switchReviewedCandidateToApproved(
+        ...arguments_,
+      );
+    },
+    switchReviewedCandidateToRejected: async (
+      ...arguments_: Parameters<
+        CandidateDecisionSwitchPort["switchReviewedCandidateToRejected"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateDecisionSwitch.switchReviewedCandidateToRejected(
+        ...arguments_,
+      );
+    },
+    loadCandidateDecisionSwitches: async (
+      ...arguments_: Parameters<
+        CandidateDecisionSwitchPort["loadCandidateDecisionSwitches"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return candidateDecisionSwitch.loadCandidateDecisionSwitches(
+        ...arguments_,
+      );
     },
     claimSourcingRun: async (
       ...arguments_: Parameters<SourcingRunPort["claimSourcingRun"]>

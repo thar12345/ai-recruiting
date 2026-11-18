@@ -66,9 +66,13 @@ const agentToolNeverImports = {
     "SlackDecisionIngressPort",
     "SlackDecisionCorrectionPort",
     "updateSubmissionDecisionCard",
+    "switchReviewedCandidateToApproved",
+    "switchReviewedCandidateToRejected",
+    "loadCandidateDecisionSwitches",
+    "CandidateDecisionSwitchPort",
   ],
   message:
-    "An agent tool is a Member's delegate: it cannot administer Members, hold sending authority or record a client's Slack decision.",
+    "An agent tool is a Member's delegate: it cannot administer Members, hold sending authority, record a client's Slack decision or change a decision a Member made.",
 };
 
 /**

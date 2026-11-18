@@ -1,6 +1,11 @@
 import "server-only";
 
 export {
+  createCandidateDecisionSwitchRepository,
+  type CandidateDecisionSwitchQueryExecutor,
+} from "./candidate-decision-switch-repository.ts";
+
+export {
   createCandidateReviewRepository,
   type CandidateReviewQueryExecutor,
 } from "./candidate-review-repository.ts";
