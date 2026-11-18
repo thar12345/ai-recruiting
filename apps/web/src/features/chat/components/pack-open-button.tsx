@@ -121,9 +121,12 @@ export function PackOpenButton({
         </span>
       </span>
       {faces.length > 0 ? (
-        <span aria-hidden="true" className="flex shrink-0 items-center gap-1">
+        <span
+          aria-hidden="true"
+          className="flex shrink-0 items-center -space-x-2"
+        >
           {faces.map((face, index) => (
-            <Avatar key={index}>
+            <Avatar className="ring-2 ring-primary" key={index}>
               <AvatarFallback>{face}</AvatarFallback>
             </Avatar>
           ))}
