@@ -34,8 +34,25 @@ export const packPanelRequirementSchema = z.strictObject({
 });
 export type PackPanelRequirement = z.infer<typeof packPanelRequirementSchema>;
 
+/**
+ * PRO-527. A decided row's switch: the decision it stands on and the Candidacy
+ * lock version to fence a change to. Present only where the database says the
+ * decision can be changed now; a row with none offers no switch, whatever the
+ * reason (published, suppressed, a superseded run, a Role or Brain that cannot
+ * accept it) and also when that read could not be made.
+ */
+export const packPanelDecisionSwitchSchema = z.strictObject({
+  action: z.enum(["approve", "reject"]),
+  candidacyLockVersion: z.string().regex(/^(0|[1-9]\d*)$/u),
+  reviewActionId: uuid,
+});
+export type PackPanelDecisionSwitch = z.infer<
+  typeof packPanelDecisionSwitchSchema
+>;
+
 export const packPanelRowSchema =
   sourcingCardsPageResponseSchema.shape.rows.element.extend({
+    decisionSwitch: packPanelDecisionSwitchSchema.nullable(),
     /** One per pack requirement, in the pack's requirement order. */
     verdicts: z
       .array(

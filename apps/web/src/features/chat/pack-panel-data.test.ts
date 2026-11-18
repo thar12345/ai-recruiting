@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadAgentPackSuppression: vi.fn(),
+  loadCandidateDecisionSwitches: vi.fn(),
   loadSourcingCardProfiles: vi.fn(),
   loadSourcingPackFrame: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@provena/application", async () => {
   return {
     candidateInitials: actual.candidateInitials,
     loadAgentPackSuppression: mocks.loadAgentPackSuppression,
+    loadCandidateDecisionSwitches: mocks.loadCandidateDecisionSwitches,
     loadSourcingCardProfiles: mocks.loadSourcingCardProfiles,
     loadSourcingPackFrame: mocks.loadSourcingPackFrame,
     loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
@@ -104,6 +106,10 @@ beforeEach(() => {
       ),
   );
   mocks.loadSourcingRunResultsPage.mockResolvedValue(total(2));
+  mocks.loadCandidateDecisionSwitches.mockResolvedValue({
+    outcome: "loaded",
+    rows: [],
+  });
   mocks.loadAgentPackSuppression.mockResolvedValue({
     approvedCount: 4,
     approvedSuppressedCount: 1,
@@ -422,4 +428,182 @@ describe("readPackPanel", () => {
       });
     },
   );
+});
+
+describe("readPackPanel decided rows", () => {
+  const decidedInput = { ...input, tab: "decided" } as const;
+  const switchRow = (
+    index: number,
+    overrides: Record<string, unknown> = {},
+  ) => ({
+    action: index === 6 ? "approve" : "reject",
+    candidacyLockVersion: "7",
+    resultId: packPanelIds.result(index),
+    reviewActionId: packPanelIds.reviewAction(index),
+    switchable: true,
+    unavailableReason: null,
+    ...overrides,
+  });
+  const decisionSwitches = (
+    read: Awaited<ReturnType<typeof readPackPanel>>,
+  ) => {
+    if (!read.ok) throw new Error("expected a read");
+    return Object.fromEntries(
+      read.data.rows.map((row) => [row.resultId, row.decisionSwitch]),
+    );
+  };
+
+  it("asks the database about the decided rows only, in the pack's run, and offers the switches it allows", async () => {
+    mocks.loadCandidateDecisionSwitches.mockResolvedValue({
+      outcome: "loaded",
+      rows: [switchRow(6), switchRow(7)],
+    });
+    const read = await readPackPanel(database, actor, decidedInput);
+    expect(mocks.loadCandidateDecisionSwitches).toHaveBeenCalledExactlyOnceWith(
+      database,
+      {
+        actorAuthUserId: "auth-id",
+        actorMemberId: "member-id",
+        resultIds: [packPanelIds.result(6), packPanelIds.result(7)],
+        roleId: packPanelIds.role,
+        runId: packPanelIds.pack,
+      },
+    );
+    expect(decisionSwitches(read)).toEqual({
+      [packPanelIds.result(6)]: {
+        action: "approve",
+        candidacyLockVersion: "7",
+        reviewActionId: packPanelIds.reviewAction(6),
+      },
+      [packPanelIds.result(7)]: {
+        action: "reject",
+        candidacyLockVersion: "7",
+        reviewActionId: packPanelIds.reviewAction(7),
+      },
+    });
+  });
+
+  it("offers nothing for a row the database says cannot be switched, or whose decision it names differently", async () => {
+    mocks.loadCandidateDecisionSwitches.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        switchRow(6, {
+          switchable: false,
+          unavailableReason: "candidate_published",
+        }),
+        switchRow(7, { action: "approve" }),
+      ],
+    });
+    const read = await readPackPanel(database, actor, decidedInput);
+    expect(decisionSwitches(read)).toEqual({
+      [packPanelIds.result(6)]: null,
+      [packPanelIds.result(7)]: null,
+    });
+  });
+
+  it("offers nothing for a decided row the database does not name", async () => {
+    mocks.loadCandidateDecisionSwitches.mockResolvedValue({
+      outcome: "loaded",
+      rows: [switchRow(6)],
+    });
+    const read = await readPackPanel(database, actor, decidedInput);
+    expect(decisionSwitches(read)[packPanelIds.result(7)]).toBeNull();
+    expect(decisionSwitches(read)[packPanelIds.result(6)]).not.toBeNull();
+  });
+
+  it.each([
+    [
+      "is refused",
+      () =>
+        mocks.loadCandidateDecisionSwitches.mockResolvedValue({
+          outcome: "run_not_found",
+        }),
+    ],
+    [
+      "is unavailable",
+      () =>
+        mocks.loadCandidateDecisionSwitches.mockRejectedValue(
+          new Error("down"),
+        ),
+    ],
+  ])(
+    "offers no switch on any row, and still shows the pack, when the read %s",
+    async (_label, arrange) => {
+      arrange();
+      const read = await readPackPanel(database, actor, decidedInput);
+      expect(read.ok).toBe(true);
+      expect(decisionSwitches(read)).toEqual({
+        [packPanelIds.result(6)]: null,
+        [packPanelIds.result(7)]: null,
+      });
+    },
+  );
+
+  it("reads nothing where no row is decided", async () => {
+    const read = await readPackPanel(database, actor, input);
+    expect(mocks.loadCandidateDecisionSwitches).not.toHaveBeenCalled();
+    expect(
+      read.ok && read.data.rows.every((row) => row.decisionSwitch === null),
+    ).toBe(true);
+  });
+
+  it("reads a repeat card's decision from the earlier row's own run, once per run", async () => {
+    const earlier = {
+      resultId: packPanelIds.result(14),
+      runId: "00000000-0000-4000-8000-000000000e99",
+    };
+    const repeat = packPanelRowFixture(1, { decision: "approve" });
+    if (repeat.review === null) throw new Error("expected review facets");
+    const other = packPanelRowFixture(2, { decision: "reject" });
+    const sameRun = packPanelRowFixture(3, { decision: "approve" });
+    if (sameRun.review === null) throw new Error("expected review facets");
+    mocks.readSourcingCardsPage.mockResolvedValue({
+      ...pageOf("previously_seen"),
+      rows: [
+        { ...repeat, review: { ...repeat.review, decisionRow: earlier } },
+        other,
+        { ...sameRun, review: { ...sameRun.review, decisionRow: earlier } },
+      ],
+    });
+    mocks.loadCandidateDecisionSwitches.mockImplementation(
+      async (
+        _db: unknown,
+        command: { runId: string; resultIds: string[] },
+      ) => ({
+        outcome: "loaded",
+        rows: command.resultIds.map((resultId) => ({
+          action: resultId === packPanelIds.result(2) ? "reject" : "approve",
+          candidacyLockVersion: "3",
+          resultId,
+          reviewActionId: packPanelIds.reviewAction(1),
+          switchable: true,
+          unavailableReason: null,
+        })),
+      }),
+    );
+    const read = await readPackPanel(database, actor, {
+      ...input,
+      tab: "previously_seen",
+    });
+    expect(mocks.loadCandidateDecisionSwitches).toHaveBeenCalledTimes(2);
+    expect(mocks.loadCandidateDecisionSwitches).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        resultIds: [earlier.resultId],
+        runId: earlier.runId,
+      }),
+    );
+    expect(mocks.loadCandidateDecisionSwitches).toHaveBeenCalledWith(
+      database,
+      expect.objectContaining({
+        resultIds: [packPanelIds.result(2)],
+        runId: packPanelIds.pack,
+      }),
+    );
+    const switches = decisionSwitches(read);
+    // Two cards stand on the same earlier decision and both offer its switch.
+    expect(switches[packPanelIds.result(1)]).not.toBeNull();
+    expect(switches[packPanelIds.result(3)]).not.toBeNull();
+    expect(switches[packPanelIds.result(2)]).not.toBeNull();
+  });
 });

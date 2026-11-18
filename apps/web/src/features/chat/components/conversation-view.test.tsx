@@ -49,6 +49,8 @@ vi.mock("@/features/chat/proposal-actions", () => ({
 vi.mock("@/features/chat/pack-decision-actions", () => ({
   approveCandidateFromPackAction: vi.fn(),
   rejectCandidateFromPackAction: vi.fn(),
+  switchCandidateToApprovedFromPackAction: vi.fn(),
+  switchCandidateToRejectedFromPackAction: vi.fn(),
 }));
 vi.mock("@/features/chat/conversation-actions", () => ({
   archiveConversationAction: vi.fn(),

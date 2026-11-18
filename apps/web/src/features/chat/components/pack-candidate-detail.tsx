@@ -54,7 +54,9 @@ const skipKey = "J";
  * experience, and Approve, Reject and Skip. It composes the Sourcing tab's own
  * evidence list, correction popover and decision controls, so a decision made
  * here carries the same reasons, corrections and fences. A suppressed person is
- * labelled and offered no decision; a decided one shows its decision.
+ * labelled and offered no decision; a decided one shows its decision and, where
+ * the database allows it (PRO-527), a button that changes it to the other one,
+ * through the same reasons. That button is a plain click: no key presses it.
  */
 export function PackCandidateDetail({
   approveTriggerRef,
@@ -250,6 +252,7 @@ export function PackCandidateDetail({
                       ? corrections.draftsOf(row)
                       : []
                   }
+                  decisionSwitch={row.decisionSwitch}
                   onConfirm={onConfirm}
                   presentation={presentation}
                   reasons={review.rejectionReasons}

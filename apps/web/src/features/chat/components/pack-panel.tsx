@@ -36,6 +36,8 @@ import {
 import {
   approveCandidateFromPackAction,
   rejectCandidateFromPackAction,
+  switchCandidateToApprovedFromPackAction,
+  switchCandidateToRejectedFromPackAction,
 } from "@/features/chat/pack-decision-actions";
 import { usePackPanelHost } from "@/features/chat/pack-panel-host";
 import {
@@ -56,6 +58,8 @@ import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourc
 const packActions: CandidateDecisionActions = Object.freeze({
   approve: approveCandidateFromPackAction,
   reject: rejectCandidateFromPackAction,
+  switchToApproved: switchCandidateToApprovedFromPackAction,
+  switchToRejected: switchCandidateToRejectedFromPackAction,
 });
 
 /** A phone and a narrow window fill the screen; this is the width the panel docks at. */

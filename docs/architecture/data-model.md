@@ -194,6 +194,8 @@ How the chat uses these tables: [agent-chat.md](agent-chat.md).
 Candidate pipeline edges, defined twice and kept equal:
 
 - `surfaced` to `cpl_approved` or `cpl_rejected`.
+- `cpl_approved` and `cpl_rejected` move to each other, a Member changing a
+  review decision. Nothing moves from `published` or later to `cpl_rejected`.
 - `cpl_approved` to `published`, then to `in_sequence` or `replied`.
 - `in_sequence` to `replied`, then `submitted`.
 - `submitted` to `client_approved`, `client_passed` or `introduced`.
@@ -203,12 +205,16 @@ Candidate pipeline edges, defined twice and kept equal:
   `interviewing` or `rejected_by_client`. `interviewing` to `offer` or
   `rejected_by_client`. `offer` to `hired`, `offer_declined` or
   `rejected_by_client`.
-- `cpl_rejected`, `hired`, `offer_declined` and `rejected_by_client` are
-  terminal.
+- `hired`, `offer_declined` and `rejected_by_client` are terminal.
 
 The SQL function is `private.candidate_transition_is_legal`. The TypeScript copy
 is `legalTransitions` in `packages/domain/src/candidate-pipeline.ts`. A check
 requires a reason for `cpl_rejected` and `client_passed`.
+`private.transition_candidate` accepts the two review-decision edges only from
+`source_type` `review_action` with a `p_source_id` naming a review action of that
+Candidacy that records the target decision and supersedes another
+(`supersedes_review_action_id` not null); anything else is `source_conflict`.
+The TypeScript `evaluateCandidateTransition` mirrors that source requirement.
 
 `private.record_candidate_stage` writes the edges after `introduced` from the
 Candidates tab. It accepts only `scheduled`, `interviewing`, `offer`, `hired`,
@@ -257,7 +263,27 @@ removes it.
 
 Review dispositions are `pending`, `approved`, `rejected`, `skipped` and
 `not_reviewable`. The partial unique index `review_actions_one_terminal_idx`
-allows one approve or reject per result.
+allows one original approve or reject per result: it covers rows whose
+`supersedes_review_action_id` is null.
+
+A switch between rejected and approved is a new `review_actions` row. Its
+nullable `supersedes_review_action_id` names the approve or reject action of the
+same Candidacy it replaces, through the composite foreign key
+`review_actions_supersedes_fkey` on `(supersedes_review_action_id,
+candidacy_id)` and the key `review_actions_id_candidacy_key`. The check
+`review_actions_supersedes_check` limits it to approve and reject rows that do
+not name themselves, and `review_actions_one_successor_idx` lets an action be
+superseded once, so the links form a chain. A Candidacy's current decision is its
+approve or reject action that no row supersedes. The earlier action, its
+feedback event and the state events are never changed. A switch writes its own
+`cpl_approval` or `cpl_rejection` event, moves the Candidacy, and sets the new
+disposition on the decided result row and on every row of the Candidacy that
+carried the old one. `private.load_sourcing_run_review_facets` and
+`private.load_agent_sourcing_feedback` read the current decision only, so a
+switched person shows and counts once. The dataset reader gets the column
+(pseudonymized as a review action id); `private.load_candidate_decision_lineage`,
+the protected attribute usage read and the duplicate-decision predicates keep
+reading every action.
 
 `review_actions.decision_context_json` is null or a schema-tagged object. Its
 check `review_actions_decision_context_check` calls

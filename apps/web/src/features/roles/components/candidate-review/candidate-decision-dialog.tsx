@@ -56,12 +56,16 @@ type Common = Readonly<{
   profileSnapshotId: string;
   strategyVersionId: string;
   expectedLockVersion: string;
-  expectedReviewDisposition: "pending" | "skipped";
   /** PRO-347. The Member's verdict corrections as the JSON array the Server
    * Actions accept, `"[]"` when there are none. */
   criterionCorrections: string;
 }> &
-  CandidateDecisionPresentationFields;
+  CandidateDecisionPresentationFields &
+  (
+    | Readonly<{ expectedReviewDisposition: "pending" | "skipped" }>
+    /** PRO-527. A change to a stored decision is fenced to that decision. */
+    | Readonly<{ expectedReviewActionId: string }>
+  );
 
 type DecisionDialogProps = Readonly<{
   /** Who an optimistic decision is shown as made by. */
@@ -86,6 +90,9 @@ type DecisionDialogProps = Readonly<{
   /** The request the server refused, whose words the dialog offers again: the
    * note, and for an approval the tags that are still in the catalogue. */
   seed?: FormData | undefined;
+  /** PRO-527. The dialog changes a stored decision to this variant, so it says
+   * so and its trigger is a quiet button, not the way to decide. */
+  switching?: boolean | undefined;
 }>;
 
 export type CandidateDecisionDialogProps = DecisionDialogProps &
@@ -122,6 +129,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
     triggerLabel,
     triggerRef,
     seed,
+    switching = false,
   } = props;
   const triggerSize = props.triggerSize ?? "default";
   const approving = props.variant === "approve";
@@ -310,13 +318,21 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
 
   const copy = approving
     ? {
-        title: tDecision("approveDialog.title"),
-        description: tDecision("approveDialog.description"),
+        title: switching
+          ? tDecision("switch.approveDialog.title")
+          : tDecision("approveDialog.title"),
+        description: switching
+          ? tDecision("switch.approveDialog.description")
+          : tDecision("approveDialog.description"),
         cancel: tDecision("approveDialog.cancel"),
       }
     : {
-        title: tReject("title"),
-        description: tReject("description"),
+        title: switching
+          ? tDecision("switch.rejectDialog.title")
+          : tReject("title"),
+        description: switching
+          ? tDecision("switch.rejectDialog.description")
+          : tReject("description"),
         cancel: tReject("cancel"),
       };
   return (
@@ -338,7 +354,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
       <DialogTrigger
         render={
           <Button
-            variant={approving ? "default" : "outline"}
+            variant={approving && !switching ? "default" : "outline"}
             size={triggerSize}
             ref={triggerRef}
           />

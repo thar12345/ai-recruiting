@@ -3,6 +3,7 @@ import "server-only";
 import {
   candidateInitials,
   loadAgentPackSuppression,
+  loadCandidateDecisionSwitches,
   loadSourcingCardProfiles,
   loadSourcingPackFrame,
   loadSourcingRunResultsPage,
@@ -17,6 +18,7 @@ import {
   packPanelPageSize,
   packPreviewSize,
   type PackPanelData,
+  type PackPanelDecisionSwitch,
   type PackPanelRow,
   type PackPanelTab,
   type PackPreviewResponse,
@@ -157,11 +159,85 @@ function verdictsOf(
 }
 
 /**
+ * PRO-527. Which decided rows can be changed to the other decision now. A card
+ * is decided on its own row, or on the earlier row that holds a duplicate's
+ * Candidacy, so each row is asked about the row its decision is stored on, in
+ * that row's run. The database answers with the doors' own checks; a row it
+ * does not call switchable, or whose decision it names differently from the
+ * page, offers nothing. A read that fails, or is refused, offers no switch on
+ * any row rather than taking the pack down.
+ */
+async function readDecisionSwitches(
+  database: Database,
+  identity: Readonly<{ actorAuthUserId: string; actorMemberId: string }>,
+  input: Readonly<{
+    packId: string;
+    roleId: string;
+    rows: readonly SourcingResultsRowView[];
+  }>,
+): Promise<ReadonlyMap<string, PackPanelDecisionSwitch>> {
+  const targets = input.rows.flatMap((row) => {
+    const review = row.review;
+    if (review === null || review.decision === null) return [];
+    return [
+      {
+        action: review.decision.action,
+        cardResultId: row.resultId,
+        resultId: review.decisionRow?.resultId ?? row.resultId,
+        runId: review.decisionRow?.runId ?? input.packId,
+      },
+    ];
+  });
+  if (targets.length === 0) return new Map();
+  try {
+    const groups = [
+      ...Map.groupBy(targets, (target) => target.runId.toLowerCase()).values(),
+    ];
+    const reads = await Promise.all(
+      groups.map((group) =>
+        loadCandidateDecisionSwitches(database, {
+          ...identity,
+          resultIds: [...new Set(group.map((target) => target.resultId))],
+          roleId: input.roleId,
+          runId: group[0]?.runId ?? input.packId,
+        }),
+      ),
+    );
+    const switches = new Map<string, PackPanelDecisionSwitch>();
+    for (const [index, read] of reads.entries()) {
+      if (read.outcome !== "loaded") return new Map();
+      const byResult = new Map(
+        read.rows.map((row) => [row.resultId.toLowerCase(), row]),
+      );
+      for (const target of groups[index] ?? []) {
+        const switchRow = byResult.get(target.resultId.toLowerCase());
+        if (
+          switchRow === undefined ||
+          !switchRow.switchable ||
+          switchRow.action !== target.action
+        )
+          continue;
+        switches.set(target.cardResultId, {
+          action: switchRow.action,
+          candidacyLockVersion: switchRow.candidacyLockVersion,
+          reviewActionId: switchRow.reviewActionId,
+        });
+      }
+    }
+    return switches;
+  } catch {
+    return new Map();
+  }
+}
+
+/**
  * One tab of a pack for the side panel: the pack's requirements, the tab's rows
  * with each requirement's verdict, every tab's count, which shown candidates are
  * suppressed now, and what the outreach suggestion counts. It reads stored state
  * through the Member- and Role-scoped doors and calls no provider. A refusal of
- * any door refuses the whole read, so the panel never draws half a pack.
+ * any door refuses the whole read, so the panel never draws half a pack; the one
+ * exception is the read of which decided rows can be changed, whose failure
+ * only withdraws that offer.
  */
 export async function readPackPanel(
   database: Database,
@@ -270,6 +346,12 @@ export async function readPackPanel(
     );
   }
 
+  const decisionSwitches = await readDecisionSwitches(database, identity, {
+    packId: input.packId,
+    roleId: input.roleId,
+    rows: active.rows,
+  });
+
   // The schema is the browser's own, so what leaves here is what it accepts.
   const data = packPanelDataSchema.parse({
     asOfUtc: new Date().toISOString().slice(0, 10),
@@ -294,6 +376,7 @@ export async function readPackPanel(
     roleId: input.roleId,
     rows: active.rows.map((row) => ({
       ...row,
+      decisionSwitch: decisionSwitches.get(row.resultId) ?? null,
       verdicts: verdictsOf(pack.requirements, row),
     })),
     run: {

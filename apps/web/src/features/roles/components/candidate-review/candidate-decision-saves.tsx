@@ -33,10 +33,14 @@ type CandidateDecisionAction = (
 ) => Promise<CandidateDecisionActionState>;
 
 /** The two Server Actions a surface decides through. The chat's pack panel
- * passes its own, which post a version 5 context and refresh no page. */
+ * passes its own, which post a version 5 context and refresh no page. A
+ * surface that can change a decision (PRO-527) adds the two switch actions;
+ * without them it offers no switch. */
 export type CandidateDecisionActions = Readonly<{
   approve: CandidateDecisionAction;
   reject: CandidateDecisionAction;
+  switchToApproved?: CandidateDecisionAction;
+  switchToRejected?: CandidateDecisionAction;
 }>;
 
 /** The signed-in Member, who an optimistic decision is shown as made by. */
@@ -47,9 +51,14 @@ export type CandidateDecisionActor = Readonly<{
 
 type SaveRow = Pick<SourcingResultsRowView, "fullName" | "resultId" | "review">;
 
+/** What a save does: record a first decision, or (PRO-527) change a stored one
+ * to the other. For a switch, `variant` is the decision it changes to. */
+export type CandidateDecisionSaveKind = "decide" | "switch";
+
 /** A save the Member confirmed. `request` is exactly what the action receives,
  * idempotency key included, so a retry of an uncertain save repeats it. */
 export type CandidateDecisionSave = Readonly<{
+  kind: CandidateDecisionSaveKind;
   optimistic: SourcingResultsDecisionView;
   request: FormData;
   resultId: string;
@@ -62,6 +71,7 @@ export type CandidateDecisionRefusal = Readonly<{
   existingDecision?:
     | Readonly<{ action: "approve" | "reject"; reason: string | null }>
     | undefined;
+  kind: CandidateDecisionSaveKind;
   /** The request that was refused, so a dialog can offer its words again. */
   request: FormData;
   variant: CandidateDecisionVariant;
@@ -78,6 +88,7 @@ type SaveEntry = Readonly<
 type Announcement = Readonly<{
   kind: "saving" | "saved" | "failed" | "unconfirmed";
   name: string;
+  saveKind: CandidateDecisionSaveKind;
   variant: CandidateDecisionVariant;
 }>;
 
@@ -94,6 +105,11 @@ export type CandidateDecisionSaves = Readonly<{
    * confirmed or the one just saved. A refused decision is never shown. */
   decisionFor: (resultId: string) => SourcingResultsDecisionView | null;
   refusalFor: (resultId: string) => CandidateDecisionRefusal | null;
+  /** PRO-527. Whether the page's stored decision for the candidate cannot be
+   * switched yet: a save for it is still running, or it has answered and the
+   * page has not reloaded the decision it made, so the fence it would send is
+   * the superseded one. */
+  switchBlocked: (resultId: string) => boolean;
   /** Repeats a save whose outcome is unknown, under the same key. */
   retry: (resultId: string) => void;
   submit: (save: CandidateDecisionSave) => void;
@@ -101,6 +117,14 @@ export type CandidateDecisionSaves = Readonly<{
 
 const CandidateDecisionSavesContext =
   createContext<CandidateDecisionSaves | null>(null);
+
+/** A switch the surface gave no action for answers as an uncertain save would
+ * not: nothing was stored, and retrying cannot help. The controls never offer
+ * one without its action, so this is a guard, not a path. */
+const unavailableAction: CandidateDecisionAction = async () => ({
+  status: "error",
+  code: "refused",
+});
 
 async function safelyDecide(
   decide: CandidateDecisionAction,
@@ -182,6 +206,17 @@ export function CandidateDecisionSavesProvider({
     return overlay.get(resultId) ?? null;
   };
 
+  const actionFor = (
+    item: Pick<CandidateDecisionSave, "kind" | "variant">,
+  ): CandidateDecisionAction =>
+    item.kind === "switch"
+      ? ((item.variant === "approve"
+          ? actions.switchToApproved
+          : actions.switchToRejected) ?? unavailableAction)
+      : item.variant === "approve"
+        ? actions.approve
+        : actions.reject;
+
   const save = async (
     item: CandidateDecisionSave & { name: string },
   ): Promise<CandidateDecisionActionState> => {
@@ -189,11 +224,11 @@ export function CandidateDecisionSavesProvider({
       new Map(previous).set(item.resultId, { ...item, status: "saving" }),
     );
     const result = await safelyDecide(
-      item.variant === "approve" ? actions.approve : actions.reject,
+      actionFor(item),
       idleCandidateDecisionActionState,
       item.request,
     );
-    const { name, optimistic, request, resultId, variant } = item;
+    const { kind, name, optimistic, request, resultId, variant } = item;
     if (result.status === "success") {
       setEntries((previous) =>
         new Map(previous).set(resultId, {
@@ -201,6 +236,7 @@ export function CandidateDecisionSavesProvider({
             ...result.decision,
             reasonText: result.decision.reasonText ?? optimistic.reasonText,
           },
+          kind,
           name,
           optimistic,
           request,
@@ -209,13 +245,14 @@ export function CandidateDecisionSavesProvider({
           variant,
         }),
       );
-      setAnnouncement({ kind: "saved", name, variant });
+      setAnnouncement({ kind: "saved", name, saveKind: kind, variant });
     } else {
       setEntries((previous) =>
         new Map(previous).set(resultId, {
           code: result.status === "error" ? result.code : "unavailable",
           existingDecision:
             result.status === "error" ? result.existingDecision : undefined,
+          kind,
           name,
           optimistic,
           request,
@@ -230,6 +267,7 @@ export function CandidateDecisionSavesProvider({
             ? "failed"
             : "unconfirmed",
         name,
+        saveKind: kind,
         variant,
       });
     }
@@ -240,7 +278,12 @@ export function CandidateDecisionSavesProvider({
     setEntries((previous) =>
       new Map(previous).set(item.resultId, { ...item, status: "queued" }),
     );
-    setAnnouncement({ kind: "saving", name: item.name, variant: item.variant });
+    setAnnouncement({
+      kind: "saving",
+      name: item.name,
+      saveKind: item.kind,
+      variant: item.variant,
+    });
     startTransition(async () => {
       // The overlay must be set before the first await.
       addOptimistic({ decision: item.optimistic, resultId: item.resultId });
@@ -273,15 +316,39 @@ export function CandidateDecisionSavesProvider({
       if (entry?.status !== "refused") return null;
       // An uncertain save whose decision the page now stores was recorded after
       // all (the response was lost, not the write), so there is nothing to say.
-      if (entry.code === "unavailable" && stored.has(resultId)) return null;
+      // A switch is recorded once the page stores the decision it changed to:
+      // the one it replaced was stored all along.
+      if (entry.code === "unavailable") {
+        const storedDecision = stored.get(resultId);
+        if (
+          entry.kind === "switch"
+            ? storedDecision?.action === entry.variant
+            : storedDecision !== undefined
+        )
+          return null;
+      }
       // The entry itself, so the same refusal is the same object from one
       // render to the next and a list row can tell nothing has changed.
       return entry;
+    },
+    switchBlocked: (resultId) => {
+      const entry = entries.get(resultId);
+      if (entry === undefined || entry.kind !== "switch") return false;
+      if (entry.status === "queued" || entry.status === "saving") return true;
+      if (entry.status !== "saved") return false;
+      // The page still stores the decision the switch replaced until it
+      // reloads, and the fence it carries is that decision's.
+      const storedAt = stored.get(resultId)?.occurredAt;
+      return (
+        storedAt === undefined ||
+        Date.parse(storedAt) < Date.parse(entry.decision.occurredAt)
+      );
     },
     retry: (resultId) => {
       const entry = entries.get(resultId);
       if (entry?.status !== "refused" || entry.code !== "unavailable") return;
       enqueue({
+        kind: entry.kind,
         name: entry.name,
         optimistic: entry.optimistic,
         request: entry.request,
@@ -296,9 +363,11 @@ export function CandidateDecisionSavesProvider({
     announcement === null
       ? ""
       : announcement.kind === "saving"
-        ? announcement.variant === "approve"
-          ? tDecision("approveDialog.saving")
-          : tReject("saving")
+        ? announcement.saveKind === "switch"
+          ? tDecision("switch.saving")
+          : announcement.variant === "approve"
+            ? tDecision("approveDialog.saving")
+            : tReject("saving")
         : tAnnounce(announcement.kind, { name: announcement.name });
 
   return (

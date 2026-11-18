@@ -18,6 +18,10 @@ import {
   submitCandidateRejection,
   type CandidateDecisionSubmissionOptions,
 } from "@/features/roles/candidate-decision-submission";
+import {
+  submitCandidateSwitchToApproved,
+  submitCandidateSwitchToRejected,
+} from "@/features/roles/candidate-decision-switch-submission";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 /**
@@ -33,6 +37,10 @@ import { requireActiveMember } from "@/lib/auth/require-member";
  * pack at that call, in that turn (`verifyAgentPackProvenance`); a form that
  * claims otherwise is refused as `forbidden`. A repeat also has to resolve to
  * the earlier review row it submits. The panel reloads itself after a save.
+ *
+ * PRO-527. Changing a decided candidate to approved or rejected goes through
+ * the same checks, and then through the switch doors instead of the decide
+ * doors. A switch is never an agent proposal and is not a keyboard shortcut.
  */
 const idSchema = z.uuid();
 const duplicateDecisionSchema = z.strictObject({
@@ -196,4 +204,18 @@ export async function rejectCandidateFromPackAction(
   formData: FormData,
 ): Promise<CandidateDecisionActionState> {
   return decideFromPack(formData, submitCandidateRejection);
+}
+
+export async function switchCandidateToApprovedFromPackAction(
+  _state: CandidateDecisionActionState,
+  formData: FormData,
+): Promise<CandidateDecisionActionState> {
+  return decideFromPack(formData, submitCandidateSwitchToApproved);
+}
+
+export async function switchCandidateToRejectedFromPackAction(
+  _state: CandidateDecisionActionState,
+  formData: FormData,
+): Promise<CandidateDecisionActionState> {
+  return decideFromPack(formData, submitCandidateSwitchToRejected);
 }
