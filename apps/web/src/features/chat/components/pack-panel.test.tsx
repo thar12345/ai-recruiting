@@ -191,6 +191,17 @@ describe("reading a pack", () => {
     ).toHaveAttribute("aria-selected", "true");
   });
 
+  it("lets a decided row's badge wrap inside the narrow list column", async () => {
+    openAt({ tab: "decided" });
+    renderPanel();
+    const list = await ready();
+    const badges = list.querySelectorAll("[data-slot='badge']");
+    expect(badges.length).toBeGreaterThan(0);
+    for (const badge of badges) {
+      expect(badge).toHaveClass("max-w-full", "whitespace-normal");
+    }
+  });
+
   it("keeps the chosen candidate in the URL so a reload reopens on them", async () => {
     openAt();
     renderPanel();

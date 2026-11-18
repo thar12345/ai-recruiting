@@ -83,7 +83,7 @@ export function PackCandidateList({
                 )}
                 {disposition === "approved" || disposition === "rejected" ? (
                   <Badge
-                    className="w-fit"
+                    className="h-auto max-w-full rounded-xl py-0.5 text-left whitespace-normal"
                     size="lg"
                     variant={decisionVariants[disposition]}
                   >
