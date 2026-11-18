@@ -3,7 +3,7 @@
 -- the settle door that opens a watch for a Find more run.
 begin;
 
-select plan(54);
+select plan(55);
 
 grant provena_web, provena_worker, provena_backup to postgres with inherit false, set true;
 
@@ -475,6 +475,30 @@ from (values
   (21, 9, 'reject', null), (22, 10, 'reject', 'batch'),
   (31, 11, 'reject', null), (41, 12, 'reject', null), (51, 13, 'reject', null)
 ) as decision(id_number, person_index, action, context);
+
+-- PRO-527: the Member later changed person 7 from approved to rejected on the
+-- tip run's row. The switch is a new, superseding action; the approval stays
+-- stored, and the person counts once, by the decision that stands.
+insert into app.feedback_events (id, company_id, role_id, candidacy_id, strategy_version_id,
+  kind, reason_code, reason_text, structured_feedback_json, actor_kind, actor_member_id,
+  occurred_at, source_type, source_id)
+values (pg_temp.fid3(457), pg_temp.fid(21), pg_temp.fid(31), pg_temp.fid3(247), pg_temp.fid(72),
+  'cpl_rejection'::app.feedback_kind, 'too_junior', null,
+  pg_catalog.jsonb_build_object('schemaVersion', 1, 'sourceKind', 'standard',
+    'sourceCode', 'too_junior', 'sourceItemId', null, 'sourceText', 'Too junior', 'note', null),
+  'member'::app.actor_kind, pg_temp.fid(11), pg_catalog.transaction_timestamp(),
+  'review_action', pg_temp.fid3(557));
+insert into app.review_actions (id, sourcing_run_result_id, candidacy_id, action,
+  actor_member_id, feedback_event_id, occurred_at, decision_context_json,
+  supersedes_review_action_id)
+values (pg_temp.fid3(557), pg_temp.fid3(317), pg_temp.fid3(247), 'reject'::app.review_action,
+  pg_temp.fid(11), pg_temp.fid3(457), pg_catalog.transaction_timestamp(),
+  pg_catalog.jsonb_build_object('schemaVersion', 5, 'view', 'pack_panel',
+    'conversationId', pg_temp.cnv('t1'), 'turnId', pg_temp.trn('t1'), 'toolCallId', pg_temp.cid(1),
+    'cardOrdinal', 1, 'cardsShown', 1, 'band', 'match', 'promptVersionId', pg_temp.fid(81),
+    'dwellMs', null, 'dialogOpenMs', null, 'firstReasonCode', null, 'source', 'member',
+    'proposedActionId', null),
+  pg_temp.fid3(507));
 set local role provena_web;
 
 -- A1 and A2 are one lineage, so the pack asked for by either counts both runs and
@@ -483,17 +507,24 @@ select is(pg_temp.feedback(pg_temp.cnv('t1'), pg_temp.fid(31), '00000000-0000-40
   pg_catalog.jsonb_build_object('outcome', 'loaded', 'feedback_json', pg_catalog.jsonb_build_object(
     'packId', '00000000-0000-4000-8000-0000002928d2'::uuid,
     'runCount', 2,
-    'decided', '{"approved": {"agentBatch": 1, "oneByOne": 1},
-                 "rejected": {"agentBatch": 3, "oneByOne": 5}}'::jsonb,
+    'decided', '{"approved": {"agentBatch": 1, "oneByOne": 0},
+                 "rejected": {"agentBatch": 3, "oneByOne": 6}}'::jsonb,
     'standardReasons', '[{"code": "too_senior", "counts": {"agentBatch": 1, "oneByOne": 3}},
-                         {"code": "too_junior", "counts": {"agentBatch": 1, "oneByOne": 0}},
+                         {"code": "too_junior", "counts": {"agentBatch": 1, "oneByOne": 1}},
                          {"code": "wrong_industry", "counts": {"agentBatch": 1, "oneByOne": 0}}]'::jsonb,
     'brainReasons', pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
       'itemId', pg_temp.fid3(600),
       'text', pg_catalog.left(pg_catalog.repeat('Agency recruiters ', 15), 200),
       'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb)),
     'customCounts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb)),
-  'the lineage of the continuation counts every decision once, bulk decisions apart from one-by-one ones');
+  'the lineage of the continuation counts every person once by the decision that stands, bulk decisions apart from one-by-one ones');
+
+select is((
+  select pg_catalog.sum((counts.value)::integer)::integer
+  from pg_catalog.jsonb_each(pg_temp.feedback(pg_temp.cnv('t1'), pg_temp.fid(31),
+      '00000000-0000-4000-8000-0000002928d2'::uuid) #> '{feedback_json,decided}') as kind(key, value),
+    pg_catalog.jsonb_each(kind.value) as counts(key, value)),
+  10, 'a switched person is one of ten decided people, not two decisions');
 
 select is(pg_temp.feedback(pg_temp.cnv('t1'), pg_temp.fid(31), '00000000-0000-4000-8000-0000002928d1'::uuid)
     #>> '{feedback_json,decided}',
@@ -541,7 +572,7 @@ set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.review_actions
   where sourcing_run_result_id in (select id from app.sourcing_run_results
     where sourcing_run_id in (select id from app.sourcing_runs where role_id = pg_temp.fid(31)))),
-  13, 'reading feedback left the decisions as they were');
+  14, 'reading feedback left the decisions as they were');
 set local role provena_web;
 
 -- 5. The settle door opens a watch for a Find more run ----------------------------

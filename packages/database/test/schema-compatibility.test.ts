@@ -727,9 +727,11 @@ describe("schema compatibility", () => {
     // the restrictive privacy boundary before retaining client mailbox content.
     // Bounding historical ownership reads preserves every existing runtime contract.
     // Activating the reviewed chat prompt changes data and keeps the runtime floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261118022803");
-    // Pack history reads the two new filters in the existing results door.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117235407");
+    // Switching a decision adds a nullable column, two indexes and three web-only
+    // doors, so the ledger floor and worker minimum stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261118161009");
+    // The web build calls the new switch doors, so its minimum moves with them.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261118161009");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117030958");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });

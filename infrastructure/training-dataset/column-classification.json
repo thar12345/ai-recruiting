@@ -747,6 +747,11 @@
           "name": "sourcing_run_result_id",
           "disposition": "pseudonymize",
           "scope": "result"
+        },
+        {
+          "name": "supersedes_review_action_id",
+          "disposition": "pseudonymize",
+          "scope": "review_action"
         }
       ]
     },

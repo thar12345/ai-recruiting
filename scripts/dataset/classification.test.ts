@@ -152,7 +152,7 @@ test("loads the checked training dataset column classification", () => {
   assert.equal(classification.tables.length, 28);
   assert.equal(
     classification.tables.reduce((sum, entry) => sum + entry.columns.length, 0),
-    288,
+    289,
   );
   assert.deepEqual(
     Object.fromEntries(
