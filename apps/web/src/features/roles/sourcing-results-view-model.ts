@@ -34,8 +34,9 @@ export type SourcingResultsTenureView = SourcingSignalScores["facts"]["tenure"];
 
 /** PRO-329. A stored decision as the screen reads it: either the database's
  * own (`toSourcingResultsReviewRowView`) or the receipt an Approve or Reject
- * Server Action returned a moment ago. `reasonText` is the standard, Brain or
- * custom reason in words; `note` rides beside a quick pick. */
+ * Server Action returned a moment ago. `reasonText` is the picked reasons, a
+ * rejection's joined by "; ", or the custom reason in words; `note` rides
+ * beside picked reasons. */
 export type SourcingResultsDecisionView = Readonly<{
   action: "approve" | "reject";
   actorMemberId: string;
@@ -164,14 +165,31 @@ export function toSourcingResultsReviewRowView(
             actorMemberId: row.decision.actorMemberId,
             actorDisplayName: row.decision.actorDisplayName,
             occurredAt: row.decision.occurredAt.toISOString(),
-            reasonText: row.decision.feedback?.sourceText ?? null,
-            note: row.decision.feedback?.note ?? null,
+            reasonText: clipDecisionText(row.decision.feedback?.sourceText),
+            note: clipDecisionText(row.decision.feedback?.note),
           }),
     profile: row.profile,
     criteria: Object.freeze(
       (row.criteria ?? []).map(toSourcingResultsCriterionView),
     ),
   });
+}
+
+const decisionTextMaximum = 2_000;
+
+/** A saved rejection's words for display. Several reasons joined, or a long
+ * Role Brain item among them, can pass the 2,000 characters the cards contract
+ * allows, and one over-long decision must not make the whole page unreadable.
+ * Only what is shown is shortened; the stored decision is not touched. */
+function clipDecisionText(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  if (value.length <= decisionTextMaximum) return value;
+  let clipped = "";
+  for (const character of value) {
+    if (clipped.length + character.length > decisionTextMaximum - 1) break;
+    clipped += character;
+  }
+  return `${clipped}…`;
 }
 
 /** PRO-501. A duplicate row's review state, read from the earlier row its

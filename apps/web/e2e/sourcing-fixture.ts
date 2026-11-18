@@ -149,6 +149,40 @@ export async function readNewestApprovalFeedback(roleId: string) {
   );
 }
 
+/** PRO-518. The newest rejection feedback event of the Role: its code and
+ * text columns, the stored snapshot and whether its review action links it. */
+export async function readNewestRejectionFeedback(roleId: string) {
+  return withOwnerClient(
+    "provena-e2e-newest-rejection-feedback",
+    async (client) => {
+      const result = await client.query<{
+        reasonCode: string;
+        reasonText: string | null;
+        snapshot: {
+          schemaVersion: number;
+          sourceKind: string;
+          sourceText: string;
+          note: string | null;
+          reasons: readonly { kind: string; code: string | null }[];
+        };
+        linked: boolean;
+      }>(
+        `select fe.reason_code "reasonCode", fe.reason_text "reasonText",
+                fe.structured_feedback_json snapshot,
+                (ra.feedback_event_id = fe.id and ra.action = 'reject'
+                  and fe.source_id = ra.id) linked
+         from app.feedback_events fe
+         join app.review_actions ra on ra.id = fe.source_id
+         where fe.role_id = $1::uuid and fe.kind = 'cpl_rejection'
+         order by fe.recorded_at desc, fe.id desc
+         limit 1`,
+        [roleId],
+      );
+      return result.rows[0] ?? null;
+    },
+  );
+}
+
 /** The presentation context each decision on the Role stored, oldest first.
  * Null for a decision recorded without one. */
 export async function readCandidateDecisionContexts(

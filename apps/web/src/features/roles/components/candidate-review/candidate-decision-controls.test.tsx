@@ -678,15 +678,22 @@ describe("CandidateDecisionControls", () => {
         within(dialog).getByRole("button", { name: "Moves too often" }),
       );
     });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Your note is still here",
+      "Your picks and note are still here",
     );
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     });
+    const reopened = await screen.findByRole("dialog");
+    expect(within(reopened).getByRole("textbox")).toHaveValue(
+      "Leadership scope",
+    );
     expect(
-      within(await screen.findByRole("dialog")).getByRole("textbox"),
-    ).toHaveValue("Leadership scope");
+      within(reopened).getByRole("button", { name: "Moves too often" }),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 
   it("settles an uncertain save once the page stores the decision, and says nothing more", async () => {
@@ -811,6 +818,9 @@ describe("CandidateDecisionControls", () => {
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
     });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
     expect(mocks.reject).toHaveBeenCalledOnce();
     const rejection = Object.fromEntries(
       (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
@@ -842,6 +852,9 @@ describe("CandidateDecisionControls", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     const rejection = Object.fromEntries(
       (mocks.reject.mock.calls[0]?.[1] as FormData).entries(),
@@ -876,6 +889,9 @@ describe("CandidateDecisionControls", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Moves too often" }),
       );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     expect(screen.getByText("Rejected · Moves too often")).toBeVisible();
   });

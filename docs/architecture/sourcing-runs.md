@@ -636,11 +636,43 @@ sourceText, note}`, its `reason_code` is the first tag and its `reason_text` is
   unknown, repeated or more than three tags with `reason_invalid` and a note over
   2,000 characters with `reason_too_long`. The rejection standards keep catalogue
   version 1 on the reject door and the facets door.
+- A rejection reason is any number of distinct picks and an optional note. A pick
+  is a review standard from catalogue version 1 or an anti-pattern of the current
+  approved Role Brain, in any mix, and the picks are stored in pick order. There
+  is no fixed count: each option can be picked once, so the list is bounded by
+  the five standards and the Role Brain's anti-patterns. With no pick, non-blank
+  text is a custom reason. The 16-argument `private.reject_reviewed_candidate`
+  takes the picks as `p_reasons`, a jsonb array of `{kind, code, catalogVersion,
+itemId, versionId}`, and the note or custom text as `p_reason_text`. It
+  refuses a malformed list with `invalid_request`, a repeated or unknown pick or
+  a list longer than the options there are with `reason_invalid`, an item that is
+  not an anti-pattern of the current version with `reason_stale`, no pick and no
+  text with `reason_required`, and text over 2,000 characters with
+  `reason_too_long`. The domain rules are `validateCandidateReviewRejectionReasons`
+  in `packages/domain/src/candidate-review-reason.ts`. The feedback event's
+  `structured_feedback_json` is schemaVersion 2: the version 1 keys
+  (`sourceKind`, `sourceCode`, `sourceCatalogVersion`, `sourceItemId`,
+  `sourceVersionId`, `sourceStableKey`, `sourceText`, `note`) describe the first
+  pick, `sourceText` is every label joined by `; ` in pick order, and `reasons`
+  lists each pick with its stable key and text, empty for a custom reason. Its
+  `reason_code` is the first pick's code, so the facets read and every reader of
+  the top-level keys keep working, and `feedback_events_cpl_rejection_v2_shape_check`
+  pins the shape of a version 2 row. The 20-, 19- and 18-argument signatures
+  remain as wrappers over the new door for web builds from before it. Up to one
+  reason the idempotency request is the one the single-reason signature hashes,
+  so a retry through either replays; two or more bind the ordered list. The agent
+  still proposes exactly one standard reason.
 - The decision components open one decision dialog for each of approve and reject
   (`apps/web/src/features/roles/components/candidate-review/candidate-decision-dialog.tsx`).
   The approve dialog preselects nothing, keeps Approve disabled until a tag is
-  picked, and confirms with Enter. The facets door projects the saved reason for
-  either action, so the decision caption reads an approval like a rejection.
+  picked, and confirms with Enter. The reject dialog offers the standards and the
+  current Role Brain anti-patterns as toggle buttons and an optional note, saves
+  with Save or Enter rather than on a pick, and carries the picks as one JSON form
+  field, `rejectionReasons`, parsed by
+  `apps/web/src/features/roles/candidate-rejection-reasons.ts`. The facets door
+  projects the saved reason for either action, so the decision caption reads an
+  approval like a rejection. The results view model shortens a saved reason or
+  note over 2,000 characters for display only.
 - Each command also carries a decision context. The web action builds it from
   form fields in `apps/web/src/features/roles/candidate-decision-context.ts`,
   whose `contextSchemaVersion` field picks the stored shape. A card in a chat
@@ -686,7 +718,7 @@ humanVerdict, note}` in the judge's own vocabulary (`met`, `partly`, `not`,
   `not_enough_evidence`); the web action takes the list as one JSON form field,
   `criterionCorrections`, validated by
   `packages/contracts/src/criterion-verdict-correction.ts`. The approve door's
-  17-argument and the reject door's 20-argument signature take it as
+  17-argument and the reject door's 16-argument signature (and its 20-argument wrapper) take it as
   `p_criterion_corrections` and write one `app.criterion_verdict_corrections` row
   per entry, in the decision's transaction, so a refused decision stores none.
   Every entry must name a criterion of the evaluation stored for the fenced

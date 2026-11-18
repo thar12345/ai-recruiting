@@ -24,6 +24,7 @@ import {
   createSourcingFixture,
   readCandidateDecisionContexts,
   readCriterionVerdictCorrections,
+  readNewestRejectionFeedback,
   settleSourcingRunEvaluation,
   type SourcingFixture,
 } from "./sourcing-fixture";
@@ -435,7 +436,7 @@ test.describe("reviewing a pack beside the chat", () => {
     ).toHaveLength(0);
   });
 
-  test("rejects with a standard reason, skips without writing, and keeps its place across a reload and Back", async ({
+  test("rejects with several reasons and a note, skips without writing, and keeps its place across a reload and Back", async ({
     chat,
     page,
     syntheticSession,
@@ -452,7 +453,7 @@ test.describe("reviewing a pack beside the chat", () => {
       [],
     );
 
-    // R rejects the chosen candidate with a standard reason.
+    // R rejects the chosen candidate with two standard reasons and a note.
     const second = candidateList(region).getByRole("button", {
       name: /Match Person 2/u,
     });
@@ -460,14 +461,47 @@ test.describe("reviewing a pack beside the chat", () => {
     await page.keyboard.press("r");
     const dialog = page.getByRole("dialog", { name: rejection.title });
     await expect(dialog).toBeVisible();
-    const saved = decisionPost(page);
+    const tooSenior = dialog.getByRole("button", {
+      name: rejection.standards.too_senior,
+    });
+    const tooJunior = dialog.getByRole("button", {
+      name: rejection.standards.too_junior,
+    });
+    // Picking saves nothing: Save stays disabled until a reason is picked.
+    const save = dialog.getByRole("button", { name: rejection.save });
+    await expect(save).toBeDisabled();
+    await tooSenior.click();
+    await tooJunior.click();
+    await expect(tooSenior).toHaveAttribute("aria-pressed", "true");
+    await expect(tooJunior).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog).toBeVisible();
+    expect(await readNewestRejectionFeedback(seeded.fixture.roleId)).toBeNull();
     await dialog
-      .getByRole("button", { name: rejection.standards.too_senior })
-      .click();
+      .getByRole("textbox", { name: rejection.customLabel })
+      .fill("Spent most of a career in leadership");
+    const saved = decisionPost(page);
+    await expect(save).toBeEnabled();
+    await save.click();
     await expect(dialog).toBeHidden();
     await saved;
     await expect(tab(region, "Decided (1)")).toBeVisible();
     await expect(tab(region, "Matches (2)")).toBeVisible();
+    const feedback = await readNewestRejectionFeedback(seeded.fixture.roleId);
+    expect(feedback).toMatchObject({
+      linked: true,
+      reasonCode: "too_senior",
+      reasonText: "Spent most of a career in leadership",
+    });
+    expect(feedback?.snapshot).toMatchObject({
+      note: "Spent most of a career in leadership",
+      schemaVersion: 2,
+      sourceKind: "standard",
+      sourceText: "Too senior; Too junior",
+    });
+    expect(feedback?.snapshot.reasons.map((reason) => reason.code)).toEqual([
+      "too_senior",
+      "too_junior",
+    ]);
 
     // A reload keeps the tab and the candidate.
     await tab(region, "Decided (1)").click();
@@ -485,6 +519,92 @@ test.describe("reviewing a pack beside the chat", () => {
     await page.goBack();
     await expect(panel(page, true)).toHaveCount(0);
     await expect(openButton(page)).toBeVisible();
+  });
+
+  test("rejects with only text as a custom reason", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    const first = candidateList(region).getByRole("button", {
+      name: /Match Person 1/u,
+    });
+    await first.focus();
+    await page.keyboard.press("r");
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    const save = dialog.getByRole("button", { name: rejection.save });
+    await expect(save).toBeDisabled();
+    await dialog
+      .getByRole("textbox", { name: rejection.customLabel })
+      .fill("Wrong problem space");
+    await expect(save).toBeEnabled();
+    const saved = decisionPost(page);
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await saved;
+
+    const feedback = await readNewestRejectionFeedback(seeded.fixture.roleId);
+    expect(feedback).toMatchObject({
+      linked: true,
+      reasonCode: "custom",
+      reasonText: "Wrong problem space",
+    });
+    expect(feedback?.snapshot).toMatchObject({
+      note: null,
+      reasons: [],
+      schemaVersion: 2,
+      sourceKind: "custom",
+      sourceText: "Wrong problem space",
+    });
+  });
+
+  test("confirms a rejection with Enter on a reason", async ({
+    chat,
+    page,
+    syntheticSession,
+  }) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    const first = candidateList(region).getByRole("button", {
+      name: /Match Person 1/u,
+    });
+    await first.focus();
+    await page.keyboard.press("r");
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    const wrongIndustry = dialog.getByRole("button", {
+      name: rejection.standards.wrong_industry,
+    });
+    // Space selects; Enter on a reason with nothing picked changes nothing.
+    await wrongIndustry.focus();
+    await page.keyboard.press("Enter");
+    await expect(wrongIndustry).toHaveAttribute("aria-pressed", "false");
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(wrongIndustry).toHaveAttribute("aria-pressed", "true");
+    const saved = decisionPost(page);
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await saved;
+
+    const feedback = await readNewestRejectionFeedback(seeded.fixture.roleId);
+    expect(feedback).toMatchObject({
+      linked: true,
+      reasonCode: "wrong_industry",
+      reasonText: null,
+    });
+    expect(feedback?.snapshot.reasons).toEqual([
+      expect.objectContaining({ code: "wrong_industry", kind: "standard" }),
+    ]);
   });
 
   test("stores a correction made in the verdict popover with the decision", async ({
@@ -686,6 +806,52 @@ test.describe("the pack panel on a phone", () => {
     await region.getByRole("button", { name: "Close" }).first().click();
     await expect(panel(page, false)).toHaveCount(0);
     await expect(openButton(page)).toBeFocused();
+  });
+
+  test("rejects with several reasons from the rejection dialog without overflowing", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(phone);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, false);
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 1/u })
+      .click();
+    await region.getByRole("button", { exact: true, name: /^Reject/u }).click();
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await expect(dialog).toBeVisible();
+    for (const name of [
+      rejection.standards.too_senior,
+      rejection.standards.tenure_too_long,
+      rejection.standards.already_done_exact_role,
+    ])
+      await dialog.getByRole("button", { name }).click();
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-phone-390-reject-dialog.png"),
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "chat-pack-panel-phone-reject-axe",
+      include: '[role="dialog"]',
+      page,
+      testInfo,
+    });
+    const save = dialog.getByRole("button", { name: rejection.save });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeVisible();
+    const saved = decisionPost(page);
+    await save.click();
+    await expect(dialog).toBeHidden();
+    await saved;
+    const feedback = await readNewestRejectionFeedback(seeded.fixture.roleId);
+    expect(feedback?.snapshot.reasons.map((reason) => reason.code)).toEqual([
+      "too_senior",
+      "tenure_too_long",
+      "already_done_exact_role",
+    ]);
   });
 });
 

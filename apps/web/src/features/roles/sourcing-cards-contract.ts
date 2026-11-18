@@ -38,6 +38,10 @@ const httpsUrl = z
     (value) => URL.canParse(value) && new URL(value).protocol === "https:",
   );
 
+/** The most Role Brain anti-patterns a results read offers as rejection
+ * reasons. A rejection can cite each once, so this also bounds its picks. */
+export const sourcingRejectionBrainReasonMaximum = 100;
+
 const decisionSchema = z.strictObject({
   action: z.enum(["approve", "reject"]),
   actorDisplayName: z.string().max(300).nullable(),
@@ -168,7 +172,7 @@ const reviewRunSchema = z.strictObject({
           text: z.string().min(1),
         }),
       )
-      .max(100),
+      .max(sourcingRejectionBrainReasonMaximum),
     brainVersionId: uuid.nullable(),
     standardCatalogVersion: z.number().int().min(0),
     standards: z.array(z.enum(candidateReviewStandardReasonCodes)).max(20),

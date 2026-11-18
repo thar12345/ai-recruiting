@@ -685,7 +685,11 @@ wasReplayed}` the search tool's proposal settles with.
   many judgements. The scope is the lineage of the newest search (or the one
   named), so a revised search, which starts a new lineage, does not count
   feedback it already acted on, and each decision counts once because a
-  continuation's carried rows have no review action of their own. The model
+  continuation's carried rows have no review action of their own. A rejection
+  that cites several reasons (a version 2 snapshot lists them in `reasons`)
+  adds one to the count of each reason it cites and one to its decision, so the
+  reason counts can total more than the rejections. A version 1 snapshot cites
+  its one top-level reason. The model
   sees at most five Role Brain reasons, each cut to 400 bytes of JSON so that
   multi-byte text stays under the runner's model output limit.
 - `sourcing_update_brief` returns a `change` when its save changed an answer the

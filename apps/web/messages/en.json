@@ -2252,7 +2252,8 @@
     "rejection": {
       "trigger": "Reject",
       "title": "Why are you rejecting this candidate?",
-      "description": "Choose a review standard or current Role Brain anti-pattern to save immediately. Add a note first if useful, or write a custom reason.",
+      "description": "Pick every reason that applies, from the review standards and the current Role Brain anti-patterns, and add a note if it helps. Nothing is saved until you press Save.",
+      "pickDescription": "Pick as many as apply. Space selects a reason, Enter saves.",
       "standardsTitle": "Review standards",
       "standards": {
         "too_senior": "Too senior",
@@ -2264,8 +2265,9 @@
       "brainTitle": "Role Brain anti-patterns",
       "brainDescription": "These are the anti-patterns from the current approved Role Brain.",
       "customLabel": "Note or custom reason",
-      "customPlaceholder": "Add context or write a custom reason",
-      "customDescription": "A note is included with a quick pick. Save uses it as the full custom reason.",
+      "customPlaceholder": "Add context, or write a custom reason",
+      "customDescription": "Optional once you pick a reason. With none picked, this is the custom reason.",
+      "saveHint": "Pick a reason or write a custom one to save.",
       "characterCount": "{count, number} of {maximum, number} characters",
       "save": "Save",
       "cancel": "Cancel",
@@ -2275,8 +2277,8 @@
       "errors": {
         "title": "Could not record rejection",
         "invalid": "The submitted rejection was invalid. Reopen the picker and try again.",
-        "reason": "Enter a reason no longer than 2,000 characters, or choose one of the available reasons.",
-        "stale_reason": "The Role Brain reasons changed. Your note is still here; choose a current reason and try again.",
+        "reason": "Pick at least one available reason or write a custom one, and keep the note under 2,000 characters.",
+        "stale_reason": "The Role Brain reasons changed. Your picks and note are still here; check them against the current reasons and try again.",
         "conflict": "Another reviewer or workflow changed this candidate. The page now shows where it stands; review it before deciding again.",
         "refused": "This candidate can no longer be rejected. Reload the review to see where it stands.",
         "forbidden": "Your Member access changed. Reload before continuing.",
