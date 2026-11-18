@@ -22,7 +22,9 @@ set search_path = '';
 --    The top-level source* keys describe the first pick, as they described the
 --    only pick of schemaVersion 1, so every reader of those keys, including
 --    the review facets, keeps working. sourceText is every label joined by
---    "; " in pick order. reasons is [] for a custom reason. reason_code is the
+--    "; " in pick order, cut to 2,000 UTF-16 units with a closing ellipsis so a
+--    web build that reads it under that limit still decodes the row; the full
+--    labels stay in reasons[].text. reasons is [] for a custom reason. reason_code is the
 --    first pick's code. feedback_events_cpl_rejection_v2_shape_check pins the
 --    shape of a version 2 row; version 1 rows are untouched.
 -- 3. The 20-argument signature stays as a wrapper that forwards its one
@@ -180,7 +182,7 @@ declare
   scope_value text; hash_value text; decision_time timestamptz:=pg_catalog.transaction_timestamp();
   review_id uuid:=pg_catalog.gen_random_uuid(); feedback_id uuid:=pg_catalog.gen_random_uuid();
   audit_id uuid:=pg_catalog.gen_random_uuid(); receipt jsonb; feedback_snapshot jsonb;
-  company_id_value uuid; person_id_value uuid; source_text text; source_code text;
+  company_id_value uuid; person_id_value uuid; source_text text; source_code text; joined_text text; clip_text text;
   source_stable_key text; note_value text; transition_reason text; subject record; new_subject_id uuid;
   new_subject_ids uuid[]:=array[]::uuid[];
   evaluation_id uuid; correction_count integer:=0;
@@ -312,7 +314,18 @@ begin
         'kind',reason_kind_value,'code',reason_code_value,'catalogVersion',reason_catalog_value,
         'itemId',reason_item_value,'versionId',reason_version_value,'stableKey',reason_stable_key,'text',reason_label));
     end loop;
-    source_text:=pg_catalog.array_to_string(labels,$rejection_separator$; $rejection_separator$);
+    joined_text:=pg_catalog.array_to_string(labels,$rejection_separator$; $rejection_separator$);
+    -- The stored sourceText is bounded to the 2,000 UTF-16 units the web
+    -- page schema reads it under, ending in an ellipsis inside the limit; the
+    -- state event keeps the whole joined text and reasons[].text each full label.
+    source_text:=joined_text;
+    if pg_catalog.char_length(joined_text)+pg_catalog.char_length(pg_catalog.regexp_replace(joined_text,'[^\U00010000-\U0010FFFF]','','g'))>2000 then
+      clip_text:=pg_catalog.left(joined_text,1999);
+      while pg_catalog.char_length(clip_text)+pg_catalog.char_length(pg_catalog.regexp_replace(clip_text,'[^\U00010000-\U0010FFFF]','','g'))>1999 loop
+        clip_text:=pg_catalog.left(clip_text,pg_catalog.char_length(clip_text)-1);
+      end loop;
+      source_text:=clip_text||'…';
+    end if;
   end if;
 
   select * into run_record from app.sourcing_runs where id=p_run_id and role_id=p_role_id for share;
@@ -398,7 +411,7 @@ begin
     order by c.position;
     get diagnostics correction_count=row_count;
   end if;
-  transition_reason:=source_text||case when note_value is null then '' else E'\n\n'||note_value end;
+  transition_reason:=coalesce(joined_text,source_text)||case when note_value is null then '' else E'\n\n'||note_value end;
   select * into transition_record from private.transition_candidate(p_candidacy_id,'cpl_rejected','member',p_actor_member_id,null,null,null,
     'review_action',review_id,transition_reason,p_expected_lock_version,decision_time,p_correlation_id,null,
     pg_catalog.jsonb_build_object('sourcingRunResultId',p_result_id,'profileSnapshotId',p_profile_snapshot_id,'strategyVersionId',p_strategy_version_id,'feedbackEventId',feedback_id));
@@ -441,8 +454,13 @@ begin
     return;
   end if;
   -- A custom reason with no stray field is the empty list plus its text. Every
-  -- other call forwards its one reason as given, so the door applies the same
-  -- refusals the single-reason signature always did, stray fields included.
+  -- other call forwards its one reason as given, so the door applies the
+  -- single-reason signature's refusals, stray fields included. One difference:
+  -- a code that is not lower-case letters and underscores, or a catalogue
+  -- version that is not a small integer, is refused as invalid_request by the
+  -- structural check before the actor check, where this signature once said
+  -- reason_invalid after it. A single Brain item whose text passes 2,000
+  -- characters now has its stored sourceText clipped like a list's.
   return query select * from private.reject_reviewed_candidate(
     p_actor_member_id, p_actor_auth_user_id, p_role_id, p_run_id, p_result_id,
     p_candidacy_id, p_profile_snapshot_id, p_strategy_version_id,
@@ -567,7 +585,7 @@ begin
     and coalesce(run_row.lineage_root_run_id, run_row.id) = lineage_root_id;
 
   with decisions as (
-    select action_row.id as action_id, action_row.action::text as action,
+    select action_row.action::text as action,
       (action_row.decision_context_json ->> 'view') is not distinct from 'agent_batch' as agent_batch,
       feedback_row.structured_feedback_json ->> 'sourceKind' as source_kind,
       feedback_row.structured_feedback_json -> 'schemaVersion' as schema_version,
@@ -710,7 +728,7 @@ comment on function private.cpl_rejection_snapshot_v2_valid(jsonb) is
 comment on constraint feedback_events_cpl_rejection_v2_shape_check on app.feedback_events is
   'PRO-518. A cpl_rejection event whose snapshot is schemaVersion 2 lists its reasons distinctly, in pick order, with the first agreeing with the top-level source keys. Version 1 snapshots are not constrained.';
 comment on function private.reject_reviewed_candidate(uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid, bigint, text, uuid, uuid, jsonb, text, jsonb, jsonb) is
-  'PRO-518. Rejects one surfaced candidate with any number of distinct reasons in pick order, each a catalogue version 1 standard or an anti-pattern of the current approved Role Brain, and an optional note; with no reason, a non-blank p_reason_text is a custom reason. Writes one schemaVersion 2 cpl_rejection feedback event whose reason_code is the first pick. Refuses reason_required, reason_invalid, reason_stale or reason_too_long, and a malformed p_reasons is invalid_request. Binds the ordered reasons, the note, the decision context and the corrections to the idempotency key; up to one reason it is the request the single-reason signature hashes, so a retry through either replays. A refused rejection stores nothing.';
+  'PRO-518. Rejects one surfaced candidate with any number of distinct reasons in pick order, each a catalogue version 1 standard or an anti-pattern of the current approved Role Brain, and an optional note; with no reason, a non-blank p_reason_text is a custom reason. Writes one schemaVersion 2 cpl_rejection feedback event whose reason_code is the first pick. Refuses reason_required, reason_invalid, reason_stale or reason_too_long, and a malformed p_reasons is invalid_request. Binds the ordered reasons, the note, the decision context and the corrections to the idempotency key; up to one reason it is the request the single-reason signature hashes, so a retry through either replays. The stored sourceText is cut to 2,000 UTF-16 units with a closing ellipsis; reasons[].text and the state event keep the full labels. A refused rejection stores nothing.';
 comment on function private.reject_reviewed_candidate(uuid, uuid, uuid, uuid, uuid, uuid, uuid, uuid, bigint, text, uuid, uuid, text, text, integer, uuid, uuid, text, jsonb, jsonb) is
   'Kept for rolling compatibility with web builds from before PRO-518. Forwards its one reason to the 16-argument door. Removed with the 18- and 19-argument signatures once the web floor has moved past PRO-518.';
 comment on function private.load_agent_sourcing_feedback(uuid, uuid, uuid, uuid, uuid) is

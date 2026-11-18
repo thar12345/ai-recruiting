@@ -7,7 +7,7 @@
 -- real request, claim, persist and completion doors.
 begin;
 
-select plan(115);
+select plan(122);
 
 grant provena_web to postgres with inherit false, set true;
 
@@ -181,11 +181,11 @@ select outcome from private.persist_sourcing_run_chunk(:'mr_job_id'::uuid, :'mr_
       'judgementPending', 0, 'facts', pg_catalog.jsonb_build_object(
         'tenure', pg_catalog.jsonb_build_object('averageMonths', null, 'currentMonths', null, 'employers', 0),
         'trajectory', pg_catalog.jsonb_build_object('label', 'unknown', 'promotions', 0, 'spanMonths', null)))) order by n)
-   from pg_catalog.generate_series(1, 13) as n));
-select outcome from private.complete_sourcing_run(:'mr_job_id'::uuid, :'mr_claim_claim_token'::uuid, 13, 13, null);
+   from pg_catalog.generate_series(1, 15) as n));
+select outcome from private.complete_sourcing_run(:'mr_job_id'::uuid, :'mr_claim_claim_token'::uuid, 15, 15, null);
 select is((select eligible_count::text || ':' || scored_count::text || ':' || missing_count::text
   from private.sourcing_run_evaluation_coverage(:'mr_run_id'::uuid)),
-  '13:13:0', 'the fixture is a fully evaluated completed run');
+  '15:15:0', 'the fixture is a fully evaluated completed run');
 select id r1, candidacy_id c1, profile_snapshot_id p1 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 1 \gset
 select id r2, candidacy_id c2, profile_snapshot_id p2 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 2 \gset
 select id r3, candidacy_id c3, profile_snapshot_id p3 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 3 \gset
@@ -199,6 +199,8 @@ select id r10, candidacy_id c10, profile_snapshot_id p10 from app.sourcing_run_r
 select id r11, candidacy_id c11, profile_snapshot_id p11, person_id person11 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 11 \gset
 select id r12, candidacy_id c12, profile_snapshot_id p12 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 12 \gset
 select id r13, candidacy_id c13, profile_snapshot_id p13 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 13 \gset
+select id r14, candidacy_id c14, profile_snapshot_id p14 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 14 \gset
+select id r15, candidacy_id c15, profile_snapshot_id p15 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 15 \gset
 select set_config('t310.run', :'mr_run_id', true);
 select pg_catalog.count(*) as outbox_before from app.outbox_events \gset
 select pg_catalog.count(*) as suppressions_before from app.company_suppressions \gset
@@ -491,6 +493,44 @@ select is((select count(*) from app.outbox_events), :'outbox_before'::bigint,
 select is((select count(*) from app.company_suppressions), :'suppressions_before'::bigint + 1,
   'no rejection changed suppression');
 
+-- 10b. A stored sourceText stays within the limit a web build reads it under ---
+
+set local role provena_migrator;
+insert into app.role_brain_items (id, role_brain_version_id, stable_key, section, display_text,
+  ordinal, origin_kind, created_by_member_id) values
+  (pg_temp.item(4), pg_temp.fid(51), 'long_a', 'anti_pattern', pg_catalog.repeat('a', 1500), 2, 'human_authored', pg_temp.fid(11)),
+  (pg_temp.item(5), pg_temp.fid(51), 'long_b', 'anti_pattern', pg_catalog.repeat('b', 1500), 3, 'human_authored', pg_temp.fid(11)),
+  (pg_temp.item(6), pg_temp.fid(51), 'long_emoji', 'anti_pattern', pg_catalog.repeat(U&'\+01F600', 1500), 4, 'human_authored', pg_temp.fid(11));
+set local role provena_web;
+select pg_temp.call16(:'r14'::uuid, :'c14'::uuid, :'p14'::uuid, pg_temp.key(14),
+  pg_catalog.jsonb_build_array(pg_temp.brn(pg_temp.item(4)), pg_temp.brn(pg_temp.item(5))), 'Note') as clipped \gset
+select is(:'clipped'::jsonb ->> 'outcome', 'rejected', 'several long Role Brain reasons are accepted');
+select pg_temp.call16(:'r15'::uuid, :'c15'::uuid, :'p15'::uuid, pg_temp.key(15),
+  pg_catalog.jsonb_build_array(pg_temp.brn(pg_temp.item(6))), null) as clipped_emoji \gset
+select is(:'clipped_emoji'::jsonb ->> 'outcome', 'rejected', 'a Role Brain reason of astral characters is accepted');
+reset role;
+select is((select pg_catalog.char_length(structured_feedback_json ->> 'sourceText') || ':' ||
+    pg_catalog.left(structured_feedback_json ->> 'sourceText', 3) || ':' ||
+    pg_catalog.right(structured_feedback_json ->> 'sourceText', 1)
+  from app.feedback_events where id = (:'clipped'::jsonb -> 'receipt_json' ->> 'feedbackEventId')::uuid),
+  '2000:aaa:' || U&'\2026', 'the stored sourceText is cut to 2,000 characters and ends with an ellipsis');
+select is((select array(select pg_catalog.char_length(reason ->> 'text')
+    from pg_catalog.jsonb_array_elements(structured_feedback_json -> 'reasons') as r(reason))
+  from app.feedback_events where id = (:'clipped'::jsonb -> 'receipt_json' ->> 'feedbackEventId')::uuid),
+  array[1500, 1500], 'the full label of each reason stays in reasons');
+select is((select pg_catalog.char_length(reason) from app.candidate_state_events
+  where id = (:'clipped'::jsonb -> 'receipt_json' ->> 'stateEventId')::uuid),
+  1500 + 2 + 1500 + 2 + 4, 'the state event keeps the whole joined text and the note');
+select ok((select pg_catalog.char_length(sourcetext) + pg_catalog.char_length(pg_catalog.regexp_replace(sourcetext, '[^\U00010000-\U0010FFFF]', '', 'g')) <= 2000
+    and pg_catalog.right(sourcetext, 1) = U&'\2026'
+  from (select structured_feedback_json ->> 'sourceText' as sourcetext from app.feedback_events
+    where id = (:'clipped_emoji'::jsonb -> 'receipt_json' ->> 'feedbackEventId')::uuid) as stored),
+  'a text of astral characters is cut to 2,000 UTF-16 units and ends with an ellipsis');
+select is((select pg_catalog.char_length(structured_feedback_json -> 'reasons' -> 0 ->> 'text')
+  from app.feedback_events where id = (:'clipped_emoji'::jsonb -> 'receipt_json' ->> 'feedbackEventId')::uuid),
+  1500, 'the astral label stays whole in reasons');
+set local role provena_web;
+
 -- 11. A newer Role Brain version makes the older item stale -----------------------
 
 set local role provena_migrator;
@@ -575,7 +615,7 @@ values (pg_temp.fid(93), :'r13'::uuid, :'c13'::uuid, 'reject', pg_temp.fid(11), 
   pg_catalog.transaction_timestamp());
 set local role provena_web;
 
--- Eleven rejections: nine and the retried r12 through this change's doors, one
+-- Thirteen rejections: eleven and the retried r12 through this change's doors, one
 -- version 1 row, and r10 and r11 refused. Each decision counts once and each
 -- reason a decision cites counts once.
 select is((select feedback_json from private.load_agent_sourcing_feedback(
@@ -583,7 +623,7 @@ select is((select feedback_json from private.load_agent_sourcing_feedback(
   pg_catalog.jsonb_build_object(
     'packId', :'mr_run_id'::uuid,
     'runCount', 1,
-    'decided', '{"approved": {"agentBatch": 0, "oneByOne": 0}, "rejected": {"agentBatch": 0, "oneByOne": 11}}'::jsonb,
+    'decided', '{"approved": {"agentBatch": 0, "oneByOne": 0}, "rejected": {"agentBatch": 0, "oneByOne": 13}}'::jsonb,
     'standardReasons', '[{"code": "too_senior", "counts": {"agentBatch": 0, "oneByOne": 5}},
                          {"code": "wrong_industry", "counts": {"agentBatch": 0, "oneByOne": 3}},
                          {"code": "too_junior", "counts": {"agentBatch": 0, "oneByOne": 2}},
@@ -593,6 +633,12 @@ select is((select feedback_json from private.load_agent_sourcing_feedback(
       pg_catalog.jsonb_build_object('itemId', pg_temp.item(1), 'text', 'Moves too often for this team',
         'counts', '{"agentBatch": 0, "oneByOne": 3}'::jsonb),
       pg_catalog.jsonb_build_object('itemId', pg_temp.item(2), 'text', 'Agency only background',
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(4), 'text', pg_catalog.repeat('a', 200),
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(5), 'text', pg_catalog.repeat('b', 200),
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(6), 'text', pg_catalog.repeat(U&'\+01F600', 200),
         'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb)),
     'customCounts', '{"agentBatch": 0, "oneByOne": 3}'::jsonb),
   'Find more counts each reason a rejection cites once and each decision once, and a version 1 row still counts');
