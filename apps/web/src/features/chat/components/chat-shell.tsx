@@ -233,26 +233,26 @@ function ChatList({
         </SidebarGroupLabel>
         <SidebarGroupContent>
           {unavailable ? (
-            <p className="px-2 py-1.5 type-body text-muted-foreground">
+            <p className="px-2 py-1.5 type-body text-sidebar-foreground">
               {t("recentUnavailable")}
             </p>
           ) : list.failed ? (
             <p
-              className="px-2 py-1.5 type-body text-muted-foreground"
+              className="px-2 py-1.5 type-body text-sidebar-foreground"
               role="status"
             >
               {t("listFailed")}
             </p>
           ) : list.loading ? (
             <p
-              className="px-2 py-1.5 type-body text-muted-foreground"
+              className="px-2 py-1.5 type-body text-sidebar-foreground"
               role="status"
             >
               {t("searching")}
             </p>
           ) : chats.length === 0 ? (
             <p
-              className="px-2 py-1.5 type-body text-muted-foreground"
+              className="px-2 py-1.5 type-body text-sidebar-foreground"
               role="status"
             >
               {list.searchActive

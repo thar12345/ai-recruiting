@@ -19,13 +19,6 @@ import {
   type ExaCardRow,
 } from "./sourcing-cards-fixture";
 import {
-  chatList,
-  composer,
-  hasHorizontalOverflow,
-  sendButton,
-  sourcingWorkspace,
-} from "./sourcing-chat-locators";
-import {
   createSourcingFixture,
   drawSourcingLabelSamples,
   settleSourcingRunEvaluation,
@@ -69,6 +62,14 @@ async function roleWithOldSearch(memberId: string): Promise<SourcingFixture> {
   return fixture;
 }
 
+function hasHorizontalOverflow(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
+  );
+}
+
 function landing(page: Page): Promise<Locator> {
   return waitForLandmark(
     page.getByRole("region", { exact: true, name: landingCopy.title }),
@@ -104,15 +105,19 @@ async function countOldChatRows(
   return rows[0] ?? { runs: "-", strategies: "-", turns: "-" };
 }
 
-test.describe("the Sourcing tab of a Member who gets the chat", () => {
-  test("is a landing with no composer and no chat list, and keeps Calibration", async ({
+test.describe("the Sourcing tab of every active Member", () => {
+  test("is a landing with no composer, and keeps Calibration, for a Member with no chat enrollment", async ({
     chat,
     page,
     syntheticSession,
   }, testInfo) => {
     test.slow();
     const role = await roleWithOldSearch(syntheticSession.ids.memberId);
-    await chat.enroll();
+    const enrollment = await chat.queryOwner<{ count: string }>(
+      "select count(*)::text as count from app.chat_pilot_members where member_id = $1::uuid",
+      [syntheticSession.ids.memberId],
+    );
+    expect(enrollment[0]?.count).toBe("0");
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await openSourcingTab(page, role.roleId);
@@ -127,12 +132,7 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
     await expect(
       region.getByRole("link", { name: landingCopy.continue }),
     ).toHaveCount(0);
-    await expect(composer(page)).toHaveCount(0);
     await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(chatList(page)).toHaveCount(0);
-    await expect(
-      page.getByRole("region", { exact: true, name: sourcing.chat.title }),
-    ).toHaveCount(0);
     await expect(calibrationRow(page)).toBeVisible();
 
     await expectNoAccessibilityViolations({
@@ -171,13 +171,11 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
   });
 
   test("offers no way into a chat while the Role Brain is not approved", async ({
-    chat,
     page,
     syntheticSession,
   }, testInfo) => {
     test.slow();
     const role = await createStoredRoleFixture(syntheticSession.ids.memberId);
-    await chat.enroll();
 
     for (const viewport of [
       { height: 900, width: 1440 },
@@ -213,7 +211,6 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
   }) => {
     test.slow();
     const role = await roleWithOldSearch(syntheticSession.ids.memberId);
-    await chat.enroll();
     await page.setViewportSize({ width: 1280, height: 900 });
 
     await openSourcingTab(page, role.roleId);
@@ -274,8 +271,7 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
     await expect(page).toHaveURL(`/chat/${newest.conversationId}`);
   });
 
-  test("keeps the old chat's candidates, as text where the old tab was linked", async ({
-    chat,
+  test("keeps the old chat's candidates, with the chat that found them named as text", async ({
     page,
     syntheticSession,
   }) => {
@@ -293,7 +289,6 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
         },
       ],
     );
-    await chat.enroll();
     await page.setViewportSize({ width: 1280, height: 900 });
 
     await candidatesTab(page, found);
@@ -304,20 +299,9 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
       row.getByRole("link", { name: "Sellers from the old chat" }),
     ).toHaveCount(0);
     await expect(page.locator('a[href*="/sourcing?thread="]')).toHaveCount(0);
-
-    // Sending the Member back to the old tab links the chat again.
-    await chat.withdraw();
-    await candidatesTab(page, found);
-    const linked = page
-      .getByRole("row", { name: /Ada Found/u })
-      .getByRole("link", { name: "Sellers from the old chat" });
-    await expect(linked).toHaveAttribute(
-      "href",
-      new RegExp(`/roles/${found.roleId}/sourcing\\?thread=`, "u"),
-    );
   });
 
-  test("brings the old tab back, with every old chat row kept, when the Member is withdrawn", async ({
+  test("keeps every old chat row when the tab is opened", async ({
     chat,
     page,
     syntheticSession,
@@ -328,58 +312,9 @@ test.describe("the Sourcing tab of a Member who gets the chat", () => {
     expect(Number(before.strategies)).toBeGreaterThan(0);
     expect(Number(before.runs)).toBeGreaterThan(0);
 
-    await chat.enroll();
     await page.setViewportSize({ width: 1280, height: 900 });
     await openSourcingTab(page, role.roleId);
     await landing(page);
-    expect(await countOldChatRows(chat, role.roleId)).toEqual(before);
-
-    await chat.withdraw();
-    await openSourcingTab(page, role.roleId);
-    await sourcingWorkspace(page);
-    await expect(composer(page)).toBeVisible();
-    await expect(chatList(page)).toBeVisible();
-    await expect(
-      page.getByRole("region", { exact: true, name: landingCopy.title }),
-    ).toHaveCount(0);
-    expect(await countOldChatRows(chat, role.roleId)).toEqual(before);
-  });
-
-  test("refuses a send from a stale old tab and writes nothing", async ({
-    chat,
-    page,
-    syntheticSession,
-  }) => {
-    test.slow();
-    const role = await roleWithOldSearch(syntheticSession.ids.memberId);
-    await page.setViewportSize({ width: 1280, height: 900 });
-
-    // The old tab is open while the Member is not in the chat.
-    await openSourcingTab(page, role.roleId);
-    await sourcingWorkspace(page);
-    const box = composer(page);
-    await expect(box).toBeVisible();
-    await expectHydrated(box);
-    const before = await countOldChatRows(chat, role.roleId);
-
-    // Then the Member gets the chat, and the stale tab tries to send.
-    await chat.enroll();
-    await box.fill("Find more sellers");
-    const answered = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname.endsWith(
-          `/roles/${role.roleId}/sourcing`,
-        ),
-    );
-    await sendButton(page).click();
-    expect((await answered).ok()).toBe(true);
-
-    await expect(
-      page
-        .getByRole("alert")
-        .filter({ hasText: sourcing.chat.sendError.unavailable }),
-    ).toBeVisible();
     expect(await countOldChatRows(chat, role.roleId)).toEqual(before);
   });
 });

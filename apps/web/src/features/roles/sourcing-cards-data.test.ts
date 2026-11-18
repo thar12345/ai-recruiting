@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
   loadSourcingDuplicateDecisionRows: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
-  loadSourcingVersionRequirementLabels: vi.fn(),
   requireActiveMember: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -18,8 +17,6 @@ vi.mock("@provena/application", async () => ({
   loadSourcingDuplicateDecisionRows: mocks.loadSourcingDuplicateDecisionRows,
   loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
-  loadSourcingVersionRequirementLabels:
-    mocks.loadSourcingVersionRequirementLabels,
   // The real query builder, so the tab and the agent tool stay one query.
   sourcingCardsBandQuery: (
     await vi.importActual<typeof import("@provena/application")>(
@@ -40,7 +37,6 @@ vi.mock("@/lib/sourcing-read-diagnostics", () => ({
 
 import {
   loadSourcingReviewActor,
-  readRunRequirementLabels,
   readSourcingCardsPage,
 } from "./sourcing-cards-data";
 
@@ -193,31 +189,8 @@ function faces(ids: readonly string[]) {
   };
 }
 
-/** The door's answer for one version: its requirement labels, by id. */
-function versionLabels(
-  versionId: string,
-  labels: Readonly<Record<string, string>>,
-) {
-  return {
-    outcome: "loaded" as const,
-    versions: [
-      {
-        requirements: Object.entries(labels).map(([id, label]) => ({
-          id,
-          label,
-        })),
-        versionId,
-      },
-    ],
-  };
-}
-
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.loadSourcingVersionRequirementLabels.mockImplementation(
-    async (_database: unknown, command: { versionIds: string[] }) =>
-      versionLabels(command.versionIds[0] ?? "", pinnedLabels),
-  );
   mocks.loadSourcingCardProfiles.mockImplementation(
     async (_database: unknown, command: { resultIds: string[] }) =>
       faces(command.resultIds),
@@ -226,9 +199,6 @@ beforeEach(() => {
   mocks.createDatabase.mockReturnValue(database);
   mocks.close.mockResolvedValue(undefined);
 });
-
-/** The labels of the version the run is pinned to. */
-const pinnedLabels = { "req-1": "SDR title", "req-2": "New York based" };
 
 describe("loadSourcingReviewActor", () => {
   it("names the signed-in Member", async () => {
@@ -665,115 +635,5 @@ describe("readSourcingCardsPage duplicates (PRO-501)", () => {
       null,
       null,
     ]);
-  });
-});
-
-describe("readRunRequirementLabels", () => {
-  const rows = [{ review: { strategyVersionId } }] as never;
-
-  it("gives a run written before the checklist no labels to show, and asks nothing", async () => {
-    await expect(
-      readRunRequirementLabels(database as never, actor, {
-        roleId,
-        rows,
-        run: { kind: "legacy" },
-        runVersionId: "other",
-      }),
-    ).resolves.toEqual({});
-    expect(mocks.loadSourcingVersionRequirementLabels).not.toHaveBeenCalled();
-  });
-
-  it("has nothing to label for a run with no rows, and asks nothing", async () => {
-    await expect(
-      readRunRequirementLabels(database as never, actor, {
-        roleId,
-        rows: [],
-        run: { kind: "checklist" },
-        runVersionId: strategyVersionId,
-      }),
-    ).resolves.toEqual({});
-    expect(mocks.loadSourcingVersionRequirementLabels).not.toHaveBeenCalled();
-  });
-
-  it("reads a checklist run's labels from the version it is pinned to, scoped to the Member and Role", async () => {
-    await expect(
-      readRunRequirementLabels(database as never, actor, {
-        roleId,
-        rows,
-        run: { kind: "checklist" },
-        runVersionId: strategyVersionId,
-      }),
-    ).resolves.toEqual(pinnedLabels);
-    expect(
-      mocks.loadSourcingVersionRequirementLabels,
-    ).toHaveBeenCalledExactlyOnceWith(database, {
-      actorAuthUserId: "auth-id",
-      actorMemberId: "member-id",
-      roleId,
-      versionIds: [strategyVersionId],
-    });
-  });
-
-  it("takes the version from the rows when the caller names none", async () => {
-    await readRunRequirementLabels(database as never, actor, {
-      roleId,
-      rows,
-      run: { kind: "checklist" },
-      runVersionId: null,
-    });
-    expect(mocks.loadSourcingVersionRequirementLabels).toHaveBeenCalledWith(
-      database,
-      expect.objectContaining({ versionIds: [strategyVersionId] }),
-    );
-  });
-
-  it.each([
-    [
-      "a version the door did not return",
-      () =>
-        mocks.loadSourcingVersionRequirementLabels.mockResolvedValue({
-          outcome: "loaded",
-          versions: [],
-        }),
-    ],
-    [
-      "a refusal",
-      () =>
-        mocks.loadSourcingVersionRequirementLabels.mockResolvedValue({
-          outcome: "role_not_found",
-        }),
-    ],
-    [
-      "a read that throws",
-      () =>
-        mocks.loadSourcingVersionRequirementLabels.mockRejectedValue(
-          new Error("db"),
-        ),
-    ],
-  ])(
-    "is null, never the current version's words, for %s",
-    async (_n, arrange) => {
-      arrange();
-      await expect(
-        readRunRequirementLabels(database as never, actor, {
-          roleId,
-          rows,
-          run: { kind: "checklist" },
-          runVersionId: strategyVersionId,
-        }),
-      ).resolves.toBeNull();
-    },
-  );
-
-  it("is null when neither the caller nor the rows name a version", async () => {
-    await expect(
-      readRunRequirementLabels(database as never, actor, {
-        roleId,
-        rows: [{ review: null }] as never,
-        run: { kind: "checklist" },
-        runVersionId: null,
-      }),
-    ).resolves.toBeNull();
-    expect(mocks.loadSourcingVersionRequirementLabels).not.toHaveBeenCalled();
   });
 });

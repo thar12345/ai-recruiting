@@ -68,7 +68,7 @@ function CandidateInitials({
 /**
  * A candidate pack in the chat: who it holds as initials, how many, what it was
  * searched for, and where to open it: the side panel where the chat has one, the
- * Sourcing tab otherwise. Names and profiles are read in the panel.
+ * Candidates tab otherwise. Names and profiles are read in the panel.
  */
 export function SourcingPackCard({
   model,

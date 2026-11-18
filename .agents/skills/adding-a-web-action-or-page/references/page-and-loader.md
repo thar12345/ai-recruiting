@@ -17,7 +17,7 @@ Examples: `apps/web/src/app/(workspace)/triage/page.tsx` and `apps/web/src/app/(
 
 ## Loader: `features/<area>/<x>-data.ts`
 
-A loader is server-only and never throws to the page. Skeleton (same shape as `apps/web/src/features/roles/sourcing-data.ts`):
+A loader is server-only and never throws to the page. Skeleton (same shape as `apps/web/src/features/roles/role-workspace-data.ts`):
 
 ```ts
 import "server-only";
@@ -55,7 +55,7 @@ export async function loadExampleData(roleId: string): Promise<ExampleData> {
 Rules, each seen in the files named:
 
 - Pass the Member id pair to the application function. Scope (company, role, assignment) is decided in the SQL `private.*` door, which returns `actor_forbidden` or `not_found`. Never filter by scope in the web layer.
-- Forbidden and missing may read the same to the page. `apps/web/src/features/roles/sourcing-data.ts` maps both to `not_found`. `apps/web/src/features/roles/role-workspace-data.ts` redirects a forbidden actor to `/not-authorized`. Follow the nearest neighbouring loader.
+- Forbidden and missing may read the same to the page. `apps/web/src/features/roles/role-chat-conversation-data.ts` maps both to `not_found`. `apps/web/src/features/roles/role-workspace-data.ts` redirects a forbidden actor to `/not-authorized`. Follow the nearest neighbouring loader.
 - If the loader must catch around `requireActiveMember()`, rethrow with `unstable_rethrow` from `next/navigation`, as `apps/web/src/features/triage/triage-read.ts` does.
 - Optional read diagnostics: `readDiagnostics: await sourcingReadReporter()` from `@/lib/sourcing-read-diagnostics`, used by the roles and triage loaders.
 - Log failures with `webLogger` from `@/observability`: a correlation id, the stage and a content-free category. Never the error object, input or personal data.
@@ -64,11 +64,11 @@ Rules, each seen in the files named:
 
 Pick the smallest union that the screen must draw:
 
-| Union                                          | Where                                                                                                |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `ready` / `not_found` / `unavailable`          | `apps/web/src/features/roles/sourcing-data.ts`, `apps/web/src/features/roles/role-workspace-data.ts` |
-| `unavailable` carries a correlation id         | `TriageRegionData<View>` in `apps/web/src/features/triage/view-model.ts`                             |
-| `ready` / `unavailable`, inner `outcome` union | `apps/web/src/features/roles/sourcing-results-data.ts`                                               |
+| Union                                          | Where                                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `ready` / `not_found` / `unavailable`          | `apps/web/src/features/roles/role-chat-conversation-data.ts`, `apps/web/src/features/roles/role-workspace-data.ts` |
+| `unavailable` carries a correlation id         | `TriageRegionData<View>` in `apps/web/src/features/triage/view-model.ts`                                           |
+| `ready` / `unavailable`, inner `outcome` union | `apps/web/src/features/roles/sourcing-results-data.ts`                                                             |
 
 `unavailable` is never drawn as zero or empty. `apps/web/src/features/triage/view-model.ts` shows counts as absent, not `0`, when the read failed. An honest empty result is a `ready` outcome (for example `no_completed_run` in `apps/web/src/features/roles/sourcing-results-data.ts`).
 
@@ -76,9 +76,9 @@ For triage-style regions, build on `runTriageRead` and `triageReadRefused` in `a
 
 ## States every screen draws
 
-- Loading: a skeleton in a `Suspense` fallback (`apps/web/src/features/roles/components/sourcing/sourcing-skeleton.tsx`) or a segment `loading.tsx` file. The shared ones are `apps/web/src/app/(workspace)/loading.tsx` and `apps/web/src/app/loading.tsx`.
+- Loading: a skeleton in a `Suspense` fallback (`SourcingChatLandingSkeleton` in `apps/web/src/features/roles/components/sourcing-chat-landing.tsx`) or a segment `loading.tsx` file. The shared ones are `apps/web/src/app/(workspace)/loading.tsx` and `apps/web/src/app/loading.tsx`.
 - Empty: `Empty` primitives from `@/components/ui/empty` (`apps/web/src/features/triage/components/inbox-states.tsx`).
-- Unavailable: an alert or card that says the read failed and offers retry (`apps/web/src/features/roles/components/sourcing/sourcing-unavailable-card.tsx`).
+- Unavailable: an alert or card that says the read failed and what to do next (`apps/web/src/features/roles/components/candidates-table.tsx`).
 - Not found: `notFound()` from `next/navigation` in the page (see the sourcing page), or a not-found region.
 - Error boundary: `apps/web/src/app/error.tsx` handles a thrown error. Throwing is for unrecoverable states only, as the sourcing page does for an unavailable workspace.
 
@@ -86,11 +86,11 @@ All copy is read through `useTranslations` from `apps/web/messages/en.json`. Han
 
 ## View model: `<x>-view-model.ts`
 
-A pure module that turns an application result into a frozen, serialisable view for the screen. No database, no `server-only`, no React. Tests sit beside it (`apps/web/src/features/roles/sourcing-view-model.test.ts`). Do not pass raw database records or provider payloads to client components. Next.js says to shape what a Server Function returns to what the UI renders (`apps/web/node_modules/next/dist/docs/01-app/02-guides/server-actions.md`, Security).
+A pure module that turns an application result into a frozen, serialisable view for the screen. No database, no `server-only`, no React. Tests sit beside it (`apps/web/src/features/roles/role-candidates-view-model.test.ts`). Do not pass raw database records or provider payloads to client components. Next.js says to shape what a Server Function returns to what the UI renders (`apps/web/node_modules/next/dist/docs/01-app/02-guides/server-actions.md`, Security).
 
 ## Screen: `components/<x>-screen.tsx`
 
-A component that takes the loader data as props and handles every status. It stays a Server Component unless it needs state. Make only the interactive leaves `"use client"`. Examples: `apps/web/src/features/roles/components/sourcing/sourcing-chat-screen.tsx` (server composition) and `apps/web/src/features/triage/components/triage-page.tsx`.
+A component that takes the loader data as props and handles every status. It stays a Server Component unless it needs state. Make only the interactive leaves `"use client"`. Examples: `apps/web/src/features/roles/components/candidates-screen.tsx` (server composition) and `apps/web/src/features/triage/components/triage-page.tsx`.
 
 A client form uses `useActionState` with the server action and the idle constant from the `*-action-state.ts` file, as `apps/web/src/features/roles/components/candidate-review/candidate-decision-controls.tsx` does.
 

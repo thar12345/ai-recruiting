@@ -48,7 +48,7 @@ authenticatedTest(
       .getByRole("link", { name: englishMessages.AppState.notFound.home })
       .click();
 
-    await expect(page).toHaveURL("/roles");
+    await expect(page).toHaveURL("/chat");
   },
 );
 

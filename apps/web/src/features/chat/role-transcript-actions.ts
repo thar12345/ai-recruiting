@@ -12,7 +12,6 @@ import { transcriptMaximumBytes } from "@provena/domain";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { assertChatPilot } from "@/features/chat/chat-pilot.server";
 import type {
   ChatRoleTranscriptActionState,
   ChatRoleTranscriptErrorCode,
@@ -114,7 +113,6 @@ export async function submitChatRoleTranscriptAction(
   formData: FormData,
 ): Promise<ChatRoleTranscriptActionState> {
   const actor = await requireActiveMember();
-  await assertChatPilot(actor);
 
   const submission = readSubmission(formData);
   if (submission === null) return failed("invalid_input");

@@ -50,7 +50,7 @@ the task also asks for a fix.
    - Request: `contextFromHeaders` and `createLogger` in
      `packages/observability/src/index.ts`.
    - Action: `randomUUID()` passed as `correlationId`, for example
-     `apps/web/src/features/roles/candidate-decision-actions.ts`. That action
+     `apps/web/src/features/roles/candidate-decision-submission.ts`. That submission
      logs nothing on failure, so read rows instead of logs.
    - SQL door: the `p_correlation_id uuid` argument, for example
      `private.approve_reviewed_candidate` called from

@@ -32,10 +32,6 @@ const viewports = [
   { height: 900, name: "desktop", width: 1280 },
 ] as const;
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 const lookupQuery = "synthetic payments infrastructure startups";
 
 const questionTexts = {

@@ -32,10 +32,6 @@ const viewports = [
   { height: 900, name: "desktop", width: 1280 },
 ] as const;
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 /** A chat with no focus, the way a Member asks about a Company by name. */
 async function startUnfocusedChat(chat: ChatFixture): Promise<string> {
   const seeded = await chat.worker.scriptedTurn({

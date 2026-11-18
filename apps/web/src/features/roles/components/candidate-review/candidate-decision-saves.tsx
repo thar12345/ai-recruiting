@@ -15,10 +15,6 @@ import { unstable_rethrow } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import {
-  approveCandidateFromResultsAction,
-  rejectCandidateFromResultsAction,
-} from "@/features/roles/candidate-decision-actions";
-import {
   idleCandidateDecisionActionState,
   type CandidateDecisionActionErrorCode,
   type CandidateDecisionActionState,
@@ -29,22 +25,19 @@ import {
   type SourcingResultsRowView,
 } from "@/features/roles/sourcing-results-view-model";
 
-import { useSourcingPollHold } from "@/features/roles/components/sourcing/sourcing-status-poller";
-
 export type CandidateDecisionVariant = "approve" | "reject";
 
-/** The two Server Actions a surface decides through. The Sourcing tab's are the
- * default; the chat's pack panel passes its own, which post a version 5 context
- * and refresh no page. */
-export type CandidateDecisionActions = Readonly<{
-  approve: typeof approveCandidateFromResultsAction;
-  reject: typeof rejectCandidateFromResultsAction;
-}>;
+type CandidateDecisionAction = (
+  state: CandidateDecisionActionState,
+  formData: FormData,
+) => Promise<CandidateDecisionActionState>;
 
-const resultsActions: CandidateDecisionActions = Object.freeze({
-  approve: approveCandidateFromResultsAction,
-  reject: rejectCandidateFromResultsAction,
-});
+/** The two Server Actions a surface decides through. The chat's pack panel
+ * passes its own, which post a version 5 context and refresh no page. */
+export type CandidateDecisionActions = Readonly<{
+  approve: CandidateDecisionAction;
+  reject: CandidateDecisionAction;
+}>;
 
 /** The signed-in Member, who an optimistic decision is shown as made by. */
 export type CandidateDecisionActor = Readonly<{
@@ -110,7 +103,7 @@ const CandidateDecisionSavesContext =
   createContext<CandidateDecisionSaves | null>(null);
 
 async function safelyDecide(
-  decide: typeof approveCandidateFromResultsAction,
+  decide: CandidateDecisionAction,
   state: CandidateDecisionActionState,
   formData: FormData,
 ): Promise<CandidateDecisionActionState> {
@@ -142,16 +135,16 @@ function applyOptimistic(
  * overlay.
  *
  * One promise chain holds the saves in order, so the server never sees two at
- * once. The status poller waits while any is unanswered.
+ * once.
  */
 export function CandidateDecisionSavesProvider({
-  actions = resultsActions,
+  actions,
   actor,
   children,
   rows,
 }: Readonly<{
-  /** Where decisions are sent. Defaults to the Sourcing tab's actions. */
-  actions?: CandidateDecisionActions;
+  /** Where decisions are sent. */
+  actions: CandidateDecisionActions;
   actor: CandidateDecisionActor;
   children: ReactNode;
   rows: readonly SaveRow[];
@@ -181,7 +174,6 @@ export function CandidateDecisionSavesProvider({
     [...entries.values()].some(
       (entry) => entry.status === "queued" || entry.status === "saving",
     );
-  useSourcingPollHold(anyPending);
 
   const decisionFor = (resultId: string) => {
     const entry = entries.get(resultId);

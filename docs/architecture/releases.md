@@ -126,14 +126,14 @@ compatibility gate applies; this operation cannot select a schema bridge.
 
 Maintenance and operator workflows, all manual:
 
-| Workflow                                                                         | Purpose                                                                                                       |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `prepare-staging-maintenance.yml`, `prepare-production-sourcing-maintenance.yml` | Route workflows then web to database-independent bootstrap deployments and stop in maintenance.               |
-| `backup-staging-maintenance.yml`, `backup-production-sourcing-maintenance.yml`   | Capture a quiesced source encrypted to an operator-supplied public recipient, kept as a short-lived artifact. |
-| `bootstrap-production-member.yml`                                                | Create the first production Member with `pnpm members:bootstrap`.                                             |
-| `chat-rollout-production.yml`                                                    | Count rows, enroll or withdraw pilot Members, or switch the chat for everyone, then count again and compare.  |
-| `scoped-sending-health.yml`                                                      | One bounded provider health read with fenced persistence.                                                     |
-| `instantly-staging-maintenance.yml`                                              | Inspect, provision or archive pinned staging Instantly history while retaining the serving runtimes.          |
+| Workflow                                                                         | Purpose                                                                                                                                             |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prepare-staging-maintenance.yml`, `prepare-production-sourcing-maintenance.yml` | Route workflows then web to database-independent bootstrap deployments and stop in maintenance.                                                     |
+| `backup-staging-maintenance.yml`, `backup-production-sourcing-maintenance.yml`   | Capture a quiesced source encrypted to an operator-supplied public recipient, kept as a short-lived artifact.                                       |
+| `bootstrap-production-member.yml`                                                | Create the first production Member with `pnpm members:bootstrap`.                                                                                   |
+| `chat-rollout-production.yml`                                                    | Count rows, enroll or withdraw pilot Members, or switch the chat for everyone, then count again and compare. The web no longer reads either switch. |
+| `scoped-sending-health.yml`                                                      | One bounded provider health read with fenced persistence.                                                                                           |
+| `instantly-staging-maintenance.yml`                                              | Inspect, provision or archive pinned staging Instantly history while retaining the serving runtimes.                                                |
 
 ## Batched release flow
 

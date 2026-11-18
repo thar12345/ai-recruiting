@@ -6,12 +6,16 @@ Contents: trigger, commands, local steps, hosted steps, verification, rollback, 
 
 ## Trigger
 
-A Member should see the chat shell (`/chat`), or should stop seeing it. There are two switches, both read by the same door (`private.load_chat_pilot_enrollment`):
+The rollout has two phases, and what the switches do depends on which web release is live.
+
+**Phase 1: the release that has the switches but not the removal change.** A Member should see the chat shell (`/chat`), or should stop seeing it. There are two switches, both read by the same door (`private.load_chat_pilot_enrollment`):
 
 - **Pilot:** one row per Member in `app.chat_pilot_members`. It has no UI.
 - **Everyone:** the one-row `app.chat_rollout_policy`. While `everyone_since` is null (the seeded state, and what a missing row means) only pilot Members get the chat. When an operator turns it on, every active Member does.
 
-A Member who gets the chat lands on `/chat` after sign-in, and the Sourcing tab of a Role shows "Continue the chat about this Role" or "Start a chat about this Role" and Calibration, with no composer and no thread list. Every other Member keeps today's pages and gets the not-found page at `/chat`. A failed read lands on `/roles`, and every chat boundary fails closed.
+A Member who gets the chat lands on `/chat` after sign-in, and the Sourcing tab of a Role shows "Continue the chat about this Role" or "Start a chat about this Role" and Calibration, with no composer and no thread list. Every other Member keeps today's pages, with the old Sourcing tab, and gets the not-found page at `/chat`. A failed read lands on `/roles`, and every chat boundary fails closed.
+
+**Phase 2: the release that has the removal change (PR B of PRO-591).** The web no longer reads the pilot or the rollout policy. Every active Member lands on `/chat`, Chat is in the navigation, the Sourcing tab is the landing with Calibration, and the old Sourcing tab, its composer and its status and cards routes are gone. The commands below still change rows, and `private.load_chat_pilot_enrollment` still answers, but nothing in the web or the worker reads them, so enrolling, withdrawing, `--everyone` and `--pilot-only` have no effect on what a Member sees. The tables, the door and the commands stay until a later change removes them.
 
 ## Commands in the tree
 
@@ -22,6 +26,8 @@ A Member who gets the chat lands on `/chat` after sign-in, and the Sourcing tab 
 | `pnpm db:sourcing-counts --environment <local\|staging\|production> [--write <file>] [--compare <file>]`           | `scripts/database/sourcing-row-counts.ts` | Counts a fixed list of tables in one read-only transaction as `provena_migrator`. Prints `table=<name> rows=<n>` lines and nothing else. `--write` saves the counts, `--compare` exits 1 and prints `drop table=<name> before=<n> after=<m>` when a strict table has fewer rows than the saved file. |
 | `.github/workflows/chat-rollout-production.yml`                                                                    | `.github/workflows/`                      | The only production path (below).                                                                                                                                                                                                                                                                    |
 | `pnpm local:ai:prompts -- activate <agent_chat_turn prompt id> --confirm-reviewed-local`                           | `scripts/local/ai-prompts.ts`             | Local only. Activates the reviewed `agent_chat_turn` prompt so a turn can start. The hosted prompt is activated by its own reviewed migration, not by enrollment or by this workflow.                                                                                                                |
+
+Everything from here to "Evidence to record" describes phase 1 unless it says otherwise. In phase 2 the commands still print the same outcomes but change nothing a Member sees; only `db:sourcing-counts` and `action=counts` stay useful.
 
 Pilot outcomes: `enrolled`, `already_enrolled`, `withdrawn`, `not_enrolled` exit 0. `member_not_found`, `member_inactive` and `invalid_request` exit 1. A revoked Member cannot be enrolled but can be withdrawn. Each real change writes an `app.audit_events` row (`member.chat_pilot_enrolled` or `member.chat_pilot_withdrawn`, actor `system`) with the Member id and no email.
 
@@ -48,8 +54,8 @@ Order of the rollout:
 | 1   | Staging rehearsal: `pnpm db:sourcing-counts --environment staging --write <file>`, `pnpm members:chat-pilot --email <owner-named> --environment staging --enroll`, check the landing and the Sourcing tab, then `--compare <file>`. | EXPLICIT each         |
 | 2   | Production pilot: the owner sets the `production` environment secret `CHAT_PILOT_MEMBER_EMAILS` (one email per line) to the named Members, then dispatches the workflow with `action=enroll`.                                       | EXPLICIT at that time |
 | 3   | Everyone: staging `pnpm members:chat-rollout --environment staging --everyone`, check, then production `action=everyone`. Record the date.                                                                                          | EXPLICIT each         |
-| 4   | Rollback: `action=pilot_only`, or `action=withdraw` for the Members in the secret. Chats are kept.                                                                                                                                  | EXPLICIT              |
-| 5   | Removal of the old Sourcing tab, no sooner than 14 days after step 3: `action=counts`, merge the removal change, release, `action=counts`, then compare the two.                                                                    | EXPLICIT owner go     |
+| 4   | Rollback while phase 1 is live: `action=pilot_only`, or `action=withdraw` for the Members in the secret. Chats are kept. This does nothing once step 5 has been released (see Rollback).                                            | EXPLICIT              |
+| 5   | Removal of the old Sourcing tab and of the web's pilot check, no sooner than 14 days after step 3: `action=counts`, merge the removal change, release, `action=counts`, then compare the two. This is the start of phase 2.         | EXPLICIT owner go     |
 
 Staging commands run from a protected operator shell. Verify the exact Supabase project ref, application origin and deployed Git SHA first. Config names: `SUPABASE_PROJECT_REF`, `STAGING_SUPABASE_PROJECT_REF`, `PRODUCTION_SUPABASE_PROJECT_REF`, `SUPABASE_REGION`, `DIRECT_URL`. The refs must differ and `SUPABASE_PROJECT_REF` must equal the staging ref.
 
@@ -67,21 +73,34 @@ Emails come only from the secret, never from a workflow input, because inputs ar
 
 ## Verification
 
-The commands printed their outcome lines and the compare step printed `No strict table has fewer rows`. Sign in as a Member who gets the chat: they land on `/chat`, and the Sourcing tab of a Role shows the landing. A Member who does not get it lands on `/roles`, `/chat` shows the not-found page, and the Sourcing tab is unchanged. A failed read lands on `/roles`, and the Sourcing tab shows the unavailable card, never the old composer.
+The commands printed their outcome lines and the compare step printed `No strict table has fewer rows`.
+
+Phase 1: sign in as a Member who gets the chat: they land on `/chat`, and the Sourcing tab of a Role shows the landing. A Member who does not get it lands on `/roles`, `/chat` shows the not-found page, and the Sourcing tab is unchanged. A failed read lands on `/roles`, and the Sourcing tab shows the unavailable card, never the old composer.
+
+Phase 2: sign in as any active Member: they land on `/chat`, Chat is in the navigation, and the Sourcing tab of a Role shows the landing with Calibration. A failed chat lookup on the Sourcing tab still shows the landing, with the link that starts a chat. An inactive Member is refused by the ordinary sign-in check, not by the rollout.
 
 ## After a restore
 
-`app.chat_rollout_policy` is recreated by its migration and is not part of a backup, because the seeded row would collide with a restored one. A restored database therefore starts pilot only, which fails closed. The pilot rows in `app.chat_pilot_members` are backed up. If the chat had been switched to everyone, run `action=everyone` (or `pnpm members:chat-rollout --environment <env> --everyone`) again and record the new date.
+`app.chat_rollout_policy` is recreated by its migration and is not part of a backup, because the seeded row would collide with a restored one. A restored database therefore starts pilot only. The pilot rows in `app.chat_pilot_members` are backed up.
+
+Phase 1: pilot only fails closed. If the chat had been switched to everyone, run `action=everyone` (or `pnpm members:chat-rollout --environment <env> --everyone`) again and record the new date.
+
+Phase 2: nothing to do. The web does not read the policy, so every active Member keeps the chat after a restore.
 
 ## Rollback
 
+Phase 1 (the removal change is not released):
+
 - One Member: `--withdraw` (or `action=withdraw`). The Member lands on `/roles` again and the old Sourcing tab is back at once.
 - Everyone: `--pilot-only` (or `action=pilot_only`). Pilot Members keep the chat.
-- Chats, turns, messages and the old Sourcing threads are kept either way, and a Member who gets the chat again sees them again. The table and doors are additive, so a code rollback needs no database change.
+
+Phase 2 (the removal change is released): `--withdraw`, `--pilot-only`, `action=withdraw` and `action=pilot_only` have no web effect, because the web does not read them, and the old Sourcing tab is not behind them. To go back, revert the removal change in code and release it through the normal staging-to-production release; the web then reads the pilot and policy rows again, so check the rows (`action=counts`, or a read of `app.chat_pilot_members` and `app.chat_rollout_policy`) and set them first.
+
+Chats, turns, messages and the old Sourcing threads are kept in both phases, and a Member who gets the chat again sees them again. The table and doors are additive, so a code rollback needs no database change.
 
 ## Evidence to record
 
-Environment, each outcome line (Member ids only), the row counts before and after and the compare line, deployed SHA, schema head, the date of the switch to everyone, and the landing result for one Member who gets the chat and one who does not. No email addresses, refs or URLs.
+Environment, each outcome line (Member ids only), the row counts before and after and the compare line, deployed SHA, schema head, the date of the switch to everyone, and the landing result for one Member who gets the chat and, in phase 1, one who does not. No email addresses, refs or URLs.
 
 ## Drift notes
 

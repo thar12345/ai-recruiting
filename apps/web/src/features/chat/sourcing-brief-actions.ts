@@ -18,7 +18,6 @@ import { createDatabase, type Database } from "@provena/database";
 import { sourcingBriefV1ItemKeys } from "@provena/domain";
 import { z } from "zod";
 
-import { assertChatPilot } from "@/features/chat/chat-pilot.server";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
 import {
@@ -189,7 +188,6 @@ export async function saveSourcingBriefAnswerAction(
   const fields = readFields(formData);
   const input = schema.safeParse(fields);
   if (!input.success) return { code: "invalid", status: "error" };
-  await assertChatPilot(actor);
 
   const command = {
     actorAuthUserId: actor.authUserId,
@@ -241,7 +239,6 @@ export async function saveSourcingBriefCardAnswersAction(
   const fields = readFields(formData, cardFieldNames);
   const input = cardSchema.safeParse(fields);
   if (!input.success) return { code: "invalid", status: "error" };
-  await assertChatPilot(actor);
 
   const command = {
     actorAuthUserId: actor.authUserId,

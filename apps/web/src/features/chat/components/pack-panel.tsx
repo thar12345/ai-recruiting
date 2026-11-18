@@ -531,9 +531,7 @@ function PackPanelBody({
       rejectTriggerRef={reject}
       rows={rows}
       selectedId={selectedId}
-      sourcingHref={
-        `/roles/${data.roleId}/sourcing?thread=${data.threadId}` as Route
-      }
+      candidatesHref={`/roles/${data.roleId}/candidates` as Route}
       suppressedResultIds={suppressed}
     />
   );

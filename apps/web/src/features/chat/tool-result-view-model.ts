@@ -339,7 +339,7 @@ export type SourcingPackOpener = Readonly<{
 export type SourcingPackModel = Readonly<{
   /** The people the conversation read looked up; absent when nobody did, as for a call streamed live. */
   checkedPersonIds: readonly string[] | undefined;
-  /** Where the pack's run is reviewed on the Sourcing tab, for where no panel is offered. */
+  /** The Role's Candidates tab, for where no panel is offered. */
   href: Route;
   matchCandidates: readonly SourcingPackChipModel[];
   matches: number;
@@ -597,9 +597,9 @@ export function roleHref(roleId: string): Route {
   return `/roles/${encodeURIComponent(roleId)}` as Route;
 }
 
-/** The Sourcing tab on one search thread, where a pack's run is reviewed. */
-export function sourcingThreadHref(roleId: string, threadId: string): Route {
-  return `/roles/${encodeURIComponent(roleId)}/sourcing?thread=${encodeURIComponent(threadId)}` as Route;
+/** The Role's Candidates tab, where the people approved from a pack are. */
+export function roleCandidatesHref(roleId: string): Route {
+  return `/roles/${encodeURIComponent(roleId)}/candidates` as Route;
 }
 
 function toCompanyModel(
@@ -974,7 +974,7 @@ function toSourcingPackListModel(
 ): SourcingPackListModel {
   return {
     rows: data.packs.map((pack) => ({
-      href: sourcingThreadHref(data.roleId, pack.threadId),
+      href: roleCandidatesHref(data.roleId),
       matches: pack.matches,
       nearMisses: pack.nearMisses,
       opener: {
@@ -1006,7 +1006,7 @@ function toSourcingPackModel(
   });
   return {
     checkedPersonIds: context.checkedPersonIds,
-    href: sourcingThreadHref(data.roleId, data.threadId),
+    href: roleCandidatesHref(data.roleId),
     matchCandidates: data.matchCandidates.map(chip),
     matches: data.matches,
     nearMissCandidates: data.nearMissCandidates.map(chip),
@@ -1037,7 +1037,7 @@ function toCandidateProfileModel(
     currentTitle: data.currentTitle,
     fullName: data.fullName,
     headline: data.headline,
-    href: sourcingThreadHref(data.roleId, data.threadId),
+    href: roleCandidatesHref(data.roleId),
     location: data.location,
     monthsInCurrentRole: data.monthsInCurrentRole,
     personId: data.personId,

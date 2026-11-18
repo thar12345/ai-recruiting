@@ -2,8 +2,7 @@ import { expect } from "@playwright/test";
 
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
-import { test as authenticatedTest } from "./authenticated-test";
-import { createChatFixture, type ChatFixture } from "./chat-fixture";
+import { test } from "./authenticated-test";
 import { expectHydrated } from "./hydration";
 import { createTriageFixture } from "./triage-fixture";
 
@@ -15,26 +14,13 @@ import { createTriageFixture } from "./triage-fixture";
  */
 const home = englishMessages.Product.Chat.shell.home;
 
-const test = authenticatedTest.extend<{ chat: ChatFixture }>({
-  chat: async ({ syntheticSession }, provide) => {
-    const chat = await createChatFixture(syntheticSession);
-    try {
-      await provide(chat);
-    } finally {
-      await chat.dispose();
-    }
-  },
-});
-
 test.describe.configure({ mode: "serial" });
 
 test("lists the unread triage replies on the chat home and opens Triage", async ({
-  chat,
   page,
   syntheticSession,
 }, testInfo) => {
   const triage = await createTriageFixture(syntheticSession.ids.memberId);
-  await chat.enroll();
   expect(triage.badgeCount).toBeGreaterThan(1);
 
   await page.setViewportSize({ height: 900, width: 1280 });

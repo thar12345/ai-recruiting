@@ -3,7 +3,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadSourcingBrief: vi.fn(),
@@ -21,9 +20,6 @@ vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: mocks.loadWebServerConfig,
 }));
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  assertChatPilot: mocks.assertChatPilot,
-}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
@@ -75,7 +71,6 @@ const loaded = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.requireActiveMember.mockResolvedValue(actor);
-  mocks.assertChatPilot.mockResolvedValue(undefined);
   mocks.loadWebServerConfig.mockReturnValue({
     databaseUrl: "postgresql://synthetic",
   });
@@ -159,7 +154,6 @@ describe("saveSourcingBriefAnswerAction", () => {
       status: "error",
     });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
-    expect(mocks.assertChatPilot).not.toHaveBeenCalled();
   });
 
   it("saves a skip of any item, location included, as the Member's own no preference", async () => {
@@ -250,10 +244,10 @@ describe("saveSourcingBriefAnswerAction", () => {
     });
   });
 
-  it("requires the chat pilot before it reads or writes anything", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("not enrolled"));
+  it("requires the Member before it reads or writes anything", async () => {
+    mocks.requireActiveMember.mockRejectedValue(new Error("redirect"));
     await expect(saveSourcingBriefAnswerAction(form())).rejects.toThrow(
-      "not enrolled",
+      "redirect",
     );
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
@@ -492,7 +486,6 @@ describe("saveSourcingBriefCardAnswersAction", () => {
       status: "error",
     });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
-    expect(mocks.assertChatPilot).not.toHaveBeenCalled();
   });
 
   it("sends a Member who is not signed in to the sign-in page before anything else", async () => {
@@ -501,7 +494,6 @@ describe("saveSourcingBriefCardAnswersAction", () => {
       saveSourcingBriefCardAnswersAction(cardForm()),
     ).rejects.toThrow("NEXT_REDIRECT");
     expect(mocks.createDatabase).not.toHaveBeenCalled();
-    expect(mocks.assertChatPilot).not.toHaveBeenCalled();
   });
 
   it("refuses an answer for an item the card does not ask, or a company it did not offer", async () => {
@@ -610,13 +602,5 @@ describe("saveSourcingBriefCardAnswersAction", () => {
       code: "unavailable",
       status: "error",
     });
-  });
-
-  it("requires the chat pilot before it reads or writes anything", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("not enrolled"));
-    await expect(
-      saveSourcingBriefCardAnswersAction(cardForm()),
-    ).rejects.toThrow("not enrolled");
-    expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 });

@@ -6,10 +6,11 @@ const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   reject: vi.fn(),
 }));
-vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: mocks.approve,
-  rejectCandidateFromResultsAction: mocks.reject,
-}));
+const actions = {
+  approve: (state: unknown, formData: FormData) =>
+    mocks.approve(state, formData),
+  reject: (state: unknown, formData: FormData) => mocks.reject(state, formData),
+};
 
 import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
 import type {
@@ -24,7 +25,6 @@ import { WithDecisionSaves } from "./results-test-harness";
 
 const roleId = "11111111-1111-4111-8111-111111111111";
 const runId = "22222222-2222-4222-8222-222222222222";
-const threadId = "99999999-9999-4999-8999-999999999999";
 const brainItemId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const brainVersionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const reasons = Object.freeze({
@@ -126,6 +126,7 @@ function renderControls(
 ) {
   return renderWithIntl(
     <WithDecisionSaves
+      actions={actions}
       rows={[{ fullName: "Jane Doe", resultId: row.resultId, review: row }]}
     >
       <CandidateDecisionControls
@@ -134,7 +135,6 @@ function renderControls(
         roleId={roleId}
         row={row}
         runId={runId}
-        threadId={threadId}
         {...props}
       />
     </WithDecisionSaves>,
@@ -517,6 +517,7 @@ describe("CandidateDecisionControls", () => {
     await clickApprove();
     rerender(
       <WithDecisionSaves
+        actions={actions}
         rows={[
           { fullName: "Jane Doe", resultId: stored.resultId, review: stored },
         ]}
@@ -537,15 +538,15 @@ describe("CandidateDecisionControls", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 
-  it("links a superseded run to the newest run of the chat", async () => {
+  it("links a superseded run to the Candidates tab", async () => {
     mocks.approve.mockResolvedValue({ status: "error", code: "superseded" });
     render();
     await clickApprove();
     expect(
       await within(await screen.findByRole("alert")).findByRole("link", {
-        name: "Go to the newest run",
+        name: "Go to the Candidates tab",
       }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+    ).toHaveAttribute("href", `/roles/${roleId}/candidates`);
   });
 
   it("tells a Member a suppressed person was not recorded, without offering a retry", async () => {
@@ -699,6 +700,7 @@ describe("CandidateDecisionControls", () => {
     };
     const ui = (row: SourcingResultsReviewRowView) => (
       <WithDecisionSaves
+        actions={actions}
         rows={[{ fullName: "Jane Doe", resultId: row.resultId, review: row }]}
       >
         <CandidateDecisionControls
@@ -739,6 +741,7 @@ describe("CandidateDecisionControls", () => {
       <>
         <button type="button">elsewhere</button>
         <WithDecisionSaves
+          actions={actions}
           rows={[
             {
               fullName: "Jane Doe",

@@ -5,7 +5,6 @@ import {
   loadSourcingDuplicateDecisionRows,
   loadSourcingRunResultsPage,
   loadSourcingRunReviewFacets,
-  loadSourcingVersionRequirementLabels,
   sourcingCardsBandQuery,
 } from "@provena/application";
 import type {
@@ -254,62 +253,4 @@ async function withDuplicateDecisions(
   } catch {
     return input.rows;
   }
-}
-
-/**
- * The labels a run's fit list names its requirements by, read from the run's own
- * pinned version through the Member- and Role-scoped door. A requirement keeps
- * its id across versions but not its meaning (a refined persona can read "10+
- * years" under the id that read "5+ years"), so the chat's current version is
- * never lent to a run pinned to another. A run written before the checklist has
- * no labels, and a run with no rows has nothing to label. Null says the labels
- * could not be read; the cards are then not drawn.
- */
-export async function readRunRequirementLabels(
-  database: Database,
-  actor: SourcingCardsActor,
-  input: Readonly<{
-    rows: readonly SourcingResultsRowView[];
-    roleId: string;
-    run: Readonly<{ kind: "checklist" | "legacy" }>;
-    runVersionId: string | null;
-  }>,
-): Promise<Readonly<Record<string, string>> | null> {
-  if (input.run.kind === "legacy" || input.rows.length === 0) {
-    return Object.freeze({});
-  }
-  const versionId = input.runVersionId ?? versionOfRows(input.rows);
-  if (versionId === null) return null;
-  try {
-    const result = await loadSourcingVersionRequirementLabels(database, {
-      actorAuthUserId: actor.authUserId,
-      actorMemberId: actor.id,
-      roleId: input.roleId,
-      versionIds: [versionId],
-    });
-    if (result.outcome !== "loaded") return null;
-    const version = result.versions.find(
-      (candidate) => candidate.versionId === versionId,
-    );
-    if (version === undefined) return null;
-    return Object.freeze(
-      Object.fromEntries(
-        version.requirements.map((requirement) => [
-          requirement.id,
-          requirement.label,
-        ]),
-      ),
-    );
-  } catch {
-    return null;
-  }
-}
-
-/** The version a run's rows were evaluated against, read from any of them. */
-export function versionOfRows(
-  rows: readonly SourcingResultsRowView[],
-): string | null {
-  return (
-    rows.find((row) => row.review !== null)?.review?.strategyVersionId ?? null
-  );
 }

@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approveReviewedCandidate: vi.fn(),
-  assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadAgentConversation: vi.fn(),
@@ -29,9 +28,6 @@ vi.mock("next/cache", () => ({
 }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
-}));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  assertChatPilot: mocks.assertChatPilot,
 }));
 
 import {
@@ -180,7 +176,6 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
   mocks.requireActiveMember.mockResolvedValue(actor);
-  mocks.assertChatPilot.mockResolvedValue(undefined);
   mocks.loadWebServerConfig.mockReturnValue({
     databaseUrl: "postgresql://synthetic-only",
   });
@@ -310,14 +305,11 @@ describe("approveCandidateFromPackAction", () => {
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
-  it("checks the Member, then the pilot, then that the chat is the Member's own, before any decision", async () => {
+  it("checks the Member, then that the chat is the Member's own, before any decision", async () => {
     const order: string[] = [];
     mocks.requireActiveMember.mockImplementation(async () => {
       order.push("member");
       return actor;
-    });
-    mocks.assertChatPilot.mockImplementation(async () => {
-      order.push("pilot");
     });
     mocks.loadAgentConversationHead.mockImplementation(async () => {
       order.push("chat");
@@ -328,22 +320,13 @@ describe("approveCandidateFromPackAction", () => {
       return { outcome: "approved", receipt };
     });
     await approveCandidateFromPackAction(idle, approvalForm());
-    expect(order.slice(0, 4)).toEqual(["member", "pilot", "chat", "member"]);
+    expect(order.slice(0, 3)).toEqual(["member", "chat", "member"]);
     expect(order.at(-1)).toBe("decision");
     expect(mocks.loadAgentConversationHead).toHaveBeenCalledExactlyOnceWith({
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
       conversationId,
     });
-  });
-
-  it("leaves a Member outside the pilot with not found, and reads and writes nothing", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("NEXT_NOT_FOUND"));
-    await expect(
-      approveCandidateFromPackAction(idle, approvalForm()),
-    ).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(mocks.createDatabase).not.toHaveBeenCalled();
-    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
   });
 
   it("preserves the authentication redirect before any database access", async () => {
@@ -658,14 +641,6 @@ describe("rejectCandidateFromPackAction", () => {
     await expect(
       rejectCandidateFromPackAction(idle, rejectionForm()),
     ).resolves.toEqual({ code: "forbidden", status: "error" });
-    expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
-  });
-
-  it("leaves a Member outside the pilot with not found", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("NEXT_NOT_FOUND"));
-    await expect(
-      rejectCandidateFromPackAction(idle, rejectionForm()),
-    ).rejects.toThrow("NEXT_NOT_FOUND");
     expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
   });
 

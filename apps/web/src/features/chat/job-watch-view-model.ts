@@ -34,7 +34,7 @@ export type JobStatusModel = Readonly<{
     roleId: string;
     toolCallId: string;
   }> | null;
-  /** The Role's Sourcing tab, where the results and Stop live. */
+  /** The Role's Candidates tab, where the people approved from the results are. */
   roleHref: Route | null;
   runNumber: number | null;
   /** Dollars the search has cost so far and its cap, when it has cost anything. */
@@ -63,8 +63,8 @@ export function executedRunId(
     : null;
 }
 
-export function sourcingTabHref(roleId: string): Route {
-  return `/roles/${encodeURIComponent(roleId)}/sourcing` as Route;
+export function candidatesTabHref(roleId: string): Route {
+  return `/roles/${encodeURIComponent(roleId)}/candidates` as Route;
 }
 
 function stepsFor(watch: ChatJobWatch | null): readonly JobStep[] {
@@ -147,7 +147,7 @@ export function toJobStatusModel(watch: ChatJobWatch | null): JobStatusModel {
     roleHref:
       watch?.roleId === null || watch === null
         ? null
-        : sourcingTabHref(watch.roleId),
+        : candidatesTabHref(watch.roleId),
     runNumber: watch?.runNumber ?? null,
     spend:
       cost > 0

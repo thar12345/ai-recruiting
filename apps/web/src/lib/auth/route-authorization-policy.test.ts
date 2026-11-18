@@ -76,9 +76,7 @@ describe("web authorization inventory", () => {
       "api/ready/route.ts",
       "api/roles/[roleId]/candidates/detail/route.ts",
       "api/roles/[roleId]/role-brain/status/route.ts",
-      "api/roles/[roleId]/sourcing/cards/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
-      "api/roles/[roleId]/sourcing/status/route.ts",
       "api/sending-domain-suggestions/route.ts",
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
@@ -153,21 +151,6 @@ describe("web authorization inventory", () => {
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
-  it("guards the sourcing status poll before parsing params, the query or opening the database", () => {
-    const source = readFileSync(
-      path.join(appDirectory, "api/roles/[roleId]/sourcing/status/route.ts"),
-      "utf8",
-    );
-    expect(source).toContain(
-      'import { requireActiveMember } from "@/lib/auth/require-member";',
-    );
-    const guard = source.indexOf("await requireActiveMember()");
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(source.indexOf("await context.params"));
-    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
-    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
-  });
-
   it("guards the candidate detail read before parsing params, the query or opening the database", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/roles/[roleId]/candidates/detail/route.ts"),
@@ -196,22 +179,6 @@ describe("web authorization inventory", () => {
     const guard = source.indexOf("await requireActiveMember()");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(source.indexOf("await context.params"));
-    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
-  });
-
-  it("guards the sourcing cards read before parsing params, the query or opening the database", () => {
-    const source = readFileSync(
-      path.join(appDirectory, "api/roles/[roleId]/sourcing/cards/route.ts"),
-      "utf8",
-    );
-    expect(source).toContain(
-      'import { requireActiveMember } from "@/lib/auth/require-member";',
-    );
-    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
-    const guard = source.indexOf("await requireActiveMember()");
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(source.indexOf("await context.params"));
-    expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
@@ -269,13 +236,12 @@ describe("web authorization inventory", () => {
     expect(route).toContain("after(task)");
   });
 
-  it("authenticates the chat list before the pilot, the body or any database", () => {
+  it("authenticates the chat list before the body or any database", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/chat/conversations/handler.ts"),
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const config = source.indexOf("dependencies.loadConfig()");
     const origin = source.indexOf('request.headers.get("origin")');
     const contentType = source.indexOf('request.headers.get("content-type")');
@@ -286,15 +252,13 @@ describe("web authorization inventory", () => {
     expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
       1,
     );
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(config);
+    expect(member).toBeLessThan(config);
     expect(config).toBeLessThan(origin);
     expect(origin).toBeLessThan(contentType);
     expect(contentType).toBeLessThan(body);
     expect(body).toBeLessThan(database);
     expect(database).toBeLessThan(list);
     expect(source).toContain("readMember: readActiveMember");
-    expect(source).toContain("readPilot: readChatPilot");
     const route = readFileSync(
       path.join(appDirectory, "api/chat/conversations/route.ts"),
       "utf8",
@@ -305,7 +269,7 @@ describe("web authorization inventory", () => {
     expect(route).not.toContain("export async function GET(");
   });
 
-  it("authenticates the job watch read before the pilot, the id or any database", () => {
+  it("authenticates the job watch read before the id or any database", () => {
     const source = readFileSync(
       path.join(
         appDirectory,
@@ -314,7 +278,6 @@ describe("web authorization inventory", () => {
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const id = source.indexOf("conversationIdSchema.safeParse(");
     const config = source.indexOf("dependencies.loadConfig()");
     const database = source.indexOf("dependencies.openDatabase(");
@@ -323,13 +286,11 @@ describe("web authorization inventory", () => {
     expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
       1,
     );
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(id);
+    expect(member).toBeLessThan(id);
     expect(id).toBeLessThan(config);
     expect(config).toBeLessThan(database);
     expect(database).toBeLessThan(load);
     expect(source).toContain("readMember: readActiveMember");
-    expect(source).toContain("readPilot: readChatPilot");
     const route = readFileSync(
       path.join(
         appDirectory,
@@ -343,7 +304,7 @@ describe("web authorization inventory", () => {
     expect(route).not.toContain("export async function POST(");
   });
 
-  it("authenticates the pack panel read before the pilot, the ids, any database or the owner check", () => {
+  it("authenticates the pack panel read before the ids, any database or the owner check", () => {
     const source = readFileSync(
       path.join(
         appDirectory,
@@ -352,7 +313,6 @@ describe("web authorization inventory", () => {
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const ids = source.indexOf("idSchema.safeParse(ids.conversationId)");
     const query = source.indexOf("readQuery(request.url)");
     const config = source.indexOf("dependencies.loadConfig()");
@@ -364,8 +324,7 @@ describe("web authorization inventory", () => {
     expect(source.match(/await dependencies\.readMember\(\)/gu)).toHaveLength(
       1,
     );
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(ids);
+    expect(member).toBeLessThan(ids);
     expect(ids).toBeLessThan(query);
     expect(query).toBeLessThan(config);
     expect(config).toBeLessThan(database);
@@ -373,7 +332,6 @@ describe("web authorization inventory", () => {
     expect(owner).toBeLessThan(pack);
     expect(owner).toBeLessThan(provenance);
     expect(source).toContain("readMember: readActiveMember");
-    expect(source).toContain("readPilot: readChatPilot");
     const route = readFileSync(
       path.join(
         appDirectory,
@@ -387,20 +345,18 @@ describe("web authorization inventory", () => {
     expect(route).not.toContain("export async function POST(");
   });
 
-  it("checks the Member, the pilot, the owner of an open chat and the chat's record of the pack before a pack decision is made", () => {
+  it("checks the Member, the owner of an open chat and the chat's record of the pack before a pack decision is made", () => {
     const source = readFileSync(
       path.join(sourceDirectory, "features/chat/pack-decision-actions.ts"),
       "utf8",
     );
     const member = source.indexOf("await requireActiveMember()");
-    const pilot = source.indexOf("await assertChatPilot(");
     const owner = source.indexOf("await readDecidable(");
     const head = source.indexOf("await loadAgentConversationHead(");
     const provenance = source.indexOf("await verifyAgentPackProvenance(");
     const decide = source.indexOf("return submit(formData, packOptions)");
     expect(member).toBeGreaterThan(-1);
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(owner);
+    expect(member).toBeLessThan(owner);
     expect(owner).toBeLessThan(decide);
     // Inside that read the owner is answered before the chat's record is read.
     expect(head).toBeGreaterThan(-1);
@@ -411,13 +367,12 @@ describe("web authorization inventory", () => {
     expect(source).not.toContain("refresh(");
   });
 
-  it("checks the Member, the pilot, the owner of an open chat and the Role before a chat transcript is stored or extracted", () => {
+  it("checks the Member, the owner of an open chat and the Role before a chat transcript is stored or extracted", () => {
     const source = readFileSync(
       path.join(sourceDirectory, "features/chat/role-transcript-actions.ts"),
       "utf8",
     );
     const member = source.indexOf("await requireActiveMember()");
-    const pilot = source.indexOf("await assertChatPilot(");
     const form = source.indexOf("readSubmission(formData)");
     const owner = source.indexOf("await ownLiveConversation(");
     const head = source.indexOf("loadAgentConversationHead(database");
@@ -425,8 +380,7 @@ describe("web authorization inventory", () => {
     const paste = source.indexOf("await prepareTranscriptPaste(");
     const submit = source.indexOf("submitRoleTranscriptForExtraction(database");
     expect(member).toBeGreaterThan(-1);
-    expect(member).toBeLessThan(pilot);
-    expect(pilot).toBeLessThan(form);
+    expect(member).toBeLessThan(form);
     expect(form).toBeLessThan(owner);
     expect(head).toBeGreaterThan(-1);
     // The owner is answered before a file reaches Storage or anything is written.
@@ -439,17 +393,15 @@ describe("web authorization inventory", () => {
     expect(source).not.toContain("requestAgentTurn");
   });
 
-  it("checks the chat pilot right after the Member on the turn route", () => {
+  it("checks the Member before the configuration on the turn route", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/chat/turns/handler.ts"),
       "utf8",
     );
     const member = source.indexOf("await dependencies.readMember()");
-    const pilot = source.indexOf("await dependencies.readPilot(");
     const config = source.indexOf("dependencies.loadConfig()");
-    expect(pilot).toBeGreaterThan(member);
-    expect(pilot).toBeLessThan(config);
-    expect(source).toContain("readPilot: readChatPilot");
+    expect(member).toBeGreaterThan(-1);
+    expect(member).toBeLessThan(config);
   });
 
   it("guards the shell badges read once, before any gate or the database", () => {
@@ -502,9 +454,7 @@ describe("web authorization inventory", () => {
       "features/outreach/resume-mailbox-sends-actions.ts",
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
-      "features/roles/candidate-decision-actions.ts",
       "features/roles/candidate-stage-actions.ts",
-      "features/roles/linkedin-import-actions.ts",
       "features/roles/role-archive-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",
@@ -512,7 +462,6 @@ describe("web authorization inventory", () => {
       "features/roles/role-brain/transcript-actions.ts",
       "features/roles/role-intake-actions.ts",
       "features/roles/role-scheduling-actions.ts",
-      "features/roles/sourcing-actions.ts",
       "features/roles/sourcing-calibration-actions.ts",
       "features/settings/member-actions.ts",
       "features/tasks/tasks-actions.ts",
@@ -557,7 +506,6 @@ describe("web authorization inventory", () => {
       "features/outreach/sending-actions.ts",
       "features/outreach/sequence-actions.ts",
       "features/roles/candidate-stage-actions.ts",
-      "features/roles/linkedin-import-actions.ts",
       "features/roles/role-archive-actions.ts",
       "features/roles/role-brain/diff-actions.ts",
       "features/roles/role-brain/generation-actions.ts",
@@ -565,7 +513,6 @@ describe("web authorization inventory", () => {
       "features/roles/role-brain/transcript-actions.ts",
       "features/roles/role-intake-actions.ts",
       "features/roles/role-scheduling-actions.ts",
-      "features/roles/sourcing-actions.ts",
       "features/roles/sourcing-calibration-actions.ts",
       "features/settings/member-actions.ts",
       "features/tasks/tasks-actions.ts",

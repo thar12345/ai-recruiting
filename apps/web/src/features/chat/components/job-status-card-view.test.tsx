@@ -59,7 +59,7 @@ describe("JobStatusCardView", () => {
       "Judging the profilesWaiting",
     ]);
     expect(
-      within(card).queryByRole("link", { name: /Sourcing/u }),
+      within(card).queryByRole("link", { name: /Candidates/u }),
     ).not.toBeInTheDocument();
   });
 
@@ -155,12 +155,12 @@ describe("JobStatusCardView", () => {
     },
   );
 
-  it("links to the Role's Sourcing tab and nowhere else", () => {
+  it("links to the Role's Candidates tab and nowhere else", () => {
     const card = draw(watch());
     const links = within(card).getAllByRole("link");
     expect(links).toHaveLength(1);
-    expect(links[0]).toHaveAccessibleName("Open the Sourcing tab");
-    expect(links[0]).toHaveAttribute("href", `/roles/${id(8)}/sourcing`);
+    expect(links[0]).toHaveAccessibleName("Open the Candidates tab");
+    expect(links[0]).toHaveAttribute("href", `/roles/${id(8)}/candidates`);
   });
 
   it("keeps the link on a settled search, and draws no link without a Role", () => {

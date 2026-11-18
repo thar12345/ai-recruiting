@@ -62,7 +62,7 @@ Do not widen the exemption. If a new spec needs worker behaviour, first look for
 Some specs need a worker's effect without a worker service. The existing patterns run source code in a forked, owned, provider-free process:
 
 - `apps/web/e2e/campaign-control-worker-fixture.ts` forks `apps/workflows/testkit/sending-campaign-browser-worker.ts` with `providerFreeTestEnvironment()`.
-- `apps/web/e2e/sourcing-worker-bridge.ts` and `apps/web/e2e/sourcing-activation-worker-bridge.ts` settle Sourcing work with a validated (zod) result message.
+- `apps/web/e2e/sourcing-worker-bridge.ts` settles Sourcing work with a validated (zod) result message.
 - `apps/web/e2e/slack-phase1-journey-fixture.ts` drives the Slack journey with injected provider fakes.
 
 Each uses `providerFreeTestEnvironment()` so the child has no provider credentials. Validate every message from the child with a runtime schema.

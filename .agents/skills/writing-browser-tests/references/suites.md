@@ -35,11 +35,10 @@ From `apps/web/playwright.shared.ts`:
 | `playwright.slack.config.ts`                 | 3102 | `next start`              | `SLACK_CLIENT_APPROVAL_ENABLED=1`, fake `SLACK_BOT_TOKEN` and `SLACK_SIGNING_SECRET`, `TRIAGE_INBOX_ENABLED=1`, `TRIAGE_REPLY_SEND_ENABLED=1` | `company-slack-channel`, `slack-submission-delivery`, `slack-phase1/2/3-journey`, `slack-tasks` specs                                               | `test:e2e:slack` (no build)                 | Nightly full only                                |
 | `playwright.triage.config.ts`                | 3102 | `next start`              | `TRIAGE_CLASSIFIER_ENABLED=1`, `TRIAGE_INBOX_ENABLED=1`, `TRIAGE_REPLY_SEND_ENABLED=1`                                                        | `triage-*.spec.ts` except `triage-reply-gate-off.spec.ts`                                                                                           | `test:e2e:triage` (no build)                | Smoke job `gates` (inbox spec); nightly full     |
 | `playwright.triage-reply-gate-off.config.ts` | 3102 | `next start`              | `TRIAGE_CLASSIFIER_ENABLED=1`, `TRIAGE_INBOX_ENABLED=1`, `TRIAGE_REPLY_SEND_ENABLED` blank                                                    | `triage-reply-gate-off.spec.ts`                                                                                                                     | `test:e2e:triage-reply-gate-off` (no build) | Nightly full only                                |
-| `playwright.chat-everyone.config.ts`         | 3102 | `next start`              | None on the server. Its setup turns on the database switch `app.chat_rollout_policy` and its teardown turns it off                            | `chat-everyone.spec.ts`                                                                                                                             | `test:e2e:chat-everyone` (no build)         | Nightly full only                                |
 
 Notes on the table:
 
-- Port 3102 is shared by five suites. They run one after another, never together.
+- Port 3102 is shared by four suites. They run one after another, never together.
 - `authenticated-test.ts` admits only origins 3100, 3101 and 3102 (`supportedApplicationOrigins`). The publish harness on 3120 does not use it.
 - "No build" scripts reuse the production build from an earlier step. Run `pnpm --workspace-root run build:test` first when you invoke them alone (the config comments say so).
 - No browser suite spends provider budget. Live provider runs are the owner-approved canary and recorder scripts in `scripts/local/` (see `running-ai-evals`), never a Playwright suite.
@@ -52,7 +51,6 @@ Pick by the server state the story needs, then confirm in the config.
 - A story that needs `SENDING_RELEASE_ENABLED`: sending-release suite.
 - Slack or Triage stories with a gate open: the Slack or Triage suite.
 - A mixed gate state no other suite holds (for example inbox on, reply sending off): its own suite. See `apps/web/playwright.triage-reply-gate-off.config.ts`.
-- A story that needs the chat switched on for every Member: the chat-everyone suite. The switch is a database row, not a server gate, so it cannot be mixed into a suite that runs beside other specs. Its config sets and resets it in `globalSetup` and `globalTeardown`.
 - A dev-only page such as `/dev/design-system`: name the spec `*.dev.spec.ts`.
 - A component with no route yet: the publish harness pattern in `apps/web/e2e/publish-harness/` and `apps/web/playwright.publish.config.ts`.
 
@@ -67,9 +65,8 @@ A spec file belongs to exactly one suite. Production lists the others' specs in 
 | `production` | `playwright.config.ts`                 | `e2e/auth.spec.ts` (two titles)          | Auth and keyboard access       |
 | `production` | `playwright.config.ts`                 | `e2e/roles-dashboard.spec.ts`            | Persisted Role                 |
 | `production` | `playwright.config.ts`                 | `e2e/company-suppression.spec.ts`        | Suppression                    |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-chat.spec.ts`              | Sourcing chat                  |
+| `production` | `playwright.config.ts`                 | `e2e/chat-sourcing-rollout.spec.ts`      | Sourcing landing               |
 | `production` | `playwright.config.ts`                 | `e2e/chat-turn.spec.ts`                  | Agent chat                     |
-| `production` | `playwright.config.ts`                 | `e2e/sourcing-threads.spec.ts`           | Sourcing chats                 |
 | `production` | `playwright.config.ts`                 | `e2e/outreach-publish.spec.ts`           | Publish eligibility            |
 | `gates`      | `playwright.sending-release.config.ts` | `e2e/campaign-release-admission.spec.ts` | Provider-free launch admission |
 | `gates`      | `playwright.triage.config.ts`          | `e2e/triage-inbox.spec.ts`               | Persisted Triage action        |

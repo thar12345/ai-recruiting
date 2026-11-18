@@ -39,7 +39,3 @@ The test uses two roots: `src/app` for pages and routes, and `src` for action mo
 3. Add the same path to the `for (const file of [...])` list in "re-checks the current Member inside every product Server Action", unless the module is a sign-in action with no Member yet (only `lib/auth/actions.ts`).
 4. In the module use only `export async function name(...)`. The check matches that exact form. An `export const name = async () =>` is not seen by the check and is not allowed here. The body check slices from the function name to the first `\n}\n`, so the call `await requireActiveMember()` must sit inside the function, not in a helper it calls.
 5. Keep types, unions and constants in the sibling `*-action-state.ts`, never exported from the action module.
-
-## Known gap
-
-`features/roles/candidate-decision-actions.ts` is in the module list but missing from the re-check list. Its actions do call `requireActiveMember()`, so the code is right and the matrix is incomplete. Do not rely on that omission. Add new modules to both lists. If a task touches that file, add it to the re-check list in the same change.

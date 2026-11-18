@@ -245,7 +245,6 @@ export function PackCandidateDetail({
                   roleId={roleId}
                   row={row.review}
                   runId={runId}
-                  threadId={threadId}
                 />
               </div>
               {state === "reviewable" && decision === null ? (
@@ -269,7 +268,6 @@ export function PackCandidateDetail({
             <span className="min-w-0 break-words">
               <CandidateStatus
                 fullyScored={row.fullyScored}
-                roleId={roleId}
                 runStatus={run.status}
                 status={status}
                 t={sourcing}

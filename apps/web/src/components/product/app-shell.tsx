@@ -85,7 +85,6 @@ export function AppShell({
   tasksEnabled = false,
   tasksOpen = null,
   tasksReadAt = 0,
-  chatEnabled = false,
 }: {
   children: React.ReactNode;
   member: AppShellMember;
@@ -107,8 +106,6 @@ export function AppShell({
   tasksOpen?: number | null;
   /** Identifies a new server read even when its count matches an older read. */
   tasksReadAt?: number;
-  /** Whether the Member is enrolled in the chat pilot. */
-  chatEnabled?: boolean;
 }) {
   const t = useTranslations("Product.Shell");
 
@@ -134,7 +131,6 @@ export function AppShell({
             <SidebarGroupContent>
               <nav aria-label={t("navigationLabel")}>
                 <PrimaryNavigation
-                  chatEnabled={chatEnabled}
                   triageEnabled={triageEnabled}
                   triageUnread={triageUnread}
                   triageReadAt={triageReadAt}
@@ -285,7 +281,6 @@ function useNavigationBadges(
 }
 
 function PrimaryNavigation({
-  chatEnabled,
   triageEnabled,
   triageUnread: triageUnreadFromLayout,
   triageReadAt,
@@ -293,7 +288,6 @@ function PrimaryNavigation({
   tasksOpen: tasksOpenFromLayout,
   tasksReadAt,
 }: {
-  chatEnabled: boolean;
   triageEnabled: boolean;
   triageUnread: number | null;
   triageReadAt: number;
@@ -326,7 +320,6 @@ function PrimaryNavigation({
     <SidebarMenu>
       {navigationItems.map((item) => {
         if (item.href === "/tasks" && !tasksEnabled) return null;
-        if (item.href === "/chat" && !chatEnabled) return null;
         const Icon = item.icon;
         const isActive =
           pathname === item.href || pathname.startsWith(`${item.href}/`);

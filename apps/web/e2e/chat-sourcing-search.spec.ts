@@ -153,10 +153,6 @@ async function proposeWiderSearch(
   });
 }
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 test.describe("approving the search prompt", () => {
   for (const viewport of viewports) {
     test(`shows the prompt with its marked additions and no search lines, and approves it from the keyboard at ${String(viewport.width)} px`, async ({

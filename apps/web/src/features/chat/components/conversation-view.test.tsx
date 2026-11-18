@@ -50,10 +50,6 @@ vi.mock("@/features/chat/pack-decision-actions", () => ({
   approveCandidateFromPackAction: vi.fn(),
   rejectCandidateFromPackAction: vi.fn(),
 }));
-vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: vi.fn(),
-  rejectCandidateFromResultsAction: vi.fn(),
-}));
 vi.mock("@/features/chat/conversation-actions", () => ({
   archiveConversationAction: vi.fn(),
   renameConversationAction: vi.fn(),

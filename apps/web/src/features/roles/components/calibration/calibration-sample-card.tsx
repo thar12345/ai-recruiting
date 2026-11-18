@@ -30,7 +30,6 @@ import {
   emptyCalibrationAnswers,
   type CalibrationAnswers,
 } from "./calibration-verdict-picker";
-import { useSourcingPollHold } from "@/features/roles/components/sourcing/sourcing-status-poller";
 
 const errorKey = {
   already_labelled: "errors.alreadyLabelled",
@@ -103,7 +102,6 @@ export function CalibrationSampleCard({
   }, idleSourcingCalibrationActionState);
   const [transitionPending, startTransition] = useTransition();
   const pending = actionPending || transitionPending;
-  useSourcingPollHold(pending);
   const hintId = useId();
   const complete = calibrationAnswersComplete(sample.criteria, answers);
   const terminal = state.status === "error" && terminalCodes.has(state.code);

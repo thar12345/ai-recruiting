@@ -103,18 +103,15 @@ describe("SourcingPackCard", () => {
     ]);
   });
 
-  it("opens the Sourcing tab on the pack's thread", () => {
+  it("opens the Role's Candidates tab", () => {
     renderWithIntl(<SourcingPackCard model={modelOf(sourcingPackFixture)} />);
 
     const open = screen.getByRole("link", {
-      name: "Open Candidate Pack for run 2 in Sourcing",
+      name: "Open Candidate Pack for run 2 in Candidates",
     });
     expect(open).toHaveTextContent("Candidate Pack");
     expect(open).toHaveAccessibleDescription("12 matches · 2 near misses");
-    expect(open).toHaveAttribute(
-      "href",
-      `/roles/${ids.roleA1}/sourcing?thread=${ids.threadA1}`,
-    );
+    expect(open).toHaveAttribute("href", `/roles/${ids.roleA1}/candidates`);
   });
 
   it("offers no contact action at all", () => {
@@ -136,7 +133,7 @@ describe("SourcingPackCard", () => {
     expect(item).toHaveTextContent("LT");
     expect(item).not.toHaveTextContent("AL");
     const preview = screen.getByRole("link", {
-      name: "Open Candidate Pack for run 2 in Sourcing",
+      name: "Open Candidate Pack for run 2 in Candidates",
     });
     expect(preview).toHaveTextContent("AL");
     expect(preview).not.toHaveTextContent("LT");
@@ -214,13 +211,13 @@ describe("SourcingPackCard opener", () => {
     restore();
   });
 
-  it("links the Sourcing tab where the chat offers no panel", () => {
+  it("links the Candidates tab where the chat offers no panel", () => {
     renderWithIntl(<SourcingPackCard model={modelOf(sourcingPackFixture)} />);
     expect(
       screen.getByRole("link", {
-        name: "Open Candidate Pack for run 2 in Sourcing",
+        name: "Open Candidate Pack for run 2 in Candidates",
       }),
-    ).toHaveAttribute("href", expect.stringContaining("/sourcing"));
+    ).toHaveAttribute("href", expect.stringContaining("/candidates"));
     expect(screen.queryByRole("button", { name: /in the panel/u })).toBeNull();
   });
 
@@ -236,7 +233,7 @@ describe("SourcingPackCard opener", () => {
     expect(open).toHaveTextContent("Candidate Pack");
     expect(open).toHaveAttribute("aria-controls", "pack-panel");
     expect(open).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link", { name: /in Sourcing/u })).toBeNull();
+    expect(screen.queryByRole("link", { name: /in Candidates/u })).toBeNull();
 
     fireEvent.click(open);
     expect(new URLSearchParams(location.search).get("pack")).toBe(

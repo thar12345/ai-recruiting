@@ -6,7 +6,8 @@ imports when you copy it into place.
 
 ```ts
 // @vitest-environment node
-// Source: apps/web/src/features/roles/candidate-decision-actions.test.ts (trimmed).
+// Source: the Sourcing tab's candidate decision action test (trimmed; the tab was
+// removed). A live action of the same shape is apps/web/src/features/chat/pack-decision-actions.ts.
 // Copy to apps/web/src/features/<area>/<name>-actions.test.ts. Change the
 // import below to the real action module.
 

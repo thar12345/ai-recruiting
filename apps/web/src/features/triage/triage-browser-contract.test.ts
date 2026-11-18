@@ -63,7 +63,7 @@ describe("Triage browser suite", () => {
       await readFile(`${web}package.json`, "utf8"),
     ) as { scripts: Record<string, string> };
     expect(packageJson.scripts["test:e2e"]).toMatch(
-      /pnpm test:e2e:triage && pnpm test:e2e:triage-reply-gate-off && pnpm test:e2e:chat-everyone$/u,
+      /pnpm test:e2e:triage && pnpm test:e2e:triage-reply-gate-off$/u,
     );
     expect(packageJson.scripts["test:e2e:triage"]).toBe(
       "playwright test --config=playwright.triage.config.ts",

@@ -3,7 +3,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  assertChatPilot: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadAgentConversationHead: vi.fn(),
@@ -34,9 +33,6 @@ vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
-}));
-vi.mock("@/features/chat/chat-pilot.server", () => ({
-  assertChatPilot: mocks.assertChatPilot,
 }));
 vi.mock("@/server/a2-outbox-wake", () => ({
   scheduleCommittedA2OutboxWake: mocks.scheduleCommittedA2OutboxWake,
@@ -107,7 +103,6 @@ const submit = (formData: FormData) =>
 describe("submitChatRoleTranscriptAction", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocks.assertChatPilot.mockResolvedValue(undefined);
     mocks.close.mockResolvedValue(undefined);
     mocks.createDatabase.mockReturnValue(database);
     mocks.loadAgentConversationHead.mockResolvedValue({
@@ -144,7 +139,6 @@ describe("submitChatRoleTranscriptAction", () => {
       transcript: { id: transcriptId, versionNumber: 1, wasReplayed: false },
     });
 
-    expect(mocks.assertChatPilot).toHaveBeenCalledWith(actor);
     expect(mocks.loadAgentConversationHead).toHaveBeenCalledWith(database, {
       actorAuthUserId: actor.authUserId,
       actorMemberId: actor.id,
@@ -259,19 +253,10 @@ describe("submitChatRoleTranscriptAction", () => {
     expect(mocks.submitRoleTranscriptForExtraction).not.toHaveBeenCalled();
   });
 
-  it("refuses a Member who is not in the chat pilot before reading the form", async () => {
-    mocks.assertChatPilot.mockRejectedValue(new Error("NEXT_NOT_FOUND"));
-
-    await expect(submit(pasteForm())).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(mocks.createDatabase).not.toHaveBeenCalled();
-    expect(mocks.submitRoleTranscriptForExtraction).not.toHaveBeenCalled();
-  });
-
   it("stops at the Member check for one who is not active", async () => {
     mocks.requireActiveMember.mockRejectedValue(new Error("redirect:/login"));
 
     await expect(submit(pasteForm())).rejects.toThrow("redirect:/login");
-    expect(mocks.assertChatPilot).not.toHaveBeenCalled();
     expect(mocks.submitRoleTranscriptForExtraction).not.toHaveBeenCalled();
   });
 

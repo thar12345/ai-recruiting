@@ -2107,7 +2107,7 @@ function PackPanelSample({
             rejectTriggerRef={null}
             rows={data.rows}
             selectedId={chosen}
-            sourcingHref={`/roles/${packPanelIds.role}/sourcing` as Route}
+            candidatesHref={`/roles/${packPanelIds.role}/candidates` as Route}
             suppressedResultIds={suppressed}
           />
         </CandidateDecisionSavesProvider>

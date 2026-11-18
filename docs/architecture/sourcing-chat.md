@@ -6,6 +6,12 @@ flow around it is in [sourcing.md](sourcing.md). The adapter pattern is in
 [ai-platform.md](ai-platform.md). The agent chat at `/chat` is a different system,
 described in [agent-chat.md](agent-chat.md).
 
+The Sourcing tab has no web chat, composer or action, so nothing in the web app
+starts a turn of this pipeline. The
+application commands, the doors, `respond-sourcing-chat-v1` and the prompt below
+stay until the follow-up that removes them; the tab's stored chats and their
+rows are untouched.
+
 ## Turn execution
 
 - Function: `respond-sourcing-chat-v1` in
@@ -88,7 +94,7 @@ Schema, which a drift test compares byte for byte.
 - The request door accepts an answer as an option or, for a question that allows
   it, the Member's words (1 to 500 characters). The stored answer carries `text`
   and no option or label.
-- Progress labels for the status poller are `reading_context`,
+- Progress labels are `reading_context`,
   `looking_up_companies`, `searching_web`, `drafting_proposal` and `answering`,
   beside the earlier ones. The constraint is on `app.sourcing_chat_turns`.
 
@@ -121,9 +127,8 @@ A Member can stop a message turn that is pending or being answered. A stopped
 turn is as if it was never sent: it applies no filters, leaves the conversation
 and gives the Member's words back to the composer.
 
-- Request: `stopSourcingMessageAction` in
-  `apps/web/src/features/roles/sourcing-actions.ts` posts the Role, the thread
-  and the turn. `stopSourcingChatTurn` in
+- Request: the tab's `stopSourcingMessageAction` (removed) posted the Role, the
+  thread and the turn. `stopSourcingChatTurn` in
   `packages/application/src/sourcing-chat-turn.ts` calls
   `private.stop_sourcing_chat_turn`, a web-only door that checks the active
   Member pair, an active Company, a Role that is not archived (`role_locked`),
@@ -151,9 +156,8 @@ and gives the Member's words back to the composer.
   window and of a thread's last activity. `private.request_sourcing_chat_turn`
   ignores them when it decides whether a question bundle is still the newest
   message, so the bundle is answerable again.
-- The control is the Stop button that replaces Send in
-  `apps/web/src/features/roles/components/sourcing/sourcing-chat.tsx` while a
-  message turn is active.
+- The control was the Stop button that replaced Send in the tab's chat. The tab
+  is gone, so nothing in the web app stops an old chat turn.
 
 ## Tools
 
@@ -260,9 +264,9 @@ fenced by the scan job's claim token. `judging` is written in SQL by
 `private.begin_sourcing_run_evaluation_unchecked` through
 `private.write_sourcing_system_turn`, because an evaluation job holds no
 job-level claim token. A turn carries counts and states only, never candidate
-data. A stopped run and a judged `done` write no turn yet, so the web derives them:
-`sourcing-view-model.ts` merges a run's turns onto the last one and reads the
-outcome from the thread's newest run. A run that is neither active nor the newest
+data. A stopped run and a judged `done` write no turn yet, so the old tab derived
+them: its view model merged a run's turns onto the last one and read the outcome
+from the thread's newest run. A run that is neither active nor the newest
 and wrote no terminal entry reads as stopped when its first entry came after the
 newest run was requested, and as ended when it came before.
 

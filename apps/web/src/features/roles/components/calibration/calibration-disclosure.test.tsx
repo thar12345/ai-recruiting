@@ -12,9 +12,6 @@ const mocks = vi.hoisted(() => ({ label: vi.fn() }));
 vi.mock("@/features/roles/sourcing-calibration-actions", () => ({
   labelSourcingSampleAction: mocks.label,
 }));
-vi.mock("@/features/roles/components/sourcing/sourcing-status-poller", () => ({
-  useSourcingPollHold: () => undefined,
-}));
 
 import type { CandidateReviewProfile } from "@provena/application";
 import englishMessages from "../../../../../messages/en.json";

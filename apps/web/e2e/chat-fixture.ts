@@ -50,8 +50,6 @@ export type ChatFixture = Readonly<{
     privateChatId: string;
   }>;
   dispose: () => Promise<void>;
-  enroll: () => Promise<void>;
-  withdraw: () => Promise<void>;
   /** Runs a scripted turn through the app's doors, for the browser's own requests. */
   worker: ChatWorker;
   queryOwner: <Row extends Record<string, unknown>>(
@@ -126,8 +124,6 @@ export async function createChatFixture(
           await owner.query(
             `delete from app.audit_events
              where (member_id = $1::uuid and action like 'agent.%')
-                or (resource_type = 'member' and resource_id = $1::uuid
-                    and action like 'member.chat_pilot_%')
                 or agent_turn_id in (
                   select id from app.agent_turns
                   where requested_by_member_id = $1::uuid)
@@ -179,10 +175,6 @@ export async function createChatFixture(
           );
           await owner.query(
             "delete from app.agent_conversations where owner_member_id = $1::uuid",
-            [member.memberId],
-          );
-          await owner.query(
-            "delete from app.chat_pilot_members where member_id = $1::uuid",
             [member.memberId],
           );
           await owner.query("commit");
@@ -416,12 +408,6 @@ export async function createChatFixture(
         );
       },
       dispose,
-      enroll: async () => {
-        await queryOwner(
-          "select * from private.set_chat_pilot_enrollment($1::extensions.citext, true)",
-          [session.member.email],
-        );
-      },
       interrupted: {
         chatId: interrupted.conversationId,
         turnId: interrupted.turnId,
@@ -444,12 +430,6 @@ export async function createChatFixture(
         token: toolResultToken,
       },
       worker,
-      withdraw: async () => {
-        await queryOwner(
-          "select * from private.set_chat_pilot_enrollment($1::extensions.citext, false)",
-          [session.member.email],
-        );
-      },
     });
   } catch (error) {
     await dispose().catch(() => undefined);

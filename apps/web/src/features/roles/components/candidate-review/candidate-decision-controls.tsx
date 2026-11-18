@@ -53,8 +53,6 @@ export type CandidateDecisionControlsProps = Readonly<{
   /** PRO-347. The verdicts the Member disagreed with on this row's chips,
    * sent with Approve or Reject. */
   corrections?: readonly CriterionCorrectionDraft[];
-  /** PRO-331 passes the thread so the superseded link lands on the chat. */
-  threadId?: string | null;
   /** Called once, as the Member confirms a decision, with the row's id. The
    * decision is already shown and queued to save by then (PRO-430), so a
    * caller that moves on to the next candidate does not wait for the server. */
@@ -179,7 +177,6 @@ export function CandidateDecisionControls({
   reasons,
   presentation,
   corrections = [],
-  threadId = null,
   onConfirm,
   approveHint,
   approveLabel,
@@ -206,11 +203,7 @@ export function CandidateDecisionControls({
   const decided = saves.decisionFor(row.resultId);
   const decidedHere = saves.decidedIds.has(row.resultId);
   const refusal = saves.refusalFor(row.resultId);
-  const newestRunHref = (
-    threadId === null
-      ? `/roles/${roleId}/sourcing`
-      : `/roles/${roleId}/sourcing?thread=${threadId}`
-  ) as Route;
+  const newestRunHref = `/roles/${roleId}/candidates` as Route;
 
   // A refusal that turns the decision back into controls takes away the element
   // that had focus, so focus moves to what says why. A Member who has gone

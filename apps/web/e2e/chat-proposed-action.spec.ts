@@ -71,10 +71,6 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 test.describe("confirming a paid search", () => {
   for (const viewport of viewports) {
     test(`starts the search once and keeps the answer across a reload at ${String(viewport.width)} px`, async ({

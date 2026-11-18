@@ -25,9 +25,7 @@ async function selectApplicationTheme(page: Page, themeName: string) {
 }
 
 test.describe("application shell", () => {
-  test("opens the accessible roles workspace from the signed-in home", async ({
-    page,
-  }, testInfo) => {
+  test("opens the chat from the signed-in home", async ({ page }) => {
     const response = await page.goto("/");
 
     expect(response?.status()).toBe(200);
@@ -45,6 +43,19 @@ test.describe("application shell", () => {
     ).toHaveCount(0);
     await expect(dashboard).toHaveAttribute("href", "/dashboard");
     await dashboard.click();
+    await expect(page).toHaveURL("/chat");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: englishMessages.Product.Chat.shell.home.heading,
+      }),
+    ).toBeVisible();
+  });
+
+  test("renders the accessible roles workspace", async ({ page }, testInfo) => {
+    const response = await page.goto("/roles");
+
+    expect(response?.status()).toBe(200);
     await expect(page).toHaveURL("/roles");
     await expect(page).toHaveTitle(englishMessages.App.name);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
@@ -267,43 +278,6 @@ test.describe("application shell", () => {
     await expect(
       page.getByRole("heading", { name: create.title, exact: true }),
     ).toBeHidden();
-  });
-
-  test("exposes state seams for the Sourcing tab", async ({
-    page,
-    syntheticSession,
-  }) => {
-    const role = englishMessages.Product.Role;
-    const storedRole = await createStoredRoleFixture(
-      syntheticSession.ids.memberId,
-    );
-
-    await page.goto(`/roles/${storedRole.roleId}/sourcing`);
-    // A Role with no stored strategy shows the chat's empty state rather than
-    // sample chips. This Role's Brain is not approved, so the composer stays
-    // closed with a named reason, and the chat list still offers a new persona.
-    await expect(
-      page.getByRole("heading", {
-        name: role.sourcing.chat.emptyTitle,
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page.getByLabel(role.sourcing.chat.inputLabel, { exact: true }),
-    ).toBeDisabled();
-    await expect(
-      page.getByText(role.sourcing.chat.notEditableBrainNotApproved, {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      page
-        .getByRole("navigation", {
-          exact: true,
-          name: role.sourcing.threads.navLabel,
-        })
-        .getByRole("button", { exact: true, name: role.sourcing.threads.new }),
-    ).toBeVisible();
   });
 
   test("keeps the unavailable Triage boundary truthful, contained and accessible", async ({

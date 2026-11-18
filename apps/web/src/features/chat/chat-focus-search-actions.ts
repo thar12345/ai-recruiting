@@ -8,7 +8,6 @@ import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { assertChatPilot } from "@/features/chat/chat-pilot.server";
 import { chatFocusCompanyQueryMaximumLength } from "@/features/chat/chat-shell-view-model";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
@@ -33,7 +32,6 @@ export async function searchChatFocusCompaniesAction(
   query: string,
 ): Promise<ChatFocusCompanySearch> {
   const actor = await requireActiveMember();
-  await assertChatPilot(actor);
   const parsed = companyQuerySchema.safeParse(query);
   if (!parsed.success) return Object.freeze({ status: "unavailable" });
 

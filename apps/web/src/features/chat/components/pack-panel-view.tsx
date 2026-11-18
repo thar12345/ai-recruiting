@@ -145,7 +145,7 @@ export function PackPanelView({
   rejectTriggerRef,
   rows,
   selectedId,
-  sourcingHref,
+  candidatesHref,
   suppressedResultIds,
   noTurn,
 }: Readonly<{
@@ -177,7 +177,7 @@ export function PackPanelView({
   /** The tab's rows without the ones decided here. */
   rows: readonly PackPanelRow[];
   selectedId: string | null;
-  sourcingHref: Route;
+  candidatesHref: Route;
   suppressedResultIds: ReadonlySet<string>;
 }>) {
   const t = useTranslations("Product.Chat.packPanel");
@@ -220,19 +220,15 @@ export function PackPanelView({
             <span className="block">
               <Link
                 className="underline underline-offset-2"
-                href={sourcingHref}
+                href={candidatesHref}
               >
-                {t("banner.sourcingLink")}
+                {t("banner.candidatesLink")}
               </Link>
             </span>
           </AlertDescription>
         </Alert>
       ) : (
-        <CardsBanner
-          review={data.review}
-          roleId={data.roleId}
-          threadId={data.threadId}
-        />
+        <CardsBanner review={data.review} roleId={data.roleId} />
       )}
 
       {canDecide ? <ShortcutHints docked={docked} /> : null}

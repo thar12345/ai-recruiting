@@ -49,10 +49,6 @@ const test = authenticatedTest.extend<{ chat: ChatFixture }>({
 // panel's stories decide candidates of their own Role, so they run in turn.
 test.describe.configure({ mode: "serial" });
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 const desktop = { height: 900, width: 1440 } as const;
 const phone = { height: 844, width: 390 } as const;
 

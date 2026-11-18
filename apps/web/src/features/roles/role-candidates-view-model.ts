@@ -119,15 +119,10 @@ export function candidatesHref(
   return `/roles/${roleId}/candidates${search === "" ? "" : `?${search}`}` as Route;
 }
 
-/** The Sourcing tab opened on one chat. */
-export function foundByHref(roleId: string, threadId: string): Route {
-  return `/roles/${roleId}/sourcing?thread=${threadId}` as Route;
-}
-
 /**
- * Where a candidacy came from, as the screen words it: a chat (linked by its
- * title, or by the untitled placeholder), an import with no chat title, or no
- * search at all.
+ * Where a candidacy came from, as the screen words it: a chat (by its title,
+ * or by the untitled placeholder), an import with no chat title, or no search
+ * at all.
  */
 export type CandidateFoundByView =
   | Readonly<{ kind: "chat"; threadId: string; title: string | null }>

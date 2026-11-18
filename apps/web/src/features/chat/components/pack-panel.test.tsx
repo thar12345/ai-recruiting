@@ -17,10 +17,6 @@ vi.mock("@/features/chat/pack-decision-actions", () => ({
   approveCandidateFromPackAction: mocks.approve,
   rejectCandidateFromPackAction: mocks.reject,
 }));
-vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: vi.fn(),
-  rejectCandidateFromResultsAction: vi.fn(),
-}));
 
 import {
   packPanelFixture,
@@ -409,28 +405,25 @@ describe("what a candidate may be offered", () => {
     ).toBe(true);
     expect(
       screen.getByText(
-        "These candidates can't be decided from here. Review them on the Sourcing tab.",
+        "These candidates can't be decided from here. The people approved from a search are on the Candidates tab.",
       ),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
   });
 
-  it("offers no decision for a tool call this chat does not hold, and links the Sourcing tab", async () => {
+  it("offers no decision for a tool call this chat does not hold, and links the Candidates tab", async () => {
     openAt();
     renderPanel(new Map());
     await ready();
     expect(
       screen.getByText(
-        "These candidates can't be decided from here. Review them on the Sourcing tab.",
+        "These candidates can't be decided from here. The people approved from a search are on the Candidates tab.",
       ),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Open the Sourcing tab" }),
-    ).toHaveAttribute(
-      "href",
-      `/roles/${packPanelIds.role}/sourcing?thread=${packPanelIds.thread}`,
-    );
+      screen.getByRole("link", { name: "Open the Candidates tab" }),
+    ).toHaveAttribute("href", `/roles/${packPanelIds.role}/candidates`);
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 

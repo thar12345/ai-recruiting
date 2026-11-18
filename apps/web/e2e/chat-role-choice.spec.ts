@@ -39,10 +39,6 @@ const viewports = [
   { height: 900, name: "desktop", width: 1280 },
 ] as const;
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 /** A chat already focused on the Company and no Role, as a search starts. */
 async function startCompanyChat(chat: ChatFixture): Promise<string> {
   const seeded = await chat.worker.scriptedTurn({

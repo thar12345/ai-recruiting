@@ -4,16 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
-  pollHold: vi.fn<(pending: boolean) => void>(),
   reject: vi.fn(),
 }));
-vi.mock("@/features/roles/components/sourcing/sourcing-status-poller", () => ({
-  useSourcingPollHold: (pending: boolean) => mocks.pollHold(pending),
-}));
-vi.mock("@/features/roles/candidate-decision-actions", () => ({
-  approveCandidateFromResultsAction: mocks.approve,
-  rejectCandidateFromResultsAction: mocks.reject,
-}));
+const actions = {
+  approve: (state: unknown, formData: FormData) =>
+    mocks.approve(state, formData),
+  reject: (state: unknown, formData: FormData) => mocks.reject(state, formData),
+};
 
 import type {
   SourcingResultsDecisionView,
@@ -146,7 +143,7 @@ function Probe() {
 
 function renderProbe() {
   return renderWithIntl(
-    <WithDecisionSaves rows={rows}>
+    <WithDecisionSaves actions={actions} rows={rows}>
       <Probe />
     </WithDecisionSaves>,
   );
@@ -170,11 +167,10 @@ function deferred<T>() {
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
-  mocks.pollHold.mockReset();
 });
 
 describe("CandidateDecisionSavesProvider actions", () => {
-  it("sends decisions through the actions it was given and never the Sourcing tab's", async () => {
+  it("sends decisions through the actions it was given and and no other", async () => {
     const panelApprove = vi.fn().mockResolvedValue({
       decision: receipt("approve", "Strong trajectory"),
       status: "success",
@@ -313,7 +309,7 @@ describe("CandidateDecisionSavesProvider", () => {
       );
     }
     renderWithIntl(
-      <WithDecisionSaves rows={rows}>
+      <WithDecisionSaves actions={actions} rows={rows}>
         <Probe />
         <Identity />
       </WithDecisionSaves>,
@@ -358,6 +354,7 @@ describe("CandidateDecisionSavesProvider", () => {
     });
     renderWithIntl(
       <WithDecisionSaves
+        actions={actions}
         rows={[
           person(firstId, "Jane Doe", {
             decision: storedDecision,
@@ -409,6 +406,7 @@ describe("CandidateDecisionSavesProvider", () => {
     // save refreshed carries the first as stored.
     rerender(
       <WithDecisionSaves
+        actions={actions}
         rows={[
           person(firstId, "Jane Doe", {
             decision: {
@@ -468,29 +466,6 @@ describe("CandidateDecisionSavesProvider", () => {
     await act(async () => {
       save.resolve({ code: "forbidden", status: "error" });
     });
-  });
-
-  it("holds the status poller from the first confirmation until the queue is empty", async () => {
-    const first = deferred<unknown>();
-    mocks.approve.mockReturnValue(first.promise);
-    mocks.reject.mockResolvedValue({
-      decision: receipt("reject", "Too senior"),
-      status: "success",
-    });
-    renderProbe();
-    expect(mocks.pollHold).toHaveBeenLastCalledWith(false);
-    await press("approve first");
-    await press("reject second");
-    expect(mocks.pollHold).toHaveBeenLastCalledWith(true);
-    expect(mocks.pollHold).not.toHaveBeenLastCalledWith(false);
-
-    await act(async () => {
-      first.resolve({
-        decision: receipt("approve", "Strong trajectory"),
-        status: "success",
-      });
-    });
-    await waitFor(() => expect(mocks.pollHold).toHaveBeenLastCalledWith(false));
   });
 
   it("announces saving, saved and failed in one status region", async () => {

@@ -94,7 +94,6 @@ async function renderSheet(
   renderWithIntl(
     <CandidateDetailSheet
       candidacyId={candidacyId}
-      linkFoundBy
       onOpenChange={onOpenChange}
       open
       roleId={roleId}
@@ -165,24 +164,12 @@ describe("CandidateDetailSheet", () => {
     ).toBeNull();
   });
 
-  it("names the chat that found the candidate, as a link, before and after the detail loads", async () => {
+  it("names the chat that found the candidate, as text, before the detail loads", async () => {
     fetchMock.mockImplementation(() => new Promise(() => undefined));
     const { dialog } = await renderSheet();
 
-    const link = within(dialog).getByRole("link", {
-      name: "SDRs from competitors",
-    });
-    expect(link).toHaveAttribute(
-      "href",
-      `/roles/${roleId}/sourcing?thread=${threadId}`,
-    );
-    expect(within(dialog).getByText(copy.foundBy.column)).toBeVisible();
-  });
-
-  it("names the chat as text, with no link, when found-by is not linked", async () => {
-    const { dialog } = await renderSheet({ linkFoundBy: false });
-
     expect(within(dialog).getByText("SDRs from competitors")).toBeVisible();
+    expect(within(dialog).getByText(copy.foundBy.column)).toBeVisible();
     expect(
       within(dialog)
         .queryAllByRole("link")
@@ -193,9 +180,7 @@ describe("CandidateDetailSheet", () => {
   it("keeps the found-by line once the detail has loaded", async () => {
     const { dialog } = await renderSheet();
 
-    expect(
-      within(dialog).getByRole("link", { name: "SDRs from competitors" }),
-    ).toHaveAttribute("href", `/roles/${roleId}/sourcing?thread=${threadId}`);
+    expect(within(dialog).getByText("SDRs from competitors")).toBeVisible();
   });
 
   it.each([
@@ -609,7 +594,6 @@ describe("CandidateDetailSheet", () => {
     renderWithIntl(
       <CandidateDetailSheet
         candidacyId={candidacyId}
-        linkFoundBy
         onOpenChange={vi.fn()}
         open={false}
         roleId={roleId}

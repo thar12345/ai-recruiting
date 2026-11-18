@@ -63,10 +63,6 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   expect(overflow).toBeLessThanOrEqual(1);
 }
 
-test.beforeEach(async ({ chat }) => {
-  await chat.enroll();
-});
-
 test.describe("confirming the activation of a draft Role", () => {
   for (const viewport of viewports) {
     test(`activates the Role once, with the shown zone, at ${String(viewport.width)} px`, async ({
