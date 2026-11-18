@@ -61,7 +61,7 @@ function responseFixture(
 function primitiveHarness() {
   const destroyErrors: Error[] = [];
   const options: RequestOptions[] = [];
-  let endCount = 0;
+  const endCalls: (readonly unknown[])[] = [];
   let errorListener: ((error: Error) => void) | undefined;
   let responseListener:
     ((response: NodeHttpsIncomingResponse) => void) | undefined;
@@ -73,8 +73,8 @@ function primitiveHarness() {
     responseListener = onResponse;
     return Object.freeze({
       destroy: (error: Error) => destroyErrors.push(error),
-      end: () => {
-        endCount += 1;
+      end: (...args: readonly unknown[]) => {
+        endCalls.push(args);
       },
       onceError: (listener: (error: Error) => void) => {
         errorListener = listener;
@@ -105,7 +105,7 @@ function primitiveHarness() {
         }),
       );
     },
-    endCount: () => endCount,
+    endCalls: () => endCalls,
     options,
     primitive,
   });
@@ -138,7 +138,7 @@ describe("production Node HTTPS transport", () => {
     const response = await responsePromise;
 
     expect(harness.options).toHaveLength(1);
-    expect(harness.endCount()).toBe(1);
+    expect(harness.endCalls()).toEqual([[]]);
     const options = required(harness.options[0], "request options");
     expect(options).toMatchObject({
       agent: false,
@@ -155,6 +155,7 @@ describe("production Node HTTPS transport", () => {
     });
     expect(options.headers).not.toHaveProperty("authorization");
     expect(options.headers).not.toHaveProperty("cookie");
+    expect(options.headers).not.toHaveProperty("content-length");
 
     const lookup = required(options.lookup, "pinned lookup");
     const lookupResult = await new Promise<
@@ -179,6 +180,57 @@ describe("production Node HTTPS transport", () => {
     expect(response.connectedAddress).toBe("8.8.8.8");
     response.close();
     expect(fixture.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a body as one pinned POST with its content length", async () => {
+    const harness = primitiveHarness();
+    const transport = createNodeHttpsTransport(harness.primitive);
+    const fixture = responseFixture();
+    const bytes = new TextEncoder().encode('{"pageId":"synthetic-é"}');
+    const headers = Object.freeze({
+      ...JD_REQUEST_HEADERS,
+      "content-type": "application/json",
+    });
+
+    const responsePromise = transport.request(
+      Object.freeze({
+        ...pinnedRequest(new AbortController().signal),
+        body: Object.freeze({ bytes }),
+        headers,
+        url: new URL("https://acme-synthetic.notion.site/api/v3/loadPageChunk"),
+      }),
+    );
+    harness.emitResponse(fixture.response);
+    await responsePromise;
+
+    const options = required(harness.options[0], "request options");
+    expect(options).toMatchObject({
+      hostname: "acme-synthetic.notion.site",
+      method: "POST",
+      path: "/api/v3/loadPageChunk",
+      rejectUnauthorized: true,
+      servername: "acme-synthetic.notion.site",
+    });
+    expect(options.headers).toEqual({
+      ...headers,
+      "content-length": String(bytes.byteLength),
+    });
+    expect(options.headers).not.toHaveProperty("authorization");
+    expect(options.headers).not.toHaveProperty("cookie");
+    expect(bytes.byteLength).toBeGreaterThan('{"pageId":"synthetic-é"}'.length);
+    expect(harness.endCalls()).toEqual([[bytes]]);
+
+    const lookup = required(options.lookup, "pinned lookup");
+    const lookupResult = await new Promise<unknown>((resolveLookup) => {
+      lookup(
+        "ignored.example",
+        Object.freeze({ all: false }),
+        (_error, address, family) => {
+          resolveLookup({ address, family });
+        },
+      );
+    });
+    expect(lookupResult).toEqual({ address: "8.8.8.8", family: 4 });
   });
 
   it("closes a response whose remote address differs from the DNS pin", async () => {
@@ -369,7 +421,7 @@ describe("production Node HTTPS transport", () => {
       ok: false,
     });
     expect(harness.options).toHaveLength(1);
-    expect(harness.endCount()).toBe(1);
+    expect(harness.endCalls()).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain(marker);
   });
 });

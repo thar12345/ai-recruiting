@@ -2,12 +2,19 @@ import { isIP } from "node:net";
 
 import type { JobDescriptionSourceFamily } from "@provena/application";
 
-import { JD_MAX_URL_CHARACTERS } from "./constants.ts";
+import { JD_MAX_URL_CHARACTERS, JD_NOTION_API_PATH } from "./constants.ts";
 import { SafeJdExtractionFailure } from "./internal-types.ts";
 
 const GOOGLE_DOCUMENT_PATH =
   /^\/document\/d\/([A-Za-z0-9_-]+)\/(?:edit|view)\/?$/u;
 const GOOGLE_EXPORT_PATH = /^\/document\/d\/([A-Za-z0-9_-]+)\/export$/u;
+const NOTION_SITE_HOSTNAME =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.notion\.site$/u;
+const NOTION_APP_HOSTNAMES = new Set(["notion.so", "www.notion.so"]);
+const NOTION_APP_API_ORIGIN = "https://www.notion.so";
+const NOTION_COMPACT_PAGE_ID = /^[0-9a-f]{32}$/iu;
+const NOTION_PATH_PAGE_ID =
+  /(?:^|-)([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/iu;
 const CREDENTIAL_QUERY_NAMES = new Set([
   "accesskey",
   "accesskeyid",
@@ -48,13 +55,28 @@ const CREDENTIAL_QUERY_NAMES = new Set([
   "token",
 ]);
 
-export type PreparedJdSource = Readonly<{
+type PreparedHtmlJdSource = Readonly<{
   canonicalSourceUrl: string;
   requestUrl: URL;
-  sourceFamily: JobDescriptionSourceFamily;
+  sourceFamily: Exclude<JobDescriptionSourceFamily, "notion">;
 }>;
 
+export type PreparedNotionJdSource = Readonly<{
+  apiUrl: URL;
+  canonicalSourceUrl: string;
+  pageId: string;
+  sourceFamily: "notion";
+}>;
+
+export type PreparedJdSource = PreparedHtmlJdSource | PreparedNotionJdSource;
+
 function sourceFamilyForHostname(hostname: string): JobDescriptionSourceFamily {
+  if (
+    NOTION_SITE_HOSTNAME.test(hostname) ||
+    NOTION_APP_HOSTNAMES.has(hostname)
+  ) {
+    return "notion";
+  }
   if (hostname === "docs.google.com") return "google_docs";
   if (
     hostname === "boards.greenhouse.io" ||
@@ -148,8 +170,51 @@ function parsePublicHttpsUrl(rawUrl: string): {
   return { sourceFamily: sourceFamilyForHostname(url.hostname), url };
 }
 
+function dashedUuid(compact: string): string {
+  const hex = compact.replaceAll("-", "").toLowerCase();
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
+function notionPageId(url: URL): string {
+  const peeked = url.searchParams.get("p");
+  if (peeked !== null && NOTION_COMPACT_PAGE_ID.test(peeked)) {
+    return dashedUuid(peeked);
+  }
+
+  const lastSegment = url.pathname
+    .split("/")
+    .filter((segment) => segment.length > 0)
+    .at(-1);
+  const match =
+    lastSegment === undefined ? null : NOTION_PATH_PAGE_ID.exec(lastSegment);
+  const pageId = match?.[1];
+  if (pageId === undefined) throw new SafeJdExtractionFailure("invalid_url");
+  return dashedUuid(pageId);
+}
+
+function prepareNotionSource(url: URL): PreparedNotionJdSource {
+  const pageId = notionPageId(url);
+  const origin = NOTION_APP_HOSTNAMES.has(url.hostname)
+    ? NOTION_APP_API_ORIGIN
+    : url.origin;
+  return Object.freeze({
+    apiUrl: new URL(JD_NOTION_API_PATH, origin),
+    canonicalSourceUrl: url.href,
+    pageId,
+    sourceFamily: "notion" as const,
+  });
+}
+
 export function prepareInitialJdSource(rawUrl: string): PreparedJdSource {
   const { sourceFamily, url } = parsePublicHttpsUrl(rawUrl);
+
+  if (sourceFamily === "notion") return prepareNotionSource(url);
 
   if (sourceFamily !== "google_docs") {
     const requestUrl = new URL(url);
