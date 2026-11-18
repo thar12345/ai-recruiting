@@ -166,7 +166,7 @@ export function movedSelection(
   );
 }
 
-/** The first and last name's letters, for the avatar-less list row. */
+/** The first and last name's letters, the avatar's fallback when a person has no photo or it fails to load. */
 export function packRowInitials(name: string): string {
   const letters = name
     .split(/\s+/u)

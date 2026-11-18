@@ -3,6 +3,7 @@ import "server-only";
 import {
   candidateInitials,
   loadAgentPackSuppression,
+  loadSourcingCardProfiles,
   loadSourcingPackFrame,
   loadSourcingRunResultsPage,
   sourcingCardsBandQuery,
@@ -73,7 +74,7 @@ export async function readPackPreview(
   if (matches?.ok === false) return refused(matches.error.kind);
   if (nearMisses?.ok === false) return refused(nearMisses.error.kind);
   const rows = [...(matches?.rows ?? []), ...(nearMisses?.rows ?? [])];
-  let initials: string[] = [];
+  let faces: PackPreviewResponse["faces"] = [];
   if (rows.length > 0) {
     const suppression = await loadAgentPackSuppression(database, {
       ...scope,
@@ -90,14 +91,35 @@ export async function readPackPreview(
     const hidden = new Set(
       suppression.suppressedResultIds.map((id) => id.toLowerCase()),
     );
-    initials = rows
+    const visible = rows
       .filter((row) => !hidden.has(row.resultId.toLowerCase()))
-      .slice(0, packPreviewSize)
-      .map((row) => candidateInitials(row.fullName));
+      .slice(0, packPreviewSize);
+    if (visible.length > 0) {
+      const photos = await loadSourcingCardProfiles(database, {
+        ...scope,
+        includeProfile: false,
+        resultIds: visible.map((row) => row.resultId),
+        runId: input.packId,
+      });
+      if (photos.outcome === "actor_forbidden") return refused("forbidden");
+      if (
+        photos.outcome === "role_not_found" ||
+        photos.outcome === "run_not_found"
+      )
+        return refused("not_found");
+      if (photos.outcome !== "loaded") return refused("unavailable");
+      const photoById = new Map(
+        photos.rows.map((face) => [face.resultId.toLowerCase(), face.photoUrl]),
+      );
+      faces = visible.map((row) => ({
+        initials: candidateInitials(row.fullName),
+        photoUrl: photoById.get(row.resultId.toLowerCase()) ?? null,
+      }));
+    }
   }
   return {
     data: {
-      initials,
+      faces,
       matches: matches?.pagination.totalCount ?? pack.matches,
       nearMisses: nearMisses?.pagination.totalCount ?? pack.nearMisses,
     },

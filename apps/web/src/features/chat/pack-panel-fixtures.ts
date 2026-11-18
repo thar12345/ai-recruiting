@@ -119,6 +119,7 @@ export type PackPanelRowOptions = Readonly<{
   band?: "match" | "near_miss";
   decision?: "approve" | "reject";
   evidence?: SourcingChecklistEvidence;
+  photoUrl?: string | null;
   reviewable?: boolean;
   unavailableReason?: "suppressed" | null;
 }>;
@@ -153,7 +154,7 @@ export function packPanelRowFixture(
     matchRank: index,
     matchScore: 90 - index,
     notFullyScored: false,
-    photoUrl: null,
+    photoUrl: options.photoUrl ?? null,
     providerRank: index,
     rankingReason: null,
     resultId: packPanelIds.result(index),

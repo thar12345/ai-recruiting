@@ -231,7 +231,7 @@ export function createChatPackPanelHandler<Db extends ChatPackPanelDatabase>(
           );
           if (!preview.ok) return refused(codeByReadRefusal[preview.refusal]);
           const body = packPreviewResponseSchema.parse(preview.data);
-          record("preview_loaded", null, body.initials.length);
+          record("preview_loaded", null, body.faces.length);
           return Response.json(body, { headers: answerHeaders });
         }
         [pack, provenance] = await Promise.all([

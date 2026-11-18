@@ -8,6 +8,7 @@ import { ExternalLinkIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -20,6 +21,7 @@ import type {
 } from "@/features/chat/pack-panel-contract";
 import {
   packPanelRowState,
+  packRowInitials,
   shortOnLabels,
   verdictSummary,
 } from "@/features/chat/pack-panel-view-model";
@@ -141,62 +143,73 @@ export function PackCandidateDetail({
       className="flex min-w-0 flex-col gap-4"
       data-result-id={row.resultId}
     >
-      <header className="flex min-w-0 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3
-            className="type-card-title font-semibold break-words"
-            id={headingId}
-          >
-            {row.fullName}
-          </h3>
-          {row.band === null ? null : (
-            <Badge size="lg" variant={bandBadge.variant}>
-              {bandBadge.label}
-            </Badge>
+      <header className="flex min-w-0 items-start gap-3">
+        <Avatar size="lg">
+          <AvatarImage
+            alt=""
+            referrerPolicy="no-referrer"
+            src={row.photoUrl ?? undefined}
+          />
+          <AvatarFallback>{packRowInitials(row.fullName)}</AvatarFallback>
+        </Avatar>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3
+              className="type-card-title font-semibold break-words"
+              id={headingId}
+            >
+              {row.fullName}
+            </h3>
+            {row.band === null ? null : (
+              <Badge size="lg" variant={bandBadge.variant}>
+                {bandBadge.label}
+              </Badge>
+            )}
+            {suppressed ? <SuppressedLabel /> : null}
+          </div>
+          {row.currentTitle === null &&
+          row.currentCompanyName === null ? null : (
+            <p className="type-body break-words text-muted-foreground">
+              {row.currentTitle !== null && row.currentCompanyName !== null
+                ? sourcing("components.cards.roleAtCompany", {
+                    company: row.currentCompanyName,
+                    title: row.currentTitle,
+                  })
+                : (row.currentTitle ?? row.currentCompanyName)}
+            </p>
           )}
-          {suppressed ? <SuppressedLabel /> : null}
+          <p className="flex flex-wrap gap-x-3 type-caption text-muted-foreground">
+            {row.location === null ? null : <span>{row.location}</span>}
+            {figures === null || figures.yearsOfExperience === null ? null : (
+              <span>
+                {candidate("candidate.experience", {
+                  count: figures.yearsOfExperience,
+                })}
+              </span>
+            )}
+            {figures === null || figures.monthsInCurrentRole === null ? null : (
+              <span>
+                {candidate("candidate.inRole", {
+                  count: figures.monthsInCurrentRole,
+                })}
+              </span>
+            )}
+          </p>
+          <p className="type-body">
+            {summary.notConfirmed === 0
+              ? t("summary.met", { met: summary.met, total: summary.total })
+              : t("summary.metNotConfirmed", {
+                  met: summary.met,
+                  notConfirmed: summary.notConfirmed,
+                  total: summary.total,
+                })}
+          </p>
+          {short.length === 0 ? null : (
+            <p className="type-caption break-words text-muted-foreground">
+              {t("shortOn", { items: format.list(short) })}
+            </p>
+          )}
         </div>
-        {row.currentTitle === null && row.currentCompanyName === null ? null : (
-          <p className="type-body break-words text-muted-foreground">
-            {row.currentTitle !== null && row.currentCompanyName !== null
-              ? sourcing("components.cards.roleAtCompany", {
-                  company: row.currentCompanyName,
-                  title: row.currentTitle,
-                })
-              : (row.currentTitle ?? row.currentCompanyName)}
-          </p>
-        )}
-        <p className="flex flex-wrap gap-x-3 type-caption text-muted-foreground">
-          {row.location === null ? null : <span>{row.location}</span>}
-          {figures === null || figures.yearsOfExperience === null ? null : (
-            <span>
-              {candidate("candidate.experience", {
-                count: figures.yearsOfExperience,
-              })}
-            </span>
-          )}
-          {figures === null || figures.monthsInCurrentRole === null ? null : (
-            <span>
-              {candidate("candidate.inRole", {
-                count: figures.monthsInCurrentRole,
-              })}
-            </span>
-          )}
-        </p>
-        <p className="type-body">
-          {summary.notConfirmed === 0
-            ? t("summary.met", { met: summary.met, total: summary.total })
-            : t("summary.metNotConfirmed", {
-                met: summary.met,
-                notConfirmed: summary.notConfirmed,
-                total: summary.total,
-              })}
-        </p>
-        {short.length === 0 ? null : (
-          <p className="type-caption break-words text-muted-foreground">
-            {t("shortOn", { items: format.list(short) })}
-          </p>
-        )}
       </header>
 
       <div
