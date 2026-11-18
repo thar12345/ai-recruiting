@@ -433,13 +433,16 @@ export type OutboundAttributionPlan =
  * Bind a provisional send to the provider's own outbound record.
  *
  * Identity must agree on every axis available — campaign, mailbox and recipient
- * — and the occurrence times must agree within the tolerance the caller states.
+ * — and so must the message itself: the provider email id when the callback
+ * named one, otherwise occurrence times within the tolerance the caller states.
  * Any one of those disagreeing leaves the observation provisional, because the
  * alternative is attaching a message identity to the wrong send, which is
  * unrecoverable once the history is immutable.
  *
- * Timestamps are compared, never trusted as identity: two sends to one lead from
- * one mailbox inside the tolerance are ambiguous and stay unbound.
+ * The provider can deliver a callback minutes late and stamp it with the
+ * delivery time, so an exact email id is not held to the tolerance. Without an
+ * id, timestamps are compared, never trusted as identity: two sends to one lead
+ * from one mailbox inside the tolerance are ambiguous and stay unbound.
  */
 export function planOutboundAttribution(
   input: Readonly<{
@@ -451,6 +454,12 @@ export function planOutboundAttribution(
       mailboxAddress: string | null;
       occurredAt: Date;
       providerCampaignId: string | null;
+      /**
+       * The provider email id the callback named, when it named one. An exact
+       * match is the same message however late the callback arrived; a
+       * different id is never the same message.
+       */
+      providerResourceId: string | null;
       recipientAddress: string | null;
     }>;
   }>,
@@ -492,13 +501,16 @@ export function planOutboundAttribution(
     });
   }
 
+  const resourceId = input.provisional.providerResourceId;
   const matches = input.candidates.filter(
     (candidate) =>
       candidate.providerCampaignId === campaignId &&
       normalizedAddress(candidate.mailboxAddress) === mailbox &&
       normalizedAddress(candidate.recipientAddress) === recipient &&
-      Math.abs(candidate.occurredAt.getTime() - occurredAt) <=
-        input.occurrenceToleranceMs,
+      (resourceId !== null
+        ? candidate.providerResourceId === resourceId
+        : Math.abs(candidate.occurredAt.getTime() - occurredAt) <=
+          input.occurrenceToleranceMs),
   );
 
   const distinct = new Set(matches.map((match) => match.externalMessageId));

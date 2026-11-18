@@ -541,6 +541,7 @@ describe("settling a provisional send from outbound history", () => {
     observationId: "observation-1",
     occurredAt,
     providerCampaignId: "campaign-1",
+    providerResourceId: null,
     recipientAddress: "lead@example.com",
   };
 

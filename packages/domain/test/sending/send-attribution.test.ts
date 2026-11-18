@@ -482,6 +482,7 @@ describe("binding a provisional send to the provider's own outbound history", ()
     mailboxAddress: "ada@warp-talent.com",
     occurredAt,
     providerCampaignId: "campaign-1",
+    providerResourceId: null,
     recipientAddress: "lead@example.com",
   };
 
@@ -541,6 +542,57 @@ describe("binding a provisional send to the provider's own outbound history", ()
         ],
       }),
     ).toMatchObject({ decision: "bind" });
+  });
+
+  describe("when the callback names the provider email", () => {
+    const named = { ...provisional, providerResourceId: "provider-resource-1" };
+
+    it("binds the exact email even though its callback arrived minutes late", () => {
+      const late = record({
+        occurredAt: new Date(occurredAt.getTime() - 278_000),
+      });
+      expect(bind({ candidates: [late], provisional: named })).toEqual({
+        decision: "bind",
+        evidence: late,
+      });
+    });
+
+    it("never binds a different email, even inside the tolerance", () => {
+      expect(
+        bind({
+          candidates: [record({ providerResourceId: "provider-resource-2" })],
+          provisional: named,
+        }),
+      ).toEqual({ decision: "refuse", reasonCode: "evidence_not_found" });
+    });
+
+    it("chooses the named email over a different one inside the tolerance", () => {
+      const exact = record({
+        occurredAt: new Date(occurredAt.getTime() - 278_000),
+      });
+      expect(
+        bind({
+          candidates: [
+            record({
+              externalMessageId: "provider-message-2",
+              providerResourceId: "provider-resource-2",
+            }),
+            exact,
+          ],
+          provisional: named,
+        }),
+      ).toEqual({ decision: "bind", evidence: exact });
+    });
+
+    it.each([
+      ["campaign", { providerCampaignId: "campaign-2" }],
+      ["mailbox", { mailboxAddress: "grace@warp-talent.com" }],
+      ["recipient", { recipientAddress: "other@example.com" }],
+    ])("still refuses when the %s disagrees", (_axis, overrides) => {
+      expect(
+        bind({ candidates: [record(overrides)], provisional: named }),
+      ).toEqual({ decision: "refuse", reasonCode: "evidence_not_found" });
+    });
   });
 
   it("refuses two distinct messages inside the tolerance rather than picking one", () => {

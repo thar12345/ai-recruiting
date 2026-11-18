@@ -52,6 +52,7 @@ const observation = (
   observationId: "observation-1",
   occurredAt,
   providerCampaignId: "campaign-1",
+  providerResourceId: null,
   recipientAddress: "candidate@example.com",
   ...overrides,
 });
@@ -174,6 +175,61 @@ describe("outbound attribution recovery contract", () => {
       expect(test.settleAttribution).not.toHaveBeenCalled();
     },
   );
+
+  it("binds a callback delivered minutes late by the provider email id it named", async () => {
+    const sent = evidence();
+    const late = observation({
+      occurredAt: new Date(occurredAt.getTime() + 278_000),
+      providerResourceId: sent.providerResourceId,
+    });
+    const test = run(
+      [sent],
+      [
+        {
+          state: "candidate",
+          providerResourceId: sent.providerResourceId,
+          observation: late,
+        },
+      ],
+    );
+    const result = await test.result;
+    expect(result.settlements).toEqual([
+      { observationId: late.observationId, outcome: "bound", reasonCode: null },
+    ]);
+    expect(test.acknowledgeEvidence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        disposition: "attributed",
+        observationIds: [late.observationId],
+      }),
+    );
+  });
+
+  it("keeps a late callback without an email id unresolved", async () => {
+    const sent = evidence();
+    const late = observation({
+      occurredAt: new Date(occurredAt.getTime() + 278_000),
+    });
+    const test = run(
+      [sent],
+      [
+        {
+          state: "candidate",
+          providerResourceId: sent.providerResourceId,
+          observation: late,
+        },
+      ],
+      { acknowledge: async () => ({ outcome: "acknowledged" }) },
+    );
+    const result = await test.result;
+    expect(result.settlements).toEqual([
+      {
+        observationId: late.observationId,
+        outcome: "refused",
+        reasonCode: "evidence_not_found",
+      },
+    ]);
+    expect(test.settleAttribution).not.toHaveBeenCalled();
+  });
 
   it("acknowledges an exact settled message after a crash before acknowledgement", async () => {
     const sent = evidence();
