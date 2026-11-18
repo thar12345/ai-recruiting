@@ -4,6 +4,7 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
 import { createCompanySuppressionFixture } from "./company-suppression-fixture";
+import { workspaceMain } from "./landmarks";
 
 const suppression = englishMessages.Product.Company.suppression;
 
@@ -114,7 +115,9 @@ test.describe("company suppression list", () => {
     await expect(
       page.getByText("Chris Delgado", { exact: true }),
     ).toBeVisible();
-    await expect(page.getByRole("status")).toContainText("Chris Delgado");
+    await expect(workspaceMain(page).getByRole("status")).toContainText(
+      "Chris Delgado",
+    );
     await expect(
       page.getByText("3 people suppressed", { exact: true }),
     ).toBeVisible();
@@ -152,7 +155,7 @@ test.describe("company suppression list", () => {
     await emailField(page).fill(" MARCUS+warp@Example.com ");
     await suppress(page);
 
-    await expect(page.getByRole("status")).toContainText(
+    await expect(workspaceMain(page).getByRole("status")).toContainText(
       "was already suppressed",
     );
     await expect(page.getByText("Marcus Lee", { exact: true })).toHaveCount(1);
@@ -184,6 +187,7 @@ test.describe("company suppression list", () => {
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
+    await expect(page).toHaveTitle(englishMessages.App.name);
     await expectNoAccessibilityViolations({
       attachmentName: "company-suppression-mobile-axe-results",
       page,

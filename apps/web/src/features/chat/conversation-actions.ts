@@ -73,9 +73,9 @@ function readFields(
 function refreshChat(): void {
   try {
     // A failure here must not hide a change that is already stored.
-    revalidatePath("/chat", "layout");
+    revalidatePath("/(workspace)", "layout");
   } catch {
-    // The next navigation reads the stored state regardless.
+    // A reload reads the stored state.
   }
 }
 

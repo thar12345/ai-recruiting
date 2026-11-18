@@ -420,11 +420,15 @@ test.describe("a search confirmed from a chat", () => {
     await expect(
       waitingRegion(page).getByRole("link", { name: /repl/u }),
     ).toHaveCount(0);
+    const more = page.getByRole("button", { name: sidebarCopy.moreLabel });
+    await expectHydrated(more);
+    await more.click();
+    const navigation = page.getByRole("navigation", {
+      name: sidebarCopy.moreNavigationLabel,
+    });
+    await expect(navigation).toBeVisible();
     await expect(
-      page.getByRole("link", {
-        exact: true,
-        name: englishMessages.Product.Shell.triage,
-      }),
+      navigation.getByRole("link", { name: /^Triage\b/u }),
     ).toHaveCount(0);
   });
 });

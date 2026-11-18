@@ -20,7 +20,7 @@ and `OPENAI_API_KEY`.
 | `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                                                                                                           |
 | `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                                                                                                       |
 | `/settings`, `/tasks`, `/triage`                     | `(workspace)/<name>/page.tsx`                             | Settings, operator tasks, reply inbox.                                                                                                                       |
-| `/chat`, `/chat/[conversationId]`                    | `chat/page.tsx`, `chat/[conversationId]/page.tsx`         | Chat home and one conversation, behind the chat gate. `/chat?role=<id>` preselects that Role. See below.                                                     |
+| `/chat`, `/chat/[conversationId]`                    | `(workspace)/chat/`                                       | Chat home and one conversation. `/chat?role=<id>` preselects that Role. See below.                                                                           |
 | `/dev/design-system`                                 | `dev/design-system/page.tsx`                              | Colour and type specimen. Returns 404 outside development.                                                                                                   |
 | `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                                                                                        |
 | `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [agent-chat.md](agent-chat.md).                                                               |
@@ -52,13 +52,12 @@ The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
   the chat lookup fails the landing offers to start a chat. The tab holds no
   composer, list of chats or status route of its own. The Candidates tab words the
   chat that found a candidate as text.
-- `chat/layout.tsx` mounts one runtime provider for the segment, which keeps each
-  conversation's live turn, notice and idempotency key apart, so a turn started on
-  `/chat` keeps streaming while the page moves to `/chat/[id]`, a turn in one chat
-  neither blocks nor is stopped by another, and the server's per-Member limit is
-  the only cap. It renders the chat sidebar. The pages, the turn route, the list
-  route and every conversation action check the active Member. Who may open a
-  shared chat is decided by the conversation doors, not by the web.
+- `(workspace)/chat/layout.tsx` mounts one runtime provider for the chat segment.
+  It keeps each conversation's live turn, notice and idempotency key apart, so a
+  turn started on `/chat` keeps streaming while the page moves to `/chat/[id]`.
+  Turns in different chats run independently under the server's per-Member limit.
+  The pages, the turn route, the list route and every conversation action check
+  the active Member. The conversation doors decide who may open a shared chat.
 - A confirmed paid search is followed under its proposal card. The conversation
   page reads the chat's job watches
   (`apps/web/src/features/chat/job-watch-data.ts`) and mounts one poller for the
@@ -91,27 +90,31 @@ The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
   items could not be loaded, rather than claiming nothing is waiting. Failed and
   stopped searches are not listed; they show only as the chat's unread mark and
   their card.
-- The sidebar's unread mark comes from the layout's data, which a move between
-  chats does not read again. `ChatShell` therefore treats the open chat, and the
-  chats opened since that data last changed, as read.
+- The sidebar's unread mark comes from the workspace layout's data. `ChatShell`
+  treats the open chat and the chats opened since that data last changed as read.
 - Conversation changes (`conversation-actions.ts`) pass the version the Member
-  saw, so a change made elsewhere is refused. After a turn the live view hands
-  over to the saved turn when the page is read again. A saved turn that is still
-  running and is not streaming in this tab is polled every two seconds.
+  saw, so a change made elsewhere is refused. The actions revalidate the workspace
+  layout after a write or conflict to refresh the sidebar and conversation. After
+  a turn the live view hands over to the saved turn when the page is read again.
+  A saved turn that is still running and is not streaming in this tab is polled
+  every two seconds.
 
 Layouts:
 
 - `layout.tsx` is the root: intl provider, theme provider, tooltip provider, font
   and metadata from the `App` catalog.
-- `(workspace)/layout.tsx` calls `requireMember()` and `requireActiveMember()` and
-  renders `AppShell` (`apps/web/src/components/product/app-shell.tsx`). It reads
-  Triage and Tasks badge counts only when their gates are open. A layout is not
-  redrawn by navigation, so `AppShell` reads both counts again from
-  `/api/shell/badges` with one plain `fetch` on each change of pathname. A count
-  from a newer layout render replaces an earlier read, and a failed read draws no
-  badge. The route verifies the Member once, opens one database handle and makes
-  no read for a closed gate. No Server Action serves badges, so a navigation read
-  never waits in the router's action queue behind a refresh or a mutation.
+- `(workspace)/layout.tsx` checks the active Member and loads their recent chats.
+  `ChatShell` stays mounted across chat, companies, roles, settings, tasks and
+  triage. The sidebar keeps its search and More state across workspace
+  navigation. Archived chats, search and further pages use the conversation
+  list route. The layout also mounts the Member's sequence draft provider.
+- The workspace layout reads the Triage and Tasks badge counts when their gates
+  are open. More includes each of these links only when its gate is open. The
+  shared sidebar requests both counts with one `fetch` to `/api/shell/badges` on
+  each pathname change when either gate is open. A count from a newer layout
+  render replaces an earlier read. A failed read leaves the badge absent. The
+  route verifies the Member once and opens one database handle for the enabled
+  reads. The request runs independently of the router's action queue.
 - `(role-tabs)/layout.tsx` loads the Role workspace, calls `notFound()` on
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.

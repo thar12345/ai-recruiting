@@ -34,6 +34,7 @@ import {
 
 const triage = englishMessages.Product.Triage;
 const shell = englishMessages.Product.Shell;
+const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const decisionsCopy = triage.decisions;
 
 /** Fills an ICU message's simple arguments, including `{count, number}`. */
@@ -169,7 +170,7 @@ test.describe("Triage decisions", () => {
     await page.goto("/roles");
     await waitForLandmark(workspaceMain(page));
     const navigation = page.getByRole("navigation", {
-      name: shell.navigationLabel,
+      name: sidebar.moreNavigationLabel,
     });
     const badge = (count: number) =>
       navigation.getByRole("link", {

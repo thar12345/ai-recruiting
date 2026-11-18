@@ -251,6 +251,23 @@ describe("ChatShell", () => {
     ).toEqual(["/triage", "/companies", "/roles", "/tasks", "/settings"]);
   });
 
+  it("opens More for direct entry to a nested workspace page and marks its section current", () => {
+    navigation.pathname = "/roles/role-id/sourcing";
+    render();
+
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const more = within(screen.getByRole("navigation", { name: "More pages" }));
+    const roles = more.getByRole("link", { name: "Roles" });
+    expect(roles).toHaveAttribute("aria-current", "location");
+    expect(roles).toHaveAttribute("data-active");
+    expect(more.getByRole("link", { name: "Companies" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
   it("has the account menu in the footer", () => {
     render();
     expect(screen.getByRole("button", { name: /Ada Lovelace/u })).toBeVisible();

@@ -1,16 +1,19 @@
-import { act, screen, within } from "@testing-library/react";
+import type { ComponentProps } from "react";
+
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigationState = vi.hoisted(() => ({ pathname: "/roles" }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => navigationState.pathname,
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/auth/actions", () => ({ signOut: vi.fn() }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
 import { renderWithIntl } from "@/test/render-with-intl";
-import { AppShell } from "./app-shell";
+import { ChatShell } from "./chat-shell";
 
 const member = { avatarUrl: null, displayName: "Ada Lovelace", initials: "AL" };
 
@@ -35,20 +38,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function navigation() {
-  return within(screen.getByRole("navigation", { name: "Primary navigation" }));
+function Shell(
+  props: Pick<
+    ComponentProps<typeof ChatShell>,
+    | "children"
+    | "member"
+    | "tasksOpen"
+    | "tasksReadAt"
+    | "triageEnabled"
+    | "triageUnread"
+    | "triageReadAt"
+  > & { tasksEnabled?: boolean },
+) {
+  return (
+    <ChatShell
+      tasksEnabled={false}
+      hasMoreRecent={false}
+      recent={[]}
+      recentCursor={null}
+      {...props}
+    />
+  );
 }
 
-describe("AppShell Triage badge", () => {
+function navigation() {
+  return within(screen.getByRole("navigation", { name: "More pages" }));
+}
+
+describe("ChatShell Triage badge", () => {
   beforeEach(() => {
     navigationState.pathname = "/roles";
   });
 
   it("names the unread count on the Triage link and hides the visual badge", () => {
     renderWithIntl(
-      <AppShell member={member} triageEnabled={false} triageUnread={7}>
+      <Shell member={member} triageEnabled triageUnread={7}>
         <p>content</p>
-      </AppShell>,
+      </Shell>,
     );
 
     const link = navigation().getByRole("link", { name: "Triage, 7 unread" });
@@ -63,13 +89,9 @@ describe("AppShell Triage badge", () => {
 
   it.each([null, 0])("draws no badge for %s", (triageUnread) => {
     const { container } = renderWithIntl(
-      <AppShell
-        member={member}
-        triageEnabled={false}
-        triageUnread={triageUnread}
-      >
+      <Shell member={member} triageEnabled triageUnread={triageUnread}>
         <p>content</p>
-      </AppShell>,
+      </Shell>,
     );
 
     expect(
@@ -92,9 +114,9 @@ describe("AppShell Triage badge", () => {
         ) as Response,
       );
     const shell = (
-      <AppShell member={member} triageEnabled triageUnread={7}>
+      <Shell member={member} triageEnabled triageUnread={7}>
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell);
     expect(fetchBadges).not.toHaveBeenCalled();
@@ -138,9 +160,9 @@ describe("AppShell Triage badge", () => {
         status: 200,
       } as Response);
     const shell = (
-      <AppShell member={member} triageEnabled triageUnread={7}>
+      <Shell member={member} triageEnabled triageUnread={7}>
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell);
 
@@ -157,9 +179,9 @@ describe("AppShell Triage badge", () => {
 
   it("reads nothing while both gates are closed", async () => {
     const shell = (
-      <AppShell member={member} triageEnabled={false} triageUnread={null}>
+      <Shell member={member} triageEnabled={false} triageUnread={null}>
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell);
 
@@ -167,6 +189,30 @@ describe("AppShell Triage badge", () => {
     await act(async () => view.rerender(shell));
 
     expect(fetchBadges).not.toHaveBeenCalled();
+  });
+
+  it("keeps refreshes active while More is collapsed", async () => {
+    fetchBadges.mockResolvedValue(
+      badgesResponse({ tasksOpen: null, triageUnread: 3 }) as Response,
+    );
+    const shell = (
+      <Shell member={member} triageEnabled triageUnread={7}>
+        <p>content</p>
+      </Shell>
+    );
+    const view = renderWithIntl(shell);
+    const more = screen.getByRole("button", { name: "More" });
+    fireEvent.click(more);
+    expect(more).toHaveAttribute("aria-expanded", "false");
+
+    navigationState.pathname = "/chat";
+    await act(async () => view.rerender(shell));
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(fetchBadges).toHaveBeenCalledOnce();
+    fireEvent.click(more);
+    expect(
+      navigation().getByRole("link", { name: "Triage, 3 unread" }),
+    ).toBeVisible();
   });
 
   it("drops a read still in flight when the Member moves again", async () => {
@@ -183,9 +229,9 @@ describe("AppShell Triage badge", () => {
           );
     });
     const shell = (
-      <AppShell member={member} triageEnabled triageUnread={7}>
+      <Shell member={member} triageEnabled triageUnread={7}>
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell);
 
@@ -214,9 +260,9 @@ describe("AppShell Triage badge", () => {
         }),
     );
     const shell = (triageUnread: number) => (
-      <AppShell member={member} triageEnabled triageUnread={triageUnread}>
+      <Shell member={member} triageEnabled triageUnread={triageUnread}>
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell(7));
 
@@ -238,14 +284,14 @@ describe("AppShell Triage badge", () => {
 
   it("follows a newer count from the layout", () => {
     const view = renderWithIntl(
-      <AppShell member={member} triageEnabled={false} triageUnread={7}>
+      <Shell member={member} triageEnabled triageUnread={7}>
         <p>content</p>
-      </AppShell>,
+      </Shell>,
     );
     view.rerender(
-      <AppShell member={member} triageEnabled={false} triageUnread={2}>
+      <Shell member={member} triageEnabled triageUnread={2}>
         <p>content</p>
-      </AppShell>,
+      </Shell>,
     );
     expect(
       navigation().getByRole("link", { name: "Triage, 2 unread" }),
@@ -259,14 +305,14 @@ describe("AppShell Triage badge", () => {
         badgesResponse({ tasksOpen: null, triageUnread: 1 }) as Response,
       );
       const shell = (readAt: number) => (
-        <AppShell
+        <Shell
           member={member}
           triageEnabled
           triageUnread={triageUnread}
           triageReadAt={readAt}
         >
           <p>content</p>
-        </AppShell>
+        </Shell>
       );
       const view = renderWithIntl(shell(1));
       navigationState.pathname = "/triage";
@@ -295,14 +341,14 @@ describe("AppShell Triage badge", () => {
         }),
     );
     const shell = (readAt: number) => (
-      <AppShell
+      <Shell
         member={member}
         triageEnabled
         triageUnread={null}
         triageReadAt={readAt}
       >
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell(1));
     navigationState.pathname = "/triage";
@@ -317,21 +363,21 @@ describe("AppShell Triage badge", () => {
   });
 });
 
-describe("AppShell Tasks badge", () => {
+describe("ChatShell Tasks badge", () => {
   beforeEach(() => {
     navigationState.pathname = "/roles";
   });
-  it("adds the sixth entry only when enabled and announces its open count", () => {
+  it("adds Tasks only when enabled and announces its open count", () => {
     const view = renderWithIntl(
-      <AppShell member={member} triageEnabled={false} triageUnread={null}>
+      <Shell member={member} triageEnabled={false} triageUnread={null}>
         <p>content</p>
-      </AppShell>,
+      </Shell>,
     );
     expect(
       navigation().queryByRole("link", { name: /My Tasks/u }),
     ).not.toBeInTheDocument();
     view.rerender(
-      <AppShell
+      <Shell
         member={member}
         triageEnabled={false}
         triageUnread={null}
@@ -339,11 +385,11 @@ describe("AppShell Tasks badge", () => {
         tasksOpen={4}
       >
         <p>content</p>
-      </AppShell>,
+      </Shell>,
     );
     const link = navigation().getByRole("link", { name: "My Tasks, 4 open" });
     expect(link).toHaveAttribute("href", "/tasks");
-    expect(navigation().getAllByRole("link")).toHaveLength(6);
+    expect(navigation().getAllByRole("link")).toHaveLength(4);
     expect(
       link.parentElement?.querySelector('[data-sidebar="menu-badge"]'),
     ).toHaveAttribute("aria-hidden", "true");
@@ -355,7 +401,7 @@ describe("AppShell Tasks badge", () => {
       )
       .mockRejectedValueOnce(new Error("synthetic"));
     const shell = (count: number | null) => (
-      <AppShell
+      <Shell
         member={member}
         triageEnabled={false}
         triageUnread={null}
@@ -363,7 +409,7 @@ describe("AppShell Tasks badge", () => {
         tasksOpen={count}
       >
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell(4));
     navigationState.pathname = "/tasks";
@@ -386,7 +432,7 @@ describe("AppShell Tasks badge", () => {
       badgesResponse({ tasksOpen: 2, triageUnread: null }) as Response,
     );
     const shell = (readAt: number) => (
-      <AppShell
+      <Shell
         member={member}
         triageEnabled={false}
         triageUnread={null}
@@ -395,7 +441,7 @@ describe("AppShell Tasks badge", () => {
         tasksReadAt={readAt}
       >
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell(1));
     navigationState.pathname = "/tasks";
@@ -413,7 +459,7 @@ describe("AppShell Tasks badge", () => {
       badgesResponse({ tasksOpen: 6, triageUnread: 9 }) as Response,
     );
     const shell = (
-      <AppShell
+      <Shell
         member={member}
         triageEnabled
         triageUnread={1}
@@ -421,7 +467,7 @@ describe("AppShell Tasks badge", () => {
         tasksOpen={1}
       >
         <p>content</p>
-      </AppShell>
+      </Shell>
     );
     const view = renderWithIntl(shell);
     navigationState.pathname = "/companies";
@@ -434,40 +480,5 @@ describe("AppShell Tasks badge", () => {
     expect(
       navigation().getByRole("link", { name: "My Tasks, 6 open" }),
     ).toBeVisible();
-  });
-});
-
-describe("AppShell Chat entry", () => {
-  beforeEach(() => {
-    navigationState.pathname = "/roles";
-  });
-
-  it("puts the Chat entry first for every Member", () => {
-    renderWithIntl(
-      <AppShell member={member} triageEnabled={false} triageUnread={null}>
-        <p>content</p>
-      </AppShell>,
-    );
-    expect(navigation().getByRole("link", { name: "Chat" })).toHaveAttribute(
-      "href",
-      "/chat",
-    );
-    expect(navigation().getAllByRole("link")).toHaveLength(5);
-    expect(navigation().getAllByRole("link")[0]).toHaveAccessibleName("Chat");
-  });
-
-  it("marks Chat current on a conversation", () => {
-    navigationState.pathname = "/chat/0b1c2d3e";
-    renderWithIntl(
-      <AppShell member={member} triageEnabled={false} triageUnread={null}>
-        <p>content</p>
-      </AppShell>,
-    );
-    expect(navigation().getByRole("link", { name: "Chat" })).toHaveAttribute(
-      "data-active",
-    );
-    expect(
-      navigation().getByRole("link", { name: "Roles" }),
-    ).not.toHaveAttribute("data-active");
   });
 });

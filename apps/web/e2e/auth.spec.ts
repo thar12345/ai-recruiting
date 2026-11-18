@@ -7,6 +7,7 @@ import { test as authenticatedTest } from "./authenticated-test";
 const auth = englishMessages.Product.Auth;
 const landing = englishMessages.Product.Landing;
 const shell = englishMessages.Product.Shell;
+const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const viewports = [
   { height: 900, label: "desktop", width: 1_440 },
   { height: 568, label: "mobile", width: 320 },
@@ -210,7 +211,7 @@ anonymousTest(
         path,
       ).toBeVisible();
       await expect(
-        page.getByRole("navigation", { name: shell.navigationLabel }),
+        page.getByRole("link", { name: sidebar.newChat }),
         path,
       ).toHaveCount(0);
     }
@@ -379,9 +380,9 @@ authenticatedTest(
         exact: true,
       }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("navigation", { name: shell.navigationLabel }),
-    ).toHaveCount(0);
+    await expect(page.getByRole("link", { name: sidebar.newChat })).toHaveCount(
+      0,
+    );
 
     await page.goto("/chat");
     await expect(page).toHaveURL("/not-authorized");

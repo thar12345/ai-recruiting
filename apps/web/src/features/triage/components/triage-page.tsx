@@ -67,7 +67,7 @@ export function TriagePage({
           </div>
           <TabsContent
             value={tab}
-            className="grid min-h-0 min-w-0 flex-1 split:grid-cols-[23rem_minmax(0,1fr)]"
+            className="grid min-h-0 min-w-0 flex-1 split:grid-cols-[min(23rem,50%)_minmax(0,1fr)]"
           >
             <InboxListSection
               className={cn(

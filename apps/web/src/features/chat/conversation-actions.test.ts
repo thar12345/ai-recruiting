@@ -156,7 +156,10 @@ describe("conversation actions", () => {
         expectedLockVersion: "7",
         ...sent,
       });
-      expect(mocks.revalidatePath).toHaveBeenCalledWith("/chat", "layout");
+      expect(mocks.revalidatePath).toHaveBeenCalledWith(
+        "/(workspace)",
+        "layout",
+      );
       expect(mocks.close).toHaveBeenCalledOnce();
     });
 
@@ -220,7 +223,10 @@ describe("conversation actions", () => {
         code: "conflict",
         status: "error",
       });
-      expect(mocks.revalidatePath).toHaveBeenCalledWith("/chat", "layout");
+      expect(mocks.revalidatePath).toHaveBeenCalledWith(
+        "/(workspace)",
+        "layout",
+      );
     });
 
     it("sends a forbidden actor to the not-authorized page", async () => {

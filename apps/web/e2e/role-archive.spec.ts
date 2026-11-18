@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test } from "./authenticated-test";
-import { roleOverview, waitForLandmark } from "./landmarks";
+import { roleOverview, waitForLandmark, workspaceMain } from "./landmarks";
 import { createOutreachFixture } from "./outreach-fixture";
 import { readRoleArchiveFootprint } from "./role-archive-fixture";
 
@@ -82,9 +82,11 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
 
   await archiveButton.click();
   await dialog.getByRole("button", { name: copy.dialog.confirm }).click();
-  await expect(
-    page.getByText(role.header.status.archived, { exact: true }),
-  ).toBeVisible();
+  const archivedBadge = workspaceMain(page).getByText(
+    role.header.status.archived,
+    { exact: true },
+  );
+  await expect(archivedBadge).toBeVisible();
   await expect(archiveButton).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   await expect(roleOverview(page)).toBeFocused();
@@ -106,9 +108,7 @@ test("archives a Role after confirmation, frees its mailboxes and renders it arc
 
   await page.reload();
   await waitForLandmark(roleOverview(page));
-  await expect(
-    page.getByText(role.header.status.archived, { exact: true }),
-  ).toBeVisible();
+  await expect(archivedBadge).toBeVisible();
   await expect(archiveButton).toHaveCount(0);
   await expectNoAccessibilityViolations({
     attachmentName: "archived-role-overview-axe",
@@ -161,6 +161,6 @@ test("explains that outreach is still in flight and changes nothing", async ({
   await dialog.getByRole("button", { name: copy.dialog.cancel }).click();
   await expect(dialog).toHaveCount(0);
   await expect(
-    page.getByText(role.header.status.active, { exact: true }),
+    workspaceMain(page).getByText(role.header.status.active, { exact: true }),
   ).toBeVisible();
 });
