@@ -5,6 +5,8 @@ export {
   createExaCompanySearch,
   createExaCompanySearchFromFetch,
   unavailableExaCompanySearch,
+  type ExaCompanySearchDiagnostics,
+  type ExaCompanySearchIssueReport,
   type ExaCompanySearchOptions,
 } from "./company-search.ts";
 export {

@@ -16,5 +16,9 @@ export function RoleStatusBadge({
   status,
 }: Readonly<{ status: RoleLifecycleStatus }>) {
   const t = useTranslations("Product.Chat.roleStatus");
-  return <Badge variant={variantByStatus[status]}>{t(status)}</Badge>;
+  return (
+    <Badge size="lg" variant={variantByStatus[status]}>
+      {t(status)}
+    </Badge>
+  );
 }

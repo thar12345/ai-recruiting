@@ -747,6 +747,7 @@ model companies {
   current_data_use_policy_id                                                                String?                          @db.Uuid
   agent_conversations                                                                       agent_conversations[]
   agent_proposed_actions                                                                    agent_proposed_actions[]
+  client_mailbox_invitations                                                                client_mailbox_invitations[]
   members                                                                                   members                          @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction)
   company_data_use_policies_companies_current_data_use_policy_idTocompany_data_use_policies company_data_use_policies?       @relation("companies_current_data_use_policy_idTocompany_data_use_policies", fields: [current_data_use_policy_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "companies_current_data_use_policy_fkey")
   company_brains                                                                            company_brains?
@@ -1349,6 +1350,8 @@ model triage_reply_sends {
   active_candidacy_id                   String?                                 @unique(map: "triage_reply_sends_one_live_key") @default(dbgenerated("\nCASE\n    WHEN (completed_at IS NULL) THEN candidacy_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
   is_intro                              Boolean                                 @default(false)
   intro_submission_id                   String?                                 @db.Uuid
+  budget_policy_day                     DateTime?                               @db.Date
+  budget_time_zone                      String?
   triage_reply_send_history_corrections triage_reply_send_history_corrections[]
   roles                                 roles                                   @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "triage_reply_sends_company_role_fkey")
   provider_connections                  provider_connections                    @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "triage_reply_sends_connection_fkey")
@@ -1954,6 +1957,9 @@ model members {
   campaigns                                                                     campaigns[]
   candidate_state_events                                                        candidate_state_events[]
   chat_pilot_members                                                            chat_pilot_members?
+  client_mailbox_assignments                                                    client_mailbox_assignments[]
+  client_mailbox_invitations                                                    client_mailbox_invitations[]
+  client_mailbox_oauth_sessions                                                 client_mailbox_oauth_sessions[]
   companies                                                                     companies[]
   company_brain_items                                                           company_brain_items[]
   company_brain_versions                                                        company_brain_versions[]
@@ -1998,6 +2004,7 @@ model members {
   reply_classification_jobs                                                     reply_classification_jobs[]
   reply_label_event_notes                                                       reply_label_event_notes[]
   reply_label_events                                                            reply_label_events[]
+  reply_ownership_hold_obligations                                              reply_ownership_hold_obligations[]
   review_actions                                                                review_actions[]
   review_bulk_operations                                                        review_bulk_operations[]
   role_brain_approvals                                                          role_brain_approvals[]
@@ -2459,6 +2466,7 @@ model provider_connections {
   public_id                                                                                 String                                       @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   audit_events                                                                              audit_events[]
   candidate_state_events                                                                    candidate_state_events[]
+  client_mailbox_oauth_sessions                                                             client_mailbox_oauth_sessions[]
   company_suppressions                                                                      company_suppressions[]
   contact_methods_contact_methods_source_provider_connection_idToprovider_connections       contact_methods[]                            @relation("contact_methods_source_provider_connection_idToprovider_connections")
   contact_methods_contact_methods_verification_provider_connection_idToprovider_connections contact_methods[]                            @relation("contact_methods_verification_provider_connection_idToprovider_connections")
@@ -2533,44 +2541,45 @@ model provider_object_mappings {
 }
 
 model replies {
-  message_id                                            String                           @id @db.Uuid
-  campaign_id                                           String?                          @db.Uuid
-  match_status                                          String                           @default("unmatched")
+  message_id                                            String                             @id @db.Uuid
+  campaign_id                                           String?                            @db.Uuid
+  match_status                                          String                             @default("unmatched")
   predicted_label                                       reply_label?
   current_label                                         reply_label?
-  triage_status                                         String                           @default("unread")
-  classifier_ai_run_id                                  String?                          @db.Uuid
-  lock_version                                          BigInt                           @default(0)
-  received_at                                           DateTime                         @db.Timestamptz(6)
-  first_opened_at                                       DateTime?                        @db.Timestamptz(6)
-  handled_at                                            DateTime?                        @db.Timestamptz(6)
-  handled_by_member_id                                  String?                          @db.Uuid
-  last_activity_at                                      DateTime                         @db.Timestamptz(6)
+  triage_status                                         String                             @default("unread")
+  classifier_ai_run_id                                  String?                            @db.Uuid
+  lock_version                                          BigInt                             @default(0)
+  received_at                                           DateTime                           @db.Timestamptz(6)
+  first_opened_at                                       DateTime?                          @db.Timestamptz(6)
+  handled_at                                            DateTime?                          @db.Timestamptz(6)
+  handled_by_member_id                                  String?                            @db.Uuid
+  last_activity_at                                      DateTime                           @db.Timestamptz(6)
   close_outcome                                         String?
   address_differs                                       Boolean
-  sending_observation_id                                String?                          @unique(map: "replies_sending_observation_key", where: raw("(sending_observation_id IS NOT NULL)")) @db.Uuid
+  sending_observation_id                                String?                            @unique(map: "replies_sending_observation_key", where: raw("(sending_observation_id IS NOT NULL)")) @db.Uuid
   external_thread_id_evidence                           String?
-  triage_accepted_at                                    DateTime?                        @db.Timestamptz(6)
+  triage_accepted_at                                    DateTime?                          @db.Timestamptz(6)
   triage_accept_actor                                   actor_kind?
   triage_acknowledgement_outcome                        String?
-  triage_acknowledged_attempt_at                        DateTime?                        @db.Timestamptz(6)
-  classification_state                                  String                           @default("not_requested")
+  triage_acknowledged_attempt_at                        DateTime?                          @db.Timestamptz(6)
+  classification_state                                  String                             @default("not_requested")
   classification_error_code                             String?
   classification_rationale                              String?
   current_label_source                                  String?
-  triage_accepted_by_member_id                          String?                          @db.Uuid
+  triage_accepted_by_member_id                          String?                            @db.Uuid
   linked_from_address                                   String?
   interested_reply_notifications                        interested_reply_notifications[]
   message_draft_jobs                                    message_draft_jobs[]
-  campaigns                                             campaigns?                       @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  ai_runs                                               ai_runs?                         @relation(fields: [classifier_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                                               members?                         @relation(fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  messages                                              messages                         @relation(fields: [message_id], references: [id], onUpdate: NoAction)
-  sending_observations                                  sending_observations?            @relation(fields: [sending_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "replies_sending_observation_fkey")
-  members_replies_triage_accepted_by_member_idTomembers members?                         @relation("replies_triage_accepted_by_member_idTomembers", fields: [triage_accepted_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "replies_triage_accepted_by_fkey")
+  campaigns                                             campaigns?                         @relation(fields: [campaign_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  ai_runs                                               ai_runs?                           @relation(fields: [classifier_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                                               members?                           @relation(fields: [handled_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  messages                                              messages                           @relation(fields: [message_id], references: [id], onUpdate: NoAction)
+  sending_observations                                  sending_observations?              @relation(fields: [sending_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "replies_sending_observation_fkey")
+  members_replies_triage_accepted_by_member_idTomembers members?                           @relation("replies_triage_accepted_by_member_idTomembers", fields: [triage_accepted_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "replies_triage_accepted_by_fkey")
   reply_classification_handoffs                         reply_classification_handoffs?
   reply_classification_jobs                             reply_classification_jobs[]
   reply_label_events                                    reply_label_events[]
+  reply_ownership_hold_obligations                      reply_ownership_hold_obligations[]
   submissions                                           submissions[]
   triage_edge_cases                                     triage_edge_cases[]
   triage_reply_sends                                    triage_reply_sends[]
@@ -2955,6 +2964,8 @@ model roles {
   campaigns                                                                              campaigns[]
   candidacies                                                                            candidacies[]
   candidate_state_events                                                                 candidate_state_events[]
+  client_mailbox_assignments                                                             client_mailbox_assignments[]
+  client_mailbox_invitations                                                             client_mailbox_invitations[]
   contact_safety_checks                                                                  contact_safety_checks[]
   conversations                                                                          conversations[]
   exports                                                                                exports[]
@@ -3028,7 +3039,7 @@ model sending_domains {
 
 model sending_inboxes {
   id                                  String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sending_domain_id                   String                                @db.Uuid
+  sending_domain_id                   String?                               @db.Uuid
   company_id                          String                                @db.Uuid
   local_part                          String
   email                               String                                @unique @db.Citext
@@ -3065,6 +3076,12 @@ model sending_inboxes {
   identity_observed_at                DateTime?                             @db.Timestamptz(6)
   identity_observation_status         String                                @default("pending")
   released_at                         DateTime?                             @db.Timestamptz(6)
+  origin                              String                                @default("provisioned")
+  client_connection_status            String?
+  client_connection_lock_version      BigInt                                @default(0)
+  client_mailbox_assignments          client_mailbox_assignments?
+  client_mailbox_invitations          client_mailbox_invitations[]
+  client_mailbox_oauth_sessions       client_mailbox_oauth_sessions?
   local_outreach_acceptance_runs      local_outreach_acceptance_runs[]
   mailbox_send_ledger                 mailbox_send_ledger[]
   message_participants                message_participants[]
@@ -3076,7 +3093,7 @@ model sending_inboxes {
   sending_address_current_owners      sending_address_current_owners[]
   sending_address_ownership           sending_address_ownership[]
   companies                           companies                             @relation(fields: [company_id], references: [id], onUpdate: NoAction)
-  sending_domains                     sending_domains                       @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
+  sending_domains                     sending_domains?                      @relation(fields: [sending_domain_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "sending_inboxes_domain_company_fkey")
   members                             members?                              @relation(fields: [halt_resumed_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   identity_observed_connection        provider_connections?                 @relation("MailboxIdentityObservedConnection", fields: [identity_observed_connection_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   identity_observed_mapping           provider_object_mappings?             @relation("MailboxIdentityObservedMapping", fields: [identity_observed_mapping_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -3122,6 +3139,7 @@ model sequence_enrollments {
   enrollment_control_transitions                                                                                                    enrollment_control_transitions[]
   enrollment_conversations                                                                                                          enrollment_conversations?
   enrollment_holds                                                                                                                  enrollment_holds[]
+  reply_ownership_hold_obligations                                                                                                  reply_ownership_hold_obligations[]
   scoped_sending_enrollment_bindings                                                                                                scoped_sending_enrollment_bindings?
   send_execution_reservations                                                                                                       send_execution_reservations[]
   send_release_batch_members                                                                                                        send_release_batch_members[]
@@ -5679,5 +5697,96 @@ model sending_history_corrections {
   sending_observations_sending_history_corrections_observation_idTosending_observations           sending_observations @relation("sending_history_corrections_observation_idTosending_observations", fields: [observation_id], references: [id], onUpdate: NoAction, map: "sending_history_corrections_observation_fkey")
 
   @@index([canonical_observation_id], map: "sending_history_corrections_canonical_observation_idx")
+  @@schema("app")
+}
+
+model client_mailbox_assignments {
+  id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sending_inbox_id     String          @db.Uuid
+  company_id           String          @db.Uuid
+  role_id              String          @db.Uuid
+  created_by_member_id String          @db.Uuid
+  created_at           DateTime        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  ended_at             DateTime?       @db.Timestamptz(6)
+  sending_inboxes      sending_inboxes @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "client_mailbox_assignments_inbox_company_fkey")
+  members              members         @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "client_mailbox_assignments_member_fkey")
+  roles                roles           @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "client_mailbox_assignments_role_company_fkey")
+
+  @@unique([sending_inbox_id, company_id], map: "client_mailbox_assignments_active_inbox_key", where: raw("(ended_at IS NULL)"))
+  @@index([role_id, ended_at], map: "client_mailbox_assignments_role_idx")
+  @@schema("app")
+}
+
+model reply_ownership_hold_obligations {
+  message_id             String               @db.Uuid
+  sequence_enrollment_id String               @db.Uuid
+  created_at             DateTime             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  resolved_at            DateTime?            @db.Timestamptz(6)
+  resolved_by_member_id  String?              @db.Uuid
+  sequence_enrollments   sequence_enrollments @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "reply_ownership_hold_obligations_enrollment_fkey")
+  members                members?             @relation(fields: [resolved_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reply_ownership_hold_obligations_member_fkey")
+  replies                replies              @relation(fields: [message_id], references: [message_id], onUpdate: NoAction, map: "reply_ownership_hold_obligations_message_fkey")
+
+  @@id([message_id, sequence_enrollment_id])
+  @@index([sequence_enrollment_id, message_id], map: "reply_ownership_hold_obligations_pending_idx", where: raw("(resolved_at IS NULL)"))
+  @@schema("app")
+}
+
+model client_mailbox_invitations {
+  id                            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                    String                         @db.Uuid
+  role_id                       String?                        @db.Uuid
+  email                         String
+  first_name                    String
+  last_name                     String
+  title                         String
+  token_hash                    String                         @unique(map: "client_mailbox_invitations_token_key")
+  admin_token_hash              String                         @unique(map: "client_mailbox_invitations_admin_token_key")
+  status                        String                         @default("pending")
+  lock_version                  BigInt                         @default(0)
+  created_by_member_id          String                         @db.Uuid
+  created_at                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  expires_at                    DateTime                       @default(dbgenerated("(transaction_timestamp() + '7 days'::interval)")) @db.Timestamptz(6)
+  revoked_at                    DateTime?                      @db.Timestamptz(6)
+  sending_inbox_id              String?                        @db.Uuid
+  correlation_id                String                         @db.Uuid
+  companies                     companies                      @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "client_mailbox_invitations_company_fkey")
+  sending_inboxes               sending_inboxes?               @relation(fields: [sending_inbox_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "client_mailbox_invitations_inbox_fkey")
+  members                       members                        @relation(fields: [created_by_member_id], references: [id], onUpdate: NoAction, map: "client_mailbox_invitations_member_fkey")
+  roles                         roles?                         @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "client_mailbox_invitations_role_company_fkey")
+  client_mailbox_oauth_sessions client_mailbox_oauth_sessions?
+
+  @@index([role_id, created_at], map: "client_mailbox_invitations_role_idx")
+  @@schema("app")
+}
+
+model client_mailbox_oauth_sessions {
+  id                                String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  invitation_id                     String?                     @unique(map: "client_mailbox_oauth_sessions_one_pending_invite", where: raw("(completed_at IS NULL)")) @db.Uuid
+  sending_inbox_id                  String?                     @unique(map: "client_mailbox_oauth_sessions_one_pending_disconnect", where: raw("(completed_at IS NULL)")) @db.Uuid
+  provider_connection_id            String                      @db.Uuid
+  operation                         String                      @default("initialize")
+  status                            String                      @default("pending")
+  provider_session_id               String?
+  authorization_url                 String?
+  provider_expires_at               DateTime?                   @db.Timestamptz(6)
+  claim_token                       String?                     @db.Uuid
+  claimed_at                        DateTime?                   @db.Timestamptz(6)
+  next_attempt_at                   DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  created_at                        DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                      DateTime?                   @db.Timestamptz(6)
+  result_code                       String?
+  observed_email                    String?
+  remediation_reason                String?
+  remediation_resolved_at           DateTime?                   @db.Timestamptz(6)
+  remediation_resolved_by_member_id String?                     @db.Uuid
+  remediation_resolution            String?
+  correlation_id                    String                      @db.Uuid
+  provider_connections              provider_connections        @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "client_mailbox_oauth_sessions_connection_fkey")
+  sending_inboxes                   sending_inboxes?            @relation(fields: [sending_inbox_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_mailbox_oauth_sessions_inbox_fkey")
+  client_mailbox_invitations        client_mailbox_invitations? @relation(fields: [invitation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_mailbox_oauth_sessions_invitation_fkey")
+  members                           members?                    @relation(fields: [remediation_resolved_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "client_mailbox_oauth_sessions_remediation_member_fkey")
+
+  @@index([next_attempt_at], map: "client_mailbox_oauth_sessions_pending_idx", where: raw("(status = 'pending'::text)"))
   @@schema("app")
 }

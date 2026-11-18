@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 65 and
+      .data.functionCount == 66 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=65" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=66" && \
     jq --exit-status '
-      (.data | length) == 65 and
+      (.data | length) == 66 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -92,6 +92,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "check-slack-channels-v1",
     "classify-reply-v1",
     "classify-reply-v1-failure",
+    "connect-client-mailboxes-v1",
     "dispatch-a2-outbox-v1",
     "dispatch-a3-company-brain-outbox-v1",
     "dispatch-outbox-v1",
@@ -159,6 +160,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["check-slack-channels-v1", 2],
     ["classify-reply-v1", 1],
     ["classify-reply-v1-failure", 1],
+    ["connect-client-mailboxes-v1", 1],
     ["dispatch-a2-outbox-v1", 2],
     ["dispatch-a3-company-brain-outbox-v1", 2],
     ["dispatch-outbox-v1", 2],

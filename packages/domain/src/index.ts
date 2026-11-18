@@ -230,9 +230,14 @@ export {
   type TranscriptSourceKind,
 } from "./role-brain-transcript.ts";
 export {
+  classifyRoleBrainApproval,
   projectRoleReadiness,
+  projectSourcingUnlock,
+  roleBrainApprovalStates,
   rolePublishChecklistIds,
+  sourcingLockReasons,
   type RoleBrainApprovalOperand,
+  type RoleBrainApprovalState,
   type RolePublishChecklistId,
   type RolePublishChecklistItem,
   type RolePublishChecklistState,
@@ -240,6 +245,8 @@ export {
   type RoleReadinessOperand,
   type RoleReadinessProjection,
   type RoleWorkspaceTabGate,
+  type SourcingLockReason,
+  type SourcingUnlockGate,
 } from "./role-readiness.ts";
 export {
   normalizeMemberEmail,
@@ -896,22 +903,33 @@ export {
   type CandidateCareerFigures,
 } from "./candidate-career.ts";
 export {
-  sourcingBriefAlwaysRequiredItemKeys,
+  sourcingBriefAnswerModes,
+  sourcingBriefInPlayItems,
   sourcingBriefItemKeys,
-  sourcingBriefItemRequired,
   sourcingBriefItemStatuses,
+  sourcingBriefMaximumAskedQuestions,
   sourcingBriefOpenItems,
   sourcingBriefProgress,
+  sourcingBriefQuestionsLeft,
+  sourcingBriefQuestionWaiting,
   sourcingBriefReadiness,
-  sourcingBriefSkipRefusal,
+  sourcingBriefReadinessBlockers,
+  sourcingBriefRecommendationSources,
+  sourcingBriefRoleBrainSectionsByItem,
+  sourcingBriefSkipReasons,
   sourcingBriefSources,
+  sourcingBriefV1ItemKeys,
+  type SourcingBriefAnswerMode,
   type SourcingBriefItemKey,
   type SourcingBriefItemStatus,
   type SourcingBriefProgress,
   type SourcingBriefReadiness,
+  type SourcingBriefReadinessBlocker,
+  type SourcingBriefRecommendationSource,
   type SourcingBriefRuleInput,
-  type SourcingBriefSkipRefusal,
+  type SourcingBriefSkipReason,
   type SourcingBriefSource,
+  type SourcingBriefV1ItemKey,
 } from "./sourcing-brief.ts";
 export {
   isSourcingRejectionStandardReason,
@@ -920,3 +938,11 @@ export {
   type SourcingRejectionReasonKey,
 } from "./sourcing-brief-feedback.ts";
 export { personLocationCountry } from "./person-location.ts";
+
+export {
+  clientConnectedInboxDailySendCap,
+  isSendingInboxOrigin,
+  sendingInboxOrigins,
+  resolveSendingInboxDailyCap,
+  type SendingInboxOrigin,
+} from "./sending-inbox-origin.ts";

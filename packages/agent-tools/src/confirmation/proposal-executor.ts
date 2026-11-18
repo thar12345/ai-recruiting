@@ -2,7 +2,10 @@ import type {
   AgentJsonObject,
   ApproveAndRunSourcingProposalPort,
   CandidateReviewPort,
+  CompanyCreationPort,
   RequestedSourcingRunLookupPort,
+  RoleActivationPort,
+  RoleDashboardPort,
   SourcingBriefPort,
 } from "@provena/application";
 import type { z } from "zod";
@@ -12,7 +15,10 @@ import type { RuntimeGate, ToolActor } from "../contract.ts";
 /** The ports an executor needs; the database satisfies all of them. */
 export type ProposalExecutorPorts = ApproveAndRunSourcingProposalPort &
   RequestedSourcingRunLookupPort &
+  Pick<CompanyCreationPort, "createCompany"> &
   Pick<SourcingBriefPort, "loadAgentSourcingBrief"> &
+  Pick<RoleActivationPort, "activateRole"> &
+  Pick<RoleDashboardPort, "archiveRole"> &
   Pick<
     CandidateReviewPort,
     "approveReviewedCandidate" | "rejectReviewedCandidate"
@@ -65,6 +71,12 @@ export type ProposalExecutor = Readonly<{
   ) => Promise<ProposalExecution>;
   gates: readonly RuntimeGate[];
   name: string;
+  /**
+   * Older versions of the tool whose proposals this executor still runs,
+   * because their payload is the one it reads. A version not listed here, and
+   * not `version`, is refused, as is every version of an executor that lists none.
+   */
+  previousVersions: readonly number[];
   version: number;
 }>;
 
@@ -88,6 +100,7 @@ export function defineProposalExecutor<P>(
     gates: readonly RuntimeGate[];
     name: string;
     payload: z.ZodType<P>;
+    previousVersions?: readonly number[];
     version: number;
   }>,
 ): ProposalExecutor {
@@ -100,6 +113,7 @@ export function defineProposalExecutor<P>(
     },
     gates: definition.gates,
     name: definition.name,
+    previousVersions: definition.previousVersions ?? [],
     version: definition.version,
   });
 }

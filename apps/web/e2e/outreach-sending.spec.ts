@@ -25,6 +25,7 @@ import {
 const sending = englishMessages.Product.Outreach.sending;
 const sendingMessage = createTranslator({ locale: "en", messages: sending });
 const sendingFeedback = sending.feedback;
+const clientMailbox = englishMessages.Product.Outreach.clientMailbox;
 const register = englishMessages.Product.Company.infrastructure;
 
 /**
@@ -88,7 +89,12 @@ test.describe("outreach sending setup", () => {
         expect(response?.status()).toBe(200);
         const tab = await waitForLandmark(outreachTab(page));
         await expect(
-          tab.getByText(/no sending domain for this role yet/iu),
+          tab.getByText(
+            sendingMessage("noDomainDescription", {
+              company: fixture.companyName,
+            }),
+            { exact: true },
+          ),
         ).toBeVisible();
 
         // PRD V1-OUT-4: the gate is shut, and the card says which gates are shut.
@@ -976,12 +982,34 @@ test.describe("adding a mailbox to an ordered domain", () => {
       title: string;
     }>,
   ): Promise<void> {
-    const dialog = page.getByRole("dialog");
-    const at = (key: string) => dialog.getByLabel(key, { exact: true }).first();
+    const dialog = await waitForLandmark(
+      page.getByRole("dialog", { name: sending.addMailbox.title, exact: true }),
+    );
+    await dialog
+      .getByRole("button", {
+        name: clientMailbox.options.provisioned,
+        exact: true,
+      })
+      .click();
+    const at = (key: string) =>
+      dialog.getByRole("textbox", { exact: true, name: key });
+    // The chooser hands focus to a new dialog on the next animation frame.
+    // Let that initial focus settle before typing can move to another field.
+    await expect(at(sending.order.fields.localPartLabel)).toBeFocused();
     await at(sending.order.fields.localPartLabel).fill(person.localPart);
     await at(sending.order.fields.firstName).fill(person.firstName);
     await at(sending.order.fields.lastName).fill(person.lastName);
     await at(sending.order.fields.titleLabel).fill(person.title);
+    await expect(at(sending.order.fields.localPartLabel)).toHaveValue(
+      person.localPart,
+    );
+    await expect(at(sending.order.fields.firstName)).toHaveValue(
+      person.firstName,
+    );
+    await expect(at(sending.order.fields.lastName)).toHaveValue(
+      person.lastName,
+    );
+    await expect(at(sending.order.fields.titleLabel)).toHaveValue(person.title);
   }
 
   test("records a second mailbox as not started without contacting a provider", async ({
@@ -1110,9 +1138,9 @@ test.describe("adding a mailbox to an ordered domain", () => {
     );
   });
 
-  // The ceiling is three live mailboxes; the ready fixture holds two, so the
-  // third is added here and the control is then absent rather than disabled.
-  test("stops offering the control once the Role holds three mailboxes", async ({
+  // The provisioned ceiling is three; existing company emails remain available
+  // through the same chooser after the ready fixture's third mailbox is ordered.
+  test("stops offering provisioned orders once the Role holds three mailboxes", async ({
     page,
     syntheticSession,
   }) => {
@@ -1141,9 +1169,33 @@ test.describe("adding a mailbox to an ordered domain", () => {
           page.getByRole("status").filter({ hasText: /Mailbox recorded/u }),
         ).toBeVisible();
 
-        // The third mailbox closes the control that added it, which is why the
-        // confirmation had to leave the dialog.
-        await expect(trigger).toHaveCount(0);
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(trigger).toBeEnabled();
+        await trigger.click();
+        const options = await waitForLandmark(
+          page.getByRole("dialog", {
+            name: sending.addMailbox.title,
+            exact: true,
+          }),
+        );
+        await expect(
+          options.getByRole("button", {
+            name: clientMailbox.options.provisioned,
+            exact: true,
+          }),
+        ).toBeDisabled();
+        await expect(
+          options.getByRole("button", {
+            name: clientMailbox.options.connect,
+            exact: true,
+          }),
+        ).toBeEnabled();
+        await expect(
+          options.getByRole("button", {
+            name: clientMailbox.options.available,
+            exact: true,
+          }),
+        ).toBeEnabled();
         expect(await countMailboxIntents(fixture.companyId)).toBe(1);
       },
     );

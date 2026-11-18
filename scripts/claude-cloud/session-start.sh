@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code SessionStart hook. On a Claude cloud session it brings the machine
 # to what this checkout needs: the pinned Node, the session environment, the
-# frozen install, Chromium and Docker Engine. The environment's cached snapshot
+# frozen install, Chromium, gh with the gh-stack extension and Docker Engine. The environment's cached snapshot
 # can lag the repository by days, so every step runs each session and is cheap
 # when already satisfied; nothing here has to be copied into claude.ai.
 # Local sessions exit at once. It never fails the session: a missing capability
@@ -44,6 +44,25 @@ else
 fi
 if ! pnpm test:e2e:install >"${log_directory}/chromium.log" 2>&1; then
   echo "Chromium install failed (check network access); see ${log_directory}/chromium.log"
+fi
+
+# gh stack opens GitHub's native Stacks of pull requests. The session's GitHub
+# proxy carries only git, so gh, and installing an extension, need GH_TOKEN
+# from the environment's variables; without one there is nothing to set up.
+if [[ -z "${GH_TOKEN:-}" ]]; then
+  echo "GH_TOKEN is not set; gh and gh stack cannot reach GitHub in this session."
+else
+  command -v gh >/dev/null ||
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gh \
+      >"${log_directory}/gh.log" 2>&1
+  if ! command -v gh >/dev/null; then
+    echo "gh could not be installed; see ${log_directory}/gh.log"
+  elif [[ "$(gh extension list 2>/dev/null)" == *github/gh-stack* ]] ||
+    gh extension install github/gh-stack >"${log_directory}/gh-stack.log" 2>&1; then
+    echo "gh stack is ready."
+  else
+    echo "gh stack could not be installed; see ${log_directory}/gh-stack.log"
+  fi
 fi
 
 if timeout 5 docker info >/dev/null 2>&1; then

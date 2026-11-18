@@ -440,3 +440,10 @@ export {
   createCompanyCreationRepository,
   type CompanyCreationQueryExecutor,
 } from "./company-creation-repository.ts";
+
+export { createHistoricalReplyReviewRepository } from "./historical-reply-review-repository.ts";
+
+export {
+  createClientMailboxRepository,
+  createClientMailboxWorkerRepository,
+} from "./client-mailbox-repository.ts";

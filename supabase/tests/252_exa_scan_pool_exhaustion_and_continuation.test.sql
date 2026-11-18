@@ -11,7 +11,7 @@
 -- dead letter) is charged once.
 begin;
 
-select plan(30);
+select plan(33);
 
 -- ---------------------------------------------------------------------------
 -- Structure
@@ -30,6 +30,19 @@ select ok(
 select has_function(
   'private', 'write_sourcing_system_turn', array['uuid', 'jsonb'],
   'the helper that writes a run lifecycle turn from a door exists'
+);
+
+select ok(
+  exists (select 1 from app.schema_revisions
+    where revision = '20261117234325' and minimum_runtime_revision = '20261117030958'),
+  'the pack target revision keeps the runtime floor'
+);
+
+select ok(
+  not pg_catalog.has_function_privilege('provena_web', 'private.sourcing_exa_pack_counts(uuid)', 'EXECUTE')
+    and not pg_catalog.has_function_privilege('provena_worker', 'private.sourcing_exa_pack_counts(uuid)', 'EXECUTE')
+    and not pg_catalog.has_function_privilege('authenticated', 'private.sourcing_exa_pack_counts(uuid)', 'EXECUTE'),
+  'only the checked doors can use the internal pack counts'
 );
 
 select is(
@@ -137,11 +150,42 @@ from private.mark_sourcing_run_page_dispatched(
   :'run1_job_id'::uuid, :'run1_page1_claim_token'::uuid, :'run1_page1_page_id'::uuid
 ) \gset run1_dispatch1_
 
+create temp table exa_repeat_profiles as
+select rank, pg_catalog.gen_random_uuid() as person_id,
+  pg_catalog.gen_random_uuid() as snapshot_id
+from pg_catalog.generate_series(1, 50) as rank;
+
+insert into app.people (id, full_name)
+select person_id, 'Synthetic Repeat ' || rank from exa_repeat_profiles;
+
+insert into app.person_profile_snapshots (
+  id, person_id, profile_schema_version, full_name, profile_json, content_checksum, observed_at
+)
+select snapshot_id, person_id, 2, 'Synthetic Repeat ' || rank,
+  '{"schemaVersion":2}'::jsonb, pg_catalog.repeat('a', 64), pg_catalog.transaction_timestamp()
+from exa_repeat_profiles;
+
+insert into app.sourcing_run_results (
+  sourcing_run_id, role_id, strategy_version_id, person_id, profile_snapshot_id,
+  provider_rank, is_net_new, eligibility, exclusion_reason, review_disposition,
+  band, match_rank, match_score, signal_scores_json
+)
+select :'run1_run_id'::uuid, '00000000-0000-4000-8000-000000024831',
+  '00000000-0000-4000-8000-000000024861', person_id, snapshot_id, rank,
+  false, 'duplicate', 'existing_candidacy', 'not_reviewable', 'match', rank, 90, '{}'::jsonb
+from exa_repeat_profiles;
+
 select outcome
 from private.settle_sourcing_run_page(
   :'run1_job_id'::uuid, :'run1_page1_claim_token'::uuid, :'run1_page1_page_id'::uuid,
-  'persisted', 10, null, '1', 'more_available', null, null, '[]'::jsonb, 7000, 0
+  'persisted', 50, null, '1', 'more_available', null, null, '[]'::jsonb, 7000, 0
 ) \gset run1_settle1_
+
+select is(
+  (select match_count from app.sourcing_runs where id = :'run1_run_id'::uuid),
+  50,
+  'the run has enough raw matches to reach the old target'
+);
 
 -- A claimed page that is claimed again keeps its own variant.
 select outcome, page_id, variant_index
@@ -151,7 +195,7 @@ from private.claim_sourcing_run_page_v2(:'run1_job_id'::uuid, 2)
 select is(
   :'run1_page2_outcome'::text || ':' || :'run1_page2_variant_index'::text,
   'page:1',
-  'the second page is the variant after the previous page''s'
+  'the second page uses variant 1 even though repeat candidates reached the raw target'
 );
 
 select variant_index

@@ -16,8 +16,8 @@ import { sourcingCardsPageResponseSchema } from "@/features/roles/sourcing-cards
 export const packPanelTabs = [
   "matches",
   "near_misses",
-  "approved",
-  "rejected",
+  "previously_seen",
+  "decided",
 ] as const;
 export type PackPanelTab = (typeof packPanelTabs)[number];
 
@@ -68,12 +68,12 @@ export const packPanelResponseSchema = z.strictObject({
   /** Today's UTC calendar day, read once on the server, so a stint's length is
    * measured against one injected date and not a clock in the browser. */
   asOfUtc: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-  /** Each tab's count: undecided Matches and Near misses, then the decided. */
+  /** Counts for the four disjoint groups in the pack. */
   counts: z.strictObject({
-    approved: count,
+    decided: count,
     matches: count,
     nearMisses: count,
-    rejected: count,
+    previouslySeen: count,
   }),
   /** What the outreach suggestion counts: the pack's approved candidates, and
    * how many of them are suppressed now. */
@@ -107,6 +107,15 @@ export const packPanelResponseSchema = z.strictObject({
 });
 export type PackPanelResponse = z.infer<typeof packPanelResponseSchema>;
 
+export const packPreviewSize = 4;
+
+export const packPreviewResponseSchema = z.strictObject({
+  initials: z.array(z.string().min(1).max(8)).max(packPreviewSize),
+  matches: count,
+  nearMisses: count,
+});
+export type PackPreviewResponse = z.infer<typeof packPreviewResponseSchema>;
+
 /** What a read of a pack knows; the route adds the status, whether the chat is
  * archived and whether the tool call shows the pack. */
 export const packPanelDataSchema = packPanelResponseSchema.omit({
@@ -121,8 +130,13 @@ export type PackPanelData = z.infer<typeof packPanelDataSchema>;
 export const packPanelQuerySchema = z.strictObject({
   call: uuid,
   page: z.string().regex(/^[1-9][0-9]{0,5}$/u),
+  preview: z.literal("1").optional(),
   role: uuid,
-  tab: z.enum(packPanelTabs),
+  tab: z
+    .enum([...packPanelTabs, "approved", "rejected"])
+    .transform((tab): PackPanelTab =>
+      tab === "approved" || tab === "rejected" ? "decided" : tab,
+    ),
 });
 
 export function packPanelPath(
@@ -130,6 +144,7 @@ export function packPanelPath(
   packId: string,
   query: Readonly<{
     page: number;
+    preview?: boolean;
     roleId: string;
     tab: PackPanelTab;
     toolCallId: string;
@@ -141,5 +156,6 @@ export function packPanelPath(
     role: query.roleId,
     tab: query.tab,
   });
+  if (query.preview) params.set("preview", "1");
   return `/api/chat/conversations/${conversationId}/packs/${packId}?${params.toString()}`;
 }

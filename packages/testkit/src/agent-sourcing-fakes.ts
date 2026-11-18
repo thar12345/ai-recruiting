@@ -6,6 +6,7 @@ import type {
   LoadSourcingRunResultsPagePortResult,
   SourcingChecklistEvidence,
   SourcingRunResultRow,
+  SourcingRunResultsPageCommand,
 } from "@provena/application";
 import type { PartialCalendarDate } from "@provena/domain";
 
@@ -345,12 +346,10 @@ function pageRow(
 
 export function fakeResultsPage(
   run: AgentToolFakeRun,
-  query: Readonly<{
-    band?: "all" | "match" | "near_miss" | undefined;
-    page: number;
-    pageSize: 25 | 50 | 100;
-    review?: "all" | "approved" | "rejected" | "undecided" | undefined;
-  }>,
+  query: Pick<
+    SourcingRunResultsPageCommand,
+    "band" | "page" | "pageSize" | "review"
+  >,
 ): LoadSourcingRunResultsPagePortResult {
   const banded = run.candidates.filter(
     (row) =>
@@ -359,9 +358,9 @@ export function fakeResultsPage(
         row.band === query.band) &&
       (query.review === undefined ||
         query.review === "all" ||
-        (query.review === "undecided"
-          ? row.decided === undefined
-          : row.decided === query.review)),
+        (query.review === "undecided" && row.decided === undefined) ||
+        (query.review === "decided" && row.decided !== undefined) ||
+        row.decided === query.review),
   );
   const start = (query.page - 1) * query.pageSize;
   const rows = banded

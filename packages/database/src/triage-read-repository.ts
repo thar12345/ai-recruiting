@@ -206,7 +206,15 @@ const inboxRowKeys = [
 const maximumSnippetLength = 120;
 
 function readInboxRow(value: unknown, query: LoadTriageInboxQuery) {
-  const row = readRecord(value, inboxRowKeys);
+  const hasPendingReview =
+    isRecord(value) && Object.hasOwn(value, "pendingHistoricalReplyReview");
+  const row = readRecord(
+    value,
+    hasPendingReview
+      ? [...inboxRowKeys, "pendingHistoricalReplyReview"]
+      : inboxRowKeys,
+  );
+  if (hasPendingReview && row.pendingHistoricalReplyReview !== true) fail();
   const facts = readFacts(row.facts);
   const snippet = readNullableString(row.snippet);
   const unread = readBoolean(row.unread);
@@ -215,7 +223,9 @@ function readInboxRow(value: unknown, query: LoadTriageInboxQuery) {
   if (
     (snippet !== null && [...snippet].length > maximumSnippetLength) ||
     unread !== (facts.triageState === "unread") ||
-    (facts.triageState === "handled" && !query.includeClosed) ||
+    (facts.triageState === "handled" &&
+      !query.includeClosed &&
+      !hasPendingReview) ||
     (query.companyId !== null && companyId !== query.companyId) ||
     (query.roleId !== null && roleId !== query.roleId) ||
     (facts.status === "unmatched"
@@ -226,6 +236,9 @@ function readInboxRow(value: unknown, query: LoadTriageInboxQuery) {
     fail();
   }
   return Object.freeze({
+    ...(hasPendingReview
+      ? { pendingHistoricalReplyReview: true as const }
+      : {}),
     candidateName: readNullableString(row.candidateName),
     companyId,
     companyName: readNullableString(row.companyName),

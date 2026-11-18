@@ -80,4 +80,43 @@ describe("ProposalCardShell", () => {
     );
     expect(screen.queryByText("Waiting for confirmation")).toBeNull();
   });
+
+  it("names the group by its own heading and shows a badge beside it", () => {
+    renderWithIntl(
+      <ProposalCardShell
+        badge={<span>Waiting for approval</span>}
+        heading="Is this who you want?"
+        state="pending"
+      >
+        <p>Senior engineers</p>
+      </ProposalCardShell>,
+    );
+
+    const region = screen.getByRole("group", { name: "Is this who you want?" });
+    expect(region).toHaveTextContent("Waiting for approval");
+    expect(screen.queryByRole("group", { name: "Proposed action" })).toBeNull();
+  });
+
+  it("draws no waiting line when the kind says where it stands itself", () => {
+    renderWithIntl(
+      <ProposalCardShell hideWaitingLine state="pending">
+        <p>Senior engineers</p>
+      </ProposalCardShell>,
+    );
+
+    expect(screen.queryByText("Waiting for confirmation")).toBeNull();
+  });
+
+  it("keeps its own heading and the waiting line for a kind that sets neither", () => {
+    renderWithIntl(
+      <ProposalCardShell state="pending">
+        <p>Archive the Role</p>
+      </ProposalCardShell>,
+    );
+
+    expect(
+      screen.getByRole("group", { name: "Proposed action" }),
+    ).toBeVisible();
+    expect(screen.getByText("Waiting for confirmation")).toBeVisible();
+  });
 });

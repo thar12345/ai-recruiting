@@ -251,29 +251,26 @@ export function packPanelFixture(
   options: PackPanelFixtureOptions = {},
 ): PackPanelResponse {
   const tab = options.tab ?? "matches";
-  const rows =
-    options.rows ??
-    (tab === "matches"
-      ? [1, 2, 3].map((index) => packPanelRowFixture(index))
-      : tab === "near_misses"
-        ? [4, 5].map((index) =>
-            packPanelRowFixture(index, { band: "near_miss" }),
-          )
-        : tab === "approved"
-          ? [6].map((index) =>
-              packPanelRowFixture(index, { decision: "approve" }),
-            )
-          : [7].map((index) =>
-              packPanelRowFixture(index, { decision: "reject" }),
-            ));
+  const rowsByTab: Record<PackPanelTab, readonly PackPanelRow[]> = {
+    matches: [1, 2, 3].map((index) => packPanelRowFixture(index)),
+    near_misses: [4, 5].map((index) =>
+      packPanelRowFixture(index, { band: "near_miss" }),
+    ),
+    previously_seen: [],
+    decided: [
+      packPanelRowFixture(6, { decision: "approve" }),
+      packPanelRowFixture(7, { decision: "reject" }),
+    ],
+  };
+  const rows = options.rows ?? rowsByTab[tab];
   return packPanelResponseSchema.parse({
     asOfUtc: "2026-11-14",
     bound: options.bound ?? true,
     counts: {
-      approved: 1,
+      decided: 2,
       matches: 3,
       nearMisses: 2,
-      rejected: 1,
+      previouslySeen: 0,
       ...options.counts,
     },
     outreach: {

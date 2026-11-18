@@ -44,12 +44,24 @@ function setup(
   scope: ToolContext["scope"] = { companyId: null, roleId: null },
 ) {
   const ports = new FakeAgentToolPorts(options);
-  return { context: agentToolContext({ ports, scope }), ports };
+  // The brief tool records only an answer a Member's message of the turn gave.
+  return {
+    context: agentToolContext({
+      memberMessage: "Any location works.",
+      ports,
+      scope,
+    }),
+    ports,
+  };
 }
 
 const none = Object.freeze({});
 const search = Object.freeze({ limit: 10, query: "" });
 const forCompany = (companyId: string) => ({ companyId });
+const brainOf = (companyId: string, section: string | null = null) => ({
+  companyId,
+  section,
+});
 const forRole = (roleId: string) => ({ roleId });
 const rolesIn = (companyId: string | null, status: string | null = null) => ({
   companyId,
@@ -333,11 +345,15 @@ const anyLocationChange = Object.freeze({
     degreeLevels: null,
     description: null,
     fields: null,
+    fundingStages: null,
+    highGrowth: null,
+    industries: null,
     leadsTeam: null,
     levels: null,
     max: null,
     maxYears: null,
     min: null,
+    minTotalRaisedUsd: null,
     minYears: null,
     mustHaves: null,
     note: null,
@@ -350,6 +366,7 @@ const anyLocationChange = Object.freeze({
   educationRequiredBy: null,
   item: "location",
   origin: "member",
+  roleBrainCitations: null,
   roleBrainOrdinal: null,
   status: "answered",
 });
@@ -361,6 +378,9 @@ describe("agent read tool results against the contract schemas", () => {
       ["whoami", none, noFocus],
       ["companies_search", search, noFocus],
       ["companies_get", forCompany(ids.companyA), noFocus],
+      ["companies_get_brain", brainOf(ids.companyA), noFocus],
+      ["companies_get_brain", brainOf(ids.companyA, "competitor"), noFocus],
+      ["companies_get_brain", brainOf(ids.companyB), noFocus],
       [
         "company_lookup",
         { numResults: 5, query: "payments infrastructure startups" },
@@ -375,6 +395,7 @@ describe("agent read tool results against the contract schemas", () => {
       ["roles_get_brief", briefOf("role_brain"), inRole],
       ["roles_get_brief", briefOf("job_description"), inRole],
       ["roles_get_brief", { part: null, roleId: ids.roleA2 }, noFocus],
+      ["roles_request_transcript", forRole(ids.roleA1), inRole],
       ["sourcing_list_packs", none, inRole],
       ["sourcing_get_pack", packOf(agentSourcingFakeIds.packCompleted), inRole],
       [
@@ -405,10 +426,27 @@ describe("agent read tool results against the contract schemas", () => {
       [
         "sourcing_ask_question",
         {
-          itemKey: "location",
+          questions: [
+            {
+              itemKey: "location",
+              options: [
+                {
+                  answerJson: JSON.stringify({ any: true }),
+                  label: "Anywhere",
+                  providerCompanyId: null,
+                  recommended: true,
+                },
+              ],
+              quantifier: null,
+              recommendedFrom: {
+                roleBrainOrdinal: null,
+                section: null,
+                source: "agent",
+              },
+              text: "Where should the person be based?",
+            },
+          ],
           roleId: ids.roleA1,
-          suggestions: null,
-          whyAsking: "Where the person lives decides who can be found.",
         },
         inRole,
       ],
@@ -444,13 +482,20 @@ describe("agent read tool results against the contract schemas", () => {
     // their data is parsed against the contract in their own test files.
     // sourcing_propose_decisions proposes people of a pack and has its own
     // selection and refusals, in agent-sourcing-propose-decisions-tool.test.ts.
+    // roles_propose_activation and roles_propose_archive propose a Role status
+    // change and have their own refusals, in agent-roles-propose-*-tool.test.ts.
+    // companies_create proposes a Company and has its own domain, name and
+    // refusal cases, in agent-companies-create-tool.test.ts.
     expect(
       new Set([
         ...okCalls.map(([name]) => name),
+        "companies_create",
         "sourcing_find_more",
         "sourcing_get_feedback",
         "sourcing_propose_search",
         "sourcing_propose_decisions",
+        "roles_propose_activation",
+        "roles_propose_archive",
       ]),
     ).toEqual(new Set(agentToolCatalogue.map((tool) => tool.name)));
   });
@@ -461,6 +506,7 @@ describe("agent read tool refusals", () => {
     ["whoami", none],
     ["companies_search", search],
     ["companies_get", forCompany(ids.companyA)],
+    ["companies_get_brain", brainOf(ids.companyA)],
     ["roles_list", rolesIn(null)],
     ["roles_list", rolesIn(ids.companyA)],
     ["roles_get", forRole(ids.roleA1)],
@@ -495,6 +541,7 @@ describe("agent read tool refusals", () => {
 
     for (const [name, input] of [
       ["companies_get", forCompany(ids.companyB)],
+      ["companies_get_brain", brainOf(ids.companyB)],
       ["roles_list", rolesIn(ids.companyB)],
     ] as const) {
       const outcome = await call(name, context, input);
@@ -559,6 +606,12 @@ describe("agent read tool refusals", () => {
             "company_forbidden",
           ],
           [
+            "companies_get_brain",
+            brainOf(ids.companyA),
+            "loadCompanyBrain",
+            "company_forbidden",
+          ],
+          [
             "roles_get",
             forRole(ids.roleA1),
             "loadRoleIdentity",
@@ -591,6 +644,18 @@ describe("agent read tool refusals", () => {
         "companies_get",
         forCompany(ids.companyA),
         "loadCompanyRoles",
+        "company_not_found",
+      ],
+      [
+        "companies_get_brain",
+        brainOf(ids.companyA),
+        "loadCompanyIdentityById",
+        "company_not_found",
+      ],
+      [
+        "companies_get_brain",
+        brainOf(ids.companyA),
+        "loadCompanyBrain",
         "company_not_found",
       ],
       [
@@ -682,6 +747,17 @@ describe("agent read tool refusals", () => {
 
 describe("agent read tools and personal data", () => {
   const seeded: AgentToolFakeOptions = {
+    companyBrains: [
+      {
+        companyId: ids.companyA,
+        items: [
+          {
+            section: "what_they_do",
+            text: `Contact ${syntheticPersonalData.emailAddress} or ${syntheticPersonalData.phoneNumber} at ${syntheticPersonalData.linkedInUrl}`,
+          },
+        ],
+      },
+    ],
     roles: [
       {
         assignee: {
@@ -716,6 +792,7 @@ describe("agent read tools and personal data", () => {
       ["whoami", none],
       ["companies_search", search],
       ["companies_get", forCompany(ids.companyA)],
+      ["companies_get_brain", brainOf(ids.companyA)],
       ["roles_list", rolesIn(null)],
       ["roles_list", rolesIn(ids.companyA)],
       ["roles_get", forRole(ids.roleA1)],
@@ -740,6 +817,7 @@ describe("agent read tools and personal data", () => {
   it("carries none of it in a failed run either", async () => {
     for (const method of [
       "loadActingMember",
+      "loadCompanyBrain",
       "loadCompanyIdentityById",
       "loadRoleDashboard",
       "loadRoleIdentity",
@@ -754,6 +832,7 @@ describe("agent read tools and personal data", () => {
         call("whoami", context, none),
         call("companies_search", context, search),
         call("companies_get", context, forCompany(ids.companyA)),
+        call("companies_get_brain", context, brainOf(ids.companyA)),
         call("roles_list", context, rolesIn(null)),
         call("roles_get", context, forRole(ids.roleA1)),
       ]);
@@ -1181,10 +1260,15 @@ describe("roles_get_brief", () => {
         itemCount: 2,
         items: [
           {
+            ordinal: 0,
             section: "what_they_do",
             text: "Builds payments tools for finance teams.",
           },
-          { section: "selling_point", text: "Series B with strong growth." },
+          {
+            ordinal: 0,
+            section: "selling_point",
+            text: "Series B with strong growth.",
+          },
         ],
         truncated: false,
         versionNumber: 1,
@@ -1199,8 +1283,16 @@ describe("roles_get_brief", () => {
       roleBrain: {
         itemCount: 2,
         items: [
-          { section: "must_have", text: "Led a payments or ledger team." },
-          { section: "anti_pattern", text: "Agency recruiters only." },
+          {
+            ordinal: 0,
+            section: "must_have",
+            text: "Led a payments or ledger team.",
+          },
+          {
+            ordinal: 0,
+            section: "anti_pattern",
+            text: "Agency recruiters only.",
+          },
         ],
         state: "approved",
         truncated: false,
@@ -1210,6 +1302,48 @@ describe("roles_get_brief", () => {
       status: "active",
       title: "Staff Engineer",
     });
+  });
+
+  it("numbers each Role Brain item within its section, as the door does, and projects the ordinal", async () => {
+    const { context } = setup({
+      briefs: [
+        {
+          companyBrainItems: [],
+          jobDescriptionText: null,
+          roleBrainItems: [
+            { section: "must_have", text: "First must-have." },
+            { section: "location_rule", text: "Based in Germany." },
+            { section: "must_have", text: "Second must-have." },
+            { section: "location_rule", text: "Open to the EU." },
+            { section: "salary_band", text: "EUR 90k to 120k." },
+          ],
+          roleBrainState: "approved",
+          roleId: ids.roleA1,
+        },
+      ],
+    });
+
+    const outcome = await call("roles_get_brief", context, briefOf(null));
+
+    expect(
+      (
+        outcome.model as {
+          roleBrain: { items: { ordinal: number; section: string }[] };
+        }
+      ).roleBrain.items.map(({ ordinal, section }) => [section, ordinal]),
+    ).toEqual([
+      ["must_have", 0],
+      ["location_rule", 0],
+      ["must_have", 1],
+      ["location_rule", 1],
+      ["salary_band", 0],
+    ]);
+    if (outcome.result.status !== "ok") throw new Error("Expected ok.");
+    expect(
+      toolResultDataSchemas.role_brief
+        .parse(outcome.result.data)
+        .roleBrain.items.map((item) => item.ordinal),
+    ).toEqual([0, 0, 1, 1, 0]);
   });
 
   it("gives one source the room when a part is named and counts the others", async () => {

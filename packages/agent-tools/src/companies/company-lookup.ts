@@ -24,6 +24,7 @@ const failures = {
 
 const modelCompany = z.strictObject({
   description: z.string().nullable(),
+  domain: z.string().nullable(),
   foundedYear: z.int().nullable(),
   headcount: z.int().nullable(),
   headquarters: z.string().nullable(),
@@ -49,6 +50,7 @@ function modelCompanyOf(company: Company, descriptionBytes: number) {
       descriptionBytes === 0 || company.description === null
         ? null
         : cutToJsonBytes(company.description, descriptionBytes),
+    domain: company.domain ?? null,
     foundedYear: company.foundedYear,
     headcount: company.headcount,
     headquarters: place === "" ? null : boundedText(place, 40),
@@ -92,14 +94,21 @@ function toModel(data: z.infer<typeof output>): ModelOutput {
 
 /**
  * Searches companies on the web through the workflows app and returns the
- * provider's id and name for each, which are the only companies a search brief
- * may name. It acts freely and its cost is recorded against the call: at most ten
+ * provider's id, name and, when the result names the company's own site, its
+ * domain, which is what a Company created from the chat may take as its own.
+ * The provider's id and name are the only companies a search brief may name.
+ * It acts freely and its cost is recorded against the call: at most ten
  * lookups reach the provider in a turn, and a call is never sent twice.
+ *
+ * It has no gate, so it is offered whatever the `exa_search` flag says, which
+ * covers only paid people search. The workflows route answers `unavailable`
+ * without a database call or any spend when the workers have no `EXA_API_KEY`,
+ * and that key is the only switch.
  */
 export const companyLookup = defineAgentTool({
   description:
     "Search companies on the web (companies_search finds only client Companies). Returns providerCompanyId and name; only these ids can go in a brief. Describe the kind of company, never an age or gender. At most 10 per turn; never repeat one.",
-  gates: ["exa_search"],
+  gates: [],
   input,
   modelOutput,
   name: "company_lookup",
@@ -141,5 +150,5 @@ export const companyLookup = defineAgentTool({
   scope: "none",
   tier: "ai_work",
   toModel,
-  version: 1,
+  version: 2,
 });

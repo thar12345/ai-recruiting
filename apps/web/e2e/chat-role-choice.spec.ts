@@ -378,9 +378,22 @@ test.describe("picking or creating the Role for a search", () => {
       await box.press("Enter");
 
       await expect(log).toContainText("I could not read that link.");
-      await expect(
-        log.getByText(chatCopy.notices.refused.jobDescriptionUnreadable),
-      ).toBeVisible();
+      const refusal = log.getByText(
+        chatCopy.notices.refused.jobDescriptionUnreadable,
+      );
+      await expect(refusal).toBeHidden();
+      const checked = log.getByRole("button", {
+        exact: true,
+        name: chatCopy.shell.conversation.checked.summary.replace(
+          "{count, number}",
+          "1",
+        ),
+      });
+      await expect(checked).toHaveAttribute("aria-expanded", "false");
+      await expectHydrated(checked);
+      await checked.click();
+      await expect(checked).toHaveAttribute("aria-expanded", "true");
+      await expect(refusal).toBeVisible();
       // The Member reads a sentence, never the closed reason.
       await expect(log.getByText("login_required")).toHaveCount(0);
       await expect(log.getByText(draftCard.label)).toHaveCount(0);

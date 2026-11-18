@@ -2749,6 +2749,133 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 409"]),
     version: "20261116101100",
   }),
+  Object.freeze({
+    filename:
+      "20261116101200_archive_system_instantly_connection_provenance.sql",
+    name: "archive_system_instantly_connection_provenance",
+    statements: Object.freeze(["select 410"]),
+    version: "20261116101200",
+  }),
+  Object.freeze({
+    filename: "20261116101300_agent_chat_turn_prompt_v6.sql",
+    name: "agent_chat_turn_prompt_v6",
+    statements: Object.freeze(["select 411"]),
+    version: "20261116101300",
+  }),
+  Object.freeze({
+    filename: "20261116101400_role_activation.sql",
+    name: "role_activation",
+    statements: Object.freeze(["select 412"]),
+    version: "20261116101400",
+  }),
+  Object.freeze({
+    filename: "20261116101500_agent_chat_turn_prompt_v7.sql",
+    name: "agent_chat_turn_prompt_v7",
+    statements: Object.freeze(["select 413"]),
+    version: "20261116101500",
+  }),
+  Object.freeze({
+    filename: "20261116101600_agent_chat_turn_prompt_v8.sql",
+    name: "agent_chat_turn_prompt_v8",
+    statements: Object.freeze(["select 414"]),
+    version: "20261116101600",
+  }),
+  Object.freeze({
+    filename: "20261116161317_agent_chat_turn_prompt_v9.sql",
+    name: "agent_chat_turn_prompt_v9",
+    statements: Object.freeze(["select 415"]),
+    version: "20261116161317",
+  }),
+  Object.freeze({
+    filename: "20261116181739_agent_chat_turn_prompt_v10.sql",
+    name: "agent_chat_turn_prompt_v10",
+    statements: Object.freeze(["select 416"]),
+    version: "20261116181739",
+  }),
+  Object.freeze({
+    filename: "20261116211246_agent_sourcing_brief_v2.sql",
+    name: "agent_sourcing_brief_v2",
+    statements: Object.freeze(["select 417"]),
+    version: "20261116211246",
+  }),
+  Object.freeze({
+    filename: "20261117023118_agent_chat_turn_prompt_v11.sql",
+    name: "agent_chat_turn_prompt_v11",
+    statements: Object.freeze(["select 418"]),
+    version: "20261117023118",
+  }),
+  Object.freeze({
+    filename: "20261117024927_guard_historical_reply_ownership.sql",
+    name: "guard_historical_reply_ownership",
+    statements: Object.freeze(["select 419"]),
+    version: "20261117024927",
+  }),
+  Object.freeze({
+    filename: "20261117024934_add_client_mailbox_origin_and_capacity.sql",
+    name: "add_client_mailbox_origin_and_capacity",
+    statements: Object.freeze(["select 420"]),
+    version: "20261117024934",
+  }),
+  Object.freeze({
+    filename: "20261117024942_add_reply_ownership_followup_holds.sql",
+    name: "add_reply_ownership_followup_holds",
+    statements: Object.freeze(["select 421"]),
+    version: "20261117024942",
+  }),
+  Object.freeze({
+    filename: "20261117024949_add_historical_reply_review.sql",
+    name: "add_historical_reply_review",
+    statements: Object.freeze(["select 422"]),
+    version: "20261117024949",
+  }),
+  Object.freeze({
+    filename: "20261117024959_share_mailbox_capacity_with_triage_replies.sql",
+    name: "share_mailbox_capacity_with_triage_replies",
+    statements: Object.freeze(["select 423"]),
+    version: "20261117024959",
+  }),
+  Object.freeze({
+    filename: "20261117030944_add_client_mailbox_connection_lifecycle.sql",
+    name: "add_client_mailbox_connection_lifecycle",
+    statements: Object.freeze(["select 424"]),
+    version: "20261117030944",
+  }),
+  Object.freeze({
+    filename: "20261117030957_activate_client_mailbox_sending.sql",
+    name: "activate_client_mailbox_sending",
+    statements: Object.freeze(["select 425"]),
+    version: "20261117030957",
+  }),
+  Object.freeze({
+    filename: "20261117030958_guard_client_mailbox_inbound_privacy.sql",
+    name: "guard_client_mailbox_inbound_privacy",
+    statements: Object.freeze(["select 426"]),
+    version: "20261117030958",
+  }),
+  Object.freeze({
+    filename: "20261117094324_bound_historical_reply_review_candidates.sql",
+    name: "bound_historical_reply_review_candidates",
+    statements: Object.freeze(["select 427"]),
+    version: "20261117094324",
+  }),
+  Object.freeze({
+    filename: "20261117234325_fill_sourcing_packs_with_reviewable_matches.sql",
+    name: "fill_sourcing_packs_with_reviewable_matches",
+    statements: Object.freeze(["select 428"]),
+    version: "20261117234325",
+  }),
+  Object.freeze({
+    filename: "20261117235407_show_candidate_pack_history.sql",
+    name: "show_candidate_pack_history",
+    statements: Object.freeze(["select 429"]),
+    version: "20261117235407",
+  }),
+  Object.freeze({
+    filename: "20261118002151_qualify_pack_repeats_in_current_search.sql",
+    name: "qualify_pack_repeats_in_current_search",
+    statements: Object.freeze(["select 430"]),
+    version: "20261118002151",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4595,8 +4722,8 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261116101100");
-    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261101021046");
+    assert.equal(MAX_SCHEMA_REVISION, "20261118002151");
+    assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
       verifyHostedReleaseCompatibility(production, inventory),

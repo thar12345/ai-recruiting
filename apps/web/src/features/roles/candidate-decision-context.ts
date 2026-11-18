@@ -7,6 +7,13 @@ import { z } from "zod";
 
 import type { SourcingResultsDecisionPresentation } from "@/features/roles/sourcing-results-view-model";
 
+/** A duplicate is decided on another run, but the pack must prove where the
+ * Member saw it. The pack action checks these fields before stripping them. */
+export const duplicatePackDecisionFields = {
+  packId: "contextPackId",
+  resultId: "contextPackResultId",
+} as const;
+
 /**
  * PRO-344. The form fields that carry where a row sat from the results screen
  * to the Approve and Reject Server Actions. This list is the one place that

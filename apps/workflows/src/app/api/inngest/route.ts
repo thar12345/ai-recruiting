@@ -10,6 +10,7 @@ import {
   sendingReleaseStoreFor,
   providerIdempotencyFor,
   sendingWebhookRecoveryStoreFor,
+  sendingSyncStoreFor,
 } from "@provena/database";
 import {
   createOpenAIRoleBrainExtractor,
@@ -40,6 +41,8 @@ import {
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { workflowsLogger } from "../../../observability";
+import { createConnectClientMailboxes } from "../../../inngest/connect-client-mailboxes";
+import { createClientMailboxProviders } from "../../../lib/client-mailboxes";
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createA2OutboxDispatcher } from "../../../inngest/a2-outbox-dispatcher";
 import { createInngestClient } from "../../../inngest/client";
@@ -232,6 +235,7 @@ function createHandlers(config: WorkflowsConfig) {
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
   const triageReply = createTriageReplySendPort(config, { fetchApi: fetch });
+  const clientMailboxProviders = createClientMailboxProviders(config);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
     telemetry: instantlyTelemetry,
@@ -439,6 +443,22 @@ function createHandlers(config: WorkflowsConfig) {
         ),
         createRedactWebhookPayloads(client, database),
         createRedactAgentTranscripts(client, database),
+        createConnectClientMailboxes(
+          client,
+          database,
+          clientMailboxProviders.oauth,
+          clientMailboxProviders.disconnect,
+          {
+            store: sendingSyncStoreFor(database),
+            provider: sendingInfrastructure,
+            alerts: database,
+            idempotency: providerIdempotencyFor(database),
+            telemetry: {
+              record: (name, fields) => workflowsLogger.info(fields, name),
+            },
+          },
+          clientMailboxProviders.available,
+        ),
         createRedactFilteredProfileSnapshots(client, database),
         createDrawSourcingLabelSamples(client, database),
         createProviderCampaignControl(client, sendingDayControl),

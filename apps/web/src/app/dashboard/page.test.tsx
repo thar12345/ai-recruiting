@@ -11,22 +11,22 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireMember: mocks.requireMember,
 }));
 
-import Home from "./page";
+import Dashboard from "./page";
 
-describe("landing", () => {
+describe("dashboard entry", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.requireMember.mockResolvedValue({});
   });
 
   it("sends a Member to the chat", async () => {
-    await Home();
+    await Dashboard();
     expect(mocks.redirect).toHaveBeenCalledExactlyOnceWith("/chat");
   });
 
   it("checks the Member before redirecting", async () => {
     mocks.requireMember.mockRejectedValue(new Error("redirect"));
-    await expect(Home()).rejects.toThrow("redirect");
+    await expect(Dashboard()).rejects.toThrow("redirect");
     expect(mocks.redirect).not.toHaveBeenCalled();
   });
 });

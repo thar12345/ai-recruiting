@@ -392,15 +392,16 @@ function PackPanelBody({
   const approvedHere = hereRows.filter(
     (row) => saves.decisionFor(row.resultId)?.action === "approve",
   ).length;
-  const rejectedHere = hereRows.length - approvedHere;
   const counts = {
-    approved: data.counts.approved + approvedHere,
+    decided: data.counts.decided + hereRows.length,
     matches:
       data.counts.matches - (data.tab === "matches" ? hereRows.length : 0),
     nearMisses:
       data.counts.nearMisses -
       (data.tab === "near_misses" ? hereRows.length : 0),
-    rejected: data.counts.rejected + rejectedHere,
+    previouslySeen:
+      data.counts.previouslySeen -
+      (data.tab === "previously_seen" ? hereRows.length : 0),
   };
 
   const selectedId =
@@ -525,7 +526,7 @@ function PackPanelBody({
         setDetailOpen(docked);
         host?.setPlace({ candidateId: null, tab });
       }}
-      outreachApprovedHere={approvedHere}
+      outreachApprovedHere={data.tab === "previously_seen" ? 0 : approvedHere}
       presentationFor={presentationFor}
       rejectTriggerRef={reject}
       rows={rows}

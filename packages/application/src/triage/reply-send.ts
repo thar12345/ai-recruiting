@@ -58,6 +58,7 @@ export type TriageReplySendRequestRefusal =
  * the provider call; a refusal there settles the send `refused`.
  */
 export const triageReplySendClaimRefusals = Object.freeze([
+  "mailbox_daily_limit",
   "mailbox_unusable",
   "person_suppressed",
   "provider_disconnected",

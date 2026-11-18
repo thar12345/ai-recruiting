@@ -70,6 +70,8 @@ function readyBrief() {
       description: null,
       quantifier: "any" as const,
     },
+    citations: [],
+    skipReason: null,
     source: "member" as const,
     status: "answered" as const,
   };
@@ -87,6 +89,8 @@ function readyBrief() {
             relocationOk: null,
             workMode: "any" as const,
           },
+          citations: [],
+          skipReason: null,
           source: "member" as const,
           status: "answered" as const,
         },
@@ -98,6 +102,8 @@ function readyBrief() {
             maxYears: null,
             minYears: null,
           },
+          citations: [],
+          skipReason: null,
           source: "member" as const,
           status: "answered" as const,
         },
@@ -110,8 +116,10 @@ function readyBrief() {
 
 const proposeSearchInput = {
   preferences: [],
+  prompt: [
+    { source: "member", text: "Staff engineers for payments platforms." },
+  ],
   roleId: ids.roleA1,
-  summary: "Staff engineers for payments platforms.",
   variants: [{ numResults: 20, query: "staff engineers building payments" }],
 };
 
@@ -475,49 +483,176 @@ describe("a normal turn", () => {
     }
   });
 
-  it("binds a company lookup to its own turn and call, and closes the tool when the gate is closed", async () => {
-    const script = [
-      {
-        toolCalls: [
-          {
-            input: {
-              numResults: 5,
-              query: "payments infrastructure startups",
+  it("binds a company lookup to its own turn and call while the paid search gate is closed", async () => {
+    const { handle, lookups, settled, store } = setup(
+      [
+        {
+          toolCalls: [
+            {
+              input: {
+                numResults: 5,
+                query: "payments infrastructure startups",
+              },
+              toolName: "company_lookup",
             },
-            toolName: "company_lookup",
-          },
-        ],
-      },
-      { text: ["I found one."] },
-    ];
-    const open = setup(script, {
-      overrides: { openGates: () => ["exa_search"] },
-    });
-    const response = await open.handle(post());
+          ],
+        },
+        { text: ["I found one."] },
+      ],
+      {},
+    );
+    const response = await handle(post());
     await response.text();
-    await open.settled();
+    await settled();
 
-    expect(open.lookups).toEqual([
+    expect(lookups).toEqual([
       {
         correlationId: testUuid(7001),
         request: {
           numResults: 5,
           query: "payments infrastructure startups",
-          toolCallId: open.store.toolCalls[0]?.toolCallId,
-          turnId: open.store.turns[0]?.id,
+          toolCallId: store.toolCalls[0]?.toolCallId,
+          turnId: store.turns[0]?.id,
         },
       },
     ]);
-    expect(open.store.toolCalls[0]?.resultJson).toMatchObject({
+    expect(store.toolCalls[0]?.resultJson).toMatchObject({
       data: { companies: [{ providerCompanyId: "northwind" }] },
       status: "ok",
     });
+  });
 
-    const closed = setup(script);
-    await (await closed.handle(post())).text();
-    await closed.settled();
-    expect(closed.lookups).toEqual([]);
-    expect(closed.store.toolCalls).toEqual([]);
+  it("saves the target companies a Member names from their own lookups while the paid search gate is closed", async () => {
+    const named = [
+      { name: "Northwind Synthetic", providerCompanyId: "northwind" },
+      { name: "Contoso Synthetic", providerCompanyId: "contoso" },
+      { name: "Fabrikam Synthetic", providerCompanyId: "fabrikam" },
+    ];
+    const lookupInput = (company: { name: string }) => ({
+      input: { numResults: 3, query: company.name },
+      toolName: "company_lookup",
+    });
+    const flat = {
+      any: null,
+      companies: named,
+      countryCodes: null,
+      currency: null,
+      degreeLevels: null,
+      description: null,
+      fields: null,
+      fundingStages: null,
+      highGrowth: null,
+      industries: null,
+      leadsTeam: null,
+      levels: null,
+      max: null,
+      maxYears: null,
+      min: null,
+      minTotalRaisedUsd: null,
+      minYears: null,
+      mustHaves: null,
+      note: null,
+      places: null,
+      quantifier: "current",
+      relocationOk: null,
+      schools: null,
+      workMode: null,
+    };
+    const lookups: AgentCompanyLookupRequest[] = [];
+    const { handle, settled, store, tools } = setup(
+      [
+        {
+          toolCalls: [
+            { input: { roleId: ids.roleA1 }, toolName: "sourcing_get_brief" },
+          ],
+        },
+        { toolCalls: named.map(lookupInput) },
+        {
+          toolCalls: [
+            {
+              input: {
+                changes: [
+                  {
+                    answer: flat,
+                    educationRequiredBy: null,
+                    item: "target_companies",
+                    origin: "member",
+                    roleBrainCitations: null,
+                    roleBrainOrdinal: null,
+                    status: "answered",
+                  },
+                ],
+                expectedVersion: 1,
+                roleId: ids.roleA1,
+              },
+              toolName: "sourcing_update_brief",
+            },
+          ],
+        },
+        { text: ["Added all three."] },
+      ],
+      {
+        overrides: {
+          companyLookup: async (request) => {
+            lookups.push(request);
+            const company = named.find(
+              (candidate) => candidate.name === request.query,
+            );
+            return company === undefined
+              ? { code: "unavailable", outcome: "failed" }
+              : {
+                  companies: [
+                    {
+                      description: null,
+                      foundedYear: null,
+                      fundingTotalUsd: null,
+                      headcount: null,
+                      headquarters: null,
+                      latestRound: null,
+                      ...company,
+                    },
+                  ],
+                  droppedCount: 0,
+                  outcome: "found",
+                };
+          },
+        },
+        tools: {
+          groundedCompanies: named,
+          sourcingBriefVersions: [
+            { briefJson: emptySourcingBrief(null), source: "member" },
+          ],
+        },
+      },
+    );
+    const response = await handle(
+      post(
+        body({
+          focus: { companyId: ids.companyA, roleId: ids.roleA1 },
+          message: "Target Northwind, Contoso and Fabrikam Synthetic.",
+        }),
+      ),
+    );
+    await response.text();
+    await settled();
+
+    expect(store.turns[0]).toMatchObject({ status: "succeeded" });
+    expect(lookups).toEqual(
+      named.map((company, index) => ({
+        numResults: 3,
+        query: company.name,
+        toolCallId: store.toolCalls[index + 1]?.toolCallId,
+        turnId: store.turns[0]?.id,
+      })),
+    );
+    expect(new Set(lookups.map((lookup) => lookup.toolCallId)).size).toBe(3);
+    expect(tools.sourcingBriefVersions).toHaveLength(2);
+    expect(
+      tools.sourcingBriefVersions[1]?.briefJson.items.target_companies,
+    ).toMatchObject({
+      answer: { companies: named },
+      status: "answered",
+    });
   });
 
   it("offers and runs the paid search tool only while the gate is open", async () => {

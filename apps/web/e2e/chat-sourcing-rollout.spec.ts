@@ -8,6 +8,7 @@ import { test as authenticatedTest } from "./authenticated-test";
 import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
+import { createStoredRoleFixture } from "./roles-dashboard-fixture";
 import {
   createRoleCandidatesFixture,
   type RoleCandidatesFixture,
@@ -167,6 +168,40 @@ test.describe("the Sourcing tab of every active Member", () => {
       contentType: "image/png",
       path: phone,
     });
+  });
+
+  test("offers no way into a chat while the Role Brain is not approved", async ({
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    test.slow();
+    const role = await createStoredRoleFixture(syntheticSession.ids.memberId);
+
+    for (const viewport of [
+      { height: 900, width: 1440 },
+      { height: 844, width: 390 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await openSourcingTab(page, role.roleId);
+      const region = await landing(page);
+
+      await expect(
+        region.getByRole("status").filter({ hasText: landingCopy.locked }),
+      ).toBeVisible();
+      await expect(
+        region.getByRole("link", { name: landingCopy.start }),
+      ).toHaveCount(0);
+      await expect(
+        region.getByRole("link", { name: landingCopy.continue }),
+      ).toHaveCount(0);
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+      await expectNoAccessibilityViolations({
+        attachmentName: `sourcing-landing-locked-${viewport.width}-axe`,
+        page,
+        testInfo,
+      });
+      expect(await hasHorizontalOverflow(page)).toBe(false);
+    }
   });
 
   test("starts a chat with the Company and Role preselected, then continues the newest one", async ({

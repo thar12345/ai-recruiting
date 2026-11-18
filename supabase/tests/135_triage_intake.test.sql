@@ -462,7 +462,7 @@ select pg_temp.reply(8, 'r8', 'Yes, let us talk on Tuesday.', false, now() - int
 select pg_temp.reply(9, 'r9', 'Please call me.', false, now() - interval '3 hours');
 select pg_temp.reply(10, 'r10', 'Not now, thanks.', false, now() - interval '3 hours');
 select pg_temp.reply(11, 'r11a', 'Tell me more.', false, now() - interval '3 hours');
-select pg_temp.unmatched('u1', 'nobody@unrouted.example.test', 'stranger@example.test',
+select pg_temp.unmatched('u1', (select mailbox_address from ts where slot = 1), 'stranger@example.test',
   now() - interval '2 hours');
 set local role provena_migrator;
 

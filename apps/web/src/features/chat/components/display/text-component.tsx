@@ -9,9 +9,9 @@ export function TextComponent({
   component,
 }: Readonly<{ component: TextComponent }>) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-3">
       {component.paragraphs.map((paragraph, index) => (
-        <p className="type-body break-words" key={index}>
+        <p className="type-reading break-words" key={index}>
           <CitedText text={paragraph} />
         </p>
       ))}

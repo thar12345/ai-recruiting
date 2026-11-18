@@ -215,9 +215,13 @@ describe("in-memory Exa scan port", () => {
     assert.equal(run.continuationSource().cursorState, "provider_exhausted");
   });
 
-  it("stops on pool_exhausted when a variant finds nobody the run had not seen", async () => {
+  it("continues the plan if a variant finds only repeats", async () => {
     const run = scanRun({ variantCap: 4 });
-    const search = scriptedSearch([{ people: ["a", "b"] }, { people: ["a"] }]);
+    const search = scriptedSearch([
+      { people: ["a", "b"] },
+      { people: ["a"] },
+      { people: ["c"] },
+    ]);
     const outcome = await runInMemoryExaScan(
       run,
       exaOnly(search),
@@ -229,8 +233,7 @@ describe("in-memory Exa scan port", () => {
       outcome: "completed",
       stopReason: "pool_exhausted",
     });
-    // The third variant was never issued.
-    assert.equal(search.requests.length, 2);
+    assert.equal(search.requests.length, 4);
   });
 
   it("stops on target_reached once Matches meet the request", async () => {

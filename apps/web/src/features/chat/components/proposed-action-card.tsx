@@ -14,9 +14,11 @@ import { JobStatusCard } from "@/features/chat/components/job-status-card";
 import { executedRunId } from "@/features/chat/job-watch-view-model";
 import {
   ProposedActionCardView,
+  type ProposedActionBodyState,
   type ProposedActionCardLoad,
   type ProposedActionNotice,
   type ProposedActionOutcomeKind,
+  type SearchApproval,
 } from "@/features/chat/components/proposed-action-card-view";
 import type { LoadProposedActionState } from "@/features/chat/proposal-action-state";
 import {
@@ -63,14 +65,17 @@ export function ProposedActionCard({
   onSend,
   outcomeKind,
   proposalId,
+  searchApproval,
   sendDisabled,
 }: Readonly<{
-  children: ReactNode;
+  children: ReactNode | ((state: ProposedActionBodyState) => ReactNode);
   itemLabels?: Readonly<Record<string, string>> | undefined;
   onSend: (message: string) => void;
   /** Whose words describe how the proposal ended; the search's are the default. */
   outcomeKind?: ProposedActionOutcomeKind | undefined;
   proposalId: string;
+  /** Set for a search proposal, which is approved and can be changed. */
+  searchApproval?: SearchApproval | undefined;
   sendDisabled: boolean;
 }>) {
   const t = useTranslations("Product.Chat.proposal");
@@ -286,6 +291,7 @@ export function ProposedActionCard({
         }}
         onToggleItem={toggleItem}
         remainingMs={remainingMs}
+        searchApproval={searchApproval}
         sendDisabled={sendDisabled}
         submitting={submitting}
       >

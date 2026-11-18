@@ -251,7 +251,11 @@ async function processOne(
       return { reasonCode: reduced.errorCode, summary: "pendingConsumer" };
     }
     const inboxOutcome =
-      reduced.outcome === "durably_unresolved" ? "unmatched" : "applied";
+      reduced.outcome === "ignored"
+        ? "informational"
+        : reduced.outcome === "durably_unresolved"
+          ? "unmatched"
+          : "applied";
     const finalized = await database.finalizeSendingWebhook({
       claimToken: delivery.claimToken,
       id: delivery.id,
@@ -261,6 +265,8 @@ async function processOne(
     if (finalized === "claim_lost") {
       return { reasonCode: "webhook_claim_lost", summary: "claimLost" };
     }
+    if (reduced.outcome === "ignored")
+      return { reasonCode: null, summary: "informational" };
     return reduced.outcome === "durably_unresolved"
       ? {
           reasonCode: reduced.reasonCode ?? "sending_identity_unmatched",
@@ -295,6 +301,18 @@ async function processOne(
     stepOrdinal: parsed.value.stepOrdinal,
     webhookInboxId: delivery.id,
   });
+
+  if (observation.outcome === "ignored") {
+    const finalized = await database.finalizeSendingWebhook({
+      claimToken: delivery.claimToken,
+      id: delivery.id,
+      now,
+      outcome: "informational",
+    });
+    return finalized === "claim_lost"
+      ? { reasonCode: "webhook_claim_lost", summary: "claimLost" }
+      : { reasonCode: null, summary: "informational" };
+  }
 
   let pendingReason: string | null = null;
 

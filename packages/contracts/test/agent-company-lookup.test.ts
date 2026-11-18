@@ -80,6 +80,20 @@ describe("the company lookup response", () => {
     }
   });
 
+  it("keeps the domain optional so a stored result from before it still parses", () => {
+    const found = (companies: readonly unknown[]) =>
+      agentCompanyLookupResponseSchema.safeParse({
+        companies,
+        droppedCount: 0,
+        outcome: "found",
+      }).success;
+    expect(found([company])).toBe(true);
+    expect(found([{ ...company, domain: null }])).toBe(true);
+    expect(found([{ ...company, domain: "warp-synthetic.test" }])).toBe(true);
+    expect(found([{ ...company, domain: "" }])).toBe(false);
+    expect(found([{ ...company, domain: "x".repeat(101) }])).toBe(false);
+  });
+
   it("refuses a company without a usable id or name, with an extra field or in a list too long", () => {
     const found = (companies: readonly unknown[]) =>
       agentCompanyLookupResponseSchema.safeParse({

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ClientMailboxesData } from "@/features/outreach/client-mailbox-view";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -66,13 +67,18 @@ export type OutreachScreenProps = {
   campaignSending?: CampaignSendingStateData;
   mailboxHealth?: RoleMailboxHealthView;
   members: ReactNode;
+  clientMailboxes?: ClientMailboxesData;
 };
 
 function SendingSetup({
   dialog,
   roleArchived,
   sending,
+  clientMailboxes,
+  companySlug,
 }: {
+  clientMailboxes: ClientMailboxesData | undefined;
+  companySlug: string;
   dialog: OutreachDialog | undefined;
   roleArchived: boolean;
   sending: OutreachSendingData;
@@ -81,6 +87,8 @@ function SendingSetup({
   if (sending.status === "not_found") return <SendingSetupMissingRoleCard />;
   return (
     <SendingSetupCard
+      clientMailboxes={clientMailboxes ?? { status: "unavailable" }}
+      companySlug={companySlug}
       openOrderDialog={dialog === "order"}
       roleArchived={roleArchived}
       view={sending.view}
@@ -200,6 +208,7 @@ export function OutreachScreen({
   companySlug,
   dialog,
   members,
+  clientMailboxes,
   roleStatus,
   roleTitle,
   sequence,
@@ -240,6 +249,8 @@ export function OutreachScreen({
           dialog={dialog}
           roleArchived={roleArchived}
           sending={sending}
+          clientMailboxes={clientMailboxes}
+          companySlug={companySlug}
         />
         <Sequence
           campaignControlsRuntimeAvailable={campaignControlsRuntimeAvailable}

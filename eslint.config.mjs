@@ -81,14 +81,17 @@ const agentToolNeverImports = {
 const agentToolConfirmationImports = {
   name: "@provena/application",
   importNames: [
+    "activateRole",
+    "activateRoleForSourcing",
     "approveAndRunSourcingProposal",
     "approveReviewedCandidate",
+    "archiveRole",
     "rejectReviewedCandidate",
     "requestExaSourcingRun",
     "requestSourcingRun",
   ],
   message:
-    "Only the confirmation subpath may start a sourcing run or decide a candidate; a tool can only propose.",
+    "Only the confirmation subpath may start a sourcing run, decide a candidate or change a Role's status; a tool can only propose.",
 };
 
 /** The one import path to the confirm and settle doors, apart from the tool package's own subpath. */

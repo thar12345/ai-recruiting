@@ -116,13 +116,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const tabNames = (tab: "approved" | "matches" | "near" | "rejected") =>
-  ({
-    approved: /^Approved \(/u,
-    matches: /^Matches \(/u,
-    near: /^Near misses \(/u,
-    rejected: /^Rejected \(/u,
-  })[tab];
+const decidedTabName = /^Decided \(/u;
 
 async function ready() {
   return screen.findByRole("list", { name: "Candidates" });
@@ -140,8 +134,10 @@ describe("reading a pack", () => {
       "true",
     );
     expect(screen.getByRole("tab", { name: "Near misses (2)" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Approved (1)" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Rejected (1)" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Decided (2)" })).toBeVisible();
+    expect(
+      screen.getByRole("tab", { name: "Previously seen (0)" }),
+    ).toBeVisible();
     expect(within(list).getAllByRole("button")).toHaveLength(3);
     expect(
       screen.getByRole("heading", { level: 2, name: "Run 2 candidates" }),
@@ -176,17 +172,17 @@ describe("reading a pack", () => {
     await ready();
     const before = history.length;
     await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: "Approved (1)" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Decided (2)" }));
     });
     await waitFor(() => {
       expect(
         requests.filter((url) => url.includes("/packs/")).at(-1),
-      ).toContain("tab=approved");
+      ).toContain("tab=decided");
     });
-    expect(new URLSearchParams(location.search).get("tab")).toBe("approved");
+    expect(new URLSearchParams(location.search).get("tab")).toBe("decided");
     expect(history.length).toBe(before);
     expect(
-      await screen.findByRole("tab", { name: tabNames("approved") }),
+      await screen.findByRole("tab", { name: decidedTabName }),
     ).toHaveAttribute("aria-selected", "true");
   });
 
@@ -287,10 +283,10 @@ describe("showing more candidates", () => {
       fireEvent.click(screen.getByRole("button", { name: moreText }));
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("tab", { name: "Approved (1)" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Decided (2)" }));
     });
     const approved = await screen.findByRole("tab", {
-      name: tabNames("approved"),
+      name: decidedTabName,
     });
     await waitFor(() =>
       expect(approved).toHaveAttribute("aria-selected", "true"),
@@ -301,11 +297,12 @@ describe("showing more candidates", () => {
       release();
       await gate;
     });
-    expect(
-      screen.getByRole("tab", { name: tabNames("approved") }),
-    ).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: decidedTabName })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     const list = screen.getByRole("list", { name: "Candidates" });
-    expect(within(list).getAllByRole("button")).toHaveLength(1);
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: moreText })).toBeNull();
   });
 });
@@ -439,10 +436,12 @@ describe("what a candidate may be offered", () => {
   });
 
   it("says a decided tab is empty in words", async () => {
-    answers = { rejected: { counts: { rejected: 0 }, rows: [] } };
-    openAt({ tab: "rejected" });
+    answers = { decided: { counts: { decided: 0 }, rows: [] } };
+    openAt({ tab: "decided" });
     renderPanel();
-    expect(await screen.findByText("No one rejected yet.")).toBeVisible();
+    expect(
+      await screen.findByText("No candidates have been approved or rejected."),
+    ).toBeVisible();
   });
 });
 
@@ -474,6 +473,40 @@ const approved = {
 };
 
 describe("deciding", () => {
+  it("keeps the displayed pack and repeat row when submitting to the earlier review row", async () => {
+    const row = packPanelRowFixture(1);
+    if (row.review === null) throw new Error("expected review facets");
+    const earlier = {
+      runId: packPanelIds.result(14),
+      resultId: packPanelIds.result(15),
+    };
+    answers = {
+      previously_seen: {
+        counts: { previouslySeen: 1 },
+        rows: [
+          {
+            ...row,
+            eligibility: "duplicate",
+            review: { ...row.review, decisionRow: earlier },
+          },
+        ],
+      },
+    };
+    mocks.approve.mockResolvedValue(approved);
+    openAt({ tab: "previously_seen" });
+    renderPanel();
+    await ready();
+    await approveFirst();
+
+    const posted = mocks.approve.mock.calls[0]?.[1] as FormData;
+    expect(Object.fromEntries(posted.entries())).toMatchObject({
+      contextPackId: packPanelIds.pack,
+      contextPackResultId: row.resultId,
+      runId: earlier.runId,
+      resultId: earlier.resultId,
+    });
+  });
+
   it("posts a version 5 context naming the chat, the turn and the tool call, and moves the row out of Matches at once", async () => {
     let settle: (value: unknown) => void = () => undefined;
     mocks.approve.mockImplementation(
@@ -507,7 +540,7 @@ describe("deciding", () => {
       within(list).queryByRole("button", { name: /Ada Lovelace/u }),
     ).toBeNull();
     expect(screen.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Approved (2)" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Decided (3)" })).toBeVisible();
     expect(
       screen.getByRole("heading", { level: 3, name: "Grace Hopper" }),
     ).toBeVisible();
@@ -529,7 +562,7 @@ describe("deciding", () => {
     const before = requests.filter((url) => url.includes("/packs/")).length;
     answers = {
       matches: {
-        counts: { approved: 2, matches: 2 },
+        counts: { decided: 3, matches: 2 },
         rows: [2, 3].map((index) => packPanelRowFixture(index)),
       },
     };
@@ -540,7 +573,7 @@ describe("deciding", () => {
       );
     });
     expect(
-      await screen.findByRole("tab", { name: "Approved (2)" }),
+      await screen.findByRole("tab", { name: "Decided (3)" }),
     ).toBeVisible();
     expect(screen.getByRole("tab", { name: "Matches (2)" })).toBeVisible();
   });
@@ -557,7 +590,7 @@ describe("deciding", () => {
       ).toBeVisible();
     });
     expect(screen.getByRole("tab", { name: "Matches (3)" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Approved (1)" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Decided (2)" })).toBeVisible();
     expect(screen.getByRole("alert")).toBeVisible();
     expect(
       screen.getByRole("heading", { level: 3, name: "Ada Lovelace" }),
@@ -688,13 +721,13 @@ describe("the keyboard", () => {
 describe("the outreach suggestion", () => {
   it("links the Role's Outreach page for the approved who are not suppressed, and says who is left out", async () => {
     answers = {
-      approved: {
+      decided: {
         approvedCount: 3,
         approvedSuppressedCount: 1,
-        tab: "approved",
+        tab: "decided",
       },
     };
-    openAt({ tab: "approved" });
+    openAt({ tab: "decided" });
     renderPanel();
     await ready();
     expect(screen.getByText("Draft outreach for these 2?")).toBeVisible();

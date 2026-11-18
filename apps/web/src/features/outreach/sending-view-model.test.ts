@@ -31,6 +31,9 @@ function inbox(
   overrides: Partial<SendingInboxSnapshot> = {},
 ): SendingInboxSnapshot {
   return Object.freeze({
+    origin: "provisioned",
+    clientConnectionStatus: null,
+    haltedAt: null,
     email: "sarah@warpcareers.com",
     healthScore: 96,
     hasSent: false,
@@ -133,6 +136,37 @@ function viewFor(input: RoleOutreachSetupSnapshot) {
 }
 
 describe("the Outreach sending view model", () => {
+  it("projects a connected inbox without a domain or a warmup timeline", () => {
+    const view = viewFor(
+      snapshot({
+        domain: null,
+        policy: {
+          inboxDailySendCap: 150,
+          minimumHealthScore: 90,
+          minimumWarmupHours: 96,
+        },
+        inboxes: [
+          inbox({
+            origin: "client_connected",
+            clientConnectionStatus: "connected",
+            slowRampEnabled: false,
+            providerReportedDailyCap: 75,
+            warmupEnabled: false,
+            warmupStartedAt: null,
+          }),
+        ],
+      }),
+    );
+    expect(view.domain).toBeNull();
+    expect(view.inboxes[0]).toMatchObject({
+      origin: "client_connected",
+      sendable: true,
+      safeToSendAt: null,
+      timeProgress: null,
+      effectiveDailyCap: 75,
+    });
+    expect(view.summaryLine).toMatchObject({ kind: "ready", mailboxCount: 1 });
+  });
   it("crosses the server boundary with no bigint and no Date", () => {
     const view = viewFor(snapshot());
 

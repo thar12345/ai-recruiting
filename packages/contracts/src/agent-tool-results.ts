@@ -1,8 +1,11 @@
 import {
   candidateReviewStandardReasonCodes,
+  companyBrainSections,
   roleDashboardFilters,
   roleLifecycleStatuses,
   sourcingBriefItemKeys,
+  sourcingBriefReadinessBlockers,
+  sourcingBriefV1ItemKeys,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -16,7 +19,8 @@ import {
   sourcingBriefLocationAnswerSchema,
   sourcingBriefQuantifiers,
   sourcingBriefSeniorityAnswerSchema,
-  sourcingBriefV1Schema,
+  sourcingBriefStoredSchema,
+  sourcingQuestionResultCardSchema,
 } from "./sourcing-brief.ts";
 import {
   candidateDecisionBatchDecisions,
@@ -24,6 +28,11 @@ import {
   candidateDecisionBatchReasonCodeSchema,
 } from "./candidate-decision-batch.ts";
 import { sourcingQueryPlanMaximumVariants } from "./sourcing-checklist.ts";
+import {
+  sourcingPromptTextMaximumLength,
+  sourcingProposalMaximumAdditions,
+  validateProposalAdditions,
+} from "./sourcing-chat-components.ts";
 
 /**
  * The closed set of result kinds an agent tool can declare. The chat renderer
@@ -34,6 +43,7 @@ export const toolResultKinds = Object.freeze([
   "member_identity",
   "company_list",
   "company_detail",
+  "company_brain",
   "role_list",
   "role_choice",
   "role_draft",
@@ -53,6 +63,10 @@ export const toolResultKinds = Object.freeze([
   "sourcing_find_more_proposal",
   "sourcing_feedback",
   "candidate_decision_proposal",
+  "role_activation_proposal",
+  "role_archive_proposal",
+  "company_create_proposal",
+  "role_transcript_request",
 ] as const);
 
 export type ToolResultKind = (typeof toolResultKinds)[number];
@@ -123,6 +137,8 @@ const packRequirementMaximum = 12;
 /** Candidates of one band a pack carries. */
 const packBandCandidateMaximum = 50;
 const briefItemMaximum = 80;
+/** A Company Brain holds at most 10 items in each of its 9 sections. */
+const companyBrainItemMaximum = 90;
 const briefItemTextMaximum = 600;
 const briefJobDescriptionTextMaximum = 8_000;
 
@@ -158,6 +174,8 @@ const packCandidate = z.strictObject({
 });
 
 const briefItem = z.strictObject({
+  /** The item's place within its section of the version, which a brief answer cites. Absent in results stored before PRO-604. */
+  ordinal: z.int().min(0).optional(),
   section: z.string().max(64),
   text: z.string().max(briefItemTextMaximum),
 });
@@ -189,6 +207,108 @@ const searchProposalCompanies = z.strictObject({
   quantifier: z.enum(sourcingBriefQuantifiers),
   total: z.int().min(0).max(50),
 });
+
+/** Who wrote a part of a search prompt, when it is not the Member's own words. */
+export const searchPromptSources = ["inferred", "role_brain"] as const;
+
+/**
+ * A character range of the prompt text the Member did not write, in UTF-16
+ * code units: the unit `String.prototype.slice` and the web's rendering count
+ * in. `inferred` is what the agent added; `role_brain` is what the Role Brain
+ * already said.
+ */
+export const searchPromptAdditionSchema = z.strictObject({
+  end: z.int().min(0),
+  source: z.enum(searchPromptSources),
+  start: z.int().min(0),
+});
+
+export type SearchPromptAddition = z.infer<typeof searchPromptAdditionSchema>;
+
+const searchProposalFields = {
+  companyName: z.string(),
+  costCapMicroUsd: z.int().min(0),
+  expiresAt: z.iso.datetime({ offset: true }),
+  proposalId: z.guid(),
+  requestedMatchCount: z.int().min(1),
+  roleId: z.guid(),
+  roleTitle: z.string(),
+};
+
+function searchProposalFitsItsCard(proposal: object): boolean {
+  return (
+    searchProposalEncoder.encode(JSON.stringify(proposal)).length <=
+    searchProposalMaximumBytes
+  );
+}
+
+const searchProposalTooLarge = {
+  message: "The proposal is too large for its card.",
+};
+
+/**
+ * The paid search the agent proposes for a ready brief, as a prompt in the
+ * Member's words: the text, and which ranges of it the agent added or the Role
+ * Brain supplied. The search lines sent to the provider are not part of it.
+ * Nothing runs until the Member approves the card.
+ */
+export const sourcingSearchProposalDataSchema = z
+  .strictObject({
+    ...searchProposalFields,
+    prompt: z
+      .strictObject({
+        additions: z
+          .array(searchPromptAdditionSchema)
+          .max(sourcingProposalMaximumAdditions),
+        promptText: z
+          .string()
+          .min(1)
+          .max(sourcingPromptTextMaximumLength)
+          .refine((value) => value.trim().length > 0, {
+            message: "The prompt text must not be blank.",
+          }),
+      })
+      .superRefine(validateProposalAdditions),
+  })
+  .refine(searchProposalFitsItsCard, searchProposalTooLarge);
+
+/**
+ * The search proposal as it was stored before it carried a prompt: the brief
+ * lines and the search lines. Rows written then still read, and render without
+ * a prompt.
+ */
+const legacySourcingSearchProposalDataSchema = z
+  .strictObject({
+    brief: z.strictObject({
+      education: sourcingBriefEducationAnswerSchema.nullable(),
+      educationRequired: z.boolean(),
+      excludedCompanies: searchProposalCompanies,
+      location: sourcingBriefLocationAnswerSchema,
+      mustHaves: z.array(z.string().min(1).max(200)).max(10),
+      seniority: sourcingBriefSeniorityAnswerSchema,
+      targetCompanies: searchProposalCompanies,
+      versionNumber: z.int().min(1),
+    }),
+    ...searchProposalFields,
+    searches: z
+      .array(
+        z.strictObject({
+          numResults: z.int().min(1).max(100),
+          query: z
+            .string()
+            .min(1)
+            .max(sourcingSearchProposalMaximumQueryLength),
+        }),
+      )
+      .min(1)
+      .max(sourcingQueryPlanMaximumVariants),
+  })
+  .refine(searchProposalFitsItsCard, searchProposalTooLarge);
+
+const storedSourcingSearchProposalDataSchema = z.union([
+  sourcingSearchProposalDataSchema,
+  legacySourcingSearchProposalDataSchema,
+]);
 
 /**
  * How many decisions came from each way of deciding. A decision the agent
@@ -229,6 +349,47 @@ const roleSetup = z.strictObject({
   schedulingConfigured: z.boolean(),
   slackChannelConfigured: z.boolean(),
   weeklyApprovalTarget: z.int().min(0),
+});
+
+/**
+ * One question about one brief item, the form the ask tool returns.
+ * `suggestions` are labels the agent proposes; one that names a company carries
+ * the provider id of a company a lookup in this chat returned.
+ */
+export const sourcingQuestionItemResultSchema = z.strictObject({
+  itemKey: z.enum(sourcingBriefV1ItemKeys),
+  progress: z.strictObject({
+    aboutTotal: z.int().min(0),
+    questionNumber: z.int().min(0),
+  }),
+  required: z.boolean(),
+  roleId: z.guid(),
+  skippable: z.boolean(),
+  suggestions: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1).max(100),
+        providerCompanyId: z.string().min(1).max(64).nullable(),
+      }),
+    )
+    .max(6),
+  toolCallId: z.guid(),
+  versionNumber: z.int().min(1),
+  whyAsking: z.string().min(1).max(160),
+});
+
+/**
+ * A card of one to three questions, each about a different item with its
+ * options, its recommended answer and where the recommendation came from.
+ * `toolCallId` names the call that asked it, so the card knows whether it is
+ * the question the brief is waiting on.
+ */
+export const sourcingQuestionCardResultSchema = z.strictObject({
+  kind: z.literal("card"),
+  questions: sourcingQuestionResultCardSchema,
+  roleId: z.guid(),
+  toolCallId: z.guid(),
+  versionNumber: z.int().min(1),
 });
 
 /**
@@ -280,6 +441,59 @@ export const toolResultDataSchemas = Object.freeze({
     roleCounts,
     slug: z.string(),
   }),
+  /**
+   * What a Company's Brain holds, read without a Role: its state, how many
+   * items each section has and masked item text. It carries no source, item id
+   * or stable key. `items` is the text the model asked for, or none when the
+   * Company has no Brain.
+   */
+  company_brain: z.strictObject({
+    company,
+    contentState: z.enum([
+      "absent",
+      "completed",
+      "empty",
+      "legacy_unverified",
+      "partial",
+    ]),
+    itemCount: z.int().min(0).max(companyBrainItemMaximum),
+    items: z
+      .array(
+        z.strictObject({
+          section: z.enum(companyBrainSections),
+          text: z.string().max(briefItemTextMaximum),
+        }),
+      )
+      .max(companyBrainItemMaximum),
+    research: z.enum([
+      "dead_lettered",
+      "failed",
+      "idle",
+      "not_started",
+      "pending",
+      "processing",
+      "retrying",
+      "stale",
+    ]),
+    /** The one section whose text the model asked for, or null for a summary. */
+    section: z.enum(companyBrainSections).nullable(),
+    sections: z
+      .array(
+        z.strictObject({
+          coverage: z.enum(["supported", "unknown"]),
+          itemCount: z.int().min(0).max(10),
+          section: z.enum(companyBrainSections),
+        }),
+      )
+      .max(companyBrainSections.length),
+    /**
+     * True when `items` is not every item asked for: the whole Brain in a
+     * summary, the one section when `section` is set. Items left out, or text
+     * cut, to keep the result small count.
+     */
+    truncated: z.boolean(),
+    versionNumber: z.int().min(1).nullable(),
+  }),
   company_list: z.strictObject({
     companies: z.array(
       z.strictObject({
@@ -309,51 +523,7 @@ export const toolResultDataSchemas = Object.freeze({
     }),
     versionNumber: z.int().min(1),
   }),
-  /**
-   * The paid search the agent proposes for a ready brief: what the search will
-   * require, the web searches it will run, the most it can spend and how many
-   * matches it asks for. Nothing runs until the Member confirms the card. The
-   * brief lines are what code built the requirements from, as the Member
-   * answered them.
-   */
-  sourcing_search_proposal: z
-    .strictObject({
-      brief: z.strictObject({
-        education: sourcingBriefEducationAnswerSchema.nullable(),
-        educationRequired: z.boolean(),
-        excludedCompanies: searchProposalCompanies,
-        location: sourcingBriefLocationAnswerSchema,
-        mustHaves: z.array(z.string().min(1).max(200)).max(10),
-        seniority: sourcingBriefSeniorityAnswerSchema,
-        targetCompanies: searchProposalCompanies,
-        versionNumber: z.int().min(1),
-      }),
-      companyName: z.string(),
-      costCapMicroUsd: z.int().min(0),
-      expiresAt: z.iso.datetime({ offset: true }),
-      proposalId: z.guid(),
-      requestedMatchCount: z.int().min(1),
-      roleId: z.guid(),
-      roleTitle: z.string(),
-      searches: z
-        .array(
-          z.strictObject({
-            numResults: z.int().min(1).max(100),
-            query: z
-              .string()
-              .min(1)
-              .max(sourcingSearchProposalMaximumQueryLength),
-          }),
-        )
-        .min(1)
-        .max(sourcingQueryPlanMaximumVariants),
-    })
-    .refine(
-      (proposal) =>
-        searchProposalEncoder.encode(JSON.stringify(proposal)).length <=
-        searchProposalMaximumBytes,
-      { message: "The proposal is too large for its card." },
-    ),
+  sourcing_search_proposal: storedSourcingSearchProposalDataSchema,
   /**
    * The paid continuation of a search the agent proposes: the next searches of
    * the same plan, as a new pack that carries the pack it continues. Nothing
@@ -374,6 +544,33 @@ export const toolResultDataSchemas = Object.freeze({
     proposalId: z.guid(),
     requestedMatchCount: z.int().min(1),
     roleId: z.guid(),
+    roleTitle: z.string(),
+  }),
+  /**
+   * The activation of a draft Role the agent proposes. The card shows the Role,
+   * its Company and the time zone activation will store, so confirming it is
+   * the review of that zone. Nothing changes until the Member confirms.
+   */
+  role_activation_proposal: z.strictObject({
+    companyName: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+    proposalId: z.guid(),
+    roleId: z.guid(),
+    roleTitle: z.string(),
+    timeZone: z.string().min(1).max(255),
+    /** Whether the zone is the Role's own or the one the Member named. */
+    timeZoneSource: z.enum(["role", "member"]),
+  }),
+  /**
+   * The archiving of a Role the agent proposes. Archiving is permanent: the
+   * card says so before the Member confirms, and nothing changes until then.
+   */
+  role_archive_proposal: z.strictObject({
+    companyName: z.string(),
+    expiresAt: z.iso.datetime({ offset: true }),
+    proposalId: z.guid(),
+    roleId: z.guid(),
+    roleStatus: z.enum(["draft", "active", "paused"]),
     roleTitle: z.string(),
   }),
   /**
@@ -404,7 +601,7 @@ export const toolResultDataSchemas = Object.freeze({
     standardReasons: z
       .array(
         z.strictObject({
-          briefItem: z.enum(sourcingBriefItemKeys),
+          briefItem: z.enum(sourcingBriefV1ItemKeys),
           code: z.enum(candidateReviewStandardReasonCodes),
           counts: feedbackCounts,
           direction: z.enum(["higher", "lower"]).nullable(),
@@ -456,6 +653,38 @@ export const toolResultDataSchemas = Object.freeze({
      * people past that read were never considered and may match it.
      */
     truncated: z.boolean(),
+  }),
+  /**
+   * A new client Company the agent proposes: the name, the domain the research
+   * will use and whether the client's agreement lets Provena train on its
+   * hiring decisions. Nothing is created and no research starts until the
+   * Member confirms the card.
+   */
+  company_create_proposal: z.strictObject({
+    expiresAt: z.iso.datetime({ offset: true }),
+    name: z.string().min(1).max(200),
+    primaryDomain: z.string().min(4).max(253).nullable(),
+    proposalId: z.guid(),
+    trainingUse: z.enum(["allowed", "denied"]),
+  }),
+  /**
+   * The Role a transcript is wanted for, so the chat can show a card where the
+   * Member pastes or uploads it. The result holds no transcript and nothing is
+   * written when it is made: the Member's submit on the card records the
+   * transcript and starts the extraction. `mode` says whether that extracts a
+   * first Role Brain or proposes changes to the current one.
+   */
+  role_transcript_request: z.strictObject({
+    company,
+    mode: z.enum(["extract", "refine"]),
+    roleBrainState: z.enum([
+      "absent",
+      "not_approved",
+      "approved",
+      "changed_since_approval",
+    ]),
+    roleId: z.guid(),
+    title: z.string(),
   }),
   member_identity: z.strictObject({
     displayName: z.string().nullable(),
@@ -523,7 +752,7 @@ export const toolResultDataSchemas = Object.freeze({
    * `progress`.
    */
   sourcing_brief: z.strictObject({
-    brief: sourcingBriefV1Schema,
+    brief: sourcingBriefStoredSchema,
     briefId: z.guid().nullable(),
     /**
      * What this save changed in an answer that was already given. Left out when
@@ -535,7 +764,21 @@ export const toolResultDataSchemas = Object.freeze({
       questionNumber: z.int().min(0),
     }),
     readiness: z.strictObject({
-      openRequiredItems: z.array(z.enum(sourcingBriefItemKeys)).max(7),
+      /** What stops a search: the Role Brain gate or a waiting question. Absent in results stored before PRO-604. */
+      blockers: z
+        .array(z.enum(sourcingBriefReadinessBlockers))
+        .max(sourcingBriefReadinessBlockers.length)
+        .optional(),
+      /** The in-play items still open, in the order asked. Absent in results stored before PRO-604. */
+      openItems: z
+        .array(z.enum(sourcingBriefItemKeys))
+        .max(sourcingBriefItemKeys.length)
+        .optional(),
+      /** The required items still open, as results stored before PRO-604 name them; new results omit it. */
+      openRequiredItems: z
+        .array(z.enum(sourcingBriefItemKeys))
+        .max(sourcingBriefItemKeys.length)
+        .optional(),
       ready: z.boolean(),
     }),
     roleId: z.guid(),
@@ -555,33 +798,14 @@ export const toolResultDataSchemas = Object.freeze({
     query: z.string().min(1).max(200),
   }),
   /**
-   * One question about one brief item, which the chat draws as a card the
-   * Member answers. `toolCallId` names the call that asked it, so the card knows
-   * whether it is the question the brief is waiting on. `suggestions` are labels
-   * the agent proposes; one that names a company carries the provider id of a
-   * company a lookup in this chat returned.
+   * What the brief asks the Member, which the chat draws as a card: one
+   * question about one item, or a card of up to three questions with a
+   * recommended answer each.
    */
-  sourcing_question: z.strictObject({
-    itemKey: z.enum(sourcingBriefItemKeys),
-    progress: z.strictObject({
-      aboutTotal: z.int().min(0),
-      questionNumber: z.int().min(0),
-    }),
-    required: z.boolean(),
-    roleId: z.guid(),
-    skippable: z.boolean(),
-    suggestions: z
-      .array(
-        z.strictObject({
-          label: z.string().min(1).max(100),
-          providerCompanyId: z.string().min(1).max(64).nullable(),
-        }),
-      )
-      .max(6),
-    toolCallId: z.guid(),
-    versionNumber: z.int().min(1),
-    whyAsking: z.string().min(1).max(160),
-  }),
+  sourcing_question: z.union([
+    sourcingQuestionItemResultSchema,
+    sourcingQuestionCardResultSchema,
+  ]),
   /**
    * How many of a run's judged Hidden people each requirement hid, by the
    * judge's verdict. Counts only: no person, no explanation, and no label for a
@@ -758,6 +982,7 @@ export const toolResultSchemas = Object.freeze({
   candidate_profile: toolResultEnvelopeSchema(
     toolResultDataSchemas.candidate_profile,
   ),
+  company_brain: toolResultEnvelopeSchema(toolResultDataSchemas.company_brain),
   company_detail: toolResultEnvelopeSchema(
     toolResultDataSchemas.company_detail,
   ),
@@ -784,6 +1009,18 @@ export const toolResultSchemas = Object.freeze({
   ),
   candidate_decision_proposal: toolResultEnvelopeSchema(
     toolResultDataSchemas.candidate_decision_proposal,
+  ),
+  role_activation_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_activation_proposal,
+  ),
+  role_archive_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_archive_proposal,
+  ),
+  company_create_proposal: toolResultEnvelopeSchema(
+    toolResultDataSchemas.company_create_proposal,
+  ),
+  role_transcript_request: toolResultEnvelopeSchema(
+    toolResultDataSchemas.role_transcript_request,
   ),
   sourcing_pack: toolResultEnvelopeSchema(toolResultDataSchemas.sourcing_pack),
   sourcing_pack_list: toolResultEnvelopeSchema(

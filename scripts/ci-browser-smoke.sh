@@ -19,7 +19,8 @@ run_selected() {
 
 case "${1:-}" in
   production)
-    run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop' 'Auth and keyboard access'
+    run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop|opens Google sign-in from the public home on the same origin' 'Auth and keyboard access'
+    run_selected playwright.config.ts e2e/app.spec.ts 'opens the chat from the signed-in home|renders the accessible roles workspace' 'Signed-in home'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'persists pasted and uploaded transcript versions through the private intake boundary' 'Persisted Role'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'imports client DNC CSV into the Company list at 320px' 'CSV suppression intake'
     run_selected playwright.config.ts e2e/company-brain.spec.ts 'shows eight research sections as readable bullets on desktop and mobile' 'Eight section Company Brain'
@@ -32,6 +33,7 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
     run_selected playwright.config.ts e2e/outreach-sending.spec.ts 'records a domain order without contacting a provider|renders the warmed state and still blocks on the other gates|reports Provena.s cap without offering a control' 'Sending capacity'
     run_selected playwright.config.ts e2e/candidate-stages.spec.ts 'records the stages and a final outcome from the Candidates tab and survives a reload' 'Candidate stages'
+    run_selected playwright.config.ts e2e/client-mailbox.spec.ts 'connects a company inbox without starting outreach at 320px$|reuses, transfers and disconnects a company inbox at 320px$' 'Client mailbox connection and reuse'
     run_selected playwright.config.ts e2e/company-domain-sending.spec.ts 'two roles reuse one company domain and retain exclusive inboxes' 'Shared company domain'
     run_selected playwright.config.ts e2e/role-archive.spec.ts 'archives a Role after confirmation, frees its mailboxes and renders it archived' 'Role archive'
     ;;

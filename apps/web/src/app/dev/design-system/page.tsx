@@ -111,6 +111,17 @@ export default async function DesignSystemPage() {
             <article className="flex flex-col gap-4 rounded-xl border bg-card p-5 text-card-foreground">
               <div className="flex flex-col gap-1">
                 <code className="type-caption text-muted-foreground">
+                  {t("typography.heroTitle")}
+                </code>
+                <p
+                  className="font-serif type-hero-title tracking-display-title"
+                  data-typography="hero-title"
+                >
+                  {t("typography.heroTitleSample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
                   {t("typography.displayTitle")}
                 </code>
                 <p
@@ -183,6 +194,14 @@ export default async function DesignSystemPage() {
                 </code>
                 <p className="type-body" data-typography="body">
                   {t("typography.bodySample")}
+                </p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <code className="type-caption text-muted-foreground">
+                  {t("typography.reading")}
+                </code>
+                <p className="type-reading" data-typography="reading">
+                  {t("typography.readingSample")}
                 </p>
               </div>
               <div className="flex flex-col gap-1">

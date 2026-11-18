@@ -26,7 +26,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 
 import {
   submitNoteMaxLength,
@@ -627,7 +626,6 @@ function SubmitForm({
           aria-busy={waiting ? true : undefined}
           aria-describedby={tooLong ? tooLongId : undefined}
           aria-invalid={tooLong ? true : undefined}
-          className={cn(waiting && "animate-pulse motion-reduce:animate-none")}
           disabled={pending}
           id={noteId}
           onChange={(event) => {

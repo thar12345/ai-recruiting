@@ -11,14 +11,15 @@ import {
 import { agentSourcingSearchRefusals } from "@provena/application";
 import {
   emptySourcingBrief,
-  toolResultDataSchemas,
-  type SourcingBriefV1,
+  sourcingSearchProposalDataSchema,
+  type SourcingBrief,
 } from "@provena/contracts";
 
 import {
   FakeAgentToolPorts,
   FakeToolProposals,
   agentToolContext,
+  defaultAgentToolFakeBriefs,
   agentToolFakeIds as ids,
   testUuid,
   type AgentToolFakeOptions,
@@ -30,8 +31,13 @@ const tool = agentToolCatalogue.find(
   (candidate) => candidate.name === "sourcing_propose_search",
 )!;
 
-const answered = <A>(answer: A, source = "member" as const) => ({
+const answered = <A>(
+  answer: A,
+  source: "company_brain" | "member" | "role_brain" = "member",
+) => ({
   answer,
+  citations: [],
+  skipReason: null,
   source,
   status: "answered" as const,
 });
@@ -56,7 +62,7 @@ const anySeniority = {
   minYears: null,
 };
 
-function storedBrief(items: Partial<SourcingBriefV1["items"]> = {}) {
+function storedBrief(items: Partial<SourcingBrief["items"]> = {}) {
   const empty = emptySourcingBrief(testUuid(9412));
   return {
     briefJson: {
@@ -81,8 +87,10 @@ const grounded = [
 
 const request = {
   preferences: ["Fintech experience"],
+  prompt: [
+    { source: "member", text: "Senior engineers for payments platforms." },
+  ],
   roleId: ids.roleA1,
-  summary: "Senior engineers for payments platforms.",
   variants: [
     { numResults: 50, query: "senior engineers building payments platforms" },
     { numResults: 30, query: "staff engineers who run payments teams" },
@@ -110,7 +118,7 @@ function propose(
   };
 }
 
-const withBrief = (items: Partial<SourcingBriefV1["items"]>) => ({
+const withBrief = (items: Partial<SourcingBrief["items"]>) => ({
   sourcingBriefVersions: [storedBrief(items)],
 });
 
@@ -123,7 +131,7 @@ describe("sourcing_propose_search", () => {
       resultKind: "sourcing_search_proposal",
       scope: "role",
       tier: "spend",
-      version: 1,
+      version: 2,
     });
     expect(
       agentToolCatalogue.some(
@@ -152,6 +160,7 @@ describe("sourcing_propose_search", () => {
     expect(ports.calls).toEqual([
       "loadRoleIdentity",
       "loadAgentSourcingBrief",
+      "loadAgentRoleBrief",
       "loadAgentConversationGroundedCompanies",
       "saveAgentSourcingSearch",
     ]);
@@ -161,7 +170,7 @@ describe("sourcing_propose_search", () => {
       briefId: testUuid(9601),
       briefVersionNumber: 1,
       conversationId: ids.conversationId,
-      promptText: request.summary,
+      promptText: "Senior engineers for payments platforms.",
       roleId: ids.roleA1,
       toolCallId: ids.toolCallId,
     });
@@ -171,46 +180,34 @@ describe("sourcing_propose_search", () => {
     expect(saved.spec.ranking.map((entry) => entry.text)).toEqual([
       "Fintech experience",
     ]);
-    expect(saved.spec.queryPlan.variants).toEqual(request.variants);
+    // Code scopes each web search to the brief's target companies, by the
+    // lookup's names.
+    expect(saved.spec.queryPlan.variants).toEqual(
+      request.variants.map((variant) => ({
+        ...variant,
+        query: `${variant.query}, currently at Acme Corporation or Globex.`,
+      })),
+    );
 
     expect(run.result).toEqual({
       data: {
-        brief: {
-          education: null,
-          educationRequired: false,
-          excludedCompanies: {
-            any: true,
-            description: null,
-            names: [],
-            quantifier: "any",
-            total: 0,
-          },
-          location: anyLocation,
-          mustHaves: [],
-          seniority: anySeniority,
-          targetCompanies: {
-            any: false,
-            description: null,
-            names: ["guess", "guess"],
-            quantifier: "current",
-            total: 2,
-          },
-          versionNumber: 1,
-        },
         companyName: "Northwind Synthetic",
         costCapMicroUsd: 2_500_000,
         expiresAt: "2026-11-13T12:30:00.000Z",
         proposalId: testUuid(9601),
+        prompt: {
+          additions: [],
+          promptText: "Senior engineers for payments platforms.",
+        },
         requestedMatchCount: 50,
         roleId: ids.roleA1,
         roleTitle: "Staff Engineer",
-        searches: request.variants,
       },
       proposalId: testUuid(9601),
       status: "proposed",
     });
     expect(
-      toolResultDataSchemas.sourcing_search_proposal.safeParse(
+      sourcingSearchProposalDataSchema.safeParse(
         run.result.status === "proposed" ? run.result.data : null,
       ).success,
     ).toBe(true);
@@ -246,12 +243,82 @@ describe("sourcing_propose_search", () => {
     ]);
     if (run.result.status !== "proposed") throw new Error("not proposed");
     const { expiresAt, proposalId, ...shown } =
-      toolResultDataSchemas.sourcing_search_proposal.parse(run.result.data);
+      sourcingSearchProposalDataSchema.parse(run.result.data);
     expect([expiresAt, proposalId]).toEqual([
       "2026-11-13T12:30:00.000Z",
       testUuid(9601),
     ]);
     expect(proposal.display).toEqual(shown);
+  });
+
+  it("proposes a search from a brief whose every item is open or skipped, and a company type ranks the current employer", async () => {
+    const empty = emptySourcingBrief(testUuid(9412));
+    const { outcome, ports } = propose({
+      sourcingBriefVersions: [
+        {
+          briefJson: {
+            ...empty,
+            items: {
+              ...empty.items,
+              company_type: answered({
+                any: false,
+                description: null,
+                fundingStages: ["series_a"],
+                highGrowth: null,
+                industries: ["fintech"],
+                minTotalRaisedUsd: null,
+              }),
+              location: {
+                answer: null,
+                citations: [],
+                skipReason: "unknown",
+                source: "member",
+                status: "skipped",
+              },
+            },
+          },
+          source: "member",
+        },
+      ],
+    });
+    const run = await outcome;
+    expect(run.result.status).toBe("proposed");
+    expect(ports.searchSaves[0]!.spec.requirements).toEqual([]);
+    expect(
+      ports.searchSaves[0]!.spec.ranking.map((entry) => entry.text),
+    ).toEqual([
+      "Works at a company that works in fintech and is at the Series A funding stage",
+      "Fintech experience",
+    ]);
+  });
+
+  it("proposes while a question waits only on an item the Member already skipped", async () => {
+    const stored = storedBrief({
+      location: {
+        answer: null,
+        citations: [],
+        skipReason: "unknown",
+        source: "member",
+        status: "skipped",
+      },
+    });
+    const { outcome } = propose({
+      sourcingBriefVersions: [
+        {
+          ...stored,
+          briefJson: {
+            ...stored.briefJson,
+            pendingQuestion: {
+              itemKey: "location",
+              kind: "item",
+              toolCallId: testUuid(9990),
+              turnId: testUuid(9991),
+            },
+          },
+        },
+      ],
+    });
+    expect((await outcome).result.status).toBe("proposed");
   });
 
   it("hands the model its proposal id and nothing from the brief", async () => {
@@ -275,69 +342,103 @@ describe("sourcing_propose_search", () => {
     expect(run.subjectPersonIds).toEqual([]);
   });
 
-  it("keeps only the first three company names on the card and counts the rest", async () => {
-    const names = ["One", "Two", "Three", "Four", "Five"];
-    const { outcome } = propose({
-      groundedCompanies: names.map((name, index) => ({
-        name,
-        providerCompanyId: `exa-${String(index)}`,
-      })),
-      ...withBrief({
-        excluded_companies: answered({
-          any: false,
-          companies: names.map((name, index) => ({
-            name,
-            providerCompanyId: `exa-${String(index)}`,
-          })),
-          description: null,
-          quantifier: "any" as const,
-        }),
+  it("shows the prompt with the parts the agent added or the Role Brain supplied, and no search lines", async () => {
+    const { outcome, ports } = propose(
+      withBrief({
+        must_haves: answered(
+          { mustHaves: [{ origin: "role_brain", text: "Owns a service" }] },
+          "role_brain",
+        ),
       }),
-    });
-    const run = await outcome;
-    expect(run.result).toMatchObject({
-      data: {
-        brief: {
-          excludedCompanies: {
-            names: ["One", "Two", "Three"],
-            total: 5,
-          },
-        },
+      {
+        ...request,
+        prompt: [
+          { source: "member", text: "Senior engineers " },
+          { source: "inferred", text: "based in the US" },
+          { source: "member", text: ", " },
+          { source: "role_brain", text: "who own a production service" },
+          { source: "member", text: "." },
+        ],
       },
-      status: "proposed",
-    });
+    );
+    const run = await outcome;
+    expect(ports.searchSaves).toHaveLength(1);
+    if (run.result.status !== "proposed") throw new Error("not proposed");
+    const shown = sourcingSearchProposalDataSchema.parse(run.result.data);
+    const text = shown.prompt.promptText;
+    expect(text).toBe(
+      "Senior engineers based in the US, who own a production service.",
+    );
+    expect(
+      shown.prompt.additions.map((addition) => ({
+        source: addition.source,
+        text: text.slice(addition.start, addition.end),
+      })),
+    ).toEqual([
+      { source: "inferred", text: "based in the US" },
+      { source: "role_brain", text: "who own a production service" },
+    ]);
+    expect(Object.keys(shown).sort()).toEqual([
+      "companyName",
+      "costCapMicroUsd",
+      "expiresAt",
+      "prompt",
+      "proposalId",
+      "requestedMatchCount",
+      "roleId",
+      "roleTitle",
+    ]);
   });
 
-  it("cuts a long company name and must-have without splitting a surrogate pair", async () => {
-    // An emoji whose two UTF-16 units straddle each limit (100 and 200).
-    const name = `${"a".repeat(98)}\u{1F600}tail`;
-    const mustHave = `${"b".repeat(198)}\u{1F600}tail`;
-    const { outcome, proposals } = propose({
-      groundedCompanies: [{ name, providerCompanyId: "exa-0" }],
-      ...withBrief({
-        excluded_companies: answered({
-          any: false,
-          companies: [{ name, providerCompanyId: "exa-0" }],
-          description: null,
-          quantifier: "any" as const,
-        }),
-        must_haves: answered({
-          mustHaves: [{ origin: "member", text: mustHave }],
-        }),
-      }),
-    });
+  it("saves the joined prompt, merges neighbours of one source and trims each range", async () => {
+    const { outcome, ports } = propose(
+      {},
+      {
+        ...request,
+        prompt: [
+          { source: "member", text: "  Engineers " },
+          { source: "inferred", text: " in " },
+          { source: "inferred", text: "payments " },
+          { source: "member", text: "at scale" },
+        ],
+      },
+    );
+    const run = await outcome;
+    expect(ports.searchSaves[0]!.promptText).toBe(
+      "Engineers  in payments at scale",
+    );
+    if (run.result.status !== "proposed") throw new Error("not proposed");
+    const shown = sourcingSearchProposalDataSchema.parse(run.result.data);
+    expect(shown.prompt.additions).toEqual([
+      { end: 22, source: "inferred", start: 11 },
+    ]);
+    expect(shown.prompt.promptText.slice(11, 22)).toBe("in payments");
+  });
+
+  it("marks nothing when the Member's own words are the whole prompt", async () => {
+    const { outcome } = propose();
     const run = await outcome;
     if (run.result.status !== "proposed") throw new Error("not proposed");
-    const { brief } = toolResultDataSchemas.sourcing_search_proposal.parse(
-      run.result.data,
-    );
+    expect(run.result.data).toMatchObject({ prompt: { additions: [] } });
+  });
 
-    expect(brief.excludedCompanies.names).toEqual([`${"a".repeat(98)}\u2026`]);
-    expect(brief.mustHaves).toEqual([`${"b".repeat(198)}\u2026`]);
-    for (const text of [...brief.excludedCompanies.names, ...brief.mustHaves]) {
-      expect(text.isWellFormed()).toBe(true);
+  it("screens the joined prompt, so protected wording split across segments is refused", async () => {
+    for (const prompt of [
+      [{ source: "inferred", text: "Engineers under 30." }],
+      [
+        { source: "member", text: "Engineers under " },
+        { source: "inferred", text: "30" },
+      ],
+    ]) {
+      const { outcome, ports, proposals } = propose({}, { ...request, prompt });
+      expect((await outcome).result).toEqual({
+        code: "invalid_input",
+        reason: "summary_protected_attribute",
+        status: "refused",
+      });
+      expect(ports.searchSaves).toEqual([]);
+      expect(proposals.created).toEqual([]);
     }
-    expect(JSON.stringify(proposals.created)).not.toContain("\\ud83d");
   });
 
   it("answers a repeated call with the same card, saving through the door once per call", async () => {
@@ -413,13 +514,44 @@ describe("sourcing_propose_search", () => {
       });
     });
 
-    it("a brief with a required item still open", async () => {
+    it("a brief with a question card still waiting", async () => {
+      const stored = storedBrief({
+        location: emptySourcingBrief(null).items.location,
+      });
       await refusedWith(
-        withBrief({ location: emptySourcingBrief(null).items.location }),
+        {
+          sourcingBriefVersions: [
+            {
+              ...stored,
+              briefJson: {
+                ...stored.briefJson,
+                pendingQuestion: {
+                  itemKey: "location",
+                  kind: "item",
+                  toolCallId: testUuid(9990),
+                  turnId: testUuid(9991),
+                },
+              },
+            },
+          ],
+        },
         request,
         { code: "state_conflict", reason: "brief_not_ready" },
       );
     });
+
+    it.each(["absent", "not_approved", "changed_since_approval"] as const)(
+      "a Role Brain that is %s",
+      async (roleBrainState) => {
+        await refusedWith(
+          {
+            briefs: [{ ...defaultAgentToolFakeBriefs[0]!, roleBrainState }],
+          },
+          request,
+          { code: "state_conflict", reason: "brief_not_ready" },
+        );
+      },
+    );
 
     it("a company no lookup of the chat returned", async () => {
       await refusedWith(
@@ -450,11 +582,39 @@ describe("sourcing_propose_search", () => {
       );
     });
 
-    it("a summary that asks for an age or a gender", async () => {
+    it("a prompt of only whitespace", async () => {
       await refusedWith(
         {},
-        { ...request, summary: "Engineers under 30." },
-        { code: "invalid_input", reason: "summary_protected_attribute" },
+        { ...request, prompt: [{ source: "member", text: "   " }] },
+        { code: "invalid_input", reason: "prompt_blank" },
+      );
+    });
+
+    it("a prompt longer than 1,500 characters once its segments are joined", async () => {
+      await refusedWith(
+        {},
+        {
+          ...request,
+          prompt: [
+            { source: "member", text: "a".repeat(1_000) },
+            { source: "inferred", text: "b".repeat(501) },
+          ],
+        },
+        { code: "invalid_input", reason: "prompt_too_long" },
+      );
+    });
+
+    it("a Role Brain mark when the brief holds no Role Brain answer", async () => {
+      await refusedWith(
+        {},
+        {
+          ...request,
+          prompt: [
+            { source: "member", text: "Engineers " },
+            { source: "role_brain", text: "who own a service" },
+          ],
+        },
+        { code: "invalid_input", reason: "prompt_role_brain_ungrounded" },
       );
     });
 
@@ -485,7 +645,7 @@ describe("sourcing_propose_search", () => {
       );
     });
 
-    it("input the model schema refuses: no variant, too many, a long query, a blank summary", async () => {
+    it("input the model schema refuses: no variant, too many, a long query, a bad prompt", async () => {
       for (const bad of [
         { ...request, variants: [] },
         {
@@ -496,7 +656,18 @@ describe("sourcing_propose_search", () => {
           ...request,
           variants: [{ numResults: 10, query: "q".repeat(241) }],
         },
-        { ...request, summary: "" },
+        { ...request, prompt: [] },
+        { ...request, prompt: [{ source: "member", text: "" }] },
+        { ...request, prompt: [{ source: "agent", text: "Engineers" }] },
+        { ...request, prompt: [{ source: "member", text: "a".repeat(1_501) }] },
+        {
+          ...request,
+          prompt: Array.from({ length: 51 }, () => ({
+            source: "member",
+            text: "a",
+          })),
+        },
+        { ...request, summary: "Engineers" },
         { ...request, preferences: ["a", "b", "c", "d", "e", "f"] },
         { ...request, extra: true },
       ]) {

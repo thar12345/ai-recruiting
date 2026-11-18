@@ -7,7 +7,10 @@ vi.mock("@/observability", () => ({ webLogger: { info: vi.fn() } }));
 vi.mock("@/lib/auth/require-member", () => ({ readActiveMember: vi.fn() }));
 vi.mock("@provena/config/web-server", () => ({ loadWebServerConfig: vi.fn() }));
 vi.mock("@provena/database", () => ({ createDatabase: vi.fn() }));
-vi.mock("@/features/chat/pack-panel-data", () => ({ readPackPanel: vi.fn() }));
+vi.mock("@/features/chat/pack-panel-data", () => ({
+  readPackPanel: vi.fn(),
+  readPackPreview: vi.fn(),
+}));
 
 import type {
   LoadAgentConversationHeadResult,
@@ -83,6 +86,10 @@ function setup(
     if (result instanceof Error) throw result;
     return result;
   });
+  const readPreview = vi.fn(async () => ({
+    data: { initials: ["AS", "BS"], matches: 2, nearMisses: 1 },
+    ok: true as const,
+  }));
   const readProvenance = vi.fn(async () => {
     const result = options.provenance ?? { outcome: "bound" as const };
     if (result instanceof Error) throw result;
@@ -107,6 +114,7 @@ function setup(
     },
     readMember: async () => ({ member, status: "active" }),
     readPack,
+    readPreview,
     readProvenance,
     ...options.overrides,
   });
@@ -117,6 +125,7 @@ function setup(
     logs,
     opened,
     readPack,
+    readPreview,
     readProvenance,
   };
 }
@@ -132,6 +141,44 @@ async function refusal(response: Response) {
   return (await response.json()) as Record<string, unknown>;
 }
 
+describe("reading a pack preview", () => {
+  const previewQuery = `${call}&role=${packPanelIds.role}&tab=matches&page=1&preview=1`;
+
+  it("returns counts and initials without reading or returning panel rows", async () => {
+    const { closed, handle, readPack, readPreview } = setup();
+    const response = await handle(request(previewQuery), ids);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({
+      initials: ["AS", "BS"],
+      matches: 2,
+      nearMisses: 1,
+    });
+    expect(readPreview).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      member,
+      { packId, roleId: packPanelIds.role },
+    );
+    expect(readPack).not.toHaveBeenCalled();
+    expect(closed()).toBe(1);
+  });
+
+  it("refuses an unbound pack without looking up its candidates", async () => {
+    const { handle, readPack, readPreview } = setup({
+      provenance: { outcome: "unbound" },
+    });
+    const response = await handle(request(previewQuery), ids);
+    expect(response.status).toBe(404);
+    expect(await refusal(response)).toEqual({
+      code: "not_found",
+      status: "refused",
+    });
+    expect(readPreview).not.toHaveBeenCalled();
+    expect(readPack).not.toHaveBeenCalled();
+  });
+});
+
 describe("reading a pack tab", () => {
   it("answers the tab's rows, counts and suppression through the schema the browser parses with", async () => {
     const { closed, handle, loadHead, logs, opened, readPack } = setup();
@@ -142,7 +189,7 @@ describe("reading a pack tab", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     const body: unknown = await response.json();
     expect(packPanelResponseSchema.parse(body)).toMatchObject({
-      counts: { approved: 1, matches: 3, nearMisses: 2, rejected: 1 },
+      counts: { decided: 2, matches: 3, nearMisses: 2, previouslySeen: 0 },
       packId,
       readOnly: false,
       status: "ok",
@@ -171,7 +218,7 @@ describe("reading a pack tab", () => {
     ]);
   });
 
-  it.each(["matches", "near_misses", "approved", "rejected"] as const)(
+  it.each(["matches", "near_misses", "previously_seen", "decided"] as const)(
     "reads the %s tab",
     async (tab) => {
       const { handle, readPack } = setup();

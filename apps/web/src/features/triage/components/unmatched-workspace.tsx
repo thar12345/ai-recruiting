@@ -155,7 +155,9 @@ export function UnmatchedWorkspace({
   onConflict,
   onLinked,
   onReload,
+  legacyActionsBlocked = false,
 }: {
+  legacyActionsBlocked?: boolean;
   backHref: Route;
   banners: ReactNode;
   headingId: string;
@@ -195,7 +197,7 @@ export function UnmatchedWorkspace({
         <TriageRawStateCode model={model} />
       </header>
       <ThreadScrollBody>
-        {footer.kind === "unmatched" ? (
+        {footer.kind === "unmatched" && !legacyActionsBlocked ? (
           <Alert role="status" variant="warning">
             <CircleAlertIcon aria-hidden="true" />
             <AlertDescription>{t("unmatched.banner")}</AlertDescription>
@@ -203,7 +205,7 @@ export function UnmatchedWorkspace({
         ) : null}
         {history}
         {banners}
-        {footer.kind === "unmatched" ? (
+        {footer.kind === "unmatched" && !legacyActionsBlocked ? (
           <UnmatchedLinkCard
             linking={footer.linking}
             model={model}
@@ -214,7 +216,7 @@ export function UnmatchedWorkspace({
           />
         ) : null}
       </ThreadScrollBody>
-      {footer.kind === "unmatched" ? (
+      {footer.kind === "unmatched" && !legacyActionsBlocked ? (
         <NotACandidateFooter
           buttonRef={dismissButtonRef}
           footer={footer}
@@ -224,9 +226,9 @@ export function UnmatchedWorkspace({
           }}
           reasonId={reasonId}
         />
-      ) : (
+      ) : footer.kind !== "unmatched" ? (
         <ActionRow footer={footer} onReload={onReload} />
-      )}
+      ) : null}
       <NotACandidateDialog
         model={model}
         onConflict={onConflict}
@@ -243,7 +245,9 @@ export function UnmatchedWorkspace({
           setDismissOpen(false);
           if (result === "stale") onReload();
         }}
-        open={footer.kind === "unmatched" && dismissOpen}
+        open={
+          footer.kind === "unmatched" && !legacyActionsBlocked && dismissOpen
+        }
         returnFocusRef={dismissReturnFocus}
       />
     </>

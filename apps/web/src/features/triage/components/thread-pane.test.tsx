@@ -53,6 +53,7 @@ const replyActions = vi.hoisted(() => ({
 vi.mock("@/features/triage/triage-reply-actions", () => replyActions);
 const unmatchedActions = vi.hoisted(() => ({
   dismissUnmatchedReplyAction: vi.fn(),
+  reviewHistoricalReplyAction: vi.fn(),
   linkUnmatchedReplyAction: vi.fn(),
   searchUnmatchedLinkCandidatesAction: vi.fn(),
 }));
@@ -239,7 +240,17 @@ function ready(
   view: TriageThreadView,
   at = generatedAt,
 ): TriageRegionData<TriageThreadViewModel> {
-  return { status: "ready", view: toTriageThreadView(view, at) };
+  return {
+    status: "ready",
+    view: {
+      ...toTriageThreadView(view, at),
+      historicalReviews: {
+        status: "ready",
+        triageLockVersion: view.triageLockVersion,
+        replies: [],
+      },
+    },
+  };
 }
 
 function renderPane(
@@ -2907,5 +2918,250 @@ describe("stored sequence HTML presentation", () => {
     expect(collapsed).not.toHaveTextContent("<p>");
     fireEvent.click(collapsed);
     expect(screen.getByText("Earlier structured step")).toBeVisible();
+  });
+});
+
+describe("historical reply ownership review", () => {
+  const oldMessageId = "c0000000-0000-4000-8000-000000000090";
+  const firstEnrollmentId = "c0000000-0000-4000-8000-000000000091";
+  const secondEnrollmentId = "c0000000-0000-4000-8000-000000000092";
+  function historicalView() {
+    const view = toTriageThreadView(
+      thread(
+        {
+          triageState: "handled",
+          handledAt: generatedAt,
+          closeOutcome: "declined",
+        },
+        {
+          messages: [
+            {
+              ...reply,
+              messageId: oldMessageId,
+              body: "An earlier ambiguous reply",
+            },
+            reply,
+          ],
+        },
+      ),
+      generatedAt,
+    );
+    return {
+      ...view,
+      historicalReviews: {
+        status: "ready" as const,
+        triageLockVersion: 12,
+        replies: [
+          {
+            replyMessageId: oldMessageId,
+            receivedAt: generatedAt,
+            senderAddress: "dana@example.test",
+            mailboxAddress: "sarah@example.test",
+            candidates: [
+              {
+                enrollmentId: firstEnrollmentId,
+                candidacyId: "c0000000-0000-4000-8000-000000000001",
+                roleId,
+                roleTitle: "Earlier role",
+                companyName: "Warp",
+                candidateName: "Dana Fox",
+                enrolledAt: generatedAt,
+              },
+              {
+                enrollmentId: secondEnrollmentId,
+                candidacyId: "c0000000-0000-4000-8000-000000000001",
+                roleId,
+                roleTitle: "Later role",
+                companyName: "Warp",
+                candidateName: "Dana Fox",
+                enrolledAt: generatedAt,
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+  it("reviews an older message on a handled thread using the exact historical enrollment", async () => {
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "reviewed",
+      conversationId,
+      triageLockVersion: 13,
+      decision: "link",
+    });
+    const view = historicalView();
+    renderPane({ status: "ready", view });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Dana Fox on Earlier role" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Link this reply to Dana Fox?",
+    });
+    expect(dialog).toHaveTextContent("Earlier role");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(unmatchedActions.reviewHistoricalReplyAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          replyMessageId: oldMessageId,
+          expectedLockVersion: 12,
+          decision: { kind: "link", enrollmentId: firstEnrollmentId },
+        }),
+      ),
+    );
+    expect(view.thread.latestReplyMessageId).toBe(reply.messageId);
+    expect(unmatchedActions.linkUnmatchedReplyAction).not.toHaveBeenCalled();
+  });
+  it("keeps the link destination available after the source conversation disappears", async () => {
+    const targetId = "c0000000-0000-4000-8000-000000000099";
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "reviewed",
+      conversationId: targetId,
+      triageLockVersion: 13,
+      decision: "link",
+    });
+    const rendered = renderPane({ status: "ready", view: historicalView() });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Dana Fox on Earlier role" }),
+    );
+    fireEvent.click(
+      within(
+        screen.getByRole("dialog", { name: "Link this reply to Dana Fox?" }),
+      ).getByRole("button", { name: "Link" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", {
+          name: englishMessages.Product.Triage.unmatched.link.openThread,
+        }),
+      ).toHaveAttribute("href", `/triage?thread=${targetId}`),
+    );
+    rendered.rerender(
+      <ThreadPane
+        listHref="/triage"
+        thread={{ status: "not_found" }}
+        threadId={conversationId}
+      />,
+    );
+    expect(
+      screen.getByRole("link", {
+        name: englishMessages.Product.Triage.unmatched.link.openThread,
+      }),
+    ).toHaveAttribute("href", `/triage?thread=${targetId}`);
+    expect(screen.getByRole("status")).toHaveTextContent("Linked to Dana Fox.");
+  });
+  it.each(["unavailable", "missing"] as const)(
+    "blocks ordinary unmatched actions when the historical review state is %s",
+    async (state) => {
+      const view = toTriageThreadView(
+        thread(
+          {
+            status: "unmatched",
+            classificationState: "not_requested",
+            currentLabel: null,
+            currentLabelSource: null,
+          },
+          {
+            availability: { ...thread().availability, unmatchedLinking: true },
+            candidacyId: null,
+            candidate: null,
+            personId: null,
+          },
+        ),
+        generatedAt,
+      );
+      renderPane({
+        status: "ready",
+        view:
+          state === "missing"
+            ? view
+            : { ...view, historicalReviews: { status: "unavailable" } },
+      });
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        englishMessages.Product.Triage.historicalReview.unavailable,
+      );
+      expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Not a candidate" }),
+      ).not.toBeInTheDocument();
+      expect(
+        unmatchedActions.searchUnmatchedLinkCandidatesAction,
+      ).not.toHaveBeenCalled();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: englishMessages.Product.Triage.actions.reload,
+        }),
+      );
+      expect(refresher.refreshNow).toHaveBeenCalled();
+    },
+  );
+  it("dismisses only the selected older message and retains the note", async () => {
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "reviewed",
+      conversationId,
+      triageLockVersion: 13,
+      decision: "dismiss",
+    });
+    renderPane({ status: "ready", view: historicalView() });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Not a candidate" }));
+    const dialog = screen.getByRole("dialog", { name: "Not a candidate" });
+    fireEvent.change(
+      within(dialog).getByRole("textbox", { name: "Why (optional)" }),
+      { target: { value: " Earlier email reviewed " } },
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(unmatchedActions.reviewHistoricalReplyAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          replyMessageId: oldMessageId,
+          expectedLockVersion: 12,
+          decision: { kind: "dismiss", note: "Earlier email reviewed" },
+        }),
+      ),
+    );
+    expect(unmatchedActions.dismissUnmatchedReplyAction).not.toHaveBeenCalled();
+  });
+  it("reuses the selected-message request key on an uncertain retry", async () => {
+    unmatchedActions.reviewHistoricalReplyAction.mockResolvedValue({
+      status: "error",
+      code: "unavailable",
+    });
+    renderPane({ status: "ready", view: historicalView() });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: englishMessages.Product.Triage.historicalReview.open,
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Link Dana Fox on Later role" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Link this reply to Dana Fox?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    await within(dialog).findByRole("alert");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Link" }));
+    await waitFor(() =>
+      expect(
+        unmatchedActions.reviewHistoricalReplyAction,
+      ).toHaveBeenCalledTimes(2),
+    );
+    expect(unmatchedActions.reviewHistoricalReplyAction.mock.calls[0]).toEqual(
+      unmatchedActions.reviewHistoricalReplyAction.mock.calls[1],
+    );
   });
 });

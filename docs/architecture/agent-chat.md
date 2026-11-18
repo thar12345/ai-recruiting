@@ -97,8 +97,36 @@ copies the turn's result to `app.ai_runs`. `scripts/operators/ai-spend.ts`, run 
 | Contracts   | `packages/contracts/src/agent-tool-results.ts`, `agent-chat-turn.ts`                                                                                                                                                                                              |
 | Adapter     | `packages/integrations/src/agent-chat/ai-sdk-agent-model.ts`                                                                                                                                                                                                      |
 | Database    | `packages/database/src/agent-conversation-repository.ts`, `agent-proposed-action-repository.ts`, `agent-job-watch-repository.ts`, `agent-sourcing-read-repository.ts`, `agent-sourcing-brief-repository.ts`, `agent-audit-context.ts`, `chat-pilot-repository.ts` |
-| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/` (the pack panel is `pack-panel*.ts`, `pack-decision-actions.ts` and `components/pack-*.tsx`)                                                                                |
+| Web         | `apps/web/src/app/api/chat/`, `apps/web/src/app/chat/`, `apps/web/src/features/chat/` (the pack panel is `pack-panel*.ts`, `pack-decision-actions.ts` and `components/pack-*.tsx`; the search prompt card is `components/sourcing-search-proposal-*.tsx`)         |
 | Workflow    | `apps/workflows/src/inngest/redact-agent-transcripts.ts`                                                                                                                                                                                                          |
+
+The transcript draws only some tool results as cards
+(`apps/web/src/features/chat/conversation-card-visibility.ts`, applied to the
+saved and live turns together in `conversation-view.tsx`). Drawing every call
+gave about four cards a turn on local sourcing chats, the brief twice with
+almost nothing changed, and a refusal card for each step the agent recovered
+from.
+
+- **Always drawn:** cards the Member acts on (question cards, search, find-more,
+  run, decision, activation, archive and company proposals, Role drafts,
+  transcript requests) and results only a Member's question leads to (company
+  lists, candidate profiles, packs, run verdicts, feedback, Role choices and
+  lists, the focus line). A search proposal a newer one replaced is drawn as one
+  line ("Replaced by a newer search") that opens the card.
+- **Drawn on a turn that did no sourcing work:** the Role, Role Brain, Company
+  and Company Brain reads, the last of each kind, where they answer the Member.
+- **The brief:** at most one card a turn, the turn's last brief once the turn
+  settles. It is drawn when something was saved to it and its items differ from
+  the brief drawn before it, or on a turn that did no sourcing work. Rows that
+  changed since the brief drawn before carry an "Updated" badge.
+- **Never drawn:** company lookups, the title and identity lines, and any
+  refused, unavailable or conflicting call; the agent's reply says what
+  happened.
+
+What a settled turn leaves out is listed under a collapsed "What I checked (n)"
+that opens the cards. While a turn runs, the line under it names the step its
+newest undrawn call is on ("Looking up companies", "Reading the Role Brain"),
+and the brief and the reads wait until the turn settles.
 
 ## Storage and retention
 
@@ -154,7 +182,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | --------------------------------------------------------------------------------- | -------------------- | ------- | ------------- | ------------ |
 | `whoami`                                                                          | `read`               | none    | none          | None.        |
 | `companies_search`, `companies_get`, `roles_list`, `roles_get`, `roles_get_brief` | `read`               | none    | none          | None.        |
-| `company_lookup`                                                                  | `ai_work`            | none    | none          | `exa_search` |
+| `companies_get_brain`                                                             | `read`               | none    | none          | None.        |
+| `company_lookup`                                                                  | `ai_work`            | none    | none          | None.        |
 | `roles_list_open`                                                                 | `read`               | company | none          | None.        |
 | `sourcing_list_packs`, `sourcing_get_brief`, `sourcing_explain_run`               | `read`               | role    | none          | None.        |
 | `sourcing_get_feedback`                                                           | `read`               | role    | none          | None.        |
@@ -164,6 +193,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
 | `sourcing_update_brief`, `sourcing_ask_question`                                  | `internal_edit`      | role    | none          | None.        |
 | `sourcing_propose_search`, `sourcing_find_more`                                   | `spend`              | role    | none          | `exa_search` |
 | `sourcing_propose_decisions`                                                      | `candidate_decision` | role    | candidate     | None.        |
+| `roles_propose_activation`, `roles_propose_archive`                               | `hard_to_undo`       | role    | none          | None.        |
+| `companies_create`                                                                | `hard_to_undo`       | none    | none          | None.        |
+| `roles_request_transcript`                                                        | `read`               | role    | none          | None.        |
 
 - `selectOfferedTools` in `packages/agent-tools/src/select-offered-tools.ts`
   drops a tool whose gate is closed, a `company` tool while the chat has no
@@ -195,13 +227,28 @@ lists are in `packages/agent-tools/src/contract.ts`.
   `focusAfter` only changes the runner's copy. A lost lock leaves the focus and
   reports it. No door discards a Role, so undoing it is archiving it from the Role
   page.
+- `companies_get_brain` reads a Company's Brain by Company id and needs no Role.
+  It calls `loadCompanyIdentityById` and `loadCompanyBrainState` from
+  `packages/application/src/company-brain.ts`, the doors the Company page uses,
+  so an inactive Member pair or an unknown or archived Company refuses, and the
+  focus check refuses a Company other than the focused one. The result carries
+  the content and research states, the item count of each section and masked
+  item text. A summary takes the first item of every section before the second
+  of any, and `section` reads one section. The web process reads the item
+  sources, ids and stable keys but the tool drops them, and the card draws states
+  and counts, never the text.
 - `company_lookup` searches companies on the web, unlike `companies_search`,
   which finds the client Companies in Provena. The web holds no Exa key, so the
   handler binds `ToolContext.providers.companyLookup` to the turn and tool call and
-  sends it to the workflows app's internal company-lookup route. The route runs
+  sends it to the workflows app's internal company-lookup route. The tool has no
+  gate: the route answers `unavailable` before any database call or spend when
+  the workers have no `EXA_API_KEY`, and that key is its only switch. The route runs
   `runAgentCompanyLookup` (`packages/application/src/agent-company-lookup.ts`): it
-  refuses a query that asks for an age or gender, waits at most three short
-  intervals for the shared Exa gate, calls `private.begin_agent_company_lookup`
+  refuses a query that asks for an age or gender, waits for the shared Exa gate
+  (up to eleven tries of at most two seconds each, and only while a provider
+  call still fits the 20-second budget: a turn's lookups start together and the
+  gate admits one per interval, so with three tries the fourth of five parallel
+  lookups was refused unsent), calls `private.begin_agent_company_lookup`
   (which takes the turn lock, marks the call dispatched and refuses an eleventh
   lookup in a turn), makes one Exa call, records the cost with
   `private.record_agent_company_lookup_cost`, and on a 429 records the cooldown
@@ -213,74 +260,364 @@ lists are in `packages/agent-tools/src/contract.ts`.
   malformed. The whole call, gate waits included, has a 20-second budget counted
   from the route's start; the web client waits 22 seconds and the route's
   `maxDuration` is 25 seconds. The result lists each company's
-  `providerCompanyId` and name, which are the only companies a brief may name.
-- The search brief is the answers a search needs before one is proposed: target
-  and excluded companies, location, seniority, education, compensation and
-  must-haves (`packages/domain/src/sourcing-brief.ts`,
-  `packages/contracts/src/sourcing-brief.ts`). Code, not the model, decides which
-  items are required (the first four, and education only when a Role Brain
-  must-have it cites is about education or the Member says so), that a required
-  item cannot be skipped, that "any" is an answer and when the brief is ready.
-  Only the Role in the chat's focus has a brief, and an archived Role has none.
+  `providerCompanyId` and name, which are the only companies a brief may name,
+  and each company's own `domain` when the result names one. The Exa adapter
+  keeps the result's `url`, and `runAgentCompanyLookup` reduces it to a bare host
+  with `normalizeCompanyWebsiteDomain`. A host that is an aggregator, a link
+  shortener, an IP literal or longer than 100 characters becomes null, so the
+  model is never handed a profile page as a company's website. The field is
+  optional in the contract, so a stored result from before it still parses.
+- `companies_create` proposes a new client Company from a name, an optional
+  domain and a training-use answer of `allowed` or `denied`. It writes nothing
+  itself: no door archives a Company or edits its name or domain, and the domain
+  steers paid Company Brain research, so the tool is `hard_to_undo` and only
+  proposes. It reduces the domain to a bare host, validates name, domain and
+  training use with `normalizeRoleCompanySelection`
+  (`packages/domain/src/role-intake.ts`), and refuses `state_conflict`
+  (`company_already_exists`) when `searchActiveRoleCompanies` finds an active
+  Company of the same name. That check is advisory; the Company door decides.
+  The card shows exactly the name, domain and training use the payload holds.
+  Training use is never defaulted by the tool: its input requires `allowed` or
+  `denied`, and the Company page can change the stored answer later. The tool
+  needs no focus and has no gate.
+- `roles_request_transcript` shows the Member a card where they paste or upload a
+  Role's intake transcript. It takes only the Role id and writes nothing. It
+  reads the Role's identity and the state of its Role Brain, refuses an archived
+  Role (`state_conflict`, `role_archived`) and a Role whose Company is inactive
+  (the brief read answers not found), and answers `mode` `extract` when the Role
+  has no Role Brain and `refine` otherwise. The result holds the Role, its
+  Company, the mode and the Role Brain state, never a transcript, and the model
+  reads the same with `status` `awaiting_member_submission`, so it cannot take
+  the card for an added transcript. The tool is offered only while a Role is in
+  focus, and a Role other than the focused one is refused `role_outside_focus`.
+- The transcript card
+  (`apps/web/src/features/chat/components/role-transcript-card.tsx`) is the
+  Member's own action and their confirmation, so there is no proposal. Submit
+  calls `submitChatRoleTranscriptAction`
+  (`apps/web/src/features/chat/role-transcript-actions.ts`), which re-checks the
+  active Member and the chat pilot, takes exact form keys, requires a
+  conversation that is the Member's own and not archived (the head door answers
+  its owner alone), and for a file reads the Role and refuses an archived Role or
+  an inactive Company before anything reaches Storage. It parses with the Role
+  page's parser and limits, then runs `submitRoleTranscriptForExtraction`
+  (`packages/application/src/role-brain-transcript-extraction.ts`). A teammate
+  reading a shared chat, and anyone reading an archived one, sees the card
+  without a form. The transcript goes from the browser to the action, the record
+  door and, for a file, the private bucket; it is never a chat message, a tool
+  input or result, a proposal, an event or a log line, and the card never sends a
+  message of its own.
+- `submitRoleTranscriptForExtraction` records the transcript through
+  `recordRoleTranscript`, reads the Role Brain workspace afterwards so the lock
+  version is current, then requests `generate-role-brain-v1` when the Role has no
+  current Role Brain and a `generate-role-brain-diff-v1` comparison against the
+  current version otherwise. Both write a job and an outbox event and call no
+  provider, and the action wakes the outbox. A transcript that is recorded while
+  the extraction is not queued (no active prompt, a job already running, a
+  Role Brain that changed) is returned as `not_requested` with its code and the
+  recorded version stays; the card says the transcript was added but extraction
+  did not start. The card holds two client keys: the transcript key replays one
+  version and the extraction key one job. New content renews both, and Try
+  extraction again renews only the extraction key.
+- The card follows the extraction through `GET /api/roles/[roleId]/role-brain/status`
+  (`apps/web/src/app/api/roles/[roleId]/role-brain/status/route.ts`), which
+  projects the Role Brain and comparison workspaces the Role page reads into
+  tokens and counts: approval state, current version number, item count and the
+  newest job and comparison with their status and error code. The poll follows
+  `apps/web/src/lib/poll-schedule.ts` and stops at done, failed, replaced by a
+  newer transcript, a refusal or its ceiling. The Role Brain is approved on the
+  Role's page, and the agent is not told when an extraction finishes.
+- The search brief is the answers a search can use before one is proposed:
+  target companies, company type, excluded companies, location, seniority,
+  education, compensation and must-haves
+  (`packages/domain/src/sourcing-brief.ts`,
+  `packages/contracts/src/sourcing-brief.ts`). No item is required. Each is
+  answered, left open, or skipped as "no preference" or "not sure" (`unknown`).
+  Code, not the model, decides when the brief is ready: the Role's current Role
+  Brain is approved and no question card waits, meaning one with an item still
+  open (`sourcingBriefReadiness` takes
+  the Role Brain state and returns the `blockers`, the `openItems` and `ready`).
+  A blocker is one of the three Role Brain lock reasons or `question_waiting`.
+  An open or skipped item blocks nothing. The Role Brain fills what it can and
+  the Member checks those answers when they approve the search prompt. Education
+  is in play only when a Role Brain must-have cites it, the Member requires it,
+  or it is resolved; its `requiredBecause` now means only "compile it as a
+  requirement, not a preference". A brief asks at most six question cards
+  (`sourcingBriefMaximumAskedQuestions`), `sourcingBriefQuestionsLeft` counts the
+  rest, and the progress total never passes six. Only the Role in the chat's
+  focus has a brief, and an archived Role has none. A brief can be written only
+  while the Role's current Role Brain is approved, the requirement that unlocks
+  the Sourcing tab.
+- The stored brief is `schemaVersion` 2 (`sourcingBriefV2Schema`). Each item adds
+  a `skipReason` (`no_preference` or `unknown`, set exactly when the item is
+  skipped) and `citations`, the Role Brain lines (version, section and ordinal;
+  an ordinal counts within its section) an answer from the Role Brain rests on. A
+  citation sits only on an answered item whose source is `role_brain`, or on
+  must-haves with a Role Brain entry, and names the Role Brain version the brief
+  is for. An answer stored without a citation stays valid until it changes. A
+  `company_type` item (industries, funding stages, money raised, growth) sits
+  after the target companies and is asked, counted and shown like the others.
+  `askedQuestionCount` holds how many questions the agent asked, up to six; the
+  ask tool raises it by the questions of each card and a search does not reset
+  it. A stored version 1 brief is
+  upgraded on every read by `sourcingBriefStoredSchema` with the same answers: a
+  skip becomes `no_preference`, nothing is cited and `company_type` is open. Every
+  write parses `sourcingBriefV2Schema`, so a version 1 brief is refused on save
+  and the database door accepts both versions. The door compares stored JSON, so
+  `saveSourcingBrief` returns `unchanged` itself when the brief to save equals the
+  upgraded stored version 1 brief.
 - `sourcing_get_brief` and `sourcing_update_brief` read and write it through
   `loadSourcingBrief` and `saveSourcingBrief` in
-  `packages/application/src/sourcing-brief.ts`. A save builds the whole next
-  version from the stored one, parses it, refuses age or gender wording the
-  Member did not write, checks an education citation against the Role Brain,
-  holds every company newly added to the ids an ok `company_lookup` of this chat
-  returned (a company the stored brief already holds stays valid, because the
-  grounded read returns only the newest 500), replaces each name with the
-  lookup's, and calls
+  `packages/application/src/sourcing-brief.ts`. `loadSourcingBrief` returns the
+  brief without readiness, because readiness needs the Role Brain's state; every
+  tool reads the Role Brain through `loadAgentRoleBrief` and calls
+  `sourcingBriefReadiness`. A save builds the whole next version from the stored
+  one, parses it, refuses age or gender wording the Member did not write (text
+  from the Role Brain is always screened, and so is the free text of a company
+  type), checks an education citation against the Role Brain, checks the
+  citations of an agent write (below), holds every company newly added to the ids
+  an ok `company_lookup` of this chat returned (a company the stored brief
+  already holds stays valid, because the grounded read returns only the newest
+  500), replaces each name with the lookup's, and calls
   `private.save_agent_sourcing_brief`, which repeats the grounding, compares the
   version the writer read and writes `agent.sourcing_brief_saved` with the version
   and source only. An agent write must come from a running call of the update
   tool, and a Member's write is refused while a turn runs. Every call runs inside
   `withAgentContext`, so the audit row names the turn and the call.
+- An answer the Role Brain filled cites the lines it read.
+  `sourcingBriefCitationProblem` runs on the items an agent write added or
+  changed that rest on the Role Brain (an answered item whose source is
+  `role_brain`, or must-haves with a Role Brain entry) and refuses with
+  `sourcing_brief_role_brain_citation` and one problem: `citation_missing`,
+  `citation_wrong_version` (a version other than the brief's or the current one,
+  or a Role Brain that is not approved), `citation_section_mismatch` (a section
+  `sourcingBriefRoleBrainSectionsByItem` does not allow for the item) or
+  `citation_unknown` (the version has no line with that section and ordinal,
+  including past the 80 lines the door returns). A legacy answer stored without a
+  citation is not checked until it changes. A Member's own write from a card is
+  not checked: it is built by code from a question the ask tool already checked.
+  `withCurrentRoleBrainVersion` pins a brief to the version that is current now
+  only while the brief holds no citation, no cited recommendation and no Role
+  Brain education requirement; otherwise a new Role Brain answer is refused
+  `citation_wrong_version`, and re-reading those answers is a follow-up.
+- The agent records the Member's answers and, with citations, the Role Brain's.
+  `sourcing_update_brief` (version 2) takes a `status` of `answered`, `open`,
+  `skipped` (no preference) or `unknown` (not sure), an `origin`, the answer and
+  `roleBrainCitations` (a `section` and `ordinal` copied from `roles_get_brief`;
+  the tool writes the version). An answered or skipped item with origin `agent` or
+  `company_brain` is refused (`member_answer_required`), and a Member's answer or
+  skip on a turn without a Member message is refused
+  (`member_message_required`). Origin `role_brain` needs status `answered`
+  (`role_brain_cannot_skip`) and a citation (`role_brain_citation_required`), and
+  is refused over an answer the Member gave (`member_answer_present`) and on an
+  item a waiting card asks about (`question_waiting_on_item`). A citation on any
+  other origin is `role_brain_citations_not_allowed`, and the save refuses a bad
+  one with the problems above. Only the education requirement a Role Brain
+  citation sets is written without an answer. The tool description lists each
+  item's answer fields from the same map the check uses, and a refusal names the
+  field that was wrong: `answer_field_not_for_item` for a stray answer field,
+  `education_required_by_only_for_education` and
+  `role_brain_ordinal_only_for_education` for an education citation on another
+  item, `role_brain_ordinal_without_requirement` for a citation that requires
+  nothing and `funding_stage_unknown` for a company-type stage that is not one
+  of the stages. Target companies are a hard filter on the employer, so a
+  Member's target companies are refused (`named_as_examples_record_company_type`)
+  when the Member's message names one of them as an example of a kind: after
+  "like", "such as", "e.g.", "for example" or "similar to" (but not "I'd like" or
+  "would like"), or before "or other", "and similar" or "etc". The kind belongs
+  in the company type's description, which compiles to a ranking preference. A
+  "no preference" answer has one form per item: `any: true` on
+  target and excluded companies, company type, location and seniority; `any: true`
+  on education, stored as an answer with no degree, field or school; and a skip
+  on compensation and must-haves, which have no `any`. Any item can be skipped,
+  education included, and skipping it keeps an education requirement. `any: true`
+  beside the item's details is `any_with_details`, a location that names places
+  without their country is `places_need_country_codes` (only a country is
+  checked on a profile, so "nyc" alone would go unchecked), and an empty answer
+  to an
+  education a Role Brain or the Member requires is
+  `required_education_needs_details`: the Member drops the requirement instead. A
+  change clears the pending question only once every item it waits on is no
+  longer open (`clearResolvedPendingQuestion`).
+- `saveSourcingBrief` reads the Role through `loadAgentRoleBrief` before any other
+  port call and fails closed. An archived Role is `sourcing_brief_role_archived`.
+  Otherwise `projectSourcingUnlock` in `packages/domain/src/role-readiness.ts`
+  must report the Role Brain state `approved`, or the save returns
+  `sourcing_brief_role_brain_not_ready` and writes nothing. The tools turn that
+  into a refused `state_conflict` whose reason is `role_brain_not_extracted`
+  (no current version), `role_brain_not_approved` or
+  `role_brain_changed_since_approval`, and the card answer maps it to the
+  `role_brain_not_ready` code. The database function does not repeat this check.
+  Every spend door (`sourcing_propose_search`, its confirmation executor,
+  `sourcing_find_more` and the run door) refuses an unapproved Role Brain on its
+  own.
 - A claim that the Member said something is checked against what they said. The
   tool context carries `memberMessage`, the words the turn answers (null for a
   retried turn). Age or gender wording with origin `member`, an education
   requirement set or dropped as the Member's, and education details with origin
   `member` are accepted only when that message contains the wording, or mentions
-  education and holds every school and field named. Wording the stored brief
+  education and holds every school and field named. Mentioning education means
+  degree wording or the words education or school, so a card answer such as
+  "Education: no preference" counts; the Role Brain test for an education
+  must-have reads degree wording only. Wording the stored brief
   already holds is left alone when its item is unchanged. A Member's own write
   through the card needs no message.
-- `sourcing_ask_question` asks one question about one open brief item and writes
-  it as the brief's `pendingQuestion` (the item, the turn and the call). It
-  refuses an item already answered (`item_answered`), a second question in the
-  same turn (`question_already_asked`), a brief with nothing open
-  (`brief_ready_no_open_items`), an item an approved Role Brain already answers
-  while it is still open (`brain_answers_item`: target company, location rule,
-  seniority and salary band sections cover the matching item), age or gender
-  wording in the reason or a suggestion, and a company suggestion that no lookup
-  of the chat returned. It returns the progress code computes ("Question n of
-  about N") and whether the item can be skipped.
+- `sourcing_ask_question` (version 2) asks one to three questions about open brief
+  items on one card and writes it as the brief's `pendingQuestion` (the questions,
+  the turn and the call) in the same save that adds the questions to
+  `askedQuestionCount`. Each question has an item, a short text, one to six
+  options, a recommended answer and `recommendedFrom`. The input is flat so a
+  strict function schema accepts it: a choice option's answer is a JSON object of
+  only its item's fields (`answerJson`, read with the flat answer schema of
+  `brief-answer-fields.ts`, which `sourcing_update_brief` shares), and a company
+  option carries a `providerCompanyId` from this chat's lookups. It refuses, in
+  order, a request over 14,000 bytes (`request_too_large`), a Role whose Role
+  Brain is not approved (the reasons above), a second card in the same turn
+  (`question_already_asked`), a card that would pass six questions in all
+  (`question_limit_reached`), a repeated item (`duplicate_item`), an option, id
+  or quantifier that does not fit its item (`option_not_for_item`), a choice
+  question without exactly one recommended answer or a companies question without
+  one (`recommendation_count`), question text over 300 characters
+  (`question_text_over_300_characters`) or a choice label over 100
+  (`option_label_over_100_characters`), a repeated option (`duplicate_option`), an item
+  already answered (`item_answered`) or skipped (`item_not_open`), empty text or age or gender wording in a
+  question, an option label or the free text of an option's answer
+  (`protected_or_empty_text`), an answer text that is not a JSON object of the
+  flat fields (`answer_json_invalid`) or whose fields do not fit the item, a
+  `recommendedFrom` its source does not support (`recommendation_source_invalid`:
+  a Role Brain line must exist with that section and ordinal, a Company Brain
+  source needs a line in that section, a job description must exist), a company
+  no lookup of the chat returned (`company_ungrounded`), a card that does not
+  parse as a pending question (`invalid_question`) and a brief that would pass
+  its size limit (`question_too_large`). A Role Brain recommendation is stored with
+  the line it cites (version, section and ordinal), and the brief's pin moves to
+  the current Role Brain version when nothing else pins it. The result is the
+  `card` form, whose questions carry `required: false` because no item is
+  required, and the model reads back only the items asked and the version.
+- `saveSourcingBrief` also checks a pending card it adds or changes, whoever
+  writes it: every company option must be a company of the stored brief or of
+  this chat's lookups (labels become the lookups' names), and the question text,
+  the option labels and the free text of the option answers pass the same age and
+  gender screen, never trusted as the Member's words.
+- `pendingQuestion` has two forms. The `item` form names one item with the turn
+  and the call and is what older chats stored. The `card` form, which
+  `sourcing_ask_question` writes, holds one to three questions about different
+  items with the turn and the call. A question is either `companies` (one to six
+  grounded company options, at least one recommended, several allowed, and a
+  quantifier) or `choice` (one to six answers for the item, exactly one
+  recommended), and carries `recommendedFrom`: the Role Brain (section and cited
+  line), the Company Brain section, the job description or the agent. A card
+  answer is one of six modes (`any`, `skip`, `unknown`, `companies`,
+  `recommended`, `option`), and the `sourcing_question` result has a matching card
+  form. `applyMemberBriefAnswer` builds each answer in code as the Member's own with no
+  citation: `skip` and `unknown` on any item (stored as a skip with the reason
+  `no_preference` or `unknown`), `any` where the item has one (company type
+  included), `companies` for a company item, and `recommended` or `option` (an
+  index into a `choice` question's options) when a `card` question about that
+  item waits (`no_question`, `no_such_option`; an option on a `companies`
+  question is `option_not_supported`). A card clears only when every one of its
+  items is resolved. `applyMemberCardAnswers` applies a whole card at once on top of
+  `applyMemberBriefAnswer`: while the brief waits on the card every question must
+  be answered once (`answers_incomplete`), each answer must be for an item the
+  card asks (`answer_not_on_card`), "any" is refused (`any_not_offered`) and
+  companies must be ones the question offered (`company_not_on_card`), and the
+  card is cleared; once the card is no longer pending only a skip, a "not sure",
+  "any" and companies are accepted (`card_not_pending` for the rest), and the
+  question the brief waits on now is cleared only if those answers resolve every
+  item it waits on.
 - The question card (`apps/web/src/features/chat/components/sourcing-question-card.tsx`)
-  is a form while the brief's `pendingQuestion` names its call and the item is
-  open, and a one-line summary with an Edit button after that. The conversation
-  page reads the newest brief (`sourcing-brief-data.ts`) into
-  `SourcingBriefProvider`. An answer code can build exactly (any, a skip of an
-  optional item, companies a lookup returned) is saved by
-  `saveSourcingBriefAnswerAction` as the Member's own against the version the
-  card showed, and the card then sends a short message so the agent continues. Any
-  other answer is sent as the Member's message and the agent records it. Only the
-  owner answers, and the door refuses a save while a turn runs.
-- `sourcing_propose_search` proposes the paid search of a ready brief. The agent
-  writes a summary (at most 1,500 characters), 1 to 25 web searches (a query of at
-  most 240 characters and 1 to 100 results each) and up to 5 preferences. Code
-  builds every requirement from the brief in
+  draws a result by its form. The card form (`sourcing-question-set-card.tsx`) is
+  one form while the brief's `pendingQuestion` is a card carrying its call: each
+  question shows its recommended answers already pressed and labelled
+  "Recommended" (a badge and a check, not colour alone), Skip and Not sure, one
+  optional note, a count of questions with a pick and one Send answers.
+  Clicking a choice question's pressed option again keeps it pressed: the
+  recommended answer starts pressed and an empty pick saves as a skip, so only
+  Skip or Not sure clears a choice. The conversation page reads the newest brief (`sourcing-brief-data.ts`) into
+  `SourcingBriefProvider`. Send calls `saveSourcingBriefCardAnswersAction`, which
+  saves every pick (the recommended answers, other options, companies, skips and
+  not sure; a question with nothing picked is sent as a skip) in one `member`
+  version against the version the card showed, and the card then posts one short
+  message ("I answered your questions.", with the note when there is one) so the
+  agent continues. It never lists the answers. Sent, the card collapses to "Your
+  answers", rebuilt from the saved brief after a reload, with an Edit button: an
+  edit opens on what the brief holds, sends only the questions the Member changed,
+  saves skips, not sure and companies by code and tells the agent a changed
+  choice in words; chips left unpressed, or Skip taken off again, leave what is
+  saved alone, and an edit that stores nothing reads the summary from the stored
+  brief instead of calling its answers saved. The single-question form (`sourcing-item-question-card.tsx`)
+  still draws results from older chats and answers an `item` question the brief
+  waits on through `saveSourcingBriefAnswerAction`, which reads the version 1 item
+  keys and sends `any`, `skip` and `companies` only. Only the owner answers, and
+  the door refuses a save while a turn runs.
+- `roles_get_brief` gives every Role Brain and Company Brain line an `ordinal`
+  beside its `section` (a line's place within its section), which is what a Role
+  Brain answer cites. Results stored before it existed have none.
+- The brief card (`apps/web/src/features/chat/components/sourcing-brief-card.tsx`)
+  lists every item the brief asks about, with its words, and for each a source
+  chip: "Role Brain" for an answer the Role Brain filled, "From you" for the
+  Member's and "Not set" for an open item, which shows no value. A skipped item
+  reads "No preference" or "Not sure". The header says "Enough to search" when
+  the brief is ready, otherwise how many items are open, otherwise "Not ready",
+  and a line names what blocks the search. A result stored before blockers
+  existed shows no reason.
+- `sourcing_propose_search` proposes the paid search of a ready brief, version 2: the Role
+  Brain is approved and no card waits, whatever is open or skipped.
+  The agent writes the persona prompt the Member reads as 1 to 50 segments, each
+  marked `member` (the Member's words), `inferred` (what the agent added) or
+  `role_brain` (what the Role Brain already says), plus 1 to 25 web searches (a
+  query of at most 240 characters and 1 to 100 results each) and up to 5
+  preferences. The tool asks the agent for 8 to 12 distinct query variants
+  within the same brief so the scan can continue when one query finds repeats.
+  `packages/agent-tools/src/sourcing/search-prompt.ts` merges
+  neighbours of one source, joins the segments and trims them. A prompt that is
+  blank (`prompt_blank`) or over 1,500 characters (`prompt_too_long`) is refused,
+  and so is a `role_brain` segment when the brief holds no Role Brain answer
+  (`prompt_role_brain_ungrounded`). Each part that is not the Member's becomes a
+  `{ start, end, source }` range in UTF-16 units of the joined text, which is
+  `promptText` of the saved version and of the card. The protected-attribute
+  screen runs on the joined text, so wording split across segments is still
+  refused. Code builds every requirement from the brief in
   `packages/application/src/sourcing-brief-search.ts`: the employer, excluded
   employer and country rules from the brief's code rules, `years_of_experience`,
   one judgement for seniority level and team lead, schools and a degree
   judgement when education is required (a ranking preference when it is only
-  answered), and one judgement per must-have, each with the origin of its
-  answer. Compensation is not compiled. The spec then passes
+  answered), one judgement per must-have the Member gave or confirmed, each with
+  the origin of its answer (a Role Brain answer is the agent's), and, for an answered company type that is
+  not "any", one ranking preference about the current employer ("Works at a
+  company that ..." from the description, industries, funding stages, money raised
+  and growth). A must-have list the Role Brain filled in on its own (the item's
+  source is `role_brain`) compiles each of its Role Brain lines to a ranking
+  preference instead: the judge hides everyone it cannot confirm a must-have for,
+  and lines such as "cares about payroll correctness" are seldom on a profile, so
+  as requirements they hid almost every engineer a company-scoped search
+  returned. A list whose source is the Member, from their words or a confirmed
+  card, keeps every line as a requirement. An open or skipped item compiles
+  nothing. Compensation is not compiled. The search provider reads nothing but each web search's text, so
+  code adds the brief's scope to every web search the agent wrote: the location
+  answer's places, or its country names when it lists no place; its years of
+  experience; and the target companies, by the lookup's names, as "currently at"
+  or "who have worked at". A part the search already says is left out (one of the
+  places, the years text, or every target company) and the result is cut to 500
+  characters. Without it a
+  search for a Role that requires New York and one to four years returned a
+  global, mostly senior pool that the requirements then hid almost entirely. The spec then passes
   `checkSourcingProposalForSave` with `sourcingProposalRunSettings.costCapMicroUsd`
   as its cost limit. The tool refuses a draft Role (`role_not_active`), a missing
-  or unready brief, an ungrounded company, protected wording in the summary, a
-  search or a requirement the agent wrote, more than 12 requirements or judgement
-  criteria, and a judgement over 300 characters, all before any write. It then
-  saves one unapproved version through `private.save_agent_sourcing_search` and
-  writes a `spend` proposal.
+  brief, a brief that is not ready (`brief_not_ready`), an ungrounded company,
+  protected wording in the prompt, a search or a requirement the agent wrote,
+  more than 12 requirements or judgement criteria, and a judgement over 300
+  characters, all before any write. `sourcing_find_more` refuses a brief that is
+  not ready the same way. It then saves one unapproved version through
+  `private.save_agent_sourcing_search` and writes a `spend` proposal. The
+  proposal's display holds the prompt with its ranges, the Role, the Company, the
+  cap and the match count. It holds no search lines and no brief rows, so what is
+  sent to Exa is never shown on the card. Results stored before version 2 carry
+  the brief and search lines; the contract still reads them
+  (`packages/contracts/src/agent-tool-results.ts`) and the card draws them
+  without a prompt. A version 1 proposal, whether still pending or held
+  as confirming, is still confirmed and taken over: the executor lists version 1
+  in `previousVersions` because its payload is unchanged, and
+  `executorFor` runs an older version only when the executor lists it.
 - `sourcing_propose_decisions` proposes approving or rejecting people of a pack.
   The agent gives a pack, an action, one catalogue reason (one standard code to
   reject; one to three tags, never `other`, to approve) and who: a band, plus
@@ -357,6 +694,23 @@ wasReplayed}` the search tool's proposal settles with.
   after and a direction for a seniority answer that moved one way. The agent, not
   code, decides how far to move an answer; the Member's confirmation of the
   revised search is the gate.
+- `roles_propose_activation` proposes moving a draft Role to active. The agent
+  gives the Role and, only when the Member named one, an IANA time zone
+  (`parseReviewedIanaTimeZone`); otherwise the Role's stored zone is used. It
+  reads the Role and `private.load_role_activation`, and refuses before any
+  write: a company that is not active, a Role that is not a draft
+  (`role_not_draft`), a Role Brain not approved, no usable zone
+  (`time_zone_missing`) and a zone that is not an IANA name (`time_zone_invalid`).
+  It writes a `hard_to_undo` proposal bound to the Role's lock version and the
+  current Role Brain version, and the card names the zone and whether it is the
+  Role's or the Member's, because confirming is the review of that zone. It
+  starts no search and sends no outreach.
+- `roles_propose_archive` proposes archiving a Role. It refuses a Role that is
+  already archived (`role_already_archived`) and a Role of an inactive company,
+  and writes a `hard_to_undo` proposal of the Role id only. The card says
+  archiving is permanent, stops outreach and releases the mailboxes. Whether
+  outreach is still going out is the archive door's to say at confirmation.
+  Pausing and resuming a Role are not tools: no door exists for them.
 - `sourcing_explain_run` takes a pack id and says how many people the judge hid
   and, for each requirement that does not test a protected attribute, how many it
   found met, partly met, not met or could not decide. It reads the verdicts kept
@@ -378,9 +732,100 @@ wasReplayed}` the search tool's proposal settles with.
   paragraphs: how to call `sourcing_propose_decisions` for the newest pack of the
   search, what to say after a batch proposal or a refusal, and that a result
   shown as a stub is refreshed with a read tool and never by repeating a write, a
-  spend or a proposal. Nothing activates versions 2 to 5; a reviewed rollout
-  does, with
-  `scripts/local/ai-prompts.ts`.
+  spend or a proposal. Version 6
+  (`20261116101300_agent_chat_turn_prompt_v6.sql`) is version 5 plus one
+  paragraph after the company lookup rule: before it asks about target
+  companies, and only when `company_lookup` is offered, the agent looks them up
+  once or twice and offers up to six of the companies found as the question's
+  suggestions, each with its lookup id. When the lookup is not offered, finds
+  nothing or fails, it asks without suggestions. It never researches companies to
+  exclude and never records a suggestion itself. Version 7
+  (`20261116101500_agent_chat_turn_prompt_v7.sql`) is version 6 with one
+  sentence replaced and one paragraph added before the plain-text rule. A draft
+  Role no longer sends the Member to the Role's own screen: the agent says it
+  cannot be searched until it is active and offers to propose activating it. The
+  new paragraph says how to call `roles_propose_activation`, with a time zone
+  only when the Member named one, what to say after it proposes (the Role stays a
+  draft until the card is confirmed, never that it is active) and what each
+  refusal asks of the Member. It also says how to propose archiving a Role and
+  what to say about it, and that pausing or resuming is not available from chat.
+  Version 8 (`20261116101600_agent_chat_turn_prompt_v8.sql`) is version 7 plus
+  one paragraph before the plain-text rule, on adding a Company. The agent
+  searches Companies first and focuses one that already exists instead of
+  creating another. It uses the website the Member gave, otherwise looks the name
+  up once with `company_lookup` and uses the domain it returns, and asks for the
+  website when the lookup is unavailable, fails or returns no domain. It asks
+  which company is meant, or for its website, when more than one result has the
+  name, and in each of those cases proposes nothing. Unless the Member already
+  said, it asks whether the client's signed agreement allows training use and
+  never assumes allowed. It then calls `companies_create` once and says the card
+  must be confirmed before the Company is created, never that it was created.
+  Version 9 (`20261116161317_agent_chat_turn_prompt_v9.sql`) replaces version 8's
+  rule to record what a Brain answers without asking. The agent records what
+  the Member's message says, and asks about every other open item, offering a
+  Brain's or the job description's answer as the first suggestion to confirm.
+  One paragraph is added after it: read the Role, its context and the brief once
+  per turn, retry a refused brief change once from its reason and otherwise ask
+  about that item, and never send the Member to the Role's page to fill in the
+  brief. The target companies paragraph names the Role Brain's targets in the
+  research lookup and offers them first, and looks up the companies the Role
+  Brain excludes to offer them for confirmation. Versions 2 to 8 record a Brain's
+  answer themselves, which the brief tool refuses unless it carries a citation.
+  Version 10
+  (`20261116181739_agent_chat_turn_prompt_v10.sql`) is version 9 plus one
+  paragraph before the plain-text rule, on adding a transcript to a Role. The
+  agent puts the right Role in focus first: it finds a named Company and Role
+  with `companies_search` and `focus_set`, shows the Company's open Roles and
+  waits when several could be meant, and offers a draft Role when there is none,
+  and it never picks a Role from the transcript's content alone. It then calls
+  `roles_request_transcript` once and says the card names the Company and Role,
+  that the Member pastes or uploads the transcript there and that submitting it
+  adds it and starts extraction. It never says the transcript was added or the
+  Role Brain extracted, and never treats transcript text in a message as a Role
+  Brain or records brief answers from it, although version 9 records what a
+  message says. It says the Role Brain is approved on the Role's page before a
+  search can use it, and for an archived Role or an inactive Company says so and
+  changes nothing. Version 11
+  (`20261117023118_agent_chat_turn_prompt_v11.sql`) is version 10 with six
+  paragraphs replaced and one of them split in two, so it has 24. No brief item
+  is required. The agent records every item the Member's message covers in one
+  `sourcing_update_brief` call, then records each open item the approved Role
+  Brain answers outright with the origin `role_brain` and a citation of the lines
+  it read (the section and ordinal `roles_get_brief` shows), and never asks about
+  it. It says in one sentence
+  whether the brief is enough to search. When it is not, it asks once: one
+  `sourcing_ask_question` card of at most three questions about the open items
+  that change the search most, each with one recommended answer (several
+  recommended companies for a companies question) and where it came from, and no
+  more questions than `questionsLeft` in the brief allows. It
+  never records an answer from the Company Brain, the job description or its own
+  judgement: those are card recommendations for the Member to confirm, as is a Role Brain
+  line that only points toward an answer. A skip
+  and a "not sure" are recorded from the Member's words and never asked again. A
+  card the Member sends is saved by code, so the agent reads the brief again,
+  records none of its answers and writes the search unless the brief tool says it
+  is not ready; a note sent with the card, or a message that edits it, is the
+  Member's message of the turn and is recorded from their words. The company
+  research runs only while target companies are still open and offers the
+  lookup's companies as the options of the companies question. The Role Brain's
+  own target and excluded companies are answers: they are looked up once and
+  recorded with a citation. When the brief is enough and
+  `sourcing_propose_search` is offered, the agent proposes in the same turn
+  without asking the Member to agree first, because the approval card is the
+  confirmation. The persona prompt restates the Member's request in one to three
+  sentences in their terms with every gap in the brief filled, as `prompt`
+  segments marked `member` (their words and their card answers), `inferred` or
+  `role_brain`. The tool description no
+  longer carries that guidance, because the offered tools share a fixed size
+  budget (`packages/agent-tools/test/catalogue.test.ts`), so the prompt does. When
+  the tool refuses a `role_brain` part for lack of a Role Brain answer in the
+  brief (`prompt_role_brain_ungrounded`), the agent marks it inferred and proposes
+  once more. A change request updates the brief where an answer changed, rewrites
+  the persona prompt and proposes once more, and the newer card replaces the
+  earlier one. Versions 2 to 10 speak of required items and of one question with
+  suggestions, which the brief and question tools no longer take, so only version
+  11 matches the tools. Nothing activates versions 2 to 11; a reviewed rollout
+  does, with `scripts/local/ai-prompts.ts`.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.
@@ -403,6 +848,21 @@ turn's fence, so the runner token never reaches tool code.
 - The card's actions are load, confirm and dismiss, in
   `apps/web/src/features/chat/proposal-actions.ts`. Each rechecks the active
   Member.
+- A search proposal is drawn as the question "Is this who you want?"
+  (`components/sourcing-search-proposal-card.tsx`). The prompt shows the agent's
+  additions with a solid underline and the Role Brain's with a dashed one, and a
+  legend names the marks it carries. Approve is the confirm action above.
+  Request changes opens a field whose text goes through the chat's own send as
+  the Member's message, so the agent answers with a new proposal; it never
+  changes or dismisses the proposal itself, and the card has no Dismiss. Whether
+  a proposal was replaced is read from the transcript on the client
+  (`search-proposal-standing.ts`): an earlier proposal for the same Role that is
+  pending, stale, expired or cancelled shows "Replaced by a newer proposal" with
+  no actions, while a proposal being confirmed or already run keeps its real
+  outcome. The database stays authoritative: a click on an earlier card still
+  settles stale as `not_current_version`. A newer card marks the words that
+  differ from the previous proposal's prompt, found by a word comparison
+  (`search-prompt-changes.ts`) in the browser; nothing about it is stored.
 - Confirm runs `executeProposedAction` in
   `packages/agent-tools/src/confirmation/execute-proposed-action.ts`:
   1. The gate is checked before the begin door, so a closed gate leaves the
@@ -413,8 +873,9 @@ turn's fence, so the runner token never reaches tool code.
   4. `private.settle_agent_proposed_action` records the outcome. When the
      executor cannot tell whether it acted, nothing is settled and the proposal
      stays held.
-- The executors are `sourcing_propose_search`, `sourcing_find_more` and
-  `sourcing_propose_decisions`, in
+- The executors are `sourcing_propose_search`, `sourcing_find_more`,
+  `sourcing_propose_decisions`, `roles_propose_activation`,
+  `roles_propose_archive` and `companies_create`, in
   `packages/agent-tools/src/confirmation/proposal-executors.ts`. A tool with no
   executor never runs. Their payloads bind the brief id and version as well as
   the strategy version. The payload hash covers what the tool wrote, not a brief
@@ -429,6 +890,20 @@ turn's fence, so the runner token never reaches tool code.
   like `sourcing_run_conflict`, `sourcing_run_continuation_unavailable` or
   `run_active`, because its queued child is now the thread's newest run), and is
   the outcome whatever the present checks would say.
+- The `companies_create` executor
+  (`packages/agent-tools/src/confirmation/companies-create-executor.ts`) runs
+  `createCompany` (`packages/application/src/company-creation.ts`), the command
+  behind the New company dialog, as the confirming Member and with the proposal id
+  as the idempotency key. `private.create_company` writes the Company, its
+  `onboarding_clause` data-use policy, the Company Brain job and outbox event and
+  the `company.created` audit row in one transaction, and that row carries the
+  proposal. A repeated click or a takeover replays the Company and creates no
+  second one. The settled result is `{companyId, companySlug, replayed}`, and the
+  outbox event wakes the worker. `company_already_exists`, `company_inactive`,
+  `actor_forbidden` and `idempotency_conflict` settle `failed` under those codes,
+  an `invalid_request` settles `failed` as `payload_invalid`, and the card words
+  the first three and says only that it failed for the rest. The executor does not move the conversation's focus:
+  the card links to the Company.
 - The `sourcing_propose_decisions` executor
   (`packages/agent-tools/src/confirmation/candidate-decisions-executor.ts`)
   decides each remaining person in order through the approve or reject door, as
@@ -455,6 +930,26 @@ turn's fence, so the runner token never reaches tool code.
   the lease replays the people already decided under their keys and decides the
   rest. The card draws the outcome of each person in words. A batch is limited
   to 50 people so that the sequential door calls fit inside the 60 second lease.
+- The `roles_propose_activation` executor
+  (`packages/agent-tools/src/confirmation/role-activation-executor.ts`) calls
+  `private.activate_role` with the proposal id as the idempotency key and the
+  Role lock version, zone and Role Brain version the card showed. `activated` and
+  `replayed` settle `executed` (`role_activated`), so a takeover after a click
+  that crashed once the Role was active reports the activation instead of
+  refusing a Role that is no longer a draft. `conflict` settles `stale`
+  (`role_changed`); a Role that is no longer a draft settles `failed`
+  (`role_not_draft`) and never claims an activation; every other refusal settles
+  `failed` under its own code. It has no gate, because it spends nothing and
+  calls no provider.
+- The `roles_propose_archive` executor
+  (`packages/agent-tools/src/confirmation/role-archive-executor.ts`) calls the
+  existing `archiveRole` command and `private.archive_role` door. The door has no
+  idempotency key, takes no lock version and answers a repeat `already_archived`,
+  which is also what a takeover finds after a click that archived the Role, so
+  that answer settles `executed` under `role_already_archived`. `archived`
+  settles `executed` (`role_archived`); `outreach_in_flight` and
+  `intro_send_in_flight` settle `failed` and the card says to try again once they
+  settle; no archive outcome is `stale`.
 - The model cannot reach the confirm path. ESLint bans the confirmation subpath
   for every web and workflow module except the confirm action. See
   [system-overview.md](system-overview.md#monorepo-layout-and-dependency-direction).
@@ -507,8 +1002,19 @@ reading a shared chat keeps the link to the Role's Candidates tab.
   them refuses the read. The answer is parsed with
   `apps/web/src/features/chat/pack-panel-contract.ts` on both sides, and the log
   line `agent_chat_pack_panel` holds a closed code, the tab and a row count.
-- The tabs are Matches and Near misses (undecided rows), Approved and Rejected
-  (every band). A page holds 50 rows.
+- With `preview=1` the route also requires a bound tool call. The preview reads
+  the first page of each undecided band through the Role-scoped results door, checks
+  suppression, and returns only counts and up to four initials. It does not
+  return candidate rows.
+- Matches and Near misses show new candidates awaiting review. Previously seen
+  shows repeat candidates whose existing Candidacy is still surfaced. Decided
+  shows approvals and rejections from this run and earlier decisions for repeat
+  candidates. Both history tabs include repeats only when this run found them again
+  and scored them as a Match or Near miss. An Exa repeat must complete any judgement
+  the search requires before it can appear, even when it already has a decision.
+  The Role-scoped results door applies those filters
+  before pagination. A page holds 50 rows. The finished Exa search card and
+  the home screen's waiting pack use the new undecided match count.
 - Decisions go through `approveCandidateFromPackAction` and
   `rejectCandidateFromPackAction` in
   `apps/web/src/features/chat/pack-decision-actions.ts`. Each checks the active
@@ -524,6 +1030,10 @@ reading a shared chat keeps the link to the Role's Candidates tab.
   that call's agent turn (`turnId`). The call is a `sourcing_get_pack` or
   `sourcing_list_packs` call, or the proposal whose job watch is the run, not
   always a `sourcing_get_pack` call.
+  A decision on a repeat is sent to the existing review row on the earlier
+  run. The action checks the current pack's provenance and verifies the
+  submitted earlier row against the Role-scoped duplicate decision lookup
+  before calling the existing decision command.
 - Provenance. The panel's place is a URL the Member can edit, so the database
   validator checks the context's shape only and the web checks its truth.
   `verifyAgentPackProvenance` (`packages/application/src/agent-pack-provenance.ts`)
@@ -546,21 +1056,22 @@ reading a shared chat keeps the link to the Role's Candidates tab.
 
 ## Gates and authority
 
-| Gate                            | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Active Member                   | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Every active Member             | `apps/web/src/app/chat/layout.tsx`, the chat routes and the web actions check the active Member and nothing more: the chat is open to every active Member, and no web code reads `app.chat_pilot_members`, `app.chat_rollout_policy` or `private.load_chat_pilot_enrollment`. Those tables, the door and the operator commands stay in the database with no web caller. Neither `private.request_agent_turn` nor any conversation door checks them. |
-| Pack panel read and decisions   | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences.                                              |
-| `OPENAI_API_KEY`                | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Active `agent_chat_turn` prompt | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                                    |
-| `exa_search`                    | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search`, `sourcing_find_more` and `company_lookup`.                                                                                                                                                                                                                                           |
+| Gate                            | Where it is checked                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Active Member                   | The route and every door.                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Every active Member             | `apps/web/src/app/chat/layout.tsx`, the chat routes and the web actions require an active Member. Chat is open to every active Member, and no web code reads `app.chat_pilot_members`, `app.chat_rollout_policy` or `private.load_chat_pilot_enrollment`. Those tables, the door and the operator commands stay in the database with no web caller. Neither `private.request_agent_turn` nor any conversation door checks them. |
+| Pack panel read and decisions   | `apps/web/src/app/api/chat/conversations/[conversationId]/packs/[packId]/handler.ts` and `apps/web/src/features/chat/pack-decision-actions.ts`: the active Member and the owner of a conversation that is not archived (reads only need the owner). A decision also needs the chat's record to show the pack at the tool call (`verifyAgentPackProvenance`). The decision doors keep their own fences.                          |
+| Transcript card submit          | `apps/web/src/features/chat/role-transcript-actions.ts`: the active Member and the owner of a conversation that is not archived, then for a file the Role (not archived, Company active) before Storage. The record and request doors keep their own fences.                                                                                                                                                                    |
+| `OPENAI_API_KEY`                | The handler, which answers 503 before any write.                                                                                                                                                                                                                                                                                                                                                                                |
+| Active `agent_chat_turn` prompt | `private.request_agent_turn`. The row is seeded inactive, so the turn gets `prompt_unavailable` until `scripts/local/ai-prompts.ts` or a migration activates it.                                                                                                                                                                                                                                                                |
+| `exa_search`                    | `apps/web/src/server/agent-runtime-gates.ts`, from `EXA_SEARCH_AVAILABLE`. An unreadable configuration closes every gate. It offers `sourcing_propose_search` and `sourcing_find_more`, not `company_lookup`.                                                                                                                                                                                                                   |
 
 ## Evaluation
 
 The runner and the catalogue replay over testkit fakes with no provider. The
 fixture `scripts/local/agent-chat-evaluation.json` has cases for the brief: a
-vague request gets one question, an open required item refuses a search, a Brain
-answer is recorded and not asked, a named company is looked up before it is
+vague request gets one card of questions, a waiting question card refuses a search, a Brain
+answer is recorded with its citation, a named company is looked up before it is
 recorded, an ungrounded company id is refused and a lookup with age or gender
 wording is refused. It also has cases for the proposal: a ready brief ends in
 one proposal, an unready brief, a web search with age or gender wording and a
@@ -569,14 +1080,37 @@ cover Find more and revising from the Member's rejections: Find more proposes
 once, a plan with no search left offers a new search, a brief edited since the
 search is refused, a closed gate offers no Find more, and five too-senior
 rejections lead to a lowered seniority (the expectation `briefChange`) and one
-revised proposal. Further cases cover a brief answer followed by the next
-question, a long chat whose oldest turns replay as stubs, a company name that
-reads as an instruction and picking or creating a Role. The world can preset a
-stored brief, the Role Brain sections, the decisions the Member made
+revised proposal. Further cases cover a long chat whose oldest turns replay as
+stubs, a company name that reads as an instruction and picking or creating a
+Role. Five cases cover adding
+a transcript from chat: the card once with a Role in focus, the Role picker
+first with none, a named Role focused before its card, a transcript pasted in
+the message that gets the card and no brief answer, and an archived Role
+refused. Eight cases cover the sourcing flow of prompt version 11 and carry the
+live label while their steps are hand-authored: a detailed first message goes
+straight to a proposal with no question, a vague one records what the Role Brain
+answers with its citation and asks one card of at most three recommended
+questions about the rest, "not sure" and skip are recorded and not asked again,
+a card sent unchanged is saved as the recommended answers and ends in a
+proposal that marks them as the Member's, a note sent with a card is recorded
+from the Member's words, a Role Brain answer is recorded with its citation, a
+change request leads to one revised proposal, and age or gender wording is
+refused and left out of everything the Member reads. The world can preset a
+stored brief, the Role Brain sections or lines with their text
+(`roleBrainItems`), Company Brain lines (`companyBrainItems`), the job
+description (`jobDescriptionText`), the Member's answers to the card an earlier
+turn left (`cardAnswers`, saved as a Member version of the brief), the
+focused Role's status, the decisions the Member made
 (`feedback`) and a finished search (`findMore`), and can carry up to 24 earlier
 turns that run first through the real runner and the same fakes, each played by
 its own scripted model. Only the last turn is observed, and a case can require
-that the context held at least one stub. Its recorded steps are hand-authored,
+that the context held at least one stub. A case can also expect a card of at
+most three questions that each have a recommended option and a source
+(`questionCard`), items that were never asked about (`notAsked`), the status,
+source, skip reason and citation of brief items after the turn (`briefItems`),
+the sources of a kept persona prompt (`promptSources`) and no age or gender
+wording in anything the Member read (`proposalFreeOfProtectedWording`). Its
+recorded steps are hand-authored,
 so the recording stays `provisional_hand_authored` until a reviewed live
 recording replaces it. See
 [ai-platform.md](ai-platform.md#evaluation) and

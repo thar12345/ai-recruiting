@@ -109,6 +109,8 @@ vi.mock("@provena/integrations/outreach/instantly", () => ({
     resumeWebhook: vi.fn(),
   })),
   createInstantlySendingInfrastructure: vi.fn(),
+  createInstantlyMailboxOAuth: vi.fn(() => ({})),
+  createInstantlyMailboxDisconnect: vi.fn(() => ({})),
   createInstantlySendingReply: vi.fn(() => ({
     listSentReplies: vi.fn(),
     replyToEmail: vi.fn(),
@@ -242,7 +244,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 65,
+      function_count: 66,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -470,6 +472,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
+        ["provena-workflows-connect-client-mailboxes-v1", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],

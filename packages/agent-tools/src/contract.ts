@@ -10,6 +10,7 @@ import type {
   CreateAgentProposedActionResult,
   ProposalConfirmTier,
   PublicJobDescriptionResolverPort,
+  RoleActivationPort,
   RoleDashboardPort,
   RoleIntakePort,
   SourcingBriefPort,
@@ -74,7 +75,10 @@ export type AgentToolPorts = Pick<
   RoleDashboardPort,
   "loadRoleDashboard" | "loadRoleIdentity" | "searchActiveRoleCompanies"
 > &
-  Pick<CompanyBrainReadPort, "loadCompanyIdentityById" | "loadCompanyRoles"> &
+  Pick<
+    CompanyBrainReadPort,
+    "loadCompanyBrain" | "loadCompanyIdentityById" | "loadCompanyRoles"
+  > &
   Pick<
     AgentConversationPort,
     | "loadAgentConversationHead"
@@ -82,6 +86,7 @@ export type AgentToolPorts = Pick<
     | "setAgentConversationFocus"
   > &
   Pick<RoleIntakePort, "createDraftRole" | "preflightDraftRole"> &
+  Pick<RoleActivationPort, "loadRoleActivation"> &
   Pick<SourcingWorkspacePort, "loadSourcingWorkspace"> &
   Pick<SourcingRunPort, "loadSourcingRunResultsPage"> &
   SourcingCardProfilesPort &

@@ -22,7 +22,6 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
 
 import type {
   ReplyDraft,
@@ -719,9 +718,6 @@ export function ReplyComposer({
               bodyProblem === null ? linkHintId : `${linkHintId} ${bodyErrorId}`
             }
             aria-invalid={bodyProblem === null ? undefined : true}
-            className={cn(
-              waiting && "animate-pulse motion-reduce:animate-none",
-            )}
             disabled={pending}
             id={bodyId}
             onChange={(event) => {

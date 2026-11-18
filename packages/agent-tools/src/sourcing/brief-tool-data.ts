@@ -8,13 +8,19 @@ import {
 } from "@provena/application";
 import {
   emptySourcingBrief,
+  sourcingBriefPendingItemKeys,
   toolResultDataSchemas,
-  type SourcingBriefV1,
+  type SourcingBrief,
 } from "@provena/contracts";
 import {
+  roleBrainSections,
   sourcingBriefItemKeys,
   sourcingBriefProgress,
+  sourcingBriefQuestionsLeft,
   sourcingBriefReadiness,
+  sourcingBriefReadinessBlockers,
+  sourcingBriefSkipReasons,
+  type RoleBrainApprovalState,
   type SourcingBriefItemKey,
 } from "@provena/domain";
 import { z } from "zod";
@@ -30,20 +36,29 @@ export type SourcingBriefData = z.infer<
 
 /** What the tools build a `sourcing_brief` result from. */
 export type StoredBrief = Readonly<{
-  brief: SourcingBriefV1;
+  brief: SourcingBrief;
   briefId: string | null;
   source: SourcingBriefWriter | null;
   versionNumber: number;
 }>;
 
-export function briefData(roleId: string, stored: StoredBrief) {
-  const readiness = sourcingBriefReadiness(stored.brief);
+/**
+ * The `sourcing_brief` result of a stored brief. `roleBrainState` is the Role
+ * Brain's state now: readiness is that gate plus whether a question waits.
+ */
+export function briefData(
+  roleId: string,
+  stored: StoredBrief,
+  roleBrainState: RoleBrainApprovalState,
+) {
+  const readiness = sourcingBriefReadiness(stored.brief, roleBrainState);
   return {
     brief: stored.brief,
     briefId: stored.briefId,
     progress: sourcingBriefProgress(stored.brief),
     readiness: {
-      openRequiredItems: [...readiness.openRequiredItems],
+      blockers: [...readiness.blockers],
+      openItems: [...readiness.openItems],
       ready: readiness.ready,
     },
     roleId,
@@ -72,12 +87,45 @@ export function briefReadFailure(
       };
 }
 
-/** The Role Brain of a Role as the brief's education citation reads it. */
+/** The Role Brain of a Role as the brief's citations read it. */
 export async function readRoleBrainVersion(
   ctx: ToolContext,
   roleId: string,
 ): Promise<LoadAgentRoleBriefResult> {
   return loadAgentRoleBrief(ctx.ports, { ...ctx.actor, roleId });
+}
+
+/**
+ * The Role Brain's state and current version, which readiness and a citation
+ * need, or the refusal when the Role cannot be read.
+ */
+export async function readRoleBrainGate(
+  ctx: ToolContext,
+  roleId: string,
+): Promise<
+  | Readonly<{
+      ok: true;
+      state: RoleBrainApprovalState;
+      versionId: string | null;
+    }>
+  | Readonly<{ failure: ToolResult<never>; ok: false }>
+> {
+  const role = await readRoleBrainVersion(ctx, roleId);
+  if (!role.ok) {
+    return {
+      failure: {
+        code: role.error.kind === "forbidden" ? "actor_forbidden" : "not_found",
+        reason: role.error.code,
+        status: "refused",
+      },
+      ok: false,
+    };
+  }
+  return {
+    ok: true,
+    state: role.brief.roleBrain.state,
+    versionId: role.brief.roleBrain.versionId,
+  };
 }
 
 /**
@@ -163,6 +211,12 @@ export function briefSaveFailure(
       status: "conflict",
     };
   }
+  if (error.code === "sourcing_brief_role_brain_not_ready") {
+    return { code: "state_conflict", reason: error.missing, status: "refused" };
+  }
+  if (error.code === "sourcing_brief_role_brain_citation") {
+    return { code: "invalid_input", reason: error.problem, status: "refused" };
+  }
   const [code, reason] = saveFailures[error.code];
   return { code, reason, status: "refused" };
 }
@@ -173,12 +227,23 @@ export function briefSaveFailure(
 
 const modelItem = z.strictObject({
   answer: z.record(z.string(), z.json()).nullable(),
+  cited: z
+    .array(
+      z.strictObject({
+        ordinal: z.int().min(0),
+        section: z.enum(roleBrainSections),
+      }),
+    )
+    .max(10)
+    .describe("Role Brain lines the answer rests on."),
+  skipReason: z.enum(sourcingBriefSkipReasons).nullable(),
   source: z.enum(["agent", "company_brain", "member", "role_brain"]).nullable(),
   status: z.enum(["answered", "open", "skipped"]),
 });
 
 export const modelBriefOutput = z.strictObject({
   items: z.strictObject({
+    company_type: modelItem,
     compensation: modelItem,
     education: modelItem.extend({
       requiredBecause: z
@@ -191,16 +256,18 @@ export const modelBriefOutput = z.strictObject({
     seniority: modelItem,
     target_companies: modelItem,
   }),
-  openRequiredItems: z.array(z.enum(sourcingBriefItemKeys)).max(7),
-  pendingQuestion: z.enum(sourcingBriefItemKeys).nullable(),
+  notReadyBecause: z.array(z.enum(sourcingBriefReadinessBlockers)).max(4),
+  openItems: z.array(z.enum(sourcingBriefItemKeys)).max(8),
   progress: z.strictObject({
     aboutTotal: z.int().min(0),
     questionNumber: z.int().min(0),
   }),
+  questionsLeft: z.int().min(0).max(6),
   ready: z.boolean(),
   roleId: z.guid(),
   truncated: z.boolean(),
   versionNumber: z.int().min(0),
+  waitingOn: z.array(z.enum(sourcingBriefItemKeys)).max(3),
 });
 export type ModelBrief = z.infer<typeof modelBriefOutput>;
 
@@ -239,51 +306,82 @@ function projected(value: unknown, level: Level, cut: Cut): unknown {
   return value;
 }
 
+type ModelItem = ModelBrief["items"]["target_companies"];
+
 function modelItemOf(
-  item: Readonly<{ answer: unknown; source: unknown; status: string }>,
+  item: Readonly<{
+    answer: unknown;
+    citations: readonly Readonly<{ ordinal: number; section: string }>[];
+    skipReason: unknown;
+    source: unknown;
+    status: string;
+  }>,
   level: Level,
   cut: Cut,
-) {
+): ModelItem {
+  if (item.citations.length > level.list) cut.value = true;
   return {
     answer:
       item.answer === null
         ? null
         : (projected(item.answer, level, cut) as Record<string, never>),
-    source: item.source as ModelBrief["items"]["target_companies"]["source"],
-    status: item.status as ModelBrief["items"]["target_companies"]["status"],
+    cited: item.citations.slice(0, level.list).map(({ ordinal, section }) => ({
+      ordinal,
+      section: section as ModelItem["cited"][number]["section"],
+    })),
+    skipReason: item.skipReason as ModelItem["skipReason"],
+    source: item.source as ModelItem["source"],
+    status: item.status as ModelItem["status"],
+  };
+}
+
+function modelItems(
+  items: SourcingBrief["items"],
+  level: Level,
+  cut: Cut,
+  withAnswers: boolean,
+): ModelBrief["items"] {
+  const of = <Item extends SourcingBrief["items"][SourcingBriefItemKey]>(
+    item: Item,
+  ) => modelItemOf(withAnswers ? item : { ...item, answer: null }, level, cut);
+  return {
+    company_type: of(items.company_type),
+    compensation: of(items.compensation),
+    education: {
+      ...of(items.education),
+      requiredBecause: items.education.requiredBecause?.kind ?? "none",
+    },
+    excluded_companies: of(items.excluded_companies),
+    location: of(items.location),
+    must_haves: of(items.must_haves),
+    seniority: of(items.seniority),
+    target_companies: of(items.target_companies),
   };
 }
 
 /**
- * The brief as the model reads it: every item's status, source and answer, with
- * lists and text cut, and personal data masked, until the whole fits the 4 KiB
- * projection. `truncated` says something was left out; the full brief is on the
- * card and one `sourcing_get_brief` away.
+ * The brief as the model reads it: every item's status, skip reason, source,
+ * citations and answer, with lists and text cut, and personal data masked,
+ * until the whole fits the 4 KiB projection. `truncated` says something was
+ * left out; the full brief is on the card and one `sourcing_get_brief` away.
  */
 export function modelBrief(data: SourcingBriefData): ModelBrief {
-  const { items } = data.brief;
+  const summary = {
+    notReadyBecause: data.readiness.blockers ?? [],
+    openItems: data.readiness.openItems ?? [],
+    progress: data.progress,
+    questionsLeft: sourcingBriefQuestionsLeft(data.brief),
+    ready: data.readiness.ready,
+    roleId: data.roleId,
+    versionNumber: data.versionNumber,
+    waitingOn: [...sourcingBriefPendingItemKeys(data.brief.pendingQuestion)],
+  };
   for (const level of levels) {
     const cut: Cut = { value: false };
     const candidate: ModelBrief = {
-      items: {
-        compensation: modelItemOf(items.compensation, level, cut),
-        education: {
-          ...modelItemOf(items.education, level, cut),
-          requiredBecause: items.education.requiredBecause?.kind ?? "none",
-        },
-        excluded_companies: modelItemOf(items.excluded_companies, level, cut),
-        location: modelItemOf(items.location, level, cut),
-        must_haves: modelItemOf(items.must_haves, level, cut),
-        seniority: modelItemOf(items.seniority, level, cut),
-        target_companies: modelItemOf(items.target_companies, level, cut),
-      },
-      openRequiredItems: data.readiness.openRequiredItems,
-      pendingQuestion: data.brief.pendingQuestion?.itemKey ?? null,
-      progress: data.progress,
-      ready: data.readiness.ready,
-      roleId: data.roleId,
+      items: modelItems(data.brief.items, level, cut, true),
+      ...summary,
       truncated: cut.value,
-      versionNumber: data.versionNumber,
     };
     if (jsonByteLength(candidate) <= modelOutputByteLimit - 64)
       return candidate;
@@ -291,38 +389,8 @@ export function modelBrief(data: SourcingBriefData): ModelBrief {
   const last = levels.at(-1)!;
   const cut: Cut = { value: true };
   return {
-    items: {
-      compensation: modelItemOf(
-        { ...items.compensation, answer: null },
-        last,
-        cut,
-      ),
-      education: {
-        ...modelItemOf({ ...items.education, answer: null }, last, cut),
-        requiredBecause: items.education.requiredBecause?.kind ?? "none",
-      },
-      excluded_companies: modelItemOf(
-        { ...items.excluded_companies, answer: null },
-        last,
-        cut,
-      ),
-      location: modelItemOf({ ...items.location, answer: null }, last, cut),
-      must_haves: modelItemOf({ ...items.must_haves, answer: null }, last, cut),
-      seniority: modelItemOf({ ...items.seniority, answer: null }, last, cut),
-      target_companies: modelItemOf(
-        { ...items.target_companies, answer: null },
-        last,
-        cut,
-      ),
-    },
-    openRequiredItems: data.readiness.openRequiredItems,
-    pendingQuestion: data.brief.pendingQuestion?.itemKey ?? null,
-    progress: data.progress,
-    ready: data.readiness.ready,
-    roleId: data.roleId,
+    items: modelItems(data.brief.items, last, cut, false),
+    ...summary,
     truncated: true,
-    versionNumber: data.versionNumber,
   };
 }
-
-export type { SourcingBriefItemKey };

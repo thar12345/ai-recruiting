@@ -24,7 +24,18 @@ function withoutQueryAndFragment(value: string): string {
 }
 
 function templatePath(path: string): string {
-  return collapseUuids(path)
+  // Capability routes must not depend on token entropy heuristics: every valid
+  // base64url token, including one containing only letters and hyphens, is secret.
+  const withoutMailboxCapabilities = path
+    .replace(
+      /(^|\/)connect\/email\/(admin\/)?[^/]+/gu,
+      "$1connect/email/$2[id]",
+    )
+    .replace(
+      /(^|\/)api\/v2\/oauth\/session\/status\/[^/]+/gu,
+      "$1api/v2/oauth/session/status/[id]",
+    );
+  return collapseUuids(withoutMailboxCapabilities)
     .split("/")
     .map((segment) => (opaquePathSegment.test(segment) ? "[id]" : segment))
     .join("/");

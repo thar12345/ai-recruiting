@@ -21,6 +21,7 @@ import type {
 } from "@/features/chat/chat-part-contract";
 import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
 import { CandidateProfileCard } from "@/features/chat/components/candidate-profile-card";
+import { CompanyBrainCard } from "@/features/chat/components/company-brain-card";
 import { CompanyCard } from "@/features/chat/components/company-card";
 import { CompanyListCard } from "@/features/chat/components/company-list-card";
 import { CompanyLookupCard } from "@/features/chat/components/company-lookup-card";
@@ -37,19 +38,25 @@ import { TextComponent } from "@/features/chat/components/display/text-component
 import { DetailsExpiredNotice } from "@/features/chat/components/details-expired-notice";
 import { MemberIdentityLine } from "@/features/chat/components/member-identity-line";
 import { ProposedActionCard } from "@/features/chat/components/proposed-action-card";
+import type { ProposedActionOutcomeKind } from "@/features/chat/components/proposed-action-card-view";
+import { RoleActivationProposalSummary } from "@/features/chat/components/role-activation-proposal-summary";
+import { RoleArchiveProposalSummary } from "@/features/chat/components/role-archive-proposal-summary";
 import { RoleBriefCard } from "@/features/chat/components/role-brief-card";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { RoleChoiceCard } from "@/features/chat/components/role-choice-card";
 import { RoleDraftCard } from "@/features/chat/components/role-draft-card";
 import { RoleListCard } from "@/features/chat/components/role-list-card";
+import { RoleTranscriptCard } from "@/features/chat/components/role-transcript-card";
 import { SourcingBriefCard } from "@/features/chat/components/sourcing-brief-card";
 import { SourcingFeedbackCard } from "@/features/chat/components/sourcing-feedback-card";
+import { CompanyCreateProposalSummary } from "@/features/chat/components/company-create-proposal-summary";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { SourcingQuestionCard } from "@/features/chat/components/sourcing-question-card";
 import { SourcingPackCard } from "@/features/chat/components/sourcing-pack-card";
 import { SourcingPackListCard } from "@/features/chat/components/sourcing-pack-list-card";
 import { SourcingRunVerdictsCard } from "@/features/chat/components/sourcing-run-verdicts-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { SourcingSearchProposalCard } from "@/features/chat/components/sourcing-search-proposal-card";
 import { SourcingSearchProposalSummary } from "@/features/chat/components/sourcing-search-proposal-summary";
 import { ToolErrorNotice } from "@/features/chat/components/tool-error-notice";
 import { ToolResultSkeleton } from "@/features/chat/components/tool-result-skeleton";
@@ -59,6 +66,7 @@ import {
   toToolCallView,
   type CandidateDecisionProposalModel,
   type EmptyMessageKey,
+  type SourcingSearchProposalModel,
   type ToolCallView,
   type ToolResultModels,
 } from "@/features/chat/tool-result-view-model";
@@ -84,15 +92,20 @@ export const toolResultComponents = {
   conversation_title: ConversationTitleResult,
   candidate_decision_proposal: CandidateDecisionProposalSummary,
   candidate_profile: CandidateProfileCard,
+  company_brain: CompanyBrainCard,
+  company_create_proposal: CompanyCreateProposalSummary,
   company_detail: CompanyCard,
   company_list: CompanyListCard,
   company_lookup_results: CompanyLookupCard,
   member_identity: MemberIdentityLine,
+  role_activation_proposal: RoleActivationProposalSummary,
+  role_archive_proposal: RoleArchiveProposalSummary,
   role_brief: RoleBriefCard,
   role_choice: RoleChoiceCard,
   role_detail: RoleCard,
   role_draft: RoleDraftCard,
   role_list: RoleListCard,
+  role_transcript_request: RoleTranscriptCard,
   sourcing_brief: SourcingBriefCard,
   sourcing_feedback: SourcingFeedbackCard,
   sourcing_find_more_proposal: SourcingFindMoreProposalSummary,
@@ -104,6 +117,22 @@ export const toolResultComponents = {
   sourcing_pack_list: SourcingPackListCard,
 } as const satisfies { readonly [K in ToolResultKind]: ToolResultComponent<K> };
 
+/** Whose words say how a confirmed proposal of each kind ended. */
+function proposalOutcomeKind(kind: ToolResultKind): ProposedActionOutcomeKind {
+  switch (kind) {
+    case "candidate_decision_proposal":
+      return "candidate_decisions";
+    case "role_activation_proposal":
+      return "role_activation";
+    case "role_archive_proposal":
+      return "role_archive";
+    case "company_create_proposal":
+      return "company";
+    default:
+      return "search";
+  }
+}
+
 function EmptyResult({
   messageKey,
 }: Readonly<{ messageKey: EmptyMessageKey }>) {
@@ -114,8 +143,12 @@ function EmptyResult({
         <EmptyMedia variant="icon">
           <InboxIcon aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle>{t(`${messageKey}.title`)}</EmptyTitle>
-        <EmptyDescription>{t(`${messageKey}.description`)}</EmptyDescription>
+        <EmptyTitle>
+          <span className="type-reading">{t(`${messageKey}.title`)}</span>
+        </EmptyTitle>
+        <EmptyDescription>
+          <span className="type-reading">{t(`${messageKey}.description`)}</span>
+        </EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
@@ -166,13 +199,21 @@ function ToolCallBody<K extends ToolResultKind>({
         />
       );
     case "proposed":
+      if (kind === "sourcing_search_proposal") {
+        return (
+          <SourcingSearchProposalCard
+            model={view.model as unknown as SourcingSearchProposalModel}
+            onSend={onSend}
+            proposalId={view.proposalId}
+            sendDisabled={sendDisabled}
+          />
+        );
+      }
       return (
         <ProposedActionCard
           itemLabels={itemLabels}
           onSend={onSend}
-          outcomeKind={
-            decision === null ? "search" : ("candidate_decisions" as const)
-          }
+          outcomeKind={proposalOutcomeKind(kind)}
           proposalId={view.proposalId}
           sendDisabled={sendDisabled}
         >

@@ -50,6 +50,17 @@ observer and both deployment workflows. Mutually exclusive bridge inputs
 Bridges route canonical domains to recorded database-independent bootstrap
 deployments before migrating. Once migration starts, recovery is forward only.
 
+The opt-in `resume_archived_workflows` staging input admits a separate operator
+checkpoint. It requires manual main admission, paused release automation, closed
+sending gates and an archived app registered to the canonical staging worker.
+The retained web and worker must also report disabled sending and provider
+execution before provisioning, so rollback cannot resume provider work.
+It excludes release batches and schema bridges. After canonical worker readiness,
+the workflow waits within a bounded window for the operator to unarchive the
+same app before registry sync. The checkpoint reads app state without changing
+it. Ordinary schema compatibility, registry, canary and rollback checks remain
+required; the input grants no sending authority.
+
 The manual production path is a push to `production-release` that changes
 the release request file. The workflow reads that file from the branch, and it is
 not present on `main`. Authorization requires that the
@@ -115,13 +126,14 @@ compatibility gate applies; this operation cannot select a schema bridge.
 
 Maintenance and operator workflows, all manual:
 
-| Workflow                                                                         | Purpose                                                                                                                                    |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `prepare-staging-maintenance.yml`, `prepare-production-sourcing-maintenance.yml` | Route workflows then web to database-independent bootstrap deployments and stop in maintenance.                                            |
-| `backup-staging-maintenance.yml`, `backup-production-sourcing-maintenance.yml`   | Capture a quiesced source encrypted to an operator-supplied public recipient, kept as a short-lived artifact.                              |
-| `bootstrap-production-member.yml`                                                | Create the first production Member with `pnpm members:bootstrap`.                                                                          |
-| `chat-rollout-production.yml`                                                    | Count rows, enroll or withdraw pilot Members, or switch the chat for everyone, then count again and compare. The web reads neither switch. |
-| `scoped-sending-health.yml`                                                      | One bounded provider health read with fenced persistence.                                                                                  |
+| Workflow                                                                         | Purpose                                                                                                                                             |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prepare-staging-maintenance.yml`, `prepare-production-sourcing-maintenance.yml` | Route workflows then web to database-independent bootstrap deployments and stop in maintenance.                                                     |
+| `backup-staging-maintenance.yml`, `backup-production-sourcing-maintenance.yml`   | Capture a quiesced source encrypted to an operator-supplied public recipient, kept as a short-lived artifact.                                       |
+| `bootstrap-production-member.yml`                                                | Create the first production Member with `pnpm members:bootstrap`.                                                                                   |
+| `chat-rollout-production.yml`                                                    | Count rows, enroll or withdraw pilot Members, or switch the chat for everyone, then count again and compare. The web no longer reads either switch. |
+| `scoped-sending-health.yml`                                                      | One bounded provider health read with fenced persistence.                                                                                           |
+| `instantly-staging-maintenance.yml`                                              | Inspect, provision or archive pinned staging Instantly history while retaining the serving runtimes.                                                |
 
 ## Batched release flow
 
@@ -177,8 +189,37 @@ these policies rather than assuming they are configured.
 
 The controller has repository contents, actions, deployments and issue write
 permissions. It has no provider, database or runtime secrets. Environment-scoped
-credentials reach only deployment jobs and the staging observer. The observer
+credentials reach guarded deployment, observation and manual maintenance jobs. The observer
 never receives outbound provider credentials.
+
+Staging Instantly maintenance has separate read-only inspection, schema
+provisioning and historical archival operations in
+`.github/workflows/instantly-staging-maintenance.yml`.
+Admission requires an exact green main commit and an unheld or paused blocked
+release lane under the shared concurrency lock. Release pause is checked through
+the absence of `RELEASE_BATCHES_ENABLED` in the workflow variables snapshot.
+Live repository-variable readback remains an operator responsibility.
+The maintenance controller uses the admitted main source. Migration inventory and
+the unchanged hosted provisioner use a separate, fixed immutable checkout with
+its own frozen dependencies. Both sources require successful exact-commit CI and
+Database checks. The script verifies the secondary checkout's root, commit and
+clean state, then reads its checked inventory and schema contract. Provisioning
+repeats these checks before applying only the pinned additive transition;
+later migrations on main are outside its authority.
+Platform checks pin the staging project, serving deployment IDs, runtime source
+and schema transition, with sending gates closed.
+Writes additionally require an archived Inngest app and fresh operator attestations
+that workers are drained and the provider campaign is paused.
+`scripts/infrastructure/instantly-staging-maintenance.ts` rechecks live platform
+identity, source schema and attestation freshness before calling the existing
+provisioner or transactional archival operator. It does not repeat release admission
+or read the repository variable.
+Archival separately requires confirmation of company suppression for the prior
+test recipient. The pinned, unrevoked connection may be connected or disconnected
+with `provider_not_configured`; its identity and workspace guards remain required,
+and the audit preserves the actual prior status and error code.
+The workflow retains deployments, provider credentials and
+Inngest registration, and receives no outbound provider credential.
 
 Target schema windows must overlap the recorded staging and production runtime
 windows. A raised floor outside either serving window blocks for maintenance.

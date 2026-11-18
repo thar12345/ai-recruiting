@@ -7,7 +7,7 @@ const operationalPaths = new Set(["/api/health", "/api/ready"]);
  * JSON 401 would answer Slack's retry loop instead.
  */
 const providerIngressPaths = new Set(["/api/slack/events"]);
-const authTransitionPaths = new Set(["/auth/callback", "/not-authorized"]);
+const publicSessionPaths = new Set(["/", "/auth/callback", "/not-authorized"]);
 
 function hasPathPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -17,6 +17,7 @@ function isStaticPath(pathname: string): boolean {
   return (
     hasPathPrefix(pathname, "/_next") ||
     hasPathPrefix(pathname, "/brand") ||
+    hasPathPrefix(pathname, "/landing-assets") ||
     pathname === "/favicon.ico" ||
     pathname === "/robots.txt" ||
     pathname === "/sitemap.xml"
@@ -60,6 +61,16 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     return NextResponse.next();
   }
 
+  // These exact leaves use distinct, expiring database capabilities rather
+  // than a Provena Member session. Neither prefix opens other product routes.
+  if (/^\/connect\/email\/(?:admin\/)?[A-Za-z0-9_-]{43}$/u.test(pathname)) {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return response;
+  }
+
   if (isDesignSystem(pathname) && process.env.NODE_ENV !== "development") {
     return new NextResponse(null, {
       status: 404,
@@ -76,14 +87,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       session.state === "authenticated"
         ? fixedRedirect(
             request,
-            "/",
+            "/dashboard",
             request.method === "GET" || request.method === "HEAD" ? 307 : 303,
           )
         : NextResponse.next({ request }),
     );
   }
 
-  if (authTransitionPaths.has(pathname)) {
+  if (publicSessionPaths.has(pathname)) {
     return session.applyTo(NextResponse.next({ request }));
   }
 
@@ -107,5 +118,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 }
 
 export const config = {
-  matcher: ["/((?!_next/|brand/|api/health$|api/ready$|api/slack/events$).*)"],
+  matcher: [
+    "/((?!_next/|brand/|landing-assets/|api/health$|api/ready$|api/slack/events$).*)",
+  ],
 };

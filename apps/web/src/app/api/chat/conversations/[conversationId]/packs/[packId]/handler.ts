@@ -12,13 +12,17 @@ import { z } from "zod";
 import {
   packPanelQuerySchema,
   packPanelResponseSchema,
+  packPreviewResponseSchema,
   type PackPanelRefusalCode,
   type PackPanelResponse,
   type PackPanelTab,
 } from "@/features/chat/pack-panel-contract";
 import {
   readPackPanel,
+  readPackPreview,
   type PackPanelRead,
+  type PackPanelReadRefusal,
+  type PackPreviewRead,
 } from "@/features/chat/pack-panel-data";
 import {
   readActiveMember,
@@ -79,6 +83,11 @@ export type ChatPackPanelHandlerDependencies<
       tab: PackPanelTab;
     }>,
   ) => Promise<PackPanelRead>;
+  readPreview: (
+    database: Db,
+    member: Readonly<{ authUserId: string; id: string }>,
+    input: Readonly<{ packId: string; roleId: string }>,
+  ) => Promise<PackPreviewRead>;
   /** Whether the chat's record shows the pack at the tool call. */
   readProvenance: (
     database: Db,
@@ -100,6 +109,13 @@ const statusByCode: Readonly<Record<PackPanelRefusalCode, number>> = {
   unauthenticated: 401,
   unavailable: 503,
 };
+
+const codeByReadRefusal = {
+  forbidden: "actor_forbidden",
+  not_found: "not_found",
+  not_ready: "not_ready",
+  unavailable: "unavailable",
+} as const satisfies Record<PackPanelReadRefusal, PackPanelRefusalCode>;
 
 function refuse(code: PackPanelRefusalCode): Response {
   return Response.json(
@@ -189,19 +205,42 @@ export function createChatPackPanelHandler<Db extends ChatPackPanelDatabase>(
         // The owner's own chat, or nothing: a teammate's chat is not found.
         if (head.outcome !== "loaded") return refused("not_found");
         archived = head.head.archivedAt !== null;
+        const packInput = { packId: packId.data, roleId: query.role };
+        const provenanceInput = {
+          ...packInput,
+          conversationId: conversationId.data,
+          toolCallId: query.call,
+        };
+        if (query.preview === "1") {
+          provenance = await dependencies.readProvenance(
+            database,
+            member,
+            provenanceInput,
+          );
+          if (provenance.outcome !== "bound") {
+            if (provenance.outcome === "actor_forbidden")
+              return refused("actor_forbidden");
+            if (provenance.outcome === "invalid_request")
+              return refused("invalid_request");
+            return refused("not_found");
+          }
+          const preview = await dependencies.readPreview(
+            database,
+            member,
+            packInput,
+          );
+          if (!preview.ok) return refused(codeByReadRefusal[preview.refusal]);
+          const body = packPreviewResponseSchema.parse(preview.data);
+          record("preview_loaded", null, body.initials.length);
+          return Response.json(body, { headers: answerHeaders });
+        }
         [pack, provenance] = await Promise.all([
           dependencies.readPack(database, member, {
-            packId: packId.data,
+            ...packInput,
             page: Number(query.page),
-            roleId: query.role,
             tab: query.tab,
           }),
-          dependencies.readProvenance(database, member, {
-            conversationId: conversationId.data,
-            packId: packId.data,
-            roleId: query.role,
-            toolCallId: query.call,
-          }),
+          dependencies.readProvenance(database, member, provenanceInput),
         ]);
       } catch {
         return refused("unavailable");
@@ -209,18 +248,7 @@ export function createChatPackPanelHandler<Db extends ChatPackPanelDatabase>(
         await database.close().catch(() => undefined);
       }
 
-      if (!pack.ok) {
-        switch (pack.refusal) {
-          case "forbidden":
-            return refused("actor_forbidden");
-          case "not_found":
-            return refused("not_found");
-          case "not_ready":
-            return refused("not_ready");
-          case "unavailable":
-            return refused("unavailable");
-        }
-      }
+      if (!pack.ok) return refused(codeByReadRefusal[pack.refusal]);
 
       // Anything but a clear yes opens the pack to read: a read that could not
       // be made is not a pack the call showed.
@@ -253,6 +281,7 @@ export const productionChatPackPanelDependencies: ChatPackPanelHandlerDependenci
       createDatabase(databaseUrl, { runtime: "web" }),
     readMember: readActiveMember,
     readPack: readPackPanel,
+    readPreview: readPackPreview,
     readProvenance: (database, member, input) =>
       verifyAgentPackProvenance(database, {
         actorAuthUserId: member.authUserId,

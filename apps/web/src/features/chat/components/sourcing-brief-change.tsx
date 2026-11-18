@@ -27,10 +27,10 @@ export function SourcingBriefChange({
       className="flex min-w-0 flex-col gap-1.5"
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <p className="type-label text-muted-foreground" id={headingId}>
+        <p className="type-body text-muted-foreground" id={headingId}>
           {t("heading")}
         </p>
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("versions", { from: change.fromVersion, to: change.toVersion })}
         </p>
       </div>
@@ -52,17 +52,17 @@ export function SourcingBriefChange({
               className="flex min-w-0 flex-col gap-0.5 px-3 py-2"
               key={item.key}
             >
-              <span className="type-body font-medium">
+              <span className="type-reading font-medium">
                 {tb(`item.${briefItemMessageKey[item.key]}`)}
               </span>
-              <p className="type-caption break-words">
+              <p className="type-body break-words">
                 {t("beforeLine", { answer: answer("before") })}
               </p>
-              <p className="type-caption break-words">
+              <p className="type-body break-words">
                 {t("afterLine", { answer: answer("after") })}
               </p>
               {item.direction === null ? null : (
-                <p className="inline-flex items-center gap-1 type-caption text-muted-foreground">
+                <p className="inline-flex items-center gap-1 type-body text-muted-foreground">
                   <Arrow aria-hidden="true" className="size-3.5 shrink-0" />
                   {t(`direction.${item.direction}`)}
                 </p>

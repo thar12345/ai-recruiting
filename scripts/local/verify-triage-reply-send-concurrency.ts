@@ -64,6 +64,8 @@ function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
 }
 
 type Slot = Readonly<{
+  inboxId: string;
+  mailboxAddress: string;
   candidacyId: string;
   conversationIds: readonly string[];
 }>;
@@ -112,16 +114,21 @@ async function main(): Promise<void> {
     // published candidate: the newest outbound message names the mailbox a
     // reply goes out of, and each inbound reply carries the provider identifier
     // an answer is threaded onto.
-    const slot = async (label: string, threads: number): Promise<Slot> => {
+    const slot = async (
+      label: string,
+      threads: number,
+      sharedMailbox?: Pick<Slot, "inboxId" | "mailboxAddress">,
+    ): Promise<Slot> => {
       const roleId = randomUUID();
       const personId = randomUUID();
       const contactId = randomUUID();
       const candidacyId = randomUUID();
       const stateEventId = randomUUID();
       const domainId = randomUUID();
-      const inboxId = randomUUID();
+      const inboxId = sharedMailbox?.inboxId ?? randomUUID();
       const domainName = `tri14-${label}-${suffix}.example.test`;
-      const mailboxAddress = `sender@${domainName}`;
+      const mailboxAddress =
+        sharedMailbox?.mailboxAddress ?? `sender@${domainName}`;
       const conversationIds: string[] = [];
 
       await owner.query(
@@ -150,48 +157,49 @@ async function main(): Promise<void> {
          values($1,$2,1,$3,$4,'surfaced','system','manual',now())`,
         [stateEventId, candidacyId, roleId, companyId],
       );
-      await owner.query(
-        `insert into app.sending_domains(id,company_id,role_id,domain_name,status,
+      if (sharedMailbox === undefined) {
+        await owner.query(
+          `insert into app.sending_domains(id,company_id,role_id,domain_name,status,
          created_by_member_id,provider_connection_id)
          values($1,$2,$3,$4,'ready',$5,$6)`,
-        [domainId, companyId, roleId, domainName, memberId, connectionId],
-      );
-      await owner.query(
-        `insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
+          [domainId, companyId, roleId, domainName, memberId, connectionId],
+        );
+        await owner.query(
+          `insert into app.sending_inboxes(id,sending_domain_id,company_id,local_part,email,
          first_name,last_name,title,warmup_status,warmup_enabled,warmup_started_at,
          warmup_health_score,provider_connection_id)
          values($1,$2,$3,'sender',$4,'Sender','Fixture','Head of Talent','ready',true,
          now()-interval '500 hours',99,$5)`,
-        [inboxId, domainId, companyId, mailboxAddress, connectionId],
-      );
+          [inboxId, domainId, companyId, mailboxAddress, connectionId],
+        );
 
-      // Prove the exact synthetic sender through the same worker recorder as sync.
-      await owner.query("set local role provena_worker");
-      await owner.query(
-        "select private.record_sending_inbox_provisioned($1,$2)",
-        [inboxId, mailboxAddress],
-      );
-      await owner.query("set local role provena_migrator");
-      const identity = await owner.query<{
-        identity_revision: string;
-        provider_mapping_id: string;
-      }>(
-        "select identity_revision::text,provider_mapping_id from app.sending_inboxes where id=$1",
-        [inboxId],
-      );
-      await owner.query("set local role provena_worker");
-      const verified = await owner.query<{ status: string }>(
-        "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,'Sender','Fixture',clock_timestamp()) as status",
-        [
-          inboxId,
-          identity.rows[0]!.identity_revision,
-          identity.rows[0]!.provider_mapping_id,
-          mailboxAddress,
-        ],
-      );
-      assert.equal(verified.rows[0]?.status, "verified");
-      await owner.query("set local role provena_migrator");
-
+        // Prove the exact synthetic sender through the same worker recorder as sync.
+        await owner.query("set local role provena_worker");
+        await owner.query(
+          "select private.record_sending_inbox_provisioned($1,$2)",
+          [inboxId, mailboxAddress],
+        );
+        await owner.query("set local role provena_migrator");
+        const identity = await owner.query<{
+          identity_revision: string;
+          provider_mapping_id: string;
+        }>(
+          "select identity_revision::text,provider_mapping_id from app.sending_inboxes where id=$1",
+          [inboxId],
+        );
+        await owner.query("set local role provena_worker");
+        const verified = await owner.query<{ status: string }>(
+          "select private.record_sending_mailbox_identity_observation($1,$2,$3,$4,'Sender','Fixture',clock_timestamp()) as status",
+          [
+            inboxId,
+            identity.rows[0]!.identity_revision,
+            identity.rows[0]!.provider_mapping_id,
+            mailboxAddress,
+          ],
+        );
+        assert.equal(verified.rows[0]?.status, "verified");
+        await owner.query("set local role provena_migrator");
+      }
       for (let index = 0; index < threads; index += 1) {
         const conversationId = randomUUID();
         const outboundId = randomUUID();
@@ -247,7 +255,7 @@ async function main(): Promise<void> {
         conversationIds.push(conversationId);
       }
 
-      return { candidacyId, conversationIds };
+      return { candidacyId, conversationIds, inboxId, mailboxAddress };
     };
 
     await owner.query("begin");
@@ -522,8 +530,65 @@ async function main(): Promise<void> {
     assert.equal(expired.claim_count, 0);
     assert.notEqual(expired.completed_at, null);
 
+    // Different candidacies and Roles share one last mailbox unit. The inbox
+    // claim must serialize them even though their thread locks never overlap.
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    await owner.query("set constraints all deferred");
+    const budgetFirst = await slot("budget-first", 1);
+    const budgetSecond = await slot("budget-second", 1, budgetFirst);
+    await owner.query(
+      "update app.sending_inboxes set provider_reported_daily_cap=1 where id=$1",
+      [budgetFirst.inboxId],
+    );
+    await owner.query("commit");
+    await workerA.query("begin");
+    await workerA.query("set local role provena_web");
+    const budgetFirstSend = await requestSend(
+      workerA,
+      budgetFirst.conversationIds[0],
+      "Synthetic budget winner.",
+      randomUUID(),
+    );
+    await workerA.query("commit");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_web");
+    const budgetSecondSend = await requestSend(
+      workerB,
+      budgetSecond.conversationIds[0],
+      "Synthetic budget loser.",
+      randomUUID(),
+    );
+    await workerB.query("commit");
+    assert.equal(budgetFirstSend.rows[0]?.outcome, "queued");
+    assert.equal(budgetSecondSend.rows[0]?.outcome, "queued");
+    await workerA.query("begin");
+    await workerA.query("set local role provena_worker");
+    const budgetWinner = await claim(workerA, budgetFirstSend.rows[0]?.send_id);
+    assert.equal(budgetWinner.rows[0]?.outcome, "claimed");
+    await workerB.query("begin");
+    await workerB.query("set local role provena_worker");
+    const budgetWaiter = settle(
+      claim(workerB, budgetSecondSend.rows[0]?.send_id),
+    );
+    await waitForBlock(workerAPid, workerBPid);
+    await workerA.query("commit");
+    const budgetLoser = await budgetWaiter;
+    assert.equal(budgetLoser.error, null);
+    assert.equal(budgetLoser.result?.rows[0]?.outcome, "refused");
+    await workerB.query("commit");
+    assert.equal(
+      (await sendRow(budgetSecondSend.rows[0]?.send_id)).error_code,
+      "mailbox_daily_limit",
+    );
+    const budget = await owner.query<{ used: number }>(
+      "select count(*)::integer as used from app.triage_reply_sends where sending_inbox_id=$1 and status='claimed'",
+      [budgetFirst.inboxId],
+    );
+    assert.equal(budget.rows[0]?.used, 1);
+
     process.stdout.write(
-      "TRI-14 reply send concurrency: sibling-thread requests refused by name, a repeated request replayed, a second claim told the lease is held, and a claim behind the stuck-send sweep refused verification passed.\n",
+      "TRI-14 reply send concurrency: sibling-thread requests refused by name, a repeated request replayed, a second claim told the lease is held, a claim behind the stuck-send sweep refused, and concurrent cross-role replies serialized against one mailbox allowance verification passed.\n",
     );
   } finally {
     await Promise.allSettled([owner.end(), workerA.end(), workerB.end()]);

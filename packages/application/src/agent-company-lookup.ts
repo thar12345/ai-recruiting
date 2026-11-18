@@ -10,6 +10,8 @@
 
 import {
   agentCompanyLookupBudgetMilliseconds,
+  agentCompanyLookupMaximumPerTurn,
+  agentCompanyLookupMaximumDomainLength,
   agentCompanyLookupMaximumResults,
   agentCompanyLookupRequestSchema,
   isCanonicalWireLiteral,
@@ -19,6 +21,11 @@ import {
   type AgentCompanyLookupFailureCode,
   type AgentCompanyLookupRequest,
 } from "@provena/contracts";
+
+import {
+  isEmployerIdentityDomain,
+  normalizeCompanyWebsiteDomain,
+} from "@provena/domain";
 
 import { isUuid } from "./agent-conversation.ts";
 import type { SourcingChatExaAdmission } from "./sourcing-chat-tools.ts";
@@ -73,8 +80,15 @@ export type AgentCompanyLookupResult =
       ok: false;
     }>;
 
-/** The same waits the chat's company lookup has always used on the shared gate. */
-const maximumGateAttempts = 3;
+/**
+ * The shared gate admits one Exa request per spacing interval, and a turn's
+ * lookups often start together, waking together each time; one wins each round.
+ * So a lookup may try once more than a turn can have lookups, never waits
+ * longer than this at a time, and stops once a provider call would no longer fit
+ * the budget. Three tries left the fourth of five parallel lookups refused
+ * without ever being sent.
+ */
+const maximumGateAttempts = agentCompanyLookupMaximumPerTurn + 1;
 const maximumGateWaitMilliseconds = 2_000;
 /** A provider call with less time than this left is not worth paying for. */
 const minimumProviderMilliseconds = 5_000;
@@ -86,6 +100,59 @@ const maximumDescriptionLength = 300;
 const maximumRoundDateLength = 40;
 const maximumMoneyUsd = 1e13;
 const maximumHeadcount = 10_000_000;
+
+/**
+ * Sites that describe a company without being it. A provider result whose
+ * address sits on one of these (or a subdomain) names no company website, so
+ * the lookup reports no domain rather than one the Member might confirm as the
+ * company's own.
+ */
+const aggregatorDomains: readonly string[] = [
+  "angel.co",
+  "apollo.io",
+  "bloomberg.com",
+  "built-in.com",
+  "builtin.com",
+  "cbinsights.com",
+  "crunchbase.com",
+  "dnb.com",
+  "facebook.com",
+  "github.com",
+  "glassdoor.com",
+  "indeed.com",
+  "instagram.com",
+  "linkedin.com",
+  "medium.com",
+  "owler.com",
+  "pitchbook.com",
+  "rocketreach.co",
+  "tiktok.com",
+  "tracxn.com",
+  "twitter.com",
+  "wellfound.com",
+  "wikipedia.org",
+  "x.com",
+  "youtube.com",
+  "zoominfo.com",
+];
+
+/** The company's own bare host from a provider result address, or null. */
+function companyDomainOf(website: string | null | undefined): string | null {
+  const domain = normalizeCompanyWebsiteDomain(website);
+  if (
+    domain === null ||
+    domain.length < 4 ||
+    domain.length > agentCompanyLookupMaximumDomainLength ||
+    !isEmployerIdentityDomain(domain) ||
+    aggregatorDomains.some(
+      (aggregator) =>
+        domain === aggregator || domain.endsWith(`.${aggregator}`),
+    )
+  ) {
+    return null;
+  }
+  return domain;
+}
 
 function defaultSleep(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -135,18 +202,21 @@ function wholeNumber(value: number | null, maximum: number): number | null {
 /** Waits for the shared gate for at most a few short intervals. */
 async function admit(
   dependencies: AgentCompanyLookupDependencies,
+  latestWaitEnd: Date,
 ): Promise<
   | Readonly<{ admissionId: string; outcome: "admitted" }>
   | Readonly<{ outcome: "unavailable" }>
 > {
   const sleep = dependencies.sleep ?? defaultSleep;
+  const now = dependencies.now ?? (() => new Date());
   for (let attempt = 1; ; attempt += 1) {
     const admission = await dependencies.admission.admitExaCompanyLookup();
     if (admission.outcome === "admitted") return admission;
     if (
       admission.outcome !== "waiting" ||
       attempt >= maximumGateAttempts ||
-      admission.retryAfterMs > maximumGateWaitMilliseconds
+      admission.retryAfterMs > maximumGateWaitMilliseconds ||
+      now().getTime() + admission.retryAfterMs > latestWaitEnd.getTime()
     ) {
       return Object.freeze({ outcome: "unavailable" as const });
     }
@@ -181,7 +251,10 @@ export async function runAgentCompanyLookup(
     now().getTime() + agentCompanyLookupBudgetMilliseconds,
   );
 
-  const admission = await admit(dependencies);
+  const admission = await admit(
+    dependencies,
+    new Date(deadline.getTime() - minimumProviderMilliseconds),
+  );
   if (admission.outcome !== "admitted") return failed("unavailable");
   if (deadline.getTime() - now().getTime() < minimumProviderMilliseconds) {
     return failed("unavailable");
@@ -245,7 +318,8 @@ export async function runAgentCompanyLookup(
 
   const kept: AgentCompanyLookupCompany[] = [];
   const seen = new Set<string>();
-  let droppedCount = 0;
+  // Rows the adapter could not read count as dropped too.
+  let droppedCount = outcome.droppedCount ?? 0;
   for (const row of outcome.value) {
     if (
       row.providerCompanyId === null ||
@@ -265,6 +339,7 @@ export async function runAgentCompanyLookup(
     );
     kept.push({
       description,
+      domain: companyDomainOf(row.website),
       foundedYear:
         row.foundedYear !== null &&
         Number.isInteger(row.foundedYear) &&

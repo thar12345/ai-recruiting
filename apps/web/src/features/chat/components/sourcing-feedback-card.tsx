@@ -11,11 +11,11 @@ function Counts({ counts }: Readonly<{ counts: SourcingFeedbackCountsModel }>) {
   const t = useTranslations("Product.Chat.toolResult.feedback");
   return (
     <>
-      <span className="type-body font-medium">
+      <span className="type-reading font-medium">
         {t("reasonCount", { count: counts.total })}
       </span>
       {counts.agentBatch === 0 ? null : (
-        <span className="type-caption text-muted-foreground">
+        <span className="type-body text-muted-foreground">
           {t("split", {
             agentBatch: counts.agentBatch,
             oneByOne: counts.oneByOne,
@@ -44,8 +44,8 @@ export function SourcingFeedbackCard({
     model.custom.total > 0;
   return (
     <Card className="min-w-0 px-3" size="sm">
-      <p className="type-label text-muted-foreground">{t("label")}</p>
-      <p className="type-body break-words">
+      <p className="type-body text-muted-foreground">{t("label")}</p>
+      <p className="type-reading break-words">
         {t("summary", {
           approved: model.approved.total,
           rejected: model.rejected.total,
@@ -53,7 +53,7 @@ export function SourcingFeedbackCard({
         })}
       </p>
       {model.rejected.agentBatch === 0 ? null : (
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("split", {
             agentBatch: model.rejected.agentBatch,
             oneByOne: model.rejected.oneByOne,
@@ -73,12 +73,12 @@ export function SourcingFeedbackCard({
                 key={reason.code}
               >
                 <div className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="type-body font-medium">
+                  <span className="type-reading font-medium">
                     {t(`standard.${reason.code}`)}
                   </span>
                   <Counts counts={reason.counts} />
                 </div>
-                <p className="type-caption text-muted-foreground">
+                <p className="type-body text-muted-foreground">
                   {reason.direction === null
                     ? t("points", { item })
                     : t("pointsDirection", {
@@ -95,7 +95,7 @@ export function SourcingFeedbackCard({
               key={reason.itemId}
             >
               <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="type-body font-medium break-words">
+                <span className="type-reading font-medium break-words">
                   {t("brainReason", { text: reason.text })}
                 </span>
                 <Counts counts={reason.counts} />
@@ -105,17 +105,17 @@ export function SourcingFeedbackCard({
           {model.custom.total === 0 ? null : (
             <li className="flex min-w-0 flex-col gap-0.5 px-3 py-2">
               <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className="type-body font-medium">{t("custom")}</span>
+                <span className="type-reading font-medium">{t("custom")}</span>
                 <Counts counts={model.custom} />
               </div>
-              <p className="type-caption text-muted-foreground">
+              <p className="type-body text-muted-foreground">
                 {t("customNote")}
               </p>
             </li>
           )}
         </ul>
       ) : (
-        <p className="type-caption text-muted-foreground">{t("none")}</p>
+        <p className="type-body text-muted-foreground">{t("none")}</p>
       )}
     </Card>
   );

@@ -697,10 +697,9 @@ export async function runExaSourcingScanPage(
     suppressedCount += chunkResult.suppressedBeforeStorageCount ?? 0;
   }
 
-  // The plan is spent, or the query found nobody this run had not already
-  // seen: nothing more to learn from the variants that remain.
-  const planSpent = claim.variant.index + 1 >= spec.queryPlan.variants.length;
-  const exhausted = planSpent || newRowCount + suppressedCount === 0;
+  // A variant can return only people an earlier query found while a later
+  // variant still reaches new people.
+  const exhausted = claim.variant.index + 1 >= spec.queryPlan.variants.length;
 
   const settled = await store.settleExaSourcingRunPage({
     claimToken: claim.claimToken,

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createSendingWebhookRepository } from "../src/sending-webhook-repository.ts";
+import {
+  createSendingWebhookRepository,
+  type SendingWebhookQueryExecutor,
+} from "../src/sending-webhook-repository.ts";
 
 const publicId = "11111111-1111-4111-8111-111111111111";
 const connectionId = "22222222-2222-4222-8222-222222222222";
@@ -26,7 +29,7 @@ function executor() {
     if (sql.includes("private.has_instantly_webhook_connection")) {
       return [{ exists: true }];
     }
-    if (sql.includes("private.accept_webhook_event")) {
+    if (sql.includes("private.accept_instantly_webhook")) {
       return [
         {
           outcome: "accepted",
@@ -138,6 +141,84 @@ function executor() {
 }
 
 describe("sending webhook repository", () => {
+  it("does not fall back to campaign matching when reply history is ambiguous", async () => {
+    const execute = vi.fn<SendingWebhookQueryExecutor>(async () => [
+      { outcome: "conflict" },
+    ]);
+    const repository = createSendingWebhookRepository(execute);
+    await expect(
+      repository.findSendingEnrollment({
+        kind: "reply",
+        leadEmail: "candidate@example.com",
+        mailboxAddress: "sender@example.com",
+        providerCampaignId: campaignExternalId,
+        providerConnectionId: connectionId,
+        provenaEnrollmentId: enrollmentId,
+        replySenderEmail: "candidate@example.com",
+        workspaceId: "workspace-1",
+      }),
+    ).resolves.toEqual({
+      state: "conflict",
+      reasonCode: "database_identity_conflict",
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    const [strings, ...values] = vi.mocked(execute).mock.calls[0]!;
+    expect(strings.join("?")).toContain("private.find_enrollment_for_reply");
+    expect(values).toEqual([
+      connectionId,
+      campaignExternalId,
+      "candidate@example.com",
+      enrollmentId,
+      "sender@example.com",
+      "candidate@example.com",
+    ]);
+  });
+
+  it("passes normalized evidence to admission and returns ignored without an inbox identity", async () => {
+    const execute = vi.fn(async () => [
+      { outcome: "ignored", webhookInboxId: null, outboxEventId: null },
+    ]);
+    const repository = createSendingWebhookRepository(execute);
+    await expect(
+      repository.acceptInstantlyWebhook({
+        occurredAt: now,
+        mailboxAddress: "sender@example.com",
+        leadEmail: "candidate@example.com",
+        replySenderEmail: "candidate@example.com",
+        authenticatedAt: now,
+        connectionPublicId: publicId,
+        correlationId,
+        dedupeKey: "a".repeat(64),
+        eventType: "reply_received",
+        payload: {
+          event_type: "reply_received",
+          timestamp: now.toISOString(),
+          email_account: " Sender@Example.com ",
+          lead_email: "Candidate@Example.com",
+          email: "Candidate@Example.com",
+          reply_text: "Synthetic private mail",
+        },
+        payloadSha256: "b".repeat(64),
+        receivedAt: now,
+      }),
+    ).resolves.toEqual({ outcome: "ignored" });
+    expect(execute).toHaveBeenCalledWith(
+      expect.anything(),
+      publicId,
+      "reply_received",
+      expect.anything(),
+      "b".repeat(64),
+      "a".repeat(64),
+      now,
+      now,
+      correlationId,
+      "sender@example.com",
+      "candidate@example.com",
+      "candidate@example.com",
+      now,
+    );
+  });
+
   it("maps the complete durable intake and processing contract", async () => {
     const execute = executor();
     const repository = createSendingWebhookRepository(execute);
@@ -152,7 +233,16 @@ describe("sending webhook repository", () => {
         correlationId,
         dedupeKey: "a".repeat(64),
         eventType: "email_sent",
-        payload: { event_type: "email_sent" },
+        occurredAt: now,
+        mailboxAddress: "sender@example.com",
+        leadEmail: "candidate@example.com",
+        replySenderEmail: null,
+        payload: {
+          event_type: "email_sent",
+          timestamp: now.toISOString(),
+          email_account: "sender@example.com",
+          lead_email: "candidate@example.com",
+        },
         payloadSha256: "b".repeat(64),
         receivedAt: now,
       }),
@@ -195,11 +285,13 @@ describe("sending webhook repository", () => {
 
     await expect(
       repository.findSendingEnrollment({
+        kind: "send",
         leadEmail: "candidate@example.com",
         mailboxAddress: "sender@example.com",
         providerCampaignId: campaignExternalId,
         providerConnectionId: connectionId,
         provenaEnrollmentId: enrollmentId,
+        replySenderEmail: null,
         workspaceId: "workspace-1",
       }),
     ).resolves.toMatchObject({

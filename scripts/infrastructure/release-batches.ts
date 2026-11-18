@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 export const SOAK_MS = 2 * 60 * 60 * 1000;
 export const SAMPLE_GAP_MS = 30 * 60 * 1000;
 const FRESH_MS = 15 * 60 * 1000;
+const MAIN_SCAN_LIMIT = 100;
 const TASK = "provena-release-batch";
 const ENVIRONMENT = "release-batch";
 const SHA = /^[a-f0-9]{40}$/u;
@@ -621,6 +622,21 @@ export class Releases {
     }
     await this.status(batch, { phase: "abandoned" });
   }
+  private async *mainHistory(): AsyncGenerator<string> {
+    let source = sha(
+      object(object(await this.call("GET", "git/ref/heads/main")).object).sha,
+    );
+    // A large merge can fill a regular commit listing with topic-branch history.
+    for (let depth = 1; depth <= MAIN_SCAN_LIMIT; depth++) {
+      yield source;
+      if (depth === MAIN_SCAN_LIMIT) return;
+      const commit = object(await this.call("GET", `git/commits/${source}`));
+      if (sha(commit.sha) !== source) throw new Error("main_commit_mismatch");
+      const [firstParent] = array(commit.parents);
+      if (firstParent === undefined) return;
+      source = sha(object(firstParent).sha);
+    }
+  }
   async tick(gate: string): Promise<void> {
     if (!enabled(gate)) return;
     const batch = await this.active();
@@ -628,11 +644,7 @@ export class Releases {
       await this.policy();
       const previous = await this.baseline("deploy-production.yml");
       const staging = await this.baseline("deploy-staging.yml");
-      const commits = array(
-        await this.call("GET", "commits?sha=main&per_page=100"),
-      );
-      for (const raw of commits) {
-        const source = sha(object(raw).sha);
+      for await (const source of this.mainHistory()) {
         if (source === previous) return;
         if (!(await this.green(source))) continue;
         if (

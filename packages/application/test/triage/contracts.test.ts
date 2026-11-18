@@ -180,6 +180,7 @@ describe("triage closed sets", () => {
       "recipient_unverified",
     ]);
     expect(triageReplySendClaimRefusals).toStrictEqual([
+      "mailbox_daily_limit",
       "mailbox_unusable",
       "person_suppressed",
       "provider_disconnected",

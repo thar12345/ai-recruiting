@@ -33,33 +33,37 @@ export function CandidateDecisionProposalSummary({
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="type-label text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {t(`title.${model.decision}`)}
       </p>
       <div className="flex min-w-0 flex-col gap-1">
         <ChatLink
-          className="w-fit type-card-title font-semibold break-words text-primary"
+          className="w-fit type-reading font-semibold break-words text-primary"
           href={model.roleHref}
         >
           {model.roleTitle}
         </ChatLink>
-        <p className="type-caption break-words text-muted-foreground">
+        <p className="type-body break-words text-muted-foreground">
           {t("company", { company: model.companyName })}
         </p>
       </div>
       <ul aria-label={t("factsLabel")} className="flex flex-col gap-1">
-        <li className="type-body">{t("reason", { reasons })}</li>
-        <li className="type-body">{t("pack", { number: model.runNumber })}</li>
-        <li className="type-body">{t("count", { count: model.itemCount })}</li>
+        <li className="type-reading">{t("reason", { reasons })}</li>
+        <li className="type-reading">
+          {t("pack", { number: model.runNumber })}
+        </li>
+        <li className="type-reading">
+          {t("count", { count: model.itemCount })}
+        </li>
         {leftOut.length === 0 ? null : (
-          <li className="type-body">
+          <li className="type-reading">
             {t("leftOut", {
               parts: format.list(leftOut, { type: "conjunction" }),
             })}
           </li>
         )}
       </ul>
-      <p className="type-caption text-muted-foreground">{t("note")}</p>
+      <p className="type-body text-muted-foreground">{t("note")}</p>
     </div>
   );
 }

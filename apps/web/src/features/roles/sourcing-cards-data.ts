@@ -10,11 +10,9 @@ import {
 import type {
   SourcingCardFace,
   SourcingReviewFacetsRow,
+  SourcingRunResultsPageCommand,
 } from "@provena/application";
-import type {
-  SourcingResultsPageSize,
-  SourcingResultsReviewFilter,
-} from "@provena/contracts";
+import type { SourcingResultsPageSize } from "@provena/contracts";
 import type { Database } from "@provena/database";
 
 import {
@@ -83,7 +81,7 @@ export async function readSourcingCardsPage(
     band: SourcingCardsBand;
     page: number;
     pageSize?: SourcingResultsPageSize;
-    review?: SourcingResultsReviewFilter;
+    review?: SourcingRunResultsPageCommand["review"];
     roleId: string;
     runId: string;
     strategyId: string;

@@ -26,6 +26,11 @@ export const agentCompanyLookupWebTimeoutMilliseconds = 22_000;
 export const agentCompanyLookupMaxDurationSeconds = 25;
 const maximumTextLength = 100;
 const maximumDescriptionLength = 300;
+/**
+ * Shorter than a hostname may be (253) so ten companies still fit the model's
+ * 4 KiB view of a lookup; a longer host reads as no domain, never a cut one.
+ */
+export const agentCompanyLookupMaximumDomainLength = 100;
 
 export const agentCompanyLookupRequestSchema = z.strictObject({
   numResults: companyLookupToolArgumentsSchema.shape.numResults,
@@ -56,6 +61,17 @@ const boundedText = z.string().min(1).max(maximumTextLength);
 
 export const agentCompanyLookupCompanySchema = z.strictObject({
   description: z.string().min(1).max(maximumDescriptionLength).nullable(),
+  /**
+   * The company's own website host, bare and lower case; null when the
+   * provider named none or named an aggregator. Optional so a stored lookup
+   * result from before this field still parses.
+   */
+  domain: z
+    .string()
+    .min(4)
+    .max(agentCompanyLookupMaximumDomainLength)
+    .nullable()
+    .optional(),
   foundedYear: z.int().min(1000).max(3000).nullable(),
   fundingTotalUsd: z.number().min(0).max(1e13).nullable(),
   headcount: z.int().min(0).max(10_000_000).nullable(),

@@ -44,6 +44,7 @@
           "chatsLabel": "Chats",
           "untitled": "Untitled chat",
           "newChat": "New chat",
+          "chatActions": "Chat actions for {title}",
           "searchLabel": "Search chats",
           "searchPlaceholder": "Search chats",
           "searchHint": "Searches titles and your own messages.",
@@ -101,10 +102,12 @@
         "composer": {
           "label": "Message",
           "placeholder": "Ask about a role or a company",
+          "threadPlaceholder": "Ask a follow-up…",
           "send": "Send",
           "stop": "Stop",
           "starting": "Starting",
           "hint": "Enter sends. Shift and Enter adds a line.",
+          "pasteTooLong": "Too long for a message. To add a transcript to a Role, ask me to add it and use the card.",
           "notice": {
             "busy": "An answer is already on its way in this chat. Wait for it, or stop it.",
             "rateLimited": "You're sending messages quickly. Wait a moment and try again.",
@@ -158,6 +161,22 @@
             "tooLong": "This chat is too long to continue. Start a new chat.",
             "notSetUp": "Chat isn't set up on this server.",
             "generic": "I couldn't finish that answer."
+          },
+          "step": {
+            "brief": "Reading the search brief",
+            "company": "Reading the Company",
+            "companies": "Looking up companies",
+            "role": "Reading the Role",
+            "roleBrain": "Reading the Role Brain",
+            "search": "Preparing the search"
+          },
+          "checked": {
+            "summary": "What I checked ({count, number})"
+          },
+          "replaced": {
+            "summary": "Replaced by a newer search",
+            "show": "Show it",
+            "hide": "Hide it"
           }
         },
         "details": {
@@ -178,6 +197,8 @@
           },
           "rename": {
             "heading": "Name",
+            "title": "Rename chat",
+            "description": "The new name will appear in your chat list.",
             "label": "Chat name",
             "save": "Save name",
             "saving": "Saving"
@@ -196,6 +217,7 @@
           "archive": {
             "heading": "Archive",
             "description": "An archived chat leaves your recent chats. You can restore it later.",
+            "restoreDescription": "Restore this chat to move it back to Recent.",
             "archive": "Archive chat",
             "archiving": "Archiving",
             "restore": "Restore chat",
@@ -259,6 +281,52 @@
           "focusMoved": "Chat focus moved to this Role",
           "focusNotMoved": "Chat focus left as it was"
         },
+        "roleTranscript": {
+          "label": "Add a transcript",
+          "roleLine": "{title} at {company}",
+          "openRole": "Open the Role",
+          "openRoleLabel": "Open {title}",
+          "introExtract": "Paste or upload the intake transcript. Adding it saves it on this Role and starts extracting the Role Brain.",
+          "introRefine": "Paste or upload the transcript. Adding it saves it on this Role and proposes changes to its Role Brain for you to review.",
+          "privacy": "The transcript is saved on the Role and read by the AI to extract the Role Brain. It is never sent as a chat message. You review and approve the result on the Role's page.",
+          "inputMethodLabel": "How to add the transcript",
+          "methods": {
+            "paste": "Paste text",
+            "upload": "Upload file"
+          },
+          "pasteLabel": "Transcript text",
+          "pastePlaceholder": "Paste the transcript here…",
+          "pasteHelp": "Up to 900 KB of plain text.",
+          "usePrompt": "Use the text from your message",
+          "usePromptHelp": "Copies your last message into the box so you can check it first. Nothing is added until you submit.",
+          "uploadLabel": "Transcript file",
+          "uploadHelp": ".txt, .md or .vtt, up to 900 KB",
+          "submitExtract": "Add transcript and extract",
+          "submitRefine": "Add transcript and propose changes",
+          "submitting": "Adding…",
+          "notOwner": "Only the person who started this chat can add a transcript here.",
+          "chatArchived": "This chat is archived, so a transcript can't be added here. Restore the chat to continue.",
+          "errors": {
+            "title": "The transcript was not added",
+            "conversationUnavailable": "This chat is no longer open for you to add a transcript. Nothing was saved."
+          },
+          "status": {
+            "extractingGeneration": "Transcript added (version {version, number}); extracting the Role Brain…",
+            "extractingRefinement": "Transcript added (version {version, number}); working out proposed changes to the Role Brain…",
+            "doneGeneration": "Role Brain extracted ({count, plural, one {# item} other {# items}}). Review and approve it on the Role's page.",
+            "doneRefinement": "{count, plural, =0 {No supported changes were found, so the Role Brain is unchanged.} one {# proposed change is ready to review on the Role's page.} other {# proposed changes are ready to review on the Role's page.}}",
+            "failedTitle": "Extraction did not complete",
+            "failedHint": "The transcript is saved on the Role (version {version, number}).",
+            "retry": "Try extraction again",
+            "retrying": "Starting…",
+            "superseded": "A newer transcript or a change to the Role Brain replaced this extraction. Open the Role's page to see where it stands.",
+            "stalled": "This is taking longer than usual. Open the Role's page to check on it.",
+            "connectionLost": "I can't check on the extraction any more. Open the Role's page to see where it stands.",
+            "notStartedTitle": "Transcript added, but extraction did not start",
+            "notStartedUnavailable": "The transcript is saved on the Role (version {version, number}), but extraction can't start right now. Open the Role's page to run it from there.",
+            "notStartedConflict": "The transcript is saved on the Role (version {version, number}), but an extraction is already running or the Role Brain changed. Open the Role's page to see where it stands."
+          }
+        },
         "counts": "{active, number} active, {draft, number} draft, {archived, number} archived",
         "role": {
           "unassigned": "Unassigned",
@@ -311,6 +379,27 @@
             "description": "You haven't approved or rejected anyone in this search yet, so there is nothing to refine it from."
           }
         },
+        "companyBrain": {
+          "label": "Company Brain",
+          "items": "{count, plural, one {# item} other {# items}} in {sections, plural, one {# section} other {# sections}}",
+          "noItems": "Nothing saved yet",
+          "contentState": {
+            "absent": "Not started",
+            "completed": "Complete",
+            "partial": "Partly filled",
+            "empty": "Nothing found",
+            "legacyUnverified": "Not verified"
+          },
+          "research": {
+            "notStarted": "Research not started",
+            "pending": "Research queued",
+            "processing": "Researching now",
+            "retrying": "Retrying research",
+            "failed": "Research failed",
+            "deadLettered": "Research stopped after repeated failures",
+            "stale": "Research result not applied"
+          }
+        },
         "roleBrief": {
           "label": "Role context",
           "roleBrain": "Role Brain",
@@ -339,15 +428,18 @@
         },
         "pack": {
           "heading": "Run {run, number}",
+          "title": "Candidate Pack",
           "thread": "Search {thread, number}",
           "counts": "{matches, plural, one {# match} other {# matches}} · {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "countsUnavailable": "Counts unavailable",
+          "matchesCount": "{count, plural, one {# match} other {# matches}}",
+          "nearMissesCount": "{count, plural, one {# near miss} other {# near misses}}",
           "matches": "Matches",
           "nearMisses": "Near misses",
           "moreCandidates": "+{count, number}",
           "requirements": "Requirements",
           "moreRequirements": "+{count, number} more",
-          "open": "Open",
-          "openLabel": "Open the Candidates tab for run {run, number}",
+          "openLabel": "Open Candidate Pack for run {run, number} in Candidates",
           "status": {
             "queued": "Queued",
             "running": "Searching",
@@ -356,8 +448,7 @@
             "completed": "Finished",
             "failed": "Failed"
           },
-          "openInPanel": "Open in panel",
-          "openInPanelLabel": "Open run {run, number} candidates in the panel"
+          "openInPanelLabel": "Open Candidate Pack for run {run, number}"
         },
         "candidate": {
           "at": "{title} at {company}",
@@ -380,6 +471,7 @@
           "label": "Companies found on the web",
           "query": "Searched for: {query}",
           "listLabel": "Companies found",
+          "domain": "Website: {domain}",
           "headcount": "{count, number} people",
           "founded": "Founded {year}",
           "round": "Latest round: {round}",
@@ -396,6 +488,14 @@
           "notEnoughEvidence": "Not enough evidence {count, number}",
           "protected": "{count, plural, one {# requirement is} other {# requirements are}} counted but not shown, because it tests a protected attribute."
         },
+        "companyCreateProposal": {
+          "title": "Create this Company",
+          "factsLabel": "What will be created",
+          "domain": "Website: {domain}",
+          "noDomain": "No website given",
+          "trainingUse": "Training use: {use}. You can change this on the Company page.",
+          "research": "Company research starts when you confirm."
+        },
         "findMore": {
           "title": "Find more people",
           "company": "At {company}",
@@ -406,6 +506,27 @@
           "brief": "From the same brief, version {version, number}",
           "spend": "Spends at most {cap, number, usd}",
           "matches": "Looks for up to {count, number} matches"
+        },
+        "roleActivation": {
+          "title": "Activate this Role",
+          "company": "At {company}",
+          "factsLabel": "What will change",
+          "becomesActive": "The Role moves from draft to active.",
+          "timeZone": "{source, select, member {Time zone: {zone}, the one you gave} other {Time zone: {zone}, the one this Role already has}}",
+          "startsNothing": "Confirming stores this time zone. It starts no search and sends no outreach."
+        },
+        "roleArchive": {
+          "title": "Archive this Role",
+          "company": "At {company}",
+          "factsLabel": "What will change",
+          "status": {
+            "draft": "This Role is a draft now.",
+            "active": "This Role is active now.",
+            "paused": "This Role is paused now."
+          },
+          "permanent": "Archiving is permanent.",
+          "stops": "Outreach for this Role stops and its mailboxes are released from it.",
+          "readable": "The Role and its history stay readable."
         },
         "feedback": {
           "label": "What you decided",
@@ -449,6 +570,8 @@
           "title": "I couldn't do that",
           "invalidInput": "That request wasn't valid, so I didn't run it.",
           "jobDescriptionUnreadable": "I couldn't read that link, so I didn't create a Role. Paste the job description text instead.",
+          "companyAlreadyExists": "A Company with that name already exists, so I didn't propose a new one.",
+          "roleArchived": "That Role is archived, so a transcript can't be added to it.",
           "actorForbidden": "You don't have access to that.",
           "notFound": "I couldn't find that.",
           "scopeMismatch": "That is outside what this chat is focused on.",
@@ -466,6 +589,13 @@
             "packVersionChanged": "That run was made with an earlier version of this search, so I didn't continue it. Ask for a new search for the latest version instead.",
             "planExhausted": "This search has no searches left in its plan. Ask for a new search for the same brief instead.",
             "searchNotApproved": "The latest version of this search is waiting for your confirmation, so I can't continue the earlier one."
+          },
+          "roleStatus": {
+            "alreadyArchived": "This Role is already archived.",
+            "companyInactive": "This Role's company isn't active, so I didn't propose that.",
+            "notDraft": "Only a draft Role can be activated, and this one isn't a draft.",
+            "roleBrainNotApproved": "This Role's Role Brain isn't approved yet. Approve it on the Role's page first.",
+            "timeZoneMissing": "This Role has no time zone yet. Tell me which time zone to use."
           }
         },
         "unavailable": {
@@ -555,6 +685,23 @@
           "stale": "This proposal is out of date. Ask me to propose it again.",
           "unavailable": "That didn't go through. Try again."
         },
+        "company": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. The Company was created and its research has started.",
+            "failed": "This didn't go through, and no Company was created.",
+            "stale": "What this was based on changed after I proposed it, so no Company was created.",
+            "expired": "This expired after 30 minutes, and no Company was created.",
+            "dismissed": "You dismissed this. No Company was created.",
+            "cancelled": "This was withdrawn before you could confirm it.",
+            "open": "Open the Company"
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to create Companies.",
+            "company_already_exists": "A Company with that name already exists, so none was created.",
+            "company_inactive": "A Company with that name exists but isn't active, so none was created."
+          }
+        },
         "sourcingRun": {
           "title": "Run the saved search",
           "company": "At {company}",
@@ -566,16 +713,76 @@
           "factsLabel": "What will run"
         },
         "sourcingSearch": {
-          "title": "Run this search",
-          "company": "At {company}",
-          "requirements": "What it looks for, from brief version {version, number}",
-          "requirementsLabel": "Search requirements",
-          "searches": "{count, plural, one {# web search} other {# web searches}}",
-          "searchesLabel": "Web searches",
-          "search": "{query} (up to {results, number} results)",
-          "factsLabel": "What will run",
-          "spend": "Spends at most {cap, number, usd}",
-          "matches": "Looks for up to {count, number} matches"
+          "heading": "Is this who you want?",
+          "roleAt": "<roleLink>{role}</roleLink> at {company}",
+          "badge": {
+            "waiting": "Waiting for approval",
+            "approving": "Approving",
+            "approved": "Approved",
+            "replaced": "Replaced by a newer proposal"
+          },
+          "legend": {
+            "label": "How this prompt is marked",
+            "inferred": "<sample>Solid underline</sample>: inferred by the AI",
+            "roleBrain": "<sample>Dashed underline</sample>: from the Role Brain",
+            "changed": "<sample>Highlighted</sample>: changed in this version"
+          },
+          "marker": {
+            "inferred": " (inferred by the AI: ",
+            "roleBrain": " (from the Role Brain: ",
+            "changed": " (changed in this version: ",
+            "close": ")"
+          },
+          "matches": "{count, plural, one {Looks for about # person} other {Looks for about # people}}",
+          "spend": "Spend cap {cap, number, usd}",
+          "approve": "Approve",
+          "approving": "Approving",
+          "requestChanges": {
+            "button": "Request changes",
+            "label": "What should change?",
+            "placeholder": "Describe what to change",
+            "update": "Update",
+            "hint": "Press Enter to send or Escape to cancel."
+          }
+        },
+        "roleActivation": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. This Role is now active.",
+            "failed": "This didn't go through, and nothing was changed.",
+            "stale": "This Role changed after I proposed it, so nothing was changed.",
+            "expired": "This expired after 30 minutes, and nothing was changed.",
+            "dismissed": "You dismissed this. Nothing was changed.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to activate this Role, so nothing was changed.",
+            "company_inactive": "The company isn't active, so nothing was changed.",
+            "invalid_request": "That request wasn't valid, so nothing was changed.",
+            "role_brain_not_approved": "The Role Brain isn't approved yet, so nothing was changed.",
+            "role_not_draft": "This Role is already active or isn't a draft any more. Nothing was changed.",
+            "role_not_found": "I couldn't find this Role, so nothing was changed.",
+            "time_zone_missing": "That time zone can't be stored, so nothing was changed."
+          }
+        },
+        "roleArchive": {
+          "state": {
+            "confirming": "Confirming now. This updates when it finishes.",
+            "executed": "Done. This Role is archived. Its outreach stopped and its mailboxes were released.",
+            "executedAlready": "This Role is archived. It already was, so nothing more was changed.",
+            "failed": "This didn't go through, and nothing was changed.",
+            "stale": "This Role changed after I proposed it, so nothing was changed.",
+            "expired": "This expired after 30 minutes, and nothing was changed.",
+            "dismissed": "You dismissed this. Nothing was changed.",
+            "cancelled": "This was withdrawn before you could confirm it."
+          },
+          "failure": {
+            "actor_forbidden": "You don't have access to archive this Role, so nothing was changed.",
+            "intro_send_in_flight": "An introduction email for this Role is being sent. Try again once it has finished.",
+            "invalid_request": "That request wasn't valid, so nothing was changed.",
+            "outreach_in_flight": "Candidates are still being prepared or contacted for this Role. Archive it once their outreach has finished.",
+            "role_not_found": "I couldn't find this Role, so nothing was changed."
+          }
         },
         "candidateDecisions": {
           "title": {
@@ -656,7 +863,7 @@
         "spendUncapped": "Spent {spent, number, usd}",
         "openCandidates": "Open the Candidates tab",
         "halted": "This status stopped updating. Reload the page to see where the search is.",
-        "openPack": "Open pack"
+        "openPack": "Open Candidate Pack"
       },
       "labels": {
         "suppressed": "Suppressed"
@@ -681,15 +888,15 @@
         "tabs": {
           "matches": "Matches ({count, number})",
           "nearMisses": "Near misses ({count, number})",
-          "approved": "Approved ({count, number})",
-          "rejected": "Rejected ({count, number})"
+          "previouslySeen": "Previously seen ({count, number})",
+          "decided": "Decided ({count, number})"
         },
         "listLabel": "Candidates",
         "empty": {
-          "matches": "No undecided matches. Everyone who matched has been decided.",
-          "nearMisses": "No undecided near misses.",
-          "approved": "No one approved yet.",
-          "rejected": "No one rejected yet."
+          "matches": "No new matches awaiting review.",
+          "nearMisses": "No new near misses awaiting review.",
+          "previouslySeen": "No repeat candidates awaiting review.",
+          "decided": "No candidates have been approved or rejected."
         },
         "showMore": "Show more",
         "showMoreFailed": "More candidates couldn't be loaded. Try again.",
@@ -758,16 +965,25 @@
         "archived": "Archived"
       },
       "sourcingBrief": {
-        "label": "Search brief",
+        "label": "What I have so far",
         "version": "Version {version, number}",
         "unsaved": "Nothing saved yet",
-        "ready": "Ready",
+        "ready": "Enough to search",
         "notReady": "Not ready",
-        "readyLine": "Every required item is answered.",
-        "openLine": "{count, plural, one {# required item is still open} other {# required items are still open}}",
+        "gaps": "{count, plural, one {# gap} other {# gaps}}",
+        "readyLine": "Everything the brief asks about is set.",
+        "openLine": "{count, plural, one {# item is not set; the search leaves it open} other {# items are not set; the search leaves them open}}",
+        "blocker": {
+          "questionWaiting": "A question is waiting for your answer before a search can start.",
+          "roleBrainNotExtracted": "Extract the Role's Role Brain before a search can start.",
+          "roleBrainNotApproved": "Approve the Role's Role Brain before a search can start.",
+          "roleBrainChangedSinceApproval": "Approve the Role Brain's latest changes before a search can start."
+        },
+        "notSet": "Not set",
+        "notSure": "Not sure",
+        "noPreference": "No preference",
+        "noValue": "—",
         "itemsLabel": "Brief items",
-        "required": "Required",
-        "optional": "Optional",
         "status": {
           "answered": "Answered",
           "open": "Open",
@@ -776,11 +992,12 @@
         "source": {
           "member": "From you",
           "agent": "Agent's reading",
-          "roleBrain": "From the Role Brain",
+          "roleBrain": "Role Brain",
           "companyBrain": "From the Company Brain"
         },
         "item": {
           "targetCompanies": "Target companies",
+          "companyType": "Company type",
           "excludedCompanies": "Companies to exclude",
           "location": "Location",
           "seniority": "Seniority",
@@ -848,6 +1065,27 @@
           "mustHaves": {
             "count": "{count, plural, one {# must-have} other {# must-haves}}",
             "list": "{count, plural, one {# must-have: {first}} other {# must-haves, including {first}}}"
+          },
+          "companyType": {
+            "any": "Any kind of company",
+            "stages": "{stages} funding",
+            "raised": "Raised at least {amount}",
+            "highGrowth": "High growth",
+            "notHighGrowth": "Not high growth",
+            "stage": {
+              "preSeed": "Pre-seed",
+              "seed": "Seed",
+              "seriesA": "Series A",
+              "seriesB": "Series B",
+              "seriesC": "Series C",
+              "seriesD": "Series D",
+              "seriesE": "Series E",
+              "seriesF": "Series F",
+              "seriesG": "Series G",
+              "seriesH": "Series H",
+              "growth": "Growth",
+              "ipo": "IPO"
+            }
           }
         },
         "question": {
@@ -880,10 +1118,69 @@
             "conflict": "The brief changed while this question was open. Reload the chat and answer again.",
             "invalid": "That answer could not be saved. Try again, or answer in your own words.",
             "notFound": "This brief is no longer available to answer here.",
+            "roleBrainNotReady": "Approve the Role's current Role Brain on its Overview before answering.",
             "turnRunning": "A reply is still running. Answer when it has finished.",
             "unavailable": "That answer could not be saved right now. Try again in a moment."
+          },
+          "card": {
+            "title": "A few questions to sharpen the search",
+            "intro": "Recommended answers are already selected. Change any, skip, or send as is.",
+            "numbered": "{number, number}. {question}",
+            "recommended": "Recommended",
+            "optionsLabel": "Answers for {question}",
+            "flagsLabel": "Skip or not sure about {question}",
+            "skipLabel": "Skip {question}",
+            "notSure": "Not sure",
+            "notSureLabel": "Not sure about {question}",
+            "answered": "{answered, number} of {total, number} answered",
+            "send": "Send answers",
+            "noteToggle": "Add a note",
+            "noteLabel": "Note for the agent",
+            "noteHint": "Press Ctrl+Enter to send.",
+            "summaryTitle": "Your answers",
+            "saved": "Saved",
+            "skipped": "Skipped",
+            "notSureAnswer": "Not sure",
+            "noAnswer": "No answer",
+            "answeredValue": "Answered",
+            "edit": "Edit your answers",
+            "sentMessage": "I answered your questions.",
+            "sentMessageWithNote": "I answered your questions. {note}",
+            "noteMessage": "A note about my answers: {note}",
+            "editSavedMessage": "I changed my answers.",
+            "editSavedMessageWithNote": "I changed my answers. {note}",
+            "editMessage": "I changed my answers: {changes}.",
+            "editMessageWithNote": "I changed my answers: {changes}. {note}",
+            "changeLine": "{question} to {answer}",
+            "recommendedFrom": {
+              "roleBrain": {
+                "mustHave": "Recommended from the Role Brain's must-haves",
+                "niceToHave": "Recommended from the Role Brain's nice-to-haves",
+                "antiPattern": "Recommended from the Role Brain's anti-patterns",
+                "targetCompany": "Recommended from the Role Brain's target companies",
+                "targetBackground": "Recommended from the Role Brain's target background",
+                "salaryBand": "Recommended from the Role Brain's salary band",
+                "locationRule": "Recommended from the Role Brain's location rule",
+                "seniority": "Recommended from the Role Brain's seniority",
+                "sellingPoint": "Recommended from the Role Brain's selling points"
+              },
+              "companyBrain": {
+                "whatTheyDo": "Recommended from what the Company Brain says the company does",
+                "customersAndBusinessModel": "Recommended from the Company Brain's customers and business model",
+                "competitor": "Recommended from the Company Brain's competitors",
+                "technologyAndEngineering": "Recommended from the Company Brain's technology and engineering",
+                "stageAndFunding": "Recommended from the Company Brain's stage and funding",
+                "growthAndMomentum": "Recommended from the Company Brain's growth and momentum",
+                "foundersAndTeam": "Recommended from the Company Brain's founders and team",
+                "sellingPoint": "Recommended from the Company Brain's selling points",
+                "talentSource": "Recommended from the Company Brain's talent sources"
+              },
+              "jobDescription": "Recommended from the job description",
+              "agent": "Recommended by Provena"
+            }
           }
-        }
+        },
+        "updated": "Updated"
       }
     },
     "Shell": {
@@ -912,6 +1209,10 @@
       },
       "tasks": "My Tasks",
       "tasksOpen": "My Tasks, {count, number} open"
+    },
+    "Landing": {
+      "getStarted": "Get started",
+      "viewDashboard": "View dashboard"
     },
     "Auth": {
       "appName": "Provena OS",
@@ -1750,6 +2051,7 @@
           "continue": "Continue the chat about this Role",
           "start": "Start a chat about this Role",
           "archived": "This Role is archived, so there is nothing to search for.",
+          "locked": "Add the intake transcript, extract the Role Brain and approve it on the Overview tab to search for candidates.",
           "unavailable": "We couldn't check for an earlier chat about this Role. You can still start a new one."
         },
         "threads": {
@@ -2361,9 +2663,9 @@
           "failed": "Failed",
           "retired": "Retired"
         },
-        "registerDescription": "Domains and mailboxes for this client, and the role each domain belongs to. Setup happens on a role's Outreach tab.",
-        "emptyTitle": "No sending infrastructure yet",
-        "emptyDescription": "A role sets up its domain and mailboxes from its Outreach tab.",
+        "registerDescription": "Sending domains and connected emails for this client. Connect an existing email here or order new mailboxes from a role’s Outreach tab.",
+        "emptyTitle": "No sending domains yet",
+        "emptyDescription": "Order a domain and new mailboxes from a role’s Outreach tab, or connect an existing email here.",
         "heldBy": "Set up for {role}"
       },
       "suppression": {
@@ -3438,9 +3740,9 @@
         "unavailableDescription": "The sending domain and mailbox records are temporarily unreadable. Reload the page; nothing has been changed.",
         "missingRoleTitle": "No sending setup for this role",
         "missingRoleDescription": "This role has no stored record, so there is no sending domain to show or order.",
-        "noDomainDescription": "{company} has no sending domain for this role yet. Outreach sends from a lookalike domain that belongs to this role alone.",
-        "leadTimeTitle": "Warm-up is the longest lead time in setup",
-        "leadTimeDescription": "A mailbox needs at least {days, number} days of warm-up and a healthy score before it can send. Order the domain the day the client signs.",
+        "noDomainDescription": "Add a mailbox for this role at {company}. Connect an existing business email, choose an available connected inbox, or order new mailboxes on a dedicated sending domain.",
+        "leadTimeTitle": "New mailboxes need time to warm up",
+        "leadTimeDescription": "Newly ordered mailboxes need at least {days, number} days of warm-up and a healthy score. Existing business inboxes do not need this warm-up period, but must pass connection and health checks before sending.",
         "domainTitle": "Sending domain · {domain}",
         "orderedDescription": "Ordered {date}",
         "orderedUnknown": "Order date not recorded",
@@ -3554,7 +3856,7 @@
           "confirm": "Set up sending",
           "confirmPending": "Setting up…",
           "warmupTitle": "Warm-up starts after the domain is provisioned",
-          "warmupDescription": "No campaign can launch until a mailbox has warmed for {days, number} days and reports a health score of at least {score, number}.",
+          "warmupDescription": "Newly ordered mailboxes must warm for {days, number} days and report a health score of at least {score, number} before they can send.",
           "fields": {
             "domain": "Domain",
             "domainDescription": "Defaults to the client name followed by careers.com. Edit it if the client wants a different lookalike, such as warprecruiting.com. Availability is checked when you leave the field and the whole order is checked when you confirm.",
@@ -3588,7 +3890,7 @@
             "roleMissing": "This role no longer exists.",
             "invalid": "Check the domain, the mailbox names, and each sender's title.",
             "roleAlreadySetUp": "This role already has sending set up.",
-            "tooManyInboxes": "A role can have at most three mailboxes."
+            "tooManyInboxes": "You can order up to three mailboxes on this sending domain."
           },
           "availability": {
             "checking": "Checking availability…",
@@ -3634,7 +3936,7 @@
           "feedback": {
             "added": "Mailbox recorded. It will be ordered as an extra account and then starts warming up; nothing has been sent.",
             "domainNotReady": "This domain cannot take another mailbox yet. Wait until the provider has accepted the order.",
-            "tooManyMailboxes": "A role can have at most three mailboxes.",
+            "tooManyMailboxes": "You can order up to three mailboxes on this sending domain.",
             "invalid": "Check the address and the person this mailbox sends as."
           }
         },
@@ -3656,6 +3958,7 @@
           "blockedFooter": "{count, plural, one {# gate is} other {# gates are}} not met.",
           "gates": {
             "warmedInbox": "Warmed mailbox",
+            "connectedInbox": "Connected mailbox",
             "clientReview": "Client reviewed",
             "candidatesPublished": "Candidates published",
             "noDomain": "No domain ordered",
@@ -3685,6 +3988,7 @@
             "healthUnknown": "The sending mailbox has not reported a health score, and {needs, number} is required.",
             "unknownDate": "a date that has not been set",
             "inboxUnusable": "The sending mailbox is paused, failed, retired, or has warm-up switched off.",
+            "connectedInboxUnusable": "The connected mailbox is unavailable or has not passed its connection and provider checks.",
             "noInbox": "This role has no sending mailbox.",
             "noSequence": "The campaign has no sequence version.",
             "clientReview": "The sequence has not been marked client-reviewed for this version.",
@@ -3861,6 +4165,8 @@
             "healthUnavailable": "The mailbox is paused for health; its identity is unavailable.",
             "replyRole": "Replied on {role}. Reply recorded; Triage unavailable.",
             "replyRoleUnavailable": "Replied on another Role. Reply recorded; Triage unavailable.",
+            "replyOwnershipPending": "We could not confirm which Role this reply belongs to. Review it in Triage before resuming follow-ups.",
+            "replyOwnershipReviewed": "Reply ownership has been reviewed. Follow-ups remain paused until you resume them.",
             "other": "Sending is held for a reason this view cannot classify.",
             "multipleHolds": "{count, plural, one {# active hold} other {# active holds}} apply. Resume cannot clear them together."
           },
@@ -3870,7 +4176,8 @@
             "archive": "Role archive hold.",
             "mailboxUnusable": "Mailbox unavailable hold.",
             "mailboxHealth": "Mailbox health hold.",
-            "repliedOnOtherRole": "Reply on another Role hold."
+            "repliedOnOtherRole": "Reply on another Role hold.",
+            "replyOwnership": "Reply ownership review hold."
           },
           "unknownHold": "Stored Sending hold code: {code}",
           "unknownCode": "Stored Sending detail code: {code}",
@@ -4051,7 +4358,134 @@
             "invalid": "Check the inbox addresses and sender details, then try again.",
             "unavailable": "The order could not be confirmed. Try again."
           }
+        },
+        "connectedInbox": {
+          "description": "This role uses an existing company email. Ordering new outreach mailboxes is optional.",
+          "connectionLabel": "Connection",
+          "ready": "Ready to send",
+          "readyDescription": "The connection and provider checks are healthy. Sending starts only when you launch outreach.",
+          "needsAttention": "Needs attention",
+          "unavailable": "A recent healthy provider check is required before this inbox can send.",
+          "capacityUnknown": "The provider’s sending limit has not been confirmed.",
+          "paused": "Sending is paused for this inbox.",
+          "failed": "The provider reports a problem with this inbox.",
+          "retired": "This inbox has been retired.",
+          "checked": "Provider checked {ago}",
+          "notChecked": "The provider has not confirmed this connection yet."
         }
+      },
+      "clientMailbox": {
+        "title": "Connected emails",
+        "description": "Connect an existing Google Workspace email while your outreach mailboxes are being prepared.",
+        "limit": "Connected client emails share a limit of 75 outreach emails a day per inbox. Provisioned inboxes keep their 150-a-day limit.",
+        "noAutomaticSending": "Connecting or assigning an inbox does not start outreach. Review and launch the campaign separately.",
+        "empty": "No client email is connected to this company yet.",
+        "unavailable": "Client email connections could not be loaded.",
+        "retry": "Try again",
+        "create": "Create connection link",
+        "creating": "Creating link…",
+        "email": "Business email",
+        "firstName": "First name",
+        "lastName": "Last name",
+        "senderTitle": "Job title",
+        "inviteDescription": "Create a seven-day link for the person who owns this email. They only need to sign in with Google.",
+        "invitations": "Connection invitations",
+        "mailboxes": "Company inboxes",
+        "expires": "Expires {date}",
+        "connectionLink": "Private connection link",
+        "adminLink": "Separate administrator help link",
+        "copy": "Copy link",
+        "copied": "Copied",
+        "copyFailed": "Could not copy. Select the link and copy it manually.",
+        "linksPrivate": "Send the connection link only to the email owner. The administrator link shows setup help and cannot connect an inbox.",
+        "saved": "Changes saved.",
+        "linkNotSaved": "For privacy, connection links are shown only when created. Revoke this invitation and create a new one if you need another link.",
+        "revoke": "Revoke invitation",
+        "assignedElsewhere": "Assigned to another role",
+        "unassigned": "Not assigned to a role",
+        "disconnect": "Disconnect inbox",
+        "disconnectTitle": "Disconnect this client email?",
+        "disconnectDescription": "New outreach from this inbox will be blocked immediately. Messages already being sent may still arrive. Previous messages and role history stay in Provena.",
+        "assignTitle": "Use this inbox for this role?",
+        "assignDescription": "This reuses the existing Google connection. Previous messages keep their original role. Choose what happens to follow-ups already scheduled for the previous role.",
+        "cancel": "Cancel",
+        "confirm": "Confirm",
+        "saving": "Saving…",
+        "statuses": {
+          "pending": "Waiting for the email owner",
+          "connecting": "Connecting",
+          "connected": "Connected",
+          "expired": "Expired",
+          "revoked": "Revoked",
+          "failed": "Needs attention",
+          "disconnecting": "Disconnecting",
+          "disconnected": "Disconnected",
+          "uncertain": "Connection needs review"
+        },
+        "errors": {
+          "invalid": "Check the email and sender details, then try again.",
+          "unavailable": "We could not confirm the change. Refresh before trying again.",
+          "forbidden": "You no longer have access to manage this connection.",
+          "not_found": "This invitation or inbox is no longer available. Refresh the page.",
+          "conflict": "This connection changed. Refresh before trying again.",
+          "role_archived": "Archived roles cannot connect or assign an inbox.",
+          "mailbox_in_use": "This inbox is assigned to another role, has sending work, or has an unconfirmed send. Review its assignment and pending sends in the company’s Sending infrastructure.",
+          "ownership_conflict": "This email is already connected elsewhere. Ask Provena operations to review its ownership.",
+          "pending_work": "A connection change is still processing. Refresh to check its progress.",
+          "provider_unavailable": "The email connection service is unavailable. Try again later or contact Provena operations."
+        },
+        "followups": {
+          "title": "Previous role follow-ups",
+          "finish": "Finish existing follow-ups",
+          "finishDescription": "Already enrolled candidates can finish their sequence on the previous role. New outreach uses this role. Both share this inbox’s daily limit.",
+          "stop": "Stop existing follow-ups",
+          "stopDescription": "Request a stop for candidates on the previous role. A message already being sent may still arrive."
+        },
+        "close": "Close",
+        "refresh": "Refresh connections",
+        "refreshing": "Refreshing…",
+        "remediation": {
+          "notice": "This connection needs a provider account review before it can be tried again.",
+          "review": "Review connection issue",
+          "title": "Review the provider account",
+          "description": "A Google account may have been connected to Instantly without being accepted by Provena. Outreach has not been enabled for this connection.",
+          "instructions": "Load the connection details below, then review the account that completed Google consent in Instantly. Remove an account added by this connection attempt, or confirm that an existing account belongs in this workspace. Do not remove an account used by another client. Record your decision only after checking Instantly. Refresh the details after each decision.",
+          "load": "Load review details",
+          "attestation": "Provider account review result",
+          "removed": "I checked Instantly and removed the account added by this attempt.",
+          "retained": "I checked that this pre-existing account belongs in the workspace and kept it.",
+          "resolve": "Record completed review",
+          "resolved": "Review completed",
+          "reasons": {
+            "wrong_address": "A different Google account was connected.",
+            "revoked": "The invitation was revoked before the account was accepted.",
+            "expired": "The invitation expired before the account was accepted.",
+            "ownership_conflict": "This account could not be assigned to this company.",
+            "connection_unconfirmed": "The connection result could not be confirmed. Review the account that completed Google consent in Instantly."
+          },
+          "unknownAccount": "Connected account not confirmed",
+          "waiting": "Wait for the connection attempt to finish and its Google sign-in link to expire before confirming cleanup. Load review details again to check.",
+          "empty": "There are no connection issues to review."
+        },
+        "connectEmail": "Connect email",
+        "connectTitle": "Connect an existing email",
+        "companyInviteDescription": "Connect a company email now and choose a role later. Connecting does not start outreach.",
+        "useInbox": "Use inbox",
+        "availableEmpty": "No connected, unassigned inboxes are available. Connect an email or manage connections on the Company page.",
+        "options": {
+          "description": "Choose how to add a mailbox to this role.",
+          "connect": "Connect existing email",
+          "available": "Use already connected inbox",
+          "provisioned": "Order new mailbox",
+          "provisionedUnavailable": "An existing sending domain with space for another mailbox is needed to order a new one.",
+          "back": "Back to mailbox options"
+        },
+        "availableDescription": "Only connected inboxes that are not assigned to a role are shown. Using one does not start outreach.",
+        "manageCompany": "Manage connections on the Company page",
+        "transfer": "Move to another role",
+        "targetRole": "New role",
+        "noTargetRoles": "Create another active role before moving this email.",
+        "rolesUnavailable": "Roles could not be loaded. Refresh the Company page to try again."
       }
     },
     "Triage": {
@@ -4123,6 +4557,7 @@
         "loadingMore": "Loading more replies…",
         "moreUnavailable": "More replies could not be loaded.",
         "row": {
+          "pendingHistoricalReview": "Reply needs role review",
           "unread": "Unread",
           "unnamed": "Unknown sender",
           "youPrefix": "You: {snippet}",
@@ -4330,7 +4765,8 @@
           "expired": "it waited more than a day to go out",
           "lost": "Instantly did not confirm it and no sent copy was found",
           "provider_refused": "Instantly refused it",
-          "could_not_send": "it could not be sent"
+          "could_not_send": "it could not be sent",
+          "mailbox_daily_limit": "this inbox has reached its daily outreach limit. Try again after the daily allowance resets"
         },
         "editAndResend": "Edit and resend"
       },
@@ -4553,6 +4989,20 @@
         "addSchedulingLink": "Add one on the Role overview",
         "sent": "Intro sent {date}."
       },
+      "historicalReview": {
+        "open": "Review this reply's role",
+        "title": "Choose the conversation this reply belongs to",
+        "description": "We could not confirm which outreach conversation this reply belongs to. Review this specific message against the historical enrollments below. Follow-ups remain held until explicitly resumed.",
+        "candidates": "Historical outreach conversations",
+        "candidate": "{name} · {role} at {company}",
+        "enrolled": "Enrolled {date}",
+        "unknownEnrollment": "Enrollment date unavailable",
+        "link": "Link {name} on {role}",
+        "confirm": "Link this specific reply to {name}'s enrollment for {role} at {company}. That sequence will be marked replied and stopped. Other follow-ups will not resume automatically.",
+        "empty": "No eligible historical conversation remains. You can dismiss this reply if it is not from a candidate.",
+        "reviewed": "This reply has been reviewed. Follow-ups have not been resumed.",
+        "unavailable": "Reply ownership reviews could not be loaded."
+      },
       "unmatched": {
         "header": "{name} · {address}",
         "headerQuoted": "“{name}” · {address}",
@@ -4752,6 +5202,60 @@
       },
       "taskDismissed": "Task dismissed.",
       "taskRestored": "Task restored."
+    },
+    "MailboxConnection": {
+      "title": "Connect your work email",
+      "brand": "Provena",
+      "description": "Connect your Google Workspace email so your Provena team can manage recruiting outreach.",
+      "invitedFor": "For {company} · {role}",
+      "email": "Email to connect",
+      "expires": "This link expires {date}.",
+      "privacyTitle": "What you are allowing",
+      "privacyDescription": "Instantly handles the Google connection for Provena. Google will ask for access to read, compose, send, and permanently delete Gmail messages, including mail unrelated to outreach. Review the Google consent screen before agreeing.",
+      "noLogin": "You do not need a Provena or Instantly account.",
+      "noSending": "Connecting does not send any emails. Your Provena team controls when outreach starts and how gradually it runs.",
+      "limit": "Outreach is limited to 75 emails a day from this inbox. Your normal email use is separate.",
+      "connect": "Continue with Google",
+      "starting": "Preparing your connection…",
+      "pendingTitle": "Your connection is being prepared",
+      "pendingDescription": "We’ll update this page automatically. When it’s ready, continue to Google to choose your work account.",
+      "check": "Check connection",
+      "checking": "Checking…",
+      "completeTitle": "Your email is connected",
+      "completeDescription": "You can close this page. Your Provena team will handle the next steps. Connecting has not started outreach.",
+      "unavailableTitle": "This connection link is unavailable",
+      "unavailableDescription": "It may have expired or been revoked. Ask your Provena contact for a new link.",
+      "failedTitle": "Your email is not connected yet",
+      "failedDescription": "Try again and select the invited work email. If Google asks for administrator approval, ask your Provena contact for the separate administrator help link, then return here after approval.",
+      "requestFailed": "We could not check the connection. Try again in a moment.",
+      "adminTitle": "Google Workspace administrator help",
+      "adminDescription": "Your colleague wants to connect their work email to Provena through Instantly. This page provides setup help only. It cannot connect an email account or grant mailbox access.",
+      "adminStepsTitle": "If Google requires approval",
+      "adminStepOne": "Open Google Admin Console and go to Security → Access and data control → API controls → Manage third-party app access.",
+      "adminStepTwo": "Review the Instantly app shown in your colleague’s Google approval request. Confirm the app identity and requested permissions before allowing access according to your company policy.",
+      "adminStepThree": "After approval, ask your colleague to return to their private connection link and complete Google sign-in themselves.",
+      "adminGoogleLink": "Open Google Admin Console",
+      "adminWarning": "Do not ask your colleague to share their password or their private connection link. This help link cannot authorize the connection.",
+      "helpTitle": "Google asking for administrator approval?",
+      "helpDescription": "Ask your Provena contact for the separate administrator help link. Your administrator can review the app; you will still complete Google sign-in yourself.",
+      "retry": "Try again",
+      "unibox": "Your email connects to Provena’s shared Instantly workspace. Its existing inbox settings may make non-outreach messages visible to Provena operators.",
+      "connectAgain": "Connect again",
+      "remediationTitle": "Your connection needs a review",
+      "remediationDescription": "Please contact the person who sent this invitation. They need to review the connection before you try again. No outreach has been started.",
+      "invitedForCompany": "For {company}",
+      "workspace": "Google Workspace",
+      "eyebrow": "Your email. Your hiring team.",
+      "adminEyebrow": "Administrator guide",
+      "stepsLabel": "How to connect your email",
+      "steps": {
+        "signIn": "Sign in with Google",
+        "review": "Review permissions",
+        "done": "We’ll take it from here"
+      },
+      "readyTitle": "Ready to continue to Google",
+      "googleHandoff": "Google opens in a new tab. After approving access, return here to see your connection status.",
+      "footer": "Questions? Contact the person who sent you this invitation."
     }
   },
   "DesignSystem": {
@@ -4778,7 +5282,7 @@
       },
       "typography": {
         "title": "Typography",
-        "description": "The compact Instrument Sans hierarchy used across product workspaces."
+        "description": "Type roles for workspace controls, reading, and prominent headlines."
       },
       "controls": {
         "title": "Controls",
@@ -4818,6 +5322,8 @@
       "chart5": "Chart 5"
     },
     "typography": {
+      "heroTitle": "Hero title",
+      "heroTitleSample": "Who are we hiring for today?",
       "displayTitle": "Display title",
       "displayTitleSample": "Something needs attention",
       "brandTitle": "Brand title",
@@ -4832,6 +5338,8 @@
       "cardTitleSample": "Role properties",
       "body": "Body",
       "bodySample": "The current operating book and delivery health for each role.",
+      "reading": "Reading",
+      "readingSample": "Tell me which roles need attention and what to tackle first.",
       "label": "Label",
       "labelSample": "Hiring manager",
       "caption": "Caption",
@@ -4896,10 +5404,15 @@
         "roleCard": "Role card",
         "roleChoice": "Role picker",
         "roleDraft": "Draft Role card",
+        "roleTranscript": "Role transcript card",
         "sourcingRunProposal": "Search proposal summary",
-        "sourcingSearchProposal": "Search proposal from a brief",
+        "sourcingSearchProposal": "Search prompt to approve",
         "sourcingFindMore": "Find more proposal",
+        "roleActivationProposal": "Role activation proposal",
+        "roleArchiveProposal": "Role archive proposal",
+        "companyCreateProposal": "Company proposal",
         "sourcingFeedback": "Rejection feedback card",
+        "companyBrain": "Company Brain card",
         "roleBrief": "Role context card",
         "sourcingPackList": "Pack list",
         "sourcingPack": "Pack card",
@@ -4945,6 +5458,18 @@
         "refusedNotFound": "Refused: not found",
         "refusedSuppressed": "Refused: suppressed",
         "refusedUnreadableLink": "Refused: link could not be read",
+        "transcriptRefine": "Role with a Role Brain",
+        "transcriptNotOwner": "Teammate reading a shared chat",
+        "transcriptArchived": "Archived chat",
+        "transcriptSubmitting": "Adding",
+        "transcriptError": "Refused",
+        "transcriptExtracting": "Extracting",
+        "transcriptDone": "Role Brain extracted",
+        "transcriptDoneRefinement": "Changes proposed",
+        "transcriptFailed": "Extraction failed",
+        "transcriptNotStarted": "Added, extraction not started",
+        "transcriptSuperseded": "Replaced by something newer",
+        "refusedRoleArchived": "Refused, Role archived",
         "cutShort": "Cut to the first rows",
         "sample": "Counts from a sample",
         "focusKept": "Focus left as it was",
@@ -4983,6 +5508,7 @@
         "suppressedCandidate": "With a suppressed candidate in the pack",
         "redacted": "Redacted",
         "withoutBrains": "Nothing saved yet",
+        "researching": "Research running, no Brain yet",
         "withoutDetails": "Without career details",
         "suppressedProfile": "With a suppressed person",
         "queued": "Queued",
@@ -4994,11 +5520,14 @@
         "halted": "No longer updating",
         "withSpend": "With spend so far",
         "partlyAnswered": "Partly answered",
-        "manySearches": "Many searches, folded",
+        "replaced": "Replaced by a newer proposal",
+        "revised": "Revised, with what changed marked",
+        "legacy": "Stored before prompts, no prompt drawn",
         "complete": "Ready to propose",
         "required": "Required question",
         "companyChoices": "With company choices",
         "optional": "Optional question",
+        "recommendedCard": "Card with recommended answers",
         "packLoading": "Loading",
         "packError": "Could not load",
         "packNotReady": "Search not finished",
@@ -5017,10 +5546,19 @@
         "approvalsOnly": "Approvals only, no reasons",
         "refusedPlanExhausted": "Refused, no searches left",
         "failedPlanExhausted": "Failed, no searches left",
+        "refusedCompanyExists": "Refused, name already taken",
+        "failedCompanyExists": "Failed, name already taken",
+        "executedCompany": "Created, with a link to the Company",
         "approvalBatch": "Approval batch",
         "partiallyExecutedBatch": "Partly decided, with an outcome per person",
         "staleBatch": "Everyone changed",
-        "executedBatch": "Decided"
+        "executedBatch": "Decided",
+        "executedAlready": "Executed, already archived",
+        "failedNotDraft": "Failed, no longer a draft",
+        "failedOutreachInFlight": "Failed, outreach still in flight",
+        "pendingMemberZone": "Pending, with a time zone the Member gave",
+        "refusedAlreadyArchived": "Refused, already archived",
+        "refusedNotDraft": "Refused, not a draft"
       },
       "panel": {
         "openReady": "Open panel with details",

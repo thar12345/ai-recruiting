@@ -617,7 +617,7 @@ export type SourcingRunResultsPageCommand = SourcingRunActor &
     band?: SourcingResultsBandFilter;
     /** PRO-329: Decision filter, applied in SQL before pagination; defaults to
      * `all` for a caller that predates it. */
-    review?: SourcingResultsReviewFilter;
+    review?: SourcingResultsReviewFilter | "previously_seen" | "decided";
     roleId: string;
     runId?: string | null;
     /** PRO-326. The thread whose run is read. */

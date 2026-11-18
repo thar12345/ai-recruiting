@@ -2,7 +2,7 @@ import {
   candidateReviewStandardReasonCodes,
   type CandidateReviewStandardReasonCode,
 } from "./candidate-review-reason.ts";
-import type { SourcingBriefItemKey } from "./sourcing-brief.ts";
+import type { SourcingBriefV1ItemKey } from "./sourcing-brief.ts";
 
 /**
  * PRO-588. Where a rejection reason points in the search brief. The code only
@@ -19,7 +19,7 @@ export type SourcingRejectionReasonKey =
 export type SourcingRejectionReasonBriefHint = Readonly<{
   /** The way the item's answer should move when the reason repeats, if it has one. */
   direction: "higher" | "lower" | null;
-  item: SourcingBriefItemKey;
+  item: SourcingBriefV1ItemKey;
 }>;
 
 export const sourcingRejectionReasonBriefHints: Readonly<

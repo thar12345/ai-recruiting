@@ -4,25 +4,28 @@ import { z } from "zod";
 import { JOB_DESCRIPTION_RESOLUTION_ERROR_CODES } from "@provena/application";
 import {
   candidateDecisionBatchResultSchema,
-  emptySourcingBrief,
   isToolResultKind,
   toolResultSchemas,
   type CandidateDecisionBatchOutcome,
   type CandidateDecisionBatchReasonCode,
   type CandidateDecisionBatchResult,
+  type SearchPromptAddition,
   type SourcingBriefChange,
-  type SourcingBriefV1,
+  type SourcingBrief,
   type SourcingRequirementVerdict,
   type ToolRefusalCode,
   type ToolResultData,
   type ToolResultKind,
 } from "@provena/contracts";
 import {
-  sourcingBriefItemKeys,
-  sourcingBriefItemRequired,
+  sourcingBriefInPlayItems,
+  sourcingBriefOpenItems,
+  sourcingBriefV1ItemKeys,
   type RoleDashboardFilter,
   type RoleLifecycleStatus,
   type SourcingBriefItemKey,
+  type SourcingBriefReadinessBlocker,
+  type SourcingBriefV1ItemKey,
 } from "@provena/domain";
 
 import type { CompanyAvatarProps } from "@/features/companies/components/company-avatar";
@@ -112,10 +115,11 @@ export type SourcingQuestionSuggestionModel = Readonly<{
   providerCompanyId: string | null;
 }>;
 
-/** One question about one brief item, and what the card needs to ask it. */
-export type SourcingQuestionModel = Readonly<{
-  itemKey: SourcingBriefItemKey;
-  progress: ToolResultData<"sourcing_question">["progress"];
+/** One question about one brief item, as the single-question form asks it. */
+export type SourcingQuestionItemModel = Readonly<{
+  form: "item";
+  itemKey: SourcingBriefV1ItemKey;
+  progress: ToolResultData<"sourcing_brief">["progress"];
   required: boolean;
   roleId: string;
   skippable: boolean;
@@ -125,8 +129,49 @@ export type SourcingQuestionModel = Readonly<{
   whyAsking: string;
 }>;
 
+/** Where a recommended answer came from: the Brain section, when it names one. */
+export type SourcingQuestionRecommendedFromModel = Readonly<{
+  section: string | null;
+  source: "agent" | "company_brain" | "job_description" | "role_brain";
+}>;
+
+export type SourcingQuestionCardOptionModel = Readonly<{
+  /** The typed answer a choice option records; null for a company option. */
+  answer: unknown;
+  label: string;
+  /** Set for a company option: the provider id of a company a lookup returned. */
+  providerCompanyId: string | null;
+  recommended: boolean;
+}>;
+
+/** One question of a card, with what the card needs to draw and answer it. */
+export type SourcingQuestionCardQuestionModel = Readonly<{
+  itemKey: SourcingBriefItemKey;
+  kind: "choice" | "companies";
+  options: readonly SourcingQuestionCardOptionModel[];
+  /** What naming a company means; null for a choice question. */
+  quantifier: "any" | "current" | null;
+  recommendedFrom: SourcingQuestionRecommendedFromModel;
+  required: boolean;
+  text: string;
+}>;
+
+/** A card of one to three questions with recommended answers. */
+export type SourcingQuestionCardModel = Readonly<{
+  form: "card";
+  questions: readonly SourcingQuestionCardQuestionModel[];
+  roleId: string;
+  toolCallId: string;
+  versionNumber: number;
+}>;
+
+export type SourcingQuestionModel =
+  SourcingQuestionCardModel | SourcingQuestionItemModel;
+
 export type CompanyLookupRowModel = Readonly<{
   description: string | null;
+  /** The company's own website host; null when the result named none. */
+  domain: string | null;
   foundedYear: number | null;
   headcount: number | null;
   name: string;
@@ -164,14 +209,18 @@ export type CompanyLookupModel = Readonly<{
 
 /**
  * The focused Role's search brief as a card draws it: every item the brief asks
- * about, in the order it asks, with whether code requires it. The answers
- * themselves are the brief's own data, summarised in words at render time.
+ * about, in the order it asks. No item is required. The answers themselves are
+ * the brief's own data, summarised in words at render time.
  */
 export type SourcingBriefModel = Readonly<{
+  /** What stops a search: the Role Brain gate or a waiting question. Empty in a result stored before blockers existed. */
+  blockers: readonly SourcingBriefReadinessBlocker[];
   brief: ToolResultData<"sourcing_brief">["brief"];
   /** What this save changed in an answer already given, or null. */
   change: SourcingBriefChangeModel | null;
-  items: readonly Readonly<{ key: SourcingBriefItemKey; required: boolean }>[];
+  /** How many of the items the brief asks about are still open. */
+  gaps: number;
+  items: readonly Readonly<{ key: SourcingBriefItemKey }>[];
   progress: ToolResultData<"sourcing_brief">["progress"];
   ready: boolean;
   roleId: string;
@@ -184,8 +233,8 @@ export type SourcingBriefModel = Readonly<{
  * words it uses for every answer. `direction` is only ever set for seniority.
  */
 export type SourcingBriefChangeItemModel = Readonly<{
-  after: SourcingBriefV1;
-  before: SourcingBriefV1;
+  after: SourcingBrief;
+  before: SourcingBrief;
   direction: "higher" | "lower" | null;
   key: SourcingBriefItemKey;
 }>;
@@ -229,6 +278,25 @@ export type RoleBriefModel = Readonly<{
   roleId: string;
   status: RoleLifecycleStatus;
   title: string;
+}>;
+
+export type CompanyBrainContentState =
+  ToolResultData<"company_brain">["contentState"];
+export type CompanyBrainResearchState =
+  ToolResultData<"company_brain">["research"];
+
+/**
+ * A Company's Brain as states and counts. The item text the model reads stays
+ * out of the model, as for a Role's context: the card says what exists, and
+ * the Company page holds the text and its sources.
+ */
+export type CompanyBrainModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }>;
+  contentState: CompanyBrainContentState;
+  itemCount: number;
+  research: CompanyBrainResearchState;
+  /** How many sections hold at least one item. */
+  sectionCount: number;
 }>;
 
 export type SourcingPackStatus = ToolResultData<"sourcing_pack">["status"];
@@ -334,28 +402,22 @@ export type SourcingRunProposalModel = Readonly<{
 }>;
 
 /**
- * The paid search a proposal card asks the Member to confirm: what it will
- * require, in the words of the brief card, the web searches it will run, and the
- * most it can spend. `briefAnswers` holds only what the card carries; its other
- * items are open, and `rowKeys` names the rows worth drawing.
+ * The paid search a proposal card asks the Member to approve: the prompt that
+ * says whom it looks for, with the ranges the agent added or the Role Brain
+ * supplied, and the most it can spend. A proposal stored before it carried a
+ * prompt has none, and the card draws the Role and the facts alone.
  */
 export type SourcingSearchProposalModel = Readonly<{
-  briefAnswers: SourcingBriefV1;
-  briefVersionNumber: number;
   companyName: string;
-  /** How many companies each list names in all; the brief holds the first few. */
-  companyTotals: Readonly<{
-    excluded_companies: number;
-    target_companies: number;
-  }>;
   /** Dollars, from the cap in millionths the proposal was bound to. */
   costCapUsd: number;
+  prompt: Readonly<{
+    additions: readonly SearchPromptAddition[];
+    text: string;
+  }> | null;
   requestedMatchCount: number;
   roleHref: Route;
   roleTitle: string;
-  /** The brief rows worth drawing, in the order the brief asks. */
-  rowKeys: readonly SourcingBriefItemKey[];
-  searches: readonly Readonly<{ numResults: number; query: string }>[];
 }>;
 
 /**
@@ -375,6 +437,51 @@ export type SourcingFindMoreProposalModel = Readonly<{
   roleHref: Route;
   roleTitle: string;
   threadNumber: number;
+}>;
+
+/**
+ * The activation of a draft Role a proposal card asks the Member to confirm.
+ * `timeZoneSource` says whether the zone is the Role's own or the one the
+ * Member named, so the card can say which one confirming will store.
+ */
+export type RoleActivationProposalModel = Readonly<{
+  companyName: string;
+  roleHref: Route;
+  roleTitle: string;
+  timeZone: string;
+  timeZoneSource: "member" | "role";
+}>;
+
+/**
+ * The Role a transcript card is for, and what submitting does: `extract` starts
+ * a first Role Brain, `refine` proposes changes to the one the Role has. It
+ * holds no transcript; the Member brings that to the card.
+ */
+export type RoleTranscriptRequestModel = Readonly<{
+  company: Readonly<{ href: Route; name: string }>;
+  mode: "extract" | "refine";
+  roleHref: Route;
+  roleId: string;
+  title: string;
+}>;
+
+/** The archiving of a Role a proposal card asks the Member to confirm. */
+export type RoleArchiveProposalModel = Readonly<{
+  companyName: string;
+  roleHref: Route;
+  roleStatus: "active" | "draft" | "paused";
+  roleTitle: string;
+}>;
+
+/**
+ * The Company a proposal card asks the Member to confirm: what will be written
+ * and what the training-use answer will be. The domain is shown as text, since
+ * it came from the Member or from a web lookup and has not been checked.
+ */
+export type CompanyCreateProposalModel = Readonly<{
+  name: string;
+  primaryDomain: string | null;
+  trainingUse: "allowed" | "denied";
 }>;
 
 /** How many decisions were made one candidate at a time and how many in bulk. */
@@ -401,7 +508,7 @@ export type SourcingFeedbackModel = Readonly<{
   /** How many searches the counts cover: the search and the ones it continued. */
   runCount: number;
   standardReasons: readonly Readonly<{
-    briefItem: SourcingBriefItemKey;
+    briefItem: SourcingBriefV1ItemKey;
     code: ToolResultData<"sourcing_feedback">["standardReasons"][number]["code"];
     counts: SourcingFeedbackCountsModel;
     direction: "higher" | "lower" | null;
@@ -442,8 +549,10 @@ export type ToolResultModels = {
   candidate_profile: CandidateProfileModel;
   conversation_focus: ConversationFocusModel;
   conversation_title: ConversationTitleModel;
+  company_brain: CompanyBrainModel;
   company_detail: CompanyDetailModel;
   company_list: CompanyListModel;
+  company_create_proposal: CompanyCreateProposalModel;
   company_lookup_results: CompanyLookupModel;
   member_identity: MemberIdentityModel;
   role_brief: RoleBriefModel;
@@ -451,6 +560,7 @@ export type ToolResultModels = {
   role_detail: RoleDetailModel;
   role_draft: RoleDraftModel;
   role_list: RoleListModel;
+  role_transcript_request: RoleTranscriptRequestModel;
   sourcing_brief: SourcingBriefModel;
   sourcing_question: SourcingQuestionModel;
   sourcing_run_verdicts: SourcingRunVerdictsModel;
@@ -459,6 +569,8 @@ export type ToolResultModels = {
   sourcing_find_more_proposal: SourcingFindMoreProposalModel;
   sourcing_feedback: SourcingFeedbackModel;
   candidate_decision_proposal: CandidateDecisionProposalModel;
+  role_activation_proposal: RoleActivationProposalModel;
+  role_archive_proposal: RoleArchiveProposalModel;
   sourcing_pack: SourcingPackModel;
   sourcing_pack_list: SourcingPackListModel;
 };
@@ -604,6 +716,21 @@ function toRoleDraftModel(data: ToolResultData<"role_draft">): RoleDraftModel {
   };
 }
 
+function toRoleTranscriptRequestModel(
+  data: ToolResultData<"role_transcript_request">,
+): RoleTranscriptRequestModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    mode: data.mode,
+    roleHref: roleHref(data.roleId),
+    roleId: data.roleId,
+    title: data.title,
+  };
+}
+
 function toCompanyLookupModel(
   data: ToolResultData<"company_lookup_results">,
 ): CompanyLookupModel {
@@ -616,6 +743,7 @@ function toCompanyLookupModel(
         .join(", ");
       return {
         description: company.description,
+        domain: company.domain ?? null,
         foundedYear: company.foundedYear,
         headcount: company.headcount,
         name: company.name,
@@ -650,8 +778,43 @@ function toSourcingRunVerdictsModel(
 function toSourcingQuestionModel(
   data: ToolResultData<"sourcing_question">,
 ): SourcingQuestionModel {
+  if ("kind" in data) {
+    return {
+      form: "card",
+      questions: data.questions.map((question) => ({
+        itemKey: question.itemKey,
+        kind: question.kind,
+        options: question.options.map((option) => ({
+          answer: "answer" in option ? option.answer : null,
+          label: option.label,
+          providerCompanyId:
+            "providerCompanyId" in option ? option.providerCompanyId : null,
+          recommended: option.recommended,
+        })),
+        quantifier: question.kind === "companies" ? question.quantifier : null,
+        recommendedFrom: {
+          section:
+            "section" in question.recommendedFrom
+              ? question.recommendedFrom.section
+              : null,
+          source: question.recommendedFrom.source,
+        },
+        required: question.required,
+        text: question.text,
+      })),
+      roleId: data.roleId,
+      toolCallId: data.toolCallId,
+      versionNumber: data.versionNumber,
+    };
+  }
+  const itemKey = v1ItemKey(data.itemKey);
+  if (itemKey === null) {
+    // parseKnown refuses these: a question about an item the single form never asked.
+    throw new Error("This question result has no view.");
+  }
   return {
-    itemKey: data.itemKey,
+    form: "item",
+    itemKey,
     progress: data.progress,
     required: data.required,
     roleId: data.roleId,
@@ -668,12 +831,14 @@ function toSourcingQuestionModel(
 
 /** The brief with one changed item as it stood, or as it stands. */
 function briefWithChangedItem(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   change: SourcingBriefChange["items"][number],
   side: "after" | "before",
-): SourcingBriefV1 {
+): SourcingBrief {
   const { items } = brief;
   switch (change.item) {
+    case "company_type":
+      return { ...brief, items: { ...items, company_type: change[side] } };
     case "compensation":
       return { ...brief, items: { ...items, compensation: change[side] } };
     case "education":
@@ -695,18 +860,20 @@ function briefWithChangedItem(
 }
 
 function toSourcingBriefChangeModel(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   change: SourcingBriefChange | undefined,
 ): SourcingBriefChangeModel | null {
   if (change === undefined) return null;
+  const items = change.items.map((item) => ({
+    after: briefWithChangedItem(brief, item, "after"),
+    before: briefWithChangedItem(brief, item, "before"),
+    direction: item.direction,
+    key: item.item,
+  }));
+  if (items.length === 0) return null;
   return {
     fromVersion: change.fromVersion,
-    items: change.items.map((item) => ({
-      after: briefWithChangedItem(brief, item, "after"),
-      before: briefWithChangedItem(brief, item, "before"),
-      direction: item.direction,
-      key: item.item,
-    })),
+    items,
     toVersion: change.toVersion,
   };
 }
@@ -715,20 +882,12 @@ function toSourcingBriefModel(
   data: ToolResultData<"sourcing_brief">,
 ): SourcingBriefModel {
   return {
+    blockers: data.readiness.blockers ?? [],
     brief: data.brief,
     change: toSourcingBriefChangeModel(data.brief, data.change),
-    items: sourcingBriefItemKeys
-      // Education is shown once it matters: required, or already answered.
-      .filter(
-        (key) =>
-          key !== "education" ||
-          sourcingBriefItemRequired(data.brief, key) ||
-          data.brief.items.education.status !== "open",
-      )
-      .map((key) => ({
-        key,
-        required: sourcingBriefItemRequired(data.brief, key),
-      })),
+    gaps: sourcingBriefOpenItems(data.brief).length,
+    // Education is shown once it matters: required, or already resolved.
+    items: sourcingBriefInPlayItems(data.brief).map((key) => ({ key })),
     progress: data.progress,
     ready: data.readiness.ready,
     roleId: data.roleId,
@@ -767,6 +926,22 @@ export type ToolResultContext = Readonly<{
   /** The tool call this result belongs to. */
   toolCallId: string;
 }>;
+
+function toCompanyBrainModel(
+  data: ToolResultData<"company_brain">,
+): CompanyBrainModel {
+  return {
+    company: {
+      href: companyHref(data.company.slug),
+      name: data.company.name,
+    },
+    contentState: data.contentState,
+    itemCount: data.itemCount,
+    research: data.research,
+    sectionCount: data.sections.filter((section) => section.itemCount > 0)
+      .length,
+  };
+}
 
 function toRoleBriefModel(data: ToolResultData<"role_brief">): RoleBriefModel {
   return {
@@ -910,6 +1085,39 @@ function toSourcingFindMoreProposalModel(
   };
 }
 
+function toRoleActivationProposalModel(
+  data: ToolResultData<"role_activation_proposal">,
+): RoleActivationProposalModel {
+  return {
+    companyName: data.companyName,
+    roleHref: roleHref(data.roleId),
+    roleTitle: data.roleTitle,
+    timeZone: data.timeZone,
+    timeZoneSource: data.timeZoneSource,
+  };
+}
+
+function toRoleArchiveProposalModel(
+  data: ToolResultData<"role_archive_proposal">,
+): RoleArchiveProposalModel {
+  return {
+    companyName: data.companyName,
+    roleHref: roleHref(data.roleId),
+    roleStatus: data.roleStatus,
+    roleTitle: data.roleTitle,
+  };
+}
+
+function toCompanyCreateProposalModel(
+  data: ToolResultData<"company_create_proposal">,
+): CompanyCreateProposalModel {
+  return {
+    name: data.name,
+    primaryDomain: data.primaryDomain,
+    trainingUse: data.trainingUse,
+  };
+}
+
 function feedbackCounts(
   counts: Readonly<{ agentBatch: number; oneByOne: number }>,
 ): SourcingFeedbackCountsModel {
@@ -945,86 +1153,19 @@ function toSourcingFeedbackModel(
 function toSourcingSearchProposalModel(
   data: ToolResultData<"sourcing_search_proposal">,
 ): SourcingSearchProposalModel {
-  const { brief } = data;
-  const companies = (summary: typeof brief.targetCompanies) => ({
-    answer: {
-      any: summary.any,
-      companies: summary.names.map((name) => ({
-        name,
-        providerCompanyId: name,
-      })),
-      description: summary.description,
-      quantifier: summary.quantifier,
-    },
-    source: "member" as const,
-    status: "answered" as const,
-  });
-  const empty = emptySourcingBrief(null);
-  const education =
-    brief.education === null
-      ? empty.items.education
-      : {
-          answer: brief.education,
-          requiredBecause: brief.educationRequired
-            ? { kind: "member" as const }
-            : null,
-          source: "member" as const,
-          status: "answered" as const,
-        };
-  const mustHaves =
-    brief.mustHaves.length === 0
-      ? empty.items.must_haves
-      : {
-          answer: {
-            mustHaves: brief.mustHaves.map((text) => ({
-              origin: "member" as const,
-              text,
-            })),
-          },
-          source: "member" as const,
-          status: "answered" as const,
-        };
   return {
-    briefAnswers: {
-      ...empty,
-      items: {
-        ...empty.items,
-        education,
-        excluded_companies: companies(brief.excludedCompanies),
-        location: {
-          answer: brief.location,
-          source: "member",
-          status: "answered",
-        },
-        must_haves: mustHaves,
-        seniority: {
-          answer: brief.seniority,
-          source: "member",
-          status: "answered",
-        },
-        target_companies: companies(brief.targetCompanies),
-      },
-    },
-    briefVersionNumber: brief.versionNumber,
     companyName: data.companyName,
-    companyTotals: {
-      excluded_companies: brief.excludedCompanies.total,
-      target_companies: brief.targetCompanies.total,
-    },
     costCapUsd: data.costCapMicroUsd / microUsdPerDollar,
-    rowKeys: sourcingBriefItemKeys.filter(
-      (key) =>
-        key !== "compensation" &&
-        (key !== "education" || brief.education !== null) &&
-        (key !== "must_haves" || brief.mustHaves.length > 0),
-    ),
+    prompt:
+      "prompt" in data
+        ? {
+            additions: data.prompt.additions,
+            text: data.prompt.promptText,
+          }
+        : null,
     requestedMatchCount: data.requestedMatchCount,
     roleHref: roleHref(data.roleId),
     roleTitle: data.roleTitle,
-    searches: data.searches.map((search) => ({
-      numResults: search.numResults,
-      query: search.query,
-    })),
   };
 }
 
@@ -1074,6 +1215,27 @@ export function candidateDecisionOutcomesOf(
   );
 }
 
+const companyCreationResultSchema = z.strictObject({
+  companyId: z.guid(),
+  companySlug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u),
+  replayed: z.boolean(),
+});
+
+/**
+ * Where a confirmed Company proposal put the Company, read strictly: a result
+ * that is not exactly what the executor writes gives no link, so the card never
+ * points at a path it cannot vouch for.
+ */
+export function companyCreationResultOf(
+  result: Readonly<Record<string, unknown>> | null,
+): Readonly<{ companyHref: Route }> | null {
+  if (result === null) return null;
+  const parsed = companyCreationResultSchema.safeParse(result);
+  return parsed.success
+    ? { companyHref: companyHref(parsed.data.companySlug) }
+    : null;
+}
+
 type ToolResultViewEntry<K extends ToolResultKind> = Readonly<{
   /** The copy for a result with nothing in it, or null when it is never empty. */
   empty: (data: ToolResultData<K>) => EmptyMessageKey | null;
@@ -1101,6 +1263,11 @@ export const toolResultViews = {
     empty: neverEmpty,
     shape: "line",
     toModel: toConversationTitleModel,
+  },
+  company_brain: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCompanyBrainModel,
   },
   company_detail: {
     empty: neverEmpty,
@@ -1133,6 +1300,11 @@ export const toolResultViews = {
   },
   role_detail: { empty: neverEmpty, shape: "card", toModel: toRoleDetailModel },
   role_draft: { empty: neverEmpty, shape: "card", toModel: toRoleDraftModel },
+  role_transcript_request: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toRoleTranscriptRequestModel,
+  },
   role_list: {
     empty: (data) =>
       data.roles.length === 0 ? "toolResult.empty.roleList" : null,
@@ -1186,6 +1358,21 @@ export const toolResultViews = {
     empty: neverEmpty,
     shape: "card",
     toModel: toCandidateDecisionProposalModel,
+  },
+  role_activation_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toRoleActivationProposalModel,
+  },
+  role_archive_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toRoleArchiveProposalModel,
+  },
+  company_create_proposal: {
+    empty: neverEmpty,
+    shape: "card",
+    toModel: toCompanyCreateProposalModel,
   },
   sourcing_pack: {
     empty: (data) =>
@@ -1255,9 +1442,46 @@ function findMoreRefusalKey(reason: string): FindMoreRefusalKey | null {
   return entry === undefined ? null : entry[1];
 }
 
+/**
+ * The Role status proposals refuse before a card for reasons the Member can act
+ * on, so their state conflicts say which: the reason only picks among these
+ * closed keys and is never drawn.
+ */
+const roleStatusRefusalKeys = {
+  company_inactive: "notices.refused.roleStatus.companyInactive",
+  role_already_archived: "notices.refused.roleStatus.alreadyArchived",
+  role_brain_not_approved: "notices.refused.roleStatus.roleBrainNotApproved",
+  role_not_draft: "notices.refused.roleStatus.notDraft",
+  time_zone_missing: "notices.refused.roleStatus.timeZoneMissing",
+} as const;
+type RoleStatusRefusalKey =
+  (typeof roleStatusRefusalKeys)[keyof typeof roleStatusRefusalKeys];
+
+function roleStatusRefusalKey(reason: string): RoleStatusRefusalKey | null {
+  const entry = Object.entries(roleStatusRefusalKeys).find(
+    ([known]) => known === reason,
+  );
+  return entry === undefined ? null : entry[1];
+}
+
+/**
+ * A transcript request refuses a state conflict for one reason only: the Role is
+ * archived. The reason is never drawn.
+ */
+const roleArchivedKey = "notices.refused.roleArchived" as const;
+
+/**
+ * A Company proposal refuses a state conflict for one reason only: a Company of
+ * that name exists. The reason is never drawn.
+ */
+const companyAlreadyExistsKey = "notices.refused.companyAlreadyExists" as const;
+
 export type RefusalMessageKey =
   | (typeof refusalMessageKey)[ToolRefusalCode]
   | FindMoreRefusalKey
+  | RoleStatusRefusalKey
+  | typeof companyAlreadyExistsKey
+  | typeof roleArchivedKey
   | typeof jobDescriptionUnreadableKey;
 
 function refusalKeyOf(
@@ -1272,11 +1496,33 @@ function refusalKeyOf(
     return jobDescriptionUnreadableKey;
   }
   if (
+    kind === "company_create_proposal" &&
+    refusal.code === "state_conflict" &&
+    refusal.reason === "company_already_exists"
+  ) {
+    return companyAlreadyExistsKey;
+  }
+  if (
+    kind === "role_transcript_request" &&
+    refusal.code === "state_conflict" &&
+    refusal.reason === "role_archived"
+  ) {
+    return roleArchivedKey;
+  }
+  if (
     kind === "sourcing_find_more_proposal" &&
     refusal.code === "state_conflict"
   ) {
     return (
       findMoreRefusalKey(refusal.reason) ?? refusalMessageKey.state_conflict
+    );
+  }
+  if (
+    (kind === "role_activation_proposal" || kind === "role_archive_proposal") &&
+    refusal.code === "state_conflict"
+  ) {
+    return (
+      roleStatusRefusalKey(refusal.reason) ?? refusalMessageKey.state_conflict
     );
   }
   return refusalMessageKey[refusal.code];
@@ -1385,6 +1631,11 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
         kind: call.kind,
         view: viewOf(call, toolResultViews.conversation_title),
       };
+    case "company_brain":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.company_brain),
+      };
     case "company_detail":
       return {
         kind: call.kind,
@@ -1470,6 +1721,26 @@ export function toToolCallView(call: AnyChatToolCall): AnyToolCallView {
         kind: call.kind,
         view: viewOf(call, toolResultViews.candidate_decision_proposal),
       };
+    case "role_activation_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_activation_proposal),
+      };
+    case "role_archive_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_archive_proposal),
+      };
+    case "company_create_proposal":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.company_create_proposal),
+      };
+    case "role_transcript_request":
+      return {
+        kind: call.kind,
+        view: viewOf(call, toolResultViews.role_transcript_request),
+      };
     case "sourcing_pack":
       return {
         kind: call.kind,
@@ -1491,6 +1762,25 @@ const webStateSchema = z.discriminatedUnion("status", [
 
 const unsupportedPart: ChatPart = Object.freeze({ type: "unsupported" });
 
+function v1ItemKey(key: string): SourcingBriefV1ItemKey | null {
+  return sourcingBriefV1ItemKeys.find((candidate) => candidate === key) ?? null;
+}
+
+/** A `sourcing_question` result in the single-question form about an item that form never asked. */
+function isUndrawableQuestionResult(state: unknown): boolean {
+  if (typeof state !== "object" || state === null || !("data" in state)) {
+    return false;
+  }
+  const { data } = state;
+  if (typeof data !== "object" || data === null) return false;
+  if ("kind" in data && data.kind === "card") return false;
+  return (
+    "itemKey" in data &&
+    typeof data.itemKey === "string" &&
+    v1ItemKey(data.itemKey) === null
+  );
+}
+
 function parseKnown<K extends ToolResultKind>(
   kind: K,
   toolCallId: string,
@@ -1499,6 +1789,9 @@ function parseKnown<K extends ToolResultKind>(
   const own = webStateSchema.safeParse(state);
   const parsed = own.success ? own : toolResultSchemas[kind].safeParse(state);
   if (!parsed.success) return unsupportedPart;
+  if (kind === "sourcing_question" && isUndrawableQuestionResult(parsed.data)) {
+    return unsupportedPart;
+  }
   // `safeParse` over a union of schemas widens the state to the union of every
   // kind; the schema was picked by `kind`, so the pair is the one `K` names.
   return {

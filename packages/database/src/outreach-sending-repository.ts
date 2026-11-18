@@ -15,6 +15,7 @@ import type {
 import {
   inboxWarmupStatuses,
   isCampaignLaunchGate,
+  isSendingInboxOrigin,
   parseOutreachMemberCounts,
   sendingDomainStatuses,
   normalizeSendingForwardingDomain,
@@ -95,6 +96,9 @@ const summaryKeys = Object.freeze([
 ] as const);
 
 const inboxKeys = Object.freeze([
+  "inboxOrigin",
+  "inboxClientConnectionStatus",
+  "inboxHaltedAt",
   "inboxEmail",
   "inboxFirstName",
   "inboxHasSent",
@@ -367,8 +371,22 @@ function mapCampaign(
 }
 
 function mapInbox(row: unknown): SendingInboxSnapshot {
-  if (!isRecord(row) || !hasExactKeys(row, inboxKeys)) fail();
+  if (
+    !isRecord(row) ||
+    !hasExactKeys(row, inboxKeys) ||
+    !isSendingInboxOrigin(row.inboxOrigin) ||
+    (row.inboxClientConnectionStatus !== null &&
+      row.inboxClientConnectionStatus !== "connected" &&
+      row.inboxClientConnectionStatus !== "disconnecting" &&
+      row.inboxClientConnectionStatus !== "disconnected") ||
+    (row.inboxOrigin === "provisioned" &&
+      row.inboxClientConnectionStatus !== null)
+  )
+    fail();
   return Object.freeze({
+    origin: row.inboxOrigin,
+    clientConnectionStatus: row.inboxClientConnectionStatus,
+    haltedAt: readNullableDate(row.inboxHaltedAt),
     email: readText(row.inboxEmail),
     firstName: readText(row.inboxFirstName),
     hasSent: readBoolean(row.inboxHasSent),
@@ -457,11 +475,14 @@ export function createOutreachSendingRepository(
     actor: OutreachActor,
     actorMemberId: string,
     actorAuthUserId: string,
-    sendingDomainId: string,
+    roleId: string,
   ): Promise<readonly SendingInboxSnapshot[]> {
     void actor;
     const rows = await execute`
       select
+        loaded.inbox_origin as "inboxOrigin",
+        loaded.inbox_client_connection_status as "inboxClientConnectionStatus",
+        loaded.inbox_halted_at as "inboxHaltedAt",
         loaded.inbox_id as "inboxId",
         loaded.inbox_local_part as "inboxLocalPart",
         loaded.inbox_first_name as "inboxFirstName",
@@ -483,10 +504,10 @@ export function createOutreachSendingRepository(
         loaded.inbox_last_health_sync_at as "inboxLastHealthSyncAt",
         loaded.inbox_has_sent as "inboxHasSent",
         loaded.inbox_retired_at as "inboxRetiredAt"
-      from private.load_sending_inboxes(
+      from private.load_role_sending_inboxes_for_activation(
         ${actorMemberId}::pg_catalog.uuid,
         ${actorAuthUserId}::pg_catalog.uuid,
-        ${sendingDomainId}::pg_catalog.uuid
+        ${roleId}::pg_catalog.uuid
       ) as loaded
     `;
     if (!Array.isArray(rows) || rows.length > maximumInboxesPerDomain) fail();
@@ -727,15 +748,12 @@ export function createOutreachSendingRepository(
           2_147_483_647,
         );
         const domain = mapDomain(row);
-        const inboxes =
-          domain === null
-            ? Object.freeze([])
-            : await loadInboxes(
-                actor,
-                actorMemberId,
-                actorAuthUserId,
-                domain.id,
-              );
+        const inboxes = await loadInboxes(
+          actor,
+          actorMemberId,
+          actorAuthUserId,
+          normalizedRoleId,
+        );
 
         return Object.freeze({
           campaign: mapCampaign(row),

@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import type { Route } from "next";
 import { useTranslations } from "next-intl";
 
-import type { ToolResultKind } from "@provena/contracts";
+import type { ToolResultData, ToolResultKind } from "@provena/contracts";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +27,8 @@ import {
   memberIdentityFixture,
   memberIdentityUnnamedFixture,
   okCall,
+  companyBrainFixture,
+  companyBrainResearchingFixture,
   roleBriefBareFixture,
   roleBriefFixture,
   roleChoiceCutFixture,
@@ -36,6 +38,9 @@ import {
   roleDetailIncompleteFixture,
   roleDraftFixture,
   roleDraftFocusKeptFixture,
+  roleTranscriptRefineRequestFixture,
+  roleTranscriptRequestFixture,
+  roleTranscriptSampleText,
   roleListCompanyFixture,
   roleListDashboardFixture,
   roleListEmptyFixture,
@@ -45,6 +50,7 @@ import {
   sourcingRunVerdictsFixture,
   sourcingRunVerdictsSampleFixture,
   sourcingBriefEmptyFixture,
+  sourcingQuestionCardFixture,
   sourcingQuestionCompaniesFixture,
   sourcingQuestionLocationFixture,
   sourcingQuestionOptionalFixture,
@@ -53,13 +59,18 @@ import {
   sourcingRunProposalFixture,
   candidateDecisionApprovalProposalFixture,
   candidateDecisionProposalFixture,
+  companyCreateProposalFixture,
   sourcingBriefChangedFixture,
   sourcingFeedbackApprovalsOnlyFixture,
   sourcingFeedbackEmptyFixture,
   sourcingFeedbackFixture,
+  roleActivationMemberZoneProposalFixture,
+  roleActivationProposalFixture,
+  roleArchiveProposalFixture,
   sourcingFindMoreProposalFixture,
   sourcingSearchProposalFixture,
-  sourcingSearchProposalManyFixture,
+  sourcingSearchProposalLegacyFixture,
+  sourcingSearchProposalRevisedFixture,
   sourcingPackEmptyFixture,
   sourcingPackFixture,
   sourcingPackListEmptyFixture,
@@ -93,9 +104,20 @@ import {
   ProposedActionCardView,
   type ProposedActionCardLoad,
   type ProposedActionNotice,
+  type ProposedActionBodyState,
+  type ProposedActionOutcomeKind,
+  type SearchApproval,
 } from "@/features/chat/components/proposed-action-card-view";
 import { RoleCard } from "@/features/chat/components/role-card";
 import { SourcingRunProposalSummary } from "@/features/chat/components/sourcing-run-proposal-summary";
+import { RoleActivationProposalSummary } from "@/features/chat/components/role-activation-proposal-summary";
+import { RoleArchiveProposalSummary } from "@/features/chat/components/role-archive-proposal-summary";
+import {
+  RoleTranscriptCardView,
+  type RoleTranscriptCardPhase,
+  type RoleTranscriptCardViewProps,
+} from "@/features/chat/components/role-transcript-card-view";
+import { CompanyCreateProposalSummary } from "@/features/chat/components/company-create-proposal-summary";
 import { SourcingFindMoreProposalSummary } from "@/features/chat/components/sourcing-find-more-proposal-summary";
 import { useCandidateDecisionItemLabels } from "@/features/chat/candidate-decision-item-labels";
 import { CandidateDecisionProposalSummary } from "@/features/chat/components/candidate-decision-proposal-summary";
@@ -110,6 +132,7 @@ import { TurnNotice } from "@/features/chat/components/turn-notice";
 import type { ChatJobWatch } from "@/features/chat/job-watch-contract";
 import { toJobStatusModel } from "@/features/chat/job-watch-view-model";
 import type { ProposedActionView } from "@/features/chat/proposal-action-state";
+import { searchPromptChanges } from "@/features/chat/search-prompt-changes";
 import { SourcingBriefPreviewProvider } from "@/features/chat/sourcing-brief-context";
 import {
   toToolCallView,
@@ -135,15 +158,20 @@ type GroupId =
   | "proposalShell"
   | "providerCompanies"
   | "refusal"
+  | "companyBrain"
   | "roleBrief"
   | "roleCard"
   | "roleChoice"
+  | "roleActivationProposal"
+  | "roleArchiveProposal"
   | "roleDraft"
+  | "roleTranscript"
   | "roleList"
   | "sidePanel"
   | "sourcingBrief"
   | "sourcingFeedback"
   | "sourcingFindMore"
+  | "companyCreateProposal"
   | "sourcingQuestion"
   | "sourcingPack"
   | "sourcingPackList"
@@ -161,8 +189,17 @@ type GroupId =
 
 type StateId =
   | "approvalsOnly"
+  | "executedAlready"
+  | "failedNotDraft"
+  | "failedOutreachInFlight"
+  | "pendingMemberZone"
+  | "refusedAlreadyArchived"
+  | "refusedNotDraft"
   | "changed"
   | "failedPlanExhausted"
+  | "refusedCompanyExists"
+  | "failedCompanyExists"
+  | "executedCompany"
   | "refusedPlanExhausted"
   | "packApproved"
   | "packEmptyTab"
@@ -207,7 +244,9 @@ type StateId =
   | "idle"
   | "judging"
   | "loadFailed"
-  | "manySearches"
+  | "replaced"
+  | "revised"
+  | "legacy"
   | "loading"
   | "matchesAndNearMisses"
   | "matchesOnly"
@@ -215,6 +254,7 @@ type StateId =
   | "partiallyExecuted"
   | "partlyAnswered"
   | "optional"
+  | "recommendedCard"
   | "pending"
   | "approvalBatch"
   | "executedBatch"
@@ -230,10 +270,23 @@ type StateId =
   | "ready"
   | "required"
   | "redacted"
+  | "researching"
   | "sample"
   | "refusedNotFound"
   | "refusedSuppressed"
   | "refusedUnreadableLink"
+  | "refusedRoleArchived"
+  | "transcriptArchived"
+  | "transcriptDone"
+  | "transcriptDoneRefinement"
+  | "transcriptError"
+  | "transcriptExtracting"
+  | "transcriptFailed"
+  | "transcriptNotOwner"
+  | "transcriptNotStarted"
+  | "transcriptRefine"
+  | "transcriptSubmitting"
+  | "transcriptSuperseded"
   | "retrying"
   | "searching"
   | "setupComplete"
@@ -419,6 +472,50 @@ function unreadableLink() {
 
 type PanelBody = "empty" | "error" | "loading" | "ready";
 
+function transcriptAdded(
+  watch: Extract<RoleTranscriptCardPhase, { kind: "added" }>["watch"],
+  extraction: "generation" | "refinement" = "generation",
+): RoleTranscriptCardPhase {
+  return {
+    extraction,
+    kind: "added",
+    retrying: false,
+    versionNumber: 2,
+    watch,
+  };
+}
+
+/** The transcript card drawn from props, so no submit reaches a real action. */
+function TranscriptSample({
+  access = "owner",
+  phase = { error: null, kind: "editing" },
+  request = roleTranscriptRequestFixture,
+  text = "",
+}: Readonly<{
+  access?: RoleTranscriptCardViewProps["access"];
+  phase?: RoleTranscriptCardPhase;
+  request?: typeof roleTranscriptRequestFixture;
+  text?: string;
+}>) {
+  return (
+    <RoleTranscriptCardView
+      access={access}
+      canUsePrompt={access === "owner"}
+      fileName={null}
+      method="paste"
+      model={toolResultViews.role_transcript_request.toModel(request)}
+      onFileChange={noop}
+      onMethodChange={noop}
+      onRetry={noop}
+      onSubmit={noop}
+      onTextChange={noop}
+      onUsePrompt={noop}
+      phase={phase}
+      text={text}
+    />
+  );
+}
+
 function ToolResults() {
   return (
     <Section section="toolResults">
@@ -562,6 +659,79 @@ function ToolResults() {
           />
         </Sample>
       </Group>
+      <Group group="roleTranscript">
+        <Sample state="loading">{loading("role_transcript_request")}</Sample>
+        <Sample state="ready">
+          <TranscriptSample />
+        </Sample>
+        <Sample state="transcriptRefine">
+          <TranscriptSample request={roleTranscriptRefineRequestFixture} />
+        </Sample>
+        <Sample state="transcriptNotOwner">
+          <TranscriptSample access="not_owner" />
+        </Sample>
+        <Sample state="transcriptArchived">
+          <TranscriptSample access="archived" />
+        </Sample>
+        <Sample state="transcriptSubmitting">
+          <TranscriptSample
+            phase={{ kind: "submitting" }}
+            text={roleTranscriptSampleText}
+          />
+        </Sample>
+        <Sample state="transcriptError">
+          <TranscriptSample
+            phase={{ error: "too_large", kind: "editing" }}
+            text={roleTranscriptSampleText}
+          />
+        </Sample>
+        <Sample state="transcriptExtracting">
+          <TranscriptSample phase={transcriptAdded({ phase: "extracting" })} />
+        </Sample>
+        <Sample state="transcriptDone">
+          <TranscriptSample
+            phase={transcriptAdded({ itemCount: 7, phase: "done" })}
+          />
+        </Sample>
+        <Sample state="transcriptDoneRefinement">
+          <TranscriptSample
+            phase={transcriptAdded(
+              { changeCount: 4, phase: "done_refinement" },
+              "refinement",
+            )}
+            request={roleTranscriptRefineRequestFixture}
+          />
+        </Sample>
+        <Sample state="transcriptFailed">
+          <TranscriptSample
+            phase={transcriptAdded({
+              errorCode: "provider_unavailable",
+              phase: "failed",
+            })}
+          />
+        </Sample>
+        <Sample state="transcriptNotStarted">
+          <TranscriptSample
+            phase={{
+              code: "unavailable",
+              kind: "not_started",
+              versionNumber: 2,
+            }}
+          />
+        </Sample>
+        <Sample state="transcriptSuperseded">
+          <TranscriptSample phase={transcriptAdded({ phase: "superseded" })} />
+        </Sample>
+        <Sample state="refusedRoleArchived">
+          <ToolResultView
+            call={stateCall("role_transcript_request", {
+              code: "state_conflict",
+              reason: "role_archived",
+              status: "refused",
+            })}
+          />
+        </Sample>
+      </Group>
       <Group group="companyLookup">
         <Sample state="loading">{loading("company_lookup_results")}</Sample>
         <Sample state="ready">
@@ -614,6 +784,11 @@ function ToolResults() {
         <Sample state="optional">
           <ToolResultView
             call={okCall("sourcing_question", sourcingQuestionOptionalFixture)}
+          />
+        </Sample>
+        <Sample state="recommendedCard">
+          <ToolResultView
+            call={okCall("sourcing_question", sourcingQuestionCardFixture)}
           />
         </Sample>
       </Group>
@@ -685,33 +860,81 @@ function ToolResults() {
             )}
           />
         </Sample>
-        <Sample state="manySearches">
-          <ToolResultView
-            call={okCall(
-              "sourcing_search_proposal",
-              sourcingSearchProposalManyFixture,
-            )}
-          />
-        </Sample>
         <Sample state="refusedNotFound">
           {refused("sourcing_search_proposal", "not_found")}
         </Sample>
-        <CardSample state="pending">
-          <SourcingSearchProposalSummary
-            model={toolResultViews.sourcing_search_proposal.toModel(
-              sourcingSearchProposalFixture,
-            )}
-          />
+        <CardSample searchApproval={searchApproval} state="pending">
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample searchApproval={searchApproval} state="revised">
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              changes={searchPromptChanges(
+                sourcingSearchProposalFixture.prompt.promptText,
+                sourcingSearchProposalRevisedFixture.prompt.promptText,
+              )}
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalRevisedFixture)}
+              replaced={replaced}
+            />
+          )}
         </CardSample>
         <CardSample
+          searchApproval={{ ...searchApproval, superseded: true }}
+          state="replaced"
+        >
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample
+          searchApproval={searchApproval}
+          state="executed"
+          view={{
+            outcomeCode: "run_requested",
+            result: { runNumber: 1 },
+            status: "executed",
+          }}
+        >
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample
+          searchApproval={searchApproval}
           state="stale"
           view={{ outcomeCode: "brief_changed", status: "stale" }}
         >
-          <SourcingSearchProposalSummary
-            model={toolResultViews.sourcing_search_proposal.toModel(
-              sourcingSearchProposalFixture,
-            )}
-          />
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalFixture)}
+              replaced={replaced}
+            />
+          )}
+        </CardSample>
+        <CardSample searchApproval={searchApproval} state="legacy">
+          {({ expires, replaced }) => (
+            <SourcingSearchProposalSummary
+              expires={expires}
+              model={searchProposalModel(sourcingSearchProposalLegacyFixture)}
+              replaced={replaced}
+            />
+          )}
         </CardSample>
       </Group>
       <Group group="sourcingFindMore">
@@ -759,6 +982,203 @@ function ToolResults() {
           <SourcingFindMoreProposalSummary
             model={toolResultViews.sourcing_find_more_proposal.toModel(
               sourcingFindMoreProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="roleActivationProposal">
+        <Sample state="loading">{loading("role_activation_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "role_activation_proposal",
+              roleActivationProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedNotDraft">
+          <ToolResultView
+            call={stateCall("role_activation_proposal", {
+              code: "state_conflict",
+              reason: "role_not_draft",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample outcomeKind="role_activation" state="pending">
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample outcomeKind="role_activation" state="pendingMemberZone">
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationMemberZoneProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_activation"
+          state="executed"
+          view={{ outcomeCode: "role_activated", status: "executed" }}
+        >
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_activation"
+          state="failedNotDraft"
+          view={{ outcomeCode: "role_not_draft", status: "failed" }}
+        >
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_activation"
+          state="stale"
+          view={{ outcomeCode: "role_changed", status: "stale" }}
+        >
+          <RoleActivationProposalSummary
+            model={toolResultViews.role_activation_proposal.toModel(
+              roleActivationProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="roleArchiveProposal">
+        <Sample state="loading">{loading("role_archive_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall("role_archive_proposal", roleArchiveProposalFixture)}
+          />
+        </Sample>
+        <Sample state="refusedAlreadyArchived">
+          <ToolResultView
+            call={stateCall("role_archive_proposal", {
+              code: "state_conflict",
+              reason: "role_already_archived",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample outcomeKind="role_archive" state="pending">
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_archive"
+          state="executed"
+          view={{ outcomeCode: "role_archived", status: "executed" }}
+        >
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_archive"
+          state="executedAlready"
+          view={{ outcomeCode: "role_already_archived", status: "executed" }}
+        >
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="role_archive"
+          state="failedOutreachInFlight"
+          view={{ outcomeCode: "outreach_in_flight", status: "failed" }}
+        >
+          <RoleArchiveProposalSummary
+            model={toolResultViews.role_archive_proposal.toModel(
+              roleArchiveProposalFixture,
+            )}
+          />
+        </CardSample>
+      </Group>
+      <Group group="companyCreateProposal">
+        <Sample state="loading">{loading("company_create_proposal")}</Sample>
+        <Sample state="ready">
+          <ToolResultView
+            call={okCall(
+              "company_create_proposal",
+              companyCreateProposalFixture,
+            )}
+          />
+        </Sample>
+        <Sample state="refusedCompanyExists">
+          <ToolResultView
+            call={stateCall("company_create_proposal", {
+              code: "state_conflict",
+              reason: "company_already_exists",
+              status: "refused",
+            })}
+          />
+        </Sample>
+        <CardSample outcomeKind="company" state="pending">
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="company"
+          state="executedCompany"
+          view={{
+            canConfirm: false,
+            outcomeCode: "company_created",
+            result: {
+              companyId: "00000000-0000-4000-8000-000000000e52",
+              companySlug: "warp-synthetic",
+              replayed: false,
+            },
+            status: "executed",
+          }}
+        >
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="company"
+          state="failedCompanyExists"
+          view={{
+            canConfirm: false,
+            outcomeCode: "company_already_exists",
+            status: "failed",
+          }}
+        >
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
+            )}
+          />
+        </CardSample>
+        <CardSample
+          outcomeKind="company"
+          state="dismissed"
+          view={{ canConfirm: false, status: "dismissed" }}
+        >
+          <CompanyCreateProposalSummary
+            model={toolResultViews.company_create_proposal.toModel(
+              companyCreateProposalFixture,
             )}
           />
         </CardSample>
@@ -846,6 +1266,20 @@ function ToolResults() {
           {refused("role_detail", "not_found")}
         </Sample>
       </Group>
+      <Group group="companyBrain">
+        <Sample state="loading">{loading("company_brain")}</Sample>
+        <Sample state="ready">
+          <ToolResultView call={okCall("company_brain", companyBrainFixture)} />
+        </Sample>
+        <Sample state="researching">
+          <ToolResultView
+            call={okCall("company_brain", companyBrainResearchingFixture)}
+          />
+        </Sample>
+        <Sample state="refusedNotFound">
+          {refused("company_brain", "not_found")}
+        </Sample>
+      </Group>
       <Group group="roleBrief">
         <Sample state="loading">{loading("role_brief")}</Sample>
         <Sample state="ready">
@@ -878,11 +1312,13 @@ function ToolResults() {
         <Sample state="loading">{loading("sourcing_pack")}</Sample>
         <Sample state="matchesAndNearMisses">
           <ToolResultView
-            call={okCall(
-              "sourcing_pack",
-              sourcingPackFixture,
-              nobodySuppressed,
-            )}
+            call={okCall("sourcing_pack", sourcingPackFixture, {
+              checkedPersonIds: [
+                ...sourcingPackFixture.matchCandidates,
+                ...sourcingPackFixture.nearMissCandidates,
+              ].map((candidate) => candidate.personId),
+              suppressedPersonIds: [],
+            })}
           />
         </Sample>
         <Sample state="matchesOnly">
@@ -1355,21 +1791,36 @@ const specimenView: ProposedActionView = {
   status: "pending",
 };
 
+const searchApproval: SearchApproval = {
+  requestChanges: { maxLength: 4_000, onSubmit: noop },
+  superseded: false,
+};
+
+function searchProposalModel(data: ToolResultData<"sourcing_search_proposal">) {
+  return toolResultViews.sourcing_search_proposal.toModel(data);
+}
+
 /** One card in one state, drawn by the same view the live card uses. */
 function CardSample({
   children,
   excluded = [],
   load,
   notice = null,
+  outcomeKind,
+  searchApproval,
   state,
   submitting = null,
   view,
 }: Readonly<{
   /** The proposed change the card frames; the saved-search summary when left out. */
-  children?: ReactNode;
+  children?: ReactNode | ((state: ProposedActionBodyState) => ReactNode);
   excluded?: readonly string[];
   load?: ProposedActionCardLoad;
   notice?: ProposedActionNotice | null;
+  /** Whose words say how the proposal ended; the search's when left out. */
+  outcomeKind?: ProposedActionOutcomeKind;
+  /** Set to draw the card as a search prompt that is approved and can be changed. */
+  searchApproval?: SearchApproval;
   state: StateId;
   submitting?: "confirm" | "dismiss" | null;
   view?: Partial<ProposedActionView>;
@@ -1386,7 +1837,9 @@ function CardSample({
         onProposeAgain={noop}
         onRetry={noop}
         onToggleItem={noop}
+        outcomeKind={outcomeKind}
         remainingMs={view?.remainingMs ?? specimenView.remainingMs}
+        searchApproval={searchApproval}
         sendDisabled={false}
         submitting={submitting}
       >
@@ -1703,12 +2156,12 @@ function PackPanelSpecimens() {
           selected={1}
           state="packSuppressed"
         />
-        <PackPanelSample fixture={{ tab: "approved" }} state="packApproved" />
+        <PackPanelSample fixture={{ tab: "decided" }} state="packApproved" />
         <PackPanelSample
           fixture={{
             approvedCount: 3,
             approvedSuppressedCount: 1,
-            tab: "approved",
+            tab: "decided",
           }}
           state="packOutreach"
         />
@@ -1716,7 +2169,7 @@ function PackPanelSpecimens() {
           fixture={{
             approvedCount: 2,
             approvedSuppressedCount: 2,
-            tab: "approved",
+            tab: "decided",
           }}
           state="packOutreachBlocked"
         />

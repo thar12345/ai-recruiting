@@ -15,15 +15,15 @@ export function SourcingRunVerdictsCard({
   return (
     <Card className="min-w-0 px-3" size="sm">
       <div className="flex flex-col gap-0.5">
-        <p className="type-label text-muted-foreground">{t("label")}</p>
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">{t("label")}</p>
+        <p className="type-body text-muted-foreground">
           {t("summary", {
             hidden: model.hiddenCount,
             run: model.runNumber,
           })}
         </p>
         {model.countsAreSample ? (
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {t("sample", {
               counted: model.countedPeople,
               hidden: model.hiddenCount,
@@ -37,10 +37,10 @@ export function SourcingRunVerdictsCard({
       >
         {model.rows.map((row) => (
           <li className="flex min-w-0 flex-col gap-0.5 px-3 py-2" key={row.id}>
-            <span className="type-body font-medium break-words">
+            <span className="type-reading font-medium break-words">
               {row.label}
             </span>
-            <span className="type-caption break-words text-muted-foreground">
+            <span className="type-body break-words text-muted-foreground">
               {[
                 t("notMet", { count: row.notMet }),
                 t("partly", { count: row.partly }),
@@ -52,7 +52,7 @@ export function SourcingRunVerdictsCard({
         ))}
       </ul>
       {model.protectedRequirementCount > 0 ? (
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("protected", { count: model.protectedRequirementCount })}
         </p>
       ) : null}

@@ -350,15 +350,40 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   and hosted web search there only when `resolve` exists.
 - The agent chat turn needs the key and an active `agent_chat_turn` prompt row.
   Its web routes need an active Member, and `exa_search` decides whether
-  `sourcing_propose_search` and `sourcing_find_more` are offered. See
+  `sourcing_propose_search` and `sourcing_find_more` are offered.
+  `company_lookup` is offered whatever the gate says, and the workers'
+  `EXA_API_KEY` decides whether it answers. See
   [agent-chat.md](agent-chat.md#gates-and-authority).
-- `agent_chat_turn` has five seeded, inactive versions. Version 1 is the read-only
+- `agent_chat_turn` has eleven seeded, inactive versions. Version 1 is the read-only
   chat. Version 2 adds the search brief rules and keeps version 1's model,
   reasoning effort and output schema. Version 3 adds two paragraphs on proposing
   the search and keeps version 2's transport. Version 4 adds two paragraphs on
   Find more and on revising a search from the Member's decisions, with the same
   transport. Version 5 adds three paragraphs on proposing candidate decisions for
   the newest pack and on refreshing a stubbed result, with the same transport.
+  Version 6 adds one paragraph on researching target companies with the company
+  lookup and offering them as the question's suggestions, with the same
+  transport. Version 7 replaces the sentence that sent a draft Role to its own
+  screen with an offer to propose activating it, and adds one paragraph on
+  proposing the activation or archive of a Role and on what chat cannot do (pause
+  or resume), with the same transport. Version 8 adds one paragraph on adding a
+  Company from chat: search first, research the website with one lookup, ask for
+  the website and the training-use answer when they are missing, and propose the
+  Company once for the Member to confirm, with the same transport. Version 9
+  stops recording a Brain's answer without asking: the agent records the
+  Member's words and offers what a Brain says as a suggestion to confirm, retries
+  a refused brief change once and otherwise asks, with the same transport.
+  Version 10 adds one paragraph on adding a transcript to a Role from chat: focus
+  the right Role first, show the transcript card once, say that only the
+  Member's submit adds the transcript and starts extraction, and record nothing
+  from a transcript pasted in a message, with the same transport. Version 11
+  makes every brief item optional and replaces the one-question flow with the
+  sourcing flow: record what the message covers, record what the Role Brain
+  answers with a citation, say whether the brief is enough, otherwise ask one card
+  of at most three questions with recommended answers and their sources, record a
+  skip and a "not sure" once, and propose the search in the same turn with a
+  persona prompt that marks what was added and what came from the Role Brain,
+  with the same transport. Only version 11 matches the brief and question tools.
   Activating one is a reviewed rollout; the others stay inactive.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by

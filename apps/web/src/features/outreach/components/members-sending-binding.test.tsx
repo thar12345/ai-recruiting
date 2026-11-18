@@ -27,7 +27,11 @@ const unavailablePool = { outcome: "unavailable" } as const;
 const membership = memberFixture(1, { status: "enrolled" });
 const hold = (
   index: number,
-  cause: "mailbox_unusable" | "mailbox_health" | "manual",
+  cause:
+    | "mailbox_unusable"
+    | "mailbox_health"
+    | "manual"
+    | "reply_ownership_ambiguous",
 ) => ({
   holdId: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
   cause: { kind: "known" as const, value: cause },
@@ -90,6 +94,38 @@ describe("PUB-11 Sending row binding", () => {
       if (classificationState !== "labelled")
         expect(within(row).queryByText("Replied")).toBeNull();
       expect(within(row).queryByRole("button", { name: "Resume" })).toBeNull();
+    },
+  );
+
+  it.each([true, false])(
+    "renders the reply review hold and gates Resume (%s)",
+    (reviewPending) => {
+      renderWithIntl(
+        <MembersTable
+          view={view(
+            sendingEnrollmentFixture({
+              state: { kind: "known", value: "paused" },
+              activeHolds: [
+                { ...hold(1, "reply_ownership_ambiguous"), reviewPending },
+              ],
+            }),
+          )}
+        />,
+      );
+      const row = screen.getByRole("row", { name: /Synthetic candidate 1/u });
+      expect(row).toHaveTextContent(
+        reviewPending
+          ? "Review it in Triage before resuming follow-ups."
+          : "Follow-ups remain paused until you resume them.",
+      );
+      if (reviewPending)
+        expect(
+          within(row).queryByRole("button", { name: "Resume" }),
+        ).toBeNull();
+      else
+        expect(
+          within(row).getByRole("button", { name: "Resume" }),
+        ).toBeEnabled();
     },
   );
 

@@ -268,7 +268,8 @@ test.describe("live Roles register", () => {
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
 
-    const transcriptCard = page
+    const overview = await waitForLandmark(roleOverview(page));
+    const transcriptCard = overview
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.transcript.liveDescription });
     await expect(transcriptCard).toBeVisible();
@@ -366,7 +367,8 @@ test.describe("live Roles register", () => {
       memberId: syntheticSession.ids.memberId,
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
-    const transcriptCard = page
+    const overview = await waitForLandmark(roleOverview(page));
+    const transcriptCard = overview
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.transcript.liveDescription });
     const uploads = [
@@ -429,7 +431,8 @@ test.describe("live Roles register", () => {
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
 
-    const transcriptCard = page
+    const overview = await waitForLandmark(roleOverview(page));
+    const transcriptCard = overview
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.transcript.liveDescription });
     await transcriptCard
@@ -444,7 +447,7 @@ test.describe("live Roles register", () => {
       }),
     );
 
-    const brainCard = page
+    const brainCard = roleOverview(page)
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.brain.title });
     await submitServerAction(
@@ -514,8 +517,9 @@ test.describe("live Roles register", () => {
       roleId: fixture.draftRoleId,
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
+    await waitForLandmark(roleOverview(page));
 
-    const brainCard = page
+    const brainCard = roleOverview(page)
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.brain.title });
     await expect(
@@ -617,6 +621,7 @@ test.describe("live Roles register", () => {
     ).toBeDisabled();
 
     await page.setViewportSize({ width: 320, height: 800 });
+    await expect(page).toHaveTitle(englishMessages.App.name);
     await expectNoAccessibilityViolations({
       attachmentName: "role-brain-review-relocked-mobile-axe-results",
       page,
@@ -639,14 +644,15 @@ test.describe("live Roles register", () => {
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
 
-    const transcriptCard = page
+    const overview = await waitForLandmark(roleOverview(page));
+    const transcriptCard = overview
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.transcript.liveDescription });
     await expect(
       transcriptCard.getByText(role.overview.transcript.kinds.weekly_sync),
     ).toBeVisible();
 
-    const brainCard = page
+    const brainCard = roleOverview(page)
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.brain.title });
     await expect(brainCard.getByText("Approved (v1)")).toBeVisible();
@@ -734,8 +740,9 @@ test.describe("live Roles register", () => {
       state: "no_changes",
     });
     await page.goto(`/roles/${fixture.draftRoleId}`);
+    await waitForLandmark(roleOverview(page));
 
-    const brainCard = page
+    const brainCard = roleOverview(page)
       .locator('[data-slot="card"]')
       .filter({ hasText: role.overview.brain.title });
     await expect(brainCard.getByText("Approved (v1)")).toBeVisible();

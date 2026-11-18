@@ -36,6 +36,10 @@ vi.mock("@/features/chat/runtime/running-turn-poller", () => ({
 }));
 vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: vi.fn(),
+  saveSourcingBriefCardAnswersAction: vi.fn(),
+}));
+vi.mock("@/features/chat/role-transcript-actions", () => ({
+  submitChatRoleTranscriptAction: vi.fn(),
 }));
 vi.mock("@/features/chat/proposal-actions", () => ({
   confirmProposedActionAction: vi.fn(),
@@ -54,7 +58,15 @@ vi.mock("@/features/chat/conversation-actions", () => ({
   setConversationVisibilityAction: vi.fn(),
 }));
 
-import { memberIdentityFixture } from "@/features/chat/chat-fixtures";
+import {
+  memberIdentityFixture,
+  okCall,
+  proposedCall,
+  roleTranscriptRequestFixture,
+  sourcingSearchProposalFixture,
+  sourcingSearchProposalRevisedFixture,
+} from "@/features/chat/chat-fixtures";
+import { loadProposedActionAction } from "@/features/chat/proposal-actions";
 import type { ConversationBlock } from "@/features/chat/conversation-blocks";
 import type {
   ConversationTurnView,
@@ -133,6 +145,92 @@ function render(
     />,
   );
 }
+
+const transcriptCard = (n: number): ConversationBlock => ({
+  key: `transcript${n}`,
+  part: {
+    call: okCall("role_transcript_request", roleTranscriptRequestFixture),
+    type: "tool",
+  },
+});
+
+describe("a transcript card in a chat", () => {
+  beforeEach(() => {
+    Object.assign(mocks.state, {
+      live: null,
+      notice: null,
+      outgoing: null,
+      pending: false,
+    });
+  });
+
+  const withCard = (overrides: Partial<ViewModel> = {}) =>
+    view(overrides, [
+      turn(1, { memberText: "First message" }),
+      turn(2, {
+        blocks: [transcriptCard(2)],
+        memberText: "here's the transcript: Manager: hi",
+      }),
+    ]);
+
+  it("lets the owner of a live chat submit, and offers their last message as the text to start from", () => {
+    render(withCard());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use the text from your message" }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Transcript text" }),
+    ).toHaveValue("here's the transcript: Manager: hi");
+    expect(mocks.controller.send).not.toHaveBeenCalled();
+  });
+
+  it("offers the message of the live turn when it is the newest", () => {
+    Object.assign(mocks.state, {
+      live: live({
+        memberText: "Live words",
+        sequence: 3,
+        turnId: "00000000-0000-4000-8000-000000000303",
+      }),
+    });
+    render(withCard());
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use the text from your message" }),
+    );
+
+    expect(
+      screen.getByRole("textbox", { name: "Transcript text" }),
+    ).toHaveValue("Live words");
+  });
+
+  it("shows a teammate reading a shared chat the card with no form", () => {
+    render(withCard({ isOwner: false }));
+
+    expect(
+      screen.getByText(
+        /Only the person who started this chat can add a transcript here/u,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("textbox", { name: "Transcript text" }),
+    ).toBeNull();
+  });
+
+  it("shows an archived chat's card with no form", () => {
+    render(withCard({ archived: true }));
+
+    expect(
+      screen.getByText(
+        /This chat is archived, so a transcript can't be added here/u,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("textbox", { name: "Transcript text" }),
+    ).toBeNull();
+  });
+});
 
 describe("ConversationView", () => {
   beforeEach(() => {
@@ -359,6 +457,28 @@ describe("ConversationView", () => {
       expect(within(log).getByText("Working")).toBeVisible();
     });
 
+    it("names the step the agent is on instead of drawing a card for it", () => {
+      mocks.state.live = live({
+        blocks: [
+          {
+            key: "lookup",
+            part: {
+              call: {
+                kind: "company_lookup_results",
+                state: { status: "running" },
+                toolCallId: "lookup",
+              },
+              type: "tool",
+            },
+          },
+        ],
+      });
+      render(view());
+      const log = screen.getByRole("log");
+      expect(within(log).getByText("Looking up companies")).toBeVisible();
+      expect(within(log).queryByText("Working")).toBeNull();
+    });
+
     it("stops the live turn from the composer", () => {
       mocks.state.live = live();
       render(view());
@@ -430,7 +550,7 @@ describe("ConversationView", () => {
     ).toBeVisible();
   });
 
-  it("draws a tool result in the transcript", () => {
+  it("keeps the agent's own step under What I checked, one click away", () => {
     const block: ConversationBlock = {
       key: "tool",
       part: {
@@ -443,7 +563,152 @@ describe("ConversationView", () => {
       },
     };
     render(view({}, [turn(1, { blocks: [block] })]));
+    expect(screen.queryByText("Signed in as Synthetic Owner")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "What I checked (1)" }));
     expect(screen.getByText("Signed in as Synthetic Owner")).toBeVisible();
+  });
+
+  describe("search proposals", () => {
+    const proposalBlock = (
+      key: string,
+      data: typeof sourcingSearchProposalFixture,
+    ): ConversationBlock => ({
+      key,
+      part: {
+        call: proposedCall("sourcing_search_proposal", data, data.proposalId),
+        type: "tool",
+      },
+    });
+    const pendingProposal = {
+      proposal: {
+        canConfirm: true,
+        excludedItemKeys: [],
+        items: [],
+        lockVersion: "0",
+        outcomeCode: null,
+        payloadSha256: "a".repeat(64),
+        remainingMs: 600_000,
+        result: null,
+        status: "pending",
+      },
+      status: "loaded",
+    } as const;
+    const twoProposals = [
+      turn(1, {
+        blocks: [proposalBlock("first", sourcingSearchProposalFixture)],
+      }),
+      turn(2, {
+        blocks: [proposalBlock("second", sourcingSearchProposalRevisedFixture)],
+      }),
+    ];
+
+    beforeEach(() => {
+      vi.mocked(loadProposedActionAction).mockResolvedValue(pendingProposal);
+    });
+
+    it("shows an earlier proposal as replaced once a newer one for the Role arrives, and what changed in the newer one", async () => {
+      render(view({}, twoProposals));
+
+      // The replaced proposal is one line until the Member opens it.
+      expect(
+        await screen.findAllByRole("group", { name: "Is this who you want?" }),
+      ).toHaveLength(1);
+      expect(screen.getByText("Replaced by a newer search")).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Show it" }));
+      const cards = await screen.findAllByRole("group", {
+        name: "Is this who you want?",
+      });
+      expect(cards).toHaveLength(2);
+      const [older, newer] = cards as [HTMLElement, HTMLElement];
+      expect(
+        await within(older).findByText("Replaced by a newer proposal"),
+      ).toBeVisible();
+      expect(within(older).queryByRole("button")).toBeNull();
+      expect(
+        await within(newer).findByRole("button", { name: "Approve" }),
+      ).toBeVisible();
+      expect(within(newer).getByText("Waiting for approval")).toBeVisible();
+      expect(
+        within(newer).getByText("Highlighted", { exact: false }),
+      ).toBeVisible();
+      expect(
+        within(newer).getAllByText(/\(changed in this version:/u).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it("does not replace a proposal that stands alone", async () => {
+      render(
+        view({}, [
+          turn(1, {
+            blocks: [proposalBlock("only", sourcingSearchProposalFixture)],
+          }),
+        ]),
+      );
+
+      const card = await screen.findByRole("group", {
+        name: "Is this who you want?",
+      });
+      expect(
+        await within(card).findByRole("button", { name: "Approve" }),
+      ).toBeVisible();
+      expect(
+        within(card).queryByText("Replaced by a newer proposal"),
+      ).toBeNull();
+      expect(
+        within(card).queryByText(/\(changed in this version:/u),
+      ).toBeNull();
+    });
+
+    it("replaces a proposal when the newer one is the live turn's", async () => {
+      Object.assign(mocks.state, {
+        live: live({
+          blocks: [proposalBlock("live", sourcingSearchProposalRevisedFixture)],
+          sequence: 2,
+        }),
+      });
+      render(
+        view({}, [
+          turn(1, {
+            blocks: [proposalBlock("first", sourcingSearchProposalFixture)],
+          }),
+        ]),
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Show it" }));
+      const [older] = await screen.findAllByRole("group", {
+        name: "Is this who you want?",
+      });
+      expect(
+        await within(older!).findByText("Replaced by a newer proposal"),
+      ).toBeVisible();
+    });
+
+    it("sends the Member's request for changes into this chat as their message", async () => {
+      render(view({}, twoProposals));
+
+      const [newer] = await screen.findAllByRole("group", {
+        name: "Is this who you want?",
+      });
+      fireEvent.click(
+        await within(newer!).findByRole("button", { name: "Request changes" }),
+      );
+      const field = within(newer!).getByRole("textbox", {
+        name: "What should change?",
+      });
+      expect(field).toHaveAttribute("maxlength", "8000");
+      fireEvent.change(field, { target: { value: "Drop the Go requirement" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+
+      expect(mocks.controller.send).toHaveBeenCalledExactlyOnceWith(
+        {
+          conversationId: chatId,
+          focus: null,
+          message: "Drop the Go requirement",
+          retryOfTurnId: null,
+        },
+        { onNotStarted: expect.anything() },
+      );
+    });
   });
 
   describe("chat details", () => {

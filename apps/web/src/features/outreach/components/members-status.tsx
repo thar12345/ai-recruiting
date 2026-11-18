@@ -178,6 +178,7 @@ const holdKeys = {
   mailbox_unusable: "holds.mailboxUnusable",
   mailbox_health: "holds.mailboxHealth",
   replied_on_other_role: "holds.repliedOnOtherRole",
+  reply_ownership_ambiguous: "holds.replyOwnership",
 } as const;
 
 function knownHoldKey(code: string) {
@@ -345,19 +346,23 @@ function SendingDetail({ sending }: { sending: SendingMemberView }) {
     );
   if (sending.kind === "waiting") {
     const reason =
-      sending.reason === "mailbox_unusable"
-        ? sending.mailbox === null
-          ? t("waiting.mailboxUnavailable")
-          : t("waiting.mailboxUnusable", { mailbox: sending.mailbox })
-        : sending.reason === "mailbox_health"
-          ? sending.mailbox === null
-            ? t("waiting.healthUnavailable")
-            : t("waiting.health", { mailbox: sending.mailbox })
-          : sending.reason === "replied_on_other_role"
-            ? sending.otherRoleTitle === null
-              ? t("waiting.replyRoleUnavailable")
-              : t("waiting.replyRole", { role: sending.otherRoleTitle })
-            : t("waiting.other");
+      sending.reason === "reply_ownership_pending"
+        ? t("waiting.replyOwnershipPending")
+        : sending.reason === "reply_ownership_reviewed"
+          ? t("waiting.replyOwnershipReviewed")
+          : sending.reason === "mailbox_unusable"
+            ? sending.mailbox === null
+              ? t("waiting.mailboxUnavailable")
+              : t("waiting.mailboxUnusable", { mailbox: sending.mailbox })
+            : sending.reason === "mailbox_health"
+              ? sending.mailbox === null
+                ? t("waiting.healthUnavailable")
+                : t("waiting.health", { mailbox: sending.mailbox })
+              : sending.reason === "replied_on_other_role"
+                ? sending.otherRoleTitle === null
+                  ? t("waiting.replyRoleUnavailable")
+                  : t("waiting.replyRole", { role: sending.otherRoleTitle })
+                : t("waiting.other");
     return (
       <>
         <p>{reason}</p>

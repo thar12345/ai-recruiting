@@ -382,16 +382,19 @@ describe("configureMailbox", () => {
     });
   });
 
-  it("writes the explicitly requested 150-email provider limit", async () => {
-    const harness = createHarness(() =>
-      jsonResponse(fixture("account-warming-documented.json")),
-    );
-    await harness.adapter.configureMailbox(
-      { email: EMAIL, dailyLimit: 150 },
-      context(),
-    );
-    expect(harness.requests[0]?.body).toEqual({ daily_limit: 150 });
-  });
+  it.each([75, 150] as const)(
+    "writes the explicitly requested %s-email provider limit",
+    async (dailyLimit) => {
+      const harness = createHarness(() =>
+        jsonResponse(fixture("account-warming-documented.json")),
+      );
+      await harness.adapter.configureMailbox(
+        { email: EMAIL, dailyLimit },
+        context(),
+      );
+      expect(harness.requests[0]?.body).toEqual({ daily_limit: dailyLimit });
+    },
+  );
 
   it("refuses an unsupported daily limit before HTTP", async () => {
     const harness = createHarness(() => jsonResponse({}));

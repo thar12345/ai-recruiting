@@ -132,7 +132,7 @@ describe("Google Auth callback", () => {
   it("exchanges the correlated PKCE code, verifies the user, binds, rechecks, and closes", async () => {
     const response = await GET(callbackRequest());
 
-    expectFixedRedirect(response, "/");
+    expectFixedRedirect(response, "/dashboard");
     expect(response.headers.get("x-auth-test")).toBe("preserved");
     expect(mocks.createWritableSupabaseServerClient).toHaveBeenCalledWith({
       deferCookieWrites: true,

@@ -9,12 +9,13 @@ and `OPENAI_API_KEY`.
 
 | Path                                                 | File under `apps/web/src/app/`                            | Purpose                                                                                                                                                      |
 | ---------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`                                                  | `page.tsx`                                                | `requireMember()`, then `/chat` for every active Member. `/login` for a signed-in Member and the OAuth callback both go here.                                |
+| `/`                                                  | `route.ts`                                                | Public marketing page. Its account link reflects the active Member status.                                                                                   |
 | `/login`, `/not-authorized`                          | `(auth)/login/page.tsx`, `(auth)/not-authorized/page.tsx` | Google sign-in form and denial copy.                                                                                                                         |
 | `/auth/callback`                                     | `auth/callback/route.ts`                                  | OAuth code exchange, Member binding, redirect.                                                                                                               |
+| `/dashboard`                                         | `dashboard/page.tsx`                                      | Requires a Member. Opens `/chat` for every active Member.                                                                                                    |
 | `/roles`                                             | `(workspace)/roles/page.tsx`                              | Roles dashboard.                                                                                                                                             |
 | `/roles/[roleId]`                                    | `(workspace)/roles/[roleId]/(role-tabs)/page.tsx`         | Overview with Role Brain.                                                                                                                                    |
-| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs. The Sourcing tab is the landing, and the Candidates tab names the chat that found a candidate as text.                                            |
+| `/roles/[roleId]/sourcing`, `outreach`, `candidates` | `(role-tabs)/<tab>/page.tsx`                              | Role tabs. The Sourcing tab is the chat landing with Calibration, and the Candidates tab names the chat that found a candidate as text.                      |
 | `/roles/[roleId]/review`                             | `(workspace)/roles/[roleId]/review/page.tsx`              | Redirect into Sourcing.                                                                                                                                      |
 | `/roles/[roleId]/outreach/exports/[exportId]`        | `.../exports/[exportId]/route.ts`                         | Private CSV download from Storage.                                                                                                                           |
 | `/companies`, `/companies/[companyId]`               | `(workspace)/companies/`                                  | Register and Company page. The parameter holds a slug.                                                                                                       |
@@ -24,11 +25,12 @@ and `OPENAI_API_KEY`.
 | `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                                                                                        |
 | `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [agent-chat.md](agent-chat.md).                                                               |
 | `/api/chat/conversations`                            | `api/chat/conversations/`                                 | POST only: the Member's own chats, recent or archived, optionally searched. The query is in the body and never logged.                                       |
-| `/api/chat/conversations/[id]/packs/[packId]`        | `api/chat/conversations/[conversationId]/packs/[packId]/` | GET only: one tab of a candidate pack for the pack side panel, owner only. See [agent-chat.md](agent-chat.md#pack-panel).                                    |
+| `/api/chat/conversations/[id]/packs/[packId]`        | `api/chat/conversations/[conversationId]/packs/[packId]/` | GET only: one pack tab, or counts and initials for a pack bound to the chat. Owner only. See [agent-chat.md](agent-chat.md#pack-panel).                      |
 | `/api/chat/conversations/[id]/jobs`                  | `api/chat/conversations/[conversationId]/jobs/`           | GET only: where the background searches a chat started are, for the status card's poll. Ids, tokens, counts and times.                                       |
 | `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                  |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                                                                                        |
 | `/api/roles/[roleId]/candidates/detail`              | `api/roles/[roleId]/candidates/detail/route.ts`           | Read-only candidate profile and history for the Candidates slide-over.                                                                                       |
+| `/api/roles/[roleId]/role-brain/status`              | `api/roles/[roleId]/role-brain/status/route.ts`           | Read-only Role Brain extraction poll for the chat transcript card. See [agent-chat.md](agent-chat.md#tools).                                                 |
 | `/api/roles/[roleId]/sourcing/profile`               | `api/roles/[roleId]/sourcing/profile/route.ts`            | Read-only profile of one card. See [sourcing.md](sourcing.md).                                                                                               |
 | `/api/sending-domain-suggestions`                    | `api/sending-domain-suggestions/route.ts`                 | Lookalike sending-domain suggestions for Setup sending, asked of the workflows sending-orders route. See [outreach-and-sending.md](outreach-and-sending.md). |
 | `/api/shell/badges`                                  | `api/shell/badges/route.ts`                               | Triage and Tasks badge counts for the shell.                                                                                                                 |
@@ -120,10 +122,10 @@ Layouts:
 `apps/web/src/proxy.ts` replaces middleware. Its matcher excludes static assets,
 `/api/health`, `/api/ready` and `/api/slack/events`. It refreshes the session with
 `refreshProxySession` (`apps/web/src/lib/supabase/proxy-session.ts`), returning
-`authenticated`, `anonymous` or `unavailable`. Unavailable is 503. Anonymous
-redirects to `/login` or returns JSON 401 under `/api`. Every response is
-`private, no-store`. The proxy is an optimistic check. The authoritative Member
-check runs on the server.
+`authenticated`, `anonymous` or `unavailable`. For protected routes, unavailable
+is 503 and anonymous redirects to `/login` or returns JSON 401 under `/api`.
+The public home is reachable in every session state. The proxy is an optimistic
+check. The authoritative Member check runs on the server.
 
 ## Authentication and membership
 
@@ -136,8 +138,9 @@ check runs on the server.
 - The callback (`apps/web/src/app/auth/callback/route.ts`) parses exact query keys,
   exchanges the code with deferred cookie writes, requires a verified Google
   identity (`apps/web/src/lib/auth/google-identity.ts`), binds the first login and
-  authorizes the active Member. Any failure signs out locally and redirects to
-  `/not-authorized`.
+  authorizes the active Member. Success redirects to `/dashboard`. Any failure
+  signs out locally and redirects to `/not-authorized`. A visit to `/login`
+  with a session also redirects to `/dashboard`, where the Member guard runs.
 - Guards in `apps/web/src/lib/auth/require-member.ts`: `readActiveMember`
   (session check, claims check, Member check, answered as `active`,
   `unauthenticated`, `forbidden` or `unavailable`), `requireActiveMember` (the
@@ -145,6 +148,10 @@ check runs on the server.
   from `requireActiveMember`). Pages use `requireMember`. Actions, loaders and the
   export route use `requireActiveMember`. The chat turn route uses
   `readActiveMember` so it can answer JSON 401, 403 or 503.
+- The public home and the `/landing-assets` route serve files from `landing-page`.
+  `readActiveMember` selects the link to `/dashboard` for an active Member or
+  `/login` otherwise. The response is private and uncached, and contains no
+  Member data. The dashboard performs its own Member check.
 - The session check calls `getClaims()`. With asymmetric signing keys it verifies
   the signature against the cached JWKS and the expiry locally, with no Auth
   network call while the token's signing key is in the cache. With symmetric keys,
@@ -284,11 +291,11 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 - `apps/web/src/app/globals.css` (Tailwind) maps semantic colour tokens as
   `--color-*`, with light values in `:root` and dark in `.dark`. The root layout
   sets `data-environment-accent` from `NEXT_PUBLIC_APP_ENV` through
-  `apps/web/src/design-system/environment-accent.ts`. Production recolours every
-  gold token, including the warning status and chart ramp, with purple, local
-  and test with blue, and staging keeps the base gold. Type roles are `type-*` utilities such as `type-page-title`,
-  `type-body` and `type-label`. Explicit `text-sm` and `text-xs` compatibility
-  sizes exist.
+  `apps/web/src/design-system/environment-accent.ts`. The environment palette
+  colours actions, focus rings, the warning status and the chart ramp. Staging
+  uses orange, production uses purple, and local and test use blue. Type roles
+  are `type-*` utilities such as `type-page-title`, `type-body` and
+  `type-label`. Explicit `text-sm` and `text-xs` compatibility sizes exist.
 - `apps/web/src/design-system/colour-registry.ts` groups specimens, with label keys
   typed against `apps/web/messages/en.json`. `/dev/design-system` renders it.
 - Policy tests: `apps/web/src/test/policies/colour-policy.test.ts` audits CSS, TSX

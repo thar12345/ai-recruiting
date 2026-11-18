@@ -131,6 +131,7 @@ const providerEffectAmbiguityInput = Object.freeze({
   reasonCode: "provider_exposes_no_queryable_resource",
 });
 const sendingSyncObservation = Object.freeze({
+  origin: "provisioned" as const,
   healthStatus: "warming",
   observedAt: outboxNow,
   providerReportedDailyCap: 30,
@@ -303,6 +304,130 @@ describe("runtime database client", () => {
       database.recordTriageReplyHistoryCooldown(cooldown),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prismaClient.queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["worker", "web-readiness", "worker-readiness"] as const)(
+    "keeps historical reply review behind the web runtime on %s",
+    async (runtime) => {
+      const database = createDatabase(connectionString, { runtime });
+      const actor = {
+        actorMemberId: outboxEventId,
+        actorAuthUserId: outboxClaimToken,
+      };
+      await expect(
+        database.loadHistoricalReplyReviews({
+          actor,
+          conversationId: outboxEventId,
+        }),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.reviewHistoricalReply({
+          actor,
+          conversationId: outboxEventId,
+          replyMessageId: outboxEventId,
+          expectedLockVersion: 0,
+          idempotencyKey: outboxEventId,
+          correlationId: outboxEventId,
+          classifierEnabled: false,
+          decision: { kind: "dismiss", note: null },
+        }),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+      await database.close();
+    },
+  );
+
+  it("forwards historical reply reviews only while the web handle is open", async () => {
+    const actor = {
+      actorMemberId: outboxEventId,
+      actorAuthUserId: outboxClaimToken,
+    };
+    const query = { actor, conversationId: outboxEventId };
+    const command = {
+      ...query,
+      replyMessageId: outboxEventId,
+      expectedLockVersion: 0,
+      idempotencyKey: outboxEventId,
+      correlationId: outboxEventId,
+      classifierEnabled: false,
+      decision: { kind: "dismiss" as const, note: null },
+    };
+    prismaClient.queryRaw.mockResolvedValue([
+      { result: { outcome: "not_found" } },
+    ]);
+    const database = createDatabase(connectionString, { runtime: "web" });
+    await expect(database.loadHistoricalReplyReviews(query)).resolves.toEqual({
+      outcome: "not_found",
+    });
+    await expect(database.reviewHistoricalReply(command)).resolves.toEqual({
+      outcome: "not_found",
+    });
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(2);
+    await database.close();
+    await expect(
+      database.loadHistoricalReplyReviews(query),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      database.reviewHistoricalReply(command),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["worker", "web-readiness", "worker-readiness"] as const)(
+    "refuses public mailbox capabilities outside the web runtime on %s",
+    async (runtime) => {
+      const database = createDatabase(connectionString, { runtime });
+      const tokenHash = "a".repeat(64);
+      await expect(
+        database.loadClientMailboxInvitation(tokenHash, "connect"),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.requestClientMailboxConnection(tokenHash),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.loadClientMailboxes(
+          { actorMemberId: outboxEventId, actorAuthUserId: outboxClaimToken },
+          { companyId: outboxEventId, roleId: outboxEventId },
+        ),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.loadClientMailboxRemediation(
+          { actorMemberId: outboxEventId, actorAuthUserId: outboxClaimToken },
+          outboxEventId,
+        ),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+      await database.close();
+    },
+  );
+  it.each(["web", "web-readiness", "worker-readiness"] as const)(
+    "refuses OAuth work claims outside the worker runtime on %s",
+    async (runtime) => {
+      const database = createDatabase(connectionString, { runtime });
+      await expect(database.claimClientMailboxWork()).rejects.toBeInstanceOf(
+        RuntimeDatabaseError,
+      );
+      expect(prismaClient.queryRaw).not.toHaveBeenCalled();
+      await database.close();
+    },
+  );
+  it("forwards mailbox capability reads while web is open and fences a closed handle", async () => {
+    prismaClient.queryRaw.mockResolvedValue([
+      { value: { outcome: "unavailable" } },
+    ]);
+    const database = createDatabase(connectionString, { runtime: "web" });
+    await expect(
+      database.loadClientMailboxInvitation("a".repeat(64), "admin"),
+    ).resolves.toEqual({ outcome: "unavailable" });
+    expect(prismaClient.queryRaw.mock.calls[0]?.slice(1)).toEqual([
+      "a".repeat(64),
+      "admin",
+    ]);
+    await database.close();
+    await expect(
+      database.loadClientMailboxInvitation("a".repeat(64), "admin"),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prismaClient.queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it("keeps provisional send evidence lookup worker-only", async () => {

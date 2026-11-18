@@ -244,9 +244,32 @@ select is(
 -- extraction replaced the definition whose digest was
 -- c46d9c926d43334bfdfade94f671f1f4; putting those four fragments back into
 -- this rebuild reproduces that digest exactly, so the rebuild is still the
--- replaced function plus only the later, disjoint revision.
+-- replaced function plus only the later, disjoint revisions. The reply ownership
+-- guard changes the identity read outside the stop half. Reverse that exact
+-- fragment only for this historical digest; both differential executions below
+-- retain both ownership and privacy guards, exercised in suites 286 and 292.
+-- Reverse the later admission fragment only for this historical digest.
 select is(
-  (select pg_catalog.md5(body) from rr_definition where label = 'rebuilt'),
+  (select pg_catalog.md5(pg_catalog.replace(pg_catalog.replace(body,
+    $privacy$  if exists (select 1 from app.sending_observations as privacy_observation
+    where privacy_observation.id = p_observation_id
+      and privacy_observation.kind in ('reply', 'unattributed_inbound')
+      and not private.sending_mail_is_in_scope(privacy_observation.provider_connection_id,
+        privacy_observation.observed_mailbox_address, privacy_observation.observed_lead_email,
+        p_reply_sender_address, privacy_observation.occurred_at)) then
+    return query select 'observation_mismatch'::text, null::uuid, null::text, null::uuid, 0::integer, 0::integer;
+    return;
+  end if;
+$privacy$, ''),
+    $guard$  from private.find_enrollment_for_reply(
+    p_provider_connection_id, supplied_campaign_scope.provider_campaign_external_id,
+    p_lead_email,
+    p_provena_enrollment_id, p_mailbox_address, p_reply_sender_address);$guard$,
+    $original$  from private.find_enrollment_for_webhook(
+    p_provider_connection_id, supplied_campaign_scope.provider_campaign_external_id,
+    p_lead_email,
+    p_provena_enrollment_id);$original$))
+   from rr_definition where label = 'rebuilt'),
   'f6155b3fef15aa7b96f038ed9c5da75e',
   'putting the inline block back yields, byte for byte, the record_reply this migration replaced, as later revisions have patched it');
 select is(
@@ -260,12 +283,19 @@ select ok(
      and body not like '%set status = ''replied''%'
    from rr_definition where label = 'current'),
   'no stop or hold write is left inline to run twice');
+-- Historical ownership review can call this helper on a terminal predecessor
+-- sharing a membership with a live successor. Reverse only that later guard for
+-- the original extraction comparison; suite 277 tests its terminal behavior.
 select is(
-  (select pg_temp.occurrences(pg_catalog.pg_get_functiondef('private.apply_reply_stop_cascade(uuid,timestamptz,uuid)'::regprocedure),
+  (select pg_temp.occurrences(pg_catalog.replace(
+     pg_catalog.pg_get_functiondef('private.apply_reply_stop_cascade(uuid,timestamptz,uuid)'::regprocedure),
+     $guard$  where member.id = enrollment_row.campaign_membership_id
+    and enrollment_row.status in ('pending','active','stopping','paused');$guard$,
+     $original$  where member.id = enrollment_row.campaign_membership_id;$original$),
      fragment.body)
    from rr_fragment as fragment where fragment.label = 'old_cascade'),
   1,
-  'the helper carries the original block verbatim');
+  'the helper preserves the original block except the terminal predecessor membership guard');
 
 -- The rebuilt original, callable beside the current one for the differential.
 do $rebuild$

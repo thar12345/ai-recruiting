@@ -7,7 +7,11 @@ vi.mock("@/features/chat/sourcing-brief-actions", () => ({
   saveSourcingBriefAnswerAction: mocks.save,
 }));
 
-import { emptySourcingBrief, type SourcingBriefV1 } from "@provena/contracts";
+import {
+  emptySourcingBrief,
+  sourcingBriefPendingQuestionSchema,
+  type SourcingBrief,
+} from "@provena/contracts";
 
 import {
   chatFixtureIds as ids,
@@ -25,20 +29,24 @@ import {
 import { toToolCallView } from "@/features/chat/tool-result-view-model";
 import { renderWithIntl } from "@/test/render-with-intl";
 
-import { SourcingQuestionCard } from "./sourcing-question-card";
+import { SourcingItemQuestionCard } from "./sourcing-item-question-card";
 
 function modelOf(data: Parameters<typeof okCall<"sourcing_question">>[1]) {
   const { view } = toToolCallView(okCall("sourcing_question", data));
-  if (view.state !== "ready" || !("whyAsking" in view.model)) {
+  if (
+    view.state !== "ready" ||
+    !("form" in view.model) ||
+    view.model.form !== "item"
+  ) {
     throw new Error("expected a ready question");
   }
   return view.model;
 }
 
 function briefWith(
-  items: Partial<SourcingBriefV1["items"]>,
+  items: Partial<SourcingBrief["items"]>,
   pendingItem: "compensation" | "location" | "target_companies" | null,
-): SourcingBriefV1 {
+): SourcingBrief {
   const empty = emptySourcingBrief(null);
   return {
     ...empty,
@@ -48,6 +56,7 @@ function briefWith(
         ? null
         : {
             itemKey: pendingItem,
+            kind: "item" as const,
             toolCallId: sourcingQuestionToolCallId,
             turnId: "00000000-0000-4000-8000-000000000e92",
           },
@@ -55,7 +64,7 @@ function briefWith(
 }
 
 function context(
-  brief: SourcingBriefV1,
+  brief: SourcingBrief,
   overrides: Partial<SourcingBriefContextValue> = {},
 ): SourcingBriefContextValue {
   return {
@@ -81,7 +90,7 @@ function renderCard(
   );
   return renderWithIntl(
     wrap(
-      <SourcingQuestionCard
+      <SourcingItemQuestionCard
         model={modelOf(data)}
         onSend={props.onSend ?? vi.fn()}
         sendDisabled={props.sendDisabled ?? false}
@@ -95,7 +104,7 @@ beforeEach(() => {
   mocks.save.mockResolvedValue({ status: "saved", versionNumber: 3 });
 });
 
-describe("SourcingQuestionCard while the brief waits on it", () => {
+describe("SourcingItemQuestionCard while the brief waits on it", () => {
   const waiting = (item: "compensation" | "location" | "target_companies") =>
     context(briefWith({}, item));
 
@@ -113,6 +122,41 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "United States" })).toBeVisible();
     expect(screen.getByLabelText("Or answer in your own words")).toBeVisible();
+  });
+
+  it("does not wait on a card, even one that carries the same call", () => {
+    const card = sourcingBriefPendingQuestionSchema.parse({
+      kind: "card",
+      questions: [
+        {
+          itemKey: "location",
+          kind: "choice",
+          options: [
+            {
+              answer: {
+                any: true,
+                countryCodes: [],
+                places: [],
+                relocationOk: null,
+                workMode: "any",
+              },
+              label: "Any",
+              recommended: true,
+            },
+          ],
+          recommendedFrom: { source: "agent" },
+          text: "Where should they live?",
+        },
+      ],
+      toolCallId: sourcingQuestionToolCallId,
+      turnId: "00000000-0000-4000-8000-000000000e92",
+    });
+    renderCard(
+      sourcingQuestionLocationFixture,
+      context({ ...briefWith({}, null), pendingQuestion: card }),
+    );
+    expect(screen.getByText("Not answered in this chat")).toBeVisible();
+    expect(screen.queryByLabelText("Or answer in your own words")).toBeNull();
   });
 
   it("offers Any on a required item and Skip only on an optional one", () => {
@@ -255,6 +299,10 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
     ],
     ["not_found", "This brief is no longer available to answer here."],
     [
+      "role_brain_not_ready",
+      "Approve the Role's current Role Brain on its Overview before answering.",
+    ],
+    [
       "unavailable",
       "That answer could not be saved right now. Try again in a moment.",
     ],
@@ -300,7 +348,7 @@ describe("SourcingQuestionCard while the brief waits on it", () => {
   });
 });
 
-describe("SourcingQuestionCard once the item is settled", () => {
+describe("SourcingItemQuestionCard once the item is settled", () => {
   const answeredLocation = context(
     briefWith(
       {
@@ -312,6 +360,8 @@ describe("SourcingQuestionCard once the item is settled", () => {
             relocationOk: null,
             workMode: "remote",
           },
+          citations: [],
+          skipReason: null,
           source: "member",
           status: "answered",
         },
@@ -354,7 +404,13 @@ describe("SourcingQuestionCard once the item is settled", () => {
       context(
         briefWith(
           {
-            compensation: { answer: null, source: "member", status: "skipped" },
+            compensation: {
+              answer: null,
+              citations: [],
+              skipReason: "no_preference",
+              source: "member",
+              status: "skipped",
+            },
           },
           null,
         ),
@@ -382,12 +438,12 @@ describe("SourcingQuestionCard once the item is settled", () => {
   });
 });
 
-describe("SourcingQuestionCard in the design-system preview", () => {
+describe("SourcingItemQuestionCard in the design-system preview", () => {
   it("is a live form that sends every answer to the agent as a message", async () => {
     const onSend = vi.fn();
     renderWithIntl(
       <SourcingBriefPreviewProvider>
-        <SourcingQuestionCard
+        <SourcingItemQuestionCard
           model={modelOf(sourcingQuestionLocationFixture)}
           onSend={onSend}
           sendDisabled={false}
@@ -404,14 +460,14 @@ describe("SourcingQuestionCard in the design-system preview", () => {
   });
 });
 
-describe("SourcingQuestionCard on a chat page with no brief to answer into", () => {
+describe("SourcingItemQuestionCard on a chat page with no brief to answer into", () => {
   it.each([
     ["no provider at all", "none"],
     ["a provider holding no brief", "null"],
   ] as const)("offers no way to answer with %s", (_name, how) => {
     const onSend = vi.fn();
     const card = (
-      <SourcingQuestionCard
+      <SourcingItemQuestionCard
         model={modelOf(sourcingQuestionLocationFixture)}
         onSend={onSend}
         sendDisabled={false}

@@ -16,7 +16,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../../../scripts/database/loc
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { expect, test } from "./authenticated-test";
-import { waitForLandmark } from "./landmarks";
+import { waitForLandmark, workspaceMain } from "./landmarks";
 import { withSettingsEnrichmentLedger } from "./settings-enrichment-fixture";
 
 const settings = englishMessages.Product.Settings;
@@ -280,7 +280,7 @@ async function openCrustCard(page: Page) {
   await waitForLandmark(
     page.getByRole("heading", { level: 1, name: settings.title, exact: true }),
   );
-  return page
+  return workspaceMain(page)
     .locator('[data-slot="card"]')
     .filter({ has: page.getByText(copy.crust.name, { exact: true }) });
 }

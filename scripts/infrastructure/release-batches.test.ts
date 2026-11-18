@@ -51,6 +51,10 @@ class Fake implements Api {
   uncertain = false;
   issues: unknown[] = [];
   green = new Set([B, C]);
+  parents = new Map<string, string[]>([
+    [C, [B]],
+    [B, [A]],
+  ]);
   targetContract = contract;
   run: Record<string, unknown> = {
     path: ".github/workflows/deploy-staging.yml",
@@ -121,6 +125,13 @@ class Fake implements Api {
       if (path.startsWith("git/ref/heads/release-candidate/"))
         return { object: { sha: this.branchSha } };
       if (path === "git/ref/heads/main") return { object: { sha: C } };
+      if (path.startsWith("git/commits/")) {
+        const sha = path.slice("git/commits/".length);
+        return {
+          sha,
+          parents: (this.parents.get(sha) ?? []).map((sha) => ({ sha })),
+        };
+      }
       if (path.startsWith("git/matching-refs/")) return [];
       if (path.startsWith("compare/")) return { status: "ahead" };
       if (path.startsWith("actions/runs/")) return this.run;
@@ -172,8 +183,6 @@ class Fake implements Api {
           content: Buffer.from(source).toString("base64"),
         };
       }
-      if (path.startsWith("commits?"))
-        return [{ sha: C }, { sha: B }, { sha: A }];
       if (path.startsWith("issues?")) return this.issues;
     }
     if (method === "POST") {
@@ -275,6 +284,30 @@ test("new merges coalesce to the newest exact green main SHA", async () => {
     api.calls.findIndex((call) => call.path === "deployments/42/statuses") <
       api.calls.findIndex((call) => call.path.endsWith("/dispatches")),
   );
+});
+test("a large unproven merge leaves the released main commit as the stopping point", async () => {
+  const api = new Fake();
+  const topic = Array.from({ length: 100 }, (_, index) =>
+    (index + 1).toString(16).padStart(40, "0"),
+  );
+  let parent = A;
+  for (const sha of topic) {
+    api.parents.set(sha, [parent]);
+    parent = sha;
+  }
+  api.parents.set(C, [A, parent]);
+  api.green.delete(C);
+  await api.service().tick("1");
+  assert.equal(api.writes("").length, 0);
+  assert.equal(
+    api.calls.filter(({ path }) => path.includes("head_sha=")).length,
+    1,
+  );
+
+  api.green.add(C);
+  await api.service().tick("1");
+  assert.equal(object(api.writes("git/refs")[0]?.body).sha, C);
+  assert.equal(object(api.writes("dispatches")[0]?.body).ref, branch(C));
 });
 test("schema maintenance blocks before staging and creates an actionable issue", async () => {
   const api = new Fake();

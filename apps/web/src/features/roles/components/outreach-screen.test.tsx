@@ -11,6 +11,11 @@ const sendingActions = vi.hoisted(() => ({
   setupRoleSendingAction: vi.fn(),
   updateSendingInboxIdentityAction: vi.fn(),
 }));
+vi.mock("@/features/outreach/client-mailbox-actions", () => ({
+  createClientMailboxInvitationAction: vi.fn(),
+  mutateClientMailboxAction: vi.fn(),
+  loadClientMailboxRemediationAction: vi.fn(),
+}));
 vi.mock("@/features/outreach/sending-actions", () => sendingActions);
 vi.mock("@/features/outreach/company-sending-actions", () => ({
   loadCompanySendingDomainsAction: vi.fn(),
@@ -49,6 +54,7 @@ import { OutreachScreen } from "./outreach-screen";
 const now = new Date("2026-09-04T12:00:00.000Z");
 
 const inbox = Object.freeze({
+  origin: "provisioned",
   effectiveDailyCap: 15,
   elapsedHours: 500,
   email: "sarah@nimbuscareers.com",

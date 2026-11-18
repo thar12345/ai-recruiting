@@ -202,6 +202,306 @@ describe("syncSendingInfrastructure", () => {
     assertNoPersonalData("sync telemetry", telemetry.events);
   }
 
+  function connectedClientStore() {
+    return new InMemorySendingSyncStore({
+      domains: [],
+      inboxes: [
+        {
+          origin: "client_connected",
+          email: firstEmail,
+          sendingInboxId: firstId,
+          sendingDomainId: null,
+        },
+      ],
+      now: () => clock.now(),
+    });
+  }
+
+  it("configures a client mailbox at 75 without warmup traffic or identity changes", async () => {
+    store = connectedClientStore();
+    const configure = vi.spyOn(provider, "configureMailbox");
+    report(
+      {
+        dailyLimit: 30,
+        warmupStartedAt: null,
+        warmupStatus: "paused",
+        firstName: "Existing",
+        lastName: "Owner",
+      },
+      null,
+    );
+    const result = await run();
+    expect(result).toMatchObject({
+      configured: 1,
+      observed: 1,
+      identityPatched: 0,
+    });
+    expect(providerCalls()).toEqual([
+      "probe",
+      "readMailboxes",
+      "configureMailbox",
+    ]);
+    expect(configure.mock.calls[0]?.[0]).toEqual({
+      email: firstEmail,
+      slowRamp: false,
+      dailyLimit: 75,
+    });
+    expect(store.inboxes.get(firstId)).toMatchObject({
+      warmupStatus: "ready",
+      warmupStartedAt: null,
+      warmupHealthScore: null,
+      providerReportedDailyCap: 30,
+    });
+    expect(store.inboxes.get(firstId)?.providerMappingId).not.toBeNull();
+    assertTelemetryClean();
+  });
+
+  it("aligns a mapped client mailbox while retaining observed capacity until a later read", async () => {
+    store = connectedClientStore();
+    await provisioned(firstId, firstEmail);
+    report(
+      {
+        dailyLimit: 30,
+        slowRampEnabled: true,
+        warmupStartedAt: null,
+        firstName: "Existing",
+      },
+      null,
+    );
+    await run();
+    expect(providerCalls()).toEqual([
+      "probe",
+      "readMailboxes",
+      "configureMailbox",
+    ]);
+    expect(store.inboxes.get(firstId)?.providerReportedDailyCap).toBe(30);
+    report(
+      {
+        dailyLimit: 75,
+        slowRampEnabled: false,
+        warmupStartedAt: null,
+        firstName: "Existing",
+      },
+      null,
+    );
+    await run();
+    expect(store.inboxes.get(firstId)?.providerReportedDailyCap).toBe(75);
+    expect(
+      provider.calls.filter(({ method }) => method === "configureMailbox"),
+    ).toHaveLength(1);
+    expect(provider.calls.some(({ method }) => method === "enableWarmup")).toBe(
+      false,
+    );
+  });
+
+  it("keeps a client mailbox unavailable until a disabled ramp is explicitly observed", async () => {
+    store = connectedClientStore();
+    await provisioned(firstId, firstEmail);
+    const configure = vi.spyOn(provider, "configureMailbox");
+    report(
+      { dailyLimit: 75, slowRampEnabled: null, warmupStartedAt: null },
+      null,
+    );
+    await run();
+    expect(configure.mock.calls[0]?.[0]).toEqual({
+      email: firstEmail,
+      dailyLimit: 75,
+      slowRamp: false,
+    });
+    expect(store.inboxes.get(firstId)).toMatchObject({
+      warmupStatus: "failed",
+      slowRampEnabled: true,
+      providerReportedDailyCap: 75,
+    });
+    expect(providerCalls()).toEqual([
+      "probe",
+      "readMailboxes",
+      "configureMailbox",
+    ]);
+    report(
+      { dailyLimit: 75, slowRampEnabled: false, warmupStartedAt: null },
+      null,
+    );
+    await run();
+    expect(store.inboxes.get(firstId)).toMatchObject({
+      warmupStatus: "ready",
+      slowRampEnabled: false,
+      providerReportedDailyCap: 75,
+    });
+    expect(configure).toHaveBeenCalledTimes(1);
+    assertTelemetryClean();
+  });
+
+  it("never confirms a lost client ramp change from an unknown readback", async () => {
+    store = connectedClientStore();
+    await provisioned(firstId, firstEmail);
+    report(
+      { dailyLimit: 75, slowRampEnabled: null, warmupStartedAt: null },
+      null,
+    );
+    provider.script("configureMailbox", {
+      outcome: "ambiguous",
+      reasonCode: "provider_timeout",
+    });
+    provider.script("readMailboxes", {
+      outcome: "accepted",
+      value: [
+        observation({
+          dailyLimit: 75,
+          slowRampEnabled: null,
+          warmupStartedAt: null,
+        }),
+      ],
+    });
+    const first = await run();
+    expect(first).toMatchObject({ ambiguous: 1, configured: 0 });
+    const readEffect = () =>
+      [...idempotency.records.values()].find((record) =>
+        record.requestFingerprint.includes(
+          "instantly_mailbox_align_sending_limits_v1",
+        ),
+      );
+    expect(readEffect()).toBeDefined();
+    expect(readEffect()?.status).not.toBe("completed");
+    expect(store.inboxes.get(firstId)?.warmupStatus).toBe("failed");
+    expect(alerts.alerts).toEqual([
+      expect.objectContaining({
+        reasonCode: "mailbox_sending_limits_unobserved",
+      }),
+    ]);
+
+    clock.advanceMs(60_000);
+    report(
+      { dailyLimit: 75, slowRampEnabled: null, warmupStartedAt: null },
+      null,
+    );
+    await run();
+    expect(store.inboxes.get(firstId)?.warmupStatus).toBe("failed");
+    // Ambiguous effects retain their claim for reconciliation rather than
+    // issuing a second provider mutation without knowing the first outcome.
+    expect(
+      providerCalls().filter((method) => method === "configureMailbox"),
+    ).toHaveLength(1);
+    clock.advanceMs(60_000);
+    report(
+      { dailyLimit: 75, slowRampEnabled: false, warmupStartedAt: null },
+      null,
+    );
+    await run();
+    expect(store.inboxes.get(firstId)).toMatchObject({
+      warmupStatus: "ready",
+      slowRampEnabled: false,
+    });
+    expect(readEffect()?.status).not.toBe("completed");
+    expect(
+      providerCalls().filter((method) => method === "configureMailbox"),
+    ).toHaveLength(1);
+    assertTelemetryClean();
+  });
+
+  it.each([30, 75, 150, null])(
+    "reconciles client configuration only with the 75 cap (%s)",
+    async (dailyLimit) => {
+      store = connectedClientStore();
+      report(
+        { dailyLimit: 30, warmupStartedAt: null, warmupStatus: "paused" },
+        null,
+      );
+      provider.script("configureMailbox", {
+        outcome: "ambiguous",
+        reasonCode: "provider_timeout",
+      });
+      provider.script("readMailboxes", {
+        outcome: "accepted",
+        value: [
+          observation({
+            dailyLimit,
+            warmupStartedAt: null,
+            warmupStatus: "paused",
+            firstName: "Existing",
+          }),
+        ],
+      });
+      await run();
+      expect(store.inboxes.get(firstId)?.providerMappingId !== null).toBe(
+        dailyLimit === 75,
+      );
+      expect(providerCalls()).toEqual([
+        "probe",
+        "readMailboxes",
+        "configureMailbox",
+        "readMailboxes",
+      ]);
+      expect(store.inboxes.get(firstId)?.providerReportedDailyCap).toBe(30);
+    },
+  );
+
+  it("clears readiness when a connected mailbox disappears at the provider", async () => {
+    store = connectedClientStore();
+    await provisioned(firstId, firstEmail);
+    report({ dailyLimit: 75, warmupStartedAt: null }, null);
+    await run();
+    expect(store.inboxes.get(firstId)?.warmupStatus).toBe("ready");
+    provider.script("readMailboxes", { outcome: "accepted", value: [] });
+    const result = await run();
+    expect(result).toMatchObject({ observed: 1, configured: 0 });
+    expect(store.inboxes.get(firstId)).toMatchObject({
+      healthStatus: "connection_error",
+      warmupStatus: "failed",
+      providerReportedDailyCap: null,
+    });
+  });
+
+  it("keeps client health independent of provisioned warmup analytics failures", async () => {
+    store = new InMemorySendingSyncStore({
+      domains: [{ sendingDomainId: domainId }],
+      inboxes: [
+        {
+          origin: "client_connected",
+          email: firstEmail,
+          sendingInboxId: firstId,
+          sendingDomainId: null,
+        },
+        {
+          origin: "provisioned",
+          email: secondEmail,
+          sendingInboxId: secondId,
+          sendingDomainId: domainId,
+        },
+      ],
+      now: () => clock.now(),
+    });
+    provider.script("readMailboxes", {
+      outcome: "accepted",
+      value: [observation({ dailyLimit: 75, warmupStartedAt: null })],
+    });
+    provider.script("readMailboxes", {
+      outcome: "accepted",
+      value: [observation({ email: secondEmail })],
+    });
+    provider.script("readWarmupAnalytics", {
+      outcome: "rejected",
+      kind: "transient",
+      errorCode: "provider_unavailable",
+      retryable: true,
+    });
+    const result = await run({ observeOnly: true });
+    expect(result).toMatchObject({ observed: 1, failed: 1 });
+    expect(store.inboxes.get(firstId)?.warmupStatus).toBe("ready");
+    expect(store.inboxes.get(secondId)?.lastHealthSyncAt).toBeNull();
+  });
+
+  it("observes client mailboxes without effects in observe-only mode", async () => {
+    store = connectedClientStore();
+    report(
+      { dailyLimit: 150, warmupStartedAt: null, firstName: "Existing" },
+      null,
+    );
+    await run({ observeOnly: true });
+    expect(providerCalls()).toEqual(["probe", "readMailboxes"]);
+    expect(store.inboxes.get(firstId)?.providerMappingId).toBeNull();
+  });
+
   it("refreshes selected scoped health without configuring or changing any mailbox identity", async () => {
     report({ firstName: "Provider Name" });
     const untouched = structuredClone(store.inboxes.get(secondId));

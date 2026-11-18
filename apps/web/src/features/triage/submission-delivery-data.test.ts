@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   gate: vi.fn(),
   loadThread: vi.fn(),
   loadDelivery: vi.fn(),
+  loadHistoricalReplyReviews: vi.fn(),
   toView: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -24,6 +25,7 @@ vi.mock("./triage-read", () => ({
       {
         loadTriageThread: mocks.loadThread,
         loadSubmissionDeliveryState: mocks.loadDelivery,
+        loadHistoricalReplyReviews: mocks.loadHistoricalReplyReviews,
       },
       {
         actorAuthUserId: "11111111-1111-4111-8111-111111111111",
@@ -46,6 +48,12 @@ describe("Triage delivery read boundary", () => {
       generatedAt: "2026-09-23T10:00:00Z",
     });
     mocks.loadDelivery.mockResolvedValue({ outcome: "loaded", delivery: null });
+    mocks.loadHistoricalReplyReviews.mockResolvedValue({
+      outcome: "loaded",
+      conversationId: "thread-id",
+      triageLockVersion: 3,
+      replies: [],
+    });
     mocks.toView.mockImplementation((thread, generatedAt, options) => ({
       thread,
       generatedAt,
@@ -85,6 +93,57 @@ describe("Triage delivery read boundary", () => {
         thread: { subject: "Synthetic thread" },
         clientDelivery: { status: "unavailable" },
       },
+    });
+  });
+});
+
+describe("historical reply ownership read", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.gate.mockReturnValue(false);
+    mocks.loadThread.mockResolvedValue({
+      outcome: "loaded",
+      thread: { subject: "Synthetic thread" },
+      generatedAt: "2026-09-23T10:00:00Z",
+    });
+    mocks.toView.mockImplementation((thread, generatedAt, options) => ({
+      thread,
+      generatedAt,
+      ...options,
+    }));
+  });
+  it("loads pending reviews independently of latest reply and handled state", async () => {
+    mocks.loadHistoricalReplyReviews.mockResolvedValue({
+      outcome: "loaded",
+      conversationId: "thread-id",
+      triageLockVersion: 9,
+      replies: [{ replyMessageId: "older-message", candidates: [] }],
+    });
+    expect(await loadTriageThreadData("thread-id")).toMatchObject({
+      status: "ready",
+      view: {
+        historicalReviews: {
+          status: "ready",
+          triageLockVersion: 9,
+          replies: [{ replyMessageId: "older-message" }],
+        },
+      },
+    });
+    expect(mocks.loadHistoricalReplyReviews).toHaveBeenCalledWith({
+      actor: {
+        actorAuthUserId: "11111111-1111-4111-8111-111111111111",
+        actorMemberId: "22222222-2222-4222-8222-222222222222",
+      },
+      conversationId: "thread-id",
+    });
+  });
+  it("exposes review unavailability while preserving the protected email thread", async () => {
+    mocks.loadHistoricalReplyReviews.mockRejectedValue(
+      new Error("unavailable"),
+    );
+    expect(await loadTriageThreadData("thread-id")).toMatchObject({
+      status: "ready",
+      view: { historicalReviews: { status: "unavailable" } },
     });
   });
 });

@@ -12,6 +12,7 @@ export {
   type AgentModelScenarioName,
 } from "./agent-model-scenarios.ts";
 export {
+  agentEvalActivationPresets,
   agentEvalFeedbackPresets,
   agentEvalFindMorePresets,
   agentEvalCompanyLookups,
@@ -19,10 +20,13 @@ export {
   agentEvalId,
   agentEvalRuntimeGates,
   agentEvalPackPresets,
+  agentEvalRoleStatuses,
   agentEvalSourcingBriefPresets,
   runAgentEvalTurn,
   scoreAgentEvalCase,
   tapAgentModel,
+  type AgentEvalBrainItem,
+  type AgentEvalCardQuestion,
   type AgentEvalCheck,
   type AgentEvalExpect,
   type AgentEvalFocus,
@@ -30,6 +34,8 @@ export {
   type AgentEvalIdKey,
   type AgentEvalModelStep,
   type AgentEvalObservation,
+  type AgentEvalPromptSegment,
+  type AgentEvalQuestionCard,
   type AgentEvalScore,
   type AgentEvalToolCall,
   type AgentEvalWorld,
@@ -67,6 +73,7 @@ export {
   fakeCandidacyId,
   fakeSnapshotId,
   type AgentToolFakeCompany,
+  type AgentToolFakeCompanyBrain,
   type AgentToolFakeJobDescriptionPage,
   type AgentToolFakeMember,
   type AgentToolFakeOptions,
@@ -74,6 +81,7 @@ export {
   type AgentToolFakeRole,
   type AgentToolFakeScenario,
   type AgentToolFakeBriefVersion,
+  type AgentToolFakeActivation,
   type AgentToolFakeWorkspace,
   type AgentToolPortMethod,
 } from "./agent-tool-fakes.ts";
@@ -221,3 +229,4 @@ export {
 } from "./contact-enrichment-fake.ts";
 
 export { FakeContactEnrichmentDiscovery } from "./contact-enrichment-discovery-fake.ts";
+export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";

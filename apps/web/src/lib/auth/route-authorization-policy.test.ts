@@ -33,6 +33,8 @@ describe("web authorization inventory", () => {
     const publicOrTransitionPages = new Set([
       "(auth)/login/page.tsx",
       "(auth)/not-authorized/page.tsx",
+      "connect/email/[token]/page.tsx",
+      "connect/email/admin/[token]/page.tsx",
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
@@ -73,11 +75,14 @@ describe("web authorization inventory", () => {
       "api/health/route.ts",
       "api/ready/route.ts",
       "api/roles/[roleId]/candidates/detail/route.ts",
+      "api/roles/[roleId]/role-brain/status/route.ts",
       "api/roles/[roleId]/sourcing/profile/route.ts",
       "api/sending-domain-suggestions/route.ts",
       "api/shell/badges/route.ts",
       "api/slack/events/route.ts",
       "auth/callback/route.ts",
+      "landing-assets/[...asset]/route.ts",
+      "route.ts",
     ]);
   });
 
@@ -159,6 +164,21 @@ describe("web authorization inventory", () => {
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(source.indexOf("await context.params"));
     expect(guard).toBeLessThan(source.indexOf("readQuery(request.url)"));
+    expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
+  });
+
+  it("guards the Role Brain status poll before parsing params or opening the database", () => {
+    const source = readFileSync(
+      path.join(appDirectory, "api/roles/[roleId]/role-brain/status/route.ts"),
+      "utf8",
+    );
+    expect(source).toContain(
+      'import { requireActiveMember } from "@/lib/auth/require-member";',
+    );
+    expect(source.match(/await requireActiveMember\(\)/gu)).toHaveLength(1);
+    const guard = source.indexOf("await requireActiveMember()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(source.indexOf("await context.params"));
     expect(guard).toBeLessThan(source.indexOf("database = createDatabase("));
   });
 
@@ -347,6 +367,32 @@ describe("web authorization inventory", () => {
     expect(source).not.toContain("refresh(");
   });
 
+  it("checks the Member, the owner of an open chat and the Role before a chat transcript is stored or extracted", () => {
+    const source = readFileSync(
+      path.join(sourceDirectory, "features/chat/role-transcript-actions.ts"),
+      "utf8",
+    );
+    const member = source.indexOf("await requireActiveMember()");
+    const form = source.indexOf("readSubmission(formData)");
+    const owner = source.indexOf("await ownLiveConversation(");
+    const head = source.indexOf("loadAgentConversationHead(database");
+    const upload = source.indexOf("await prepareTranscriptUpload(");
+    const paste = source.indexOf("await prepareTranscriptPaste(");
+    const submit = source.indexOf("submitRoleTranscriptForExtraction(database");
+    expect(member).toBeGreaterThan(-1);
+    expect(member).toBeLessThan(form);
+    expect(form).toBeLessThan(owner);
+    expect(head).toBeGreaterThan(-1);
+    // The owner is answered before a file reaches Storage or anything is written.
+    expect(owner).toBeLessThan(upload);
+    expect(owner).toBeLessThan(paste);
+    expect(upload).toBeLessThan(submit);
+    expect(paste).toBeLessThan(submit);
+    // The text never reaches the agent: no turn, tool or proposal is involved.
+    expect(source).not.toContain("@provena/agent-tools");
+    expect(source).not.toContain("requestAgentTurn");
+  });
+
   it("checks the Member before the configuration on the turn route", () => {
     const source = readFileSync(
       path.join(appDirectory, "api/chat/turns/handler.ts"),
@@ -386,6 +432,7 @@ describe("web authorization inventory", () => {
       "features/chat/conversation-actions.ts",
       "features/chat/pack-decision-actions.ts",
       "features/chat/proposal-actions.ts",
+      "features/chat/role-transcript-actions.ts",
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/chat/sourcing-brief-actions.ts",
       "features/companies/company-creation-actions.ts",
@@ -395,12 +442,14 @@ describe("web authorization inventory", () => {
       "features/companies/suppression-actions.ts",
       "features/company-brain/company-brain-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
       "features/outreach/heyreach-export-actions.ts",
       "features/outreach/heyreach-export-preview-actions.ts",
       "features/outreach/member-sending-control-actions.ts",
       "features/outreach/members-actions.ts",
+      "features/outreach/public-mailbox-actions.ts",
       "features/outreach/publish-selection-actions.ts",
       "features/outreach/resume-mailbox-sends-actions.ts",
       "features/outreach/sending-actions.ts",
@@ -435,6 +484,7 @@ describe("web authorization inventory", () => {
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/proposal-actions.ts",
+      "features/chat/role-transcript-actions.ts",
       "features/chat/runtime/stop-agent-turn-actions.ts",
       "features/chat/sourcing-brief-actions.ts",
       "features/company-brain/company-brain-actions.ts",
@@ -444,6 +494,7 @@ describe("web authorization inventory", () => {
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
       "features/outreach/heyreach-export-actions.ts",
@@ -484,6 +535,27 @@ describe("web authorization inventory", () => {
           `${file}:${action[1] ?? ""}`,
         ).toContain("await requireActiveMember()");
       }
+    }
+  });
+
+  it("keeps public mailbox capabilities separate from Member actions", () => {
+    const source = readFileSync(
+      path.join(sourceDirectory, "features/outreach/public-mailbox-actions.ts"),
+      "utf8",
+    );
+    expect(source).toContain("clientMailboxTokenSchema");
+    expect(source).toContain("hashClientMailboxToken(parsed.data.token)");
+    expect(source).toContain("database.requestClientMailboxConnection(");
+    expect(source).not.toContain("commandClientMailbox");
+    for (const [page, kind] of [
+      ["connect/email/[token]/page.tsx", "connect"],
+      ["connect/email/admin/[token]/page.tsx", "admin"],
+    ]) {
+      const text = readFileSync(path.join(appDirectory, page!), "utf8");
+      expect(text).toContain(
+        `loadPublicMailboxInvitationData(token, "${kind}")`,
+      );
+      expect(text).toContain('referrer: "no-referrer"');
     }
   });
 

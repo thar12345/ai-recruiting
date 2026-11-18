@@ -519,3 +519,466 @@ describe("ProposedActionCardView for a batch of candidate decisions", () => {
     );
   });
 });
+
+describe("ProposedActionCardView for a Role activation", () => {
+  const ended = (
+    view: Partial<ProposedActionView>,
+    overrides: Partial<ProposedActionCardViewProps> = {},
+  ) =>
+    setup({
+      outcomeKind: "role_activation",
+      view: { canConfirm: false, ...view },
+      ...overrides,
+    });
+
+  it("offers Confirm and Dismiss while pending, with the time left", () => {
+    setup({ outcomeKind: "role_activation" });
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeEnabled();
+    expect(screen.getByText("Expires in 24:31")).toBeVisible();
+  });
+
+  it("says the Role is now active, and says nothing about a search", () => {
+    ended({ outcomeCode: "role_activated", status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. This Role is now active.",
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("search");
+  });
+
+  it.each([
+    [
+      "role_not_draft",
+      "This Role is already active or isn't a draft any more. Nothing was changed.",
+    ],
+    [
+      "role_brain_not_approved",
+      "The Role Brain isn't approved yet, so nothing was changed.",
+    ],
+    ["company_inactive", "The company isn't active, so nothing was changed."],
+    [
+      "time_zone_missing",
+      "That time zone can't be stored, so nothing was changed.",
+    ],
+    [
+      "actor_forbidden",
+      "You don't have access to activate this Role, so nothing was changed.",
+    ],
+    ["role_not_found", "I couldn't find this Role, so nothing was changed."],
+    ["invalid_request", "That request wasn't valid, so nothing was changed."],
+  ])("explains a failure with the code %s", (outcomeCode, words) => {
+    ended({ outcomeCode, status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+
+  it("says nothing was changed for a failure it has no words for, and never draws the code", () => {
+    ended({ outcomeCode: "something_new", status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+    expect(screen.queryByText("something_new")).toBeNull();
+  });
+
+  it("does not use the search's failure words for a code only the search knows", () => {
+    ended({ outcomeCode: "run_active", status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+  });
+
+  it.each([
+    ["stale", "This Role changed after I proposed it, so nothing was changed."],
+    ["expired", "This expired after 30 minutes, and nothing was changed."],
+    ["cancelled", "This was withdrawn before you could confirm it."],
+  ] as const)("offers Propose again after %s", (status, words) => {
+    const handlers = ended({ outcomeCode: "x", status });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+    fireEvent.click(screen.getByRole("button", { name: "Propose again" }));
+    expect(handlers.onProposeAgain).toHaveBeenCalledOnce();
+  });
+
+  it("says it was dismissed and that nothing was changed", () => {
+    ended({ status: "dismissed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You dismissed this. Nothing was changed.",
+    );
+  });
+
+  it("says it is being confirmed", () => {
+    ended({ canConfirm: true, status: "confirming" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Confirming now. This updates when it finishes.",
+    );
+  });
+
+  it("reads a partly done activation as one that did not go through", () => {
+    ended({ status: "partially_executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+  });
+});
+
+describe("ProposedActionCardView for a Role archive", () => {
+  const ended = (view: Partial<ProposedActionView>) =>
+    setup({
+      outcomeKind: "role_archive",
+      view: { canConfirm: false, ...view },
+    });
+
+  it("says the Role is archived, its outreach stopped and its mailboxes released", () => {
+    ended({ outcomeCode: "role_archived", status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. This Role is archived. Its outreach stopped and its mailboxes were released.",
+    );
+  });
+
+  it("says a Role that was already archived is archived without claiming a change", () => {
+    ended({ outcomeCode: "role_already_archived", status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This Role is archived. It already was, so nothing more was changed.",
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("Done.");
+  });
+
+  it.each([
+    [
+      "outreach_in_flight",
+      "Candidates are still being prepared or contacted for this Role. Archive it once their outreach has finished.",
+    ],
+    [
+      "intro_send_in_flight",
+      "An introduction email for this Role is being sent. Try again once it has finished.",
+    ],
+    [
+      "actor_forbidden",
+      "You don't have access to archive this Role, so nothing was changed.",
+    ],
+    ["role_not_found", "I couldn't find this Role, so nothing was changed."],
+    ["invalid_request", "That request wasn't valid, so nothing was changed."],
+  ])("explains a failure with the code %s", (outcomeCode, words) => {
+    ended({ outcomeCode, status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+
+  it("says nothing was changed for a failure it has no words for", () => {
+    ended({ outcomeCode: "something_new", status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This didn't go through, and nothing was changed.",
+    );
+  });
+
+  it.each([
+    ["expired", "This expired after 30 minutes, and nothing was changed."],
+    ["dismissed", "You dismissed this. Nothing was changed."],
+  ] as const)("says %s and that nothing was changed", (status, words) => {
+    ended({ status });
+    expect(screen.getByRole("status")).toHaveTextContent(words);
+  });
+});
+
+describe("a Company proposal's outcome", () => {
+  const company = (view: Partial<ProposedActionView>) =>
+    setup({
+      outcomeKind: "company",
+      view: { canConfirm: false, ...view },
+    });
+
+  it("says the Company was created and links to it from the result's slug", () => {
+    company({
+      outcomeCode: "company_created",
+      result: {
+        companyId: "00000000-0000-4000-8000-000000000e52",
+        companySlug: "warp-synthetic",
+        replayed: false,
+      },
+      status: "executed",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. The Company was created and its research has started.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Open the Company" }),
+    ).toHaveAttribute("href", "/companies/warp-synthetic");
+    expect(screen.queryByText(/Search/u)).toBeNull();
+  });
+
+  it.each([
+    ["a result of another shape", { runId: "x" }],
+    [
+      "a slug that is not a path segment",
+      {
+        companyId: "00000000-0000-4000-8000-000000000e52",
+        companySlug: "../roles",
+        replayed: false,
+      },
+    ],
+    ["no result", null],
+  ])("draws no link from %s", (_name, result) => {
+    company({ result, status: "executed" });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. The Company was created",
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it.each([
+    [
+      "company_already_exists",
+      "A Company with that name already exists, so none was created.",
+    ],
+    [
+      "company_inactive",
+      "A Company with that name exists but isn't active, so none was created.",
+    ],
+    ["actor_forbidden", "You don't have access to create Companies."],
+    [
+      "something_internal",
+      "This didn't go through, and no Company was created.",
+    ],
+    [null, "This didn't go through, and no Company was created."],
+  ])("words the failure %s for a Company", (outcomeCode, text) => {
+    company({ outcomeCode, status: "failed" });
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+    expect(document.body).not.toHaveTextContent("something_internal");
+  });
+
+  it.each([
+    ["expired", "This expired after 30 minutes, and no Company was created."],
+    ["dismissed", "You dismissed this. No Company was created."],
+    [
+      "stale",
+      "What this was based on changed after I proposed it, so no Company was created.",
+    ],
+    ["confirming", "Confirming now. This updates when it finishes."],
+  ] as const)("words %s for a Company, not for a search", (status, text) => {
+    company({ status });
+    expect(screen.getByRole("status")).toHaveTextContent(text);
+  });
+});
+
+describe("ProposedActionCardView for a search prompt", () => {
+  const searchCard = () =>
+    screen.getByRole("group", { name: "Is this who you want?" });
+  const requestChanges = vi.fn();
+
+  function search(
+    overrides: Partial<ProposedActionCardViewProps> & {
+      superseded?: boolean;
+      view?: Partial<ProposedActionView>;
+      withRequestChanges?: boolean;
+    } = {},
+  ) {
+    const {
+      superseded = false,
+      withRequestChanges = true,
+      ...rest
+    } = overrides;
+    requestChanges.mockReset();
+    return setup({
+      ...rest,
+      searchApproval: {
+        requestChanges: withRequestChanges
+          ? { maxLength: 4_000, onSubmit: requestChanges }
+          : null,
+        superseded,
+      },
+    });
+  }
+
+  it("is named by its own question, says it waits for approval and offers Approve and Request changes", () => {
+    const handlers = search();
+
+    expect(
+      within(searchCard()).getByText("Waiting for approval"),
+    ).toBeVisible();
+    expect(screen.queryByText("Waiting for confirmation")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(handlers.onConfirm).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole("button", { name: "Request changes" }),
+    ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("hands the time left to the body, and draws no line of its own for it", () => {
+    renderWithIntl(
+      <ProposedActionCardView
+        excludedItemKeys={[]}
+        load={{ kind: "loaded", view: pendingView }}
+        notice={null}
+        onConfirm={vi.fn()}
+        onDismiss={vi.fn()}
+        onProposeAgain={vi.fn()}
+        onRetry={vi.fn()}
+        onToggleItem={vi.fn()}
+        remainingMs={pendingView.remainingMs}
+        searchApproval={{ requestChanges: null, superseded: false }}
+        sendDisabled={false}
+        submitting={null}
+      >
+        {({ expires, replaced }) => (
+          <p>
+            {replaced ? "replaced" : "current"} {expires}
+          </p>
+        )}
+      </ProposedActionCardView>,
+    );
+
+    expect(screen.getAllByText("Expires in 24:31")).toHaveLength(1);
+    expect(screen.getByText(/current/u)).toBeVisible();
+  });
+
+  it("opens a field under the buttons, which stay, and sends the words through the chat", () => {
+    search();
+    const button = screen.getByRole("button", { name: "Request changes" });
+    fireEvent.click(button);
+
+    const field = screen.getByRole("textbox", { name: "What should change?" });
+    expect(field).toHaveFocus();
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(button).toHaveAttribute("aria-controls", field.parentElement?.id);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+    fireEvent.change(field, { target: { value: "Also include Coinbase" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(requestChanges).toHaveBeenCalledExactlyOnceWith(
+      "Also include Coinbase",
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it("returns focus to Request changes after Update sends the words", () => {
+    search();
+    const button = screen.getByRole("button", { name: "Request changes" });
+    fireEvent.click(button);
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Drop Go" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+
+    expect(requestChanges).toHaveBeenCalledExactlyOnceWith("Drop Go");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it("closes the field with Escape and returns focus to Request changes", () => {
+    search();
+    const button = screen.getByRole("button", { name: "Request changes" });
+    fireEvent.click(button);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(button).toHaveFocus();
+    expect(requestChanges).not.toHaveBeenCalled();
+  });
+
+  it("will not send words while the chat is busy", () => {
+    search({ sendDisabled: true });
+    fireEvent.click(screen.getByRole("button", { name: "Request changes" }));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Add Coinbase" },
+    });
+    expect(screen.getByRole("button", { name: "Update" })).toBeDisabled();
+  });
+
+  it("offers no Request changes where there is no composer to send through", () => {
+    search({ withRequestChanges: false });
+    expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Request changes" }),
+    ).toBeNull();
+  });
+
+  it("disables both buttons and says Approving while the click is in flight", () => {
+    search({ submitting: "confirm" });
+    const approve = screen.getByRole("button", { name: "Approving" });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAttribute("aria-busy", "true");
+    expect(
+      screen.getByRole("button", { name: "Request changes" }),
+    ).toBeDisabled();
+  });
+
+  it("says Approving while another click holds it, and offers no Request changes", () => {
+    search({ view: { status: "confirming" } });
+    expect(within(searchCard()).getByText("Approving")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Request changes" }),
+    ).toBeNull();
+  });
+
+  it("says Approved once it has started, keeping the outcome and no buttons", () => {
+    search({
+      view: { result: { runNumber: 3 }, status: "executed" },
+    });
+    expect(within(searchCard()).getByText("Approved")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Done. Search 3 started.",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("says a replaced proposal was replaced, with no buttons, no time and no outcome line", () => {
+    search({ superseded: true });
+    expect(
+      within(searchCard()).getByText("Replaced by a newer proposal"),
+    ).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByText("Waiting for approval")).toBeNull();
+    expect(screen.queryByText(/Expires in/u)).toBeNull();
+  });
+
+  it.each(["stale", "expired", "cancelled"] as const)(
+    "says a %s proposal that a newer one replaced was replaced, and does not offer Propose again",
+    (status) => {
+      search({ superseded: true, view: { outcomeCode: null, status } });
+      expect(
+        within(searchCard()).getByText("Replaced by a newer proposal"),
+      ).toBeVisible();
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(screen.queryByRole("status")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["confirming", "Approving"],
+    ["executed", "Approved"],
+  ] as const)(
+    "keeps the real state of a %s proposal even when a newer one exists",
+    (status, badge) => {
+      search({ superseded: true, view: { status } });
+      expect(within(searchCard()).getByText(badge)).toBeVisible();
+      expect(screen.queryByText("Replaced by a newer proposal")).toBeNull();
+    },
+  );
+
+  it("keeps a stale proposal nothing replaced, with its words and Propose again", () => {
+    const handlers = search({
+      view: { outcomeCode: "brief_changed", status: "stale" },
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "What this was based on changed after I proposed it",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Propose again" }));
+    expect(handlers.onProposeAgain).toHaveBeenCalledOnce();
+  });
+
+  it("names the loading and failed states by the same question", () => {
+    search({ load: { kind: "loading" } });
+    expect(searchCard()).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("names a card that could not be read by the same question", () => {
+    search({ load: { kind: "failed" } });
+    expect(searchCard()).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  it("explains a click that did not go through, even on a replaced proposal", () => {
+    search({ notice: "stale", superseded: true });
+    expect(screen.getByRole("alert")).toBeVisible();
+  });
+});

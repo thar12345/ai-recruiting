@@ -128,9 +128,39 @@ jobs:
           AWS_BACKUP_KMS_KEY_ARN: ${{ vars.AWS_BACKUP_KMS_KEY_ARN }}
           AWS_BACKUP_ROLE_ARN: ${{ vars.AWS_BACKUP_ROLE_ARN }}
           AWS_REGION: ${{ vars.AWS_REGION }}
-        run: >-
-          pnpm backup:production:verify --
-          "${{ steps.capture.outputs.backup_id }}"
+        run: |
+          set -o pipefail
+          # This cluster was created by local:setup on the disposable runner.
+          if ! recovery_container="$(pnpm exec tsx -e 'import { localSupabaseIdentity } from "./scripts/database/supabase-identity.ts"; console.log(`supabase_db_${localSupabaseIdentity.projectId}`)')" ||
+            [[ ! "${recovery_container}" =~ ^supabase_db_provena-os-[a-f0-9]{29}$ ]] ||
+            ! docker exec "${recovery_container}" psql -X -q --username=supabase_admin --dbname=postgres --set=ON_ERROR_STOP=1 \
+              --command="alter role supabase_admin set log_error_verbosity = 'verbose'"; then
+            recovery_container=""
+            echo 'Isolated backup restore diagnostics could not be enabled.'
+          fi
+          recovery_started="$(date --utc +'%Y-%m-%dT%H:%M:%SZ')"
+          if pnpm backup:production:verify -- "${{ steps.capture.outputs.backup_id }}"; then
+            exit 0
+          fi
+          # Never emit PostgreSQL messages, statements, detail, or COPY row values.
+          if [[ -n "${recovery_container}" ]] && ! docker logs --since "${recovery_started}" "${recovery_container}" 2>&1 | awk '
+            code == "" && /^[0-9a-f.:]+ [0-9-]+ [0-9:.]+ UTC \[[0-9]+\] supabase_admin@provena_recovery_[a-f0-9]{32} ERROR:  [0-9A-Z]{5}: / {
+              code = substr($8, 1, 5)
+              database = $6
+              backend = $5
+              table = "unknown"
+            }
+            database != "" && $5 == backend && $6 == database && $7 == "STATEMENT:" && $8 == "COPY" && $9 ~ /^app\.[a-z][a-z0-9_]{0,62}$/ {
+              table = $9
+            }
+            END {
+              if (code != "") printf "Isolated backup restore PostgreSQL error: sqlstate=%s table=%s\n", code, table
+              else print "No PostgreSQL error was recorded for the isolated backup restore."
+            }
+          '; then
+            echo 'Isolated backup restore diagnostics could not be read.'
+          fi
+          exit 1
 
       - name: Record completion evidence
         run: |

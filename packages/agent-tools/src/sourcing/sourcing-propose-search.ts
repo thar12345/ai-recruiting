@@ -11,12 +11,12 @@ import {
   type LoadRoleIdentityResult,
 } from "@provena/application";
 import {
+  sourcingPromptTextMaximumLength,
   sourcingQueryPlanMaximumResultsPerVariant,
+  sourcingSearchProposalDataSchema,
   sourcingSearchProposalMaximumQueryLength,
-  toolResultDataSchemas,
-  type SourcingBriefV1,
-  type ToolResultData,
 } from "@provena/contracts";
+import { sourcingBriefReadiness } from "@provena/domain";
 import { z } from "zod";
 
 import type { ToolResult } from "../contract.ts";
@@ -25,9 +25,9 @@ import {
   type CommandErrorCode,
   type ToolFailure,
 } from "../outcome-map.ts";
-import { boundedText } from "../bounded-text.ts";
 import { defineAgentTool } from "../runner.ts";
-import { briefReadFailure } from "./brief-tool-data.ts";
+import { briefReadFailure, readRoleBrainGate } from "./brief-tool-data.ts";
+import { briefHasRoleBrainAnswer, buildSearchPrompt } from "./search-prompt.ts";
 
 const roleFailures = {
   role_not_found: { code: "not_found", status: "refused" },
@@ -82,16 +82,24 @@ const variant = z.strictObject({
   query: z.string().min(1).max(sourcingSearchProposalMaximumQueryLength),
 });
 
+/** The most pieces one prompt is written in; a prompt is a few sentences. */
+const maximumPromptSegments = 50;
+
+const promptSegment = z.strictObject({
+  source: z.enum(["member", "inferred", "role_brain"]),
+  text: z.string().min(1).max(sourcingPromptTextMaximumLength),
+});
+
 const input = z.strictObject({
   preferences: z
     .array(z.string().min(1).max(300))
     .max(sourcingBriefSearchMaximumPreferences),
+  prompt: z.array(promptSegment).min(1).max(maximumPromptSegments),
   roleId: z.guid(),
-  summary: z.string().min(1).max(1_500),
   variants: z.array(variant).min(1).max(sourcingBriefSearchMaximumVariants),
 });
 
-const output = toolResultDataSchemas.sourcing_search_proposal;
+const output = sourcingSearchProposalDataSchema;
 
 const modelOutput = z.strictObject({
   proposalId: z.guid(),
@@ -102,81 +110,20 @@ function conflict(reason: string): ToolResult<never> {
   return { code: "state_conflict", reason, status: "refused" };
 }
 
-/** The most company names a card names for one list; the brief holds the rest. */
-const namedCompanies = 3;
-const maximumNameLength = 100;
-const maximumMustHaveLength = 200;
-
-function companiesSummary(
-  item: SourcingBriefV1["items"]["target_companies"],
-): ToolResultData<"sourcing_search_proposal">["brief"]["targetCompanies"] {
-  const answer = item.answer;
-  if (answer === null) {
-    return {
-      any: true,
-      description: null,
-      names: [],
-      quantifier: "any",
-      total: 0,
-    };
-  }
-  return {
-    any: answer.any,
-    description: answer.description,
-    names: answer.companies
-      .slice(0, namedCompanies)
-      .map((company) => boundedText(company.name, maximumNameLength)),
-    quantifier: answer.quantifier,
-    total: answer.companies.length,
-  };
-}
-
-/** The brief as the card says it: only what the search was built from. */
-function briefSummary(
-  brief: SourcingBriefV1,
-  versionNumber: number,
-): ToolResultData<"sourcing_search_proposal">["brief"] {
-  const { education, location, must_haves: mustHaves, seniority } = brief.items;
-  const noLocation: typeof location.answer = {
-    any: true,
-    countryCodes: [],
-    places: [],
-    relocationOk: null,
-    workMode: "any",
-  };
-  const noSeniority: typeof seniority.answer = {
-    any: true,
-    leadsTeam: null,
-    levels: [],
-    maxYears: null,
-    minYears: null,
-  };
-  return {
-    education: education.status === "answered" ? education.answer : null,
-    educationRequired: education.requiredBecause !== null,
-    excludedCompanies: companiesSummary(brief.items.excluded_companies),
-    location: location.answer ?? noLocation,
-    mustHaves: (mustHaves.answer?.mustHaves ?? []).map((entry) =>
-      boundedText(entry.text, maximumMustHaveLength),
-    ),
-    seniority: seniority.answer ?? noSeniority,
-    targetCompanies: companiesSummary(brief.items.target_companies),
-    versionNumber,
-  };
-}
-
 /**
- * Proposes the paid search of a Role's ready brief. The agent writes a summary,
- * the web searches to run and a few preferences; code builds every requirement
- * from the Member's answers, saves one unapproved version and writes a proposal.
- * It starts nothing: the search runs only when the conversation's owner confirms
- * the card, through the confirmation subpath, which no tool reaches. It refuses
- * what the confirmation would refuse anyway, so the Member is not shown a card
- * that cannot work.
+ * Proposes the paid search of a Role's ready brief. The agent writes the
+ * persona prompt the Member reads, marking which parts it added and which came
+ * from the Role Brain, plus the web searches to run and a few preferences. Code
+ * builds every requirement from the Member's answers, saves one unapproved
+ * version and writes a proposal whose card shows the prompt and never the
+ * search lines. It starts nothing: the search runs only when the conversation's
+ * owner confirms the card, through the confirmation subpath, which no tool
+ * reaches. It refuses what the confirmation would refuse anyway, so the Member
+ * is not shown a card that cannot work.
  */
 export const sourcingProposeSearch = defineAgentTool({
   description:
-    "Propose the paid search for a Role with a ready brief. You write a summary, the web searches and up to five preferences; the Member's answers become the requirements. Nothing runs until the Member confirms the card: say you proposed it, never that it started.",
+    "Propose a paid search from a ready brief. Mark prompt segments member, inferred or role_brain. Plan 8 to 12 distinct queries of up to 100 results each. Vary titles and employer pools within the brief's requirements and exclusions. The Member must confirm before it runs: say proposed, never started.",
   gates: ["exa_search"],
   input,
   modelOutput,
@@ -202,7 +149,28 @@ export const sourcingProposeSearch = defineAgentTool({
     });
     if (!brief.ok) return briefReadFailure(brief.error.code);
     if (brief.state === "none") return conflict("brief_missing");
-    if (!brief.readiness.ready) return conflict("brief_not_ready");
+    const gate = await readRoleBrainGate(ctx, request.roleId);
+    if (!gate.ok) return gate.failure;
+    if (!sourcingBriefReadiness(brief.brief, gate.state).ready) {
+      return conflict("brief_not_ready");
+    }
+
+    const built = buildSearchPrompt(request.prompt);
+    if (!built.ok) {
+      return { code: "invalid_input", reason: built.reason, status: "refused" };
+    }
+    // A Role Brain mark the brief cannot back would tell the Member a guess
+    // came from their own Role Brain.
+    if (
+      request.prompt.some((segment) => segment.source === "role_brain") &&
+      !briefHasRoleBrainAnswer(brief.brief)
+    ) {
+      return {
+        code: "invalid_input",
+        reason: "prompt_role_brain_ungrounded",
+        status: "refused",
+      };
+    }
 
     const lookups = await ctx.ports.loadAgentConversationGroundedCompanies({
       ...ctx.actor,
@@ -226,7 +194,7 @@ export const sourcingProposeSearch = defineAgentTool({
       brief.brief,
       {
         preferences: request.preferences,
-        summary: request.summary,
+        summary: built.prompt.promptText,
         variants: request.variants,
       },
       {
@@ -237,6 +205,7 @@ export const sourcingProposeSearch = defineAgentTool({
           ]),
         ),
         maximumCostMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
+        roleBrainState: gate.state,
       },
     );
     if (!compiled.ok) {
@@ -264,16 +233,15 @@ export const sourcingProposeSearch = defineAgentTool({
     if (!saved.ok) return failureResult(saveFailures, saved.error);
 
     const display = {
-      brief: briefSummary(brief.brief, brief.versionNumber),
       companyName: identity.company.name,
       costCapMicroUsd: sourcingProposalRunSettings.costCapMicroUsd,
+      prompt: {
+        additions: [...built.prompt.additions],
+        promptText: built.prompt.promptText,
+      },
       requestedMatchCount: sourcingProposalRunSettings.requestedMatchCount,
       roleId: identity.roleId,
       roleTitle: identity.title,
-      searches: compiled.spec.queryPlan.variants.map((search) => ({
-        numResults: search.numResults,
-        query: search.query,
-      })),
     };
     const lockVersion = String(saved.lockVersion);
     const created = await ctx.proposals.create({
@@ -323,5 +291,5 @@ export const sourcingProposeSearch = defineAgentTool({
   targets: (request) => ({ companyId: null, roleId: request.roleId }),
   tier: "spend",
   toModel: (data) => ({ proposalId: data.proposalId, status: "proposed" }),
-  version: 1,
+  version: 2,
 });

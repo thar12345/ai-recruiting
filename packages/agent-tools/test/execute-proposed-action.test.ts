@@ -85,6 +85,9 @@ function setup(
     origin?: LoadAgentProposedActionOriginResult | Error;
     settle?: SettleAgentProposedActionResult | Error;
     toolVersion?: number;
+    /** The version the executor is registered at, and the older ones it still runs. */
+    executorVersion?: number;
+    previousVersions?: readonly number[];
   }> = {},
 ) {
   const order: string[] = [];
@@ -134,7 +137,8 @@ function setup(
     execute,
     gates: ["exa_search"],
     name: "sourcing_propose_search",
-    version: 1,
+    previousVersions: options.previousVersions ?? [],
+    version: options.executorVersion ?? 1,
   };
   const ports = Object.freeze({}) as unknown as ProposalExecutorPorts;
   const dependencies = {
@@ -377,6 +381,38 @@ describe("executeProposedAction", () => {
     expect(fixture.begin).not.toHaveBeenCalled();
   });
 
+  it("runs a proposal of an older version the executor lists, and refuses one it does not", async () => {
+    const listed = setup({
+      executorVersion: 2,
+      previousVersions: [1],
+      toolVersion: 1,
+    });
+    expect(
+      await executeProposedAction(listed.dependencies, input),
+    ).toMatchObject({ outcome: "executed" });
+    expect(listed.execute).toHaveBeenCalledOnce();
+
+    for (const toolVersion of [0, 3]) {
+      const refused = setup({
+        executorVersion: 2,
+        previousVersions: [1],
+        toolVersion,
+      });
+      expect(await executeProposedAction(refused.dependencies, input)).toEqual({
+        outcome: "invalid_request",
+      });
+      expect(refused.begin).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps the exact version for an executor that lists no older one", async () => {
+    const fixture = setup({ executorVersion: 2, toolVersion: 1 });
+    expect(await executeProposedAction(fixture.dependencies, input)).toEqual({
+      outcome: "invalid_request",
+    });
+    expect(fixture.begin).not.toHaveBeenCalled();
+  });
+
   it.each(["actor_forbidden", "invalid_request", "not_found"] as const)(
     "passes a %s from the read through, without beginning",
     async (outcome) => {
@@ -560,6 +596,23 @@ describe("the executor table", () => {
     for (const [name, executor] of Object.entries(proposalExecutors)) {
       expect(executor.name).toBe(name);
       expect(executor.version).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  it("lets only the search proposal executor run an older version, version 1", () => {
+    for (const [name, executor] of Object.entries(proposalExecutors)) {
+      expect(executor.previousVersions, name).toEqual(
+        name === "sourcing_propose_search" ? [1] : [],
+      );
+    }
+  });
+
+  it("holds the Role status executors, which run with every gate closed", () => {
+    for (const name of ["roles_propose_activation", "roles_propose_archive"]) {
+      expect(proposalExecutors).toHaveProperty(name);
+      expect(
+        proposalExecutors[name as keyof typeof proposalExecutors].gates,
+      ).toEqual([]);
     }
   });
 });

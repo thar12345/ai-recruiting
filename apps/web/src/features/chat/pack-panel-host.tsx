@@ -30,6 +30,7 @@ export type PackOpener = Readonly<{
 export type PackPanelHost = Readonly<{
   /** Closes the panel: back, when this page opened it, so Back and Close agree. */
   closePack: () => void;
+  conversationId: string | null;
   /** Where the panel is, or null when it is closed. */
   location: PackPanelLocation | null;
   openPack: (opener: PackOpener) => void;
@@ -86,9 +87,11 @@ export function toolCallTurns(
  */
 export function PackPanelHostProvider({
   children,
+  conversationId = null,
   turnOf,
 }: Readonly<{
   children: ReactNode;
+  conversationId?: string | null;
   turnOf: ReadonlyMap<string, string>;
 }>) {
   const searchParams = useSearchParams();
@@ -174,13 +177,14 @@ export function PackPanelHostProvider({
   const value = useMemo<PackPanelHost>(
     () => ({
       closePack,
+      conversationId,
       location: current,
       openPack,
       openerRef: opener,
       setPlace,
       turnIdOf,
     }),
-    [closePack, current, openPack, setPlace, turnIdOf],
+    [closePack, conversationId, current, openPack, setPlace, turnIdOf],
   );
   return <PackPanelHostContext value={value}>{children}</PackPanelHostContext>;
 }

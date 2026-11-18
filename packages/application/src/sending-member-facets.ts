@@ -36,6 +36,7 @@ const knownHoldCauses = Object.freeze([
   "mailbox_unusable",
   "mailbox_health",
   "replied_on_other_role",
+  "reply_ownership_ambiguous",
 ] as const);
 
 type KnownEnrollmentState = (typeof knownEnrollmentStates)[number];
@@ -45,6 +46,7 @@ type KnownOrUnknown<T extends string> =
   | Readonly<{ kind: "unknown"; raw: string }>;
 
 export type SendingMemberHold = Readonly<{
+  reviewPending?: boolean;
   holdId: string;
   cause: KnownOrUnknown<KnownHoldCause>;
   appliedAt: string;
@@ -270,7 +272,15 @@ function parseHold(value: unknown): SendingMemberHold | null {
   const item = record(value);
   if (
     item === null ||
-    !exact(item, ["holdId", "cause", "appliedAt"]) ||
+    !exact(item, [
+      "holdId",
+      "cause",
+      "appliedAt",
+      ...(Object.hasOwn(item, "reviewPending") ? ["reviewPending"] : []),
+    ]) ||
+    (Object.hasOwn(item, "reviewPending") &&
+      (item.cause !== "reply_ownership_ambiguous" ||
+        typeof item.reviewPending !== "boolean")) ||
     !uuid(item.holdId) ||
     !timestamp(item.appliedAt)
   )
@@ -278,7 +288,14 @@ function parseHold(value: unknown): SendingMemberHold | null {
   const cause = enumValue(item.cause, knownHoldCauses);
   return cause === null
     ? null
-    : Object.freeze({ holdId: item.holdId, cause, appliedAt: item.appliedAt });
+    : Object.freeze({
+        holdId: item.holdId,
+        cause,
+        appliedAt: item.appliedAt,
+        ...(typeof item.reviewPending === "boolean"
+          ? { reviewPending: item.reviewPending }
+          : {}),
+      });
 }
 function parseControl(value: unknown): SendingMemberControl | null {
   const item = record(value);

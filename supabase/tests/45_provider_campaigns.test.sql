@@ -5,7 +5,7 @@
 -- once to the runner and N times to a call-counting shim, and this suite's
 -- declared plan must not depend on which rule the reader applies.
 begin;
-select plan(98);
+select plan(106);
 grant provena_web, provena_worker to postgres with inherit false, set true;
 
 create function pg_temp.m9(n integer) returns uuid language sql immutable as $fn$
@@ -278,6 +278,52 @@ insert into app.campaign_memberships(id, campaign_id, campaign_version_id, publi
 values (pg_temp.m9(131), pg_temp.m9(71), pg_temp.m9(81), pg_temp.m9(121),
   (select (value->>'candidacy_id')::uuid from m9_results where name = 'candidacy'),
   pg_temp.m9(31), pg_temp.m9(101), 'email_eligible', pg_temp.m9(111), now());
+
+savepoint compatibility_halted;
+update app.sending_inboxes set halted_at=now(),halt_reason='operator',health_status='halted' where id=pg_temp.m9(61);
+set local role provena_web;
+insert into m9_results select 'compatibility_halted',pg_catalog.to_jsonb(launched)
+  from private.launch_campaign(pg_temp.m9(11),pg_temp.m9(1),pg_temp.m9(71),null,pg_temp.m9(99)) as launched;
+set local role provena_migrator;
+select is((select value->>'outcome' from m9_results where name='compatibility_halted'),'launched',
+  'halted provisioned launch retains its intent-only compatibility contract');
+select is((select (value->>'provider_campaign_count')::integer from m9_results where name='compatibility_halted'),1,
+  'halted provisioned launch creates the original mailbox intent');
+select is((select (value->>'effective_daily_cap')::integer from m9_results where name='compatibility_halted'),
+  (select inbox_daily_send_cap::integer from app.sending_policy where id),
+  'halted provisioned launch retains a non-null policy capacity');
+insert into m9_results select 'compatibility_halted_event',jsonb_build_object('transitionId',t.id,'correlationId',o.correlation_id)
+  from app.provider_campaign_transitions t join app.outbox_events o on o.id=t.outbox_event_id
+  where t.campaign_id=pg_temp.m9(71);
+set local role provena_worker;
+select is(private.load_sending_launch_event(
+  (select (value->>'transitionId')::uuid from m9_results where name='compatibility_halted_event'),
+  (select (value->>'correlationId')::uuid from m9_results where name='compatibility_halted_event'))->>'outcome','blocked',
+  'halted provisioned launch still blocks provider dispatch');
+rollback to compatibility_halted;
+
+savepoint compatibility_retired_domain;
+update app.sending_domains set retired_at=now() where id=(select sending_domain_id from app.sending_inboxes where id=pg_temp.m9(61));
+set local role provena_web;
+insert into m9_results select 'compatibility_retired_domain',pg_catalog.to_jsonb(launched)
+  from private.launch_campaign(pg_temp.m9(11),pg_temp.m9(1),pg_temp.m9(71),null,pg_temp.m9(99)) as launched;
+set local role provena_migrator;
+select is((select value->>'outcome' from m9_results where name='compatibility_retired_domain'),'launched',
+  'retired-domain provisioned launch retains its intent-only compatibility contract');
+select is((select (value->>'provider_campaign_count')::integer from m9_results where name='compatibility_retired_domain'),1,
+  'retired-domain provisioned launch creates the original mailbox intent');
+select is((select (value->>'effective_daily_cap')::integer from m9_results where name='compatibility_retired_domain'),
+  (select inbox_daily_send_cap::integer from app.sending_policy where id),
+  'retired-domain provisioned launch retains a non-null policy capacity');
+insert into m9_results select 'compatibility_retired_domain_event',jsonb_build_object('transitionId',t.id,'correlationId',o.correlation_id)
+  from app.provider_campaign_transitions t join app.outbox_events o on o.id=t.outbox_event_id
+  where t.campaign_id=pg_temp.m9(71);
+set local role provena_worker;
+select is(private.load_sending_launch_event(
+  (select (value->>'transitionId')::uuid from m9_results where name='compatibility_retired_domain_event'),
+  (select (value->>'correlationId')::uuid from m9_results where name='compatibility_retired_domain_event'))->>'outcome','blocked',
+  'retired-domain provisioned launch still blocks provider dispatch');
+rollback to compatibility_retired_domain;
 
 create temporary table m9_outbox_before(total bigint) on commit drop;
 insert into m9_outbox_before select pg_catalog.count(*) from app.outbox_events;

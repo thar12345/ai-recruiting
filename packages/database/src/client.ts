@@ -1,3 +1,11 @@
+import {
+  createClientMailboxRepository,
+  createClientMailboxWorkerRepository,
+} from "./client-mailbox-repository.ts";
+import type {
+  ClientMailboxPort,
+  ClientMailboxWorkerPort,
+} from "@provena/application";
 import { createCompanyCreationRepository } from "./company-creation-repository.ts";
 import { createSlackClientDecisionRepository } from "./slack-client-decision-repository.ts";
 import { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
@@ -80,6 +88,7 @@ import type {
   CampaignSequencePort,
   SourcingAnalysisPort,
   SourcingWorkspacePort,
+  RoleActivationPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
   SourcingChatTurnEnvelopeStore,
@@ -145,6 +154,7 @@ import type {
   MessageDraftStorePort,
   MessageDraftStatePort,
   TriageReplySendStorePort,
+  HistoricalReplyReviewPort,
   UnmatchedReplyStorePort,
   UnmatchedReplyReadPort,
   RoleSubmissionsReadPort,
@@ -206,6 +216,7 @@ import { createCampaignReviewRepository } from "./campaign-review-repository.ts"
 import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
+import { createRoleActivationRepository } from "./role-activation-repository.ts";
 import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatExaAdmission } from "./sourcing-chat-exa-admission.ts";
 import {
@@ -319,6 +330,7 @@ import { createTriageIntakeRepository } from "./triage-intake-repository.ts";
 import { createTriageReadRepository } from "./triage-read-repository.ts";
 import { createTriageReplySendRepository } from "./triage-reply-send-repository.ts";
 import { createTriageThreadRepository } from "./triage-thread-repository.ts";
+import { createHistoricalReplyReviewRepository } from "./historical-reply-review-repository.ts";
 import { createTriageUnmatchedRepository } from "./triage-unmatched-repository.ts";
 import {
   createSendingSyncRepository,
@@ -437,6 +449,7 @@ export interface Database
     CampaignSequencePort,
     SourcingAnalysisPort,
     SourcingWorkspacePort,
+    RoleActivationPort,
     RoleSourcingActivationPort,
     SourcingChatExaAdmission,
     SourcingChatTurnEnvelopeStore,
@@ -529,6 +542,9 @@ export interface Database
     MessageDraftStorePort,
     MessageDraftStatePort,
     TriageReplySendStorePort,
+    HistoricalReplyReviewPort,
+    ClientMailboxPort,
+    ClientMailboxWorkerPort,
     UnmatchedReplyStorePort,
     UnmatchedReplyReadPort,
     RoleSubmissionsReadPort,
@@ -952,6 +968,10 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const roleActivation = createRoleActivationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const sourcingChatTurn = createSourcingChatTurnRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
@@ -1221,6 +1241,18 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const triageDrafts = createTriageDraftRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientMailboxes = createClientMailboxRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const clientMailboxWorker = createClientMailboxWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const historicalReplyReviews = createHistoricalReplyReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -2463,6 +2495,64 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return triageDrafts.loadMessageDraftState(...arguments_);
+    },
+    commandClientMailbox: async (
+      ...args: Parameters<ClientMailboxPort["commandClientMailbox"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.commandClientMailbox(...args);
+    },
+    loadClientMailboxes: async (
+      ...args: Parameters<ClientMailboxPort["loadClientMailboxes"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.loadClientMailboxes(...args);
+    },
+    loadClientMailboxRemediation: async (
+      ...args: Parameters<ClientMailboxPort["loadClientMailboxRemediation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.loadClientMailboxRemediation(...args);
+    },
+    loadClientMailboxInvitation: async (
+      ...args: Parameters<ClientMailboxPort["loadClientMailboxInvitation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.loadClientMailboxInvitation(...args);
+    },
+    requestClientMailboxConnection: async (
+      ...args: Parameters<ClientMailboxPort["requestClientMailboxConnection"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return clientMailboxes.requestClientMailboxConnection(...args);
+    },
+    claimClientMailboxWork: async (
+      ...args: Parameters<ClientMailboxWorkerPort["claimClientMailboxWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientMailboxWorker.claimClientMailboxWork(...args);
+    },
+    settleClientMailboxWork: async (
+      ...args: Parameters<ClientMailboxWorkerPort["settleClientMailboxWork"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return clientMailboxWorker.settleClientMailboxWork(...args);
+    },
+    loadHistoricalReplyReviews: async (
+      ...args: Parameters<
+        HistoricalReplyReviewPort["loadHistoricalReplyReviews"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return historicalReplyReviews.loadHistoricalReplyReviews(...args);
+    },
+    reviewHistoricalReply: async (
+      ...args: Parameters<HistoricalReplyReviewPort["reviewHistoricalReply"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return historicalReplyReviews.reviewHistoricalReply(...args);
     },
     linkUnmatchedReply: async (
       ...arguments_: Parameters<UnmatchedReplyStorePort["linkUnmatchedReply"]>
@@ -3951,6 +4041,18 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleSourcingActivation.activateRoleForSourcing(...arguments_);
+    },
+    loadRoleActivation: async (
+      ...arguments_: Parameters<RoleActivationPort["loadRoleActivation"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleActivation.loadRoleActivation(...arguments_);
+    },
+    activateRole: async (
+      ...arguments_: Parameters<RoleActivationPort["activateRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return roleActivation.activateRole(...arguments_);
     },
     saveSourcingStrategyEdit: async (
       ...arguments_: Parameters<

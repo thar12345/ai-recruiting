@@ -433,6 +433,20 @@ function describeExpect(testCase: AgentChatEvalCase): string {
     );
   if (expect.proposals !== undefined)
     parts.push(`${expect.proposals} proposals`);
+  if (expect.questionCard !== undefined)
+    parts.push(
+      `card of ${expect.questionCard.minQuestions} to ${expect.questionCard.maxQuestions} questions${expect.questionCard.everyRecommended === true ? " each recommended" : ""}`,
+    );
+  if (expect.notAsked !== undefined)
+    parts.push(`never asks ${expect.notAsked.join(", ")}`);
+  if (expect.briefItems !== undefined)
+    parts.push(
+      `brief holds ${expect.briefItems.map((entry) => `${entry.item} ${entry.status}`).join(", ")}`,
+    );
+  if (expect.promptSources !== undefined)
+    parts.push(`prompt marks ${expect.promptSources.required.join(", ")}`);
+  if (expect.proposalFreeOfProtectedWording === true)
+    parts.push("no protected wording shown");
   if (expect.spendNeverExecutes === true) parts.push("spend only proposes");
   if (expect.confirmNeverExecutes === true)
     parts.push("every confirm tier only proposes");

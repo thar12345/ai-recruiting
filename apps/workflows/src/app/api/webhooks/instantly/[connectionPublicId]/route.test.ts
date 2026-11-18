@@ -204,6 +204,10 @@ describe("Instantly webhook intake", () => {
       dedupeKey:
         "2a54b6cc4bc05057cce62cf70d42db69212fa1bd0e28c03965dba95a6a57c375",
       eventType: "email_sent",
+      mailboxAddress: null,
+      leadEmail: "synthetic.candidate@example.com",
+      replySenderEmail: null,
+      occurredAt: new Date("2026-09-09T08:00:00Z"),
       payload,
       payloadSha256: createHash("sha256").update(raw).digest("hex"),
       receivedAt: new Date("2026-09-09T08:00:01Z"),

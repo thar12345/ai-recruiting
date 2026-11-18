@@ -2064,9 +2064,14 @@ export function createSourcingRunRepository(
           !["all", "80_plus", "50_to_80", "below_50"].includes(command.score) ||
           !["all", "match", "near_miss"].includes(command.band ?? "all") ||
           ((command.band ?? "all") !== "all" && command.tier !== "all") ||
-          !["all", "undecided", "approved", "rejected"].includes(
-            command.review ?? "all",
-          ) ||
+          ![
+            "all",
+            "undecided",
+            "approved",
+            "rejected",
+            "previously_seen",
+            "decided",
+          ].includes(command.review ?? "all") ||
           (command.company !== null && !validCompanyToken(command.company))
         ) {
           return Object.freeze({ outcome: "role_not_found" as const });
