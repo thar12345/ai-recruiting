@@ -26,6 +26,7 @@ import {
 import {
   packPanelDataSchema,
   packPanelResponseSchema,
+  type PackPreviewResponse,
 } from "@/features/chat/pack-panel-contract";
 import type { PackPanelRead } from "@/features/chat/pack-panel-data";
 
@@ -67,11 +68,22 @@ const loaded: PackPanelRead = {
   ok: true,
 };
 
+const photoUrl = "https://images.example.test/ada.jpg";
+const previewData: PackPreviewResponse = {
+  faces: [
+    { initials: "AS", photoUrl },
+    { initials: "BS", photoUrl: null },
+  ],
+  matches: 2,
+  nearMisses: 1,
+};
+
 function setup(
   options: Readonly<{
     head?: LoadAgentConversationHeadResult | Error;
     overrides?: Partial<ChatPackPanelHandlerDependencies>;
     pack?: PackPanelRead | Error;
+    preview?: unknown;
     provenance?: VerifyAgentPackProvenanceResult | Error;
   }> = {},
 ) {
@@ -87,7 +99,7 @@ function setup(
     return result;
   });
   const readPreview = vi.fn(async () => ({
-    data: { initials: ["AS", "BS"], matches: 2, nearMisses: 1 },
+    data: (options.preview ?? previewData) as PackPreviewResponse,
     ok: true as const,
   }));
   const readProvenance = vi.fn(async () => {
@@ -144,17 +156,13 @@ async function refusal(response: Response) {
 describe("reading a pack preview", () => {
   const previewQuery = `${call}&role=${packPanelIds.role}&tab=matches&page=1&preview=1`;
 
-  it("returns counts and initials without reading or returning panel rows", async () => {
-    const { closed, handle, readPack, readPreview } = setup();
+  it("returns counts and faces without reading or returning panel rows", async () => {
+    const { closed, handle, logs, readPack, readPreview } = setup();
     const response = await handle(request(previewQuery), ids);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(await response.json()).toEqual({
-      initials: ["AS", "BS"],
-      matches: 2,
-      nearMisses: 1,
-    });
+    expect(await response.json()).toEqual(previewData);
     expect(readPreview).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       member,
@@ -162,6 +170,32 @@ describe("reading a pack preview", () => {
     );
     expect(readPack).not.toHaveBeenCalled();
     expect(closed()).toBe(1);
+    expect(logs).toEqual([
+      {
+        code: null,
+        elapsed_ms: 0,
+        outcome: "preview_loaded",
+        row_count: 2,
+        tab: "matches",
+      },
+    ]);
+  });
+
+  it("refuses a preview whose photo is not an https address", async () => {
+    const { handle } = setup({
+      preview: {
+        ...previewData,
+        faces: [
+          { initials: "AS", photoUrl: "http://images.example.test/a.jpg" },
+        ],
+      },
+    });
+    const response = await handle(request(previewQuery), ids);
+    expect(response.status).toBe(503);
+    expect(await refusal(response)).toEqual({
+      code: "unavailable",
+      status: "refused",
+    });
   });
 
   it("refuses an unbound pack without looking up its candidates", async () => {
