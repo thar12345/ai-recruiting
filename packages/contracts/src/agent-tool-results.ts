@@ -578,7 +578,9 @@ export const toolResultDataSchemas = Object.freeze({
    * packs it continued, as counts. A standard reason carries the brief item it
    * points at and the way that answer leans. A Role Brain reason carries the
    * Brain's own text. Custom wording and notes are Member-written and about a
-   * candidate, so only their count is reported.
+   * candidate, so only their count is reported. A rejection can cite several
+   * reasons and counts once for each, so the reason counts can total more than
+   * `decided.rejected`; no single reason exceeds it.
    */
   sourcing_feedback: z.strictObject({
     brainReasons: z

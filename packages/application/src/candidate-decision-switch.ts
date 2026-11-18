@@ -1,6 +1,6 @@
 import type {
   CandidateReviewApprovalReason,
-  CandidateReviewRejectionReason,
+  CandidateReviewRejectionReasons,
 } from "@provena/domain";
 import type {
   CandidateApprovalReceipt,
@@ -47,7 +47,12 @@ export type SwitchReviewedCandidateToApprovedCommand =
     Readonly<{ reason: CandidateReviewApprovalReason }>;
 export type SwitchReviewedCandidateToRejectedCommand =
   CandidateDecisionSwitchCommand &
-    Readonly<{ reason: CandidateReviewRejectionReason }>;
+    Readonly<{
+      /** PRO-518. A switch to rejected is a rejection, so it takes a
+       * rejection's reasons: any number of distinct picks in pick order with
+       * an optional note, or a custom reason when nothing was picked. */
+      reason: CandidateReviewRejectionReasons;
+    }>;
 
 export type CandidateDecisionSwitchReceipt = CandidateApprovalReceipt &
   Readonly<{

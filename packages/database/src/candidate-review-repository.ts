@@ -1,7 +1,8 @@
 import { criterionVerdictCorrectionVerdicts } from "@provena/application";
 import {
   validateCandidateReviewApprovalReason,
-  validateCandidateReviewRejectionReason,
+  validateCandidateReviewRejectionReasons,
+  type CandidateReviewRejectionReasons,
 } from "@provena/domain";
 import type {
   CandidateReviewPort,
@@ -83,6 +84,30 @@ export const correctionsJson = (
       humanVerdict: correction.humanVerdict,
       note: correction.note,
     })),
+  );
+/** The picks in the five-key shape the database accepts, in pick order. A
+ * custom reason is the empty list; its text travels as the note. */
+export const rejectionReasonsJson = (reason: CandidateReviewRejectionReasons) =>
+  JSON.stringify(
+    reason.kind === "custom"
+      ? []
+      : reason.reasons.map((pick) =>
+          pick.kind === "standard"
+            ? {
+                kind: "standard",
+                code: pick.code,
+                catalogVersion: pick.catalogVersion,
+                itemId: null,
+                versionId: null,
+              }
+            : {
+                kind: "brain",
+                code: null,
+                catalogVersion: null,
+                itemId: pick.itemId,
+                versionId: pick.versionId,
+              },
+        ),
   );
 function row(value: unknown) {
   if (!Array.isArray(value) || value.length !== 1 || !rec(value[0]))
@@ -251,9 +276,14 @@ export function createCandidateReviewRepository(
     },
     async rejectReviewedCandidate(command: RejectReviewedCandidateCommand) {
       try {
-        const validatedReason = validateCandidateReviewRejectionReason(
-          command.reason,
-        );
+        const validatedReason = validateCandidateReviewRejectionReasons({
+          reasons:
+            command.reason.kind === "picked" ? command.reason.reasons : [],
+          text:
+            command.reason.kind === "picked"
+              ? command.reason.note
+              : command.reason.text,
+        });
         if (
           !valid(command) ||
           [
@@ -268,12 +298,13 @@ export function createCandidateReviewRepository(
             command.expectedReviewDisposition !== "skipped") ||
           !contextValid(command.context) ||
           !correctionsValid(command.criterionCorrections) ||
-          !validatedReason.ok
+          !validatedReason.ok ||
+          validatedReason.value.kind !== command.reason.kind
         )
           return Object.freeze({ outcome: "invalid_request" as const });
         const reason = validatedReason.value;
         const rows =
-          await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${reason.kind}::text,${reason.kind === "standard" ? reason.code : null}::text,${reason.kind === "standard" ? reason.catalogVersion : null}::integer,${reason.kind === "brain" ? reason.itemId : null}::uuid,${reason.kind === "brain" ? reason.versionId : null}::uuid,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb,${correctionsJson(command)}::jsonb)`;
+          await execute`select outcome,receipt_json as "receiptJson" from private.reject_reviewed_candidate(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewDisposition}::text,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${rejectionReasonsJson(reason)}::jsonb,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb,${correctionsJson(command)}::jsonb)`;
         const r = row(rows);
         if (r.outcome === "rejected" || r.outcome === "replayed") {
           const receipt: CandidateRejectionReceipt | null = decisionReceipt(

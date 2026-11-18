@@ -8,9 +8,12 @@ import {
 import {
   candidateReviewApprovalReasonCodes,
   candidateReviewApprovalReasonLabels,
+  candidateReviewRejectionReasonSeparator,
+  candidateReviewStandardReasonCodes,
   candidateReviewStandardReasonLabels,
   validateCandidateReviewApprovalReason,
-  validateCandidateReviewRejectionReason,
+  validateCandidateReviewRejectionReasons,
+  type CandidateReviewRejectionReasons,
 } from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -26,6 +29,10 @@ import {
   criterionCorrectionsField,
   parseCriterionCorrections,
 } from "@/features/roles/criterion-verdict-corrections";
+import {
+  parseRejectionReasons,
+  rejectionReasonsField,
+} from "@/features/roles/candidate-rejection-reasons";
 import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-results-view-model";
 
 /**
@@ -41,6 +48,10 @@ import type { SourcingResultsDecisionView } from "@/features/roles/sourcing-resu
  *
  * PRO-346: an approval states its reason as a rejection does. The dialog posts
  * the tags in pick order, comma-joined, with the catalogue version and the note.
+ *
+ * PRO-518: a rejection carries any number of reasons, standards and Role Brain
+ * anti-patterns mixed, as one JSON field in pick order, plus an optional note
+ * (`reasonText`); with no reason, the text is a custom reason.
  *
  * PRO-347: both also carry the Member's per-criterion verdict corrections as
  * one JSON field, `"[]"` when there are none. The database checks each against
@@ -95,23 +106,11 @@ const approvalSchema = schema.extend({
   reasonCatalogVersion: z.string(),
   reasonText: z.string(),
 });
-const rejectionCommonKeys = new Set([...keys, "reasonKind", "reasonText"]);
-const rejectionStandardKeys = new Set([
-  ...rejectionCommonKeys,
-  "reasonCode",
-  "reasonCatalogVersion",
-]);
-const rejectionBrainKeys = new Set([
-  ...rejectionCommonKeys,
-  "reasonItemId",
-  "reasonVersionId",
-]);
-const rejectionCommonSchema = schema
-  .extend({
-    reasonKind: z.enum(["standard", "brain", "custom"]),
-    reasonText: z.string(),
-  })
-  .passthrough();
+const rejectionKeys = new Set([...keys, rejectionReasonsField, "reasonText"]);
+const rejectionSchema = schema.extend({
+  [rejectionReasonsField]: z.string(),
+  reasonText: z.string(),
+});
 
 export async function existingDecision(
   database: Database,
@@ -266,6 +265,21 @@ export async function submitCandidateApproval(
   }
 }
 
+/** The words saved for a rejection. A Role Brain reason's text is not known
+ * here (the command snapshots it from the item), so a rejection that cites one
+ * has none and the dialog fills it from the items it offered. */
+export function savedReasonText(
+  reason: CandidateReviewRejectionReasons,
+): string | null {
+  if (reason.kind === "custom") return reason.text;
+  const labels: string[] = [];
+  for (const pick of reason.reasons) {
+    if (pick.kind !== "standard") return null;
+    labels.push(candidateReviewStandardReasonLabels[pick.code]);
+  }
+  return labels.join(candidateReviewRejectionReasonSeparator);
+}
+
 export async function submitCandidateRejection(
   formData: FormData,
   options: CandidateDecisionSubmissionOptions,
@@ -273,65 +287,36 @@ export async function submitCandidateRejection(
   const submitted = Array.from(formData.keys()).filter(
     (key) => !key.startsWith("$ACTION_"),
   );
-  const kind = formData.get("reasonKind");
-  const expectedKeys =
-    kind === "standard"
-      ? rejectionStandardKeys
-      : kind === "brain"
-        ? rejectionBrainKeys
-        : kind === "custom"
-          ? rejectionCommonKeys
-          : null;
   if (
-    expectedKeys === null ||
-    submitted.length !== expectedKeys.size ||
+    submitted.length !== rejectionKeys.size ||
     submitted.some(
-      (key) => !expectedKeys.has(key) || formData.getAll(key).length !== 1,
+      (key) => !rejectionKeys.has(key) || formData.getAll(key).length !== 1,
     )
   )
     return { status: "error", code: "invalid" };
-  const raw = Object.fromEntries(
-    submitted.map((key) => [key, formData.get(key)]),
+  const common = rejectionSchema.safeParse(
+    Object.fromEntries(submitted.map((key) => [key, formData.get(key)])),
   );
-  const common = rejectionCommonSchema.safeParse(raw);
   if (!common.success) return { status: "error", code: "invalid" };
   const criterionCorrections = parseCriterionCorrections(
     common.data.criterionCorrections,
   );
-  if (criterionCorrections === null)
+  const picks = parseRejectionReasons(common.data.rejectionReasons);
+  if (criterionCorrections === null || picks === null)
     return { status: "error", code: "invalid" };
-  let reasonInput;
-  if (common.data.reasonKind === "standard") {
-    if (typeof raw.reasonCode !== "string")
-      return { status: "error", code: "invalid" };
-    reasonInput = {
-      kind: "standard" as const,
-      code: raw.reasonCode,
-      catalogVersion: Number(raw.reasonCatalogVersion),
-      note: common.data.reasonText,
-    };
-  } else if (common.data.reasonKind === "brain") {
-    if (
-      typeof raw.reasonItemId !== "string" ||
-      typeof raw.reasonVersionId !== "string"
-    )
-      return { status: "error", code: "invalid" };
-    reasonInput = {
-      kind: "brain" as const,
-      itemId: raw.reasonItemId,
-      versionId: raw.reasonVersionId,
-      note: common.data.reasonText,
-    };
-  } else {
-    reasonInput = { kind: "custom" as const, text: common.data.reasonText };
-  }
-  const reason = validateCandidateReviewRejectionReason(reasonInput);
+  const reason = validateCandidateReviewRejectionReasons({
+    reasons: picks,
+    text: common.data.reasonText,
+  });
   if (!reason.ok) return { status: "error", code: "reason" };
-  // A rejection has one pick, so the first reason is that pick, or none for a
-  // Role Brain or custom reason.
+  // The first pick is the Member's own, even if it was unpicked later, so it
+  // need not be among the saved reasons; it is a standard's code, or none when
+  // the first pick was a Role Brain item or nothing was picked.
   if (
-    common.data.contextFirstReasonCode !==
-    (reason.value.kind === "standard" ? reason.value.code : "")
+    common.data.contextFirstReasonCode !== "" &&
+    !(candidateReviewStandardReasonCodes as readonly string[]).includes(
+      common.data.contextFirstReasonCode,
+    )
   )
     return { status: "error", code: "invalid" };
   if (!options.allowedVersions.includes(common.data.contextSchemaVersion))
@@ -399,20 +384,13 @@ export async function submitCandidateRejection(
       return { status: "error", code: "refused" };
     }
     if (!("receipt" in result)) return { status: "error", code: "unavailable" };
-    // A Role Brain reason's text is not known here (the command snapshots it
-    // from the item); the dialog fills it from the item it offered.
     saved = Object.freeze({
       action: "reject" as const,
       actorDisplayName: actor.displayName,
       actorMemberId: result.receipt.actorMemberId,
       note: reason.value.kind === "custom" ? null : reason.value.note,
       occurredAt: result.receipt.occurredAt.toISOString(),
-      reasonText:
-        reason.value.kind === "custom"
-          ? reason.value.text
-          : reason.value.kind === "standard"
-            ? candidateReviewStandardReasonLabels[reason.value.code]
-            : null,
+      reasonText: savedReasonText(reason.value),
     });
     return { status: "success", decision: saved };
   } catch {

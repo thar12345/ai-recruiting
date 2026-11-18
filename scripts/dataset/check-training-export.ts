@@ -263,6 +263,29 @@ export function assertSeededBundle(
     "a version 5 context lost its view or carries its conversation, tool call, source or proposal",
   );
 
+  const feedback = readJsonl(root, "tables/feedback.jsonl");
+  const exportedReasons = feedback.flatMap((row) =>
+    isRecord(row.structured_feedback_json) &&
+    Array.isArray(row.structured_feedback_json.reasons)
+      ? [row.structured_feedback_json.reasons]
+      : [],
+  );
+  check(
+    exportedReasons.some((reasons) => reasons.length >= 2),
+    "no rejection that cites several reasons is exported",
+  );
+  check(
+    exportedReasons.every((reasons) =>
+      reasons.every(
+        (pick) =>
+          isRecord(pick) &&
+          Object.keys(pick).sort().join(",") ===
+            "catalogVersion,code,itemId,kind,versionId",
+      ),
+    ),
+    "an exported reason carries more than its kind, code, version and ids",
+  );
+
   const profiles = readJsonl(root, "tables/profiles.jsonl");
   check(profiles.length > 0, "no profile was exported");
   check(

@@ -948,8 +948,20 @@ async function decide(
     `${step} reject`,
     `select outcome from private.reject_reviewed_candidate(
        $1,$2,$3,$4,$5,$6,$7,$8,$9::bigint,$10,$11,$12,
-       'standard','too_senior',1,null,null,null,$13::jsonb,null)`,
-    [...common(second), JSON.stringify(decisionContext(provider, 2))],
+       $13::jsonb,null,$14::jsonb,null)`,
+    [
+      ...common(second),
+      JSON.stringify(
+        ["too_senior", "wrong_industry"].map((code) => ({
+          catalogVersion: 1,
+          code,
+          itemId: null,
+          kind: "standard",
+          versionId: null,
+        })),
+      ),
+      JSON.stringify(decisionContext(provider, 2)),
+    ],
   );
   if (rejected[0]?.outcome !== "rejected") {
     throw seedError(`${step} reject`, String(rejected[0]?.outcome));

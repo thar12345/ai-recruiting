@@ -209,10 +209,11 @@ describe("the candidate decisions executor", () => {
       expectedReviewDisposition: "skipped",
       profileSnapshotId: items[1]?.profileSnapshotId,
       reason: {
-        catalogVersion: 1,
-        code: "wrong_industry",
-        kind: "standard",
+        kind: "picked",
         note: null,
+        reasons: [
+          { catalogVersion: 1, code: "wrong_industry", kind: "standard" },
+        ],
       },
       resultId: items[1]?.resultId,
       roleId: ids.roleA,

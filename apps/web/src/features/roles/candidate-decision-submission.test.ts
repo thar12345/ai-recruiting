@@ -743,8 +743,17 @@ describe("submitCandidateApproval", () => {
   );
 });
 
+type RejectionPickFixture =
+  | Readonly<{ kind: "standard"; code: string }>
+  | Readonly<{ kind: "brain"; itemId: string; versionId: string }>;
+
 function rejectionForm(
   reason:
+    | Readonly<{
+        kind: "picked";
+        picks: readonly RejectionPickFixture[];
+        note?: string;
+      }>
     | Readonly<{ kind: "standard"; code: string; note?: string }>
     | Readonly<{
         kind: "brain";
@@ -755,17 +764,31 @@ function rejectionForm(
     | Readonly<{ kind: "custom"; text: string }>,
 ) {
   const submitted = form();
-  submitted.set("reasonKind", reason.kind);
-  if (reason.kind === "standard") {
-    submitted.set("reasonCode", reason.code);
-    submitted.set("contextFirstReasonCode", reason.code);
-    submitted.set("reasonCatalogVersion", "1");
-    submitted.set("reasonText", reason.note ?? "");
-  } else if (reason.kind === "brain") {
-    submitted.set("reasonItemId", reason.itemId);
-    submitted.set("reasonVersionId", reason.versionId);
-    submitted.set("reasonText", reason.note ?? "");
-  } else submitted.set("reasonText", reason.text);
+  const picks: RejectionPickFixture[] =
+    reason.kind === "picked"
+      ? [...reason.picks]
+      : reason.kind === "custom"
+        ? []
+        : [reason];
+  const first = picks[0];
+  submitted.set(
+    "rejectionReasons",
+    JSON.stringify(
+      picks.map((pick) =>
+        pick.kind === "standard"
+          ? { kind: "standard", code: pick.code, catalogVersion: 1 }
+          : { kind: "brain", itemId: pick.itemId, versionId: pick.versionId },
+      ),
+    ),
+  );
+  submitted.set(
+    "contextFirstReasonCode",
+    first?.kind === "standard" ? first.code : "",
+  );
+  submitted.set(
+    "reasonText",
+    reason.kind === "custom" ? reason.text : (reason.note ?? ""),
+  );
   return submitted;
 }
 
@@ -812,9 +835,8 @@ describe("submitCandidateRejection", () => {
         note: " Context ",
       }),
       {
-        kind: "standard",
-        code: "too_senior",
-        catalogVersion: 1,
+        kind: "picked",
+        reasons: [{ kind: "standard", code: "too_senior", catalogVersion: 1 }],
         note: "Context",
       },
       { reasonText: "Too senior", note: "Context" },
@@ -824,9 +846,10 @@ describe("submitCandidateRejection", () => {
       "standard without a note",
       rejectionForm({ kind: "standard", code: "wrong_industry" }),
       {
-        kind: "standard",
-        code: "wrong_industry",
-        catalogVersion: 1,
+        kind: "picked",
+        reasons: [
+          { kind: "standard", code: "wrong_industry", catalogVersion: 1 },
+        ],
         note: null,
       },
       { reasonText: "Wrong industry", note: null },
@@ -841,9 +864,10 @@ describe("submitCandidateRejection", () => {
         note: "Because",
       }),
       {
-        kind: "brain",
-        itemId: brainItemId,
-        versionId: brainVersionId,
+        kind: "picked",
+        reasons: [
+          { kind: "brain", itemId: brainItemId, versionId: brainVersionId },
+        ],
         note: "Because",
       },
       { reasonText: null, note: "Because" },
@@ -968,28 +992,150 @@ describe("submitCandidateRejection", () => {
     );
   });
 
-  it("refuses a first reason that is not the pick", async () => {
-    const wrongStandard = rejectionForm({
-      kind: "standard",
-      code: "too_senior",
+  it("accepts a first reason that was picked and later unpicked, and refuses one that is not a standard", async () => {
+    const unpicked = rejectionForm({ kind: "standard", code: "too_senior" });
+    unpicked.set("contextFirstReasonCode", "too_junior");
+    await expect(submitRejection(idle, unpicked)).resolves.toMatchObject({
+      status: "success",
     });
-    wrongStandard.set("contextFirstReasonCode", "too_junior");
-    await expect(submitRejection(idle, wrongStandard)).resolves.toEqual({
-      status: "error",
-      code: "invalid",
+    expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        context: { ...context, firstReasonCode: "too_junior" },
+      }),
+    );
+    mocks.rejectReviewedCandidate.mockClear();
+    for (const first of ["strong_trajectory", "Too Senior"]) {
+      const invalid = rejectionForm({ kind: "custom", text: "Reason" });
+      invalid.set("contextFirstReasonCode", first);
+      await expect(submitRejection(idle, invalid)).resolves.toEqual({
+        status: "error",
+        code: "invalid",
+      });
+    }
+    expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
+  });
+
+  it("saves several reasons in pick order with a note", async () => {
+    await expect(
+      submitRejection(
+        idle,
+        rejectionForm({
+          kind: "picked",
+          note: " Context ",
+          picks: [
+            { kind: "standard", code: "wrong_industry" },
+            { kind: "standard", code: "too_senior" },
+          ],
+        }),
+      ),
+    ).resolves.toEqual({
+      status: "success",
+      decision: {
+        action: "reject",
+        actorDisplayName: "Synthetic Operator",
+        actorMemberId: actor.id,
+        occurredAt: "2026-09-21T00:00:00.000Z",
+        note: "Context",
+        reasonText: "Wrong industry; Too senior",
+      },
     });
-    const customWithFirst = rejectionForm({ kind: "custom", text: "Reason" });
-    customWithFirst.set("contextFirstReasonCode", "too_senior");
-    await expect(submitRejection(idle, customWithFirst)).resolves.toEqual({
+    expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        context: { ...context, firstReasonCode: "wrong_industry" },
+        reason: {
+          kind: "picked",
+          note: "Context",
+          reasons: [
+            { kind: "standard", code: "wrong_industry", catalogVersion: 1 },
+            { kind: "standard", code: "too_senior", catalogVersion: 1 },
+          ],
+        },
+      }),
+    );
+  });
+
+  it("leaves the words to the dialog when a reason cites a Role Brain item, and names no first reason for it", async () => {
+    await expect(
+      submitRejection(
+        idle,
+        rejectionForm({
+          kind: "picked",
+          picks: [
+            { kind: "brain", itemId: brainItemId, versionId: brainVersionId },
+            { kind: "standard", code: "too_senior" },
+          ],
+        }),
+      ),
+    ).resolves.toMatchObject({
+      status: "success",
+      decision: { reasonText: null, note: null },
+    });
+    expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        context: { ...context, firstReasonCode: null },
+      }),
+    );
+  });
+
+  it.each([
+    [
+      "a repeated standard",
+      [
+        { kind: "standard", code: "too_senior" },
+        { kind: "standard", code: "too_senior" },
+      ] as const,
+    ],
+    [
+      "an unknown standard",
+      [{ kind: "standard", code: "wrong_location" }] as const,
+    ],
+    [
+      "Role Brain items pinned to different versions",
+      [
+        { kind: "brain", itemId: brainItemId, versionId: brainVersionId },
+        {
+          kind: "brain",
+          itemId: "00000000-0000-4000-8000-000000000403",
+          versionId: "00000000-0000-4000-8000-000000000404",
+        },
+      ] as const,
+    ],
+  ])("refuses %s before the database", async (_label, picks) => {
+    await expect(
+      submitRejection(idle, rejectionForm({ kind: "picked", picks })),
+    ).resolves.toEqual({ status: "error", code: "reason" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a note longer than 2,000 characters with picks", async () => {
+    await expect(
+      submitRejection(
+        idle,
+        rejectionForm({
+          kind: "standard",
+          code: "too_senior",
+          note: "x".repeat(2_001),
+        }),
+      ),
+    ).resolves.toEqual({ status: "error", code: "reason" });
+  });
+
+  it("refuses the single-reason fields of an earlier build", async () => {
+    const old = form();
+    old.set("reasonKind", "standard");
+    old.set("reasonCode", "too_senior");
+    old.set("reasonCatalogVersion", "1");
+    old.set("reasonText", "");
+    await expect(submitRejection(idle, old)).resolves.toEqual({
       status: "error",
       code: "invalid",
     });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
   });
 
-  it("rejects a missing reason kind and a duplicated field", async () => {
+  it("rejects a missing reason list and a duplicated field", async () => {
     const missing = rejectionForm({ kind: "custom", text: "Reason" });
-    missing.delete("reasonKind");
+    missing.delete("rejectionReasons");
     await expect(submitRejection(idle, missing)).resolves.toEqual({
       status: "error",
       code: "invalid",

@@ -78,12 +78,24 @@ const approveCommand = { ...baseCommand, reason: approvalReason };
 const rejectCommand = {
   ...baseCommand,
   reason: {
-    kind: "standard" as const,
-    code: "too_senior" as const,
-    catalogVersion: 1 as const,
+    kind: "picked" as const,
+    reasons: [
+      {
+        kind: "standard" as const,
+        code: "too_senior" as const,
+        catalogVersion: 1 as const,
+      },
+    ] as const,
     note: "Too senior for the band",
   },
 };
+const standardPick = (code: string) => ({
+  kind: "standard",
+  code,
+  catalogVersion: 1,
+  itemId: null,
+  versionId: null,
+});
 function receipt(overrides: Record<string, unknown> = {}) {
   return {
     roleId: ids.roleId,
@@ -333,11 +345,7 @@ describe("switch to rejected database boundary", () => {
         rejectCommand.expectedReviewActionId,
         rejectCommand.idempotencyKey,
         rejectCommand.correlationId,
-        "standard",
-        "too_senior",
-        1,
-        null,
-        null,
+        JSON.stringify([standardPick("too_senior")]),
         "Too senior for the band",
         JSON.stringify(packPanelContext),
         JSON.stringify([correction]),
@@ -345,26 +353,43 @@ describe("switch to rejected database boundary", () => {
     },
   );
 
-  it("sends a Role Brain reason as its item and version, and custom wording as the text", async () => {
-    const brain = repository([{ outcome: "rejected", receiptJson: receipt() }]);
-    await brain.port.switchReviewedCandidateToRejected({
+  it("sends several picks in pick order across standards and Role Brain reasons", async () => {
+    const several = repository([
+      { outcome: "rejected", receiptJson: receipt() },
+    ]);
+    await several.port.switchReviewedCandidateToRejected({
       ...rejectCommand,
       reason: {
-        kind: "brain",
-        itemId: ids.criterionId,
-        versionId: ids.otherResultId,
+        kind: "picked",
+        reasons: [
+          {
+            kind: "brain",
+            itemId: ids.criterionId,
+            versionId: ids.otherResultId,
+          },
+          { kind: "standard", code: "too_junior", catalogVersion: 1 },
+        ],
         note: null,
       },
     });
-    expect(brain.execute.mock.calls[0]?.slice(13, 20)).toEqual([
-      "brain",
-      null,
-      null,
-      ids.criterionId,
-      ids.otherResultId,
+    expect(several.execute.mock.calls[0]?.slice(13, 17)).toEqual([
+      JSON.stringify([
+        {
+          kind: "brain",
+          code: null,
+          catalogVersion: null,
+          itemId: ids.criterionId,
+          versionId: ids.otherResultId,
+        },
+        standardPick("too_junior"),
+      ]),
       null,
       JSON.stringify(packPanelContext),
+      JSON.stringify([correction]),
     ]);
+  });
+
+  it("sends custom wording as the empty list and the text", async () => {
     const custom = repository([
       { outcome: "rejected", receiptJson: receipt() },
     ]);
@@ -372,20 +397,34 @@ describe("switch to rejected database boundary", () => {
       ...rejectCommand,
       reason: { kind: "custom", text: "Left the area" },
     });
-    expect(custom.execute.mock.calls[0]?.slice(13, 20)).toEqual([
-      "custom",
-      null,
-      null,
-      null,
-      null,
+    expect(custom.execute.mock.calls[0]?.slice(13, 17)).toEqual([
+      "[]",
       "Left the area",
       JSON.stringify(packPanelContext),
+      JSON.stringify([correction]),
     ]);
   });
 
   it.each([
     ...malformed,
-    { reason: { kind: "standard", code: "invented", catalogVersion: 1 } },
+    {
+      reason: {
+        kind: "picked",
+        reasons: [{ kind: "standard", code: "invented", catalogVersion: 1 }],
+        note: null,
+      },
+    },
+    {
+      reason: {
+        kind: "picked",
+        reasons: [
+          { kind: "standard", code: "too_senior", catalogVersion: 1 },
+          { kind: "standard", code: "too_senior", catalogVersion: 1 },
+        ],
+        note: null,
+      },
+    },
+    { reason: { kind: "picked", reasons: [], note: "Only a note" } },
     { reason: { kind: "custom", text: " " } },
     { reason: { kind: "unknown" } },
   ])(

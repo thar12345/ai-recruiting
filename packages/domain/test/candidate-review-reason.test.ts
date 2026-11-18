@@ -5,10 +5,12 @@ import {
   candidateReviewApprovalReasonLabels,
   candidateReviewReasonTextMaxLength,
   candidateReviewReasonCatalogVersion,
+  candidateReviewRejectionReasonSeparator,
   candidateReviewRejectionStandardsVersion,
   candidateReviewStandardReasonCodes,
   validateCandidateReviewApprovalReason,
   validateCandidateReviewRejectionReason,
+  validateCandidateReviewRejectionReasons,
 } from "../src/candidate-review-reason.js";
 
 describe("candidate review rejection reasons", () => {
@@ -92,6 +94,179 @@ describe("candidate review rejection reasons", () => {
         text: "😀".repeat(candidateReviewReasonTextMaxLength),
       }).ok,
     ).toBe(true);
+  });
+});
+
+describe("candidate review rejection with several reasons", () => {
+  const itemA = "11111111-1111-4111-8111-111111111111";
+  const itemB = "33333333-3333-4333-8333-333333333333";
+  const version = "22222222-2222-4222-8222-222222222222";
+  const standard = (code: string, catalogVersion = 1) =>
+    ({ kind: "standard", code, catalogVersion }) as const;
+  const brain = (itemId: string, versionId = version) =>
+    ({ kind: "brain", itemId, versionId }) as const;
+  const reject = (
+    reasons: Parameters<
+      typeof validateCandidateReviewRejectionReasons
+    >[0]["reasons"],
+    text: string | null = null,
+  ) => validateCandidateReviewRejectionReasons({ reasons, text });
+
+  it("joins labels with a semicolon and a space", () => {
+    expect(candidateReviewRejectionReasonSeparator).toBe("; ");
+  });
+
+  it("keeps the pick order across standards and Role Brain items", () => {
+    expect(
+      reject(
+        [
+          brain(itemA),
+          standard("too_senior"),
+          brain(itemB),
+          standard("wrong_industry"),
+        ],
+        "  Context  ",
+      ),
+    ).toEqual({
+      ok: true,
+      value: {
+        kind: "picked",
+        reasons: [
+          { kind: "brain", itemId: itemA, versionId: version },
+          { kind: "standard", code: "too_senior", catalogVersion: 1 },
+          { kind: "brain", itemId: itemB, versionId: version },
+          { kind: "standard", code: "wrong_industry", catalogVersion: 1 },
+        ],
+        note: "Context",
+      },
+    });
+  });
+
+  it("accepts one pick with no note and every standard together", () => {
+    expect(reject([standard("too_junior")])).toEqual({
+      ok: true,
+      value: {
+        kind: "picked",
+        reasons: [{ kind: "standard", code: "too_junior", catalogVersion: 1 }],
+        note: null,
+      },
+    });
+    expect(
+      reject(candidateReviewStandardReasonCodes.map((code) => standard(code)))
+        .ok,
+    ).toBe(true);
+  });
+
+  it("has no count limit beyond distinctness", () => {
+    const items = Array.from(
+      { length: 40 },
+      (_, index) =>
+        `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, "0")}`,
+    );
+    const result = reject([
+      ...candidateReviewStandardReasonCodes.map((code) => standard(code)),
+      ...items.map((itemId) => brain(itemId)),
+    ]);
+    expect(
+      result.ok &&
+        result.value.kind === "picked" &&
+        result.value.reasons.length,
+    ).toBe(45);
+  });
+
+  it("treats text with no pick as a custom reason", () => {
+    expect(reject([], "  Not enough ownership  ")).toEqual({
+      ok: true,
+      value: { kind: "custom", text: "Not enough ownership" },
+    });
+  });
+
+  it.each([null, "", " \t\n ", "\u00a0\u2003"])(
+    "requires a pick or text (%j)",
+    (text) => {
+      expect(reject([], text)).toEqual({ ok: false, code: "reason_required" });
+    },
+  );
+
+  it("treats a blank note on picks as no note", () => {
+    expect(reject([standard("too_senior")], " \u00a0 ")).toEqual({
+      ok: true,
+      value: {
+        kind: "picked",
+        reasons: [{ kind: "standard", code: "too_senior", catalogVersion: 1 }],
+        note: null,
+      },
+    });
+  });
+
+  it("refuses unknown standards, a wrong catalogue version and malformed items", () => {
+    expect(reject([standard("wrong_location")])).toEqual({
+      ok: false,
+      code: "unknown_standard",
+    });
+    expect(
+      reject([standard("too_senior", candidateReviewReasonCatalogVersion)]),
+    ).toEqual({ ok: false, code: "unknown_standard" });
+    expect(reject([brain("not-an-id")])).toEqual({
+      ok: false,
+      code: "invalid_brain_source",
+    });
+    expect(reject([brain(itemA, "not-a-version")])).toEqual({
+      ok: false,
+      code: "invalid_brain_source",
+    });
+    expect(
+      reject([{ kind: "custom" } as unknown as ReturnType<typeof standard>]),
+    ).toEqual({ ok: false, code: "invalid_brain_source" });
+  });
+
+  it("refuses a repeated standard and a repeated item in any letter case", () => {
+    expect(reject([standard("too_senior"), standard("too_senior")])).toEqual({
+      ok: false,
+      code: "duplicate_reason",
+    });
+    expect(
+      reject([
+        brain("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+        brain("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"),
+      ]),
+    ).toEqual({ ok: false, code: "duplicate_reason" });
+  });
+
+  it("refuses Role Brain items pinned to different versions", () => {
+    expect(
+      reject([
+        brain(itemA),
+        brain(itemB, "44444444-4444-4444-8444-444444444444"),
+      ]),
+    ).toEqual({ ok: false, code: "invalid_brain_source" });
+  });
+
+  it("rejects rather than truncating an overlong note or custom reason", () => {
+    const long = "x".repeat(candidateReviewReasonTextMaxLength + 1);
+    expect(reject([standard("too_senior")], long)).toEqual({
+      ok: false,
+      code: "text_too_long",
+    });
+    expect(reject([], long)).toEqual({ ok: false, code: "text_too_long" });
+    expect(
+      reject([], "\u{1F600}".repeat(candidateReviewReasonTextMaxLength)).ok,
+    ).toBe(true);
+  });
+
+  it("refuses input that is not a list or text", () => {
+    expect(
+      validateCandidateReviewRejectionReasons({
+        reasons: "too_senior" as unknown as [],
+        text: null,
+      }),
+    ).toEqual({ ok: false, code: "reason_required" });
+    expect(
+      validateCandidateReviewRejectionReasons({
+        reasons: [],
+        text: 5 as unknown as string,
+      }),
+    ).toEqual({ ok: false, code: "reason_required" });
   });
 });
 

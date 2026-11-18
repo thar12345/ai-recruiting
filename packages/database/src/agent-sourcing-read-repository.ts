@@ -880,9 +880,6 @@ function readCounts(value: unknown): AgentSourcingDecisionCounts {
   });
 }
 
-const totalOf = (counts: AgentSourcingDecisionCounts) =>
-  counts.agentBatch + counts.oneByOne;
-
 function readFeedback(value: unknown): AgentSourcingFeedback {
   if (!isRecord(value) || !hasExactKeys(value, feedbackKeys)) {
     throw new Error("Invalid sourcing feedback.");
@@ -930,21 +927,21 @@ function readFeedback(value: unknown): AgentSourcingFeedback {
   });
   const codes = standardReasons.map((reason) => reason.code);
   const items = brainReasons.map((reason) => reason.itemId);
-  // Every reason counts a rejection, so no kind can hold more than were rejected.
-  const reasoned =
-    standardReasons.reduce(
-      (total, reason) => total + totalOf(reason.counts),
-      0,
-    ) +
-    brainReasons.reduce((total, reason) => total + totalOf(reason.counts), 0) +
-    totalOf(customCounts);
+  // A rejection can cite several reasons, so the reasons of all kinds can total
+  // more than the rejections. Each single reason and the custom reasons are cited
+  // at most once per rejection, so none can exceed the rejections of its split.
+  const withinRejected = (
+    counts: Readonly<{ agentBatch: number; oneByOne: number }>,
+  ) =>
+    counts.agentBatch <= rejected.agentBatch &&
+    counts.oneByOne <= rejected.oneByOne;
   if (
     runCount < 1 ||
     new Set(codes).size !== codes.length ||
     new Set(items).size !== items.length ||
-    reasoned > totalOf(rejected) ||
-    customCounts.agentBatch > rejected.agentBatch ||
-    customCounts.oneByOne > rejected.oneByOne
+    !withinRejected(customCounts) ||
+    !standardReasons.every((reason) => withinRejected(reason.counts)) ||
+    !brainReasons.every((reason) => withinRejected(reason.counts))
   ) {
     throw new Error("Sourcing feedback counts do not add up.");
   }

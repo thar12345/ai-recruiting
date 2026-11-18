@@ -1134,6 +1134,22 @@ describe("the agent sourcing feedback repository", () => {
     ]);
   });
 
+  it("accepts reasons that total more than the rejections, because a rejection can cite several", async () => {
+    const multi = feedbackJson({
+      brainReasons: [{ counts: counts(2), itemId, text: "Agency recruiters" }],
+      customCounts: counts(1),
+      decided: { approved: counts(0), rejected: counts(3, 1) },
+      standardReasons: [
+        { code: "too_senior", counts: counts(3, 1) },
+        { code: "too_junior", counts: counts(2, 1) },
+        { code: "wrong_industry", counts: counts(1, 1) },
+      ],
+    });
+    expect(
+      await create(executor(loaded(multi))).loadAgentSourcingFeedback(command),
+    ).toEqual({ feedback: multi, outcome: "loaded" });
+  });
+
   it("sends the run asked for and expects that run back", async () => {
     const execute = executor(loaded());
     await create(execute).loadAgentSourcingFeedback({
@@ -1281,6 +1297,39 @@ describe("the agent sourcing feedback repository", () => {
     ["a negative count", loaded(feedbackJson({ customCounts: counts(-1) }))],
     ["a fractional count", loaded(feedbackJson({ customCounts: counts(1.5) }))],
     ["no search covered", loaded(feedbackJson({ runCount: 0 }))],
+    [
+      "a standard reason cited more often than there are rejections",
+      loaded(
+        feedbackJson({
+          decided: { approved: counts(0), rejected: counts(2, 2) },
+          standardReasons: [{ code: "too_senior", counts: counts(3, 0) }],
+          brainReasons: [],
+          customCounts: counts(0),
+        }),
+      ),
+    ],
+    [
+      "a standard reason cited more often in bulk than there are bulk rejections",
+      loaded(
+        feedbackJson({
+          decided: { approved: counts(0), rejected: counts(4, 1) },
+          standardReasons: [{ code: "too_senior", counts: counts(1, 2) }],
+          brainReasons: [],
+          customCounts: counts(0),
+        }),
+      ),
+    ],
+    [
+      "a Role Brain reason cited more often than there are rejections",
+      loaded(
+        feedbackJson({
+          decided: { approved: counts(0), rejected: counts(1, 0) },
+          standardReasons: [],
+          brainReasons: [{ counts: counts(2), itemId, text: "a" }],
+          customCounts: counts(0),
+        }),
+      ),
+    ],
     [
       "more reasons than rejections",
       loaded(

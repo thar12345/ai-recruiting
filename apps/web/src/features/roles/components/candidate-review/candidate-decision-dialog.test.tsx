@@ -419,40 +419,194 @@ describe("verdict corrections", () => {
     });
     const dialog = await screen.findByRole("dialog");
     await press(dialog, "Too senior");
+    await press(dialog, "Save");
     expect(posted().criterionCorrections).toBe(common.criterionCorrections);
   });
 });
 
+const brainItemA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const brainItemB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const brainVersion = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const brainReasons = Object.freeze({
+  ...reasons,
+  brain: Object.freeze([
+    {
+      itemId: brainItemA,
+      stableKey: "moves_too_often",
+      text: "Moves too often",
+    },
+    { itemId: brainItemB, stableKey: "agency_only", text: "Agency only" },
+  ]),
+  brainVersionId: brainVersion,
+});
+
+function renderRejectWith(
+  offered: typeof brainReasons | typeof reasons,
+  seed?: FormData,
+) {
+  return renderWithIntl(
+    <CandidateDecisionDialog
+      actor={decisionActor}
+      common={common}
+      onConfirm={onConfirm}
+      readShownAt={() => "1790000000000"}
+      reasons={offered}
+      seed={seed}
+      variant="reject"
+    />,
+  );
+}
+
+async function openReject() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+  });
+  return screen.findByRole("dialog");
+}
+
 describe("CandidateDecisionDialog reject variant", () => {
-  it("posts the standard as the first reason with the dialog's open time", async () => {
-    renderReject(() => "1790000000000");
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
-    });
-    const dialog = await screen.findByRole("dialog");
-    await press(dialog, "Too senior");
-    const rejection = posted();
-    expect(rejection).toMatchObject({
-      reasonKind: "standard",
-      reasonCode: "too_senior",
-      reasonCatalogVersion: "1",
-      contextFirstReasonCode: "too_senior",
-    });
-    expect(Number(rejection.contextDialogOpenedAt)).toBeGreaterThan(1.7e12);
+  it("opens with nothing picked, Save disabled and the first reason focused", async () => {
+    renderReject();
+    const dialog = await openReject();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Too senior" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(dialog).getByText(englishMessages.Product.rejection.saveHint),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      ).toHaveFocus(),
+    );
   });
 
-  it("posts no first reason for a custom reason", async () => {
+  it("describes the reasons by the keyboard hint and the disabled Save by its hint", async () => {
     renderReject();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const dialog = await openReject();
+    const group = within(dialog).getByRole("group", {
+      name: englishMessages.Product.rejection.standardsTitle,
     });
-    const dialog = await screen.findByRole("dialog");
+    expect(group).toHaveAccessibleDescription(
+      englishMessages.Product.rejection.pickDescription,
+    );
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription(
+      englishMessages.Product.rejection.saveHint,
+    );
+    await press(dialog, "Too senior");
+    expect(save).toBeEnabled();
+    expect(save).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("does not save when a reason is picked, only when Save is pressed", async () => {
+    renderReject();
+    const dialog = await openReject();
+    await press(dialog, "Too senior");
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(
+      within(dialog).getByRole("button", { name: "Too senior" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("posts the standard as the first reason with the dialog's open time", async () => {
+    renderReject(() => "1790000000000");
+    const dialog = await openReject();
+    await press(dialog, "Too senior");
+    await press(dialog, "Save");
+    const rejection = posted();
+    expect(rejection).toMatchObject({
+      contextFirstReasonCode: "too_senior",
+      contextShownAt: "1790000000000",
+      reasonText: "",
+    });
+    expect(JSON.parse(String(rejection.rejectionReasons))).toEqual([
+      { kind: "standard", code: "too_senior", catalogVersion: 1 },
+    ]);
+    expect(rejection).not.toHaveProperty("reasonKind");
+    expect(Number(rejection.contextDialogOpenedAt)).toBeGreaterThan(1.7e12);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("posts every pick in pick order across standards and Role Brain reasons, with the note", async () => {
+    renderRejectWith(brainReasons);
+    const dialog = await openReject();
+    await press(dialog, "Moves too often");
+    await press(dialog, "Too junior");
+    await press(dialog, "Agency only");
+    await press(dialog, "Too senior");
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "  Short stints  " },
+    });
+    await press(dialog, "Save");
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(posted().rejectionReasons))).toEqual([
+      { kind: "brain", itemId: brainItemA, versionId: brainVersion },
+      { kind: "standard", code: "too_junior", catalogVersion: 1 },
+      { kind: "brain", itemId: brainItemB, versionId: brainVersion },
+      { kind: "standard", code: "too_senior", catalogVersion: 1 },
+    ]);
+    expect(posted()).toMatchObject({
+      reasonText: "  Short stints  ",
+      // The first pick was a Role Brain reason, so no standard is first.
+      contextFirstReasonCode: "",
+    });
+    expect(shown()).toEqual({
+      action: "reject",
+      actorDisplayName: "Synthetic Operator",
+      actorMemberId: decisionActor.memberId,
+      note: "Short stints",
+      occurredAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/u),
+      reasonText: "Moves too often; Too junior; Agency only; Too senior",
+    });
+  });
+
+  it("keeps no cap on the number of reasons", async () => {
+    renderRejectWith(brainReasons);
+    const dialog = await openReject();
+    for (const name of [
+      "Too senior",
+      "Too junior",
+      "Moves too often",
+      "Agency only",
+    ])
+      await press(dialog, name);
+    for (const name of [
+      "Too senior",
+      "Too junior",
+      "Moves too often",
+      "Agency only",
+    ])
+      expect(within(dialog).getByRole("button", { name })).toBeEnabled();
+    await press(dialog, "Save");
+    expect(JSON.parse(String(posted().rejectionReasons))).toHaveLength(4);
+  });
+
+  it("remembers the first standard even after it is unpicked", async () => {
+    renderReject();
+    const dialog = await openReject();
+    await press(dialog, "Too senior");
+    await press(dialog, "Too junior");
+    await press(dialog, "Too senior");
+    await press(dialog, "Save");
+    expect(JSON.parse(String(posted().rejectionReasons))).toEqual([
+      { kind: "standard", code: "too_junior", catalogVersion: 1 },
+    ]);
+    expect(posted().contextFirstReasonCode).toBe("too_senior");
+  });
+
+  it("posts no first reason and no picks for a custom reason", async () => {
+    renderReject();
+    const dialog = await openReject();
     fireEvent.change(within(dialog).getByRole("textbox"), {
       target: { value: "Not a fit" },
     });
     await press(dialog, "Save");
     expect(posted()).toMatchObject({
-      reasonKind: "custom",
+      rejectionReasons: "[]",
       reasonText: "Not a fit",
       contextFirstReasonCode: "",
       contextShownAt: "",
@@ -464,68 +618,174 @@ describe("CandidateDecisionDialog reject variant", () => {
     });
   });
 
-  it("shows a standard with its note, and a Role Brain reason in its own words", async () => {
-    renderWithIntl(
-      <CandidateDecisionDialog
-        actor={decisionActor}
-        common={common}
-        onConfirm={onConfirm}
-        readShownAt={() => ""}
-        reasons={{
-          ...reasons,
-          brain: [
-            {
-              itemId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-              stableKey: "moves_too_often",
-              text: "Moves too often",
-            },
-          ],
-          brainVersionId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-        }}
-        variant="reject"
-      />,
-    );
+  it("confirms with Enter on a reason once the rejection is valid, and never toggles", async () => {
+    renderReject();
+    const dialog = await openReject();
+    const first = within(dialog).getByRole("button", { name: "Too senior" });
+    let notCancelled = true;
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+      notCancelled = fireEvent.keyDown(first, { key: "Enter" });
     });
-    let dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("textbox"), {
-      target: { value: "  Leadership scope  " },
-    });
-    await press(dialog, "Too senior");
-    expect(shown(0)).toMatchObject({
-      note: "Leadership scope",
-      reasonText: "Too senior",
-    });
+    expect(notCancelled).toBe(false);
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    expect(onConfirm).not.toHaveBeenCalled();
 
+    await press(dialog, "Too senior");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+      fireEvent.keyDown(first, { key: "Enter" });
     });
-    dialog = await screen.findByRole("dialog");
-    await press(dialog, "Moves too often");
-    expect(posted(1)).toMatchObject({
-      reasonItemId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-      reasonKind: "brain",
-    });
-    expect(shown(1)).toMatchObject({
-      note: null,
-      reasonText: "Moves too often",
-    });
+    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(posted().rejectionReasons))).toHaveLength(1);
   });
 
-  it("keeps the dialog open and says why when the words are too long for the command", async () => {
+  it("keeps Enter in the note for a new line", async () => {
     renderReject();
+    const dialog = await openReject();
+    await press(dialog, "Too senior");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+      fireEvent.keyDown(within(dialog).getByRole("textbox"), { key: "Enter" });
     });
-    const dialog = await screen.findByRole("dialog");
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("starts the next opening with nothing picked after Cancel", async () => {
+    renderReject();
+    let dialog = await openReject();
+    await press(dialog, "Too senior");
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "Context" },
+    });
+    const footerCancel = within(dialog)
+      .getAllByRole("button", { name: "Cancel" })
+      .find((button) => button.textContent === "Cancel");
+    await act(async () => {
+      fireEvent.click(footerCancel!);
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    dialog = await openReject();
+    expect(
+      within(dialog).getByRole("button", { name: "Too senior" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(within(dialog).getByRole("textbox")).toHaveValue("");
+  });
+
+  it("gives every confirmation its own idempotency key", async () => {
+    renderReject();
+    for (let round = 0; round < 2; round += 1) {
+      const dialog = await openReject();
+      await press(dialog, "Too senior");
+      await press(dialog, "Save");
+    }
+    expect(posted(0).idempotencyKey).not.toBe(posted(1).idempotencyKey);
+  });
+
+  it("keeps Save disabled and says what is needed when the note is too long or empty", async () => {
+    renderReject();
+    const dialog = await openReject();
     fireEvent.change(within(dialog).getByRole("textbox"), {
       target: { value: "x".repeat(2_001) },
     });
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
     await press(dialog, "Too senior");
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "x".repeat(2_000) },
+    });
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
     expect(onConfirm).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "Enter a reason no longer than 2,000 characters",
+  });
+
+  it("offers no Role Brain group when the Role Brain has no anti-pattern", async () => {
+    renderReject();
+    const dialog = await openReject();
+    expect(
+      within(dialog).queryByText(englishMessages.Product.rejection.brainTitle),
+    ).toBeNull();
+  });
+});
+
+describe("a refused rejection's words", () => {
+  const refusedWith = (picks: unknown, note: string) => {
+    const refused = new FormData();
+    refused.set("rejectionReasons", JSON.stringify(picks));
+    refused.set("reasonText", note);
+    return refused;
+  };
+
+  it("come back as the note, the standards and the Role Brain reasons still offered", async () => {
+    renderRejectWith(
+      brainReasons,
+      refusedWith(
+        [
+          { kind: "brain", itemId: brainItemA, versionId: brainVersion },
+          { kind: "standard", code: "too_senior", catalogVersion: 1 },
+        ],
+        "Leadership scope",
+      ),
     );
+    const dialog = await openReject();
+    expect(within(dialog).getByRole("textbox")).toHaveValue("Leadership scope");
+    expect(
+      within(dialog).getByRole("button", { name: "Moves too often" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Too senior" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(dialog).getByRole("button", { name: "Agency only" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    await press(dialog, "Save");
+    expect(JSON.parse(String(posted().rejectionReasons))).toEqual([
+      { kind: "brain", itemId: brainItemA, versionId: brainVersion },
+      { kind: "standard", code: "too_senior", catalogVersion: 1 },
+    ]);
+  });
+
+  it("leave out a Role Brain reason that is no longer offered or was pinned to an older version", async () => {
+    renderRejectWith(
+      brainReasons,
+      refusedWith(
+        [
+          {
+            kind: "brain",
+            itemId: brainItemA,
+            versionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+          },
+          {
+            kind: "brain",
+            itemId: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+            versionId: brainVersion,
+          },
+          { kind: "standard", code: "tenure_too_long", catalogVersion: 1 },
+          { kind: "standard", code: "too_junior", catalogVersion: 1 },
+        ],
+        "Still here",
+      ),
+    );
+    const dialog = await openReject();
+    expect(within(dialog).getByRole("textbox")).toHaveValue("Still here");
+    expect(
+      within(dialog).getByRole("button", { name: "Moves too often" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(dialog).getByRole("button", { name: "Too junior" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(dialog).getAllByRole("button", { pressed: true }),
+    ).toHaveLength(1);
+  });
+
+  it("come back as the custom text of a rejection with no pick", async () => {
+    renderRejectWith(reasons, refusedWith([], "Custom words"));
+    const dialog = await openReject();
+    expect(within(dialog).getByRole("textbox")).toHaveValue("Custom words");
+    expect(
+      within(dialog).queryAllByRole("button", { pressed: true }),
+    ).toHaveLength(0);
+    await press(dialog, "Save");
+    expect(posted()).toMatchObject({
+      rejectionReasons: "[]",
+      reasonText: "Custom words",
+    });
   });
 });

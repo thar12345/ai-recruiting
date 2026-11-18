@@ -729,9 +729,12 @@ describe("schema compatibility", () => {
     // Activating the reviewed chat prompt changes data and keeps the runtime floor.
     // Switching a decision adds a nullable column, two indexes and three web-only
     // doors, so the ledger floor and worker minimum stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261118161009");
-    // The web build calls the new switch doors, so its minimum moves with them.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261118161009");
+    // The candidate rejection reasons migration adds a web-only door, so the
+    // ledger floor and worker minimum stay put again. An older web build keeps
+    // rejecting through the wrappers it leaves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261118161124");
+    // The web build calls the new reject and switch doors, so its minimum moves.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261118161124");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117030958");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });

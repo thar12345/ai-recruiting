@@ -17,13 +17,14 @@ import type {
 } from "@provena/application";
 import {
   validateCandidateReviewApprovalReason,
-  validateCandidateReviewRejectionReason,
+  validateCandidateReviewRejectionReasons,
 } from "@provena/domain";
 
 import {
   correctionsJson,
   correctionsValid,
   decisionReceipt,
+  rejectionReasonsJson,
 } from "./candidate-review-repository.ts";
 
 /**
@@ -255,14 +256,23 @@ export function createCandidateDecisionSwitchRepository(
       command: SwitchReviewedCandidateToRejectedCommand,
     ): Promise<SwitchReviewedCandidateToRejectedOutcome> {
       try {
-        const validatedReason = validateCandidateReviewRejectionReason(
-          command.reason,
-        );
-        if (!commandWellFormed(command) || !validatedReason.ok)
+        const validatedReason = validateCandidateReviewRejectionReasons({
+          reasons:
+            command.reason.kind === "picked" ? command.reason.reasons : [],
+          text:
+            command.reason.kind === "picked"
+              ? command.reason.note
+              : command.reason.text,
+        });
+        if (
+          !commandWellFormed(command) ||
+          !validatedReason.ok ||
+          validatedReason.value.kind !== command.reason.kind
+        )
           return Object.freeze({ outcome: "invalid_request" as const });
         const reason = validatedReason.value;
         const rows =
-          await execute`select outcome,receipt_json as "receiptJson" from private.switch_reviewed_candidate_to_rejected(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewActionId}::uuid,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${reason.kind}::text,${reason.kind === "standard" ? reason.code : null}::text,${reason.kind === "standard" ? reason.catalogVersion : null}::integer,${reason.kind === "brain" ? reason.itemId : null}::uuid,${reason.kind === "brain" ? reason.versionId : null}::uuid,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb,${correctionsJson(command)}::jsonb)`;
+          await execute`select outcome,receipt_json as "receiptJson" from private.switch_reviewed_candidate_to_rejected(${command.actorMemberId}::uuid,${command.actorAuthUserId}::uuid,${command.roleId}::uuid,${command.runId}::uuid,${command.resultId}::uuid,${command.candidacyId}::uuid,${command.profileSnapshotId}::uuid,${command.strategyVersionId}::uuid,${command.expectedLockVersion}::bigint,${command.expectedReviewActionId}::uuid,${command.idempotencyKey}::uuid,${command.correlationId}::uuid,${rejectionReasonsJson(reason)}::jsonb,${reason.kind === "custom" ? reason.text : reason.note}::text,${JSON.stringify(command.context)}::jsonb,${correctionsJson(command)}::jsonb)`;
         const [first] = readEnvelope(rows);
         if (first === undefined) throw new Error();
         if (first.outcome === "rejected" || first.outcome === "replayed") {

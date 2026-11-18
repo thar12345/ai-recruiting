@@ -107,9 +107,9 @@ const approvalForm = (overrides: Readonly<Record<string, string>> = {}) =>
 function rejectionForm(overrides: Readonly<Record<string, string>> = {}) {
   return form({
     contextFirstReasonCode: "too_senior",
-    reasonCatalogVersion: "1",
-    reasonCode: "too_senior",
-    reasonKind: "standard",
+    rejectionReasons: JSON.stringify([
+      { kind: "standard", code: "too_senior", catalogVersion: 1 },
+    ]),
     reasonText: "",
     ...overrides,
   });
@@ -641,6 +641,40 @@ describe("rejectCandidateFromPackAction", () => {
     expect(mocks.refresh).not.toHaveBeenCalled();
   });
 
+  it("stores several reasons with a note in pick order", async () => {
+    const result = await rejectCandidateFromPackAction(
+      idle,
+      rejectionForm({
+        reasonText: "Context",
+        rejectionReasons: JSON.stringify([
+          { kind: "standard", code: "too_junior", catalogVersion: 1 },
+          { kind: "standard", code: "too_senior", catalogVersion: 1 },
+        ]),
+      }),
+    );
+
+    expect(result).toMatchObject({
+      decision: {
+        action: "reject",
+        note: "Context",
+        reasonText: "Too junior; Too senior",
+      },
+      status: "success",
+    });
+    expect(mocks.rejectReviewedCandidate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        reason: {
+          kind: "picked",
+          note: "Context",
+          reasons: [
+            { kind: "standard", code: "too_junior", catalogVersion: 1 },
+            { kind: "standard", code: "too_senior", catalogVersion: 1 },
+          ],
+        },
+      }),
+    );
+  });
+
   it.each([
     ["a chat that is not the Member's own", { outcome: "not_found" }],
     [
@@ -707,9 +741,9 @@ const switchRejectionForm = (
 ) =>
   switchForm({
     contextFirstReasonCode: "too_senior",
-    reasonCatalogVersion: "1",
-    reasonCode: "too_senior",
-    reasonKind: "standard",
+    rejectionReasons: JSON.stringify([
+      { kind: "standard", code: "too_senior", catalogVersion: 1 },
+    ]),
     reasonText: "",
     ...overrides,
   });
@@ -758,6 +792,42 @@ describe("changing a decision from the pack panel", () => {
       }),
     );
     expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
+  });
+
+  it("changes an approval to a rejection with several reasons and a note", async () => {
+    await expect(
+      switchCandidateToRejectedFromPackAction(
+        idle,
+        switchRejectionForm({
+          reasonText: "Context",
+          rejectionReasons: JSON.stringify([
+            { kind: "standard", code: "too_junior", catalogVersion: 1 },
+            { kind: "standard", code: "too_senior", catalogVersion: 1 },
+          ]),
+        }),
+      ),
+    ).resolves.toMatchObject({
+      decision: {
+        action: "reject",
+        note: "Context",
+        reasonText: "Too junior; Too senior",
+      },
+      status: "success",
+    });
+    expect(
+      mocks.switchReviewedCandidateToRejected,
+    ).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        reason: {
+          kind: "picked",
+          note: "Context",
+          reasons: [
+            { kind: "standard", code: "too_junior", catalogVersion: 1 },
+            { kind: "standard", code: "too_senior", catalogVersion: 1 },
+          ],
+        },
+      }),
+    );
   });
 
   it("checks the Member, then the chat, then the chat's record of the pack, before it writes", async () => {

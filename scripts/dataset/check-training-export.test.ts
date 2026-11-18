@@ -94,6 +94,13 @@ function validBundle(): Bundle {
     id: pseudonymize("review_action", id),
   });
   const employment = [{ employerKey: "c".repeat(32) }];
+  const exportedPick = {
+    catalogVersion: 1,
+    code: "too_senior",
+    itemId: null,
+    kind: "standard",
+    versionId: null,
+  };
   return {
     "audit/protected_attributes.jsonl": [
       { kind: "rule", rule: { alias: "protected-1" } },
@@ -117,6 +124,12 @@ function validBundle(): Bundle {
     "tables/evaluations.jsonl": [
       { checklist_evidence_json: { schemaVersion: 6 } },
       { checklist_evidence_json: { schemaVersion: 7 } },
+    ],
+    "tables/feedback.jsonl": [
+      {
+        structured_feedback_json: { schemaVersion: 1, sourceKind: "standard" },
+      },
+      { structured_feedback_json: { reasons: [exportedPick, exportedPick] } },
     ],
     "tables/profiles.jsonl": [
       {
@@ -592,6 +605,33 @@ test("fails on every way the export can lose an era, a context or the consent ru
       },
       undefined,
       /employer key/u,
+    ],
+    [
+      "no rejection that cites several reasons",
+      (bundle) => {
+        bundle["tables/feedback.jsonl"] = [
+          { structured_feedback_json: { reasons: [] } },
+        ];
+      },
+      undefined,
+      /several reasons/u,
+    ],
+    [
+      "an exported reason that carries its text",
+      (bundle) => {
+        bundle["tables/feedback.jsonl"] = [
+          {
+            structured_feedback_json: {
+              reasons: [
+                { code: "too_senior", kind: "standard", text: "Too senior" },
+                { code: "too_junior", kind: "standard", text: "Too junior" },
+              ],
+            },
+          },
+        ];
+      },
+      undefined,
+      /more than its kind/u,
     ],
     [
       "no calibration sample",

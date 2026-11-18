@@ -15,7 +15,7 @@ import {
   candidateReviewReasonCatalogVersion,
   candidateReviewRejectionStandardsVersion,
   validateCandidateReviewApprovalReason,
-  validateCandidateReviewRejectionReason,
+  validateCandidateReviewRejectionReasons,
 } from "@provena/domain";
 import { z } from "zod";
 
@@ -208,11 +208,15 @@ export const candidateDecisionsExecutor = defineProposalExecutor({
         : null;
     const rejection =
       proposal.decision === "reject" && proposal.reason.kind === "standard"
-        ? validateCandidateReviewRejectionReason({
-            catalogVersion: proposal.reason.catalogVersion,
-            code: proposal.reason.code,
-            kind: "standard",
-            note: null,
+        ? validateCandidateReviewRejectionReasons({
+            reasons: [
+              {
+                catalogVersion: proposal.reason.catalogVersion,
+                code: proposal.reason.code,
+                kind: "standard",
+              },
+            ],
+            text: null,
           })
         : null;
     const firstReasonCode =

@@ -834,6 +834,9 @@ describe("changing a decision", () => {
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
     });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
 
     expect(mocks.reject).not.toHaveBeenCalled();
     expect(mocks.approve).not.toHaveBeenCalled();
@@ -850,8 +853,9 @@ describe("changing a decision", () => {
       criterionCorrections: "[]",
       expectedLockVersion: "1",
       expectedReviewActionId: packPanelIds.reviewAction(6),
-      reasonCode: "too_senior",
-      reasonKind: "standard",
+      rejectionReasons: JSON.stringify([
+        { kind: "standard", code: "too_senior", catalogVersion: 1 },
+      ]),
       resultId: packPanelIds.result(6),
     });
     expect(posted).not.toHaveProperty("expectedReviewDisposition");
@@ -937,6 +941,9 @@ describe("changing a decision", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     const alert = await screen.findByRole("alert");
     expect(
