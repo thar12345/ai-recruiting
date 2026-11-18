@@ -750,7 +750,7 @@ test.describe("changing a decision in the pack panel", () => {
     chat,
     page,
     syntheticSession,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize(desktop);
     const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
     const roleId = seeded.fixture.roleId;
@@ -778,6 +778,9 @@ test.describe("changing a decision in the pack panel", () => {
     await page.keyboard.press("r");
     await page.keyboard.press("a");
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1280-change-offer.png"),
+    });
 
     const switched = decisionPost(page);
     await expectHydrated(toRejected);
@@ -786,6 +789,9 @@ test.describe("changing a decision in the pack panel", () => {
       name: switchCopy.rejectDialog.title,
     });
     await expect(rejectDialog).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1280-change-dialog.png"),
+    });
     await rejectDialog
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
@@ -821,6 +827,9 @@ test.describe("changing a decision in the pack panel", () => {
       name: switchCopy.toApproved,
     });
     await expect(toApproved).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1280-changed.png"),
+    });
     const back = decisionPost(page);
     await toApproved.click();
     const approveDialog = page.getByRole("dialog", {
@@ -852,7 +861,7 @@ test.describe("changing a decision in the pack panel", () => {
     chat,
     page,
     syntheticSession,
-  }) => {
+  }, testInfo) => {
     await page.setViewportSize(desktop);
     const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
     const roleId = seeded.fixture.roleId;
@@ -882,6 +891,11 @@ test.describe("changing a decision in the pack panel", () => {
     const alert = region.getByRole("alert");
     await expect(alert).toContainText(switchCopy.errors.title);
     await expect(alert).toContainText(switchCopy.errors.published);
+    await page.screenshot({
+      path: testInfo.outputPath(
+        "pack-panel-desktop-1280-published-refusal.png",
+      ),
+    });
     await expect(
       detailOf(region, "Match Person 1").getByText(/^Approved \u00b7/u),
     ).toBeVisible();
