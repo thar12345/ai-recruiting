@@ -482,6 +482,25 @@ describe("CandidateDecisionDialog reject variant", () => {
     );
   });
 
+  it("describes the reasons by the keyboard hint and the disabled Save by its hint", async () => {
+    renderReject();
+    const dialog = await openReject();
+    const group = within(dialog).getByRole("group", {
+      name: englishMessages.Product.rejection.standardsTitle,
+    });
+    expect(group).toHaveAccessibleDescription(
+      englishMessages.Product.rejection.pickDescription,
+    );
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription(
+      englishMessages.Product.rejection.saveHint,
+    );
+    await press(dialog, "Too senior");
+    expect(save).toBeEnabled();
+    expect(save).not.toHaveAttribute("aria-describedby");
+  });
+
   it("does not save when a reason is picked, only when Save is pressed", async () => {
     renderReject();
     const dialog = await openReject();

@@ -181,6 +181,8 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
   const firstPickedSet = useRef(false);
   const firstTag = useRef<HTMLButtonElement | null>(null);
   const tagsHintId = useId();
+  const pickHintId = useId();
+  const saveHintId = useId();
   const rejectionPicks =
     props.variant === "reject"
       ? picksOf(picked, props.reasons.brainVersionId)
@@ -450,11 +452,13 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           </FieldGroup>
         ) : (
           <FieldGroup>
-            <FieldSet>
+            <FieldSet aria-describedby={pickHintId}>
               <FieldLegend variant="label">
                 {tReject("standardsTitle")}
               </FieldLegend>
-              <FieldDescription>{tReject("pickDescription")}</FieldDescription>
+              <FieldDescription id={pickHintId}>
+                {tReject("pickDescription")}
+              </FieldDescription>
               <ToggleGroup
                 className="flex-wrap"
                 multiple
@@ -534,7 +538,9 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
                 })}
               </FieldDescription>
               {rejectionValid ? null : (
-                <FieldDescription>{tReject("saveHint")}</FieldDescription>
+                <FieldDescription id={saveHintId}>
+                  {tReject("saveHint")}
+                </FieldDescription>
               )}
             </Field>
           </FieldGroup>
@@ -575,6 +581,7 @@ export function CandidateDecisionDialog(props: CandidateDecisionDialogProps) {
           ) : (
             <Button
               type="button"
+              aria-describedby={rejectionValid ? undefined : saveHintId}
               disabled={!rejectionValid}
               onClick={submitRejection}
             >
