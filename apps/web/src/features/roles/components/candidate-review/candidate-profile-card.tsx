@@ -64,14 +64,22 @@ export function CandidateExperience({
   asOfUtc,
   headingLevel: Heading = "h4",
   profile,
+  typography = "compact",
 }: Readonly<{
   asOfUtc: string;
   /** The heading element, for a host whose own headings sit one level up. */
   headingLevel?: "h3" | "h4";
   profile: CandidateReviewProfile;
+  /** `reading` sizes the section to the 16px a host such as the pack panel
+   * reads at; `compact` is the size of the sheet and the calibration card. */
+  typography?: "compact" | "reading";
 }>) {
   const tc = useTranslations("Product.Role.sourcing.candidateCard");
   const locale = useLocale();
+  const reading = typography === "reading";
+  const rangeClassName = reading
+    ? "type-body text-muted-foreground"
+    : "type-caption text-muted-foreground";
   const groups = groupEmployerStints(
     profile.currentEmployment,
     profile.pastEmployment,
@@ -110,8 +118,14 @@ export function CandidateExperience({
   }
 
   return (
-    <section className="space-y-2">
-      <Heading className="type-section-title">{tc("experience")}</Heading>
+    <section className={cn("space-y-2", reading && "type-reading")}>
+      <Heading
+        className={
+          reading ? "type-reading font-semibold" : "type-section-title"
+        }
+      >
+        {tc("experience")}
+      </Heading>
       {groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">{tc("noWorkHistory")}</p>
       ) : (
@@ -158,9 +172,7 @@ export function CandidateExperience({
                     <p className="break-words">
                       {role.title ?? tc("unknownTitle")}
                     </p>
-                    <p className="type-caption text-muted-foreground">
-                      {roleRange(role)}
-                    </p>
+                    <p className={rangeClassName}>{roleRange(role)}</p>
                   </li>
                 ))}
               </ul>

@@ -222,6 +222,11 @@ describe("reading a pack", () => {
     ).toBeVisible();
     expect(screen.getByText("Match")).toBeVisible();
     expect(screen.getByText("Meets 3 of 3 requirements")).toBeVisible();
+    expect(
+      screen
+        .getByRole("heading", { level: 3, name: "Ada Lovelace" })
+        .closest("article"),
+    ).toHaveClass("type-reading");
     expect(requests[0]).toContain(
       `/api/chat/conversations/${conversationId}/packs/${packPanelIds.pack}?`,
     );
@@ -259,6 +264,17 @@ describe("reading a pack", () => {
     expect(
       await screen.findByRole("tab", { name: decidedTabName }),
     ).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("lets a decided row's badge wrap inside the narrow list column", async () => {
+    openAt({ tab: "decided" });
+    renderPanel();
+    const list = await ready();
+    const badges = list.querySelectorAll("[data-slot='badge']");
+    expect(badges.length).toBeGreaterThan(0);
+    for (const badge of badges) {
+      expect(badge).toHaveClass("max-w-full", "whitespace-normal");
+    }
   });
 
   it("keeps the chosen candidate in the URL so a reload reopens on them", async () => {

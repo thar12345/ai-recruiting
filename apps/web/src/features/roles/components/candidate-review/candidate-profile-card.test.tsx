@@ -39,6 +39,42 @@ describe("CandidateExperience", () => {
     }
   });
 
+  it("keeps the compact sizes unless the host asks for reading size", () => {
+    renderWithIntl(
+      <CandidateExperience asOfUtc="2026-01-15" profile={riverProfile} />,
+    );
+    const heading = screen.getByRole("heading", {
+      level: 4,
+      name: "Recent experience",
+    });
+    expect(heading).toHaveClass("type-section-title");
+    expect(heading).not.toHaveClass("type-reading");
+    expect(heading.closest("section")).not.toHaveClass("type-reading");
+    const range = screen.getByText("Oct 2025 → Now (4 mos)");
+    expect(range).toHaveClass("type-caption");
+    expect(range).not.toHaveClass("type-body");
+  });
+
+  it("reads at the reading size when the host asks for it", () => {
+    renderWithIntl(
+      <CandidateExperience
+        asOfUtc="2026-01-15"
+        profile={riverProfile}
+        typography="reading"
+      />,
+    );
+    const heading = screen.getByRole("heading", {
+      level: 4,
+      name: "Recent experience",
+    });
+    expect(heading).toHaveClass("type-reading", "font-semibold");
+    expect(heading).not.toHaveClass("type-section-title");
+    expect(heading.closest("section")).toHaveClass("type-reading");
+    const range = screen.getByText("Oct 2025 → Now (4 mos)");
+    expect(range).toHaveClass("type-body");
+    expect(range).not.toHaveClass("type-caption");
+  });
+
   it("draws an employer's favicon service icon from its domain and keeps the initials beneath it", () => {
     sections();
     const experience = screen

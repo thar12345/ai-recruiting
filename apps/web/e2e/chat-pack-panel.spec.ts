@@ -12,6 +12,9 @@ import { createChatFixture, type ChatFixture } from "./chat-fixture";
 import { expectHydrated } from "./hydration";
 import {
   cardsJudgedRequirementLabel,
+  cardsRequirementLabel,
+  exaCardDefaultLocation,
+  exaCardDefaultTitle,
   exaCardRows,
   seedExaCardsChat,
   suppressRunResultPerson,
@@ -31,6 +34,8 @@ const panelCopy = copy.packPanel;
 const shell = copy.shell;
 const rejection = englishMessages.Product.rejection;
 const why = englishMessages.Product.Role.sourcing.results.why;
+const experienceHeading =
+  englishMessages.Product.Role.sourcing.candidateCard.experience;
 const approveDialogCopy =
   englishMessages.Product.Role.sourcing.results.decision.approveDialog;
 
@@ -173,6 +178,45 @@ function decisionPost(page: Page) {
   return response;
 }
 
+/** The panel reads at the chat column's split: 16px for what a Member reads, 13px for what sits beside it. */
+const readingSize = "16px";
+const bodySize = "13px";
+
+async function expectListTypography(
+  panelRegion: Locator,
+  name: string,
+): Promise<void> {
+  const list = candidateList(panelRegion);
+  await expect(list.getByText(name, { exact: true })).toHaveCSS(
+    "font-size",
+    readingSize,
+  );
+  await expect(
+    list.getByText(exaCardDefaultTitle, { exact: true }).first(),
+  ).toHaveCSS("font-size", bodySize);
+}
+
+async function expectDetailTypography(
+  panelRegion: Locator,
+  name: string,
+): Promise<void> {
+  await expect(candidateHeading(panelRegion, name)).toHaveCSS(
+    "font-size",
+    readingSize,
+  );
+  await expect(
+    panelRegion
+      .getByRole("group", { name: panelCopy.requirements })
+      .getByText(cardsRequirementLabel),
+  ).toHaveCSS("font-size", readingSize);
+  await expect(
+    panelRegion.getByText(exaCardDefaultLocation, { exact: true }),
+  ).toHaveCSS("font-size", bodySize);
+  await expect(
+    panelRegion.getByRole("heading", { level: 4, name: experienceHeading }),
+  ).toHaveCSS("font-size", readingSize);
+}
+
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const overflow = await page.evaluate(
     () =>
@@ -205,6 +249,8 @@ test.describe("reviewing a pack beside the chat", () => {
     await expectNoHorizontalOverflow(page);
     // The saved experience reads after the panel opens; the picture waits for it.
     await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
+    await expectListTypography(region, "Match Person 1");
+    await expectDetailTypography(region, "Match Person 1");
     await page.screenshot({
       path: testInfo.outputPath("pack-panel-desktop-1440.png"),
     });
@@ -597,6 +643,7 @@ test.describe("the pack panel on a phone", () => {
     const box = await region.boundingBox();
     expect(box?.width).toBeGreaterThanOrEqual(phone.width - 1);
     await expectNoHorizontalOverflow(page);
+    await expectListTypography(region, "Match Person 2");
     await page.screenshot({
       path: testInfo.outputPath("pack-panel-phone-390-list.png"),
     });
@@ -613,6 +660,9 @@ test.describe("the pack panel on a phone", () => {
       .click();
     await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
     await expect(candidateList(region)).toBeHidden();
+    await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
+    await expectDetailTypography(region, "Match Person 2");
+    await expectNoHorizontalOverflow(page);
     await page.screenshot({
       path: testInfo.outputPath("pack-panel-phone-390-detail.png"),
     });

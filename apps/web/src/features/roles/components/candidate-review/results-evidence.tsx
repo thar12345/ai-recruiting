@@ -506,14 +506,14 @@ function CriterionCorrectionBadges({
   return (
     <>
       {stored === null ? null : (
-        <Badge variant="outline">
+        <Badge size="lg" variant="outline">
           {t("results.why.correction.stored", {
             verdict: t(whyVerdictKey[stored.humanVerdict]),
           })}
         </Badge>
       )}
       {stored !== null || draft === undefined ? null : (
-        <Badge variant="outline">
+        <Badge size="lg" variant="outline">
           {t("results.why.correction.chosen", {
             verdict: t(whyVerdictKey[draft.humanVerdict]),
           })}
@@ -544,7 +544,7 @@ function CriterionCorrectionNote({
 }>) {
   const note = correction.stored?.note ?? null;
   return note === null ? null : (
-    <p className="type-caption text-muted-foreground">
+    <p className="type-body text-muted-foreground">
       {t("results.why.correction.storedNote", { note })}
     </p>
   );
@@ -678,7 +678,7 @@ export function ChecklistEvidenceList({
         <li className="flex items-start gap-2">
           <Icon
             aria-hidden="true"
-            className={cn("mt-0.5 size-4 shrink-0", className)}
+            className={cn("mt-1 size-4 shrink-0", className)}
           />
           <span>{t("results.why.pending")}</span>
         </li>
@@ -712,7 +712,7 @@ export function ChecklistEvidenceList({
           <li className="flex items-start gap-2" key={item.id}>
             <Icon
               aria-hidden="true"
-              className={cn("mt-0.5 size-4 shrink-0", className)}
+              className={cn("mt-1 size-4 shrink-0", className)}
             />
             <div className="min-w-0 break-words">
               <p>{reading.text}</p>
@@ -730,7 +730,7 @@ export function ChecklistEvidenceList({
                 </div>
               )}
               {reading.caption === null ? null : (
-                <p className="type-caption text-muted-foreground">
+                <p className="type-body text-muted-foreground">
                   {reading.caption}
                 </p>
               )}

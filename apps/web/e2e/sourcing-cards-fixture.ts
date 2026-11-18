@@ -123,9 +123,13 @@ const emptyEvidenceDetail = Object.freeze({
   years: null,
 });
 
+/** What a generated person carries when their row names no title or location. */
+export const exaCardDefaultTitle = "Account Executive";
+export const exaCardDefaultLocation = "Synthetic City, Nowhere";
+
 function profileJson(row: ExaCardRow): Record<string, unknown> {
   const company = row.company ?? "Synthetic Exa Employer";
-  const title = row.title ?? "Account Executive";
+  const title = row.title ?? exaCardDefaultTitle;
   return sourcingProfileV5Schema.parse({
     currentCompanyName: company,
     currentEmployment: [
@@ -143,7 +147,7 @@ function profileJson(row: ExaCardRow): Record<string, unknown> {
     firstName: row.name.split(" ")[0] ?? null,
     fullName: row.name,
     linkedinUrl: `https://www.linkedin.com/in/${row.slug}`,
-    location: row.location ?? "Synthetic City, Nowhere",
+    location: row.location ?? exaCardDefaultLocation,
     observedAt: null,
     pastEmployment: [],
     ...(row.photoUrl === undefined ? {} : { photoUrl: row.photoUrl }),
@@ -221,7 +225,7 @@ export function exaScoredRow(
       .update(JSON.stringify(profile))
       .digest("hex"),
     currentCompanyName: row.company ?? "Synthetic Exa Employer",
-    currentTitle: row.title ?? "Account Executive",
+    currentTitle: row.title ?? exaCardDefaultTitle,
     firstName: row.name.split(" ")[0] ?? null,
     fullName: row.name,
     headline: null,

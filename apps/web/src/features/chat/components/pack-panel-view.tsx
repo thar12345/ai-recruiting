@@ -107,7 +107,7 @@ function ShortcutHints({ docked }: Readonly<{ docked: boolean }>) {
     ...(docked ? [["Esc", t("close")]] : []),
   ] as const;
   return (
-    <p className="hidden flex-wrap items-center gap-x-3 gap-y-1 type-caption text-muted-foreground @min-[560px]:flex">
+    <p className="hidden flex-wrap items-center gap-x-3 gap-y-1 type-body text-muted-foreground @min-[560px]:flex">
       <span className="sr-only">{t("label")}</span>
       {hints.map(([key, word]) => (
         <span className="flex items-center gap-1" key={key}>
@@ -284,7 +284,7 @@ export function PackPanelView({
               {t("backToList")}
             </Button>
             {selected === null ? (
-              <p className="type-body text-muted-foreground">
+              <p className="type-reading text-muted-foreground">
                 {t("noSelection")}
               </p>
             ) : (

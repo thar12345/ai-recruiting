@@ -29,11 +29,11 @@ export function PackOutreachSuggestion({
   }
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
-      <p className="type-body font-medium">
+      <p className="type-reading font-medium">
         {t("suggestion", { count: suggestion.count })}
       </p>
       {suggestion.suppressedLeftOut ? (
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("suppressedLeftOut")}
         </p>
       ) : null}

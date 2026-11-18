@@ -92,7 +92,8 @@ export function CandidateDecisionBadge({
   return (
     <div className="space-y-1">
       <Badge
-        className="h-auto min-h-5 max-w-full rounded-xl py-0.5 text-left whitespace-normal"
+        className="h-auto max-w-full rounded-xl py-0.5 text-left whitespace-normal"
+        size="lg"
         variant={approved ? "success" : "destructive"}
       >
         {approved ? (
@@ -108,7 +109,7 @@ export function CandidateDecisionBadge({
             ? tStatus("rejectedNoReason")
             : tStatus("rejected", { reason })}
       </Badge>
-      <p className="type-caption text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {t("byMemberOn", {
           name: decision.actorDisplayName ?? t("unknownMember"),
           date: format.dateTime(new Date(decision.occurredAt), "shortDate"),

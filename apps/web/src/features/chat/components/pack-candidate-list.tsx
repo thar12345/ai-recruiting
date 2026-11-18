@@ -71,26 +71,27 @@ export function PackCandidateList({
                   src={row.photoUrl ?? undefined}
                 />
                 <AvatarFallback className="bg-secondary text-secondary-foreground">
-                  <span className="type-caption font-semibold">
+                  <span className="type-body font-semibold">
                     {packRowInitials(row.fullName)}
                   </span>
                 </AvatarFallback>
               </Avatar>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="type-body font-medium break-words">
+                <span className="type-reading font-medium break-words">
                   {row.fullName}
                 </span>
-                <span className="type-caption break-words text-muted-foreground">
+                <span className="type-body break-words text-muted-foreground">
                   {row.headline ?? row.currentTitle ?? ""}
                 </span>
                 {short.length === 0 ? null : (
-                  <span className="type-caption break-words text-muted-foreground">
+                  <span className="type-body break-words text-muted-foreground">
                     {t("shortOn", { items: format.list(short) })}
                   </span>
                 )}
                 {disposition === "approved" || disposition === "rejected" ? (
                   <Badge
-                    className="w-fit"
+                    className="h-auto max-w-full rounded-xl py-0.5 text-left whitespace-normal"
+                    size="lg"
                     variant={decisionVariants[disposition]}
                   >
                     {disposition === "approved"

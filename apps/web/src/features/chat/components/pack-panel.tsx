@@ -287,7 +287,7 @@ export function PackPanel({
       >
         <header className="flex items-center gap-2 border-b px-4 py-3">
           <h2
-            className="min-w-0 flex-1 font-heading type-section-title font-semibold break-words"
+            className="min-w-0 flex-1 font-heading type-overlay-title font-semibold break-words"
             id={headingId}
           >
             {title}
