@@ -25,7 +25,7 @@ and `OPENAI_API_KEY`.
 | `/dev/design-system/chat`                            | `dev/design-system/chat/page.tsx`                         | Every chat component in every state. Returns 404 outside development.                                                                                        |
 | `/api/chat/turns`                                    | `api/chat/turns/`                                         | Streams one agent turn and finishes it after a disconnect. See [agent-chat.md](agent-chat.md).                                                               |
 | `/api/chat/conversations`                            | `api/chat/conversations/`                                 | POST only: the Member's own chats, recent or archived, optionally searched. The query is in the body and never logged.                                       |
-| `/api/chat/conversations/[id]/packs/[packId]`        | `api/chat/conversations/[conversationId]/packs/[packId]/` | GET only: one tab of a candidate pack for the pack side panel, owner only. See [agent-chat.md](agent-chat.md#pack-panel).                                    |
+| `/api/chat/conversations/[id]/packs/[packId]`        | `api/chat/conversations/[conversationId]/packs/[packId]/` | GET only: one pack tab, or counts and initials for a pack bound to the chat. Owner only. See [agent-chat.md](agent-chat.md#pack-panel).                      |
 | `/api/chat/conversations/[id]/jobs`                  | `api/chat/conversations/[conversationId]/jobs/`           | GET only: where the background searches a chat started are, for the status card's poll. Ids, tokens, counts and times.                                       |
 | `/api/companies/[companyId]/logo`                    | `api/companies/[companyId]/logo/route.ts`                 | Uploaded Company logo bytes for the avatar.                                                                                                                  |
 | `/api/health`, `/api/ready`                          | `api/health/route.ts`, `api/ready/route.ts`               | Probes. See [system-overview.md](system-overview.md).                                                                                                        |
@@ -301,11 +301,11 @@ Details are in the subsystem docs: [roles-companies-and-brains.md](roles-compani
 - `apps/web/src/app/globals.css` (Tailwind) maps semantic colour tokens as
   `--color-*`, with light values in `:root` and dark in `.dark`. The root layout
   sets `data-environment-accent` from `NEXT_PUBLIC_APP_ENV` through
-  `apps/web/src/design-system/environment-accent.ts`. Production recolours every
-  gold token, including the warning status and chart ramp, with purple, local
-  and test with blue, and staging keeps the base gold. Type roles are `type-*` utilities such as `type-page-title`,
-  `type-body` and `type-label`. Explicit `text-sm` and `text-xs` compatibility
-  sizes exist.
+  `apps/web/src/design-system/environment-accent.ts`. The environment palette
+  colours actions, focus rings, the warning status and the chart ramp. Staging
+  uses orange, production uses purple, and local and test use blue. Type roles
+  are `type-*` utilities such as `type-page-title`, `type-body` and
+  `type-label`. Explicit `text-sm` and `text-xs` compatibility sizes exist.
 - `apps/web/src/design-system/colour-registry.ts` groups specimens, with label keys
   typed against `apps/web/messages/en.json`. `/dev/design-system` renders it.
 - Policy tests: `apps/web/src/test/policies/colour-policy.test.ts` audits CSS, TSX

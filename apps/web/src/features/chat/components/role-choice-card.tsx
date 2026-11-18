@@ -23,11 +23,9 @@ export function RoleChoiceCard({
   const status = useTranslations("Product.Chat.roleStatus");
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="type-label text-muted-foreground">
-        {t("roleChoice.label")}
-      </p>
+      <p className="type-body text-muted-foreground">{t("roleChoice.label")}</p>
       <ChatLink
-        className="w-fit type-caption break-words text-muted-foreground"
+        className="w-fit type-body break-words text-muted-foreground"
         href={model.company.href}
       >
         {t("roleChoice.company", { company: model.company.name })}
@@ -56,7 +54,7 @@ export function RoleChoiceCard({
               type="button"
               variant="ghost"
             >
-              <span className="min-w-0 type-body font-medium break-words">
+              <span className="min-w-0 type-reading font-medium break-words">
                 {row.title}
               </span>
               <RoleStatusBadge status={row.status} />
@@ -65,7 +63,7 @@ export function RoleChoiceCard({
         ))}
       </ul>
       {model.openCount > model.rows.length ? (
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("roleChoice.showing", {
             shown: model.rows.length,
             total: model.openCount,

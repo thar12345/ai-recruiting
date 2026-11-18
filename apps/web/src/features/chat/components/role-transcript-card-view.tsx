@@ -201,7 +201,7 @@ function ExtractionStatus({
       : ("status.extractingRefinement" as const);
   return (
     <p
-      className="flex items-center gap-2 type-body text-muted-foreground"
+      className="flex items-center gap-2 type-reading text-muted-foreground"
       role="status"
     >
       <LoaderCircleIcon
@@ -256,20 +256,20 @@ export function RoleTranscriptCardView({
       size="sm"
     >
       <div className="flex flex-col gap-1">
-        <p className="type-label text-muted-foreground">{t("label")}</p>
+        <p className="type-body text-muted-foreground">{t("label")}</p>
         <ChatLink
-          className="w-fit type-card-title font-semibold break-words text-primary"
+          className="w-fit type-reading font-semibold break-words text-primary"
           href={model.roleHref}
         >
           {t("roleLine", { company: model.company.name, title: model.title })}
         </ChatLink>
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {model.mode === "extract" ? t("introExtract") : t("introRefine")}
         </p>
       </div>
 
       {access === "owner" ? null : (
-        <p className="type-caption text-muted-foreground" role="status">
+        <p className="type-body text-muted-foreground" role="status">
           {access === "not_owner" ? t("notOwner") : t("chatArchived")}
         </p>
       )}
@@ -314,7 +314,7 @@ export function RoleTranscriptCardView({
                   >
                     {t("usePrompt")}
                   </Button>
-                  <p className="type-caption text-muted-foreground">
+                  <p className="type-body text-muted-foreground">
                     {t("usePromptHelp")}
                   </p>
                 </div>
@@ -341,7 +341,7 @@ export function RoleTranscriptCardView({
               </Field>
             </TabsContent>
           </Tabs>
-          <p className="type-caption text-muted-foreground">{t("privacy")}</p>
+          <p className="type-body text-muted-foreground">{t("privacy")}</p>
           <Button
             aria-busy={submitting}
             className="self-start"

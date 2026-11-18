@@ -54,7 +54,10 @@ export function parsePackPanelLocation(
     candidateId: uuid(single(params, "candidate")),
     packId,
     roleId,
-    tab: packPanelTabs.find((known) => known === tab) ?? "matches",
+    tab:
+      tab === "approved" || tab === "rejected"
+        ? "decided"
+        : (packPanelTabs.find((known) => known === tab) ?? "matches"),
     toolCallId,
   });
 }

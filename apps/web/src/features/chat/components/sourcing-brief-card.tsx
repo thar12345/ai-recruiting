@@ -19,9 +19,9 @@ const blockerMessageKey = {
 } as const satisfies Record<SourcingBriefModel["blockers"][number], string>;
 
 const valueClass = {
-  answered: "min-w-0 flex-1 type-body break-words text-foreground",
-  open: "min-w-0 flex-1 type-body break-words text-muted-foreground",
-  skipped: "min-w-0 flex-1 type-body break-words text-muted-foreground",
+  answered: "min-w-0 flex-1 type-reading break-words text-foreground",
+  open: "min-w-0 flex-1 type-reading break-words text-muted-foreground",
+  skipped: "min-w-0 flex-1 type-reading break-words text-muted-foreground",
 } as const satisfies Record<
   SourcingBriefModel["brief"]["items"]["location"]["status"],
   string
@@ -67,18 +67,20 @@ export function SourcingBriefCard({
       );
 
   return (
-    <Card className="min-w-0 px-3" size="sm">
+    <Card className="@container min-w-0 gap-3 px-4 py-4" size="sm">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="type-label">{t("label")}</p>
-        <Badge variant={headline.variant}>{headline.text}</Badge>
-        <p className="type-caption text-muted-foreground">
+        <p className="type-reading font-semibold">{t("label")}</p>
+        <Badge size="lg" variant={headline.variant}>
+          {headline.text}
+        </Badge>
+        <p className="type-body text-muted-foreground">
           {model.versionNumber === 0
             ? t("unsaved")
             : t("version", { version: model.versionNumber })}
         </p>
       </div>
       {lines.map((line) => (
-        <p className="type-caption text-muted-foreground" key={line}>
+        <p className="type-body text-muted-foreground" key={line}>
           {line}
         </p>
       ))}
@@ -95,23 +97,25 @@ export function SourcingBriefCard({
                 : (summarise(key, model.brief) ?? t("noValue"));
           return (
             <li
-              className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 py-1"
+              className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 py-1.5"
               key={key}
             >
-              <span className="w-full shrink-0 type-body text-muted-foreground sm:w-36">
+              <span className="w-full shrink-0 type-reading text-muted-foreground @lg:w-40">
                 {t(`item.${briefItemMessageKey[key]}`)}
               </span>
               <span className="sr-only">{t(`status.${item.status}`)}</span>
               <span className={valueClass[item.status]}>{value}</span>
               {updated.includes(key) ? (
-                <Badge variant="secondary">{t("updated")}</Badge>
+                <Badge size="lg" variant="secondary">
+                  {t("updated")}
+                </Badge>
               ) : null}
               {item.source === null ? (
-                <Badge className="italic" variant="outline">
+                <Badge className="italic" size="lg" variant="outline">
                   {t("notSet")}
                 </Badge>
               ) : (
-                <Badge variant={sourceVariant[item.source]}>
+                <Badge size="lg" variant={sourceVariant[item.source]}>
                   {t(`source.${briefSourceMessageKey[item.source]}`)}
                 </Badge>
               )}

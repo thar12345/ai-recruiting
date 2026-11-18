@@ -150,7 +150,9 @@ export function PackCandidateDetail({
             {row.fullName}
           </h3>
           {row.band === null ? null : (
-            <Badge variant={bandBadge.variant}>{bandBadge.label}</Badge>
+            <Badge size="lg" variant={bandBadge.variant}>
+              {bandBadge.label}
+            </Badge>
           )}
           {suppressed ? <SuppressedLabel /> : null}
         </div>
@@ -230,7 +232,11 @@ export function PackCandidateDetail({
                 <CandidateDecisionControls
                   approveHint={hint("A")}
                   approveTriggerRef={approveTriggerRef}
-                  corrections={corrections.draftsOf(row)}
+                  corrections={
+                    row.review.decisionRow === null
+                      ? corrections.draftsOf(row)
+                      : []
+                  }
                   onConfirm={onConfirm}
                   presentation={presentation}
                   reasons={review.rejectionReasons}

@@ -45,21 +45,21 @@ export function CompanyBrainCard({
   const research = researchKey[model.research];
   return (
     <Card className="min-w-0 px-3" size="sm">
-      <p className="type-label text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {t("companyBrain.label")}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <ChatLink
-          className="type-card-title font-semibold break-words text-primary"
+          className="type-reading font-semibold break-words text-primary"
           href={model.company.href}
         >
           {model.company.name}
         </ChatLink>
-        <Badge variant={contentStateVariant[model.contentState]}>
+        <Badge size="lg" variant={contentStateVariant[model.contentState]}>
           {t(contentStateKey[model.contentState])}
         </Badge>
       </div>
-      <p className="type-caption text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {model.itemCount === 0
           ? t("companyBrain.noItems")
           : t("companyBrain.items", {
@@ -68,7 +68,7 @@ export function CompanyBrainCard({
             })}
       </p>
       {research === null ? null : (
-        <p className="type-caption text-muted-foreground">{t(research)}</p>
+        <p className="type-body text-muted-foreground">{t(research)}</p>
       )}
     </Card>
   );

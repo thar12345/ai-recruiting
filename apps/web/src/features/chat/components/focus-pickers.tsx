@@ -81,7 +81,10 @@ export function FocusPickers({
           )
         }
       >
-        <SelectTrigger aria-label={t("role")} className="max-w-full min-w-0">
+        <SelectTrigger
+          aria-label={t("role")}
+          className="max-w-full min-w-0 rounded-md"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent alignItemWithTrigger={false}>

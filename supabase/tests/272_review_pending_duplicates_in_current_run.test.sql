@@ -5,7 +5,7 @@
 -- request, claim, persist, completion and approval doors across two threads.
 begin;
 
-select plan(28);
+select plan(31);
 
 select ok(
   exists (
@@ -407,6 +407,28 @@ select is(
   '1:2',
   'the run counts one Match (p1) and two Near misses (p2, p5), not the decided p3 and p4'
 );
+
+select is(
+  (select pg_catalog.array_agg((row.value ->> 'providerRank')::integer order by row.ordinal)
+  from private.load_sourcing_run_results_filtered_page(
+    '00000000-0000-4000-8000-000000027211', '00000000-0000-4000-8000-000000027201',
+    '00000000-0000-4000-8000-000000027231', :'two_run'::uuid, 1, 25,
+    null, 'all', 'all', 'all', '00000000-0000-4000-8000-000000027262', 'previously_seen'
+  ) page cross join lateral pg_catalog.jsonb_array_elements(page.rows_json)
+    with ordinality as row(value, ordinal)),
+  array[1, 2], 'Previously seen includes only the undecided duplicates'
+);
+
+select is(
+  (select pg_catalog.array_agg(row.value -> 'alsoIn' ->> 'decision' order by row.ordinal)
+  from private.load_sourcing_run_results_filtered_page(
+    '00000000-0000-4000-8000-000000027211', '00000000-0000-4000-8000-000000027201',
+    '00000000-0000-4000-8000-000000027231', :'two_run'::uuid, 1, 25,
+    null, 'all', 'all', 'all', '00000000-0000-4000-8000-000000027262', 'decided'
+  ) page cross join lateral pg_catalog.jsonb_array_elements(page.rows_json)
+    with ordinality as row(value, ordinal)),
+  array['approved', 'rejected'], 'Decided includes the approvals and rejections made before this run'
+);
 select is(
   (
     select (page.pagination_json ->> 'totalCount')::integer
@@ -450,6 +472,18 @@ from private.approve_reviewed_candidate(
   pg_catalog.gen_random_uuid(), pg_catalog.gen_random_uuid(),
   null::jsonb, array['strong_trajectory'], 2, null, null::jsonb) \gset
 select is(:'approve_outcome'::text, 'approved', 'the named row is approved');
+
+select is(
+  (select pg_catalog.array_agg(tab.name || ':' || (page.pagination_json ->> 'totalCount') order by tab.name)
+  from (values ('decided'), ('previously_seen')) as tab(name)
+  cross join lateral private.load_sourcing_run_results_filtered_page(
+    '00000000-0000-4000-8000-000000027211', '00000000-0000-4000-8000-000000027201',
+    '00000000-0000-4000-8000-000000027231', :'two_run'::uuid, 1, 25,
+    null, 'all', 'all', 'all', '00000000-0000-4000-8000-000000027262', tab.name
+  ) page),
+  array['decided:3', 'previously_seen:1'],
+  'approving the earlier review row moves the repeat out of Previously seen and into Decided'
+);
 
 select is(
   (

@@ -79,14 +79,16 @@ function CheckedSteps({
   return (
     <Collapsible className="flex min-w-0 flex-col gap-2">
       <CollapsibleTrigger
-        className="group self-start"
-        render={<Button size="sm" type="button" variant="ghost" />}
+        className="group w-full justify-between px-3"
+        render={<Button size="lg" type="button" variant="outline" />}
       >
+        <span className="type-body">
+          {t("checked.summary", { count: blocks.length })}
+        </span>
         <ChevronDownIcon
           aria-hidden="true"
           className="transition-transform group-data-[panel-open]:rotate-180 motion-reduce:transition-none"
         />
-        {t("checked.summary", { count: blocks.length })}
       </CollapsibleTrigger>
       <CollapsibleContent className="flex min-w-0 flex-col gap-3">
         {blocks.map((block) => (

@@ -126,7 +126,7 @@ async function openChat(page: Page, chatId: string): Promise<void> {
 
 function openButton(page: Page): Locator {
   return page.getByRole("button", {
-    name: /^Open run \d+ candidates in the panel$/u,
+    name: /^Open Candidate Pack for run \d+$/u,
   });
 }
 
@@ -243,7 +243,7 @@ test.describe("reviewing a pack beside the chat", () => {
 
     // The row left Matches, Approved is one more, and the next candidate is shown.
     await expect(tab(region, "Matches (2)")).toBeVisible();
-    await expect(tab(region, "Approved (1)")).toBeVisible();
+    await expect(tab(region, "Decided (1)")).toBeVisible();
     await expect(
       candidateList(region).getByRole("button", { name: /Match Person 1/u }),
     ).toHaveCount(0);
@@ -272,7 +272,7 @@ test.describe("reviewing a pack beside the chat", () => {
     expect(context.turnId).toBe(calls[0]?.turn_id);
 
     // The approved person is on the Role's candidates, and the panel offers outreach.
-    await tab(region, "Approved (1)").click();
+    await tab(region, "Decided (1)").click();
     await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
     await expect(
       region.getByText(
@@ -351,16 +351,16 @@ test.describe("reviewing a pack beside the chat", () => {
       .click();
     await expect(dialog).toBeHidden();
     await saved;
-    await expect(tab(region, "Rejected (1)")).toBeVisible();
+    await expect(tab(region, "Decided (1)")).toBeVisible();
     await expect(tab(region, "Matches (2)")).toBeVisible();
 
     // A reload keeps the tab and the candidate.
-    await tab(region, "Rejected (1)").click();
+    await tab(region, "Decided (1)").click();
     await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
     await page.reload();
     const reloaded = panel(page, true);
     await expect(candidateList(reloaded)).toBeVisible();
-    await expect(tab(reloaded, "Rejected (1)")).toHaveAttribute(
+    await expect(tab(reloaded, "Decided (1)")).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -473,7 +473,7 @@ test.describe("reviewing a pack beside the chat", () => {
     await submitApproval(dialog);
     await expect(dialog).toBeHidden();
     await saved;
-    await tab(region, "Approved (1)").click();
+    await tab(region, "Decided (1)").click();
     await expect(
       region.getByText(
         panelCopy.outreach.suggestion.replace("{count, number}", "1"),
@@ -561,7 +561,7 @@ test.describe("the pack panel on a phone", () => {
     await submitApproval(dialog);
     await expect(dialog).toBeHidden();
     await saved;
-    await expect(tab(region, "Approved (1)")).toBeVisible();
+    await expect(tab(region, "Decided (1)")).toBeVisible();
 
     // Close returns focus to the control that opened the panel.
     await region.getByRole("button", { name: "Close" }).first().click();

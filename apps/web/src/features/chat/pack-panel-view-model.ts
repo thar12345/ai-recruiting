@@ -17,10 +17,10 @@ export function packPanelTabModels(
   counts: PackPanelResponse["counts"],
 ): readonly PackPanelTabModel[] {
   const countOf: Readonly<Record<PackPanelTab, number>> = {
-    approved: counts.approved,
+    decided: counts.decided,
     matches: counts.matches,
     near_misses: counts.nearMisses,
-    rejected: counts.rejected,
+    previously_seen: counts.previouslySeen,
   };
   return packPanelTabs.map((tab) => ({ count: countOf[tab], tab }));
 }

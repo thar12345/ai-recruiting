@@ -98,11 +98,11 @@ describe("SourcingPackListCard opener", () => {
     expect(screen.getByRole("link", { name: "Run 3" })).toBeVisible();
     expect(
       screen.queryByRole("button", {
-        name: "Open run 3 candidates in the panel",
+        name: "Open Candidate Pack for run 3",
       }),
     ).toBeNull();
     const open = screen.getByRole("button", {
-      name: "Open run 2 candidates in the panel",
+      name: "Open Candidate Pack for run 2",
     });
     expect(screen.queryByRole("link", { name: "Run 2" })).toBeNull();
     expect(open).toHaveAttribute("aria-controls", "pack-panel");

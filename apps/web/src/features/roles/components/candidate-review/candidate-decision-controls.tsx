@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 
 import {
   candidateDecisionShownAtValue,
+  duplicatePackDecisionFields,
   toCandidateDecisionPresentationFields,
 } from "@/features/roles/candidate-decision-context";
 import {
@@ -274,6 +275,12 @@ export function CandidateDecisionControls({
     expectedLockVersion: row.candidacyLockVersion,
     expectedReviewDisposition: row.reviewDisposition,
     [criterionCorrectionsField]: serializeCriterionCorrections(corrections),
+    ...(row.decisionRow !== null && presentation.kind === "pack_panel"
+      ? {
+          [duplicatePackDecisionFields.packId]: runId,
+          [duplicatePackDecisionFields.resultId]: row.resultId,
+        }
+      : {}),
     ...contextFields,
   };
   const confirm =

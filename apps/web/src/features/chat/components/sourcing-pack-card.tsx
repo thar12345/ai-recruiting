@@ -1,8 +1,6 @@
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { Card } from "@/components/ui/card";
-import { buttonVariants } from "@/components/ui/button";
 import { SourcingPackStatusBadge } from "@/features/chat/components/sourcing-pack-status-badge";
 import { PackOpenButton } from "@/features/chat/components/pack-open-button";
 import { usePackPanelHost } from "@/features/chat/pack-panel-host";
@@ -48,9 +46,7 @@ function CandidateInitials({
           className="flex items-center gap-1 rounded-4xl border border-border px-2 py-0.5"
           key={candidate.candidateId}
         >
-          <span className="type-caption font-semibold">
-            {candidate.initials}
-          </span>
+          <span className="type-body font-semibold">{candidate.initials}</span>
           <SuppressionGate
             checkedPersonIds={checkedPersonIds}
             personId={candidate.personId}
@@ -61,7 +57,7 @@ function CandidateInitials({
         </li>
       ))}
       {hidden > 0 ? (
-        <li className="type-caption text-muted-foreground">
+        <li className="type-body text-muted-foreground">
           {t("moreCandidates", { count: hidden })}
         </li>
       ) : null}
@@ -81,23 +77,30 @@ export function SourcingPackCard({
   const host = usePackPanelHost();
   const hiddenLabels =
     model.requirementLabels.length - maximumRequirementLabels;
+  const checked = model.checkedPersonIds?.map((id) => id.toLowerCase());
+  const suppressed = new Set(
+    model.suppressedPersonIds?.map((id) => id.toLowerCase()),
+  );
+  const initials =
+    checked === undefined
+      ? undefined
+      : [...model.matchCandidates, ...model.nearMissCandidates]
+          .filter(({ personId }) => {
+            const id = personId.toLowerCase();
+            return checked.includes(id) && !suppressed.has(id);
+          })
+          .map((candidate) => candidate.initials);
   return (
     <Card className="min-w-0 px-3" size="sm">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="type-card-title font-semibold">
+          <p className="type-reading font-semibold">
             {t("heading", { run: model.runNumber })}
           </p>
           <SourcingPackStatusBadge status={model.status} />
         </div>
-        <p className="type-caption text-muted-foreground">
+        <p className="type-reading text-muted-foreground">
           {t("thread", { thread: model.threadNumber })}
-        </p>
-        <p className="type-body">
-          {t("counts", {
-            matches: model.matches,
-            nearMisses: model.nearMisses,
-          })}
         </p>
       </div>
       <div className="flex flex-col gap-2">
@@ -118,12 +121,12 @@ export function SourcingPackCard({
       </div>
       {model.requirementLabels.length === 0 ? null : (
         <div className="flex flex-col gap-1">
-          <p className="type-label text-muted-foreground">
+          <p className="type-reading font-medium text-muted-foreground">
             {t("requirements")}
           </p>
           <ul
             aria-label={t("requirements")}
-            className="flex flex-col gap-0.5 type-caption"
+            className="flex flex-col gap-0.5 type-reading"
           >
             {model.requirementLabels
               .slice(0, maximumRequirementLabels)
@@ -140,23 +143,18 @@ export function SourcingPackCard({
           </ul>
         </div>
       )}
-      <div>
-        {host === null ? (
-          <Link
-            aria-label={t("openLabel", { run: model.runNumber })}
-            className={buttonVariants({ size: "sm", variant: "outline" })}
-            href={model.href}
-          >
-            {t("open")}
-          </Link>
-        ) : (
-          <PackOpenButton
-            label={t("openInPanelLabel", { run: model.runNumber })}
-            opener={model.opener}
-            text={t("openInPanel")}
-          />
-        )}
-      </div>
+      <PackOpenButton
+        fallbackHref={model.href}
+        initials={initials}
+        label={
+          host === null
+            ? t("openLabel", { run: model.runNumber })
+            : t("openInPanelLabel", { run: model.runNumber })
+        }
+        matches={model.matches}
+        nearMisses={model.nearMisses}
+        opener={model.opener}
+      />
     </Card>
   );
 }

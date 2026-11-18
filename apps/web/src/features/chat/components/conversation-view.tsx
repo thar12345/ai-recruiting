@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { useSearchParams } from "next/navigation";
 import { ArchiveIcon, InfoIcon, PanelRightIcon } from "lucide-react";
 
 import { DocumentTitle } from "@/components/document-title";
@@ -9,6 +10,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ChatFocusOptions } from "@/features/chat/chat-focus-options-data";
+import { chatDetailsQueryKey } from "@/features/chat/chat-shell-view-model";
 import { ChatDetailsPanel } from "@/features/chat/components/chat-details-panel";
 import { Composer } from "@/features/chat/components/composer";
 import { ConversationActionOutcome } from "@/features/chat/components/conversation-action-outcome";
@@ -69,7 +71,7 @@ function MemberMessage({ text }: Readonly<{ text: string }>) {
   return (
     <div className="ml-auto flex max-w-[85%] min-w-0 flex-col gap-1">
       <p className="sr-only">{t("you")}</p>
-      <p className="rounded-xl bg-muted px-3 py-2 type-body break-words whitespace-pre-wrap">
+      <p className="rounded-2xl bg-muted px-4 py-3 type-reading break-words whitespace-pre-wrap">
         {text}
       </p>
     </div>
@@ -138,7 +140,9 @@ export function ConversationView({
     />
   );
   return view.isOwner && packReviewer !== null ? (
-    <PackPanelHostProvider turnOf={turnOf}>{content}</PackPanelHostProvider>
+    <PackPanelHostProvider conversationId={view.id} turnOf={turnOf}>
+      {content}
+    </PackPanelHostProvider>
   ) : (
     content
   );
@@ -203,6 +207,11 @@ function ConversationBodyContent({
   const runtime = useChatRuntime();
   const [message, setMessage] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const requestedSection = useSearchParams()?.get(chatDetailsQueryKey);
+  const detailsSection =
+    requestedSection === "rename" || requestedSection === "archive"
+      ? requestedSection
+      : undefined;
   const detailsButton = useRef<HTMLButtonElement>(null);
   const end = useRef<HTMLDivElement>(null);
 
@@ -269,6 +278,15 @@ function ConversationBodyContent({
   const canReply = view.isOwner && !view.archived;
   const sendDisabled = !canReply || running;
 
+  function changeDetailsOpen(open: boolean) {
+    if (!open && detailsSection !== undefined) {
+      const url = new URL(location.href);
+      url.searchParams.delete(chatDetailsQueryKey);
+      history.replaceState(null, "", url);
+    }
+    setDetailsOpen(open);
+  }
+
   return (
     <div className="flex h-[calc(100svh-3rem)] min-h-0 flex-col md:h-svh">
       <DocumentTitle>{t("conversationDocumentTitle", { title })}</DocumentTitle>
@@ -280,7 +298,7 @@ function ConversationBodyContent({
         {view.focus.companyId === null ? null : (
           <ul className="flex min-w-0 flex-wrap gap-1.5">
             <li>
-              <Badge variant="secondary">
+              <Badge size="lg" variant="secondary">
                 {t("focus.companyLabel", {
                   name: view.focus.companyName ?? t("focus.companyUnnamed"),
                 })}
@@ -288,7 +306,7 @@ function ConversationBodyContent({
             </li>
             {view.focus.roleId === null ? null : (
               <li>
-                <Badge variant="secondary">
+                <Badge size="lg" variant="secondary">
                   {t("focus.roleLabel", {
                     name: view.focus.roleName ?? t("focus.roleUnnamed"),
                   })}
@@ -325,7 +343,7 @@ function ConversationBodyContent({
           >
             <div
               aria-label={t("conversation.logLabel")}
-              className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 px-4 py-6 sm:px-6"
+              className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-9 px-4 py-7 sm:gap-11 sm:px-6 sm:py-8"
               role="log"
             >
               {!view.isOwner ? (
@@ -347,13 +365,13 @@ function ConversationBodyContent({
                 const turnCardsOf = cardsOf(turn);
                 return (
                   <article
-                    className="flex min-w-0 flex-col gap-3"
+                    className="flex min-w-0 flex-col gap-5 sm:gap-6"
                     key={turn.turnId}
                   >
                     {turn.memberText === null ? null : (
                       <MemberMessage text={turn.memberText} />
                     )}
-                    <div className="flex min-w-0 flex-col gap-3">
+                    <div className="flex min-w-0 flex-col gap-5">
                       <TurnBlocks
                         cards={turnCardsOf}
                         onSend={send}
@@ -415,30 +433,33 @@ function ConversationBodyContent({
               <div ref={end} />
             </div>
           </div>
-          <div className="border-t bg-background px-4 py-3 sm:px-6">
-            <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-3">
-              {view.archived ? <ArchivedBanner view={view} /> : null}
-              {canReply ? (
-                <Composer
-                  maxLength={messageMaximumCharacters}
-                  notice={notice}
-                  onSend={() => {
-                    const text = message;
-                    setMessage("");
-                    send(text);
-                  }}
-                  onStop={() => {
-                    if (stopTarget !== null)
-                      void runtime.stop(view.id, stopTarget);
-                  }}
-                  onValueChange={setMessage}
-                  running={running}
-                  stopDisabled={stopTarget === null}
-                  value={message}
-                />
-              ) : null}
+          {view.archived || canReply ? (
+            <div className="bg-background pt-2 pb-4 sm:pt-3 sm:pb-6">
+              <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-3 px-4 sm:px-6">
+                {view.archived ? <ArchivedBanner view={view} /> : null}
+                {canReply ? (
+                  <Composer
+                    layout="thread"
+                    maxLength={messageMaximumCharacters}
+                    notice={notice}
+                    onSend={() => {
+                      const text = message;
+                      setMessage("");
+                      send(text);
+                    }}
+                    onStop={() => {
+                      if (stopTarget !== null)
+                        void runtime.stop(view.id, stopTarget);
+                    }}
+                    onValueChange={setMessage}
+                    running={running}
+                    stopDisabled={stopTarget === null}
+                    value={message}
+                  />
+                ) : null}
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
         {packOpen && packReviewer !== null ? (
           <PackPanel actor={packReviewer} conversationId={view.id} />
@@ -447,9 +468,10 @@ function ConversationBodyContent({
       {view.isOwner ? (
         <ChatDetailsPanel
           finalFocus={detailsButton}
-          onOpenChange={setDetailsOpen}
-          open={detailsOpen}
+          onOpenChange={changeDetailsOpen}
+          open={detailsOpen || detailsSection !== undefined}
           options={focusOptions}
+          section={detailsSection}
           view={view}
         />
       ) : null}

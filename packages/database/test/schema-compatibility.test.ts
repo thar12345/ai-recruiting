@@ -726,8 +726,9 @@ describe("schema compatibility", () => {
     // Inbound admission adds an ignored result; both runtimes must understand
     // the restrictive privacy boundary before retaining client mailbox content.
     // Bounding historical ownership reads preserves every existing runtime contract.
-    expect(MAX_SCHEMA_REVISION).toBe("20261117094324");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117030958");
+    expect(MAX_SCHEMA_REVISION).toBe("20261117235407");
+    // Pack history reads the two new filters in the existing results door.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261117235407");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117030958");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });

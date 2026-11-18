@@ -14,7 +14,7 @@ const open: PackPanelLocation = {
   candidateId: id(4),
   packId: id(1),
   roleId: id(2),
-  tab: "approved",
+  tab: "decided",
   toolCallId: id(3),
 };
 
@@ -22,7 +22,7 @@ describe("parsePackPanelLocation", () => {
   it("reads the pack, Role, tool call, tab and candidate", () => {
     expect(
       parse(
-        `pack=${id(1)}&role=${id(2)}&call=${id(3)}&tab=approved&candidate=${id(4)}`,
+        `pack=${id(1)}&role=${id(2)}&call=${id(3)}&tab=decided&candidate=${id(4)}`,
       ),
     ).toEqual(open);
   });
@@ -36,6 +36,15 @@ describe("parsePackPanelLocation", () => {
       toolCallId: id(3),
     });
   });
+
+  it.each(["approved", "rejected"])(
+    "opens a saved %s URL in Decided",
+    (tab) => {
+      expect(
+        parse(`pack=${id(1)}&role=${id(2)}&call=${id(3)}&tab=${tab}`)?.tab,
+      ).toBe("decided");
+    },
+  );
 
   it("ignores a tab or candidate it does not know instead of closing", () => {
     expect(

@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  candidateInitials,
   loadAgentPackSuppression,
   loadSourcingPackFrame,
   loadSourcingRunResultsPage,
@@ -13,9 +14,11 @@ import type { Database } from "@provena/database";
 import {
   packPanelDataSchema,
   packPanelPageSize,
+  packPreviewSize,
   type PackPanelData,
   type PackPanelRow,
   type PackPanelTab,
+  type PackPreviewResponse,
 } from "@/features/chat/pack-panel-contract";
 import { readSourcingCardsPage } from "@/features/roles/sourcing-cards-data";
 import type { SourcingResultsRowView } from "@/features/roles/sourcing-results-view-model";
@@ -25,28 +28,90 @@ type Actor = Readonly<{ authUserId: string; id: string }>;
 export type PackPanelReadRefusal =
   "forbidden" | "not_found" | "not_ready" | "unavailable";
 
-export type PackPanelRead =
-  | Readonly<{ data: PackPanelData; ok: true }>
+type PackRead<T> =
+  | Readonly<{ data: T; ok: true }>
   | Readonly<{ ok: false; refusal: PackPanelReadRefusal }>;
 
-const refused = (refusal: PackPanelReadRefusal): PackPanelRead =>
+export type PackPanelRead = PackRead<PackPanelData>;
+export type PackPreviewRead = PackRead<PackPreviewResponse>;
+
+const refused = (refusal: PackPanelReadRefusal) =>
   Object.freeze({ ok: false as const, refusal });
 
-/** The band and decision filter each tab reads. Approved and Rejected read every
- * band of a run, because a decided candidate belongs to its tab whatever its
- * band. */
+/** Project the same Role-scoped result order without sending candidate rows. */
+export async function readPackPreview(
+  database: Database,
+  actor: Actor,
+  input: Readonly<{ packId: string; roleId: string }>,
+): Promise<PackPreviewRead> {
+  const scope = {
+    actorAuthUserId: actor.authUserId,
+    actorMemberId: actor.id,
+    roleId: input.roleId,
+  };
+  const frame = await loadSourcingPackFrame(database, {
+    ...scope,
+    packId: input.packId,
+  });
+  if (!frame.ok) {
+    return refused(
+      frame.error.kind === "conflict" ? "not_ready" : frame.error.kind,
+    );
+  }
+  const { pack } = frame;
+  const readBand = (band: "match" | "near_miss") =>
+    loadSourcingRunResultsPage(database, {
+      ...scope,
+      ...sourcingCardsBandQuery(band, 1, 25, "undecided"),
+      runId: input.packId,
+      strategyId: pack.threadId,
+    });
+  const [matches, nearMisses] = await Promise.all([
+    pack.matches === 0 ? null : readBand("match"),
+    pack.nearMisses === 0 ? null : readBand("near_miss"),
+  ]);
+  if (matches?.ok === false) return refused(matches.error.kind);
+  if (nearMisses?.ok === false) return refused(nearMisses.error.kind);
+  const rows = [...(matches?.rows ?? []), ...(nearMisses?.rows ?? [])];
+  let initials: string[] = [];
+  if (rows.length > 0) {
+    const suppression = await loadAgentPackSuppression(database, {
+      ...scope,
+      resultIds: rows.map((row) => row.resultId),
+      runId: input.packId,
+    });
+    if (!suppression.ok) {
+      return refused(
+        suppression.error.kind === "conflict"
+          ? "not_ready"
+          : suppression.error.kind,
+      );
+    }
+    const hidden = new Set(
+      suppression.suppressedResultIds.map((id) => id.toLowerCase()),
+    );
+    initials = rows
+      .filter((row) => !hidden.has(row.resultId.toLowerCase()))
+      .slice(0, packPreviewSize)
+      .map((row) => candidateInitials(row.fullName));
+  }
+  return {
+    data: {
+      initials,
+      matches: matches?.pagination.totalCount ?? pack.matches,
+      nearMisses: nearMisses?.pagination.totalCount ?? pack.nearMisses,
+    },
+    ok: true,
+  };
+}
+
+/** The same filters supply the tab rows and their totals. */
 const tabQuery = {
-  approved: { band: "all", review: "approved" },
+  decided: { band: "all", review: "decided" },
   matches: { band: "match", review: "undecided" },
   near_misses: { band: "near_miss", review: "undecided" },
-  rejected: { band: "all", review: "rejected" },
-} as const satisfies Record<
-  PackPanelTab,
-  Readonly<{
-    band: "all" | "match" | "near_miss";
-    review: "approved" | "rejected" | "undecided";
-  }>
->;
+  previously_seen: { band: "all", review: "previously_seen" },
+} as const;
 
 function verdictsOf(
   requirements: readonly AgentSourcingPackRequirement[],
@@ -110,13 +175,12 @@ export async function readPackPanel(
   const { pack } = frame;
   const { band, review } = tabQuery[input.tab];
 
-  // The count of the undecided candidates of a band that this tab does not read.
-  const undecidedTotal = async (
-    other: "match" | "near_miss",
-  ): Promise<number | null> => {
+  const otherTotal = async (tab: PackPanelTab): Promise<number | null> => {
+    if (input.tab === tab) return null;
+    const query = tabQuery[tab];
     const result = await loadSourcingRunResultsPage(database, {
       ...identity,
-      ...sourcingCardsBandQuery(other, 1, 25, "undecided"),
+      ...sourcingCardsBandQuery(query.band, 1, 25, query.review),
       roleId: input.roleId,
       runId: input.packId,
       strategyId: pack.threadId,
@@ -124,7 +188,13 @@ export async function readPackPanel(
     return result.ok ? result.pagination.totalCount : null;
   };
 
-  const [active, matchesTotal, nearMissesTotal] = await Promise.all([
+  const [
+    active,
+    matchesTotal,
+    nearMissesTotal,
+    previouslySeenTotal,
+    decidedTotal,
+  ] = await Promise.all([
     readSourcingCardsPage(database, actor, {
       band,
       page: input.page,
@@ -134,10 +204,10 @@ export async function readPackPanel(
       runId: input.packId,
       strategyId: pack.threadId,
     }),
-    input.tab === "matches" ? Promise.resolve(null) : undecidedTotal("match"),
-    input.tab === "near_misses"
-      ? Promise.resolve(null)
-      : undecidedTotal("near_miss"),
+    otherTotal("matches"),
+    otherTotal("near_misses"),
+    otherTotal("previously_seen"),
+    otherTotal("decided"),
   ]);
   if (!active.ok) {
     return refused(
@@ -148,13 +218,19 @@ export async function readPackPanel(
           : "unavailable",
     );
   }
-  const matches =
-    input.tab === "matches" ? active.pagination.totalCount : matchesTotal;
-  const nearMisses =
-    input.tab === "near_misses"
-      ? active.pagination.totalCount
-      : nearMissesTotal;
-  if (matches === null || nearMisses === null) return refused("unavailable");
+  const count = (tab: PackPanelTab, total: number | null) =>
+    input.tab === tab ? active.pagination.totalCount : total;
+  const matches = count("matches", matchesTotal);
+  const nearMisses = count("near_misses", nearMissesTotal);
+  const previouslySeen = count("previously_seen", previouslySeenTotal);
+  const decided = count("decided", decidedTotal);
+  if (
+    matches === null ||
+    nearMisses === null ||
+    previouslySeen === null ||
+    decided === null
+  )
+    return refused("unavailable");
 
   const suppression = await loadAgentPackSuppression(database, {
     ...identity,
@@ -176,10 +252,10 @@ export async function readPackPanel(
   const data = packPanelDataSchema.parse({
     asOfUtc: new Date().toISOString().slice(0, 10),
     counts: {
-      approved: active.review.approvedCount,
+      decided,
       matches,
       nearMisses,
-      rejected: active.review.rejectedCount,
+      previouslySeen,
     },
     outreach: {
       approvedCount: suppression.approvedCount,

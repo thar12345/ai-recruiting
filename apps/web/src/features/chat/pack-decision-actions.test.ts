@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   loadAgentConversation: vi.fn(),
   loadAgentConversationHead: vi.fn(),
   loadAgentJobWatches: vi.fn(),
+  loadSourcingDuplicateDecisionRows: vi.fn(),
   loadSourcingRunReviewFacets: vi.fn(),
   loadWebServerConfig: vi.fn(),
   refresh: vi.fn(),
@@ -189,6 +190,7 @@ beforeEach(() => {
     loadAgentConversation: mocks.loadAgentConversation,
     loadAgentConversationHead: mocks.loadAgentConversationHead,
     loadAgentJobWatches: mocks.loadAgentJobWatches,
+    loadSourcingDuplicateDecisionRows: mocks.loadSourcingDuplicateDecisionRows,
     loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
     rejectReviewedCandidate: mocks.rejectReviewedCandidate,
   });
@@ -220,6 +222,72 @@ const expectedContext = {
   turnId,
   view: "pack_panel",
 };
+
+describe("deciding a previously seen candidate", () => {
+  const earlierRunId = id(310);
+  const earlierResultId = id(311);
+  const fields = {
+    contextPackId: rowFields.runId,
+    contextPackResultId: rowFields.resultId,
+    resultId: earlierResultId,
+    runId: earlierRunId,
+  };
+
+  it.each(["approve", "reject"] as const)(
+    "can %s from the earlier run's review row",
+    async (action) => {
+      mocks.loadSourcingDuplicateDecisionRows.mockResolvedValue({
+        outcome: "loaded",
+        rows: [
+          {
+            resultId: rowFields.resultId,
+            decisionResultId: earlierResultId,
+            decisionRunId: earlierRunId,
+          },
+        ],
+      });
+      const submit =
+        action === "approve"
+          ? approveCandidateFromPackAction(idle, approvalForm(fields))
+          : rejectCandidateFromPackAction(idle, rejectionForm(fields));
+      await expect(submit).resolves.toMatchObject({ status: "success" });
+      expect(mocks.loadSourcingDuplicateDecisionRows).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resultIds: [rowFields.resultId],
+          roleId: rowFields.roleId,
+          runId: rowFields.runId,
+        }),
+      );
+      expect(
+        action === "approve"
+          ? mocks.approveReviewedCandidate
+          : mocks.rejectReviewedCandidate,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          resultId: earlierResultId,
+          runId: earlierRunId,
+        }),
+      );
+    },
+  );
+
+  it("refuses an unrelated review target even when the pack is bound to the chat", async () => {
+    mocks.loadSourcingDuplicateDecisionRows.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          resultId: rowFields.resultId,
+          decisionResultId: id(999),
+          decisionRunId: earlierRunId,
+        },
+      ],
+    });
+    await expect(
+      approveCandidateFromPackAction(idle, approvalForm(fields)),
+    ).resolves.toEqual({ code: "forbidden", status: "error" });
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+  });
+});
 
 describe("approveCandidateFromPackAction", () => {
   it("stores the Member's own decision with a version 5 context naming the chat, the turn and the tool call, and refreshes nothing", async () => {

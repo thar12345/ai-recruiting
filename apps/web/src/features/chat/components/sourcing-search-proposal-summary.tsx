@@ -79,7 +79,7 @@ export function SourcingSearchProposalSummary({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <p className="type-caption break-words text-muted-foreground">
+      <p className="type-body break-words text-muted-foreground">
         {t.rich("roleAt", {
           company: model.companyName,
           role: model.roleTitle,
@@ -95,7 +95,9 @@ export function SourcingSearchProposalSummary({
         })}
       </p>
       {prompt === null ? null : (
-        <p className={cn("type-body break-words", replaced && replacedStyle)}>
+        <p
+          className={cn("type-reading break-words", replaced && replacedStyle)}
+        >
           {segments.map((segment, index) => {
             // A mark that spans several pieces is announced once, where it
             // starts and where it ends, so a listener hears which words it
@@ -138,7 +140,7 @@ export function SourcingSearchProposalSummary({
       !(marks.inferred || marks.roleBrain || marks.changed) ? null : (
         <ul
           aria-label={t("legend.label")}
-          className="flex flex-wrap gap-x-4 gap-y-1 type-caption text-muted-foreground"
+          className="flex flex-wrap gap-x-4 gap-y-1 type-body text-muted-foreground"
         >
           {marks.inferred ? (
             <li>
@@ -169,7 +171,7 @@ export function SourcingSearchProposalSummary({
           ) : null}
         </ul>
       )}
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 type-caption text-muted-foreground">
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 type-body text-muted-foreground">
         <li>{t("matches", { count: model.requestedMatchCount })}</li>
         <li>{t("spend", { cap: model.costCapUsd })}</li>
         {expires === null ? null : <li>{expires}</li>}

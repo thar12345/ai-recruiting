@@ -27,7 +27,7 @@ function Probe() {
       <button onClick={host.closePack} type="button">
         close
       </button>
-      <button onClick={() => host.setPlace({ tab: "approved" })} type="button">
+      <button onClick={() => host.setPlace({ tab: "decided" })} type="button">
         tab
       </button>
       <p data-testid="state">
@@ -155,8 +155,8 @@ describe("PackPanelHostProvider", () => {
     await press("open");
     const before = history.length;
     await press("tab");
-    expect(state()).toBe(`${id(1)}|approved|none`);
+    expect(state()).toBe(`${id(1)}|decided|none`);
     expect(history.length).toBe(before);
-    expect(location.search).toContain("tab=approved");
+    expect(location.search).toContain("tab=decided");
   });
 });

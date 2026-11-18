@@ -1312,11 +1312,13 @@ function ToolResults() {
         <Sample state="loading">{loading("sourcing_pack")}</Sample>
         <Sample state="matchesAndNearMisses">
           <ToolResultView
-            call={okCall(
-              "sourcing_pack",
-              sourcingPackFixture,
-              nobodySuppressed,
-            )}
+            call={okCall("sourcing_pack", sourcingPackFixture, {
+              checkedPersonIds: [
+                ...sourcingPackFixture.matchCandidates,
+                ...sourcingPackFixture.nearMissCandidates,
+              ].map((candidate) => candidate.personId),
+              suppressedPersonIds: [],
+            })}
           />
         </Sample>
         <Sample state="matchesOnly">
@@ -2154,12 +2156,12 @@ function PackPanelSpecimens() {
           selected={1}
           state="packSuppressed"
         />
-        <PackPanelSample fixture={{ tab: "approved" }} state="packApproved" />
+        <PackPanelSample fixture={{ tab: "decided" }} state="packApproved" />
         <PackPanelSample
           fixture={{
             approvedCount: 3,
             approvedSuppressedCount: 1,
-            tab: "approved",
+            tab: "decided",
           }}
           state="packOutreach"
         />
@@ -2167,7 +2169,7 @@ function PackPanelSpecimens() {
           fixture={{
             approvedCount: 2,
             approvedSuppressedCount: 2,
-            tab: "approved",
+            tab: "decided",
           }}
           state="packOutreachBlocked"
         />

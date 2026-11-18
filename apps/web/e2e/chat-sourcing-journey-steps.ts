@@ -779,7 +779,7 @@ export async function approveFirstMatch(
   await saved;
 
   await expect(packTab(panel, "Matches (2)")).toBeVisible();
-  await expect(packTab(panel, "Approved (1)")).toBeVisible();
+  await expect(packTab(panel, "Decided (1)")).toBeVisible();
   await expect(
     candidateList(panel).getByRole("button", { name: /Match Person 1/u }),
   ).toHaveCount(0);
@@ -812,7 +812,7 @@ export async function approveFirstMatch(
   await page.reload();
   // A phone's panel comes back on the candidate it was showing, not the list.
   const reloaded = packPanel(page, docked);
-  await expect(packTab(reloaded, "Approved (1)")).toBeVisible();
+  await expect(packTab(reloaded, "Decided (1)")).toBeVisible();
   await expect(packTab(reloaded, "Matches (2)")).toBeVisible();
 
   await page.goto(`/roles/${role.roleId}/candidates`);

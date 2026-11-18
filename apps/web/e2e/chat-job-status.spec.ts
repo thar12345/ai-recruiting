@@ -200,13 +200,14 @@ test.describe("a search confirmed from a chat", () => {
         { timeout: 15_000 },
       );
 
+      // Raw search totals without reviewable rows are not pack counts.
       await moveRun(chat, runId, {
         matchCount: 7,
         nearMissCount: 2,
         scannedCount: 40,
         status: "completed",
       });
-      await expectEnded(statusCard(page, 1), doneLine(7), 15_000);
+      await expectEnded(statusCard(page, 1), doneLine(0), 15_000);
       await expect(
         statusCard(page, 1).getByRole("list", { name: job.stepsLabel }),
       ).toHaveCount(0);
@@ -235,7 +236,7 @@ test.describe("a search confirmed from a chat", () => {
 
       // A reload resumes from the database with the same card, and no polling.
       await page.reload();
-      await expectEnded(statusCard(page, 1), doneLine(7));
+      await expectEnded(statusCard(page, 1), doneLine(0));
     });
   }
 

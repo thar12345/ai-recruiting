@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 
+import { Badge } from "@/components/ui/badge";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
 import type {
   PackPanelRequirement,
@@ -17,6 +18,10 @@ const currentValue = "true";
 const rowBase =
   "flex w-full min-w-0 items-start gap-3 rounded-lg border border-transparent p-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50";
 const rowSelected = "border-border bg-muted";
+const decisionVariants = {
+  approved: "success",
+  rejected: "destructive",
+} as const;
 
 /**
  * The tab's candidates, one button each. The selected one is `aria-current`;
@@ -37,6 +42,9 @@ export function PackCandidateList({
   suppressedResultIds: ReadonlySet<string>;
 }>) {
   const t = useTranslations("Product.Chat.packPanel");
+  const status = useTranslations(
+    "Product.Role.sourcing.results.candidateStatus",
+  );
   const format = useFormatter();
   return (
     <ul aria-label={t("listLabel")} className="flex min-w-0 flex-col gap-1">
@@ -44,6 +52,8 @@ export function PackCandidateList({
         const short = shortOnLabels(row, requirements);
         const selected = row.resultId === selectedId;
         const rowClass = cn(rowBase, selected && rowSelected);
+        const disposition =
+          row.alsoIn?.decision ?? row.review?.reviewDisposition;
         return (
           <li key={row.resultId}>
             <button
@@ -71,6 +81,16 @@ export function PackCandidateList({
                     {t("shortOn", { items: format.list(short) })}
                   </span>
                 )}
+                {disposition === "approved" || disposition === "rejected" ? (
+                  <Badge
+                    className="w-fit"
+                    variant={decisionVariants[disposition]}
+                  >
+                    {disposition === "approved"
+                      ? status("approved")
+                      : status("rejectedNoReason")}
+                  </Badge>
+                ) : null}
                 {suppressedResultIds.has(row.resultId) ? (
                   <span className="mt-0.5 w-fit">
                     <SuppressedLabel />

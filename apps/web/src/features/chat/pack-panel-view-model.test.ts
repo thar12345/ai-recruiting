@@ -25,16 +25,16 @@ describe("packPanelTabModels", () => {
   it("lists the four tabs in order with their counts", () => {
     expect(
       packPanelTabModels({
-        approved: 4,
+        decided: 4,
         matches: 3,
         nearMisses: 2,
-        rejected: 1,
+        previouslySeen: 1,
       }),
     ).toEqual([
       { count: 3, tab: "matches" },
       { count: 2, tab: "near_misses" },
-      { count: 4, tab: "approved" },
-      { count: 1, tab: "rejected" },
+      { count: 1, tab: "previously_seen" },
+      { count: 4, tab: "decided" },
     ]);
   });
 });

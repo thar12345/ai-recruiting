@@ -121,7 +121,7 @@ export function SourcingQuestionSetQuestion({
     <Field aria-labelledby={labelId} className="min-w-0 gap-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p
-          className="flex flex-wrap items-center gap-2 type-card-title font-semibold break-words"
+          className="flex flex-wrap items-center gap-2 type-reading font-semibold break-words"
           id={labelId}
         >
           {t("question.card.numbered", {
@@ -129,10 +129,12 @@ export function SourcingQuestionSetQuestion({
             question: question.text,
           })}
           {required ? (
-            <Badge variant="secondary">{t("question.required")}</Badge>
+            <Badge size="lg" variant="secondary">
+              {t("question.required")}
+            </Badge>
           ) : null}
         </p>
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t(
             `question.card.recommendedFrom.${recommendedFromKey(question.recommendedFrom)}`,
           )}
@@ -167,7 +169,7 @@ export function SourcingQuestionSetQuestion({
               ) : null}
               {option.label}
               {option.recommended ? (
-                <Badge className="uppercase" variant="outline">
+                <Badge size="lg" className="uppercase" variant="outline">
                   {t("question.card.recommended")}
                 </Badge>
               ) : null}

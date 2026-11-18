@@ -43,10 +43,13 @@ export function CandidateProfileCard({
     <Card className="min-w-0 px-3" size="sm">
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="type-card-title font-semibold break-words">
+          <p className="type-reading font-semibold break-words">
             {model.fullName}
           </p>
-          <Badge variant={model.band === "match" ? "success" : "warning"}>
+          <Badge
+            size="lg"
+            variant={model.band === "match" ? "success" : "warning"}
+          >
             {t(bandKey[model.band])}
           </Badge>
           <SuppressionGate
@@ -58,33 +61,30 @@ export function CandidateProfileCard({
           </SuppressionGate>
         </div>
         {model.headline === null ? null : (
-          <p className="type-body break-words">{model.headline}</p>
+          <p className="type-reading break-words">{model.headline}</p>
         )}
         {where.map((line) => (
-          <p
-            className="type-caption break-words text-muted-foreground"
-            key={line}
-          >
+          <p className="type-body break-words text-muted-foreground" key={line}>
             {line}
           </p>
         ))}
         {model.yearsOfExperience === null ? null : (
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {t("candidate.experience", { count: model.yearsOfExperience })}
           </p>
         )}
         {model.monthsInCurrentRole === null ? null : (
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {t("candidate.inRole", { count: model.monthsInCurrentRole })}
           </p>
         )}
       </div>
       <div className="flex flex-col gap-1.5">
-        <p className="type-label text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("candidate.requirements")}
         </p>
         {model.requirements.length === 0 ? (
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {t("candidate.noRequirements")}
           </p>
         ) : (
@@ -97,16 +97,19 @@ export function CandidateProfileCard({
                 className="flex min-w-0 flex-col gap-0.5"
                 key={requirement.label}
               >
-                <div className="flex flex-wrap items-center gap-2 type-body">
+                <div className="flex flex-wrap items-center gap-2 type-reading">
                   <span className="min-w-0 break-words">
                     {requirement.label}
                   </span>
-                  <Badge variant={verdictVariant[requirement.verdict]}>
+                  <Badge
+                    size="lg"
+                    variant={verdictVariant[requirement.verdict]}
+                  >
                     {t(verdictKey[requirement.verdict])}
                   </Badge>
                 </div>
                 {requirement.explanation === null ? null : (
-                  <p className="type-caption break-words text-muted-foreground">
+                  <p className="type-body break-words text-muted-foreground">
                     {requirement.explanation}
                   </p>
                 )}

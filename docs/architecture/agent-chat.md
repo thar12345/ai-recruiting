@@ -566,7 +566,9 @@ lists are in `packages/agent-tools/src/contract.ts`.
   marked `member` (the Member's words), `inferred` (what the agent added) or
   `role_brain` (what the Role Brain already says), plus 1 to 25 web searches (a
   query of at most 240 characters and 1 to 100 results each) and up to 5
-  preferences. `packages/agent-tools/src/sourcing/search-prompt.ts` merges
+  preferences. The tool asks the agent for 8 to 12 distinct query variants
+  within the same brief so the scan can continue when one query finds repeats.
+  `packages/agent-tools/src/sourcing/search-prompt.ts` merges
   neighbours of one source, joins the segments and trims them. A prompt that is
   blank (`prompt_blank`) or over 1,500 characters (`prompt_too_long`) is refused,
   and so is a `role_brain` segment when the brief holds no Role Brain answer
@@ -1000,8 +1002,16 @@ reading a shared chat keeps the link to the Sourcing tab.
   them refuses the read. The answer is parsed with
   `apps/web/src/features/chat/pack-panel-contract.ts` on both sides, and the log
   line `agent_chat_pack_panel` holds a closed code, the tab and a row count.
-- The tabs are Matches and Near misses (undecided rows), Approved and Rejected
-  (every band). A page holds 50 rows.
+- With `preview=1` the route also requires a bound tool call. The preview reads
+  the first page of each undecided band through the Role-scoped results door, checks
+  suppression, and returns only counts and up to four initials. It does not
+  return candidate rows.
+- Matches and Near misses show new candidates awaiting review. Previously seen
+  shows repeat candidates whose existing Candidacy is still surfaced. Decided
+  shows approvals and rejections from this run and the earlier decisions of
+  people it found again. The Role-scoped results door applies those filters
+  before pagination. A page holds 50 rows. The finished Exa search card and
+  the home screen's waiting pack use the new undecided match count.
 - Decisions go through `approveCandidateFromPackAction` and
   `rejectCandidateFromPackAction` in
   `apps/web/src/features/chat/pack-decision-actions.ts`. Each checks the active
@@ -1017,6 +1027,10 @@ reading a shared chat keeps the link to the Sourcing tab.
   that call's agent turn (`turnId`). The call is a `sourcing_get_pack` or
   `sourcing_list_packs` call, or the proposal whose job watch is the run, not
   always a `sourcing_get_pack` call.
+  A decision on a repeat is sent to the existing review row on the earlier
+  run. The action checks the current pack's provenance and verifies the
+  submitted earlier row against the Role-scoped duplicate decision lookup
+  before calling the existing decision command.
 - Provenance. The panel's place is a URL the Member can edit, so the database
   validator checks the context's shape only and the web checks its truth.
   `verifyAgentPackProvenance` (`packages/application/src/agent-pack-provenance.ts`)

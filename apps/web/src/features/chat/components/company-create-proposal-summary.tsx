@@ -17,20 +17,20 @@ export function CompanyCreateProposalSummary({
   );
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="type-label text-muted-foreground">{t("title")}</p>
-      <p className="type-card-title font-semibold break-words">{model.name}</p>
+      <p className="type-body text-muted-foreground">{t("title")}</p>
+      <p className="type-reading font-semibold break-words">{model.name}</p>
       <ul aria-label={t("factsLabel")} className="flex flex-col gap-1">
-        <li className="type-body break-words">
+        <li className="type-reading break-words">
           {model.primaryDomain === null
             ? t("noDomain")
             : t("domain", { domain: model.primaryDomain })}
         </li>
-        <li className="type-body">
+        <li className="type-reading">
           {t("trainingUse", {
             use: trainingUse(`${model.trainingUse}.label`),
           })}
         </li>
-        <li className="type-body">{t("research")}</li>
+        <li className="type-reading">{t("research")}</li>
       </ul>
     </div>
   );
