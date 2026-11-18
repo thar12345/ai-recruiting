@@ -123,7 +123,7 @@ function conflict(reason: string): ToolResult<never> {
  */
 export const sourcingProposeSearch = defineAgentTool({
   description:
-    "Propose the paid search for a Role with a ready brief. prompt: 1 to 3 sentences for the Member, as segments marked member (their words), inferred (yours) or role_brain (from the Role Brain). variants: hidden web searches. Nothing runs until the Member approves: say proposed, never started.",
+    "Propose a paid search from a ready brief. Mark prompt segments member, inferred or role_brain. Plan 8 to 12 distinct queries of up to 100 results each. Vary titles and employer pools within the brief's requirements and exclusions. The Member must confirm before it runs: say proposed, never started.",
   gates: ["exa_search"],
   input,
   modelOutput,

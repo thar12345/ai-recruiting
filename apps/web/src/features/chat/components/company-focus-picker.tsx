@@ -146,7 +146,7 @@ export function CompanyFocusPicker({
       <ComboboxInput
         aria-busy={status === "searching"}
         aria-label={t("company")}
-        className="w-64 max-w-full min-w-0"
+        className="w-64 max-w-full min-w-0 rounded-md"
         clearLabel={t("clearCompany")}
         disabled={disabled}
         maxLength={chatFocusCompanyQueryMaximumLength}

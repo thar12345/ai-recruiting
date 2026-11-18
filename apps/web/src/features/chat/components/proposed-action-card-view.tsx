@@ -206,7 +206,7 @@ function Items({
   const included = items.length - excludedItemKeys.length;
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <p className="type-label text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {t("included", { included, total: items.length })}
       </p>
       <ul aria-label={t("label")} className="flex flex-col gap-1">
@@ -216,7 +216,7 @@ function Items({
           const outcome = outcomes[item.key];
           return (
             <li
-              className="flex min-w-0 items-center gap-2 type-body"
+              className="flex min-w-0 items-center gap-2 type-reading"
               key={item.key}
             >
               <span
@@ -228,11 +228,11 @@ function Items({
                 {name}
               </span>
               {removed ? (
-                <span className="type-caption text-muted-foreground">
+                <span className="type-body text-muted-foreground">
                   {t("removed")}
                 </span>
               ) : outcome === undefined ? null : (
-                <span className="type-caption font-medium">
+                <span className="type-body font-medium">
                   {t(outcomeKey(outcome, decision))}
                 </span>
               )}
@@ -257,7 +257,7 @@ function Items({
         })}
       </ul>
       {toggleable && included === 0 ? (
-        <p className="type-caption text-muted-foreground" role="status">
+        <p className="type-body text-muted-foreground" role="status">
           {t("keepOne")}
         </p>
       ) : null}
@@ -283,7 +283,7 @@ function Outcome({ view }: Readonly<{ view: ProposedActionView }>) {
       return (
         <p
           aria-busy="true"
-          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          className="flex items-center gap-1.5 type-body text-muted-foreground"
           role="status"
         >
           <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -356,7 +356,7 @@ function DecisionOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
       return (
         <p
           aria-busy="true"
-          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          className="flex items-center gap-1.5 type-body text-muted-foreground"
           role="status"
         >
           <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -445,7 +445,7 @@ function RoleStatusOutcome({
       return (
         <p
           aria-busy="true"
-          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          className="flex items-center gap-1.5 type-body text-muted-foreground"
           role="status"
         >
           <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -562,7 +562,7 @@ function CompanyOutcome({ view }: Readonly<{ view: ProposedActionView }>) {
       return (
         <p
           aria-busy="true"
-          className="flex items-center gap-1.5 type-caption text-muted-foreground"
+          className="flex items-center gap-1.5 type-body text-muted-foreground"
           role="status"
         >
           <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -665,14 +665,31 @@ function SearchBadge({
   status: ProposedActionView["status"];
 }>) {
   const t = useTranslations("Product.Chat.proposal.sourcingSearch.badge");
-  if (replaced) return <Badge variant="outline">{t("replaced")}</Badge>;
+  if (replaced)
+    return (
+      <Badge size="lg" variant="outline">
+        {t("replaced")}
+      </Badge>
+    );
   switch (status) {
     case "pending":
-      return <Badge variant="secondary">{t("waiting")}</Badge>;
+      return (
+        <Badge size="lg" variant="secondary">
+          {t("waiting")}
+        </Badge>
+      );
     case "confirming":
-      return <Badge variant="secondary">{t("approving")}</Badge>;
+      return (
+        <Badge size="lg" variant="secondary">
+          {t("approving")}
+        </Badge>
+      );
     case "executed":
-      return <Badge variant="success">{t("approved")}</Badge>;
+      return (
+        <Badge size="lg" variant="success">
+          {t("approved")}
+        </Badge>
+      );
     default:
       return null;
   }
@@ -819,13 +836,13 @@ export function ProposedActionCardView({
         toggleable={pending && view.canConfirm}
       />
       {searchApproval === undefined && pending ? (
-        <p className="type-caption text-muted-foreground">{expires}</p>
+        <p className="type-body text-muted-foreground">{expires}</p>
       ) : null}
       {pending || replaced ? null : (
         <EndedOutcome kind={outcomeKind} view={view} />
       )}
       {pending && !view.canConfirm && !replaced ? (
-        <p className="type-caption text-muted-foreground">{t("viewerOnly")}</p>
+        <p className="type-body text-muted-foreground">{t("viewerOnly")}</p>
       ) : null}
       {notice === null ? null : <NoticeAlert notice={notice} />}
     </ProposalCardShell>

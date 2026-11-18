@@ -44,6 +44,7 @@
           "chatsLabel": "Chats",
           "untitled": "Untitled chat",
           "newChat": "New chat",
+          "chatActions": "Chat actions for {title}",
           "searchLabel": "Search chats",
           "searchPlaceholder": "Search chats",
           "searchHint": "Searches titles and your own messages.",
@@ -101,6 +102,7 @@
         "composer": {
           "label": "Message",
           "placeholder": "Ask about a role or a company",
+          "threadPlaceholder": "Ask a follow-up…",
           "send": "Send",
           "stop": "Stop",
           "starting": "Starting",
@@ -195,6 +197,8 @@
           },
           "rename": {
             "heading": "Name",
+            "title": "Rename chat",
+            "description": "The new name will appear in your chat list.",
             "label": "Chat name",
             "save": "Save name",
             "saving": "Saving"
@@ -213,6 +217,7 @@
           "archive": {
             "heading": "Archive",
             "description": "An archived chat leaves your recent chats. You can restore it later.",
+            "restoreDescription": "Restore this chat to move it back to Recent.",
             "archive": "Archive chat",
             "archiving": "Archiving",
             "restore": "Restore chat",
@@ -423,15 +428,18 @@
         },
         "pack": {
           "heading": "Run {run, number}",
+          "title": "Candidate Pack",
           "thread": "Search {thread, number}",
           "counts": "{matches, plural, one {# match} other {# matches}} · {nearMisses, plural, one {# near miss} other {# near misses}}",
+          "countsUnavailable": "Counts unavailable",
+          "matchesCount": "{count, plural, one {# match} other {# matches}}",
+          "nearMissesCount": "{count, plural, one {# near miss} other {# near misses}}",
           "matches": "Matches",
           "nearMisses": "Near misses",
           "moreCandidates": "+{count, number}",
           "requirements": "Requirements",
           "moreRequirements": "+{count, number} more",
-          "open": "Open",
-          "openLabel": "Open run {run, number} in Sourcing",
+          "openLabel": "Open Candidate Pack for run {run, number} in Sourcing",
           "status": {
             "queued": "Queued",
             "running": "Searching",
@@ -440,8 +448,7 @@
             "completed": "Finished",
             "failed": "Failed"
           },
-          "openInPanel": "Open in panel",
-          "openInPanelLabel": "Open run {run, number} candidates in the panel"
+          "openInPanelLabel": "Open Candidate Pack for run {run, number}"
         },
         "candidate": {
           "at": "{title} at {company}",
@@ -856,7 +863,7 @@
         "spendUncapped": "Spent {spent, number, usd}",
         "openSourcing": "Open the Sourcing tab",
         "halted": "This status stopped updating. Reload the page to see where the search is.",
-        "openPack": "Open pack"
+        "openPack": "Open Candidate Pack"
       },
       "labels": {
         "suppressed": "Suppressed"
@@ -881,15 +888,15 @@
         "tabs": {
           "matches": "Matches ({count, number})",
           "nearMisses": "Near misses ({count, number})",
-          "approved": "Approved ({count, number})",
-          "rejected": "Rejected ({count, number})"
+          "previouslySeen": "Previously seen ({count, number})",
+          "decided": "Decided ({count, number})"
         },
         "listLabel": "Candidates",
         "empty": {
-          "matches": "No undecided matches. Everyone who matched has been decided.",
-          "nearMisses": "No undecided near misses.",
-          "approved": "No one approved yet.",
-          "rejected": "No one rejected yet."
+          "matches": "No new matches awaiting review.",
+          "nearMisses": "No new near misses awaiting review.",
+          "previouslySeen": "No repeat candidates awaiting review.",
+          "decided": "No candidates have been approved or rejected."
         },
         "showMore": "Show more",
         "showMoreFailed": "More candidates couldn't be loaded. Try again.",
@@ -5706,7 +5713,7 @@
       },
       "typography": {
         "title": "Typography",
-        "description": "The compact Instrument Sans hierarchy used across product workspaces."
+        "description": "Type roles for workspace controls, reading, and prominent headlines."
       },
       "controls": {
         "title": "Controls",
@@ -5746,6 +5753,8 @@
       "chart5": "Chart 5"
     },
     "typography": {
+      "heroTitle": "Hero title",
+      "heroTitleSample": "Who are we hiring for today?",
       "displayTitle": "Display title",
       "displayTitleSample": "Something needs attention",
       "brandTitle": "Brand title",
@@ -5760,6 +5769,8 @@
       "cardTitleSample": "Role properties",
       "body": "Body",
       "bodySample": "The current operating book and delivery health for each role.",
+      "reading": "Reading",
+      "readingSample": "Tell me which roles need attention and what to tackle first.",
       "label": "Label",
       "labelSample": "Hiring manager",
       "caption": "Caption",

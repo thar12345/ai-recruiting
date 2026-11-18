@@ -24,7 +24,7 @@ export type SourcingDuplicateDecisionRow = Readonly<{
 export type SourcingDuplicateDecisionRowsOutcome =
   | Readonly<{
       outcome: "loaded";
-      /** A result that is not an undecided duplicate on the run is absent. */
+      /** Only duplicates of this run with an identifiable review row. */
       rows: readonly SourcingDuplicateDecisionRow[];
     }>
   | Readonly<{

@@ -298,13 +298,13 @@ describe("JobStatusCardView pack opener", () => {
     state: "done",
   });
 
-  it("offers Open pack on a finished search where the chat has a panel, and opens it", () => {
+  it("offers Open Candidate Pack on a finished search where the chat has a panel, and opens it", () => {
     renderWithIntl(
       <PackPanelHostProvider turnOf={new Map()}>
         <JobStatusCardView halted={false} model={toJobStatusModel(finished)} />
       </PackPanelHostProvider>,
     );
-    const open = screen.getByRole("button", { name: "Open pack" });
+    const open = screen.getByRole("button", { name: "Open Candidate Pack" });
     fireEvent.click(open);
     const params = new URLSearchParams(location.search);
     expect(params.get("pack")).toBe(id(9));
@@ -326,12 +326,16 @@ describe("JobStatusCardView pack opener", () => {
           />
         </PackPanelHostProvider>,
       );
-      expect(screen.queryByRole("button", { name: "Open pack" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Open Candidate Pack" }),
+      ).toBeNull();
       unmount();
     }
     renderWithIntl(
       <JobStatusCardView halted={false} model={toJobStatusModel(finished)} />,
     );
-    expect(screen.queryByRole("button", { name: "Open pack" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Open Candidate Pack" }),
+    ).toBeNull();
   });
 });

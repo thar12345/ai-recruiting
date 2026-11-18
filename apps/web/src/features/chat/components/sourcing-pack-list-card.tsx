@@ -20,23 +20,25 @@ function PackRow({ row }: Readonly<{ row: SourcingPackListRowModel }>) {
       <div className="flex flex-wrap items-center gap-2">
         {!inPanel ? (
           <ChatLink
-            className="type-body font-medium break-words text-primary"
+            className="type-reading font-medium break-words text-primary"
             href={row.href}
           >
             {heading}
           </ChatLink>
         ) : (
-          <p className="type-body font-medium break-words">{heading}</p>
+          <p className="type-reading font-medium break-words">{heading}</p>
         )}
         <SourcingPackStatusBadge status={row.status} />
       </div>
-      <p className="type-caption text-muted-foreground">
-        {t("pack.counts", {
-          matches: row.matches,
-          nearMisses: row.nearMisses,
-        })}
-      </p>
-      <p className="type-caption text-muted-foreground">
+      {inPanel ? null : (
+        <p className="type-reading text-muted-foreground">
+          {t("pack.counts", {
+            matches: row.matches,
+            nearMisses: row.nearMisses,
+          })}
+        </p>
+      )}
+      <p className="type-body text-muted-foreground">
         {t("packList.meta", {
           date: format.dateTime(new Date(row.startedAt), {
             dateStyle: "medium",
@@ -46,13 +48,12 @@ function PackRow({ row }: Readonly<{ row: SourcingPackListRowModel }>) {
         })}
       </p>
       {inPanel ? (
-        <div>
-          <PackOpenButton
-            label={t("pack.openInPanelLabel", { run: row.runNumber })}
-            opener={row.opener}
-            text={t("pack.openInPanel")}
-          />
-        </div>
+        <PackOpenButton
+          label={t("pack.openInPanelLabel", { run: row.runNumber })}
+          matches={row.matches}
+          nearMisses={row.nearMisses}
+          opener={row.opener}
+        />
       ) : null}
     </li>
   );
@@ -65,9 +66,9 @@ export function SourcingPackListCard({
   const t = useTranslations("Product.Chat.toolResult");
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <p className="type-label text-muted-foreground">{t("packList.label")}</p>
+      <p className="type-reading font-semibold">{t("packList.label")}</p>
       {model.total > model.rows.length ? (
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("packList.showing", {
             shown: model.rows.length,
             total: model.total,

@@ -256,18 +256,18 @@ export function SourcingQuestionSetCard({
       return (
         <Card className="min-w-0 px-3" size="sm">
           <h2
-            className="type-card-title font-semibold"
+            className="type-reading font-semibold"
             ref={headingRef}
             tabIndex={-1}
           >
             {t("question.card.title")}
           </h2>
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {waitingOnThis ? t("question.waiting") : t("question.notWaiting")}
           </p>
           <ul className="flex flex-col gap-1">
             {model.questions.map((question, index) => (
-              <li className="type-body break-words" key={question.itemKey}>
+              <li className="type-reading break-words" key={question.itemKey}>
                 {t("question.card.numbered", {
                   number: index + 1,
                   question: question.text,
@@ -283,14 +283,16 @@ export function SourcingQuestionSetCard({
       <Card className="min-w-0 px-3" size="sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2
-            className="type-card-title font-semibold"
+            className="type-reading font-semibold"
             ref={headingRef}
             tabIndex={-1}
           >
             {t("question.card.summaryTitle")}
           </h2>
           <div className="flex items-center gap-2">
-            <Badge variant="secondary">{t("question.card.saved")}</Badge>
+            <Badge size="lg" variant="secondary">
+              {t("question.card.saved")}
+            </Badge>
             {editable ? (
               <Button
                 aria-label={t("question.card.edit")}
@@ -308,7 +310,7 @@ export function SourcingQuestionSetCard({
         </div>
         <ul className="flex flex-col gap-1">
           {rows.map((row) => (
-            <li className="type-body break-words" key={row.itemKey}>
+            <li className="type-reading break-words" key={row.itemKey}>
               <span className="font-semibold">{row.text}</span>{" "}
               <span className="text-muted-foreground">
                 {answerText(row.value)}
@@ -337,14 +339,16 @@ export function SourcingQuestionSetCard({
         ref={formRef}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="type-card-title font-semibold">
+          <h2 className="type-reading font-semibold">
             {t("question.card.title")}
           </h2>
           {optional ? (
-            <Badge variant="secondary">{t("question.optional")}</Badge>
+            <Badge size="lg" variant="secondary">
+              {t("question.optional")}
+            </Badge>
           ) : null}
         </div>
-        <p className="type-body text-muted-foreground">
+        <p className="type-reading text-muted-foreground">
           {t("question.card.intro")}
         </p>
         <Separator />
@@ -402,12 +406,12 @@ export function SourcingQuestionSetCard({
         </Collapsible>
 
         {error === null ? null : (
-          <p className="type-caption text-destructive" role="alert">
+          <p className="type-body text-destructive" role="alert">
             {t(`question.${errorKey[error]}`)}
           </p>
         )}
         {sendDisabled ? (
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {t("question.turnRunning")}
           </p>
         ) : null}
@@ -415,7 +419,7 @@ export function SourcingQuestionSetCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p
             aria-live="polite"
-            className="type-body text-muted-foreground"
+            className="type-reading text-muted-foreground"
             role="status"
           >
             {t("question.card.answered", {

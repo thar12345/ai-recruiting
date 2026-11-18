@@ -4,6 +4,7 @@ import "server-only";
 
 import {
   loadAgentConversationHead,
+  loadSourcingDuplicateDecisionRows,
   verifyAgentPackProvenance,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
@@ -12,6 +13,7 @@ import { z } from "zod";
 
 import { assertChatPilot } from "@/features/chat/chat-pilot.server";
 import type { CandidateDecisionActionState } from "@/features/roles/candidate-decision-action-state";
+import { duplicatePackDecisionFields } from "@/features/roles/candidate-decision-context";
 import {
   submitCandidateApproval,
   submitCandidateRejection,
@@ -30,10 +32,17 @@ import { requireActiveMember } from "@/lib/auth/require-member";
  * and tool call are the form's word, and the panel's place is a URL the Member
  * can edit, so before anything is written the chat's own record must show that
  * pack at that call, in that turn (`verifyAgentPackProvenance`); a form that
- * claims otherwise is refused as `forbidden`. Nothing here refreshes a page: the
- * chat is not the page that holds the counts, and the panel reads its own.
+ * claims otherwise is refused as `forbidden`. A repeat also has to resolve to
+ * the earlier review row it submits. The panel reloads itself after a save.
  */
 const idSchema = z.uuid();
+const duplicateDecisionSchema = z.strictObject({
+  packId: idSchema,
+  packResultId: idSchema,
+  targetResultId: idSchema,
+  targetRunId: idSchema,
+});
+type DuplicateDecision = z.infer<typeof duplicateDecisionSchema>;
 
 const packOptions: CandidateDecisionSubmissionOptions = Object.freeze({
   allowedVersions: Object.freeze(["5"]),
@@ -59,6 +68,7 @@ type Claim = Readonly<{
 async function readDecidable(
   actor: Readonly<{ authUserId: string; id: string }>,
   claim: Claim,
+  duplicate: DuplicateDecision | null,
 ): Promise<Decidable> {
   let database: Database | undefined;
   try {
@@ -81,8 +91,27 @@ async function readDecidable(
       ...identity,
       ...claim,
     });
-    if (provenance.outcome === "bound") return "decidable";
-    return provenance.outcome === "invalid_request" ? "unavailable" : "refused";
+    if (provenance.outcome !== "bound")
+      return provenance.outcome === "invalid_request"
+        ? "unavailable"
+        : "refused";
+    if (duplicate === null) return "decidable";
+    const target = await loadSourcingDuplicateDecisionRows(database, {
+      ...identity,
+      resultIds: [duplicate.packResultId],
+      roleId: claim.roleId,
+      runId: claim.packId,
+    });
+    if (target.outcome !== "loaded")
+      return target.outcome === "invalid_request" ? "unavailable" : "refused";
+    return target.rows.some(
+      (row) =>
+        row.resultId === duplicate.packResultId.toLowerCase() &&
+        row.decisionResultId === duplicate.targetResultId.toLowerCase() &&
+        row.decisionRunId === duplicate.targetRunId.toLowerCase(),
+    )
+      ? "decidable"
+      : "refused";
   } catch {
     return "unavailable";
   } finally {
@@ -102,11 +131,25 @@ async function decideFromPack(
   formData: FormData,
   submit: Submit,
 ): Promise<CandidateDecisionActionState> {
+  const usesDuplicate =
+    formData.has(duplicatePackDecisionFields.packId) ||
+    formData.has(duplicatePackDecisionFields.resultId);
+  let duplicate: DuplicateDecision | null = null;
+  if (usesDuplicate) {
+    const parsed = duplicateDecisionSchema.safeParse({
+      packId: single(formData, duplicatePackDecisionFields.packId),
+      packResultId: single(formData, duplicatePackDecisionFields.resultId),
+      targetResultId: single(formData, "resultId"),
+      targetRunId: single(formData, "runId"),
+    });
+    if (!parsed.success) return { status: "error", code: "invalid" };
+    duplicate = parsed.data;
+  }
   const claim = {
     conversationId: idSchema.safeParse(
       single(formData, "contextConversationId"),
     ),
-    packId: idSchema.safeParse(single(formData, "runId")),
+    packId: idSchema.safeParse(duplicate?.packId ?? single(formData, "runId")),
     roleId: idSchema.safeParse(single(formData, "roleId")),
     toolCallId: idSchema.safeParse(single(formData, "contextToolCallId")),
     turnId: idSchema.safeParse(single(formData, "contextTurnId")),
@@ -125,16 +168,22 @@ async function decideFromPack(
     return { status: "error", code: "invalid" };
   const actor = await requireActiveMember();
   await assertChatPilot(actor);
-  const decidable = await readDecidable(actor, {
-    conversationId: claim.conversationId.data,
-    packId: claim.packId.data,
-    roleId: claim.roleId.data,
-    toolCallId: claim.toolCallId.data,
-    turnId: claim.turnId.data,
-  });
+  const decidable = await readDecidable(
+    actor,
+    {
+      conversationId: claim.conversationId.data,
+      packId: claim.packId.data,
+      roleId: claim.roleId.data,
+      toolCallId: claim.toolCallId.data,
+      turnId: claim.turnId.data,
+    },
+    duplicate,
+  );
   if (decidable === "refused") return { status: "error", code: "forbidden" };
   if (decidable === "unavailable")
     return { status: "error", code: "unavailable" };
+  formData.delete(duplicatePackDecisionFields.packId);
+  formData.delete(duplicatePackDecisionFields.resultId);
   return submit(formData, packOptions);
 }
 

@@ -5,7 +5,7 @@
 -- request, claim, persist, completion and approval doors across two threads.
 begin;
 
-select plan(28);
+select plan(37);
 
 select ok(
   exists (
@@ -407,6 +407,28 @@ select is(
   '1:2',
   'the run counts one Match (p1) and two Near misses (p2, p5), not the decided p3 and p4'
 );
+
+select is(
+  (select pg_catalog.array_agg((row.value ->> 'providerRank')::integer order by row.ordinal)
+  from private.load_sourcing_run_results_filtered_page(
+    '00000000-0000-4000-8000-000000027211', '00000000-0000-4000-8000-000000027201',
+    '00000000-0000-4000-8000-000000027231', :'two_run'::uuid, 1, 25,
+    null, 'all', 'all', 'all', '00000000-0000-4000-8000-000000027262', 'previously_seen'
+  ) page cross join lateral pg_catalog.jsonb_array_elements(page.rows_json)
+    with ordinality as row(value, ordinal)),
+  array[1, 2], 'Previously seen includes only the undecided duplicates'
+);
+
+select is(
+  (select pg_catalog.array_agg(row.value -> 'alsoIn' ->> 'decision' order by row.ordinal)
+  from private.load_sourcing_run_results_filtered_page(
+    '00000000-0000-4000-8000-000000027211', '00000000-0000-4000-8000-000000027201',
+    '00000000-0000-4000-8000-000000027231', :'two_run'::uuid, 1, 25,
+    null, 'all', 'all', 'all', '00000000-0000-4000-8000-000000027262', 'decided'
+  ) page cross join lateral pg_catalog.jsonb_array_elements(page.rows_json)
+    with ordinality as row(value, ordinal)),
+  array['approved', 'rejected'], 'Decided includes the approvals and rejections made before this run'
+);
 select is(
   (
     select (page.pagination_json ->> 'totalCount')::integer
@@ -452,6 +474,18 @@ from private.approve_reviewed_candidate(
 select is(:'approve_outcome'::text, 'approved', 'the named row is approved');
 
 select is(
+  (select pg_catalog.array_agg(tab.name || ':' || (page.pagination_json ->> 'totalCount') order by tab.name)
+  from (values ('decided'), ('previously_seen')) as tab(name)
+  cross join lateral private.load_sourcing_run_results_filtered_page(
+    '00000000-0000-4000-8000-000000027211', '00000000-0000-4000-8000-000000027201',
+    '00000000-0000-4000-8000-000000027231', :'two_run'::uuid, 1, 25,
+    null, 'all', 'all', 'all', '00000000-0000-4000-8000-000000027262', tab.name
+  ) page),
+  array['decided:3', 'previously_seen:1'],
+  'approving the earlier review row moves the repeat out of Previously seen and into Decided'
+);
+
+select is(
   (
     select pg_catalog.count(*)::integer
     from private.load_sourcing_duplicate_decision_rows(
@@ -489,6 +523,111 @@ select is(
   'approved',
   'run 2 keeps the person it found before the decision, now read as Approved'
 );
+
+-- When a new search requires judgement, a previous decision cannot substitute
+-- for checking the current result.
+reset role;
+set local role provena_migrator;
+insert into app.strategy_versions (
+  id, strategy_id, version_number, source, role_brain_version_id, filters_json,
+  filters_display_text, criteria_display_text, change_reason, created_by_member_id
+)
+select '00000000-0000-4000-8000-000000027273', strategy_id, 2, source,
+  role_brain_version_id, '{
+  "kind":"checklist","schemaVersion":1,"filters":[],"sort":"stable","ranking":[],
+  "requirements":[{"id":"payments-infra","label":"Built payments infrastructure",
+    "rule":{"kind":"judgement","text":"Built payments infrastructure"},
+    "allowance":{"min":null,"max":null},"origin":"agent"}],
+  "definitions":[],"notes":{"assumptions":[],"answers":[]}
+}'::jsonb, 'Built payments infrastructure', 'One judgement requirement',
+  'Synthetic Exa repeat qualification', created_by_member_id
+from app.strategy_versions where id = '00000000-0000-4000-8000-000000027272';
+select pg_catalog.gen_random_uuid() as exa_run,
+  pg_catalog.gen_random_uuid() as exa_job, pg_catalog.gen_random_uuid() as exa_correlation \gset
+insert into app.job_runs (
+  id, job_type, workload_lane, subject_type, subject_id, status, attempt_number,
+  idempotency_key, input_json, correlation_id, completed_at
+) values (
+  :'exa_job'::uuid, 'execute-sourcing-run-v1', 'bulk', 'sourcing_run', :'exa_run'::uuid,
+  'succeeded', 1, 'candidate-pack-current-search-272', '{}', :'exa_correlation'::uuid,
+  pg_catalog.transaction_timestamp()
+);
+insert into app.sourcing_runs (
+  id, role_id, strategy_id, run_number, source, strategy_version_id, role_brain_version_id,
+  requested_batch_size, status, requested_by_member_id, job_run_id, correlation_id,
+  completed_at, cost_cap_micro_usd, query_variant_cap
+)
+select :'exa_run'::uuid, role_id, strategy_id, 3, 'exa_search',
+  '00000000-0000-4000-8000-000000027273', role_brain_version_id, 100, 'completed',
+  requested_by_member_id, :'exa_job'::uuid, :'exa_correlation'::uuid,
+  pg_catalog.transaction_timestamp(), 2500000, 2
+from app.sourcing_runs where id = :'two_run'::uuid;
+select pg_catalog.gen_random_uuid() as exa_r1, pg_catalog.gen_random_uuid() as exa_r2,
+  pg_catalog.gen_random_uuid() as exa_r3, pg_catalog.gen_random_uuid() as exa_r4 \gset
+insert into app.sourcing_run_results (
+  id, sourcing_run_id, role_id, strategy_version_id, person_id, profile_snapshot_id,
+  provider_rank, match_rank, match_score, signal_scores_json, band, is_net_new,
+  eligibility, exclusion_reason, review_disposition
+)
+select (array[:'exa_r1', :'exa_r2', :'exa_r3', :'exa_r4'])[provider_rank]::uuid,
+  :'exa_run'::uuid, role_id, '00000000-0000-4000-8000-000000027273', person_id,
+  profile_snapshot_id, provider_rank, match_rank, match_score, signal_scores_json,
+  band, false, 'duplicate', 'existing_candidacy', 'not_reviewable'
+from app.sourcing_run_results where sourcing_run_id = :'two_run'::uuid and provider_rank <= 4;
+
+select is(
+  (select admitted.eligibility || ':' || admitted.exclusion_reason
+   from app.sourcing_run_results rr
+   cross join lateral private.admit_checklist_survivor(
+     rr.role_id, rr.person_id, rr.id, rr.sourcing_run_id,
+     pg_catalog.gen_random_uuid(), pg_catalog.now(), rr.sourcing_run_id,
+     null, null, true
+   ) admitted where rr.id = :'exa_r2'::uuid),
+  'awaiting_judgement:existing_candidacy',
+  'a repeat must pass the current Exa search judgement'
+);
+update app.sourcing_run_results set eligibility = 'awaiting_judgement', band = 'match',
+  code_checklist_evidence_json = '{"judgement":{"state":"none"}}'::jsonb
+where id = :'exa_r2'::uuid;
+select is(
+  (select provisional_matches from private.sourcing_exa_pack_counts(:'exa_run'::uuid)),
+  0,
+  'a repeat awaiting judgement does not count as a provisional fresh match'
+);
+
+create function pg_temp.pack_history_ids(p_run_id uuid, p_tab text)
+returns text[]
+language sql
+as $function$
+  select coalesce(array_agg(value ->> 'resultId' order by value ->> 'resultId'), array[]::text[])
+  from private.load_sourcing_run_results_filtered_page(
+    '00000000-0000-4000-8000-000000027211', '00000000-0000-4000-8000-000000027201',
+    '00000000-0000-4000-8000-000000027231', p_run_id, 1, 25,
+    null, 'all', 'all', 'all', '00000000-0000-4000-8000-000000027262', p_tab
+  ) as page cross join pg_catalog.jsonb_array_elements(page.rows_json)
+$function$;
+grant execute on function pg_temp.pack_history_ids(uuid, text) to provena_web;
+reset role;
+set local role provena_web;
+select is(pg_temp.pack_history_ids(:'exa_run'::uuid, 'previously_seen'), array[]::text[],
+  'a provisional repeat is not in Previously seen');
+select is(pg_temp.pack_history_ids(:'exa_run'::uuid, 'decided'), array[]::text[],
+  'old decisions do not qualify repeats missing the current judgement');
+
+reset role;
+set local role provena_migrator;
+update app.sourcing_run_results set eligibility = 'duplicate',
+  code_checklist_evidence_json = '{"judgement":{"state":"complete"}}'::jsonb
+where id in (:'exa_r2'::uuid, :'exa_r3'::uuid);
+update app.sourcing_run_results set eligibility = 'filtered', band = 'hidden',
+  exclusion_reason = 'checklist_hidden', match_rank = null, match_score = null
+where id = :'exa_r4'::uuid;
+reset role;
+set local role provena_web;
+select is(pg_temp.pack_history_ids(:'exa_run'::uuid, 'previously_seen'), array[:'exa_r2'],
+  'Previously seen contains only the undecided repeat that qualified');
+select is(pg_temp.pack_history_ids(:'exa_run'::uuid, 'decided'), array[:'exa_r3'],
+  'Decided contains only the previously decided repeat that qualified');
 
 -- A Candidacy whose only row is on a stopped search names nothing: the Member
 -- cannot open that search.

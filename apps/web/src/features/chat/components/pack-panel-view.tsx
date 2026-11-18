@@ -42,10 +42,10 @@ const detailBase = "flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto";
 const hiddenWhenNarrow = "hidden @min-[560px]:flex";
 
 const tabKey = {
-  approved: "approved",
+  decided: "decided",
   matches: "matches",
   near_misses: "nearMisses",
-  rejected: "rejected",
+  previously_seen: "previouslySeen",
 } as const satisfies Record<PackPanelTab, string>;
 
 /** The panel's three states before it has a pack to draw. */

@@ -16,8 +16,8 @@ export function CompanyLookupCard({
   return (
     <Card className="min-w-0 px-3" size="sm">
       <div className="flex flex-col gap-0.5">
-        <p className="type-label text-muted-foreground">{t("label")}</p>
-        <p className="type-caption break-words text-muted-foreground">
+        <p className="type-body text-muted-foreground">{t("label")}</p>
+        <p className="type-body break-words text-muted-foreground">
           {t("query", { query: model.query })}
         </p>
       </div>
@@ -43,21 +43,21 @@ export function CompanyLookupCard({
               className="flex min-w-0 flex-col gap-0.5 px-3 py-2"
               key={row.providerCompanyId}
             >
-              <span className="type-body font-medium break-words">
+              <span className="type-reading font-medium break-words">
                 {row.name}
               </span>
               {row.domain === null ? null : (
-                <span className="type-caption break-words text-muted-foreground">
+                <span className="type-body break-words text-muted-foreground">
                   {t("domain", { domain: row.domain })}
                 </span>
               )}
               {facts.length === 0 ? null : (
-                <span className="type-caption break-words text-muted-foreground">
+                <span className="type-body break-words text-muted-foreground">
                   {facts.join(" · ")}
                 </span>
               )}
               {row.description === null ? null : (
-                <span className="type-caption break-words text-foreground">
+                <span className="type-body break-words text-foreground">
                   {row.description}
                 </span>
               )}
@@ -66,7 +66,7 @@ export function CompanyLookupCard({
         })}
       </ul>
       {model.droppedCount > 0 ? (
-        <p className="type-caption text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("dropped", { count: model.droppedCount })}
         </p>
       ) : null}

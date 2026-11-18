@@ -224,9 +224,9 @@ export function SourcingItemQuestionCard({
     return (
       <Card className="min-w-0 px-3" size="sm">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="type-body font-medium">{title}</span>
+          <span className="type-reading font-medium">{title}</span>
           <p
-            className="type-caption break-words text-muted-foreground"
+            className="type-body break-words text-muted-foreground"
             ref={sentRef}
             tabIndex={-1}
           >
@@ -250,7 +250,7 @@ export function SourcingItemQuestionCard({
           ) : null}
         </div>
         {summary === null ? null : (
-          <p className="type-caption break-words text-foreground">{summary}</p>
+          <p className="type-body break-words text-foreground">{summary}</p>
         )}
       </Card>
     );
@@ -278,17 +278,17 @@ export function SourcingItemQuestionCard({
             variant="label"
           >
             <span>{title}</span>
-            <Badge variant="secondary">
+            <Badge size="lg" variant="secondary">
               {model.required ? t("question.required") : t("question.optional")}
             </Badge>
           </FieldLegend>
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {t("question.progress", {
               number: model.progress.questionNumber,
               total: model.progress.aboutTotal,
             })}
           </p>
-          <p className="type-body break-words">{model.whyAsking}</p>
+          <p className="type-reading break-words">{model.whyAsking}</p>
 
           {model.suggestions.length === 0 ? null : (
             <ToggleGroup
@@ -371,12 +371,12 @@ export function SourcingItemQuestionCard({
         </FieldSet>
 
         {error === null ? null : (
-          <p className="type-caption text-destructive" role="alert">
+          <p className="type-body text-destructive" role="alert">
             {t(`question.${errorKey[error]}`)}
           </p>
         )}
         {sendDisabled ? (
-          <p className="type-caption text-muted-foreground">
+          <p className="type-body text-muted-foreground">
             {t("question.turnRunning")}
           </p>
         ) : null}

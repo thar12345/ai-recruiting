@@ -202,7 +202,7 @@ test.describe("finding more people with the search this chat already ran", () =>
         status: "executed",
       });
 
-      // The status card follows it, and "Open pack" opens the new run.
+      // The status card follows it, and "Open Candidate Pack" opens the new run.
       await expect(statusCard(page, 2)).toBeVisible();
       await moveRun(chat, child?.id ?? "", {
         matchCount: 3,
@@ -271,7 +271,7 @@ test.describe("finding more people with the search this chat already ran", () =>
 
     await page.reload();
     const parentPack = page
-      .getByRole("button", { name: /^Open run 1 candidates in the panel$/u })
+      .getByRole("button", { name: /^Open Candidate Pack for run 1$/u })
       .first();
     await expect(parentPack).toBeVisible();
     await expectHydrated(parentPack);

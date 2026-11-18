@@ -37,7 +37,7 @@ function SourceRow({
   name,
 }: Readonly<{ children: React.ReactNode; name: string }>) {
   return (
-    <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 type-body">
+    <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 type-reading">
       <span className="font-medium">{name}</span>
       {children}
     </li>
@@ -54,7 +54,7 @@ export function RoleBriefCard({ model }: Readonly<{ model: RoleBriefModel }>) {
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <ChatLink
-            className="type-card-title font-semibold break-words text-primary"
+            className="type-reading font-semibold break-words text-primary"
             href={model.href}
           >
             {model.title}
@@ -62,41 +62,41 @@ export function RoleBriefCard({ model }: Readonly<{ model: RoleBriefModel }>) {
           <RoleStatusBadge status={model.status} />
         </div>
         <ChatLink
-          className="w-fit type-caption break-words text-muted-foreground"
+          className="w-fit type-body break-words text-muted-foreground"
           href={model.company.href}
         >
           {model.company.name}
         </ChatLink>
       </div>
       <div className="flex flex-col gap-1.5">
-        <p className="type-label text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("roleBrief.label")}
         </p>
         <ul aria-label={t("roleBrief.label")} className="flex flex-col gap-1.5">
           <SourceRow name={t("roleBrief.roleBrain")}>
-            <Badge variant={brainStateVariant[model.roleBrain.state]}>
+            <Badge size="lg" variant={brainStateVariant[model.roleBrain.state]}>
               {t(brainStateKey[model.roleBrain.state])}
             </Badge>
-            <span className="type-caption text-muted-foreground">
+            <span className="type-body text-muted-foreground">
               {items(model.roleBrain.itemCount)}
             </span>
           </SourceRow>
           <SourceRow name={t("roleBrief.companyBrain")}>
-            <span className="type-caption text-muted-foreground">
+            <span className="type-body text-muted-foreground">
               {items(model.companyBrain.itemCount)}
             </span>
           </SourceRow>
           <SourceRow name={t("roleBrief.jobDescription")}>
             {model.jobDescription === null ? (
-              <span className="type-caption text-muted-foreground">
+              <span className="type-body text-muted-foreground">
                 {t("roleBrief.noJobDescription")}
               </span>
             ) : (
               <>
-                <Badge variant="outline">
+                <Badge size="lg" variant="outline">
                   {t(sourceKey[model.jobDescription.sourceKind])}
                 </Badge>
-                <span className="type-caption text-muted-foreground">
+                <span className="type-body text-muted-foreground">
                   {t("roleBrief.characters", {
                     count: model.jobDescription.characterCount,
                   })}

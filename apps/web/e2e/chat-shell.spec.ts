@@ -326,44 +326,81 @@ test.describe("history", () => {
     await expect(sidebar(page).getByRole("link")).toHaveCount(0);
   });
 
-  test("archives a chat out of Recent and restores it", async ({
+  test("renames, archives, and restores a chat from the sidebar", async ({
     chat,
     page,
   }) => {
-    await page.goto(`/chat/${chat.titled.chatId}`);
-    await expect(
-      page.getByRole("heading", { level: 1, name: chat.titled.title }),
-    ).toBeVisible();
-    const details = page.getByRole("button", {
-      name: shell.conversation.details,
+    await openHome(page);
+    const label = (title: string) =>
+      shell.sidebar.chatActions.replace("{title}", title);
+    const actions = (title: string) =>
+      sidebar(page).getByRole("button", { name: label(title) });
+    const renamedTitle = "Updated synthetic search";
+    const menu = actions(chat.titled.title);
+    await expectHydrated(menu);
+    await menu.click();
+    await page
+      .getByRole("menuitem", { name: shell.details.rename.title })
+      .click();
+    const rename = page.getByRole("dialog", {
+      name: shell.details.rename.title,
     });
-    await expectHydrated(details);
-    await details.click();
+    await rename
+      .getByRole("textbox", { name: shell.details.rename.label })
+      .fill(renamedTitle);
+    await rename
+      .getByRole("button", { name: shell.details.rename.save })
+      .click();
+    await expect(rename.getByText(shell.details.saved)).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await expect(
+      page.getByRole("heading", { level: 1, name: renamedTitle }),
+    ).toBeVisible();
+    await actions(renamedTitle).click();
+    await page
+      .getByRole("menuitem", { name: shell.details.archive.archive })
+      .click();
     const panel = page.getByRole("dialog", {
-      name: shell.conversation.details,
+      name: shell.details.archive.archive,
     });
     await panel
       .getByRole("button", { name: shell.details.archive.archive })
       .click();
-    await expect(panel.getByText(shell.details.saved).first()).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog", { name: shell.details.archive.restore })
+        .getByText(shell.details.saved),
+    ).toBeVisible();
     await page.keyboard.press("Escape");
 
     await expect(
       page.getByText(shell.conversation.archivedBanner),
     ).toBeVisible();
     await expect(
-      sidebar(page).getByRole("link", { name: chat.titled.title }),
+      sidebar(page).getByRole("link", { name: renamedTitle }),
     ).toHaveCount(0);
     await sidebar(page)
       .getByRole("button", { name: shell.sidebar.archived })
       .click();
     await expect(
-      sidebar(page).getByRole("link", { name: chat.titled.title }),
+      sidebar(page).getByRole("link", { name: renamedTitle }),
     ).toBeVisible();
 
+    await actions(renamedTitle).click();
     await page
-      .getByRole("button", { name: shell.conversation.restore })
+      .getByRole("menuitem", { name: shell.details.archive.restore })
       .click();
+    await page
+      .getByRole("dialog", { name: shell.details.archive.restore })
+      .getByRole("button", { name: shell.details.archive.restore })
+      .click();
+    await expect(
+      page
+        .getByRole("dialog", { name: shell.details.archive.archive })
+        .getByText(shell.details.saved),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(page.getByText(shell.conversation.archivedBanner)).toHaveCount(
       0,
     );
@@ -371,7 +408,7 @@ test.describe("history", () => {
       .getByRole("button", { name: shell.sidebar.recent })
       .click();
     await expect(
-      sidebar(page).getByRole("link", { name: chat.titled.title }),
+      sidebar(page).getByRole("link", { name: renamedTitle }),
     ).toBeVisible();
   });
 });

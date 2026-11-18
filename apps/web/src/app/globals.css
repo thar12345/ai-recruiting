@@ -10,6 +10,8 @@
     "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui,
     sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
     "Noto Color Emoji";
+  --text-hero-title: 2.75rem;
+  --text-hero-title--line-height: 1.15;
   --text-display-title: 1.875rem;
   --text-display-title--line-height: 1.2;
   --text-brand-title: 1.25rem;
@@ -22,6 +24,8 @@
   --text-section-title--line-height: 1.4;
   --text-body: 0.8125rem;
   --text-body--line-height: 1.45;
+  --text-reading: 1rem;
+  --text-reading--line-height: 1.55;
   --text-control: 0.78125rem;
   --text-control--line-height: 1.45;
   --text-card-title: 0.78125rem;
@@ -93,6 +97,11 @@
  * Semantic type utilities use a `type-` prefix so class merging never
  * mistakes their font-size role for a `text-*` colour utility.
  */
+@utility type-hero-title {
+  font-size: var(--text-hero-title);
+  line-height: var(--text-hero-title--line-height);
+}
+
 @utility type-display-title {
   font-size: var(--text-display-title);
   line-height: var(--text-display-title--line-height);
@@ -121,6 +130,11 @@
 @utility type-body {
   font-size: var(--text-body);
   line-height: var(--text-body--line-height);
+}
+
+@utility type-reading {
+  font-size: var(--text-reading);
+  line-height: var(--text-reading--line-height);
 }
 
 @utility type-control {
@@ -159,8 +173,8 @@
   --card-foreground: #1c1917;
   --popover: #ffffff;
   --popover-foreground: #1c1917;
-  --primary: #96693f;
-  --primary-hover: #85592f;
+  --primary: #ad3c00;
+  --primary-hover: #8e3000;
   --primary-foreground: #ffffff;
   --secondary: #f3f1ec;
   --secondary-foreground: #1c1917;
@@ -171,150 +185,150 @@
   );
   --muted: #f3f1ec;
   --muted-foreground: #686158;
-  --accent: #f0e6d9;
-  --accent-foreground: #7d5633;
+  --accent: #fee9db;
+  --accent-foreground: #8e3000;
   --destructive: #a03830;
   --success: #2f6338;
   --success-foreground: #ffffff;
-  --warning: #82550c;
+  --warning: #963900;
   --warning-foreground: #ffffff;
   --info: #3b638f;
   --info-foreground: #ffffff;
   --border: #e8e4dd;
   --input: #d8d3ca;
-  --ring: #96693f;
-  --chart-1: #e8d9c9;
-  --chart-2: #c99a6b;
-  --chart-3: #96693f;
-  --chart-4: #6f4c2e;
-  --chart-5: #383026;
+  --ring: #ad3c00;
+  --chart-1: #ffd7bd;
+  --chart-2: #ed903f;
+  --chart-3: #ad3c00;
+  --chart-4: #792c06;
+  --chart-5: #3f1b0a;
   --radius: 0.625rem;
   --sidebar: #211d18;
   --sidebar-foreground: #cfc7ba;
-  --sidebar-primary: #96693f;
+  --sidebar-primary: #ad3c00;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #383026;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #383026;
-  --sidebar-ring: #e8b98a;
+  --sidebar-ring: #ef8f46;
 }
 
 .dark {
   color-scheme: dark;
-  --background: #171411;
-  --foreground: #f5f1eb;
-  --card: #211d18;
-  --card-foreground: #f5f1eb;
-  --popover: #2c2620;
-  --popover-foreground: #f5f1eb;
-  --primary: #c28b59;
-  --primary-hover: #e8b98a;
-  --primary-foreground: #171411;
-  --secondary: #383026;
-  --secondary-foreground: #f5f1eb;
+  --background: #000000;
+  --foreground: #f4f4f5;
+  --card: #0b0b0d;
+  --card-foreground: #f4f4f5;
+  --popover: #151517;
+  --popover-foreground: #f4f4f5;
+  --primary: #e36b16;
+  --primary-hover: #f58a34;
+  --primary-foreground: #09090b;
+  --secondary: #202023;
+  --secondary-foreground: #f4f4f5;
   --secondary-hover: color-mix(
     in oklch,
     var(--secondary),
     var(--foreground) 5%
   );
-  --muted: #2c2620;
-  --muted-foreground: #b8afa3;
-  --accent: #4a3b2d;
-  --accent-foreground: #f5f1eb;
+  --muted: #19191c;
+  --muted-foreground: #a9a9b1;
+  --accent: #44220f;
+  --accent-foreground: #f4f4f5;
   --destructive: #df8a82;
   --success: #8bc991;
-  --success-foreground: #171411;
-  --warning: #e2b75f;
-  --warning-foreground: #171411;
+  --success-foreground: #09090b;
+  --warning: #ff9b4f;
+  --warning-foreground: #09090b;
   --info: #8fb5e5;
-  --info-foreground: #171411;
-  --border: #403931;
-  --input: #4b4238;
-  --ring: #c28b59;
-  --chart-1: #edc79f;
-  --chart-2: #c28b59;
-  --chart-3: #96693f;
-  --chart-4: #6f4c2e;
-  --chart-5: #4a3b2d;
-  --sidebar: #100e0c;
-  --sidebar-foreground: #e8e2d8;
-  --sidebar-primary: #c28b59;
-  --sidebar-primary-foreground: #171411;
-  --sidebar-accent: #383026;
+  --info-foreground: #09090b;
+  --border: #2d2d32;
+  --input: #626269;
+  --ring: #e36b16;
+  --chart-1: #ffb987;
+  --chart-2: #e36b16;
+  --chart-3: #ad3c00;
+  --chart-4: #792c06;
+  --chart-5: #44220f;
+  --sidebar: #000000;
+  --sidebar-foreground: #d4d4d8;
+  --sidebar-primary: #e36b16;
+  --sidebar-primary-foreground: #09090b;
+  --sidebar-accent: #202023;
   --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #383026;
-  --sidebar-ring: #e8b98a;
+  --sidebar-border: #2d2d32;
+  --sidebar-ring: #f58a34;
 }
 
 /*
  * The root layout names the deployment's accent so people can tell which
- * environment they are in: staging keeps the base gold above, production is
- * purple and local development is blue. Each accent recolours every gold token,
- * including the warning status and chart ramp, and overrides the same tokens
+ * environment they are in: staging keeps the base orange above, production is
+ * purple and local development is blue. Each accent recolours the actions,
+ * focus rings, warning status and chart ramp, and overrides the same tokens
  * in both modes; `:root.dark` outranks the light override in dark mode.
  */
 :root[data-environment-accent="production"] {
-  --primary: #7a50a8;
-  --primary-hover: #683f95;
-  --accent: #ebe3f3;
-  --accent-foreground: #5f3b87;
-  --ring: #7a50a8;
-  --sidebar-primary: #7a50a8;
-  --sidebar-ring: #c8aee6;
-  --warning: #6b3d99;
-  --chart-1: #e3d6f1;
-  --chart-2: #a985d2;
-  --chart-3: #7a50a8;
-  --chart-4: #573880;
-  --chart-5: #2f2240;
+  --primary: #6222b3;
+  --primary-hover: #4e138e;
+  --accent: #efe3ff;
+  --accent-foreground: #4e138e;
+  --ring: #6222b3;
+  --sidebar-primary: #6222b3;
+  --sidebar-ring: #b183f6;
+  --warning: #541c91;
+  --chart-1: #e3cfff;
+  --chart-2: #a776ef;
+  --chart-3: #6222b3;
+  --chart-4: #46137f;
+  --chart-5: #2b104a;
 }
 
 :root.dark[data-environment-accent="production"] {
-  --primary: #b28cdc;
-  --primary-hover: #cfb4ee;
-  --accent: #3d3049;
-  --accent-foreground: #f5f1eb;
-  --ring: #b28cdc;
-  --sidebar-primary: #b28cdc;
-  --sidebar-ring: #cfb4ee;
-  --warning: #c9a6ef;
-  --chart-1: #d8c3f0;
-  --chart-2: #b28cdc;
-  --chart-3: #7a50a8;
-  --chart-4: #573880;
-  --chart-5: #3d3049;
+  --primary: #ad70ff;
+  --primary-hover: #c095ff;
+  --accent: #351951;
+  --accent-foreground: #f4f4f5;
+  --ring: #ad70ff;
+  --sidebar-primary: #ad70ff;
+  --sidebar-ring: #c095ff;
+  --warning: #c293ff;
+  --chart-1: #d7b5ff;
+  --chart-2: #ad70ff;
+  --chart-3: #6222b3;
+  --chart-4: #46137f;
+  --chart-5: #351951;
 }
 
 :root[data-environment-accent="local"] {
-  --primary: #3c66a3;
-  --primary-hover: #2f5690;
-  --accent: #e1e9f4;
-  --accent-foreground: #2f5287;
-  --ring: #3c66a3;
-  --sidebar-primary: #3c66a3;
-  --sidebar-ring: #9fc0ea;
-  --warning: #2d5a94;
-  --chart-1: #d6e2f2;
-  --chart-2: #7fa3d6;
-  --chart-3: #3c66a3;
-  --chart-4: #2b4b7a;
-  --chart-5: #1f2d40;
+  --primary: #1742bc;
+  --primary-hover: #123397;
+  --accent: #e2ebff;
+  --accent-foreground: #123397;
+  --ring: #1742bc;
+  --sidebar-primary: #1742bc;
+  --sidebar-ring: #7da5ff;
+  --warning: #15378f;
+  --chart-1: #ceddff;
+  --chart-2: #709aff;
+  --chart-3: #1742bc;
+  --chart-4: #18317b;
+  --chart-5: #112247;
 }
 
 :root.dark[data-environment-accent="local"] {
-  --primary: #7ea8df;
-  --primary-hover: #a8c6ee;
-  --accent: #2b3a4c;
-  --accent-foreground: #f5f1eb;
-  --ring: #7ea8df;
-  --sidebar-primary: #7ea8df;
-  --sidebar-ring: #a8c6ee;
-  --warning: #9cc2f2;
-  --chart-1: #c4d7f2;
-  --chart-2: #7ea8df;
-  --chart-3: #3c66a3;
-  --chart-4: #2b4b7a;
-  --chart-5: #2b3a4c;
+  --primary: #4a86ff;
+  --primary-hover: #679aff;
+  --accent: #182b53;
+  --accent-foreground: #f4f4f5;
+  --ring: #4a86ff;
+  --sidebar-primary: #4a86ff;
+  --sidebar-ring: #679aff;
+  --warning: #79a9ff;
+  --chart-1: #b6ceff;
+  --chart-2: #4a86ff;
+  --chart-3: #1742bc;
+  --chart-4: #18317b;
+  --chart-5: #182b53;
 }
 
 @layer base {

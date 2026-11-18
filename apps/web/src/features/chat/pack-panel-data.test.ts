@@ -14,6 +14,7 @@ vi.mock("@provena/application", async () => {
     "@provena/application",
   );
   return {
+    candidateInitials: actual.candidateInitials,
     loadAgentPackSuppression: mocks.loadAgentPackSuppression,
     loadSourcingPackFrame: mocks.loadSourcingPackFrame,
     loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
@@ -27,7 +28,7 @@ vi.mock("@/features/roles/sourcing-cards-data", () => ({
   readSourcingCardsPage: mocks.readSourcingCardsPage,
 }));
 
-import { readPackPanel } from "./pack-panel-data";
+import { readPackPanel, readPackPreview } from "./pack-panel-data";
 import {
   packPanelFixture,
   packPanelIds,
@@ -61,7 +62,9 @@ const frame = {
   },
 };
 
-function pageOf(tab: "matches" | "near_misses" | "approved" | "rejected") {
+function pageOf(
+  tab: "matches" | "near_misses" | "decided" | "previously_seen",
+) {
   const fixture = packPanelFixture({ tab });
   return {
     ok: true as const,
@@ -89,10 +92,10 @@ beforeEach(() => {
       query: { review: string; band: string },
     ) =>
       pageOf(
-        query.review === "approved"
-          ? "approved"
-          : query.review === "rejected"
-            ? "rejected"
+        query.review === "decided"
+          ? "decided"
+          : query.review === "previously_seen"
+            ? "previously_seen"
             : query.band === "near_miss"
               ? "near_misses"
               : "matches",
@@ -104,6 +107,56 @@ beforeEach(() => {
     approvedSuppressedCount: 1,
     ok: true,
     suppressedResultIds: [packPanelIds.result(2)],
+  });
+});
+
+describe("readPackPreview", () => {
+  it("uses the undecided count for both bands and skips suppressed rows for initials", async () => {
+    const rows = (people: readonly string[], offset: number) =>
+      people.map((fullName, index) => ({
+        fullName,
+        resultId: packPanelIds.result(index + offset),
+      }));
+    mocks.loadSourcingRunResultsPage
+      .mockResolvedValueOnce({
+        ...total(3),
+        rows: rows(["Ada Synthetic", "Bea Synthetic", "Cal Synthetic"], 1),
+      })
+      .mockResolvedValueOnce({
+        ...total(3),
+        rows: rows(["Dee Synthetic", "Eli Synthetic", "Fin Synthetic"], 4),
+      });
+
+    expect(await readPackPreview(database, actor, input)).toEqual({
+      data: { initials: ["AS", "CS", "DS", "ES"], matches: 3, nearMisses: 3 },
+      ok: true,
+    });
+    expect(
+      mocks.loadSourcingRunResultsPage.mock.calls.map(([, query]) => [
+        query.band,
+        query.review,
+      ]),
+    ).toEqual([
+      ["match", "undecided"],
+      ["near_miss", "undecided"],
+    ]);
+    expect(mocks.readSourcingCardsPage).not.toHaveBeenCalled();
+    expect(mocks.loadAgentPackSuppression).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a preview when it cannot check suppression", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue({
+      ...total(2),
+      rows: [{ fullName: "Ada Synthetic", resultId: packPanelIds.result(1) }],
+    });
+    mocks.loadAgentPackSuppression.mockResolvedValue({
+      error: { kind: "unavailable" },
+      ok: false,
+    });
+    expect(await readPackPreview(database, actor, input)).toEqual({
+      ok: false,
+      refusal: "unavailable",
+    });
   });
 });
 
@@ -133,7 +186,7 @@ describe("readPackPanel", () => {
         strategyId: packPanelIds.thread,
       },
     );
-    expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledExactlyOnceWith(
+    expect(mocks.loadSourcingRunResultsPage).toHaveBeenCalledWith(
       database,
       expect.objectContaining({
         band: "near_miss",
@@ -145,7 +198,7 @@ describe("readPackPanel", () => {
     );
     expect(read).toMatchObject({
       data: {
-        counts: { approved: 1, matches: 3, nearMisses: 2, rejected: 1 },
+        counts: { decided: 2, matches: 3, nearMisses: 2, previouslySeen: 2 },
         outreach: { approvedCount: 4, approvedSuppressedCount: 1 },
         suppressedResultIds: [packPanelIds.result(2)],
         tab: "matches",
@@ -171,8 +224,8 @@ describe("readPackPanel", () => {
 
   it.each([
     ["near_misses", "near_miss", "undecided"],
-    ["approved", "all", "approved"],
-    ["rejected", "all", "rejected"],
+    ["previously_seen", "all", "previously_seen"],
+    ["decided", "all", "decided"],
   ] as const)(
     "reads the %s tab with band %s and decision %s",
     async (tab, band, review) => {
@@ -186,12 +239,12 @@ describe("readPackPanel", () => {
   );
 
   it("counts both undecided bands from their own reads on a decided tab", async () => {
-    await readPackPanel(database, actor, { ...input, tab: "approved" });
+    await readPackPanel(database, actor, { ...input, tab: "decided" });
     expect(
       mocks.loadSourcingRunResultsPage.mock.calls.map(
         (call: unknown[]) => (call[1] as { band: string }).band,
       ),
-    ).toEqual(["match", "near_miss"]);
+    ).toEqual(["match", "near_miss", "all"]);
   });
 
   it("gives each row one verdict per requirement, Not confirmed when the evidence is silent", async () => {

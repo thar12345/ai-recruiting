@@ -16,7 +16,6 @@ import {
   type SourcingRequirementVerdict,
   type SourcingResultsBandFilter,
   type SourcingResultsPageSize,
-  type SourcingResultsReviewFilter,
 } from "@provena/contracts";
 import { candidateCareerFigures } from "@provena/domain";
 
@@ -32,6 +31,7 @@ import {
   type SourcingChecklistEvidence,
   type SourcingRunPort,
   type SourcingRunResultRow,
+  type SourcingRunResultsPageCommand,
 } from "./sourcing-run.ts";
 
 export { sourcingRequirementVerdicts, type SourcingRequirementVerdict };
@@ -83,7 +83,7 @@ export function sourcingCardsBandQuery(
   band: SourcingResultsBandFilter,
   page: number,
   pageSize: SourcingResultsPageSize,
-  review: SourcingResultsReviewFilter = "all",
+  review: SourcingRunResultsPageCommand["review"] = "all",
 ) {
   return Object.freeze({
     band,

@@ -53,12 +53,12 @@ export function ProposalCardShell({
       size="sm"
     >
       {badge === undefined ? (
-        <p className="type-card-title font-semibold" id={headingId}>
+        <p className="type-reading font-semibold" id={headingId}>
           {heading ?? t("proposal.heading")}
         </p>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <p className="type-card-title font-semibold" id={headingId}>
+          <p className="type-reading font-semibold" id={headingId}>
             {heading ?? t("proposal.heading")}
           </p>
           {badge}
@@ -93,7 +93,7 @@ export function ProposalCardShell({
         <>
           {children}
           {hideWaitingLine ? null : (
-            <p className="flex items-center gap-1.5 type-caption text-muted-foreground">
+            <p className="flex items-center gap-1.5 type-body text-muted-foreground">
               <ClockIcon aria-hidden="true" className="size-3.5 shrink-0" />
               {t("proposal.waiting")}
             </p>

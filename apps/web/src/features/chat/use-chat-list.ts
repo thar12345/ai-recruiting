@@ -76,6 +76,7 @@ export function useChatList(
     initial: readonly ChatRecentItem[];
     initialCursor: ChatListCursor | null;
     initialHasMore: boolean;
+    refreshKey?: string | null;
   }>,
 ) {
   const fetchImpl = input.fetch ?? ((url, init) => fetch(url, init));
@@ -98,7 +99,10 @@ export function useChatList(
   const trimmed = debounced.trim();
   const needsFetch = view === "archived" || trimmed !== "";
   const requestKey = JSON.stringify([view, trimmed]);
-  const signature = signatureOf(input.initial);
+  const signature = JSON.stringify([
+    signatureOf(input.initial),
+    input.refreshKey,
+  ]);
 
   useEffect(() => {
     const timer = setTimeout(
@@ -136,8 +140,8 @@ export function useChatList(
       );
     });
     return () => controller.abort();
-    // The request is named by its key and the page's chats by their signature;
-    // the fetch function never changes either.
+    // The page's list invalidates this read when its signature changes.
+    // Closing a quick edit can also change a chat outside that list.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsFetch, requestKey, signature]);
 

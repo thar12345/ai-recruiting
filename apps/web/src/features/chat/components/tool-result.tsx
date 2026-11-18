@@ -143,8 +143,12 @@ function EmptyResult({
         <EmptyMedia variant="icon">
           <InboxIcon aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle>{t(`${messageKey}.title`)}</EmptyTitle>
-        <EmptyDescription>{t(`${messageKey}.description`)}</EmptyDescription>
+        <EmptyTitle>
+          <span className="type-reading">{t(`${messageKey}.title`)}</span>
+        </EmptyTitle>
+        <EmptyDescription>
+          <span className="type-reading">{t(`${messageKey}.description`)}</span>
+        </EmptyDescription>
       </EmptyHeader>
     </Empty>
   );

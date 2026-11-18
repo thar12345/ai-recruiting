@@ -15,13 +15,13 @@ export function CompanyIdentity({ model }: Readonly<{ model: CompanyModel }>) {
       <CompanyAvatar {...model.avatar} />
       <div className="flex min-w-0 flex-col">
         <ChatLink
-          className="type-body font-medium break-words text-primary"
+          className="type-reading font-medium break-words text-primary"
           href={model.href}
         >
           {model.name}
         </ChatLink>
         {model.domain === null ? null : (
-          <span className="type-caption break-words text-muted-foreground">
+          <span className="type-body break-words text-muted-foreground">
             {model.domain}
           </span>
         )}
@@ -37,7 +37,7 @@ export function CompanyCard({
   return (
     <Card className="min-w-0 px-3" size="sm">
       <CompanyIdentity model={model} />
-      <p className="type-caption text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {t("counts", model.roleCounts)}
       </p>
     </Card>

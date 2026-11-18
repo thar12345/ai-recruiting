@@ -221,14 +221,16 @@ ports fails the page `configuration_unavailable`.
    `persist_sourcing_run_chunk`, which drops a suppressed person before anything
    is stored and returns only the count: a suppressed row leaves no row,
    snapshot or quarantine.
-7. Settle `persisted` with the dollar cost. The page is `exhausted` when the plan
-   is spent or the page added no person and suppressed none (`cursor_out` null);
-   otherwise `cursor_out` is the next variant index.
+7. Settle `persisted` with the dollar cost. The last variant exhausts the plan
+   (`cursor_out` null). Earlier variants advance to the next index, including
+   variants that find no new people.
 
 For Exa, `cursor_in` and `cursor_out` hold variant indexes, not provider
-cursors. The scan stops with `pool_exhausted` when the previous page was
-`provider_exhausted`, `credit_cap` when spend so far plus the variant's projected
-price (a base price plus a per-result price past the first page) would pass the
+cursors. For `target_reached`, the scan counts matches pending or skipped in
+the pack plus provisional matches awaiting judgement. Repeat results with an
+existing Candidacy in another run contribute to ranking totals but do not fill
+the pack target. The scan also stops with `pool_exhausted` after the final
+variant, `credit_cap` when the next variant's projected price would exceed the
 dollar cap, or `page_cap` past the run's variant cap. The `reading_profiles` system turn follows each page with the scanned
 count, `failed` precedes a failing settle, and a stop on a run with no
 judgement records `done`.
@@ -296,8 +298,13 @@ Tables `app.company_facts` (key `provider_company_id`),
   (`packages/application/src/sourcing-judgement-validation.ts`), resolve
   (`sourcing-checklist-judgement.ts`) and settle.
 - `settle_sourcing_judgement_batch` admits a survivor through
-  `private.admit_checklist_survivor`, which opens the Candidacy after rechecking
-  duplicates and suppression, or hides it.
+  `private.admit_checklist_survivor`, which rechecks duplicate status and
+  suppression before opening a Candidacy. An Exa repeat that survives the code
+  stage is judged against the current run when it has judgement requirements.
+  The repeat does not count toward the fresh match target. Matches and near misses
+  keep their completed evidence on the repeat result and keep their earlier
+  Candidacy for review. A hidden repeat and any older repeat without required
+  judgement are excluded from the pack history tabs.
 - Judge adapter:
   `packages/integrations/src/sourcing-judgement/openai-sourcing-profile-judge.ts`.
   It uses no tools, `store: false`, a strict schema and no SDK retries. Verdicts
@@ -397,8 +404,9 @@ Tables `app.company_facts` (key `provider_company_id`),
 - Only judged matches count toward the requested match count. A scan that
   pauses on `target_reached` while rows await judgement keeps that stop reason
   and moves to `evaluating`. `finalize_sourcing_run_evaluation_unchecked` then
-  completes the run as `target_reached` when the rows with band `match` reach
-  the requested count. When they fall short it answers `scan_resumed`: the same
+  completes the run as `target_reached` when the judged matches reach the
+  requested count. For Exa, only the pack's pending and skipped matches count.
+  When they fall short it answers `scan_resumed`: the same
   run returns to `running` with no stop reason, counts recomputed from judged
   bands, and a new `execute-sourcing-scan-v1` job and outbox row. The new job
   starts at page ordinal 1, reads each persisted page as `already_persisted`
@@ -526,10 +534,12 @@ head and the two runtime minimums move with this feature.
   `suppressed`, not taken over. A person a kept search also found, one past
   `surfaced` and one no search refers to stay duplicates. A duplicate's "also in" facet skips stopped runs when it names the
   run that opened the Candidacy.
-- The results page leaves out a duplicate whose Candidacy had already left
-  `surfaced` when the row was written, and does not count it among the run's
-  Matches and Near misses (`private.sourcing_duplicate_decided_before_found`).
-  A duplicate decided at or after that stays listed with its decision.
+- The Sourcing results page leaves out a duplicate whose Candidacy had already
+  left `surfaced` when the row was written. A duplicate decided at or after
+  that stays listed with its decision. Candidate Packs read two additional
+  filters of that door. `previously_seen` reads surfaced duplicates, and
+  `decided` reads decisions on the pack's own rows and duplicate rows whose
+  Candidacy has left `surfaced`, even when the decision predates the repeat.
 - A duplicate holds no Candidacy, so it is decided on another row.
   `private.load_sourcing_duplicate_decision_rows`, through
   `packages/application/src/sourcing-duplicate-decision-rows.ts`, names that

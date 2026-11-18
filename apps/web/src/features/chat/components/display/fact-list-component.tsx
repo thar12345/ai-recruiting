@@ -13,10 +13,10 @@ export function FactListComponent({
   const t = useTranslations("Product.Chat.display");
   return (
     <div className="flex flex-col gap-1">
-      <p className="type-label text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {component.title ?? t("factList.label")}
       </p>
-      <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 type-body">
+      <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1 type-reading">
         {component.facts.map((fact, index) => (
           <div className="contents" key={index}>
             <dt className="min-w-0 break-words text-muted-foreground">

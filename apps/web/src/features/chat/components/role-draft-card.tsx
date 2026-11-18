@@ -22,12 +22,12 @@ export function RoleDraftCard({ model }: Readonly<{ model: RoleDraftModel }>) {
   return (
     <Card className="min-w-0 px-3" size="sm">
       <div className="flex flex-col gap-1">
-        <p className="type-label text-muted-foreground">
+        <p className="type-body text-muted-foreground">
           {t("roleDraft.label")}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <ChatLink
-            className="type-card-title font-semibold break-words text-primary"
+            className="type-reading font-semibold break-words text-primary"
             href={model.href}
           >
             {model.title}
@@ -35,13 +35,13 @@ export function RoleDraftCard({ model }: Readonly<{ model: RoleDraftModel }>) {
           <RoleStatusBadge status="draft" />
         </div>
         <ChatLink
-          className="w-fit type-caption break-words text-muted-foreground"
+          className="w-fit type-body break-words text-muted-foreground"
           href={model.company.href}
         >
           {model.company.name}
         </ChatLink>
       </div>
-      <ul className="flex flex-col gap-0.5 type-caption text-muted-foreground">
+      <ul className="flex flex-col gap-0.5 type-body text-muted-foreground">
         <li>{t(sourceKey[model.jobDescriptionSource])}</li>
         <li>
           {model.focusMoved
@@ -58,7 +58,7 @@ export function RoleDraftCard({ model }: Readonly<{ model: RoleDraftModel }>) {
           {t("roleDraft.open")}
         </Link>
       </div>
-      <p className="type-caption text-muted-foreground">
+      <p className="type-body text-muted-foreground">
         {t("roleDraft.undoHint")}
       </p>
     </Card>

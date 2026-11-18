@@ -26,5 +26,9 @@ export function SourcingPackStatusBadge({
   status,
 }: Readonly<{ status: SourcingPackStatus }>) {
   const t = useTranslations("Product.Chat.toolResult");
-  return <Badge variant={statusVariant[status]}>{t(statusKey[status])}</Badge>;
+  return (
+    <Badge size="lg" variant={statusVariant[status]}>
+      {t(statusKey[status])}
+    </Badge>
+  );
 }
