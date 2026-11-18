@@ -265,6 +265,10 @@ insert into app.roles (id, company_id, title, status, time_zone, created_by_memb
 
 -- 3. Prompt pin ----------------------------------------------------------------
 
+update app.ai_prompt_versions
+set retired_at = pg_catalog.transaction_timestamp()
+where capability = 'agent_chat_turn' and activated_at is not null and retired_at is null;
+
 set local role provena_web;
 select is(pg_temp.cap('noprompt', '00000000-0000-4000-8000-000000027411', null, 'Hello'),
   'prompt_unavailable', 'with no active agent_chat_turn prompt a request is refused');

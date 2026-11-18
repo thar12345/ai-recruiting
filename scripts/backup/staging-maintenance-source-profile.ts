@@ -66,6 +66,18 @@ export const stagingMaintenanceSources = {
     webMinimum: "20261030202059",
     workerMinimum: "20261030202059",
   },
+  client_mailbox_staging: {
+    head: "20261116181739",
+    floor: "20261101021046",
+    webMinimum: "20261116101400",
+    workerMinimum: "20261116100100",
+  },
+  client_mailbox_production: {
+    head: "20261116101100",
+    floor: "20261101021046",
+    webMinimum: "20261116101100",
+    workerMinimum: "20261116100100",
+  },
   weekly_sending: {
     head: "20261021003621",
     floor: "20261019064524",
@@ -86,22 +98,11 @@ export type StagingMaintenanceSourceProfile =
 export function stagingMaintenanceSourceProfile(
   value: unknown,
 ): StagingMaintenanceSourceProfile {
-  if (
-    value === "sending" ||
-    value === "slack" ||
-    value === "sourcing" ||
-    value === "review" ||
-    value === "lineage" ||
-    value === "judgement" ||
-    value === "focus" ||
-    value === "submissions" ||
-    value === "outreach" ||
-    value === "weekly_sending" ||
-    value === "blank_subjects" ||
-    value === "company_brain" ||
-    value === "chat_sourcing_exa"
-  )
-    return value;
+  for (const profile of Object.keys(
+    stagingMaintenanceSources,
+  ) as StagingMaintenanceSourceProfile[]) {
+    if (value === profile) return profile;
+  }
   throw new Error("staging_maintenance_source_profile_invalid");
 }
 
@@ -109,21 +110,9 @@ export function stagingMaintenanceSourceFromLedger(
   head: string,
   floor: string,
 ): StagingMaintenanceSourceProfile {
-  for (const profile of [
-    "sending",
-    "slack",
-    "sourcing",
-    "review",
-    "lineage",
-    "judgement",
-    "focus",
-    "submissions",
-    "outreach",
-    "weekly_sending",
-    "blank_subjects",
-    "company_brain",
-    "chat_sourcing_exa",
-  ] as const) {
+  for (const profile of Object.keys(
+    stagingMaintenanceSources,
+  ) as StagingMaintenanceSourceProfile[]) {
     const source = stagingMaintenanceSources[profile];
     if (head === source.head && floor === source.floor) return profile;
   }
@@ -138,6 +127,22 @@ export function maintenanceEnvironmentMatches(
   projectRef: string | undefined,
   sourceSha?: string,
 ): boolean {
+  if (profile === "client_mailbox_staging") {
+    return (
+      environment === "staging" &&
+      ref === "refs/heads/main" &&
+      projectRef === "awlmdhtbmdygijyshhyp"
+    );
+  }
+  if (profile === "client_mailbox_production") {
+    return (
+      environment === "production" &&
+      projectRef === "rnhlaavrhzcjalzhsomi" &&
+      (ref === "refs/heads/production-release" ||
+        (/^[a-f0-9]{40}$/.test(sourceSha ?? "") &&
+          ref === `refs/heads/release-candidate/${sourceSha}`))
+    );
+  }
   return (
     (environment === "staging" &&
       ref === "refs/heads/main" &&

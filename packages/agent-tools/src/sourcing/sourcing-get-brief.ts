@@ -21,7 +21,7 @@ const input = z.strictObject({ roleId: z.uuid() });
  */
 export const sourcingGetBrief = defineAgentTool({
   description:
-    "Read the focused Role's search brief: items, sources, open items, the card waiting, questions left, readiness. Version 0 means none saved. Call it before asking or recording, and after a card answer.",
+    "Read the focused Role's search brief: items, sources, open items, the card waiting, questions left, readiness. Version 0 is unsaved and blocks proposals. Call it before asking or recording, and after a card answer.",
   gates: [],
   input,
   modelOutput: modelBriefOutput,

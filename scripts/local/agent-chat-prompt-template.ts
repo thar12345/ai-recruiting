@@ -11,7 +11,7 @@ import { reviewedLocalPrompts } from "./ai-prompts.js";
  * cannot drift apart without a test failing.
  */
 const migrationUrl = new URL(
-  "../../supabase/migrations/20261117023118_agent_chat_turn_prompt_v11.sql",
+  "../../supabase/migrations/20261118015625_agent_chat_turn_prompt_v12.sql",
   import.meta.url,
 );
 
@@ -43,7 +43,7 @@ export function readAgentChatPromptSource(): AgentChatPromptSource {
   }
   return Object.freeze({
     migration,
-    promptBlock: migration.slice(migration.indexOf("do $agent_chat_turn_v11$")),
+    promptBlock: migration.slice(migration.indexOf("do $agent_chat_turn_v12$")),
     schemaSource,
     template,
   });

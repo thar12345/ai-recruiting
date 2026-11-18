@@ -130,28 +130,26 @@ test("release requires a fresh successful backup, restore evidence and maintenan
   assert.match(admission, /git diff --exit-code/u);
 });
 
-test("historical Exa maintenance refuses the later additive schema head before platform access", async () => {
+test("client-mailbox maintenance checks the exact production release candidate", async () => {
   let calls = 0;
   const candidate = {
     ...environment,
     APP_VERSION: "a".repeat(40),
     GITHUB_REF: `refs/heads/release-candidate/${"a".repeat(40)}`,
   };
-  await assert.rejects(
-    verifyOutreachProductionMaintenance(candidate, async () => {
-      calls++;
-    }),
-  );
-  assert.equal(calls, 0);
+  await verifyOutreachProductionMaintenance(candidate, async () => {
+    calls++;
+  });
+  assert.equal(calls, 1);
   assert.equal(
-    stagingMaintenanceSourceFromLedger("20261030235629", "20261030202059"),
-    "chat_sourcing_exa",
+    stagingMaintenanceSourceFromLedger("20261116101100", "20261101021046"),
+    "client_mailbox_production",
   );
   assert.equal(
     maintenanceEnvironmentMatches(
       "production",
       candidate.GITHUB_REF,
-      "chat_sourcing_exa",
+      "client_mailbox_production",
       candidate.SUPABASE_PROJECT_REF,
       candidate.APP_VERSION,
     ),

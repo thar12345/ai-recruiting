@@ -20,6 +20,7 @@ on:
           - blank_subjects
           - company_brain
           - chat_sourcing_exa
+          - client_mailbox_production
       confirm_project_ref:
         description: Exact production Supabase project reference
         required: true

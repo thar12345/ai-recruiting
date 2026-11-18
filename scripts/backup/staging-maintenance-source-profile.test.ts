@@ -91,6 +91,8 @@ test("review source pins the hosted October 8 contract without changing older pr
     "blank_subjects",
     "company_brain",
     "chat_sourcing_exa",
+    "client_mailbox_staging",
+    "client_mailbox_production",
   ] as const) {
     assert.equal(stagingMaintenanceSourceProfile(profile), profile);
     const source = stagingMaintenanceSources[profile];
@@ -105,6 +107,102 @@ test("review source pins the hosted October 8 contract without changing older pr
     ["20261009000000", "20261009000000"],
   ])
     assert.throws(() => stagingMaintenanceSourceFromLedger(head!, floor!));
+});
+
+test("client-mailbox profiles only admit their exact environment, project and runtime windows", () => {
+  const sha = "a".repeat(40);
+  const stage = "awlmdhtbmdygijyshhyp";
+  const prod = "rnhlaavrhzcjalzhsomi";
+  const stagingProfile = "client_mailbox_staging";
+  const productionProfile = "client_mailbox_production";
+  const candidate = `refs/heads/release-candidate/${sha}`;
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      "refs/heads/main",
+      stagingProfile,
+      stage,
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      "refs/heads/main",
+      stagingProfile,
+      prod,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "staging",
+      "refs/heads/main",
+      productionProfile,
+      stage,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      candidate,
+      productionProfile,
+      prod,
+      sha,
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      candidate,
+      stagingProfile,
+      prod,
+      sha,
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceEnvironmentMatches(
+      "production",
+      candidate,
+      productionProfile,
+      prod,
+      "b".repeat(40),
+    ),
+    false,
+  );
+  assert.equal(
+    maintenanceRuntimeWindowMatches(
+      stagingProfile,
+      "staging",
+      false,
+      "20261116101400",
+      "20261116181739",
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceRuntimeWindowMatches(
+      productionProfile,
+      "production",
+      true,
+      "20261116100100",
+      "20261116101100",
+    ),
+    true,
+  );
+  assert.equal(
+    maintenanceRuntimeWindowMatches(
+      productionProfile,
+      "production",
+      false,
+      "20261116101400",
+      "20261116181739",
+    ),
+    false,
+  );
 });
 
 test("review maintenance requires each hosted environment's pinned branch and project", () => {

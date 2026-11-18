@@ -133,6 +133,10 @@ insert into app.ai_prompt_versions (
   '00000000-0000-4000-8000-000000028641', 'agent_chat_turn', 92, 'pgtap-provider',
   'pgtap-model', 'pgTAP lookup prompt', '{"type":"object"}'::jsonb, 'sha256:pgtap-lookup');
 update app.ai_prompt_versions
+set retired_at = pg_catalog.transaction_timestamp()
+where capability = 'agent_chat_turn' and activated_at is not null and retired_at is null;
+
+update app.ai_prompt_versions
 set activated_at = pg_catalog.transaction_timestamp()
 where id = '00000000-0000-4000-8000-000000028641';
 

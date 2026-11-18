@@ -63,14 +63,14 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
     }),
     Object.freeze({
       capability: "agent_chat_turn",
-      id: "d1000000-0000-4000-8000-000000000011",
+      id: "d1000000-0000-4000-8000-000000000012",
       model: "gpt-6-sol",
       provider: "openai" as const,
       schemaHash:
         "d1874b41b9a5a78e546eb77941bd40a9d6d6bf8b99afa5e3a7f52b1ab5fbefff",
       templateHash:
-        "b9a3025aadcffe20668d7a47e186b724cd061a71bac9ca143489764022df43ef",
-      version: 11,
+        "f525899351fd71c9e13eb4869ca1053c1d8e9041718839f9f8d82fca83229d01",
+      version: 12,
     }),
     Object.freeze({
       capability: "triage_reply_draft",

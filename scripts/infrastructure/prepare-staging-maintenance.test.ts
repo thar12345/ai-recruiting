@@ -194,7 +194,9 @@ function fixture(
         } else {
           const production = surfaceEnv.APP_ENV === "production";
           const sendingReleaseEnabled =
-            profile !== "sending" && profile !== "submissions";
+            profile !== "sending" &&
+            profile !== "submissions" &&
+            profile !== "client_mailbox_staging";
           data = {
             status: "ready",
             schemaRevision: sourceHead,
@@ -213,7 +215,9 @@ function fixture(
                     : profile === "weekly_sending" ||
                         profile === "blank_subjects" ||
                         profile === "company_brain" ||
-                        profile === "chat_sourcing_exa"
+                        profile === "chat_sourcing_exa" ||
+                        profile === "client_mailbox_staging" ||
+                        profile === "client_mailbox_production"
                       ? stagingMaintenanceSources[profile][
                           runtime === "worker" ? "workerMinimum" : "webMinimum"
                         ]
@@ -259,6 +263,43 @@ test("verifies both destinations before restoring workflows then web, and stops 
   assert.ok(
     f.gets.some((url) => url.endsWith("web-bootstrap.vercel.app/api/health")),
   );
+});
+
+test("prepares each client-mailbox source with its recorded sending gate", async () => {
+  for (const production of [false, true]) {
+    const profile = production
+      ? "client_mailbox_production"
+      : "client_mailbox_staging";
+    const project = production ? "rnhlaavrhzcjalzhsomi" : projectRef;
+    const surface = {
+      ...env,
+      APP_ENV: production ? "production" : "staging",
+      INNGEST_ENVIRONMENT: production ? "production" : "staging",
+      GITHUB_REF: production
+        ? `refs/heads/release-candidate/${env.APP_VERSION}`
+        : "refs/heads/main",
+      SUPABASE_PROJECT_REF: project,
+      DIRECT_URL: `postgresql://postgres:synthetic@db.${project}.supabase.co:5432/postgres`,
+    };
+    const f = fixture("", profile, surface);
+    await prepareStagingMaintenance(
+      { ...request, projectRef: project, sourceProfile: profile },
+      surface,
+      f.ports,
+    );
+    assert.equal(f.posts.length, 2);
+
+    const changedGate = fixture("source_gate", profile, surface);
+    await assert.rejects(
+      prepareStagingMaintenance(
+        { ...request, projectRef: project, sourceProfile: profile },
+        surface,
+        changedGate.ports,
+      ),
+      /source_readiness_sending_release/u,
+    );
+    assert.deepEqual(changedGate.posts, []);
+  }
 });
 test("prepares only the exact Slack current-main source with the hosted Slack gate off", async () => {
   const f = fixture("", "slack");

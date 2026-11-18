@@ -332,8 +332,8 @@ lists are in `packages/agent-tools/src/contract.ts`.
   (`packages/domain/src/sourcing-brief.ts`,
   `packages/contracts/src/sourcing-brief.ts`). No item is required. Each is
   answered, left open, or skipped as "no preference" or "not sure" (`unknown`).
-  Code, not the model, decides when the brief is ready: the Role's current Role
-  Brain is approved and no question card waits, meaning one with an item still
+  A search requires a saved brief, a current Role Brain approval, and no
+  question card with an item still
   open (`sourcingBriefReadiness` takes
   the Role Brain state and returns the `blockers`, the `openItems` and `ready`).
   A blocker is one of the three Role Brain lock reasons or `question_waiting`.
@@ -822,10 +822,10 @@ wasReplayed}` the search tool's proposal settles with.
   brief (`prompt_role_brain_ungrounded`), the agent marks it inferred and proposes
   once more. A change request updates the brief where an answer changed, rewrites
   the persona prompt and proposes once more, and the newer card replaces the
-  earlier one. Versions 2 to 10 speak of required items and of one question with
-  suggestions, which the brief and question tools no longer take, so only version
-  11 matches the tools. Nothing activates versions 2 to 11; a reviewed rollout
-  does, with `scripts/local/ai-prompts.ts`.
+  earlier one. The chat-first rollout activates the reviewed prompt through
+  `supabase/migrations/20261118022803_activate_agent_chat_turn_prompt_v12.sql`.
+  The migration checks the prompt identity and hashes before setting its active
+  timestamp, and refuses a different active prompt.
 - Results are typed, not UI. `packages/contracts/src/agent-tool-results.ts` holds
   the result kinds and schemas. The web validates and draws each kind in
   `apps/web/src/features/chat/components/tool-result.tsx`.

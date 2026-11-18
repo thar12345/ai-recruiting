@@ -299,7 +299,7 @@ describe("sourcing_get_brief over a stored version 1 brief", () => {
 });
 
 describe("sourcing_get_brief", () => {
-  it("reads an empty brief at version 0 as ready, with every item open", async () => {
+  it("reports an unsaved brief as not ready to propose, with every item open", async () => {
     const { context } = setup();
     const run = await call("sourcing_get_brief", context, {
       roleId: ids.roleA1,
@@ -319,7 +319,7 @@ describe("sourcing_get_brief", () => {
           "compensation",
           "must_haves",
         ],
-        ready: true,
+        ready: false,
       },
       roleId: ids.roleA1,
       source: null,
@@ -328,9 +328,9 @@ describe("sourcing_get_brief", () => {
     expect(data.readiness).not.toHaveProperty("openRequiredItems");
     expect(data.brief.roleBrainVersionId).toBe(testUuid(9412));
     expect(run.model).toMatchObject({
-      notReadyBecause: [],
+      notReadyBecause: ["brief_missing"],
       questionsLeft: 6,
-      ready: true,
+      ready: false,
       versionNumber: 0,
       waitingOn: [],
     });
@@ -354,7 +354,7 @@ describe("sourcing_get_brief", () => {
         ready: false,
       });
       expect(run.model).toMatchObject({
-        notReadyBecause: [blocker],
+        notReadyBecause: [blocker, "brief_missing"],
         ready: false,
       });
     },

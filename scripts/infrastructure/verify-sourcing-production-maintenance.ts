@@ -68,7 +68,7 @@ export async function verifyCandidateReviewProductionMaintenance(
   await verifyPlatform(environment);
 }
 
-/** Admit the reviewed chat sourcing on Exa transition through the retained Outreach selector. */
+/** Admit the reviewed client-mailbox transition through the Outreach selector. */
 export async function verifyOutreachProductionMaintenance(
   environment: Environment,
   verifyPlatform = verifyStagingMaintenance,
@@ -80,13 +80,13 @@ export async function verifyOutreachProductionMaintenance(
     !maintenanceEnvironmentMatches(
       environment.APP_ENV,
       environment.GITHUB_REF,
-      "chat_sourcing_exa",
+      "client_mailbox_production",
       environment.SUPABASE_PROJECT_REF,
       environment.APP_VERSION,
     ) ||
     environment.INNGEST_ENVIRONMENT !== "production" ||
-    target !== "20261102070056" ||
-    floor !== "20261101021046" ||
+    target !== "20261118022803" ||
+    floor !== "20261117030958" ||
     [
       environment.SENDING_RELEASE_ENABLED,
       environment.INSTANTLY_PROVIDER_EXECUTION_ENABLED,

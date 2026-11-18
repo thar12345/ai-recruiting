@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       outreach_contract_bridge:
-        description: Apply the reviewed Outreach maintenance bridge from an exact release candidate
+        description: Apply the reviewed client-mailbox maintenance bridge from an exact release candidate
         required: true
         default: false
         type: boolean
@@ -88,7 +88,7 @@ jobs:
             esac
             test -z "${RELEASE_BATCH}"
             test "${GITHUB_REF}" = "refs/heads/release-candidate/${GITHUB_SHA}"
-            SOURCE_PROFILE=chat_sourcing_exa bash scripts/infrastructure/verify-production-maintenance-source.sh
+            SOURCE_PROFILE=client_mailbox_production bash scripts/infrastructure/verify-production-maintenance-source.sh
             release_sha="${GITHUB_SHA}"
             RELEASE_SHA="${GITHUB_SHA}"
             bootstrap_foundation=false
@@ -153,6 +153,17 @@ jobs:
           [[ "${PRODUCTION_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           [[ "${STAGING_SUPABASE_PROJECT_REF}" =~ ^[a-z0-9]{20}$ ]]
           test "${PRODUCTION_SUPABASE_PROJECT_REF}" != "${STAGING_SUPABASE_PROJECT_REF}"
+
+          # Maintenance and snapshot jobs also create staging deployment records.
+          gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-staging.yml/runs" \
+            -f "head_sha=${RELEASE_SHA}" -f "event=workflow_dispatch" -f "per_page=100" |
+            jq --exit-status --arg sha "${RELEASE_SHA}" '
+              [.workflow_runs[] | select(
+                .head_sha == $sha and .name == "Deploy staging" and .event == "workflow_dispatch" and
+                (.head_branch == "main" or .head_branch == ("release-candidate/" + $sha))
+              )] | sort_by(.id, .run_attempt) | last |
+              .status == "completed" and .conclusion == "success"
+            ' > /dev/null
 
           deployments_file="${RUNNER_TEMP}/production-release-staging-deployments.json"
           curl --fail-with-body --silent --show-error --location --get \

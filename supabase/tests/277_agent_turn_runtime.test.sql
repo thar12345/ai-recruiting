@@ -244,6 +244,10 @@ insert into app.companies (id, name, slug, time_zone, created_by_member_id) valu
 insert into app.roles (id, company_id, title, status, time_zone, created_by_member_id) values
   ('00000000-0000-4000-8000-000000027731', '00000000-0000-4000-8000-000000027721', 'Runtime Role One', 'active', 'UTC', '00000000-0000-4000-8000-000000027711');
 
+update app.ai_prompt_versions
+set retired_at = pg_catalog.transaction_timestamp()
+where capability = 'agent_chat_turn' and activated_at is not null and retired_at is null;
+
 set local role provena_web;
 select is(pg_temp.cap('noprompt', '00000000-0000-4000-8000-000000027711', null, 'Hello'),
   'prompt_unavailable', 'with the inactive v1 row a request is still refused');
@@ -251,7 +255,7 @@ set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.agent_conversations), 0,
   'the prompt refusal created no conversation');
 
--- Version 2: v1 is inactive, so the pgTAP prompt is the only active one.
+-- The pgTAP prompt becomes the only active one.
 insert into app.ai_prompt_versions (
   id, capability, version_number, provider, model_default, prompt_template,
   output_schema_json, schema_hash

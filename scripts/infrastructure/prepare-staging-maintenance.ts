@@ -478,7 +478,9 @@ export async function prepareStagingMaintenance(
         stage = "source_readiness_sending_release";
         if (
           readiness.sendingReleaseEnabled !==
-          (profile !== "sending" && profile !== "submissions")
+          (profile !== "sending" &&
+            profile !== "submissions" &&
+            profile !== "client_mailbox_staging")
         )
           throw failure();
       }

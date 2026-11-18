@@ -67,6 +67,14 @@ esac
     assert.equal(execute({ SOURCE_PROFILE: "blank_subjects" }).status, 0);
     assert.equal(execute({ SOURCE_PROFILE: "company_brain" }).status, 0);
     assert.equal(execute({ SOURCE_PROFILE: "chat_sourcing_exa" }).status, 0);
+    assert.equal(
+      execute({ SOURCE_PROFILE: "client_mailbox_production" }).status,
+      0,
+    );
+    assert.notEqual(
+      execute({ SOURCE_PROFILE: "client_mailbox_staging" }).status,
+      0,
+    );
     for (const patch of [
       { GITHUB_REF: "refs/heads/main" },
       { GITHUB_REF: `refs/heads/release-candidate/${"b".repeat(40)}` },
@@ -132,7 +140,7 @@ test("production preparation, snapshot and explicit bridge retain source and rel
   );
   assert.match(
     deploy,
-    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=chat_sourcing_exa bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
+    /test -z "\$\{RELEASE_BATCH\}"[\s\S]*SOURCE_PROFILE=client_mailbox_production bash scripts\/infrastructure\/verify-production-maintenance-source.sh/u,
   );
   assert.match(deploy, /\.head_sha == \$sha and \.head_branch == \$branch/u);
   assert.match(deploy, /--arg branch "\$\{GITHUB_REF#refs\/heads\/\}"/u);

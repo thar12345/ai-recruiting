@@ -7,7 +7,7 @@ test "${GITHUB_REPOSITORY}" = provena-eng/provena-os
 [[ "${GITHUB_SHA}" =~ ^[a-f0-9]{40}$ ]]
 test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
 if [[ "${GITHUB_REF}" = "refs/heads/release-candidate/${GITHUB_SHA}" ]]; then
-  case "${SOURCE_PROFILE}" in outreach|weekly_sending|blank_subjects|company_brain|chat_sourcing_exa) ;; *) exit 1 ;; esac
+  case "${SOURCE_PROFILE}" in outreach|weekly_sending|blank_subjects|company_brain|chat_sourcing_exa|client_mailbox_production) ;; *) exit 1 ;; esac
   source_sha="${GITHUB_SHA}"
 else
   test "${GITHUB_REF}" = refs/heads/production-release

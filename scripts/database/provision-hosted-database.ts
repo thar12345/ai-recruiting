@@ -366,40 +366,8 @@ function isReviewedScopedSendingContractBridge(
   );
 }
 
-// Retain the staging selector while pinning its admission to the current bridge.
+// Preserve the historical Slack boundary for its pinned staging selector.
 function isReviewedSlackContractBridge(
-  fromCurrent: string | null,
-  fromMinimum: string | null,
-  toCurrent: string,
-  toMinimum: string,
-): boolean {
-  return isReviewedOutreachContractBridge(
-    fromCurrent,
-    fromMinimum,
-    toCurrent,
-    toMinimum,
-  );
-}
-
-export function isReviewedCandidateReviewContractBridge(
-  currentRevision: string | null,
-  minimumRuntimeRevision: string | null,
-  targetRevision: string,
-  targetMinimumRuntimeRevision: string,
-): boolean {
-  return (
-    currentRevision !== null &&
-    currentRevision >= "20261012231252" &&
-    isReviewedSlackContractBridge(
-      currentRevision,
-      minimumRuntimeRevision,
-      targetRevision,
-      targetMinimumRuntimeRevision,
-    )
-  );
-}
-
-export function isReviewedOutreachContractBridge(
   currentRevision: string | null,
   minimumRuntimeRevision: string | null,
   targetRevision: string,
@@ -423,6 +391,77 @@ export function isReviewedOutreachContractBridge(
     ["20261101021043", "20261031000300"],
     ["20261101021046", "20261101021046"],
     ["20261102070056", "20261101021046"],
+  ].some(
+    ([revision, floor]) =>
+      currentRevision === revision && minimumRuntimeRevision === floor,
+  );
+}
+
+export function isReviewedCandidateReviewContractBridge(
+  currentRevision: string | null,
+  minimumRuntimeRevision: string | null,
+  targetRevision: string,
+  targetMinimumRuntimeRevision: string,
+): boolean {
+  return (
+    currentRevision !== null &&
+    currentRevision >= "20261012231252" &&
+    isReviewedSlackContractBridge(
+      currentRevision,
+      minimumRuntimeRevision,
+      targetRevision,
+      targetMinimumRuntimeRevision,
+    )
+  );
+}
+
+const clientMailboxBridgeHead = "20261118022803";
+const clientMailboxBridgeFloor = "20261117030958";
+const chatSourceFloor = "20261101021046";
+
+export function isReviewedClientMailboxContractBridge(
+  environment: HostedDatabaseProvisioningConfig["environment"],
+  currentRevision: string | null,
+  minimumRuntimeRevision: string | null,
+  targetRevision: string,
+  targetFloor: string,
+): boolean {
+  if (
+    targetRevision !== clientMailboxBridgeHead ||
+    targetFloor !== clientMailboxBridgeFloor
+  )
+    return false;
+  const productionOnly = [
+    "20261116101100",
+    "20261116101200",
+    "20261116101300",
+    "20261116101400",
+    "20261116101500",
+    "20261116101600",
+    "20261116161317",
+  ];
+  if (currentRevision !== null && productionOnly.includes(currentRevision))
+    return (
+      environment === "production" && minimumRuntimeRevision === chatSourceFloor
+    );
+  return [
+    ["20261116181739", chatSourceFloor],
+    ["20261116211246", chatSourceFloor],
+    ["20261117023118", chatSourceFloor],
+    ["20261117024927", chatSourceFloor],
+    ["20261117024934", "20261117024934"],
+    ["20261117024942", "20261117024942"],
+    ["20261117024949", "20261117024949"],
+    ["20261117024959", "20261117024959"],
+    ["20261117030944", "20261117024959"],
+    ["20261117030957", "20261117030957"],
+    [clientMailboxBridgeFloor, clientMailboxBridgeFloor],
+    ["20261117094324", clientMailboxBridgeFloor],
+    ["20261117234325", clientMailboxBridgeFloor],
+    ["20261117235407", clientMailboxBridgeFloor],
+    ["20261118002151", clientMailboxBridgeFloor],
+    ["20261118015625", clientMailboxBridgeFloor],
+    [clientMailboxBridgeHead, clientMailboxBridgeFloor],
   ].some(
     ([revision, floor]) =>
       currentRevision === revision && minimumRuntimeRevision === floor,
@@ -496,10 +535,12 @@ export async function verifyHostedReleaseCompatibility(
     fail();
   if (
     outreachContractBridge &&
-    (config.environment !== "production" ||
-      config.projectRef !== "rnhlaavrhzcjalzhsomi" ||
-      checkedHead !== "20261102070056" ||
-      checkedFloor !== "20261101021046")
+    (config.projectRef !==
+      (config.environment === "production"
+        ? "rnhlaavrhzcjalzhsomi"
+        : "awlmdhtbmdygijyshhyp") ||
+      checkedHead !== clientMailboxBridgeHead ||
+      checkedFloor !== clientMailboxBridgeFloor)
   )
     fail();
   const versions = inventory.map(({ version }) => version);
@@ -599,6 +640,16 @@ export async function verifyHostedReleaseCompatibility(
            from private.current_schema_state() as state`,
         );
         const row = state.rows[0];
+        const admittedOutreachBoundary =
+          outreachContractBridge &&
+          row !== undefined &&
+          isReviewedClientMailboxContractBridge(
+            config.environment,
+            row.current_revision,
+            row.minimum_runtime_revision,
+            checkedHead,
+            checkedFloor,
+          );
         if (
           state.rows.length !== 1 ||
           row === undefined ||
@@ -615,13 +666,7 @@ export async function verifyHostedReleaseCompatibility(
               MAX_SCHEMA_REVISION,
               MINIMUM_RUNTIME_SCHEMA_REVISION,
             )) ||
-          (outreachContractBridge &&
-            !isReviewedOutreachContractBridge(
-              row.current_revision,
-              row.minimum_runtime_revision,
-              MAX_SCHEMA_REVISION,
-              MINIMUM_RUNTIME_SCHEMA_REVISION,
-            )) ||
+          (outreachContractBridge && !admittedOutreachBoundary) ||
           (slackContractBridge &&
             !isReviewedSlackContractBridge(
               row.current_revision,
@@ -674,15 +719,7 @@ export async function verifyHostedReleaseCompatibility(
                 MINIMUM_RUNTIME_SCHEMA_REVISION,
               )
             ) &&
-            !(
-              outreachContractBridge &&
-              isReviewedOutreachContractBridge(
-                row.current_revision,
-                row.minimum_runtime_revision,
-                MAX_SCHEMA_REVISION,
-                MINIMUM_RUNTIME_SCHEMA_REVISION,
-              )
-            ) &&
+            !admittedOutreachBoundary &&
             !(
               slackContractBridge &&
               isReviewedSlackContractBridge(
@@ -1690,7 +1727,8 @@ export async function runHostedDatabaseProvisioningCli(
     emptyStagingUpgrade ||
     stagingContractBridge ||
     scopedSendingContractBridge ||
-    slackContractBridge;
+    slackContractBridge ||
+    outreachContractBridge;
   if (
     (normalized.length !== 1 &&
       !(
@@ -1739,7 +1777,7 @@ export async function runHostedDatabaseProvisioningCli(
     );
     if (mode === "--verify-outreach-contract-bridge") {
       dependencies.stdout(
-        "Production Outreach contract preflight passed; no database changes made.",
+        "Outreach contract preflight passed; no database changes made.",
       );
       return 0;
     }

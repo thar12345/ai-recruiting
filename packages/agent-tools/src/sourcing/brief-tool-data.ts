@@ -43,8 +43,8 @@ export type StoredBrief = Readonly<{
 }>;
 
 /**
- * The `sourcing_brief` result of a stored brief. `roleBrainState` is the Role
- * Brain's state now: readiness is that gate plus whether a question waits.
+ * Search proposals require a saved brief, the current Role Brain approval,
+ * and no unanswered question card.
  */
 export function briefData(
   roleId: string,
@@ -59,7 +59,7 @@ export function briefData(
     readiness: {
       blockers: [...readiness.blockers],
       openItems: [...readiness.openItems],
-      ready: readiness.ready,
+      ready: stored.briefId !== null && readiness.ready,
     },
     roleId,
     source: stored.source,
@@ -241,6 +241,11 @@ const modelItem = z.strictObject({
   status: z.enum(["answered", "open", "skipped"]),
 });
 
+const modelBriefBlockers = [
+  ...sourcingBriefReadinessBlockers,
+  "brief_missing",
+] as const;
+
 export const modelBriefOutput = z.strictObject({
   items: z.strictObject({
     company_type: modelItem,
@@ -256,7 +261,9 @@ export const modelBriefOutput = z.strictObject({
     seniority: modelItem,
     target_companies: modelItem,
   }),
-  notReadyBecause: z.array(z.enum(sourcingBriefReadinessBlockers)).max(4),
+  notReadyBecause: z
+    .array(z.enum(modelBriefBlockers))
+    .max(modelBriefBlockers.length),
   openItems: z.array(z.enum(sourcingBriefItemKeys)).max(8),
   progress: z.strictObject({
     aboutTotal: z.int().min(0),
@@ -366,8 +373,12 @@ function modelItems(
  * left out; the full brief is on the card and one `sourcing_get_brief` away.
  */
 export function modelBrief(data: SourcingBriefData): ModelBrief {
+  const notReadyBecause: ModelBrief["notReadyBecause"] = [
+    ...(data.readiness.blockers ?? []),
+  ];
+  if (data.briefId === null) notReadyBecause.push("brief_missing");
   const summary = {
-    notReadyBecause: data.readiness.blockers ?? [],
+    notReadyBecause,
     openItems: data.readiness.openItems ?? [],
     progress: data.progress,
     questionsLeft: sourcingBriefQuestionsLeft(data.brief),

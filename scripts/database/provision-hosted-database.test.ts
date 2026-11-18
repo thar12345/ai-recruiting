@@ -16,7 +16,7 @@ import type { MigrationFile } from "./migration-contract.js";
 import {
   connectHostedRuntime,
   hostedRuntimeProvisioningSql,
-  isReviewedOutreachContractBridge,
+  isReviewedClientMailboxContractBridge,
   runHostedDatabaseProvisioningCli,
   sslEnforcementIsEnabled,
   verifyHostedMigrationState,
@@ -2876,6 +2876,18 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 430"]),
     version: "20261118002151",
   }),
+  Object.freeze({
+    filename: "20261118015625_agent_chat_turn_prompt_v12.sql",
+    name: "agent_chat_turn_prompt_v12",
+    statements: Object.freeze(["select 431"]),
+    version: "20261118015625",
+  }),
+  Object.freeze({
+    filename: "20261118022803_activate_agent_chat_turn_prompt_v12.sql",
+    name: "activate_agent_chat_turn_prompt_v12",
+    statements: Object.freeze(["select 432"]),
+    version: "20261118022803",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4579,85 +4591,82 @@ test("retired production submission bridge stays closed once the head moves past
   }
 });
 
-test("chat sourcing on Exa maintenance accepts exact source and resumable boundaries only", () => {
-  const target = "20261102070056";
-  const floor = "20261101021046";
-  // The floor the sources held before the judge evidence release raised it.
-  const sourceFloor = "20261031000300";
-  const accepted = [
-    ["20261030235629", "20261030202059"],
-    ["20261031000100", "20261030202059"],
-    ["20261031000200", "20261030202059"],
-    ["20261031000300", sourceFloor],
-    ["20261031000400", sourceFloor],
-    ["20261031000500", sourceFloor],
-    ["20261031085646", sourceFloor],
-    ["20261031090000", sourceFloor],
-    ["20261101021039", sourceFloor],
-    ["20261101021043", sourceFloor],
-    ["20261101021046", floor],
-    [target, floor],
-  ] as const;
-  for (const [head, minimum] of accepted) {
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, floor),
-      true,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, "20261101021047", floor),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, "20261030202059"),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, sourceFloor),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, sourceFloor, floor),
-      false,
-    );
-    assert.equal(
-      isReviewedOutreachContractBridge(
-        head,
-        minimum,
-        "20261030230042",
-        "20261030202059",
-      ),
-      false,
-    );
+test("client-mailbox maintenance admits all reviewed intermediate boundaries", () => {
+  const target = "20261118022803";
+  const floor = "20261117030958";
+  const sourceFloor = "20261101021046";
+  const stagingSource = "20261116181739";
+  const floors = new Map([
+    ["20261117024934", "20261117024934"],
+    ["20261117024942", "20261117024942"],
+    ["20261117024949", "20261117024949"],
+    ["20261117024959", "20261117024959"],
+    ["20261117030944", "20261117024959"],
+    ["20261117030957", "20261117030957"],
+  ]);
+  for (const { version } of inventory.filter(
+    ({ version }) => version >= "20261116101100",
+  )) {
+    const minimum =
+      floors.get(version) ?? (version < "20261117024934" ? sourceFloor : floor);
+    for (const environment of ["staging", "production"] as const) {
+      const reviewed = environment === "production" || version >= stagingSource;
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          minimum,
+          target,
+          floor,
+        ),
+        reviewed,
+        version,
+      );
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          "20261030202059",
+          target,
+          floor,
+        ),
+        false,
+      );
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          minimum,
+          unreviewedFutureRevision,
+          floor,
+        ),
+        false,
+      );
+      assert.equal(
+        isReviewedClientMailboxContractBridge(
+          environment,
+          version,
+          minimum,
+          target,
+          sourceFloor,
+        ),
+        false,
+      );
+    }
   }
-  for (const [head, minimum] of [
-    [null, null],
-    ["20261028000544", "20261028000544"],
-    ["20261030175501", "20261030175501"],
-    ["20261030183436", "20261030175501"],
-    ["20261030202059", "20261030202059"],
-    ["20261030230042", "20261030202059"],
-    ["20261030230359", "20261030202059"],
-    ["20261030235629", sourceFloor],
-    ["20261031000100", sourceFloor],
-    ["20261031000200", sourceFloor],
-    ["20261031000300", "20261030202059"],
-    ["20261031000400", "20261030202059"],
-    ["20261031000500", "20261030202059"],
-    ["20261031085646", "20261030202059"],
-    ["20261031090000", "20261030202059"],
-    ["20261101021039", "20261030202059"],
-    ["20261101021043", "20261101021046"],
-    [target, "20261030202059"],
-    [target, sourceFloor],
-    ["20261101021047", floor],
-  ] as const)
-    assert.equal(
-      isReviewedOutreachContractBridge(head, minimum, target, floor),
-      false,
-    );
+  assert.equal(
+    isReviewedClientMailboxContractBridge(
+      "production",
+      "20261030235629",
+      "20261030202059",
+      target,
+      floor,
+    ),
+    false,
+  );
 });
 
-test("historical Exa bridge refuses the later additive Company Brain regeneration head", async () => {
+test("client-mailbox bridge verifies the populated ledger and rejects historical sources", async () => {
   const descriptors = Object.getOwnPropertyDescriptors(Client.prototype);
   let revision = "20261030235629";
   let floor = "20261030202059";
@@ -4722,7 +4731,7 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261118002151");
+    assert.equal(MAX_SCHEMA_REVISION, "20261118022803");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
@@ -4739,15 +4748,22 @@ test("historical Exa bridge refuses the later additive Company Brain regeneratio
       ["20261031090000", "20261031000300"],
       ["20261101021039", "20261031000300"],
       ["20261101021043", "20261031000300"],
-      [MAX_SCHEMA_REVISION, MINIMUM_RUNTIME_SCHEMA_REVISION],
     ] as const) {
       revision = head;
       floor = minimum;
       await assert.rejects(verifyProduction());
       await assert.rejects(verifyStaging());
     }
-    revision = "20261102070056";
+    revision = "20261116101100";
+    floor = "20261101021046";
+    await verifyProduction();
+    await assert.rejects(verifyProduction(staging));
+    revision = "20261116181739";
+    await verifyProduction(staging);
+    revision = MAX_SCHEMA_REVISION;
     floor = MINIMUM_RUNTIME_SCHEMA_REVISION;
+    await verifyProduction(staging);
+    await verifyProduction();
     await verifyHostedReleaseCompatibility(production, inventory);
     assert.ok(
       statements.some((sql) => sql.includes("private.current_schema_state")),
@@ -4918,7 +4934,7 @@ test("Outreach CLI preview is read-only and apply provisions once after project 
   ]) {
     assert.equal(
       await runHostedDatabaseProvisioningCli(["staging", mode], dependencies),
-      2,
+      1,
     );
   }
   assert.deepEqual(calls, []);

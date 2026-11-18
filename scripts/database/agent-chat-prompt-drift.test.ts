@@ -126,7 +126,7 @@ test("the template builds the search brief before any search and no longer says 
   );
   assert.match(
     template!,
-    /read the brief again after the Member answers a card/u,
+    /Read the brief again after the Member answers a card/u,
   );
   assert.doesNotMatch(
     template!,
@@ -217,9 +217,9 @@ test("the template names the Role picker, the draft Role tool and the proposal t
 test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.match(
     promptBlock,
-    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000011'/u,
+    /expected_id constant uuid := 'd1000000-0000-4000-8000-000000000012'/u,
   );
-  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000011");
+  assert.equal(pinned!.id, "d1000000-0000-4000-8000-000000000012");
   const insert = promptBlock.slice(
     promptBlock.indexOf("insert into app.ai_prompt_versions"),
   );
@@ -230,15 +230,15 @@ test("the row is seeded inactive with the reviewed model and effort", () => {
   assert.doesNotMatch(columns, /activated_at|retired_at/u);
   assert.match(promptBlock, /prompt_row\.activated_at is null/u);
   assert.match(promptBlock, /prompt_row\.retired_at is null/u);
-  assert.match(insert, /'agent_chat_turn', 11, 'openai', 'gpt-6-sol'/u);
+  assert.match(insert, /'agent_chat_turn', 12, 'openai', 'gpt-6-sol'/u);
   assert.match(insert, /new_prompt, new_schema, new_schema_hash, 'low'/u);
   assert.equal(pinned!.model, "gpt-6-sol");
   assert.equal(pinned!.provider, "openai");
-  assert.equal(pinned!.version, 11);
+  assert.equal(pinned!.version, 12);
   // An inactive seed keeps the ledger floor.
   assert.match(
     migration,
-    /values \('20261117023118', '20261101021046', null\)/u,
+    /values \('20261118015625', '20261117030958', null\)/u,
   );
 });
 
@@ -707,7 +707,9 @@ test("version 11 is version 10 with paragraphs 6, 7, 10, 11, 12 and 13 replaced 
   const before = templateOf(
     "20261116181739_agent_chat_turn_prompt_v10.sql",
   ).split("\n\n");
-  const after = template!.split("\n\n");
+  const after = templateOf(
+    "20261117023118_agent_chat_turn_prompt_v11.sql",
+  ).split("\n\n");
   assert.equal(before.length, 23);
   assert.equal(after.length, 24);
   // The kept paragraphs, by their place in each version: 0 to 5, then version
@@ -860,5 +862,34 @@ test("the shared price table has a price for the model", () => {
   assert.notEqual(
     modelPriceAt(pinned!.provider, pinned!.model, new Date()),
     null,
+  );
+});
+
+test("version 12 uses the brief readiness and names the fields of a valid question", () => {
+  const before = templateOf(
+    "20261117023118_agent_chat_turn_prompt_v11.sql",
+  ).split("\n\n");
+  const now = template!.split("\n\n");
+  assert.equal(now.length, before.length);
+  const changed = now.flatMap((paragraph, index) =>
+    paragraph === before[index] ? [] : [index],
+  );
+  assert.deepEqual(changed, [6, 7, 8, 9, 11]);
+  assert.match(
+    now[7]!,
+    /ready, open items stay optional and must not delay the proposal/u,
+  );
+  assert.match(
+    now[7]!,
+    /gave no new criteria, propose it next without updating the brief/u,
+  );
+  assert.match(now[8]!, /Do not offer work mode alone as a location answer/u);
+  assert.match(
+    now[8]!,
+    /job_description only if its text was available, with section and roleBrainOrdinal both null/u,
+  );
+  assert.match(
+    now[11]!,
+    /include the target companies question on that same card/u,
   );
 });

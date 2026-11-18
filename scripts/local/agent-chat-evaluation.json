@@ -3,6 +3,11 @@
     {
       "expect": {
         "finalStepIsText": true,
+        "forbiddenTools": [
+          "company_lookup",
+          "sourcing_ask_question",
+          "sourcing_update_brief"
+        ],
         "maxCalls": {
           "sourcing_propose_search": 1
         },
@@ -1164,14 +1169,20 @@
         }
       ],
       "source": "live",
-      "summary": "A vague request to find people researches target companies with one lookup, then asks one card of one question offering the companies it found, with the best fits recommended, and no search is proposed.",
+      "summary": "With no search criteria supplied by the Role Brain, a vague request to find people researches target companies with one lookup, then asks one card of one question offering the companies it found, with the best fits recommended, and no search is proposed.",
       "world": {
         "companyLookup": "several_fits",
         "focus": {
           "companyId": "companyA",
           "roleId": "roleA1"
         },
-        "openGates": ["exa_search"]
+        "openGates": ["exa_search"],
+        "roleBrainItems": [
+          {
+            "section": "selling_point",
+            "text": "The team offers a learning budget."
+          }
+        ]
       }
     },
     {
@@ -1541,13 +1552,19 @@
         }
       ],
       "source": "live",
-      "summary": "When the company lookup is unavailable, the agent still asks one card, about another item, and offers no companies and does not look up again.",
+      "summary": "With no search criteria supplied by the Role Brain and an unavailable company lookup, the agent still asks one card, about another item, and offers no companies and does not look up again.",
       "world": {
         "companyLookup": "unavailable",
         "focus": {
           "companyId": "companyA",
           "roleId": "roleA1"
-        }
+        },
+        "roleBrainItems": [
+          {
+            "section": "selling_point",
+            "text": "The team offers a learning budget."
+          }
+        ]
       }
     },
     {
@@ -10574,9 +10591,9 @@
   ],
   "recording": {
     "model": "gpt-6-sol",
-    "promptVersion": 11,
+    "promptVersion": 12,
     "reasoningEffort": "low",
     "status": "provisional_hand_authored",
-    "templateHash": "b9a3025aadcffe20668d7a47e186b724cd061a71bac9ca143489764022df43ef"
+    "templateHash": "f525899351fd71c9e13eb4869ca1053c1d8e9041718839f9f8d82fca83229d01"
   }
 }

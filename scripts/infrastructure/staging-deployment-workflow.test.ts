@@ -21,6 +21,51 @@ function step(name: string, nextName: string): string {
   return workflow.slice(start, end);
 }
 
+test("client-mailbox staging release requires a same-commit snapshot and maintenance routing", () => {
+  assert.match(workflow, /outreach_contract_bridge:[\s\S]*?default: false/u);
+  const preflight = step(
+    "Prepare reviewed staging contract bridge",
+    "Select staging serving deployments",
+  );
+  assert.match(preflight, /TARGET_SCHEMA_HEAD\}" = "20261118022803"/u);
+  assert.match(
+    preflight,
+    /TARGET_SCHEMA_MINIMUM_RUNTIME\}" = "20261117030958"/u,
+  );
+  assert.match(
+    preflight,
+    /RESTORE_EVIDENCE[\s\S]*[.]head_sha == \$sha and [.]head_branch == "main"/u,
+  );
+  assert.match(
+    preflight,
+    /[.]name == "Snapshot staging maintenance"[\s\S]*[.]expired == false/u,
+  );
+  assert.match(
+    preflight,
+    /[.]data[.]isArchived == true[\s\S]*--verify-outreach-contract-bridge/u,
+  );
+  assert.match(
+    preflight,
+    /PREVIOUS_WEB_DEPLOYMENT_ID\}" = "\$\{VERCEL_WEB_BOOTSTRAP_DEPLOYMENT_ID\}"/u,
+  );
+  assert.match(
+    preflight,
+    /PREVIOUS_WORKFLOW_DEPLOYMENT_ID\}" = "\$\{VERCEL_WORKFLOWS_BOOTSTRAP_DEPLOYMENT_ID\}"/u,
+  );
+  const apply = step(
+    "Provision hosted database",
+    "Recheck serving web deployment after migration",
+  );
+  assert.match(
+    apply,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then[\s\S]*elif \[\[ "\$\{OUTREACH_CONTRACT_BRIDGE\}" == "true" \]\]; then[\s\S]+verifyStagingMaintenance[\s\S]+pnpm db:hosted:provision -- staging --apply-outreach-contract-bridge/u,
+  );
+  assert.match(
+    workflow,
+    /name: Wait for staging operator unarchive\s+if: \$\{\{ inputs.resume_archived_workflows \|\| inputs.outreach_contract_bridge \}\}/u,
+  );
+});
+
 function vercelCurlCommands(): string[] {
   const lines = workflow.split("\n");
   const commands: string[] = [];
@@ -697,7 +742,7 @@ test("migrates once before cutting over workflows and then web", () => {
   );
   assert.match(
     provision,
-    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
+    /if \[\[ "\$\{EMPTY_STAGING_UPGRADE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-empty-staging-upgrade\n\s+elif \[\[ "\$\{OUTREACH_CONTRACT_BRIDGE\}" == "true" \]\]; then\n[\s\S]+?verifyStagingMaintenance[\s\S]+?\n\s+pnpm db:hosted:provision -- staging --apply-outreach-contract-bridge\n\s+elif \[\[ "\$\{SLACK_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-slack-contract-bridge\n\s+elif \[\[ "\$\{SCOPED_SENDING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-scoped-sending-contract-bridge\n\s+elif \[\[ "\$\{STAGING_CONTRACT_BRIDGE\}" == "true" \]\]; then\n\s+pnpm db:hosted:provision -- staging --apply-staging-contract-bridge\n\s+else\n\s+pnpm db:hosted:provision -- staging\n\s+fi/u,
   );
 });
 
@@ -765,7 +810,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     bridge,
-    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
+    /if: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge \}\}/u,
   );
   assert.match(bridge, /test "\$\{BOOTSTRAP_FOUNDATION\}" = "false"/u);
   assert.match(bridge, /test "\$\{EMPTY_STAGING_UPGRADE\}" = "false"/u);
@@ -796,7 +841,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   );
   assert.match(
     selection,
-    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
+    /CONTRACT_BRIDGE: \$\{\{ inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge \}\}/u,
   );
   assert.match(selection, /web_id=\$\{BRIDGE_WEB_ID\}/u);
   assert.match(selection, /workflow_id=\$\{BRIDGE_WORKFLOW_ID\}/u);
@@ -813,7 +858,7 @@ test("bridges the exact non-empty staging contract with database-independent dep
   ]) {
     assert.match(
       source,
-      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \}\}/u,
+      /BOOTSTRAP_FOUNDATION: \$\{\{ inputs[.]bootstrap_foundation \|\| inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge \}\}/u,
     );
   }
 
@@ -857,7 +902,7 @@ test("blank-subject staging bridge requires prepared maintenance aliases and clo
   );
   assert.match(
     workflow,
-    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge\)/u,
+    /failure\(\) && \(inputs[.]staging_contract_bridge \|\| inputs[.]scoped_sending_contract_bridge \|\| inputs[.]slack_contract_bridge \|\| inputs[.]outreach_contract_bridge\)/u,
   );
 });
 
@@ -1580,7 +1625,10 @@ test("archived staging resumption is opt-in and brackets canonical readiness bef
     "Sync and verify staging workflow registry",
   );
   for (const source of [admission, wait]) {
-    assert.match(source, /if: \$\{\{ inputs[.]resume_archived_workflows \}\}/u);
+    assert.match(
+      source,
+      /if: \$\{\{ inputs[.]resume_archived_workflows(?: \|\| inputs[.]outreach_contract_bridge)? \}\}/u,
+    );
     assert.match(
       source,
       /INNGEST_API_KEY: \$\{\{ secrets[.]INNGEST_API_KEY \}\}/u,

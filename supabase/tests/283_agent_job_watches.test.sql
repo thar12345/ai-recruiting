@@ -393,6 +393,10 @@ insert into app.ai_prompt_versions (
   pg_temp.fid(81), 'agent_chat_turn', 145, 'pgtap-provider',
   'pgtap-model', 'pgTAP job watch prompt', '{"type":"object"}'::jsonb, 'sha256:pgtap-job-watch');
 update app.ai_prompt_versions
+set retired_at = pg_catalog.transaction_timestamp()
+where capability = 'agent_chat_turn' and activated_at is not null and retired_at is null;
+
+update app.ai_prompt_versions
 set activated_at = pg_catalog.transaction_timestamp()
 where id = pg_temp.fid(81);
 
