@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadAgentPackSuppression: vi.fn(),
+  loadSourcingCardProfiles: vi.fn(),
   loadSourcingPackFrame: vi.fn(),
   loadSourcingRunResultsPage: vi.fn(),
   readSourcingCardsPage: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("@provena/application", async () => {
   return {
     candidateInitials: actual.candidateInitials,
     loadAgentPackSuppression: mocks.loadAgentPackSuppression,
+    loadSourcingCardProfiles: mocks.loadSourcingCardProfiles,
     loadSourcingPackFrame: mocks.loadSourcingPackFrame,
     loadSourcingRunResultsPage: mocks.loadSourcingRunResultsPage,
     // The real ones, so the panel and the Sourcing tab stay one query and one
@@ -108,15 +110,32 @@ beforeEach(() => {
     ok: true,
     suppressedResultIds: [packPanelIds.result(2)],
   });
+  mocks.loadSourcingCardProfiles.mockImplementation(
+    async (_db: unknown, command: { resultIds: readonly string[] }) => ({
+      outcome: "loaded",
+      rows: command.resultIds.map((resultId) => ({
+        location: null,
+        photoUrl: null,
+        profile: null,
+        resultId,
+      })),
+    }),
+  );
 });
 
 describe("readPackPreview", () => {
-  it("uses the undecided count for both bands and skips suppressed rows for initials", async () => {
-    const rows = (people: readonly string[], offset: number) =>
-      people.map((fullName, index) => ({
-        fullName,
-        resultId: packPanelIds.result(index + offset),
-      }));
+  const rows = (people: readonly string[], offset: number) =>
+    people.map((fullName, index) => ({
+      fullName,
+      resultId: packPanelIds.result(index + offset),
+    }));
+  const readOneRow = () =>
+    mocks.loadSourcingRunResultsPage.mockResolvedValue({
+      ...total(2),
+      rows: [{ fullName: "Ada Synthetic", resultId: packPanelIds.result(1) }],
+    });
+
+  it("uses the undecided count for both bands and skips suppressed rows for faces", async () => {
     mocks.loadSourcingRunResultsPage
       .mockResolvedValueOnce({
         ...total(3),
@@ -126,9 +145,31 @@ describe("readPackPreview", () => {
         ...total(3),
         rows: rows(["Dee Synthetic", "Eli Synthetic", "Fin Synthetic"], 4),
       });
+    const photo = "https://images.example.test/ada.jpg";
+    mocks.loadSourcingCardProfiles.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          location: null,
+          photoUrl: photo,
+          profile: null,
+          resultId: packPanelIds.result(1).toUpperCase(),
+        },
+        // The door names nobody else, so every other face has no photo.
+      ],
+    });
 
     expect(await readPackPreview(database, actor, input)).toEqual({
-      data: { initials: ["AS", "CS", "DS", "ES"], matches: 3, nearMisses: 3 },
+      data: {
+        faces: [
+          { initials: "AS", photoUrl: photo },
+          { initials: "CS", photoUrl: null },
+          { initials: "DS", photoUrl: null },
+          { initials: "ES", photoUrl: null },
+        ],
+        matches: 3,
+        nearMisses: 3,
+      },
       ok: true,
     });
     expect(
@@ -142,13 +183,41 @@ describe("readPackPreview", () => {
     ]);
     expect(mocks.readSourcingCardsPage).not.toHaveBeenCalled();
     expect(mocks.loadAgentPackSuppression).toHaveBeenCalledOnce();
+    expect(mocks.loadSourcingCardProfiles).toHaveBeenCalledExactlyOnceWith(
+      database,
+      {
+        actorAuthUserId: "auth-id",
+        actorMemberId: "member-id",
+        includeProfile: false,
+        resultIds: [1, 3, 4, 5].map((index) => packPanelIds.result(index)),
+        roleId: packPanelIds.role,
+        runId: packPanelIds.pack,
+      },
+    );
+  });
+
+  it("reads no photos when there are no rows to show", async () => {
+    expect(await readPackPreview(database, actor, input)).toEqual({
+      data: { faces: [], matches: 2, nearMisses: 2 },
+      ok: true,
+    });
+    expect(mocks.loadSourcingCardProfiles).not.toHaveBeenCalled();
+  });
+
+  it("reads no photos when every row is suppressed", async () => {
+    mocks.loadSourcingRunResultsPage.mockResolvedValue({
+      ...total(2),
+      rows: [{ fullName: "Bea Synthetic", resultId: packPanelIds.result(2) }],
+    });
+    expect(await readPackPreview(database, actor, input)).toEqual({
+      data: { faces: [], matches: 2, nearMisses: 2 },
+      ok: true,
+    });
+    expect(mocks.loadSourcingCardProfiles).not.toHaveBeenCalled();
   });
 
   it("refuses a preview when it cannot check suppression", async () => {
-    mocks.loadSourcingRunResultsPage.mockResolvedValue({
-      ...total(2),
-      rows: [{ fullName: "Ada Synthetic", resultId: packPanelIds.result(1) }],
-    });
+    readOneRow();
     mocks.loadAgentPackSuppression.mockResolvedValue({
       error: { kind: "unavailable" },
       ok: false,
@@ -157,7 +226,25 @@ describe("readPackPreview", () => {
       ok: false,
       refusal: "unavailable",
     });
+    expect(mocks.loadSourcingCardProfiles).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["actor_forbidden", "forbidden"],
+    ["role_not_found", "not_found"],
+    ["run_not_found", "not_found"],
+    ["invalid_request", "unavailable"],
+  ] as const)(
+    "refuses the whole preview when the photo door answers %s",
+    async (outcome, refusal) => {
+      readOneRow();
+      mocks.loadSourcingCardProfiles.mockResolvedValue({ outcome });
+      expect(await readPackPreview(database, actor, input)).toEqual({
+        ok: false,
+        refusal,
+      });
+    },
+  );
 });
 
 describe("readPackPanel", () => {

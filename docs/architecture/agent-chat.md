@@ -1003,9 +1003,13 @@ reading a shared chat keeps the link to the Role's Candidates tab.
   `apps/web/src/features/chat/pack-panel-contract.ts` on both sides, and the log
   line `agent_chat_pack_panel` holds a closed code, the tab and a row count.
 - With `preview=1` the route also requires a bound tool call. The preview reads
-  the first page of each undecided band through the Role-scoped results door, checks
-  suppression, and returns only counts and up to four initials. It does not
-  return candidate rows.
+  the first page of each undecided band through the Role-scoped results door,
+  checks suppression, and keeps the first four people who are not suppressed. It
+  reads their photos through `private.load_sourcing_card_profiles` without the
+  saved profile, and returns only counts and up to four faces, each an initials
+  string and an https photo or null. It does not return candidate rows or names.
+  A pack card fetches the preview whenever the chat has a panel, and shows the
+  initials from its stored result until the preview answers.
 - Matches and Near misses show new candidates awaiting review. Previously seen
   shows repeat candidates whose existing Candidacy is still surfaced. Decided
   shows approvals and rejections from this run and earlier decisions for repeat

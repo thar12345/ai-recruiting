@@ -109,8 +109,15 @@ export type PackPanelResponse = z.infer<typeof packPanelResponseSchema>;
 
 export const packPreviewSize = 4;
 
+/** One avatar of a pack card: the initials stay the fallback when the photo is
+ * absent or fails to load. */
+export const packPreviewFaceSchema = z.strictObject({
+  initials: z.string().min(1).max(8),
+  photoUrl: packPanelRowSchema.shape.photoUrl,
+});
+
 export const packPreviewResponseSchema = z.strictObject({
-  initials: z.array(z.string().min(1).max(8)).max(packPreviewSize),
+  faces: z.array(packPreviewFaceSchema).max(packPreviewSize),
   matches: count,
   nearMisses: count,
 });

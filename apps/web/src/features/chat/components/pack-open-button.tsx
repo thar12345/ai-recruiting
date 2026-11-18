@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   packPanelPath,
@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 const triggerClassName =
   "h-auto min-h-20 w-full flex-wrap justify-between gap-x-4 gap-y-2 rounded-xl bg-linear-to-r from-primary to-primary-hover px-4 py-3 text-left whitespace-normal hover:from-primary-hover hover:to-primary";
 
-/** The card can open immediately; its optional initials load only near the viewport. */
+/** The card can open immediately; the live faces load only near the viewport, and the stored initials stand in until they answer. */
 export function PackOpenButton({
   fallbackHref,
   initials,
@@ -48,9 +48,7 @@ export function PackOpenButton({
   }> | null>(null);
   const conversationId = host?.conversationId;
   const path =
-    conversationId &&
-    initials === undefined &&
-    (matches !== 0 || nearMisses !== 0)
+    conversationId && (matches !== 0 || nearMisses !== 0)
       ? packPanelPath(conversationId, opener.packId, {
           page: 1,
           preview: true,
@@ -79,7 +77,7 @@ export function PackOpenButton({
         if (parsed.success && !controller.signal.aborted)
           setLoaded({ path, preview: parsed.data });
       } catch {
-        // The pack still opens when the optional initials cannot be read.
+        // The pack still opens when the optional faces cannot be read.
       }
     };
     const observer =
@@ -105,7 +103,11 @@ export function PackOpenButton({
   const preview = loaded?.path === path ? loaded.preview : null;
   const matchCount = preview?.matches ?? matches;
   const nearMissCount = preview?.nearMisses ?? nearMisses;
-  const faces = (preview?.initials ?? initials ?? []).slice(0, packPreviewSize);
+  const faces = (
+    preview?.faces ??
+    initials?.map((face) => ({ initials: face, photoUrl: null })) ??
+    []
+  ).slice(0, packPreviewSize);
   const contents = (
     <>
       <span className="min-w-0 grow basis-36">
@@ -127,7 +129,12 @@ export function PackOpenButton({
         >
           {faces.map((face, index) => (
             <Avatar className="ring-2 ring-primary" key={index}>
-              <AvatarFallback>{face}</AvatarFallback>
+              <AvatarImage
+                alt=""
+                referrerPolicy="no-referrer"
+                src={face.photoUrl ?? undefined}
+              />
+              <AvatarFallback>{face.initials}</AvatarFallback>
             </Avatar>
           ))}
         </span>

@@ -122,6 +122,81 @@ async function ready() {
   return screen.findByRole("list", { name: "Candidates" });
 }
 
+describe("a candidate's photo", () => {
+  const photo = "https://images.example.test/p1.jpg";
+  const photoRows = [
+    packPanelRowFixture(1, { photoUrl: photo }),
+    packPanelRowFixture(2),
+    packPanelRowFixture(3),
+  ];
+  const imageOf = (scope: HTMLElement) =>
+    scope.querySelector<HTMLImageElement>('img[data-slot="avatar-image"]');
+
+  async function adaLovelaceRow() {
+    const list = await ready();
+    return within(list).getByRole("button", { name: /Ada Lovelace/u });
+  }
+
+  it("draws the photo in the list row and the detail header, with no referrer and no alt text", async () => {
+    answers = { matches: { rows: photoRows } };
+    openAt();
+    renderPanel();
+    const row = await adaLovelaceRow();
+    const detail = document.querySelector<HTMLElement>(
+      `article[data-result-id="${packPanelIds.result(1)}"]`,
+    );
+    expect(detail).not.toBeNull();
+
+    for (const scope of [row, detail as HTMLElement]) {
+      const image = imageOf(scope);
+      expect(image).toHaveAttribute("src", photo);
+      expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+      expect(image).toHaveAttribute("alt", "");
+    }
+    expect(row).toHaveAccessibleName(/^Ada Lovelace/u);
+  });
+
+  it("keeps the initials until the photo loads, then shows only the photo", async () => {
+    answers = { matches: { rows: photoRows } };
+    openAt();
+    renderPanel();
+    const row = await adaLovelaceRow();
+    expect(within(row).getByText("AL")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.load(imageOf(row) as HTMLImageElement);
+    });
+    expect(imageOf(row)).toHaveAttribute("data-status", "loaded");
+    expect(within(row).queryByText("AL")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the initials when the photo cannot be loaded", async () => {
+    answers = { matches: { rows: photoRows } };
+    openAt();
+    renderPanel();
+    const row = await adaLovelaceRow();
+
+    await act(async () => {
+      fireEvent.error(imageOf(row) as HTMLImageElement);
+    });
+    expect(imageOf(row)).toBeNull();
+    expect(within(row).getByText("AL")).toBeInTheDocument();
+  });
+
+  it("draws only the initials for a person without a photo", async () => {
+    openAt();
+    renderPanel();
+    const row = await adaLovelaceRow();
+    expect(imageOf(row)).toBeNull();
+    expect(within(row).getByText("AL")).toBeInTheDocument();
+    const detail = document.querySelector<HTMLElement>(
+      `article[data-result-id="${packPanelIds.result(1)}"]`,
+    ) as HTMLElement;
+    expect(imageOf(detail)).toBeNull();
+    expect(within(detail).getByText("AL")).toBeInTheDocument();
+  });
+});
+
 describe("reading a pack", () => {
   it("shows a loading state, then the tabs with their counts as text, the list and the first candidate", async () => {
     openAt();

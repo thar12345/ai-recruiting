@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { SuppressedLabel } from "@/features/chat/components/suppressed-label";
 import type {
@@ -63,12 +64,18 @@ export function PackCandidateList({
               onClick={() => onSelect(row.resultId)}
               type="button"
             >
-              <span
-                aria-hidden="true"
-                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary type-caption font-semibold text-secondary-foreground"
-              >
-                {packRowInitials(row.fullName)}
-              </span>
+              <Avatar aria-hidden="true" className="size-9">
+                <AvatarImage
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  src={row.photoUrl ?? undefined}
+                />
+                <AvatarFallback className="bg-secondary text-secondary-foreground">
+                  <span className="type-caption font-semibold">
+                    {packRowInitials(row.fullName)}
+                  </span>
+                </AvatarFallback>
+              </Avatar>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="type-body font-medium break-words">
                   {row.fullName}

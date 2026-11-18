@@ -108,6 +108,14 @@ async function seedPackChat(
   return { chatId: seeded.conversationId, fixture, runId: cards.runId };
 }
 
+// A decodable 2x2 PNG, so the avatar image reaches data-status="loaded" only
+// once the browser has rendered what the route served.
+const photoImage = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGPUiFrAwMDAxMDAwMDAAAANSgEmo0LrwgAAAABJRU5ErkJggg==",
+  "base64",
+);
+const loadedPhoto = 'img[data-slot="avatar-image"][data-status="loaded"]';
+
 const sixPeople = [
   ...exaCardRows("Match Person", "match", 3),
   ...exaCardRows("Near Person", "near_miss", 2),
@@ -279,6 +287,71 @@ test.describe("reviewing a pack beside the chat", () => {
     await expect(page).toHaveURL(`/roles/${seeded.fixture.roleId}/outreach`);
     await page.goto(`/roles/${seeded.fixture.roleId}/candidates`);
     await expect(page.getByText("Match Person 1").first()).toBeVisible();
+  });
+
+  test("draws a sourced candidate's LinkedIn photo on the pack card, in the list and in the detail, and keeps initials for everyone else", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(desktop);
+    await page.route("https://photos.example.test/**", (route) =>
+      route.fulfill({ body: photoImage, contentType: "image/png" }),
+    );
+    const rows = sixPeople.map((row, index) =>
+      index === 0
+        ? { ...row, photoUrl: "https://photos.example.test/match-person-1.png" }
+        : row,
+    );
+    const seeded = await seedPackChat(chat, syntheticSession, rows);
+    await openChat(page, seeded.chatId);
+
+    // The card's faces are read live, so the first one turns into the photo.
+    const open = openButton(page);
+    await expect(open).toBeVisible();
+    const cardPhoto = open.locator(loadedPhoto);
+    await expect(cardPhoto).toHaveCount(1);
+    await expect(cardPhoto).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(cardPhoto).toHaveAttribute("alt", "");
+
+    const region = await openPanel(page, true);
+    const first = candidateList(region).getByRole("button", {
+      name: /Match Person 1/u,
+    });
+    const listPhoto = first.locator(loadedPhoto);
+    await expect(listPhoto).toHaveCount(1);
+    await expect(listPhoto).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(listPhoto).toHaveAttribute("alt", "");
+    await expect(first).toHaveAccessibleName(/^Match Person 1/u);
+
+    const detail = region.locator("article", {
+      has: candidateHeading(region, "Match Person 1"),
+    });
+    const detailPhoto = detail.locator(loadedPhoto);
+    await expect(detailPhoto).toHaveCount(1);
+    await expect(detailPhoto).toHaveAttribute("referrerpolicy", "no-referrer");
+    await expect(detailPhoto).toHaveAttribute("alt", "");
+
+    // A candidate without a photo keeps the initials, in the list and the detail.
+    const second = candidateList(region).getByRole("button", {
+      name: /Match Person 2/u,
+    });
+    await expect(second.locator("img")).toHaveCount(0);
+    await expect(second).toContainText("MP");
+    await second.click();
+    await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
+    const secondDetail = region.locator("article", {
+      has: candidateHeading(region, "Match Person 2"),
+    });
+    await expect(secondDetail.locator("img")).toHaveCount(0);
+    await expect(secondDetail).toContainText("MP");
+
+    await first.click();
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+    await expect(region.locator('[aria-busy="true"]')).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-photo-desktop-1440.png"),
+    });
   });
 
   test("opens a pack to read, and decides nothing, when the URL names a tool call that never showed it", async ({
