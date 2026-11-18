@@ -49,12 +49,12 @@ const contextValid = (value: unknown) =>
 const correctionVerdicts: ReadonlySet<unknown> = new Set(
   criterionVerdictCorrectionVerdicts,
 );
-const correctionsMaximum = 12;
+export const correctionsMaximum = 12;
 const correctionNoteMaximum = 2000;
 /** The database re-checks every correction against the evaluation it fences
  * the decision to; this keeps a malformed array, which it would call
  * invalid_request anyway, from reaching the call. */
-function correctionsValid(value: unknown): boolean {
+export function correctionsValid(value: unknown): boolean {
   if (!Array.isArray(value) || value.length > correctionsMaximum) return false;
   const seen = new Set<string>();
   for (const correction of value) {
@@ -75,7 +75,9 @@ function correctionsValid(value: unknown): boolean {
   return true;
 }
 /** Only the three keys the database accepts, in a fixed order. */
-const correctionsJson = (command: CandidateReviewDecisionCommand) =>
+export const correctionsJson = (
+  command: Pick<CandidateReviewDecisionCommand, "criterionCorrections">,
+) =>
   JSON.stringify(
     command.criterionCorrections.map((correction) => ({
       criterionEvaluationId: correction.criterionEvaluationId,
@@ -120,9 +122,18 @@ const decimal = (value: unknown) => {
     return null;
   }
 };
-function decisionReceipt(
+export function decisionReceipt(
   value: unknown,
-  command: CandidateReviewDecisionCommand,
+  command: Pick<
+    CandidateReviewDecisionCommand,
+    | "roleId"
+    | "runId"
+    | "resultId"
+    | "candidacyId"
+    | "profileSnapshotId"
+    | "strategyVersionId"
+    | "actorMemberId"
+  >,
 ): CandidateApprovalReceipt | null {
   if (!rec(value)) return null;
   const fields = [

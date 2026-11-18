@@ -22,6 +22,8 @@ import {
 } from "./sourcing-cards-fixture";
 import {
   createSourcingFixture,
+  publishCandidacyByFullName,
+  readCandidateDecisionChainByFullName,
   readCandidateDecisionContexts,
   readCriterionVerdictCorrections,
   readNewestRejectionFeedback,
@@ -39,6 +41,8 @@ const experienceHeading =
   englishMessages.Product.Role.sourcing.candidateCard.experience;
 const approveDialogCopy =
   englishMessages.Product.Role.sourcing.results.decision.approveDialog;
+const switchCopy =
+  englishMessages.Product.Role.sourcing.results.decision.switch;
 
 const test = authenticatedTest.extend<{ chat: ChatFixture }>({
   chat: async ({ syntheticSession }, provide) => {
@@ -887,5 +891,276 @@ test.describe("the pack panel as a sheet below the docked width", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(region).toBeVisible();
+  });
+});
+
+/** The chosen candidate's detail, where their decision reads as one badge. */
+function detailOf(panelRegion: Locator, name: string): Locator {
+  return panelRegion.getByRole("article", { name });
+}
+
+/** Approves the chosen candidate through the panel and waits for the save. */
+async function approveChosen(page: Page, region: Locator): Promise<void> {
+  const saved = decisionPost(page);
+  const dialog = await openApprovalDialog(
+    page,
+    region.getByRole("button", { exact: true, name: /^Approve/u }),
+  );
+  await submitApproval(dialog);
+  await expect(dialog).toBeHidden();
+  await saved;
+}
+
+test.describe("changing a decision in the pack panel", () => {
+  test("changes an approval to a rejection and back on the decided tab, keeping every decision in the history, with no key that does it", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    const roleId = seeded.fixture.roleId;
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 1/u })
+      .click();
+    await approveChosen(page, region);
+    await tab(region, "Decided (1)").click();
+    await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
+
+    // The change is a plain button; A and R open nothing on a decided candidate.
+    const toRejected = region.getByRole("button", {
+      name: switchCopy.toRejected,
+    });
+    await expect(toRejected).toBeVisible();
+    await expect(
+      region.getByRole("button", { exact: true, name: /^Approve/u }),
+    ).toHaveCount(0);
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 1/u })
+      .focus();
+    await page.keyboard.press("r");
+    await page.keyboard.press("a");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1440-change-offer.png"),
+    });
+
+    const switched = decisionPost(page);
+    await expectHydrated(toRejected);
+    await toRejected.click();
+    const rejectDialog = page.getByRole("dialog", {
+      name: switchCopy.rejectDialog.title,
+    });
+    await expect(rejectDialog).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1440-change-dialog.png"),
+    });
+    await rejectDialog
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    await expect(rejectDialog).toBeHidden();
+    await switched;
+    await expect(
+      detailOf(region, "Match Person 1").getByText(
+        `Rejected \u00b7 ${rejection.standards.too_senior}`,
+      ),
+    ).toBeVisible();
+
+    expect(
+      await readCandidateDecisionChainByFullName(roleId, "Match Person 1"),
+    ).toEqual({
+      actions: [
+        { action: "approve", replacedLater: true, replacesEarlier: false },
+        { action: "reject", replacedLater: false, replacesEarlier: true },
+      ],
+      feedback: ["cpl_approval", "cpl_rejection"],
+      history: "surfaced>cpl_approved>cpl_rejected",
+      state: "cpl_rejected",
+    });
+    const contexts = await readCandidateDecisionContexts(roleId);
+    expect(contexts).toHaveLength(2);
+    expect(contexts[1]).toMatchObject({
+      schemaVersion: 5,
+      source: "member",
+      view: "pack_panel",
+    });
+
+    // The reloaded page carries the fresh fence, so the change can be undone.
+    const toApproved = region.getByRole("button", {
+      name: switchCopy.toApproved,
+    });
+    await expect(toApproved).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-desktop-1440-changed.png"),
+    });
+    const back = decisionPost(page);
+    await toApproved.click();
+    const approveDialog = page.getByRole("dialog", {
+      name: switchCopy.approveDialog.title,
+    });
+    await expect(approveDialog).toBeVisible();
+    await submitApproval(approveDialog);
+    await expect(approveDialog).toBeHidden();
+    await back;
+    await expect(
+      detailOf(region, "Match Person 1").getByText(
+        /^Approved \u00b7 Strong trajectory/u,
+      ),
+    ).toBeVisible();
+    expect(
+      await readCandidateDecisionChainByFullName(roleId, "Match Person 1"),
+    ).toMatchObject({
+      actions: [
+        { action: "approve", replacedLater: true, replacesEarlier: false },
+        { action: "reject", replacedLater: true, replacesEarlier: true },
+        { action: "approve", replacedLater: false, replacesEarlier: true },
+      ],
+      history: "surfaced>cpl_approved>cpl_rejected>cpl_approved",
+      state: "cpl_approved",
+    });
+  });
+
+  test("says why when the candidate was published after the panel loaded, and changes nothing", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(desktop);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    const roleId = seeded.fixture.roleId;
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, true);
+
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 1/u })
+      .click();
+    await approveChosen(page, region);
+    await tab(region, "Decided (1)").click();
+    const toRejected = region.getByRole("button", {
+      name: switchCopy.toRejected,
+    });
+    await expect(toRejected).toBeVisible();
+
+    // A campaign publishes the candidate while the panel still shows the offer.
+    await publishCandidacyByFullName(roleId, "Match Person 1");
+    await expectHydrated(toRejected);
+    await toRejected.click();
+    const rejectDialog = page.getByRole("dialog", {
+      name: switchCopy.rejectDialog.title,
+    });
+    await rejectDialog
+      .getByRole("button", { name: rejection.standards.too_senior })
+      .click();
+    const alert = region.getByRole("alert");
+    await expect(alert).toContainText(switchCopy.errors.title);
+    await expect(alert).toContainText(switchCopy.errors.published);
+    await page.screenshot({
+      path: testInfo.outputPath(
+        "pack-panel-desktop-1440-published-refusal.png",
+      ),
+    });
+    await expect(
+      detailOf(region, "Match Person 1").getByText(/^Approved \u00b7/u),
+    ).toBeVisible();
+
+    expect(
+      await readCandidateDecisionChainByFullName(roleId, "Match Person 1"),
+    ).toEqual({
+      actions: [
+        { action: "approve", replacedLater: false, replacesEarlier: false },
+      ],
+      feedback: ["cpl_approval"],
+      history: "surfaced>cpl_approved",
+      state: "published",
+    });
+
+    // Once the panel reads the Candidacy again it offers no change at all.
+    await page.reload();
+    const reloaded = panel(page, true);
+    await expect(candidateList(reloaded)).toBeVisible();
+    await expect(
+      reloaded.getByRole("button", { name: switchCopy.toRejected }),
+    ).toHaveCount(0);
+    await expect(
+      reloaded.getByRole("button", { name: switchCopy.toApproved }),
+    ).toHaveCount(0);
+  });
+
+  test("changes a rejection to an approval from the phone sheet and passes axe with the offer showing", async ({
+    chat,
+    page,
+    syntheticSession,
+  }, testInfo) => {
+    await page.setViewportSize(phone);
+    const seeded = await seedPackChat(chat, syntheticSession, sixPeople);
+    const roleId = seeded.fixture.roleId;
+    await openChat(page, seeded.chatId);
+    const region = await openPanel(page, false);
+
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 2/u })
+      .click();
+    const rejected = decisionPost(page);
+    const rejectTrigger = region.getByRole("button", {
+      exact: true,
+      name: /^Reject/u,
+    });
+    await expectHydrated(rejectTrigger);
+    await rejectTrigger.click();
+    const dialog = page.getByRole("dialog", { name: rejection.title });
+    await dialog
+      .getByRole("button", { name: rejection.standards.too_junior })
+      .click();
+    await expect(dialog).toBeHidden();
+    await rejected;
+    await tab(region, "Decided (1)").click();
+    await candidateList(region)
+      .getByRole("button", { name: /Match Person 2/u })
+      .click();
+
+    const toApproved = region.getByRole("button", {
+      name: switchCopy.toApproved,
+    });
+    await expect(toApproved).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({
+      path: testInfo.outputPath("pack-panel-phone-390-switch.png"),
+    });
+    await expectNoAccessibilityViolations({
+      attachmentName: "chat-pack-panel-phone-switch-axe",
+      include: '[role="dialog"]',
+      page,
+      testInfo,
+    });
+
+    const switched = decisionPost(page);
+    await toApproved.click();
+    const approveDialog = page.getByRole("dialog", {
+      name: switchCopy.approveDialog.title,
+    });
+    await expect(approveDialog).toBeVisible();
+    await submitApproval(approveDialog, {
+      tags: [approvalTags.exact_skill_match],
+    });
+    await expect(approveDialog).toBeHidden();
+    await switched;
+    await expect(
+      detailOf(region, "Match Person 2").getByText(
+        /^Approved \u00b7 Exact skill match/u,
+      ),
+    ).toBeVisible();
+    expect(
+      await readCandidateDecisionChainByFullName(roleId, "Match Person 2"),
+    ).toMatchObject({
+      actions: [
+        { action: "reject", replacedLater: true, replacesEarlier: false },
+        { action: "approve", replacedLater: false, replacesEarlier: true },
+      ],
+      feedback: ["cpl_rejection", "cpl_approval"],
+      state: "cpl_approved",
+    });
   });
 });

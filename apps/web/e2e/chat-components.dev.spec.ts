@@ -7,6 +7,8 @@ import { waitForLandmark } from "./landmarks";
 
 const kit = englishMessages.DesignSystem.chatKit;
 const chat = englishMessages.Product.Chat;
+const decisionSwitch =
+  englishMessages.Product.Role.sourcing.results.decision.switch;
 
 const viewports = [
   { height: 844, name: "phone", width: 390 },
@@ -262,10 +264,11 @@ test.describe("chat component kit", () => {
         // The halted note is drawn and said once through the card's live region.
         await expect(jobCards.getByText(chat.job.halted)).toHaveCount(2);
 
-        // The pack panel in each state: eleven drawn bodies, the outreach
+        // The pack panel in each state: twelve drawn bodies, the outreach
         // suggestion as an offer, once naming who is left out, and once as a
-        // note when everyone approved is suppressed, and a suppressed
-        // candidate who is labelled and offered no decision.
+        // note when everyone approved is suppressed, a suppressed candidate
+        // who is labelled and offered no decision, and a decided candidate
+        // offered a change of decision.
         const packSamples = page
           .getByRole("heading", {
             exact: true,
@@ -275,7 +278,17 @@ test.describe("chat component kit", () => {
           .locator("xpath=following-sibling::div[1]");
         await expect(
           packSamples.getByRole("tablist", { name: chat.packPanel.tabsLabel }),
-        ).toHaveCount(11);
+        ).toHaveCount(12);
+        await expect(
+          packSamples
+            .getByRole("button", {
+              name: new RegExp(
+                `^(${decisionSwitch.toApproved}|${decisionSwitch.toRejected})$`,
+                "u",
+              ),
+            })
+            .first(),
+        ).toBeVisible();
         await expect(
           packSamples
             .getByRole("link", { name: chat.packPanel.outreach.link })

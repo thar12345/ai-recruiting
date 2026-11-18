@@ -17,6 +17,9 @@ export type CandidateDecisionActionErrorCode =
   /** The person is on a Company do-not-contact list: nothing was stored, and
    * deciding again cannot change that. */
   | "suppressed"
+  /** PRO-527. The Candidacy was published (or moved later), so a rejection can
+   * no longer replace its approval. Nothing was stored. */
+  | "published"
   | "unavailable"
   | "reason"
   | "stale_reason"

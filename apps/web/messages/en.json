@@ -1932,6 +1932,32 @@
               "supersededLink": "Go to the Candidates tab",
               "suppressed": "This person is on a do-not-contact list for this Company, so the decision was not recorded.",
               "unavailable": "We could not confirm whether the decision was recorded. Retry this same request to check without creating a duplicate."
+            },
+            "switch": {
+              "toApproved": "Change to approved",
+              "toRejected": "Change to rejected",
+              "saving": "Changing the decision…",
+              "approveDialog": {
+                "title": "Why are you changing this to approved?",
+                "description": "Pick the tags that match what you saw. This approval replaces the earlier rejection, which stays in the history, and puts the candidate in the Ready pool."
+              },
+              "rejectDialog": {
+                "title": "Why are you changing this to rejected?",
+                "description": "Choose a review standard, a current Role Brain anti-pattern or a custom reason. This rejection replaces the earlier approval, which stays in the history, and takes the candidate out of the Ready pool."
+              },
+              "errors": {
+                "title": "Could not change the decision",
+                "invalid": "The change was invalid. Reload and try again.",
+                "forbidden": "Your Member access changed. Reload before continuing.",
+                "conflict": "Another reviewer or workflow changed this candidate. The page now shows where it stands; review it before changing the decision.",
+                "superseded": "This run has newer results, so a decision on it can't be changed here. The Candidates tab shows where this candidate stands.",
+                "suppressed": "This person is on a do-not-contact list for this Company, so the decision was not changed.",
+                "published": "This candidate is already published to a campaign, so an approval can no longer be changed to a rejection.",
+                "reason": "Pick a reason (between one and three tags for an approval), add a note if you picked Other, and keep the wording under 2,000 characters.",
+                "stale_reason": "The Role Brain reasons changed. Your note is still here; choose a current reason and try again.",
+                "refused": "This decision can no longer be changed. Reload the candidates to see where it stands.",
+                "unavailable": "We could not confirm whether the change was recorded. Retry this same request to check without creating a duplicate."
+              }
             }
           },
           "alsoIn": {
@@ -2286,7 +2312,8 @@
         "unavailable": "We could not confirm whether the rejection was recorded. Retry this same request to check without creating a duplicate.",
         "existingApproved": "This candidate was already approved.",
         "existingRejected": "This candidate was already rejected: {reason}",
-        "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept. The Candidates tab shows where it stands."
+        "superseded": "This run has newer results. A newer search already carried this candidate forward with its decision kept. The Candidates tab shows where it stands.",
+        "published": "This candidate is already published to a campaign, so it can no longer be rejected."
       }
     },
     "Companies": {
@@ -5536,6 +5563,7 @@
         "packEmptyTab": "Empty tab",
         "packSuppressed": "Suppressed candidate",
         "packApproved": "Approved tab",
+        "packChangeDecision": "Decided rows that can change decision",
         "packOutreach": "Outreach suggestion",
         "packOutreachBlocked": "Outreach blocked by suppression",
         "packReadOnly": "Archived chat, read only",

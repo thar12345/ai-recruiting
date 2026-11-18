@@ -161,6 +161,8 @@ values
   ('surfaced', 'cpl_approved'),
   ('surfaced', 'cpl_rejected'),
   ('cpl_approved', 'published'),
+  ('cpl_approved', 'cpl_rejected'),
+  ('cpl_rejected', 'cpl_approved'),
   ('published', 'in_sequence'),
   ('published', 'replied'),
   ('in_sequence', 'replied'),
@@ -277,7 +279,7 @@ select pg_temp.seed_candidacy(59,
   array['surfaced','cpl_approved','published','replied','submitted','client_approved','client_passed']);
 reset role;
 
-select is(:contracted_edge_count, 22, 'the pipeline contract is exactly twenty-two edges');
+select is(:contracted_edge_count, 24, 'the pipeline contract is exactly twenty-four edges');
 select is(:graph_disagreement_count, 0,
   'SQL accepts every contracted edge and rejects all other state pairs');
 select is(:terminal_successor_count, 0,

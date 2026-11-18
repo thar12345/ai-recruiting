@@ -727,12 +727,13 @@ describe("schema compatibility", () => {
     // the restrictive privacy boundary before retaining client mailbox content.
     // Bounding historical ownership reads preserves every existing runtime contract.
     // Activating the reviewed chat prompt changes data and keeps the runtime floor.
-    // The web runtime rejects through a door that exists only from the candidate
-    // rejection reasons migration, and only the web calls it. The worker never
-    // rejects a candidate, and an older web build keeps rejecting through the
-    // wrappers that migration leaves, so the ledger floor and the worker
-    // minimum stay put.
+    // Switching a decision adds a nullable column, two indexes and three web-only
+    // doors, so the ledger floor and worker minimum stay put.
+    // The candidate rejection reasons migration adds a web-only door, so the
+    // ledger floor and worker minimum stay put again. An older web build keeps
+    // rejecting through the wrappers it leaves.
     expect(MAX_SCHEMA_REVISION).toBe("20261118161124");
+    // The web build calls the new reject and switch doors, so its minimum moves.
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261118161124");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261117030958");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

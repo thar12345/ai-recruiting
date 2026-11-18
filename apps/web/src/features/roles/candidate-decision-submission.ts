@@ -112,7 +112,7 @@ const rejectionSchema = schema.extend({
   reasonText: z.string(),
 });
 
-async function existingDecision(
+export async function existingDecision(
   database: Database,
   actor: Readonly<{ id: string; authUserId: string }>,
   target: Readonly<{ roleId: string; runId: string; resultId: string }>,

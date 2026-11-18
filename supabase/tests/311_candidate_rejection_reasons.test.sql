@@ -7,17 +7,17 @@
 -- real request, claim, persist and completion doors.
 begin;
 
-select plan(122);
+select plan(155);
 
 grant provena_web to postgres with inherit false, set true;
 
 create function pg_temp.fid(n integer) returns uuid language sql immutable as $$
-  select ('00000000-0000-4000-8000-0000000310' || pg_catalog.lpad($1::text, 2, '0'))::uuid $$;
+  select ('00000000-0000-4000-8000-0000000311' || pg_catalog.lpad($1::text, 2, '0'))::uuid $$;
 create function pg_temp.key(n integer) returns uuid language sql immutable as $$
   select ('00000000-0000-4000-8000-00000031' || pg_catalog.lpad($1::text, 4, '0'))::uuid $$;
 -- Role Brain items carry hex letters so a case-insensitive repeat is testable.
 create function pg_temp.item(n integer) returns uuid language sql immutable as $$
-  select ('00000000-0000-4000-8000-0000000310a' || $1::text)::uuid $$;
+  select ('00000000-0000-4000-8000-0000000311a' || $1::text)::uuid $$;
 create function pg_temp.std(code text) returns jsonb language sql immutable as $$
   select pg_catalog.jsonb_build_object('kind', 'standard', 'code', $1, 'catalogVersion', 1,
     'itemId', null, 'versionId', null) $$;
@@ -29,7 +29,7 @@ create function pg_temp.call16(res uuid, cand uuid, snap uuid, k uuid, reasons j
   corrections jsonb default null, auth uuid default pg_temp.fid(1)) returns jsonb
 language sql as $$
   select pg_catalog.to_jsonb(door) from private.reject_reviewed_candidate(
-    pg_temp.fid(11), $8, pg_temp.fid(31), pg_catalog.current_setting('t310.run')::uuid,
+    pg_temp.fid(11), $8, pg_temp.fid(31), pg_catalog.current_setting('t311.run')::uuid,
     $1, $2, $3, pg_temp.fid(71), 0, 'pending', $4, pg_catalog.gen_random_uuid(),
     $5, $6, null, $7) as door $$;
 create function pg_temp.out16(res uuid, cand uuid, snap uuid, k uuid, reasons jsonb, note text,
@@ -38,9 +38,31 @@ create function pg_temp.out16(res uuid, cand uuid, snap uuid, k uuid, reasons js
 create function pg_temp.out20(res uuid, cand uuid, snap uuid, k uuid, kind text, code text,
   catalog integer, item uuid, version uuid, note text) returns text language sql as $$
   select outcome from private.reject_reviewed_candidate(
-    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(31), pg_catalog.current_setting('t310.run')::uuid,
+    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(31), pg_catalog.current_setting('t311.run')::uuid,
     $1, $2, $3, pg_temp.fid(71), 0, 'pending', $4, pg_catalog.gen_random_uuid(),
     $5, $6, $7, $8, $9, $10, null, null) $$;
+-- PRO-527 switches. approve() makes a candidate approved and returns the receipt;
+-- the switch helpers fence to the decision it made.
+create function pg_temp.approve(res uuid, cand uuid, snap uuid, k uuid) returns jsonb
+language sql as $$
+  select pg_catalog.to_jsonb(door) from private.approve_reviewed_candidate(
+    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(31), pg_catalog.current_setting('t311.run')::uuid,
+    $1, $2, $3, pg_temp.fid(71), 0, 'pending', $4, pg_catalog.gen_random_uuid(),
+    null, array['strong_trajectory'], 2, null, null) as door $$;
+create function pg_temp.switch16(res uuid, cand uuid, snap uuid, k uuid, approved jsonb, reasons jsonb,
+  note text) returns jsonb language sql as $$
+  select pg_catalog.to_jsonb(door) from private.switch_reviewed_candidate_to_rejected(
+    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(31), pg_catalog.current_setting('t311.run')::uuid,
+    $1, $2, $3, pg_temp.fid(71), (($5 -> 'receipt_json' ->> 'resultingLockVersion'))::bigint,
+    ($5 -> 'receipt_json' ->> 'reviewActionId')::uuid, $4, pg_catalog.gen_random_uuid(),
+    $6, $7, null, null) as door $$;
+create function pg_temp.switch20(res uuid, cand uuid, snap uuid, k uuid, approved jsonb, kind text, code text,
+  note text) returns text language sql as $$
+  select outcome from private.switch_reviewed_candidate_to_rejected(
+    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(31), pg_catalog.current_setting('t311.run')::uuid,
+    $1, $2, $3, pg_temp.fid(71), (($5 -> 'receipt_json' ->> 'resultingLockVersion'))::bigint,
+    ($5 -> 'receipt_json' ->> 'reviewActionId')::uuid, $4, pg_catalog.gen_random_uuid(),
+    $6, $7, case when $6 = 'standard' then 1 end, null, null, $8, null, null) $$;
 create function pg_temp.feedback_of(j jsonb) returns jsonb language sql stable as $$
   select event.structured_feedback_json from app.feedback_events as event
   where event.id = ($1 -> 'receipt_json' ->> 'feedbackEventId')::uuid $$;
@@ -181,11 +203,11 @@ select outcome from private.persist_sourcing_run_chunk(:'mr_job_id'::uuid, :'mr_
       'judgementPending', 0, 'facts', pg_catalog.jsonb_build_object(
         'tenure', pg_catalog.jsonb_build_object('averageMonths', null, 'currentMonths', null, 'employers', 0),
         'trajectory', pg_catalog.jsonb_build_object('label', 'unknown', 'promotions', 0, 'spanMonths', null)))) order by n)
-   from pg_catalog.generate_series(1, 15) as n));
-select outcome from private.complete_sourcing_run(:'mr_job_id'::uuid, :'mr_claim_claim_token'::uuid, 15, 15, null);
+   from pg_catalog.generate_series(1, 20) as n));
+select outcome from private.complete_sourcing_run(:'mr_job_id'::uuid, :'mr_claim_claim_token'::uuid, 20, 20, null);
 select is((select eligible_count::text || ':' || scored_count::text || ':' || missing_count::text
   from private.sourcing_run_evaluation_coverage(:'mr_run_id'::uuid)),
-  '15:15:0', 'the fixture is a fully evaluated completed run');
+  '20:20:0', 'the fixture is a fully evaluated completed run');
 select id r1, candidacy_id c1, profile_snapshot_id p1 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 1 \gset
 select id r2, candidacy_id c2, profile_snapshot_id p2 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 2 \gset
 select id r3, candidacy_id c3, profile_snapshot_id p3 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 3 \gset
@@ -201,7 +223,12 @@ select id r12, candidacy_id c12, profile_snapshot_id p12 from app.sourcing_run_r
 select id r13, candidacy_id c13, profile_snapshot_id p13 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 13 \gset
 select id r14, candidacy_id c14, profile_snapshot_id p14 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 14 \gset
 select id r15, candidacy_id c15, profile_snapshot_id p15 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 15 \gset
-select set_config('t310.run', :'mr_run_id', true);
+select id r16, candidacy_id c16, profile_snapshot_id p16 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 16 \gset
+select id r17, candidacy_id c17, profile_snapshot_id p17 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 17 \gset
+select id r18, candidacy_id c18, profile_snapshot_id p18 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 18 \gset
+select id r19, candidacy_id c19, profile_snapshot_id p19 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 19 \gset
+select id r20, candidacy_id c20, profile_snapshot_id p20 from app.sourcing_run_results where sourcing_run_id = :'mr_run_id'::uuid and match_rank = 20 \gset
+select set_config('t311.run', :'mr_run_id', true);
 select pg_catalog.count(*) as outbox_before from app.outbox_events \gset
 select pg_catalog.count(*) as suppressions_before from app.company_suppressions \gset
 set local role provena_web;
@@ -424,7 +451,7 @@ select is(pg_temp.out16(:'r10'::uuid, :'c10'::uuid, :'p10'::uuid, pg_temp.key(10
   'reason_invalid', 'more picks than the standards and anti-patterns there are is refused before any lookup');
 select is(pg_temp.out16(:'r10'::uuid, :'c10'::uuid, :'p10'::uuid, pg_temp.key(10),
   pg_catalog.jsonb_build_array(pg_temp.std('too_senior')), null,
-  '[{"criterionEvaluationId":"00000000-0000-4000-8000-000000031099","humanVerdict":"met","note":null}]'),
+  '[{"criterionEvaluationId":"00000000-0000-4000-8000-000000031199","humanVerdict":"met","note":null}]'),
   'evidence_conflict', 'corrections that name no criterion of the evaluation refuse the whole rejection');
 select is(pg_temp.out16(:'r10'::uuid, :'c10'::uuid, :'p10'::uuid, pg_temp.key(10), null, null),
   'invalid_request', 'a missing reason list is invalid');
@@ -553,35 +580,35 @@ reset role;
 set local role provena_migrator;
 select throws_ok($$insert into app.feedback_events (company_id, role_id, candidacy_id, strategy_version_id, kind,
     reason_code, structured_feedback_json, actor_kind, actor_member_id, occurred_at, source_type, source_id)
-  values ('00000000-0000-4000-8000-000000031021', '00000000-0000-4000-8000-000000031031',
-    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t310.run')::uuid and match_rank = 10),
-    '00000000-0000-4000-8000-000000031071', 'cpl_rejection', 'too_senior',
+  values ('00000000-0000-4000-8000-000000031121', '00000000-0000-4000-8000-000000031131',
+    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t311.run')::uuid and match_rank = 10),
+    '00000000-0000-4000-8000-000000031171', 'cpl_rejection', 'too_senior',
     '{"schemaVersion":2,"sourceKind":"standard","sourceCode":"too_senior","reasons":[{"kind":"standard","code":"too_senior"},{"kind":"standard","code":"too_senior"}]}',
-    'member', '00000000-0000-4000-8000-000000031011', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
+    'member', '00000000-0000-4000-8000-000000031111', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
   '23514', null, 'a version 2 rejection that cites a standard twice is refused by the table');
 select throws_ok($$insert into app.feedback_events (company_id, role_id, candidacy_id, strategy_version_id, kind,
     reason_code, structured_feedback_json, actor_kind, actor_member_id, occurred_at, source_type, source_id)
-  values ('00000000-0000-4000-8000-000000031021', '00000000-0000-4000-8000-000000031031',
-    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t310.run')::uuid and match_rank = 10),
-    '00000000-0000-4000-8000-000000031071', 'cpl_rejection', 'too_senior',
+  values ('00000000-0000-4000-8000-000000031121', '00000000-0000-4000-8000-000000031131',
+    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t311.run')::uuid and match_rank = 10),
+    '00000000-0000-4000-8000-000000031171', 'cpl_rejection', 'too_senior',
     '{"schemaVersion":2,"sourceKind":"custom","sourceCode":"custom","reasons":[{"kind":"standard","code":"too_senior"}]}',
-    'member', '00000000-0000-4000-8000-000000031011', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
+    'member', '00000000-0000-4000-8000-000000031111', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
   '23514', null, 'a version 2 custom rejection that lists a reason is refused by the table');
 select throws_ok($$insert into app.feedback_events (company_id, role_id, candidacy_id, strategy_version_id, kind,
     reason_code, structured_feedback_json, actor_kind, actor_member_id, occurred_at, source_type, source_id)
-  values ('00000000-0000-4000-8000-000000031021', '00000000-0000-4000-8000-000000031031',
-    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t310.run')::uuid and match_rank = 10),
-    '00000000-0000-4000-8000-000000031071', 'cpl_rejection', 'too_senior',
+  values ('00000000-0000-4000-8000-000000031121', '00000000-0000-4000-8000-000000031131',
+    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t311.run')::uuid and match_rank = 10),
+    '00000000-0000-4000-8000-000000031171', 'cpl_rejection', 'too_senior',
     '{"schemaVersion":2,"sourceKind":"standard","sourceCode":"too_senior","reasons":"none"}',
-    'member', '00000000-0000-4000-8000-000000031011', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
+    'member', '00000000-0000-4000-8000-000000031111', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
   '23514', null, 'a version 2 rejection whose reasons are not a list is refused by the table');
 select lives_ok($$insert into app.feedback_events (company_id, role_id, candidacy_id, strategy_version_id, kind,
     reason_code, structured_feedback_json, actor_kind, actor_member_id, occurred_at, source_type, source_id)
-  values ('00000000-0000-4000-8000-000000031021', '00000000-0000-4000-8000-000000031031',
-    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t310.run')::uuid and match_rank = 10),
-    '00000000-0000-4000-8000-000000031071', 'cpl_rejection', 'too_senior',
+  values ('00000000-0000-4000-8000-000000031121', '00000000-0000-4000-8000-000000031131',
+    (select candidacy_id from app.sourcing_run_results where sourcing_run_id = pg_catalog.current_setting('t311.run')::uuid and match_rank = 10),
+    '00000000-0000-4000-8000-000000031171', 'cpl_rejection', 'too_senior',
     '{"schemaVersion":1,"sourceKind":"standard","sourceCode":"too_senior","sourceText":"Too senior"}',
-    'member', '00000000-0000-4000-8000-000000031011', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
+    'member', '00000000-0000-4000-8000-000000031111', pg_catalog.transaction_timestamp(), 'review_action', gen_random_uuid())$$,
   'a version 1 rejection snapshot is not constrained');
 
 -- 13. Facets and Find more ---------------------------------------------------------------
@@ -642,6 +669,173 @@ select is((select feedback_json from private.load_agent_sourcing_feedback(
         'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb)),
     'customCounts', '{"agentBatch": 0, "oneByOne": 3}'::jsonb),
   'Find more counts each reason a rejection cites once and each decision once, and a version 1 row still counts');
+
+-- 14. A switch between approved and rejected ---------------------------------------
+-- PRO-527 switches a decided candidate; PRO-518 gives a switch to rejected the
+-- reject door's list of reasons, and Find more counts only the decision that stands.
+
+set local role provena_migrator;
+insert into app.role_brain_items (id, role_brain_version_id, stable_key, section, display_text,
+  ordinal, origin_kind, created_by_member_id) values
+  (pg_temp.item(7), pg_temp.fid(55), 'newer_anti_pattern', 'anti_pattern', 'Newer version anti-pattern', 0, 'human_authored', pg_temp.fid(11));
+set local role provena_web;
+select feedback_json as before_switch from private.load_agent_sourcing_feedback(
+  pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(81), pg_temp.fid(31), :'mr_run_id'::uuid) \gset
+
+-- A rejection that cites two reasons, then switched to approved, counts as an
+-- approval only: its reasons are not counted.
+select pg_temp.call16(:'r16'::uuid, :'c16'::uuid, :'p16'::uuid, pg_temp.key(16),
+  pg_catalog.jsonb_build_array(pg_temp.std('too_senior'), pg_temp.std('wrong_industry')), null) as r16_rejected \gset
+select is(:'r16_rejected'::jsonb ->> 'outcome', 'rejected', 'a rejection citing two reasons is made before it is switched');
+select is((select feedback_json from private.load_agent_sourcing_feedback(
+    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(81), pg_temp.fid(31), :'mr_run_id'::uuid)) #>> '{decided,rejected,oneByOne}',
+  '14', 'before the switch the rejection counts');
+select outcome, receipt_json from private.switch_reviewed_candidate_to_approved(
+  pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(31), :'mr_run_id'::uuid, :'r16'::uuid, :'c16'::uuid, :'p16'::uuid, pg_temp.fid(71),
+  (:'r16_rejected'::jsonb -> 'receipt_json' ->> 'resultingLockVersion')::bigint,
+  (:'r16_rejected'::jsonb -> 'receipt_json' ->> 'reviewActionId')::uuid, pg_temp.key(116), pg_catalog.gen_random_uuid(),
+  null, array['strong_trajectory'], 2, null, null) \gset r16_switch_
+select is(:'r16_switch_outcome'::text, 'approved', 'the rejection is switched to approved');
+select is((select feedback_json from private.load_agent_sourcing_feedback(
+    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(81), pg_temp.fid(31), :'mr_run_id'::uuid)),
+  pg_catalog.jsonb_set(:'before_switch'::jsonb, '{decided,approved,oneByOne}', '1'),
+  'after the switch the person counts as approved once and the superseded rejection''s reasons are not counted');
+
+-- A switch to rejected with several reasons and a note.
+select pg_temp.approve(:'r17'::uuid, :'c17'::uuid, :'p17'::uuid, pg_temp.key(17)) as r17_approved \gset
+select pg_temp.switch16(:'r17'::uuid, :'c17'::uuid, :'p17'::uuid, pg_temp.key(117), :'r17_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.std('too_junior'), pg_temp.brn(pg_temp.item(7), pg_temp.fid(55))), ' Switch note ') as r17_switch \gset
+select is(:'r17_switch'::jsonb ->> 'outcome', 'rejected', 'an approval is switched to rejected with a standard and a Role Brain reason');
+reset role;
+select is(pg_temp.feedback_of(:'r17_switch'::jsonb) - 'reasons',
+  pg_catalog.jsonb_build_object('schemaVersion', 2, 'sourceKind', 'standard', 'sourceCode', 'too_junior',
+    'sourceCatalogVersion', 1, 'sourceItemId', null, 'sourceVersionId', null, 'sourceStableKey', null,
+    'sourceText', 'Too junior; Newer version anti-pattern', 'note', 'Switch note'),
+  'a switch to rejected writes the same version 2 snapshot as a rejection');
+select is(pg_temp.feedback_of(:'r17_switch'::jsonb) -> 'reasons',
+  pg_catalog.jsonb_build_array(
+    pg_catalog.jsonb_build_object('kind', 'standard', 'code', 'too_junior', 'catalogVersion', 1, 'itemId', null,
+      'versionId', null, 'stableKey', null, 'text', 'Too junior'),
+    pg_catalog.jsonb_build_object('kind', 'brain', 'code', null, 'catalogVersion', null, 'itemId', pg_temp.item(7),
+      'versionId', pg_temp.fid(55), 'stableKey', 'newer_anti_pattern', 'text', 'Newer version anti-pattern')),
+  'the switch lists its reasons in pick order');
+select is((select event.reason_code || ':' || event.reason_text from app.feedback_events as event
+  where event.id = (:'r17_switch'::jsonb -> 'receipt_json' ->> 'feedbackEventId')::uuid),
+  'too_junior:Switch note', 'reason_code is the first pick and reason_text the note');
+select is((select superseded.id = (:'r17_approved'::jsonb -> 'receipt_json' ->> 'reviewActionId')::uuid
+    and switched.action = 'reject'
+  from app.review_actions as switched
+  join app.review_actions as superseded on superseded.id = switched.supersedes_review_action_id
+  where switched.id = (:'r17_switch'::jsonb -> 'receipt_json' ->> 'reviewActionId')::uuid),
+  true, 'the new rejection supersedes the approval');
+select is((select reason from app.candidate_state_events
+  where id = (:'r17_switch'::jsonb -> 'receipt_json' ->> 'stateEventId')::uuid),
+  E'Too junior; Newer version anti-pattern\n\nSwitch note', 'the state event carries every label and the note');
+select is((select current_pipeline_state::text || ':' || (select review_disposition from app.sourcing_run_results where id = :'r17'::uuid)
+  from app.candidacies where id = :'c17'::uuid), 'cpl_rejected:rejected', 'the Candidacy and its result are rejected');
+select is((select action from app.audit_events where id = (:'r17_switch'::jsonb -> 'receipt_json' ->> 'auditEventId')::uuid),
+  'candidate_review.switched_to_rejected', 'the audit row names the switch');
+set local role provena_web;
+
+-- Find more counts the standing decisions and their reasons.
+select is((select feedback_json from private.load_agent_sourcing_feedback(
+    pg_temp.fid(11), pg_temp.fid(1), pg_temp.fid(81), pg_temp.fid(31), :'mr_run_id'::uuid)),
+  pg_catalog.jsonb_build_object(
+    'packId', :'mr_run_id'::uuid, 'runCount', 1,
+    'decided', '{"approved": {"agentBatch": 0, "oneByOne": 1}, "rejected": {"agentBatch": 0, "oneByOne": 14}}'::jsonb,
+    'standardReasons', '[{"code": "too_senior", "counts": {"agentBatch": 0, "oneByOne": 5}},
+                         {"code": "too_junior", "counts": {"agentBatch": 0, "oneByOne": 3}},
+                         {"code": "wrong_industry", "counts": {"agentBatch": 0, "oneByOne": 3}},
+                         {"code": "already_done_exact_role", "counts": {"agentBatch": 0, "oneByOne": 1}},
+                         {"code": "tenure_too_long", "counts": {"agentBatch": 0, "oneByOne": 1}}]'::jsonb,
+    'brainReasons', pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(1), 'text', 'Moves too often for this team',
+        'counts', '{"agentBatch": 0, "oneByOne": 3}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(2), 'text', 'Agency only background',
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(4), 'text', pg_catalog.repeat('a', 200),
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(5), 'text', pg_catalog.repeat('b', 200),
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(6), 'text', pg_catalog.repeat(U&'\+01F600', 200),
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb),
+      pg_catalog.jsonb_build_object('itemId', pg_temp.item(7), 'text', 'Newer version anti-pattern',
+        'counts', '{"agentBatch": 0, "oneByOne": 1}'::jsonb)),
+    'customCounts', '{"agentBatch": 0, "oneByOne": 3}'::jsonb),
+  'a switch to rejected counts its reasons once and its superseded approval not at all');
+
+-- Refusals of a switch to rejected leave nothing behind (r19 stays approved).
+select pg_temp.approve(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(19)) as r19_approved \gset
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.std('too_senior'), pg_temp.std('too_senior')), null) ->> 'outcome',
+  'reason_invalid', 'a repeated reason is refused on a switch');
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.brn(pg_temp.item(1), pg_temp.fid(51))), null) ->> 'outcome',
+  'reason_stale', 'a Role Brain reason of a superseded version is refused on a switch');
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  '[]', '  ') ->> 'outcome', 'reason_required', 'no reason and no text is refused on a switch');
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  '[]', pg_catalog.repeat('x', 2001)) ->> 'outcome', 'reason_too_long', 'text over 2,000 characters is refused on a switch');
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  '{}', null) ->> 'outcome', 'invalid_request', 'a list that is not an array is invalid on a switch');
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.std('too_senior')), null) ->> 'outcome', 'rejected',
+  'the same candidate then switches with a valid list under the same key');
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.std('too_senior'), pg_temp.std('too_junior')), null) ->> 'outcome',
+  'idempotency_conflict', 'another list under the same key is a conflict');
+select is(pg_temp.switch16(:'r19'::uuid, :'c19'::uuid, :'p19'::uuid, pg_temp.key(119), :'r19_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.std('too_senior')), null) ->> 'outcome', 'replayed',
+  'the same list under the same key replays');
+
+-- The single-reason signature shares one request with the list signature.
+select pg_temp.approve(:'r18'::uuid, :'c18'::uuid, :'p18'::uuid, pg_temp.key(18)) as r18_approved \gset
+select is(pg_temp.switch20(:'r18'::uuid, :'c18'::uuid, :'p18'::uuid, pg_temp.key(118), :'r18_approved'::jsonb,
+  'standard', 'wrong_industry', 'Wrapper note'), 'rejected', 'the single-reason signature switches to rejected');
+select is(pg_temp.switch16(:'r18'::uuid, :'c18'::uuid, :'p18'::uuid, pg_temp.key(118), :'r18_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.std('wrong_industry')), 'Wrapper note') ->> 'outcome', 'replayed',
+  'the list signature replays the single-reason one');
+select is(pg_temp.switch20(:'r18'::uuid, :'c18'::uuid, :'p18'::uuid, pg_temp.key(118), :'r18_approved'::jsonb,
+  'standard', 'too_senior', 'Wrapper note'), 'idempotency_conflict', 'another reason under the same key is a conflict');
+select is(pg_temp.switch20(:'r18'::uuid, :'c18'::uuid, :'p18'::uuid, pg_temp.key(118), :'r18_approved'::jsonb,
+  'other', null, 'x'), 'invalid_request', 'the single-reason signature refuses an unknown kind');
+reset role;
+select is((select structured_feedback_json ->> 'schemaVersion' || ':' || (structured_feedback_json ->> 'sourceText')
+  from app.feedback_events where candidacy_id = :'c18'::uuid and kind = 'cpl_rejection'
+  order by recorded_at desc, id desc limit 1), '2:Wrong industry', 'a switch through the wrapper is written as a version 2 snapshot');
+select is((select count(*)::integer from app.feedback_events where candidacy_id = :'c19'::uuid and kind = 'cpl_rejection'), 1,
+  'the refusals wrote no feedback event beyond the switch that was accepted');
+
+-- A published Candidacy is never switched to rejected.
+set local role provena_web;
+select pg_temp.approve(:'r20'::uuid, :'c20'::uuid, :'p20'::uuid, pg_temp.key(20)) as r20_approved \gset
+set local role provena_migrator;
+update app.candidacies set current_pipeline_state = 'published'::app.candidate_pipeline_state, lock_version = lock_version + 1
+where id = :'c20'::uuid;
+set local role provena_web;
+select is(pg_temp.switch16(:'r20'::uuid, :'c20'::uuid, :'p20'::uuid, pg_temp.key(120), :'r20_approved'::jsonb,
+  pg_catalog.jsonb_build_array(pg_temp.std('too_senior')), null) ->> 'outcome', 'candidate_published',
+  'a published Candidacy is refused with a list of reasons');
+select is(pg_temp.switch20(:'r20'::uuid, :'c20'::uuid, :'p20'::uuid, pg_temp.key(121), :'r20_approved'::jsonb,
+  'standard', 'too_senior', null), 'candidate_published', 'and with the single-reason signature');
+
+-- Structure of the new door.
+select has_function('private', 'switch_reviewed_candidate_to_rejected',
+  array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','uuid','uuid','uuid','jsonb','text','jsonb','jsonb'],
+  'the list signature of the switch to rejected exists');
+select function_privs_are('private', 'switch_reviewed_candidate_to_rejected',
+  array['uuid','uuid','uuid','uuid','uuid','uuid','uuid','uuid','bigint','uuid','uuid','uuid','jsonb','text','jsonb','jsonb'],
+  'provena_web', array['EXECUTE'], 'the web runtime can execute the list switch door');
+select is((select pg_catalog.count(*)::integer
+  from (values ('provena_worker'), ('provena_backup'), ('provena_release_operator'), ('provena_dataset_reader'),
+    ('authenticated'), ('anon'), ('service_role')) as runtime_role(role_name)
+  where pg_catalog.has_function_privilege(runtime_role.role_name,
+    'private.switch_reviewed_candidate_to_rejected(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,bigint,uuid,uuid,uuid,jsonb,text,jsonb,jsonb)', 'execute')),
+  0, 'no other role can execute the list switch door');
+select ok(pg_catalog.pg_get_functiondef(
+    'private.load_agent_sourcing_feedback(uuid,uuid,uuid,uuid,uuid)'::pg_catalog.regprocedure)
+  like '%successor.supersedes_review_action_id = action_row.id%',
+  'the Find more read still skips a decision a later switch supersedes');
 
 select * from finish();
 rollback;

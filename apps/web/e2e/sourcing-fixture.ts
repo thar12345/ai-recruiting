@@ -3088,6 +3088,105 @@ export async function setCandidacyPipelineStateByFullName(
 }
 
 /**
+ * PRO-527. A Candidacy published by a campaign, as the publication door
+ * leaves it, so a spec can ask what a switch to rejected answers once a
+ * Candidacy has moved past the Ready pool without driving a whole campaign.
+ */
+export async function publishCandidacyByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<void> {
+  return withOwnerClient(
+    "provena_e2e_sourcing_candidacy_published",
+    async (owner) => {
+      await owner.query("begin");
+      try {
+        await owner.query("set local role provena_migrator");
+        const updated = await owner.query(
+          `update app.candidacies as candidacy
+           set current_pipeline_state = 'published'::app.candidate_pipeline_state,
+               lock_version = candidacy.lock_version + 1
+           from app.people as person
+           where person.id = candidacy.person_id
+             and candidacy.role_id = $1::uuid
+             and person.full_name = $2::text
+             and candidacy.current_pipeline_state = 'cpl_approved'`,
+          [roleId, fullName],
+        );
+        if (updated.rowCount !== 1) {
+          fail(new Error("Exactly one approved Candidacy should be published"));
+        }
+        await owner.query("commit");
+      } catch (error) {
+        await owner.query("rollback").catch(() => undefined);
+        fail(error);
+      }
+    },
+  );
+}
+
+/**
+ * PRO-527. A person's whole decision history on the Role: the Candidacy's
+ * state, every review action oldest first with whether it replaced an earlier
+ * one and whether a later one replaced it, the feedback event kinds and the
+ * pipeline moves. A switch adds rows and changes none.
+ */
+export async function readCandidateDecisionChainByFullName(
+  roleId: string,
+  fullName: string,
+): Promise<
+  Readonly<{
+    actions: readonly Readonly<{
+      action: string;
+      replacedLater: boolean;
+      replacesEarlier: boolean;
+    }>[];
+    feedback: readonly string[];
+    history: string;
+    state: string;
+  }>
+> {
+  return withOwnerClient(
+    "provena-e2e-candidate-decision-chain",
+    async (client) => {
+      const result = await client.query<{
+        actions: {
+          action: string;
+          replacedLater: boolean;
+          replacesEarlier: boolean;
+        }[];
+        feedback: string[];
+        history: string;
+        state: string;
+      }>(
+        `select candidacy.current_pipeline_state::text state,
+          coalesce((select jsonb_agg(jsonb_build_object(
+              'action', action_row.action::text,
+              'replacedLater', exists (select 1 from app.review_actions later
+                where later.supersedes_review_action_id = action_row.id),
+              'replacesEarlier', action_row.supersedes_review_action_id is not null)
+              order by action_row.recorded_at, action_row.id)
+            from app.review_actions action_row
+            where action_row.candidacy_id = candidacy.id), '[]'::jsonb) actions,
+          coalesce((select array_agg(feedback.kind::text order by feedback.recorded_at, feedback.id)
+            from app.feedback_events feedback
+            where feedback.candidacy_id = candidacy.id), '{}') feedback,
+          coalesce((select string_agg(event.to_state::text, '>' order by event.sequence_number)
+            from app.candidate_state_events event
+            where event.candidacy_id = candidacy.id), '') history
+         from app.candidacies candidacy
+         join app.people person on person.id = candidacy.person_id
+         where candidacy.role_id = $1::uuid and person.full_name = $2::text`,
+        [roleId, fullName],
+      );
+      const row = result.rows[0];
+      if (!row) throw new Error(fixtureFailureMessage);
+      return row;
+    },
+  );
+}
+
+/**
  * PRO-327. What the Role holds for a person: how many Candidacies, the
  * state of the one there is, and every result row naming them with the run
  * and chat it belongs to. A duplicate row proves a second chat finding the

@@ -125,7 +125,7 @@ select is((
     "person_profile_snapshots": ["content_checksum", "country_code", "evidence_scope", "first_name", "full_name", "id", "last_name", "observed_at", "person_id", "profile_json", "profile_redacted_at", "profile_schema_version", "provider"],
     "replies": ["classification_state", "current_label", "current_label_source", "message_id", "predicted_label", "received_at"],
     "reply_label_events": ["from_label", "id", "occurred_at", "reply_message_id", "source", "to_label"],
-    "review_actions": ["action", "actor_member_id", "bulk_operation_id", "candidacy_id", "decision_context_json", "feedback_event_id", "id", "occurred_at", "recorded_at", "sourcing_run_result_id"],
+    "review_actions": ["action", "actor_member_id", "bulk_operation_id", "candidacy_id", "decision_context_json", "feedback_event_id", "id", "occurred_at", "recorded_at", "sourcing_run_result_id", "supersedes_review_action_id"],
     "role_brain_versions": ["content_checksum", "created_at", "id", "parent_version_id", "role_brain_id", "schema_version", "source", "version_number"],
     "roles": ["activated_at", "archived_at", "company_id", "created_at", "id", "status", "title"],
     "sourcing_label_samples": ["draw_seed", "drawn_at", "id", "labelled_at", "person_id", "profile_snapshot_id", "retain_until", "role_id", "sample_kind", "sourcing_run_id", "sourcing_run_result_id", "strategy_version_id"],

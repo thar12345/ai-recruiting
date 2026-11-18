@@ -673,21 +673,52 @@ itemId, versionId}`, and the note or custom text as `p_reason_text`. It
   projects the saved reason for either action, so the decision caption reads an
   approval like a rejection. The results view model shortens a saved reason or
   note over 2,000 characters for display only.
+- A Member can change a decided candidate between rejected and approved from the
+  pack side panel's decided rows, including a repeat card whose decision was made
+  in an earlier run. A switch is a new review action that supersedes the
+  stored one (see [data-model.md](data-model.md)). Two web-only doors,
+  `private.switch_reviewed_candidate_to_approved` and
+  `private.switch_reviewed_candidate_to_rejected`, mirror the decide doors'
+  fences, reasons, corrections,
+  contact-safety locks, suppression and idempotency scope, but fence to the
+  decision the Member saw (`expectedReviewActionId`) and the Candidacy lock
+  version instead of a result's disposition. A reject to approve is allowed at any
+  time. An approve to reject needs the Candidacy to be `cpl_approved`, and a
+  `published` or later one answers `candidate_published`. Both also refuse with
+  `run_superseded`, `suppressed`, `role_inactive`, `role_brain_not_approved` and
+  `state_conflict`. A switch to rejected is a rejection, so it takes the same
+  list of reasons and optional note as the reject door (`p_reasons` and
+  `p_reason_text`, the 16-argument signature), writes the same schemaVersion 2
+  snapshot and refuses with the same reason codes; the single-reason signature
+  stays as a wrapper for web builds from before the list. The dialog sends the
+  same `rejectionReasons` and `reasonText` fields for a switch as for a fresh
+  rejection. The decide doors answer `state_conflict` for a decided row,
+  and `already_decided` is only the facets door's `unavailableReason`. They take
+  only a version 5 context from the panel (`view: "pack_panel"`,
+  `source: "member"`) and refuse an agent proposal's context with
+  `invalid_request`. A switch is not a fresh decision for the results page: a
+  duplicate hidden because its person was decided before the run found them
+  stays hidden after the decision is switched
+  (`private.sourcing_duplicate_decided_before_found` ignores superseding rows).
+  `private.load_candidate_decision_switches` reports, for a run's decided
+  results, the current decision, the lock version and whether it is switchable
+  with the reason it is not; the pack panel offers the change only where it is.
+  The code is `packages/application/src/candidate-decision-switch.ts`,
+  `packages/database/src/candidate-decision-switch-repository.ts` and the pack
+  actions in `apps/web/src/features/chat/pack-decision-actions.ts`. The agent
+  tools never import the switch exports (`agentToolNeverCapabilities`), and no
+  key shortcut switches.
 - Each command also carries a decision context. The web action builds it from
   form fields in `apps/web/src/features/roles/candidate-decision-context.ts`,
-  whose `contextSchemaVersion` field picks the stored shape. A card in a chat
-  turn is version 3: `view: "chat"`, the status turn it hung on, its 1-based
-  place among the cards of its component (matches first, then near misses),
-  how many cards were showing, its band, and `promptVersionId`, which is the
-  strategy version the run was pinned to. A card with no turn to name is version
-  2 with `view: "cards"`: the filters of the page, the page and page size it was
-  read on and the row's 1-based place on that page. Both carry a dwell time the
-  server computes from the client's clock and bounds to one day. The schema is
-  in `packages/contracts/src/candidate-decision-context.ts`. The doors store it
-  in `review_actions.decision_context_json` and refuse a malformed one with
-  `invalid_request`. Version 3 names a turn by shape only: no foreign key checks
-  that it exists, and the web action checks only that `promptVersionId` equals
-  the form's strategy version. A decision made in the chat's pack side panel is
+  whose `contextSchemaVersion` field picks the stored shape. The schema is in
+  `packages/contracts/src/candidate-decision-context.ts`. The doors store it in
+  `review_actions.decision_context_json` and refuse a malformed one with
+  `invalid_request`. Versions 2 and 3 are history: version 2 holds the filters,
+  page and row place of the removed Sourcing tab, and version 3 a card of the
+  sourcing chat (`view: "chat"`, its turn, place, band and `promptVersionId`).
+  Both carry a dwell time the server computes from the client's clock and bounds
+  to one day, and both stay valid. Version 3 names a turn by shape only: no
+  foreign key checks that it exists. A decision made in the chat's pack side panel is
   version 5: `view: "pack_panel"`, the conversation, the agent turn and the tool
   call whose card opened the panel, the row's 1-based place in the tab's list,
   how many rows the list showed, its band and the strategy version, with
@@ -699,12 +730,10 @@ itemId, versionId}`, and the note or custom text as `p_reason_text`. It
   panel's own actions
   (`apps/web/src/features/chat/pack-decision-actions.ts`) write the panel's version and refuse
   versions 2 and 3, which only the removed Sourcing tab wrote. The
-  panel's Skip writes nothing, because no door stores a skip. A run's status turn leaves the transcript window
-  the chat loads (about 20 messages) after enough later messages, and a decision
-  on its cards then stores version 2; both shapes are valid and export. Version 2 adds `firstReasonCode`, the reason the Member
-  picked first even if they unpicked it, and `dialogOpenMs`, how long the
-  decision dialog was open, so a later reader can tell a considered label from a
-  quick one. The idempotency request hash includes the context except `dwellMs`
+  panel's Skip writes nothing, because no door stores a skip. Version 2 and later
+  add `firstReasonCode`, the reason the Member picked first even if they
+  unpicked it, and `dialogOpenMs`, how long the decision dialog was open, so a
+  later reader can tell a considered label from a quick one. The idempotency request hash includes the context except `dwellMs`
   and `dialogOpenMs`, and includes the approval reason, so a retry replays. The
   18-argument reject remains as a wrapper for web builds from before the context.
   The 12- and 13-argument approve wrappers, the only path that approved without a

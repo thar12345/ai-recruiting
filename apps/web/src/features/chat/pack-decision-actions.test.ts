@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   rejectReviewedCandidate: vi.fn(),
   requireActiveMember: vi.fn(),
   revalidatePath: vi.fn(),
+  switchReviewedCandidateToApproved: vi.fn(),
+  switchReviewedCandidateToRejected: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@provena/config/web-server", () => ({
@@ -33,6 +35,8 @@ vi.mock("@/lib/auth/require-member", () => ({
 import {
   approveCandidateFromPackAction,
   rejectCandidateFromPackAction,
+  switchCandidateToApprovedFromPackAction,
+  switchCandidateToRejectedFromPackAction,
 } from "./pack-decision-actions";
 
 const id = (n: number) =>
@@ -188,9 +192,19 @@ beforeEach(() => {
     loadSourcingDuplicateDecisionRows: mocks.loadSourcingDuplicateDecisionRows,
     loadSourcingRunReviewFacets: mocks.loadSourcingRunReviewFacets,
     rejectReviewedCandidate: mocks.rejectReviewedCandidate,
+    switchReviewedCandidateToApproved: mocks.switchReviewedCandidateToApproved,
+    switchReviewedCandidateToRejected: mocks.switchReviewedCandidateToRejected,
   });
   mocks.close.mockResolvedValue(undefined);
   ownOpenChat();
+  mocks.switchReviewedCandidateToApproved.mockResolvedValue({
+    outcome: "approved",
+    receipt: { ...receipt, supersededReviewActionId: id(208) },
+  });
+  mocks.switchReviewedCandidateToRejected.mockResolvedValue({
+    outcome: "rejected",
+    receipt: { ...receipt, supersededReviewActionId: id(208) },
+  });
   mocks.approveReviewedCandidate.mockResolvedValue({
     outcome: "approved",
     receipt,
@@ -697,5 +711,260 @@ describe("rejectCandidateFromPackAction", () => {
       rejectCandidateFromPackAction(idle, rejectionForm()),
     ).resolves.toEqual({ code, status: "error" });
     expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+});
+
+/** The decision form of a stored decision's switch: fenced to the decision the
+ * Member saw, not to a disposition. */
+const switchFields = {
+  ...Object.fromEntries(
+    Object.entries(rowFields).filter(
+      ([key]) => key !== "expectedReviewDisposition",
+    ),
+  ),
+  expectedReviewActionId: id(208),
+};
+function switchForm(overrides: Readonly<Record<string, string>> = {}) {
+  const submitted = new FormData();
+  for (const [key, value] of Object.entries({
+    ...switchFields,
+    ...packContext,
+    ...overrides,
+  }))
+    submitted.set(key, value);
+  return submitted;
+}
+const switchApprovalForm = (overrides: Readonly<Record<string, string>> = {}) =>
+  switchForm({ ...approvalReason, ...overrides });
+const switchRejectionForm = (
+  overrides: Readonly<Record<string, string>> = {},
+) =>
+  switchForm({
+    contextFirstReasonCode: "too_senior",
+    reasonCatalogVersion: "1",
+    reasonCode: "too_senior",
+    reasonKind: "standard",
+    reasonText: "",
+    ...overrides,
+  });
+
+describe("changing a decision from the pack panel", () => {
+  it("changes a rejection to an approval through the switch door with the version 5 context, and never a decide door", async () => {
+    await expect(
+      switchCandidateToApprovedFromPackAction(idle, switchApprovalForm()),
+    ).resolves.toMatchObject({
+      decision: { action: "approve", actorMemberId: actor.id },
+      status: "success",
+    });
+    expect(
+      mocks.switchReviewedCandidateToApproved,
+    ).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        actorAuthUserId: actor.authUserId,
+        actorMemberId: actor.id,
+        context: expectedContext,
+        expectedLockVersion: rowFields.expectedLockVersion,
+        expectedReviewActionId: id(208),
+        resultId: id(203),
+        roleId: id(201),
+        runId: id(202),
+      }),
+    );
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+    expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("changes an approval to a rejection through the switch door", async () => {
+    await expect(
+      switchCandidateToRejectedFromPackAction(idle, switchRejectionForm()),
+    ).resolves.toMatchObject({
+      decision: { action: "reject", reasonText: "Too senior" },
+      status: "success",
+    });
+    expect(
+      mocks.switchReviewedCandidateToRejected,
+    ).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        context: { ...expectedContext, firstReasonCode: "too_senior" },
+        expectedReviewActionId: id(208),
+        resultId: id(203),
+      }),
+    );
+    expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
+  });
+
+  it("checks the Member, then the chat, then the chat's record of the pack, before it writes", async () => {
+    await switchCandidateToRejectedFromPackAction(idle, switchRejectionForm());
+    const first = (mock: { mock: { invocationCallOrder: number[] } }) =>
+      mock.mock.invocationCallOrder[0] ?? Number.NaN;
+    expect(first(mocks.requireActiveMember)).toBeLessThan(
+      first(mocks.loadAgentConversationHead),
+    );
+    expect(first(mocks.loadAgentConversationHead)).toBeLessThan(
+      first(mocks.loadAgentConversation),
+    );
+    expect(first(mocks.loadAgentConversation)).toBeLessThan(
+      first(mocks.switchReviewedCandidateToRejected),
+    );
+  });
+
+  it.each([
+    ["a chat that is not the Member's own", { outcome: "not_found" }],
+    [
+      "an archived chat",
+      {
+        head: { archivedAt: new Date("2026-11-01T00:00:00Z") },
+        outcome: "loaded",
+      },
+    ],
+  ])("refuses a switch in %s and writes nothing", async (_label, head) => {
+    mocks.loadAgentConversationHead.mockResolvedValue(head);
+    await expect(
+      switchCandidateToApprovedFromPackAction(idle, switchApprovalForm()),
+    ).resolves.toEqual({ code: "forbidden", status: "error" });
+    await expect(
+      switchCandidateToRejectedFromPackAction(idle, switchRejectionForm()),
+    ).resolves.toEqual({ code: "forbidden", status: "error" });
+    expect(mocks.switchReviewedCandidateToApproved).not.toHaveBeenCalled();
+    expect(mocks.switchReviewedCandidateToRejected).not.toHaveBeenCalled();
+  });
+
+  it("refuses a switch whose tool call does not show the pack in that turn", async () => {
+    chatHolding({ turnId: id(999) });
+    await expect(
+      switchCandidateToRejectedFromPackAction(idle, switchRejectionForm()),
+    ).resolves.toEqual({ code: "forbidden", status: "error" });
+    expect(mocks.switchReviewedCandidateToRejected).not.toHaveBeenCalled();
+  });
+
+  it("refuses a version 3 context before any database use", async () => {
+    await expect(
+      switchCandidateToApprovedFromPackAction(
+        idle,
+        switchApprovalForm({ contextSchemaVersion: "3", contextView: "chat" }),
+      ),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("refuses a panel row whose prompt version is not the version the form fences", async () => {
+    await expect(
+      switchCandidateToApprovedFromPackAction(
+        idle,
+        switchApprovalForm({ contextPromptVersionId: id(999) }),
+      ),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    expect(mocks.switchReviewedCandidateToApproved).not.toHaveBeenCalled();
+  });
+
+  it("refuses a decide-shaped form, which names a disposition and no decision to change", async () => {
+    await expect(
+      switchCandidateToApprovedFromPackAction(idle, approvalForm()),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    await expect(
+      switchCandidateToRejectedFromPackAction(idle, rejectionForm()),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    expect(mocks.switchReviewedCandidateToApproved).not.toHaveBeenCalled();
+    expect(mocks.switchReviewedCandidateToRejected).not.toHaveBeenCalled();
+  });
+
+  it("refuses a decision form on a switch action's neighbour: a switch form on a decide action", async () => {
+    await expect(
+      approveCandidateFromPackAction(idle, switchApprovalForm()),
+    ).resolves.toEqual({ code: "invalid", status: "error" });
+    expect(mocks.approveReviewedCandidate).not.toHaveBeenCalled();
+  });
+
+  it("changes a previously seen candidate's decision on the earlier run's review row", async () => {
+    const earlierRunId = id(310);
+    const earlierResultId = id(311);
+    mocks.loadSourcingDuplicateDecisionRows.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          resultId: rowFields.resultId,
+          decisionResultId: earlierResultId,
+          decisionRunId: earlierRunId,
+        },
+      ],
+    });
+    await expect(
+      switchCandidateToRejectedFromPackAction(
+        idle,
+        switchRejectionForm({
+          contextPackId: rowFields.runId,
+          contextPackResultId: rowFields.resultId,
+          resultId: earlierResultId,
+          runId: earlierRunId,
+        }),
+      ),
+    ).resolves.toMatchObject({ status: "success" });
+    expect(mocks.switchReviewedCandidateToRejected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resultId: earlierResultId,
+        runId: earlierRunId,
+      }),
+    );
+  });
+
+  it("refuses an unrelated review target for a switch too", async () => {
+    mocks.loadSourcingDuplicateDecisionRows.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          resultId: rowFields.resultId,
+          decisionResultId: id(999),
+          decisionRunId: id(310),
+        },
+      ],
+    });
+    await expect(
+      switchCandidateToApprovedFromPackAction(
+        idle,
+        switchApprovalForm({
+          contextPackId: rowFields.runId,
+          contextPackResultId: rowFields.resultId,
+          resultId: id(311),
+          runId: id(310),
+        }),
+      ),
+    ).resolves.toEqual({ code: "forbidden", status: "error" });
+    expect(mocks.switchReviewedCandidateToApproved).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["candidate_published", "published"],
+    ["suppressed", "suppressed"],
+    ["run_superseded", "superseded"],
+    ["reason_stale", "stale_reason"],
+  ] as const)("maps the door's %s refusal to %s", async (outcome, code) => {
+    mocks.switchReviewedCandidateToRejected.mockResolvedValue({ outcome });
+    await expect(
+      switchCandidateToRejectedFromPackAction(idle, switchRejectionForm()),
+    ).resolves.toEqual({ code, status: "error" });
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
+
+  it("answers a conflict with the stored decision", async () => {
+    mocks.switchReviewedCandidateToApproved.mockResolvedValue({
+      outcome: "state_conflict",
+    });
+    mocks.loadSourcingRunReviewFacets.mockResolvedValue({
+      outcome: "loaded",
+      rows: [
+        {
+          decision: { action: "approve", feedback: null },
+          resultId: rowFields.resultId,
+        },
+      ],
+    });
+    await expect(
+      switchCandidateToApprovedFromPackAction(idle, switchApprovalForm()),
+    ).resolves.toEqual({
+      code: "conflict",
+      existingDecision: { action: "approve", reason: null },
+      status: "error",
+    });
   });
 });

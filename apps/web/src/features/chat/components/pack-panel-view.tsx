@@ -198,11 +198,11 @@ export function PackPanelView({
       >
         <TabsList
           aria-label={t("tabsLabel")}
-          className="h-auto w-full flex-wrap justify-start"
+          className="w-full flex-wrap justify-start gap-y-2 group-data-horizontal/tabs:h-auto"
           variant="line"
         >
           {packPanelTabModels(counts).map((model) => (
-            <TabsTrigger key={model.tab} value={model.tab}>
+            <TabsTrigger className="h-auto" key={model.tab} value={model.tab}>
               {t(`tabs.${tabKey[model.tab]}`, { count: model.count })}
             </TabsTrigger>
           ))}

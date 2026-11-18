@@ -5,11 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   reject: vi.fn(),
+  switchToApproved: vi.fn(),
+  switchToRejected: vi.fn(),
 }));
 const actions = {
   approve: (state: unknown, formData: FormData) =>
     mocks.approve(state, formData),
   reject: (state: unknown, formData: FormData) => mocks.reject(state, formData),
+  switchToApproved: (state: unknown, formData: FormData) =>
+    mocks.switchToApproved(state, formData),
+  switchToRejected: (state: unknown, formData: FormData) =>
+    mocks.switchToRejected(state, formData),
 };
 
 import type { CriterionCorrectionDraft } from "@/features/roles/criterion-verdict-corrections";
@@ -184,6 +190,8 @@ async function clickApprove(tags: readonly string[] = ["Strong trajectory"]) {
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
+  mocks.switchToApproved.mockReset();
+  mocks.switchToRejected.mockReset();
 });
 
 describe("CandidateDecisionControls", () => {
@@ -894,5 +902,387 @@ describe("CandidateDecisionControls", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     expect(screen.getByText("Rejected · Moves too often")).toBeVisible();
+  });
+});
+
+const packPresentation: SourcingResultsDecisionPresentation = Object.freeze({
+  kind: "pack_panel",
+  band: "match",
+  cardOrdinal: 2,
+  cardsShown: 5,
+  conversationId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  promptVersionId: reviewable.strategyVersionId,
+  toolCallId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01",
+  turnId: "cccccccc-cccc-4ccc-8ccc-cccccccccc01",
+});
+const reviewActionId = "dddddddd-dddd-4ddd-8ddd-dddddddddd01";
+const approvedRow: SourcingResultsReviewRowView = Object.freeze({
+  ...reviewable,
+  candidacyLockVersion: "7",
+  decision: approvedDecision,
+  reviewable: false,
+  reviewDisposition: "approved",
+  unavailableReason: "already_decided",
+});
+const rejectedRow: SourcingResultsReviewRowView = Object.freeze({
+  ...reviewable,
+  candidacyLockVersion: "7",
+  decision: rejectedDecision,
+  reviewable: false,
+  reviewDisposition: "rejected",
+  unavailableReason: "already_decided",
+});
+const approvalOffer = Object.freeze({
+  action: "approve" as const,
+  candidacyLockVersion: "9",
+  reviewActionId,
+});
+const rejectionOffer = Object.freeze({
+  action: "reject" as const,
+  candidacyLockVersion: "9",
+  reviewActionId,
+});
+
+function renderSwitch(
+  row: SourcingResultsReviewRowView,
+  decisionSwitch: ComponentProps<
+    typeof CandidateDecisionControls
+  >["decisionSwitch"],
+  props: Partial<ComponentProps<typeof CandidateDecisionControls>> = {},
+) {
+  return renderControls(row, {
+    decisionSwitch,
+    presentation: packPresentation,
+    ...props,
+  });
+}
+function switchSubmission(
+  mock: typeof mocks.switchToApproved,
+  index = 0,
+): Record<string, FormDataEntryValue> {
+  const posted = mock.mock.calls[index]?.[1] as FormData | undefined;
+  if (posted === undefined) throw new Error("Expected a switch request.");
+  return Object.fromEntries(posted.entries());
+}
+const changeButton = (name: "Change to approved" | "Change to rejected") =>
+  screen.queryByRole("button", { name });
+
+describe("changing a stored decision", () => {
+  it("offers a stored approval a change to rejected, beside its badge, and nothing else", () => {
+    renderSwitch(approvedRow, approvalOffer);
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
+    expect(changeButton("Change to rejected")).toBeEnabled();
+    expect(changeButton("Change to approved")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+  });
+
+  it("offers a stored rejection a change to approved", () => {
+    renderSwitch(rejectedRow, rejectionOffer);
+    expect(changeButton("Change to approved")).toBeEnabled();
+    expect(changeButton("Change to rejected")).toBeNull();
+  });
+
+  it.each([
+    ["no offer from the database", null],
+    ["an offer for the other decision than the page shows", rejectionOffer],
+  ])("offers no change for %s", (_label, offer) => {
+    renderSwitch(approvedRow, offer);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("offers no change on an undecided row: the decide buttons stay", () => {
+    renderSwitch(reviewable, approvalOffer);
+    expect(changeButton("Change to rejected")).toBeNull();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("changes an approval to a rejection with the same reasons, fenced to the decision the page showed, and does not move on", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      status: "success",
+      decision: { ...rejectedDecision, note: null },
+    });
+    const onConfirm = vi.fn();
+    renderSwitch(approvedRow, approvalOffer, { onConfirm });
+    await act(async () => {
+      fireEvent.click(changeButton("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Why are you changing this to rejected?",
+      }),
+    ).toBeVisible();
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+
+    expect(mocks.switchToRejected).toHaveBeenCalledOnce();
+    expect(mocks.reject).not.toHaveBeenCalled();
+    expect(mocks.approve).not.toHaveBeenCalled();
+    const posted = switchSubmission(mocks.switchToRejected);
+    expect(posted).toMatchObject({
+      candidacyId: reviewable.candidacyId,
+      contextSchemaVersion: "5",
+      contextView: "pack_panel",
+      criterionCorrections: "[]",
+      expectedLockVersion: "9",
+      expectedReviewActionId: reviewActionId,
+      profileSnapshotId: reviewable.profileSnapshotId,
+      reasonCode: "too_senior",
+      reasonKind: "standard",
+      resultId: reviewable.resultId,
+      roleId,
+      runId,
+      strategyVersionId: reviewable.strategyVersionId,
+    });
+    expect(posted).not.toHaveProperty("expectedReviewDisposition");
+    expect(posted.idempotencyKey).toEqual(expect.any(String));
+    // The saved decision replaces the badge and no change is offered while
+    // the page still stores the superseded one.
+    expect(screen.getByText("Rejected · Too senior")).toBeVisible();
+    expect(changeButton("Change to approved")).toBeNull();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("changes a rejection to an approval with tags and a note", async () => {
+    mocks.switchToApproved.mockResolvedValue({
+      status: "success",
+      decision: { ...approvedDecision, reasonText: "Strong trajectory" },
+    });
+    renderSwitch(rejectedRow, rejectionOffer);
+    await act(async () => {
+      fireEvent.click(changeButton("Change to approved") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Why are you changing this to approved?",
+      }),
+    ).toBeVisible();
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Strong trajectory" }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    });
+    expect(mocks.switchToApproved).toHaveBeenCalledOnce();
+    expect(switchSubmission(mocks.switchToApproved)).toMatchObject({
+      expectedLockVersion: "9",
+      expectedReviewActionId: reviewActionId,
+      reasonCatalogVersion: "2",
+      reasonCodes: "strong_trajectory",
+    });
+    expect(
+      screen.getByText("Approved · Strong trajectory · in the Ready pool"),
+    ).toBeVisible();
+  });
+
+  it("requires a reason for an approval, as the first approval does", async () => {
+    renderSwitch(rejectedRow, rejectionOffer);
+    await act(async () => {
+      fireEvent.click(changeButton("Change to approved") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("button", { name: "Approve" }),
+    ).toBeDisabled();
+    expect(mocks.switchToApproved).not.toHaveBeenCalled();
+  });
+
+  it("posts a repeat card's switch to the earlier row, naming the pack it was seen in", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      status: "success",
+      decision: rejectedDecision,
+    });
+    renderSwitch(
+      {
+        ...approvedRow,
+        decisionRow: {
+          resultId: "99999999-9999-4999-8999-999999999990",
+          runId: "99999999-9999-4999-8999-99999999999a",
+        },
+      },
+      approvalOffer,
+    );
+    await act(async () => {
+      fireEvent.click(changeButton("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+    expect(switchSubmission(mocks.switchToRejected)).toMatchObject({
+      contextPackId: runId,
+      contextPackResultId: reviewable.resultId,
+      resultId: "99999999-9999-4999-8999-999999999990",
+      runId: "99999999-9999-4999-8999-99999999999a",
+    });
+  });
+
+  it("puts the stored decision back and says why when the change is refused, then offers it again with the fresh fence", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      status: "error",
+      code: "published",
+    });
+    renderSwitch(approvedRow, approvalOffer);
+    await act(async () => {
+      fireEvent.click(changeButton("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not change the decision");
+    expect(alert).toHaveTextContent(
+      "This candidate is already published to a campaign, so an approval can no longer be changed to a rejection.",
+    );
+    expect(screen.getByText("Approved · in the Ready pool")).toBeVisible();
+    expect(screen.queryByText(/^Rejected/u)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Retry same request" }),
+    ).toBeNull();
+    expect(changeButton("Change to rejected")).toBeEnabled();
+  });
+
+  it("says where the candidate stands after a conflict", async () => {
+    mocks.switchToApproved.mockResolvedValue({
+      status: "error",
+      code: "conflict",
+      existingDecision: { action: "approve", reason: null },
+    });
+    renderSwitch(rejectedRow, rejectionOffer);
+    await act(async () => {
+      fireEvent.click(changeButton("Change to approved") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Strong trajectory" }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This candidate was already approved.",
+    );
+  });
+
+  it("says someone else changed the candidate when a conflict leaves the old decision", async () => {
+    mocks.switchToApproved.mockResolvedValue({
+      status: "error",
+      code: "conflict",
+      existingDecision: { action: "reject", reason: "Too senior" },
+    });
+    renderSwitch(rejectedRow, rejectionOffer);
+    await act(async () => {
+      fireEvent.click(changeButton("Change to approved") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Strong trajectory" }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Another reviewer or workflow changed this candidate.",
+    );
+    expect(alert).not.toHaveTextContent("already rejected");
+  });
+
+  it("retries an uncertain change under the same key and request", async () => {
+    mocks.switchToRejected
+      .mockResolvedValueOnce({ status: "error", code: "unavailable" })
+      .mockResolvedValueOnce({
+        status: "success",
+        decision: { ...rejectedDecision, note: null },
+      });
+    renderSwitch(approvedRow, approvalOffer);
+    await act(async () => {
+      fireEvent.click(changeButton("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+    expect(
+      await screen.findByText(
+        /could not confirm whether the change was recorded/u,
+      ),
+    ).toBeVisible();
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry same request" }),
+      );
+    });
+    expect(mocks.switchToRejected).toHaveBeenCalledTimes(2);
+    expect(switchSubmission(mocks.switchToRejected, 1)).toEqual(
+      switchSubmission(mocks.switchToRejected, 0),
+    );
+    expect(screen.getByText("Rejected · Too senior")).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("hands no trigger to a keyboard shortcut for a decided row", () => {
+    const approveRef = createRef<HTMLButtonElement>();
+    const rejectRef = createRef<HTMLButtonElement>();
+    renderSwitch(approvedRow, approvalOffer, {
+      approveTriggerRef: approveRef,
+      rejectTriggerRef: rejectRef,
+    });
+    expect(approveRef.current).toBeNull();
+    expect(rejectRef.current).toBeNull();
+  });
+
+  it("sends the row's verdict corrections with the switch", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      status: "success",
+      decision: rejectedDecision,
+    });
+    renderSwitch(approvedRow, approvalOffer, {
+      corrections: [
+        {
+          criterionEvaluationId: "88888888-8888-4888-8888-888888888888",
+          humanVerdict: "partly",
+          note: null,
+        },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(changeButton("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+    expect(
+      JSON.parse(
+        String(switchSubmission(mocks.switchToRejected).criterionCorrections),
+      ),
+    ).toEqual([
+      {
+        criterionEvaluationId: "88888888-8888-4888-8888-888888888888",
+        humanVerdict: "partly",
+        note: null,
+      },
+    ]);
   });
 });

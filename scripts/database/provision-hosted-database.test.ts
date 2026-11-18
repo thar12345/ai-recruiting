@@ -2889,9 +2889,15 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261118022803",
   }),
   Object.freeze({
+    filename: "20261118161009_switch_candidate_review_decisions.sql",
+    name: "switch_candidate_review_decisions",
+    statements: Object.freeze(["select 433"]),
+    version: "20261118161009",
+  }),
+  Object.freeze({
     filename: "20261118161124_candidate_rejection_reasons.sql",
     name: "candidate_rejection_reasons",
-    statements: Object.freeze(["select 433"]),
+    statements: Object.freeze(["select 434"]),
     version: "20261118161124",
   }),
 ]);
