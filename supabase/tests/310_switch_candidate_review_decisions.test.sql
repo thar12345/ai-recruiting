@@ -80,6 +80,7 @@ select ok((select pg_catalog.bool_and(pg_catalog.array_to_string(p.proconfig, ',
     and p.proname in ('switch_reviewed_candidate_to_approved', 'switch_reviewed_candidate_to_rejected', 'load_candidate_decision_switches')),
   'the doors pin an empty search path');
 
+set local role provena_migrator;
 select ok(private.candidate_transition_is_legal('cpl_approved', 'cpl_rejected'), 'approved to rejected is a legal edge');
 select ok(private.candidate_transition_is_legal('cpl_rejected', 'cpl_approved'), 'rejected to approved is a legal edge');
 select ok(not private.candidate_transition_is_legal('published', 'cpl_rejected'), 'published never returns to rejected');
@@ -1126,12 +1127,13 @@ select is((select pg_catalog.count(*)::integer from private.load_candidate_decis
 
 -- A switch is not a fresh decision for the duplicate predicate. Every row of
 -- this transaction shares one timestamp, so a switch dated an hour later stands
--- in for a switch made after a later run found the person.
+-- in for a switch made after a later run found the person. The predicate reads
+-- only the timestamp and the supersedes link, so the row is an approve, which
+-- needs no feedback event.
 set local role provena_migrator;
 select original.id as dup_original, original.candidacy_id as dup_candidacy,
   original.sourcing_run_result_id as dup_result, original.actor_member_id as dup_member,
-  original.occurred_at as dup_at, candidacy.person_id as dup_person, candidacy.role_id as dup_role,
-  case original.action when 'approve' then 'reject' else 'approve' end as dup_action
+  original.occurred_at as dup_at, candidacy.person_id as dup_person, candidacy.role_id as dup_role
 from app.review_actions as original
 join app.candidacies as candidacy on candidacy.id = original.candidacy_id
 where original.candidacy_id = :'kc3'::uuid
@@ -1142,7 +1144,7 @@ select is(private.sourcing_duplicate_decided_before_found(:'dup_role'::uuid, :'d
     'duplicate', 'existing_candidacy', :'dup_at'::timestamptz + interval '1 minute'),
   true, 'a Candidacy decided before a run found the person hides the duplicate');
 insert into app.review_actions (sourcing_run_result_id, candidacy_id, action, actor_member_id, occurred_at, supersedes_review_action_id)
-values (:'dup_result'::uuid, :'dup_candidacy'::uuid, :'dup_action'::app.review_action, :'dup_member'::uuid,
+values (:'dup_result'::uuid, :'dup_candidacy'::uuid, 'approve', :'dup_member'::uuid,
   :'dup_at'::timestamptz + interval '1 hour', :'dup_original'::uuid);
 select is(private.sourcing_duplicate_decided_before_found(:'dup_role'::uuid, :'dup_person'::uuid,
     'duplicate', 'existing_candidacy', :'dup_at'::timestamptz + interval '1 minute'),
