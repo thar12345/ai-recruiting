@@ -44,6 +44,23 @@ const workerId = "process-webhook-inbox-v1";
 export const processWebhookInboxRetries = 8;
 export const processWebhookInboxConcurrency = 4;
 
+/**
+ * A completion normally waits minutes for its final send to be attributed.
+ * After a day the evidence is not coming on its own, and the lead stays "In
+ * sequence" with nothing else to show for it, so an operator is told. A paused
+ * or stopped enrollment is held on purpose and raises nothing. Requiring an
+ * hour of five-minute reclaims keeps a backlog drained after a processing
+ * outage from alerting on its first claim. Finalizing the delivery closes the
+ * task in `private.finalize_webhook_delivery`.
+ */
+const stalledCompletionAfterMs = 24 * 60 * 60_000;
+const stalledCompletionMinimumClaims = 12;
+const stalledCompletionReasonCode = "sending_completion_evidence_stalled";
+const stalledCompletionReasons: ReadonlySet<string> = new Set([
+  "sending_completion_final_step_evidence_unsupported",
+  "sending_completion_refused_final_step_evidence_unsupported",
+]);
+
 export type ProcessWebhookInboxSummary = Readonly<{
   applied: number;
   claimLost: number;
@@ -441,6 +458,19 @@ async function processOne(
   // lease bounds the retry cadence without turning an expected evidence gap
   // into a failure or consuming the bounded failure budget.
   if (pendingReason !== null) {
+    if (
+      stalledCompletionReasons.has(pendingReason) &&
+      delivery.attemptCount >= stalledCompletionMinimumClaims &&
+      now.valueOf() - delivery.receivedAt.valueOf() >= stalledCompletionAfterMs
+    ) {
+      await database.raise({
+        dedupeKey: `${stalledCompletionReasonCode}:${delivery.id}`,
+        reasonCode: stalledCompletionReasonCode,
+        subjectId: delivery.id,
+        subjectType: "webhook_inbox",
+        type: "sending_attention",
+      });
+    }
     return { reasonCode: pendingReason, summary: "pendingConsumer" };
   }
 

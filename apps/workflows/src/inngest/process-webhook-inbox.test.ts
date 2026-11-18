@@ -457,6 +457,56 @@ describe("process webhook inbox", () => {
     },
   );
 
+  it("tells an operator once a completion has waited a day for send evidence", async () => {
+    database.allStepsSent = false;
+    database.deliveries = [
+      claimed({
+        attemptCount: 12,
+        eventType: "campaign_completed_for_lead_without_reply",
+        payload: payload("campaign_completed_for_lead_without_reply"),
+        receivedAt: new Date(now.valueOf() - 24 * 60 * 60_000),
+      }),
+    ];
+
+    const result = await run();
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toMatchObject({ applied: 0, pendingConsumer: 1 });
+    expect(database.finalized).toEqual([]);
+    expect(database.alerts).toEqual([
+      {
+        dedupeKey: `sending_completion_evidence_stalled:${inboxId}`,
+        reasonCode: "sending_completion_evidence_stalled",
+        subjectId: inboxId,
+        subjectType: "webhook_inbox",
+        type: "sending_attention",
+      },
+    ]);
+  });
+
+  it.each([
+    ["still within a day of arriving", 12, 24 * 60 * 60_000 - 1],
+    ["claimed for the first time after an outage", 1, 3 * 24 * 60 * 60_000],
+  ])(
+    "does not alert for a completion %s",
+    async (_label, attemptCount, ageMs) => {
+      database.allStepsSent = false;
+      database.deliveries = [
+        claimed({
+          attemptCount,
+          eventType: "campaign_completed_for_lead_without_reply",
+          payload: payload("campaign_completed_for_lead_without_reply"),
+          receivedAt: new Date(now.valueOf() - ageMs),
+        }),
+      ];
+
+      const result = await run();
+
+      expect(result.result).toMatchObject({ pendingConsumer: 1 });
+      expect(database.alerts).toEqual([]);
+    },
+  );
+
   it.each(["sender@example.com", null])(
     "finalizes a replied completion no-op instead of reclaiming it forever (mailbox %s)",
     async (mailbox) => {
