@@ -2626,6 +2626,35 @@ describe("roles_create_draft", () => {
     });
   });
 
+  it("hands a Notion link to the resolver as its normalised href and stores what it read", async () => {
+    const notionHref =
+      "https://acme-synthetic.notion.site/Payments-Engineer-11111111222243338444555555555555?pvs=4#about";
+    const { context, ports, resolver } = draftSetup(
+      {},
+      { [notionHref]: { text: jobText } },
+    );
+
+    const outcome = await call("roles_create_draft", context, {
+      jobDescription: {
+        kind: "url",
+        url: "https://ACME-Synthetic.notion.site/Payments-Engineer-11111111222243338444555555555555?pvs=4#about",
+      },
+      title: "Payments Engineer",
+    });
+
+    expect(outcome.result.status).toBe("ok");
+    expect(resolver.calls).toHaveLength(1);
+    expect(resolver.calls[0]?.sourceUrl).toBe(notionHref);
+    expect(ports.draftCreations[0]?.jobDescription).toMatchObject({
+      extractedText: jobText,
+      kind: "url",
+      sourceUrl: notionHref,
+    });
+    expect(outcome.result).toMatchObject({
+      data: { jobDescription: { sourceKind: "url" } },
+    });
+  });
+
   it.each([
     "invalid_url",
     "blocked_destination",
