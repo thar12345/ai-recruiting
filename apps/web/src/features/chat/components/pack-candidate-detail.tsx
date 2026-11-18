@@ -138,15 +138,12 @@ export function PackCandidateDetail({
   return (
     <article
       aria-labelledby={headingId}
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-4 type-reading"
       data-result-id={row.resultId}
     >
       <header className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3
-            className="type-card-title font-semibold break-words"
-            id={headingId}
-          >
+          <h3 className="type-reading font-semibold break-words" id={headingId}>
             {row.fullName}
           </h3>
           {row.band === null ? null : (
@@ -157,7 +154,7 @@ export function PackCandidateDetail({
           {suppressed ? <SuppressedLabel /> : null}
         </div>
         {row.currentTitle === null && row.currentCompanyName === null ? null : (
-          <p className="type-body break-words text-muted-foreground">
+          <p className="type-reading break-words text-muted-foreground">
             {row.currentTitle !== null && row.currentCompanyName !== null
               ? sourcing("components.cards.roleAtCompany", {
                   company: row.currentCompanyName,
@@ -166,7 +163,7 @@ export function PackCandidateDetail({
               : (row.currentTitle ?? row.currentCompanyName)}
           </p>
         )}
-        <p className="flex flex-wrap gap-x-3 type-caption text-muted-foreground">
+        <p className="flex flex-wrap gap-x-3 type-body text-muted-foreground">
           {row.location === null ? null : <span>{row.location}</span>}
           {figures === null || figures.yearsOfExperience === null ? null : (
             <span>
@@ -183,7 +180,7 @@ export function PackCandidateDetail({
             </span>
           )}
         </p>
-        <p className="type-body">
+        <p className="type-reading">
           {summary.notConfirmed === 0
             ? t("summary.met", { met: summary.met, total: summary.total })
             : t("summary.metNotConfirmed", {
@@ -193,7 +190,7 @@ export function PackCandidateDetail({
               })}
         </p>
         {short.length === 0 ? null : (
-          <p className="type-caption break-words text-muted-foreground">
+          <p className="type-body break-words text-muted-foreground">
             {t("shortOn", { items: format.list(short) })}
           </p>
         )}
@@ -261,8 +258,8 @@ export function PackCandidateDetail({
             </div>
           </div>
         ) : state !== "suppressed" ? (
-          <p className="flex items-start gap-2 type-body">
-            <span className="mt-0.5">
+          <p className="flex items-start gap-2 type-reading">
+            <span className="mt-1">
               <CandidateStatusIcon scoring={false} status={status} />
             </span>
             <span className="min-w-0 break-words">
@@ -294,10 +291,11 @@ export function PackCandidateDetail({
             asOfUtc={asOfUtc}
             headingLevel="h4"
             profile={profile.state.profile}
+            typography="reading"
           />
         ) : (
           <div className="flex flex-wrap items-center gap-2">
-            <p className="type-caption text-muted-foreground">
+            <p className="type-body text-muted-foreground">
               {t("profileUnavailable")}
             </p>
             {profile.state.status === "unavailable" ? (

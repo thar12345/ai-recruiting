@@ -302,6 +302,11 @@ function checklistRow(
   };
 }
 
+/** A reading's caption and a correction note are the muted paragraphs inside a
+ * requirement's list item; the paragraph that carries the reading itself is not
+ * muted. The selector names no type role, so it holds when the size changes. */
+const captionSelector = "li p.text-muted-foreground";
+
 function Evidence({
   form,
   labels = { attribute: "Attribute" },
@@ -453,6 +458,7 @@ describe.each([
       renderEvidence(detail);
       expect(screen.getByText("Attribute · Met")).toBeInTheDocument();
       expect(screen.getByText(caption)).toBeInTheDocument();
+      expect(document.querySelectorAll(captionSelector)).toHaveLength(1);
     });
 
     it("keeps the figures beside a failing gender requirement and a near age", () => {
@@ -477,7 +483,7 @@ describe.each([
     it("shows no caption when every figure is null", () => {
       renderEvidence({}, "unverified");
       expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
-      expect(document.querySelectorAll("p.type-caption")).toHaveLength(0);
+      expect(document.querySelectorAll(captionSelector)).toHaveLength(0);
     });
 
     it("keeps today's growth text and adds the stage beneath it", () => {
@@ -498,7 +504,7 @@ describe.each([
       expect(
         screen.getByText("Attribute · Met · +12%/yr measured today"),
       ).toBeInTheDocument();
-      expect(document.querySelectorAll("p.type-caption")).toHaveLength(0);
+      expect(document.querySelectorAll(captionSelector)).toHaveLength(0);
     });
 
     describe("funding round figures (PRO-318)", () => {
@@ -599,6 +605,7 @@ describe.each([
         renderEvidence(detail, status);
         expect(screen.getByText(badge)).toBeInTheDocument();
         expect(screen.getByText(caption)).toBeInTheDocument();
+        expect(document.querySelectorAll(captionSelector)).toHaveLength(1);
       });
 
       it("keeps today's text when another operand failed and no round is written", () => {
@@ -615,7 +622,7 @@ describe.each([
         renderEvidence({}, "unverified");
         expect(screen.getByText("Attribute · Not known")).toBeInTheDocument();
         expect(screen.queryByText(/raised/iu)).toBeNull();
-        expect(document.querySelectorAll("p.type-caption")).toHaveLength(0);
+        expect(document.querySelectorAll(captionSelector)).toHaveLength(0);
       });
 
       it("does not print a round's stage as a held stage", () => {
@@ -653,7 +660,7 @@ describe.each([
         expect(screen.getByText("Attribute · Met")).toBeInTheDocument();
         expect(screen.queryByText(/Series C/u)).toBeNull();
         expect(screen.queryByText(/Invalid/u)).toBeNull();
-        expect(document.querySelectorAll("p.type-caption")).toHaveLength(0);
+        expect(document.querySelectorAll(captionSelector)).toHaveLength(0);
       });
     });
   },

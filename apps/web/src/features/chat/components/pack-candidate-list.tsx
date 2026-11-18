@@ -65,25 +65,26 @@ export function PackCandidateList({
             >
               <span
                 aria-hidden="true"
-                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary type-caption font-semibold text-secondary-foreground"
+                className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary type-body font-semibold text-secondary-foreground"
               >
                 {packRowInitials(row.fullName)}
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="type-body font-medium break-words">
+                <span className="type-reading font-medium break-words">
                   {row.fullName}
                 </span>
-                <span className="type-caption break-words text-muted-foreground">
+                <span className="type-body break-words text-muted-foreground">
                   {row.headline ?? row.currentTitle ?? ""}
                 </span>
                 {short.length === 0 ? null : (
-                  <span className="type-caption break-words text-muted-foreground">
+                  <span className="type-body break-words text-muted-foreground">
                     {t("shortOn", { items: format.list(short) })}
                   </span>
                 )}
                 {disposition === "approved" || disposition === "rejected" ? (
                   <Badge
                     className="w-fit"
+                    size="lg"
                     variant={decisionVariants[disposition]}
                   >
                     {disposition === "approved"

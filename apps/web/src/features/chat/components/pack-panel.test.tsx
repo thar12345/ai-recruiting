@@ -147,6 +147,11 @@ describe("reading a pack", () => {
     ).toBeVisible();
     expect(screen.getByText("Match")).toBeVisible();
     expect(screen.getByText("Meets 3 of 3 requirements")).toBeVisible();
+    expect(
+      screen
+        .getByRole("heading", { level: 3, name: "Ada Lovelace" })
+        .closest("article"),
+    ).toHaveClass("type-reading");
     expect(requests[0]).toContain(
       `/api/chat/conversations/${conversationId}/packs/${packPanelIds.pack}?`,
     );
