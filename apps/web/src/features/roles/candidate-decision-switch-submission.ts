@@ -7,9 +7,9 @@ import {
 import {
   candidateReviewApprovalReasonCodes,
   candidateReviewApprovalReasonLabels,
-  candidateReviewStandardReasonLabels,
+  candidateReviewStandardReasonCodes,
   validateCandidateReviewApprovalReason,
-  validateCandidateReviewRejectionReason,
+  validateCandidateReviewRejectionReasons,
 } from "@provena/domain";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -23,8 +23,13 @@ import {
 } from "@/features/roles/candidate-decision-context";
 import {
   existingDecision,
+  savedReasonText,
   type CandidateDecisionSubmissionOptions,
 } from "@/features/roles/candidate-decision-submission";
+import {
+  parseRejectionReasons,
+  rejectionReasonsField,
+} from "@/features/roles/candidate-rejection-reasons";
 import {
   criterionCorrectionsField,
   parseCriterionCorrections,
@@ -83,23 +88,11 @@ const approvalSchema = schema.extend({
   reasonCatalogVersion: z.string(),
   reasonText: z.string(),
 });
-const rejectionCommonKeys = new Set([...keys, "reasonKind", "reasonText"]);
-const rejectionStandardKeys = new Set([
-  ...rejectionCommonKeys,
-  "reasonCode",
-  "reasonCatalogVersion",
-]);
-const rejectionBrainKeys = new Set([
-  ...rejectionCommonKeys,
-  "reasonItemId",
-  "reasonVersionId",
-]);
-const rejectionCommonSchema = schema
-  .extend({
-    reasonKind: z.enum(["standard", "brain", "custom"]),
-    reasonText: z.string(),
-  })
-  .passthrough();
+const rejectionKeys = new Set([...keys, rejectionReasonsField, "reasonText"]);
+const rejectionSchema = schema.extend({
+  [rejectionReasonsField]: z.string(),
+  reasonText: z.string(),
+});
 
 /** Refusals a Member cannot fix by retrying: the switch was understood and
  * declined, so confirming again is a new decision. */
@@ -258,63 +251,35 @@ export async function submitCandidateSwitchToRejected(
   const submitted = Array.from(formData.keys()).filter(
     (key) => !key.startsWith("$ACTION_"),
   );
-  const kind = formData.get("reasonKind");
-  const expectedKeys =
-    kind === "standard"
-      ? rejectionStandardKeys
-      : kind === "brain"
-        ? rejectionBrainKeys
-        : kind === "custom"
-          ? rejectionCommonKeys
-          : null;
   if (
-    expectedKeys === null ||
-    submitted.length !== expectedKeys.size ||
+    submitted.length !== rejectionKeys.size ||
     submitted.some(
-      (key) => !expectedKeys.has(key) || formData.getAll(key).length !== 1,
+      (key) => !rejectionKeys.has(key) || formData.getAll(key).length !== 1,
     )
   )
     return { status: "error", code: "invalid" };
-  const raw = Object.fromEntries(
-    submitted.map((key) => [key, formData.get(key)]),
+  const common = rejectionSchema.safeParse(
+    Object.fromEntries(submitted.map((key) => [key, formData.get(key)])),
   );
-  const common = rejectionCommonSchema.safeParse(raw);
   if (!common.success) return { status: "error", code: "invalid" };
   const criterionCorrections = parseCriterionCorrections(
     common.data.criterionCorrections,
   );
-  if (criterionCorrections === null)
+  const picks = parseRejectionReasons(common.data.rejectionReasons);
+  if (criterionCorrections === null || picks === null)
     return { status: "error", code: "invalid" };
-  let reasonInput;
-  if (common.data.reasonKind === "standard") {
-    if (typeof raw.reasonCode !== "string")
-      return { status: "error", code: "invalid" };
-    reasonInput = {
-      kind: "standard" as const,
-      code: raw.reasonCode,
-      catalogVersion: Number(raw.reasonCatalogVersion),
-      note: common.data.reasonText,
-    };
-  } else if (common.data.reasonKind === "brain") {
-    if (
-      typeof raw.reasonItemId !== "string" ||
-      typeof raw.reasonVersionId !== "string"
-    )
-      return { status: "error", code: "invalid" };
-    reasonInput = {
-      kind: "brain" as const,
-      itemId: raw.reasonItemId,
-      versionId: raw.reasonVersionId,
-      note: common.data.reasonText,
-    };
-  } else {
-    reasonInput = { kind: "custom" as const, text: common.data.reasonText };
-  }
-  const reason = validateCandidateReviewRejectionReason(reasonInput);
+  // A switch to rejected is a rejection: the same reasons, validated by the
+  // same function as a fresh rejection's.
+  const reason = validateCandidateReviewRejectionReasons({
+    reasons: picks,
+    text: common.data.reasonText,
+  });
   if (!reason.ok) return { status: "error", code: "reason" };
   if (
-    common.data.contextFirstReasonCode !==
-    (reason.value.kind === "standard" ? reason.value.code : "")
+    common.data.contextFirstReasonCode !== "" &&
+    !(candidateReviewStandardReasonCodes as readonly string[]).includes(
+      common.data.contextFirstReasonCode,
+    )
   )
     return { status: "error", code: "invalid" };
   if (!options.allowedVersions.includes(common.data.contextSchemaVersion))
@@ -360,20 +325,13 @@ export async function submitCandidateSwitchToRejected(
         ...(decision === undefined ? {} : { existingDecision: decision }),
       };
     }
-    // A Role Brain reason's text is not known here (the command snapshots it
-    // from the item); the dialog fills it from the item it offered.
     saved = Object.freeze({
       action: "reject" as const,
       actorDisplayName: actor.displayName,
       actorMemberId: result.receipt.actorMemberId,
       note: reason.value.kind === "custom" ? null : reason.value.note,
       occurredAt: result.receipt.occurredAt.toISOString(),
-      reasonText:
-        reason.value.kind === "custom"
-          ? reason.value.text
-          : reason.value.kind === "standard"
-            ? candidateReviewStandardReasonLabels[reason.value.code]
-            : null,
+      reasonText: savedReasonText(reason.value),
     });
     return { status: "success", decision: saved };
   } catch {

@@ -1018,6 +1018,9 @@ describe("changing a stored decision", () => {
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
     });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
 
     expect(mocks.switchToRejected).toHaveBeenCalledOnce();
     expect(mocks.reject).not.toHaveBeenCalled();
@@ -1031,8 +1034,9 @@ describe("changing a stored decision", () => {
       expectedLockVersion: "9",
       expectedReviewActionId: reviewActionId,
       profileSnapshotId: reviewable.profileSnapshotId,
-      reasonCode: "too_senior",
-      reasonKind: "standard",
+      rejectionReasons: JSON.stringify([
+        { kind: "standard", code: "too_senior", catalogVersion: 1 },
+      ]),
       resultId: reviewable.resultId,
       roleId,
       runId,
@@ -1045,6 +1049,40 @@ describe("changing a stored decision", () => {
     expect(screen.getByText("Rejected · Too senior")).toBeVisible();
     expect(changeButton("Change to approved")).toBeNull();
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("changes an approval to a rejection with several reasons and a note, saved with Save", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      status: "success",
+      decision: { ...rejectedDecision, note: null },
+    });
+    renderSwitch(approvedRow, approvalOffer);
+    await act(async () => {
+      fireEvent.click(changeButton("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    for (const name of ["Too junior", "Too senior"])
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name }));
+      });
+    fireEvent.change(within(dialog).getByRole("textbox"), {
+      target: { value: "Context" },
+    });
+    expect(mocks.switchToRejected).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
+    const posted = switchSubmission(mocks.switchToRejected);
+    expect(JSON.parse(String(posted.rejectionReasons))).toEqual([
+      { kind: "standard", code: "too_junior", catalogVersion: 1 },
+      { kind: "standard", code: "too_senior", catalogVersion: 1 },
+    ]);
+    expect(posted).toMatchObject({
+      contextFirstReasonCode: "too_junior",
+      expectedReviewActionId: reviewActionId,
+      reasonText: "Context",
+    });
+    expect(posted).not.toHaveProperty("reasonKind");
   });
 
   it("changes a rejection to an approval with tags and a note", async () => {
@@ -1118,6 +1156,9 @@ describe("changing a stored decision", () => {
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
     });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
     expect(switchSubmission(mocks.switchToRejected)).toMatchObject({
       contextPackId: runId,
       contextPackResultId: reviewable.resultId,
@@ -1140,6 +1181,9 @@ describe("changing a stored decision", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not change the decision");
@@ -1221,6 +1265,9 @@ describe("changing a stored decision", () => {
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
     });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    });
     expect(
       await screen.findByText(
         /could not confirm whether the change was recorded/u,
@@ -1272,6 +1319,9 @@ describe("changing a stored decision", () => {
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Too senior" }),
       );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     });
     expect(
       JSON.parse(

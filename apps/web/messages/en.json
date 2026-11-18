@@ -1943,7 +1943,7 @@
               },
               "rejectDialog": {
                 "title": "Why are you changing this to rejected?",
-                "description": "Choose a review standard, a current Role Brain anti-pattern or a custom reason. This rejection replaces the earlier approval, which stays in the history, and takes the candidate out of the Ready pool."
+                "description": "Pick every reason that applies, from the review standards and the current Role Brain anti-patterns, or write a custom one. This rejection replaces the earlier approval, which stays in the history, and takes the candidate out of the Ready pool."
               },
               "errors": {
                 "title": "Could not change the decision",
@@ -1953,8 +1953,8 @@
                 "superseded": "This run has newer results, so a decision on it can't be changed here. The Candidates tab shows where this candidate stands.",
                 "suppressed": "This person is on a do-not-contact list for this Company, so the decision was not changed.",
                 "published": "This candidate is already published to a campaign, so an approval can no longer be changed to a rejection.",
-                "reason": "Pick a reason (between one and three tags for an approval), add a note if you picked Other, and keep the wording under 2,000 characters.",
-                "stale_reason": "The Role Brain reasons changed. Your note is still here; choose a current reason and try again.",
+                "reason": "Pick a reason (between one and three tags for an approval, any number of reasons or a custom one for a rejection), add a note if you picked Other, and keep the wording under 2,000 characters.",
+                "stale_reason": "The Role Brain reasons changed. Your picks and note are still here; check them against the current reasons and try again.",
                 "refused": "This decision can no longer be changed. Reload the candidates to see where it stands.",
                 "unavailable": "We could not confirm whether the change was recorded. Retry this same request to check without creating a duplicate."
               }

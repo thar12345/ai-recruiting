@@ -133,30 +133,34 @@ const approvalForm = (overrides: Readonly<Record<string, string>> = {}) =>
     reasonText: "",
     ...overrides,
   });
+const standardPick = (code: string) => ({
+  catalogVersion: 1,
+  code,
+  kind: "standard",
+});
+const brainPick = {
+  itemId: "00000000-0000-4000-8000-000000000701",
+  kind: "brain",
+  versionId: "00000000-0000-4000-8000-000000000702",
+};
 const rejectionForm = (overrides: Readonly<Record<string, string>> = {}) =>
   form({
     contextFirstReasonCode: "too_senior",
-    reasonCatalogVersion: "1",
-    reasonCode: "too_senior",
-    reasonKind: "standard",
+    rejectionReasons: JSON.stringify([standardPick("too_senior")]),
     reasonText: "",
     ...overrides,
   });
-const brainForm = (overrides: Readonly<Record<string, string>> = {}) => {
-  const submitted = form({
+const brainForm = (overrides: Readonly<Record<string, string>> = {}) =>
+  form({
     contextFirstReasonCode: "",
-    reasonItemId: "00000000-0000-4000-8000-000000000701",
-    reasonKind: "brain",
+    rejectionReasons: JSON.stringify([brainPick]),
     reasonText: "Seen twice",
-    reasonVersionId: "00000000-0000-4000-8000-000000000702",
     ...overrides,
   });
-  return submitted;
-};
 const customForm = (overrides: Readonly<Record<string, string>> = {}) =>
   form({
     contextFirstReasonCode: "",
-    reasonKind: "custom",
+    rejectionReasons: "[]",
     reasonText: "Left the area",
     ...overrides,
   });
@@ -436,10 +440,9 @@ describe("submitCandidateSwitchToRejected", () => {
       correlationId,
       criterionCorrections: [],
       reason: {
-        catalogVersion: 1,
-        code: "too_senior",
-        kind: "standard",
+        kind: "picked",
         note: null,
+        reasons: [{ catalogVersion: 1, code: "too_senior", kind: "standard" }],
       },
     });
     expect(mocks.rejectReviewedCandidate).not.toHaveBeenCalled();
@@ -451,10 +454,15 @@ describe("submitCandidateSwitchToRejected", () => {
     expect(mocks.switchReviewedCandidateToRejected).toHaveBeenLastCalledWith(
       expect.objectContaining({
         reason: {
-          itemId: "00000000-0000-4000-8000-000000000701",
-          kind: "brain",
+          kind: "picked",
           note: "Seen twice",
-          versionId: "00000000-0000-4000-8000-000000000702",
+          reasons: [
+            {
+              itemId: "00000000-0000-4000-8000-000000000701",
+              kind: "brain",
+              versionId: "00000000-0000-4000-8000-000000000702",
+            },
+          ],
         },
       }),
     );
@@ -471,16 +479,69 @@ describe("submitCandidateSwitchToRejected", () => {
     );
   });
 
+  it("sends several reasons mixed across standards and Role Brain items in pick order, with a note", async () => {
+    await expect(
+      submitCandidateSwitchToRejected(
+        rejectionForm({
+          contextFirstReasonCode: "wrong_industry",
+          reasonText: " Context ",
+          rejectionReasons: JSON.stringify([
+            standardPick("wrong_industry"),
+            brainPick,
+            standardPick("too_senior"),
+          ]),
+        }),
+        options,
+      ),
+    ).resolves.toMatchObject({
+      decision: { note: "Context", reasonText: null },
+      status: "success",
+    });
+    expect(mocks.switchReviewedCandidateToRejected).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        context: { ...context, firstReasonCode: "wrong_industry" },
+        reason: {
+          kind: "picked",
+          note: "Context",
+          reasons: [
+            { catalogVersion: 1, code: "wrong_industry", kind: "standard" },
+            brainPick,
+            { catalogVersion: 1, code: "too_senior", kind: "standard" },
+          ],
+        },
+      }),
+    );
+    await expect(
+      submitCandidateSwitchToRejected(
+        rejectionForm({
+          contextFirstReasonCode: "too_junior",
+          rejectionReasons: JSON.stringify([
+            standardPick("too_junior"),
+            standardPick("too_senior"),
+          ]),
+        }),
+        options,
+      ),
+    ).resolves.toMatchObject({
+      decision: { note: null, reasonText: "Too junior; Too senior" },
+      status: "success",
+    });
+  });
+
   it.each([
-    ["no reason kind", { reasonKind: "" }],
+    ["no reason list", { rejectionReasons: "" }],
+    [
+      "the single-reason fields of an earlier build",
+      { reasonKind: "standard", reasonCode: "too_senior" },
+    ],
     [
       "a form that still names a disposition",
       { expectedReviewDisposition: "pending" },
     ],
     ["another surface's context version", { contextSchemaVersion: "2" }],
     [
-      "a first reason that is not the pick",
-      { contextFirstReasonCode: "too_junior" },
+      "a first reason that is not a standard's code",
+      { contextFirstReasonCode: "strong_trajectory" },
     ],
     ["a missing fence", { expectedReviewActionId: "" }],
   ])(
@@ -497,9 +558,30 @@ describe("submitCandidateSwitchToRejected", () => {
   it.each([
     [
       "a standard code outside the catalogue",
-      { reasonCode: "invented", contextFirstReasonCode: "invented" },
+      {
+        contextFirstReasonCode: "invented",
+        rejectionReasons: JSON.stringify([standardPick("invented")]),
+      },
     ],
-    ["a standards version of 2", { reasonCatalogVersion: "2" }],
+    [
+      "a standards version of 2",
+      {
+        rejectionReasons: JSON.stringify([
+          { catalogVersion: 2, code: "too_senior", kind: "standard" },
+        ]),
+      },
+    ],
+    [
+      "a repeated reason",
+      {
+        rejectionReasons: JSON.stringify([
+          standardPick("too_senior"),
+          standardPick("too_senior"),
+        ]),
+      },
+    ],
+    ["a note with no reason", { rejectionReasons: "[]", reasonText: "" }],
+    ["a note over 2,000 characters", { reasonText: "x".repeat(2_001) }],
     ["custom wording that is blank", null],
   ])("answers a reason problem for %s", async (_label, extra) => {
     const submitted =

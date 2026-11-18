@@ -958,16 +958,35 @@ test.describe("changing a decision in the pack panel", () => {
     await page.screenshot({
       path: testInfo.outputPath("pack-panel-desktop-1440-change-dialog.png"),
     });
+    // A switch to rejected takes the reasons of a fresh rejection, and saves
+    // with Save rather than on a pick.
     await rejectDialog
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
+    await rejectDialog
+      .getByRole("button", { name: rejection.standards.too_junior })
+      .click();
+    await expect(rejectDialog).toBeVisible();
+    await rejectDialog.getByRole("button", { name: rejection.save }).click();
     await expect(rejectDialog).toBeHidden();
     await switched;
     await expect(
       detailOf(region, "Match Person 1").getByText(
-        `Rejected \u00b7 ${rejection.standards.too_senior}`,
+        `Rejected \u00b7 ${rejection.standards.too_senior}; ${rejection.standards.too_junior}`,
       ),
     ).toBeVisible();
+    const switchedFeedback = await readNewestRejectionFeedback(roleId);
+    expect(switchedFeedback).toMatchObject({
+      linked: true,
+      reasonCode: "too_senior",
+    });
+    expect(switchedFeedback?.snapshot).toMatchObject({
+      schemaVersion: 2,
+      sourceText: "Too senior; Too junior",
+    });
+    expect(
+      switchedFeedback?.snapshot.reasons.map((reason) => reason.code),
+    ).toEqual(["too_senior", "too_junior"]);
 
     expect(
       await readCandidateDecisionChainByFullName(roleId, "Match Person 1"),
@@ -1054,6 +1073,7 @@ test.describe("changing a decision in the pack panel", () => {
     await rejectDialog
       .getByRole("button", { name: rejection.standards.too_senior })
       .click();
+    await rejectDialog.getByRole("button", { name: rejection.save }).click();
     const alert = region.getByRole("alert");
     await expect(alert).toContainText(switchCopy.errors.title);
     await expect(alert).toContainText(switchCopy.errors.published);

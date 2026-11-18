@@ -688,8 +688,11 @@ wasReplayed}` the search tool's proposal settles with.
   continuation's carried rows have no review action of their own. A rejection
   that cites several reasons (a version 2 snapshot lists them in `reasons`)
   adds one to the count of each reason it cites and one to its decision, so the
-  reason counts can total more than the rejections. A version 1 snapshot cites
-  its one top-level reason. The model
+  reason counts can total more than the rejections. A decision that a later
+  switch between rejected and approved supersedes is not counted, so a switched
+  person counts once, by the decision that stands, and the reasons of a
+  superseded rejection are not counted. A version 1 snapshot cites its one
+  top-level reason. The model
   sees at most five Role Brain reasons, each cut to 400 bytes of JSON so that
   multi-byte text stays under the runner's model output limit.
 - `sourcing_update_brief` returns a `change` when its save changed an answer the

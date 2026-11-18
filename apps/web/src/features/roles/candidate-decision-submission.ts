@@ -268,7 +268,7 @@ export async function submitCandidateApproval(
 /** The words saved for a rejection. A Role Brain reason's text is not known
  * here (the command snapshots it from the item), so a rejection that cites one
  * has none and the dialog fills it from the items it offered. */
-function savedReasonText(
+export function savedReasonText(
   reason: CandidateReviewRejectionReasons,
 ): string | null {
   if (reason.kind === "custom") return reason.text;
