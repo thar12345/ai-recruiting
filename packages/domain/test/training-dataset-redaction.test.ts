@@ -1298,6 +1298,109 @@ describe("closed-key projections", () => {
     );
   });
 
+  it("keeps every reason of a multi-reason rejection as codes and pseudonymised ids", () => {
+    const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+    const item = "00000000-0000-4000-8000-000000000301";
+    const version = "00000000-0000-4000-8000-000000000302";
+    const filtered = filterTrainingDatasetStructuredFeedback(
+      {
+        schemaVersion: 2,
+        sourceKind: "standard",
+        sourceCode: "too_senior",
+        sourceCatalogVersion: 1,
+        sourceItemId: null,
+        sourceVersionId: null,
+        sourceStableKey: null,
+        sourceText: "Too senior; Agency only background",
+        note: "A note that names someone",
+        reasons: [
+          {
+            kind: "standard",
+            code: "too_senior",
+            catalogVersion: 1,
+            itemId: null,
+            versionId: null,
+            stableKey: null,
+            text: "Too senior",
+          },
+          {
+            kind: "brain",
+            code: null,
+            catalogVersion: null,
+            itemId: item,
+            versionId: version,
+            stableKey: "agency_only",
+            text: "Agency only background",
+          },
+        ],
+      },
+      pseudonymize,
+    );
+    expect(filtered).toEqual({
+      schemaVersion: 2,
+      sourceKind: "standard",
+      sourceCode: "too_senior",
+      sourceCatalogVersion: 1,
+      sourceItemId: null,
+      sourceVersionId: null,
+      reasons: [
+        {
+          kind: "standard",
+          code: "too_senior",
+          catalogVersion: 1,
+          itemId: null,
+          versionId: null,
+        },
+        {
+          kind: "brain",
+          code: null,
+          catalogVersion: null,
+          itemId: pseudonymize("brain_item", item),
+          versionId: pseudonymize("brain_version", version),
+        },
+      ],
+    });
+    expect(JSON.stringify(filtered)).not.toContain("agency_only");
+    expect(JSON.stringify(filtered)).not.toContain("names someone");
+  });
+
+  it("nulls what is not a code or an id in a rejection's reasons and drops what is not a pick", () => {
+    const pseudonymize = createTrainingDatasetPseudonymizer(hmac);
+    expect(
+      filterTrainingDatasetStructuredFeedback(
+        {
+          reasons: [
+            "free text",
+            {
+              kind: "Brain Item",
+              code: "has spaces",
+              catalogVersion: 0,
+              itemId: "not-an-id",
+              versionId: 7,
+            },
+          ],
+        },
+        pseudonymize,
+      ),
+    ).toEqual({
+      reasons: [
+        {
+          kind: null,
+          code: null,
+          catalogVersion: null,
+          itemId: null,
+          versionId: null,
+        },
+      ],
+    });
+    expect(
+      filterTrainingDatasetStructuredFeedback(
+        { reasons: "too_senior" },
+        pseudonymize,
+      ),
+    ).toEqual({ reasons: null });
+  });
+
   it("keeps only the judge projection version and settlement hash", () => {
     expect(
       Object.keys(

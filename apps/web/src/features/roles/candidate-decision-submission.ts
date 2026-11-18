@@ -365,7 +365,26 @@ export async function submitCandidateRejection(
       actorMemberId: actor.id,
       actorAuthUserId: actor.authUserId,
       correlationId: randomUUID(),
-      reason: reason.value,
+      reason:
+        reason.value.kind === "custom"
+          ? reason.value
+          : {
+              kind: "picked",
+              reasons: [
+                reason.value.kind === "standard"
+                  ? {
+                      kind: "standard",
+                      code: reason.value.code,
+                      catalogVersion: reason.value.catalogVersion,
+                    }
+                  : {
+                      kind: "brain",
+                      itemId: reason.value.itemId,
+                      versionId: reason.value.versionId,
+                    },
+              ],
+              note: reason.value.note,
+            },
     });
     if (result.outcome !== "rejected" && result.outcome !== "replayed") {
       if (result.outcome === "actor_forbidden")

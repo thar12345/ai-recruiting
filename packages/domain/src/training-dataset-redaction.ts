@@ -1437,10 +1437,13 @@ function positiveInteger(value: unknown): number | null {
 /**
  * `feedback_events.structured_feedback_json` reduced to codes and ids:
  * `schemaVersion, sourceKind, sourceCode, sourceCatalogVersion, sourceItemId,
- * sourceVersionId, tags, reasonCodes`, each present only when the source
- * carries it. Brain item and version ids are pseudonymised; `sourceText`,
- * `note`, `sourceStableKey`, `reasonLabels` and any other key are dropped, and
- * a value that is not a code is nulled.
+ * sourceVersionId, reasons, tags, reasonCodes`, each present only when the
+ * source carries it. `reasons`, the picks of a version 2 rejection in pick
+ * order, keeps each pick's `kind, code, catalogVersion, itemId, versionId`.
+ * Brain item and version ids are pseudonymised, in `reasons` as at the top
+ * level; `sourceText`, `note`, `sourceStableKey`, `reasonLabels`, a pick's
+ * `stableKey` and `text`, and any other key are dropped, and a value that is
+ * not a code is nulled.
  */
 export function filterTrainingDatasetStructuredFeedback(
   json: unknown,
@@ -1455,6 +1458,20 @@ export function filterTrainingDatasetStructuredFeedback(
     typeof value === "string" && uuidPattern.test(value)
       ? pseudonymize(scope, value)
       : null;
+  const reasonPicks = (value: unknown): readonly unknown[] | null => {
+    if (!Array.isArray(value)) return null;
+    return Object.freeze(
+      value.filter(isRecord).map((pick) =>
+        Object.freeze({
+          kind: feedbackCode(pick.kind),
+          code: feedbackCode(pick.code),
+          catalogVersion: positiveInteger(pick.catalogVersion),
+          itemId: pseudonymOrNull("brain_item", pick.itemId),
+          versionId: pseudonymOrNull("brain_version", pick.versionId),
+        }),
+      ),
+    );
+  };
   const projections: readonly (readonly [
     string,
     (value: unknown) => unknown,
@@ -1465,6 +1482,7 @@ export function filterTrainingDatasetStructuredFeedback(
     ["sourceCatalogVersion", positiveInteger],
     ["sourceItemId", (value) => pseudonymOrNull("brain_item", value)],
     ["sourceVersionId", (value) => pseudonymOrNull("brain_version", value)],
+    ["reasons", reasonPicks],
     ["tags", feedbackCodes],
     ["reasonCodes", feedbackCodes],
   ];

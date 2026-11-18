@@ -812,9 +812,8 @@ describe("submitCandidateRejection", () => {
         note: " Context ",
       }),
       {
-        kind: "standard",
-        code: "too_senior",
-        catalogVersion: 1,
+        kind: "picked",
+        reasons: [{ kind: "standard", code: "too_senior", catalogVersion: 1 }],
         note: "Context",
       },
       { reasonText: "Too senior", note: "Context" },
@@ -824,9 +823,10 @@ describe("submitCandidateRejection", () => {
       "standard without a note",
       rejectionForm({ kind: "standard", code: "wrong_industry" }),
       {
-        kind: "standard",
-        code: "wrong_industry",
-        catalogVersion: 1,
+        kind: "picked",
+        reasons: [
+          { kind: "standard", code: "wrong_industry", catalogVersion: 1 },
+        ],
         note: null,
       },
       { reasonText: "Wrong industry", note: null },
@@ -841,9 +841,10 @@ describe("submitCandidateRejection", () => {
         note: "Because",
       }),
       {
-        kind: "brain",
-        itemId: brainItemId,
-        versionId: brainVersionId,
+        kind: "picked",
+        reasons: [
+          { kind: "brain", itemId: brainItemId, versionId: brainVersionId },
+        ],
         note: "Because",
       },
       { reasonText: null, note: "Because" },

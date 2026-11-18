@@ -200,9 +200,10 @@ select is(
        where attribute.attrelid = constraint_row.conrelid and attribute.attname = 'kind'
          and attribute.attnum = any(constraint_row.conkey))),
   array['feedback_events_candidate_reason_source_check', 'feedback_events_copy_redraft_pointer_check',
-    'feedback_events_cpl_approval_shape_check', 'feedback_events_draft_regenerate_pointer_check', 'feedback_events_reason_check',
+    'feedback_events_cpl_approval_shape_check', 'feedback_events_cpl_rejection_v2_shape_check',
+    'feedback_events_draft_regenerate_pointer_check', 'feedback_events_reason_check',
     'feedback_events_triage_decline_member_check'],
-  'every kind-dependent check on feedback_events was restored, plus the two new ones and PRO-346''s approval shape check');
+  'every kind-dependent check on feedback_events was restored, plus the two new ones, PRO-346''s approval shape check and PRO-518''s rejection shape check');
 
 -- The Strategy and Sourcing removal dropped the strategy_edit schema check and
 -- both strategy_edit partial unique indexes, so the swap captures three
