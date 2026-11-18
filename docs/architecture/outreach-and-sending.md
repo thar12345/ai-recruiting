@@ -9,6 +9,9 @@ after capture is in [triage.md](triage.md).
 
 1. **Ready pool.** Candidacies with `current_pipeline_state = 'cpl_approved'`
    form a Role's Ready pool. The index `candidacies_ready_pool_idx` supports it.
+   A Member can switch an approved candidate to rejected while it is in the
+   pool, which removes it; once it is published the switch is refused
+   (`candidate_published`). Switching a rejected candidate to approved adds it.
    The web loads it with `loadReadyPoolAction` in
    `apps/web/src/features/outreach/publish-selection-actions.ts`.
 2. **Publish.** `publishCampaignMembersAction` in

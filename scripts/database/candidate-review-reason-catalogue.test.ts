@@ -13,8 +13,8 @@ import {
 
 /**
  * PRO-346. The review reason catalogue is written in the domain package and,
- * as SQL literals, in the approval and rejection doors and the review facets
- * door. Nothing generates one from the other, so this test reads the newest
+ * as SQL literals, in the approval and rejection doors, the two PRO-527 switch
+ * doors and the review facets door. Nothing generates one from the other, so this test reads the newest
  * migration that defines each literal and fails when it differs from the
  * domain list, version or English label.
  */
@@ -83,7 +83,7 @@ test("the approval door's tag literal and English labels match the domain catalo
 
 test("the rejection door's standards and labels match the domain catalogue", async () => {
   const { sql } = await newestMigrationContaining(
-    "reject_reviewed_candidate(",
+    "create function private.reject_reviewed_candidate(",
     "p_reason_code not in (",
   );
   const list = /p_reason_code not in \(([^)]*)\)/u.exec(sql);
@@ -125,4 +125,60 @@ test("the review facets door offers the domain's rejection standards at their ve
   assert.deepEqual(quotedList(list[1]!), [
     ...candidateReviewStandardReasonCodes,
   ]);
+});
+
+test("the switch to approved door's tag literal, labels and version match the domain catalogue", async () => {
+  const { sql } = await newestMigrationContaining(
+    "create function private.switch_reviewed_candidate_to_approved(",
+    "$approval_codes$",
+  );
+  const literal = /\$approval_codes\$([a-z_,]+)\$approval_codes\$/u.exec(sql);
+  assert.ok(literal, "the approval code literal is present");
+  assert.deepEqual(literal[1]!.split(","), [
+    ...candidateReviewApprovalReasonCodes,
+  ]);
+  const labelCase =
+    /case picked\.code (when 'strong_trajectory'[\s\S]*?) end,/u.exec(sql);
+  assert.ok(labelCase, "the approval label case is present");
+  assert.deepEqual(
+    labelPairs(labelCase[1]!),
+    candidateReviewApprovalReasonLabels,
+  );
+  assert.match(
+    sql,
+    new RegExp(
+      `p_reason_catalog_version is distinct from ${candidateReviewReasonCatalogVersion}\\b`,
+      "u",
+    ),
+  );
+  assert.match(
+    sql,
+    new RegExp(`'sourceCatalogVersion',p_reason_catalog_version`, "u"),
+  );
+});
+
+test("the switch to rejected door's standards, labels and version match the domain catalogue", async () => {
+  const { sql } = await newestMigrationContaining(
+    "create function private.switch_reviewed_candidate_to_rejected(",
+    "p_reason_code not in (",
+  );
+  const list = /p_reason_code not in \(([^)]*)\)/u.exec(sql);
+  assert.ok(list, "the rejection standards literal is present");
+  assert.deepEqual(quotedList(list[1]!), [
+    ...candidateReviewStandardReasonCodes,
+  ]);
+  const labelCase =
+    /source_text:=case p_reason_code (when [\s\S]*?) end;/u.exec(sql);
+  assert.ok(labelCase, "the rejection label case is present");
+  assert.deepEqual(
+    labelPairs(labelCase[1]!),
+    candidateReviewStandardReasonLabels,
+  );
+  assert.match(
+    sql,
+    new RegExp(
+      `p_reason_catalog_version is distinct from ${candidateReviewRejectionStandardsVersion}\\b`,
+      "u",
+    ),
+  );
 });

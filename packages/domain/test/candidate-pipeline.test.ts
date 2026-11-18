@@ -29,8 +29,8 @@ const expectedGraph: Readonly<
 > = Object.freeze({
   client_approved: ["client_passed", "introduced"],
   client_passed: ["client_approved"],
-  cpl_approved: ["published"],
-  cpl_rejected: [],
+  cpl_approved: ["published", "cpl_rejected"],
+  cpl_rejected: ["cpl_approved"],
   hired: [],
   in_sequence: ["replied"],
   interviewing: ["offer", "rejected_by_client"],
@@ -51,6 +51,17 @@ const expectedGraph: Readonly<
  */
 const legalPaths: readonly (readonly CandidatePipelineState[])[] = [
   ["surfaced", "cpl_rejected"],
+  ["surfaced", "cpl_rejected", "cpl_approved"],
+  ["surfaced", "cpl_approved", "cpl_rejected", "cpl_approved", "cpl_rejected"],
+  [
+    "surfaced",
+    "cpl_rejected",
+    "cpl_approved",
+    "published",
+    "replied",
+    "submitted",
+    "introduced",
+  ],
   [
     "surfaced",
     "cpl_approved",
@@ -162,6 +173,16 @@ const legalPaths: readonly (readonly CandidatePipelineState[])[] = [
   ],
 ];
 
+function isDecisionSwitch(
+  from: CandidatePipelineState,
+  to: CandidatePipelineState,
+): boolean {
+  return (
+    (from === "cpl_approved" && to === "cpl_rejected") ||
+    (from === "cpl_rejected" && to === "cpl_approved")
+  );
+}
+
 function reasonFor(to: CandidatePipelineState): string | null {
   return candidateTransitionRequiresReason(to) ? "Already an AE." : null;
 }
@@ -211,16 +232,27 @@ describe("candidate pipeline graph", () => {
     }
   });
 
-  it("keeps rejection and the three post-introduction outcomes terminal while either client decision can be corrected", () => {
+  it("keeps the three post-introduction outcomes terminal while either review decision and either client decision can be corrected", () => {
     const terminal = candidatePipelineStates.filter(
       isTerminalCandidatePipelineState,
     );
-    expect(terminal).toEqual([
-      "cpl_rejected",
-      "hired",
-      "offer_declined",
-      "rejected_by_client",
-    ]);
+    expect(terminal).toEqual(["hired", "offer_declined", "rejected_by_client"]);
+  });
+
+  it("lets a review decision change only before publication", () => {
+    expect(isLegalCandidateTransition("cpl_approved", "cpl_rejected")).toBe(
+      true,
+    );
+    expect(isLegalCandidateTransition("cpl_rejected", "cpl_approved")).toBe(
+      true,
+    );
+    for (const later of candidatePipelineStates.filter(
+      (state) => !["surfaced", "cpl_approved", "cpl_rejected"].includes(state),
+    )) {
+      expect(isLegalCandidateTransition(later, "cpl_rejected")).toBe(false);
+      expect(isLegalCandidateTransition(later, "cpl_approved")).toBe(false);
+    }
+    expect(isLegalCandidateTransition("cpl_rejected", "published")).toBe(false);
   });
 
   it("reaches every state from the initial state", () => {
@@ -249,14 +281,18 @@ describe("evaluateCandidateTransition", () => {
         const from = path[index - 1];
         const to = path[index];
         if (from === undefined || to === undefined) throw new Error("bad path");
+        const sourceId =
+          to === "published" || isDecisionSwitch(from, to)
+            ? "22222222-2222-4222-8222-222222222222"
+            : null;
+        const sourceType =
+          to === "published" ? "campaign_membership" : "review_action";
         const result = evaluateCandidateTransition({
           actor: member,
           from,
           reason: reasonFor(to),
-          sourceId:
-            to === "published" ? "22222222-2222-4222-8222-222222222222" : null,
-          sourceType:
-            to === "published" ? "campaign_membership" : "review_action",
+          sourceId,
+          sourceType,
           to,
         });
         expect(result).toEqual({
@@ -265,12 +301,8 @@ describe("evaluateCandidateTransition", () => {
             actor: member,
             from,
             reason: reasonFor(to),
-            sourceId:
-              to === "published"
-                ? "22222222-2222-4222-8222-222222222222"
-                : null,
-            sourceType:
-              to === "published" ? "campaign_membership" : "review_action",
+            sourceId,
+            sourceType,
             to,
           },
         });
@@ -403,6 +435,62 @@ describe("evaluateCandidateTransition", () => {
       });
     },
   );
+
+  it.each([
+    { sourceType: "review_action", sourceId: null },
+    { sourceType: "review_action", sourceId: " " },
+    {
+      sourceType: "campaign_membership",
+      sourceId: "22222222-2222-4222-8222-222222222222",
+    },
+    {
+      sourceType: "slack_decision",
+      sourceId: "22222222-2222-4222-8222-222222222222",
+    },
+  ])(
+    "refuses a change of review decision without a review action source: $sourceType/$sourceId",
+    (source) => {
+      for (const [from, to] of [
+        ["cpl_approved", "cpl_rejected"],
+        ["cpl_rejected", "cpl_approved"],
+      ] as const) {
+        expect(
+          evaluateCandidateTransition({
+            actor: member,
+            from,
+            to,
+            reason: "Changed my mind.",
+            ...source,
+          }),
+        ).toEqual({
+          ok: false,
+          error: {
+            kind: "validation",
+            code: "candidate_transition_source_required",
+          },
+        });
+      }
+    },
+  );
+
+  it("still needs a reason to move a candidate back to rejected", () => {
+    expect(
+      evaluateCandidateTransition({
+        actor: member,
+        from: "cpl_approved",
+        to: "cpl_rejected",
+        reason: " ",
+        sourceId: "22222222-2222-4222-8222-222222222222",
+        sourceType: "review_action",
+      }),
+    ).toEqual({
+      ok: false,
+      error: {
+        kind: "validation",
+        code: "candidate_transition_reason_required",
+      },
+    });
+  });
 
   it("requires a source type so every event stays attributable", () => {
     expect(

@@ -222,6 +222,92 @@ async function approve(
   );
 }
 
+type Decision = { action: string; lock: string };
+
+async function currentDecision(
+  owner: Client,
+  f: Fixture,
+  i: number,
+): Promise<Decision> {
+  const result = await owner.query<{ action: string; lock: string }>(
+    `select ca.lock_version::text lock,
+      (select ra.id::text from app.review_actions ra
+        where ra.candidacy_id=ca.id and ra.action in ('approve','reject')
+          and not exists (select 1 from app.review_actions s where s.supersedes_review_action_id=ra.id)) action
+     from app.candidacies ca where ca.id=$1`,
+    [f.candidacies[i]],
+  );
+  return result.rows[0]!;
+}
+
+async function switchToApproved(
+  db: Client,
+  f: Fixture,
+  i: number,
+  current: Decision,
+  actor = 0,
+  key = randomUUID(),
+) {
+  return db.query<{ outcome: string }>(
+    "select outcome from private.switch_reviewed_candidate_to_approved($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,null,array['strong_trajectory'],2,null,null)",
+    [
+      f.members[actor],
+      f.auth[actor],
+      f.role,
+      f.run,
+      f.results[i],
+      f.candidacies[i],
+      f.profiles[i],
+      f.strategy,
+      current.lock,
+      current.action,
+      key,
+      randomUUID(),
+    ],
+  );
+}
+
+async function switchToRejected(
+  db: Client,
+  f: Fixture,
+  i: number,
+  current: Decision,
+  actor = 0,
+  key = randomUUID(),
+) {
+  return db.query<{ outcome: string }>(
+    "select outcome from private.switch_reviewed_candidate_to_rejected($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'standard','too_senior',1,null,null,null,null,null)",
+    [
+      f.members[actor],
+      f.auth[actor],
+      f.role,
+      f.run,
+      f.results[i],
+      f.candidacies[i],
+      f.profiles[i],
+      f.strategy,
+      current.lock,
+      current.action,
+      key,
+      randomUUID(),
+    ],
+  );
+}
+
+async function publish(db: Client, f: Fixture, i: number) {
+  return db.query<{ outcome: string; published_count: number | null }>(
+    "select outcome,published_count from private.publish_campaign_members($1::uuid,$2::uuid,$3::uuid,$4::uuid[],$5::text,$6::uuid)",
+    [
+      f.members[0],
+      f.auth[0],
+      f.role,
+      [f.candidacies[i]],
+      randomUUID(),
+      randomUUID(),
+    ],
+  );
+}
+
 async function requireBlockedBy(
   observer: Client,
   blocked: number,
@@ -448,6 +534,177 @@ async function main(): Promise<void> {
       residue.rows[0]?.losing_action_count !== "0"
     )
       throw new Error("candidate decision race residue check failed");
+    // PRO-527: switching a decision between rejected and approved. Results
+    // 9 to 14 were not touched by the races above, so the residue counts
+    // checked there stay valid and these races check their own.
+    for (const index of [9, 10, 11, 12])
+      if ((await approve(a, fixture, index, 0)).rows[0]?.outcome !== "approved")
+        throw new Error("switch fixture approval failed");
+    if ((await reject(a, fixture, 14, 0)).rows[0]?.outcome !== "rejected")
+      throw new Error("switch fixture rejection failed");
+
+    // The same key from two sessions switches once and replays once.
+    const sameKey = randomUUID();
+    const sameCurrent = await currentDecision(owner, fixture, 9);
+    await a.query("begin");
+    const firstSwitch = await switchToRejected(
+      a,
+      fixture,
+      9,
+      sameCurrent,
+      0,
+      sameKey,
+    );
+    const secondSwitch = switchToRejected(
+      b,
+      fixture,
+      9,
+      sameCurrent,
+      0,
+      sameKey,
+    );
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [firstSwitch.rows[0]?.outcome, (await secondSwitch).rows[0]?.outcome]
+        .sort()
+        .join() !== "rejected,replayed"
+    )
+      throw new Error("same-key switch race failed");
+
+    // Two Members switch the same rejected candidate: one wins, the other is
+    // fenced out by the decision it saw.
+    const rejectedCurrent = await currentDecision(owner, fixture, 14);
+    await a.query("begin");
+    const firstMember = await switchToApproved(
+      a,
+      fixture,
+      14,
+      rejectedCurrent,
+      0,
+    );
+    const secondMember = switchToApproved(b, fixture, 14, rejectedCurrent, 1);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [firstMember.rows[0]?.outcome, (await secondMember).rows[0]?.outcome]
+        .sort()
+        .join() !== "approved,state_conflict"
+    )
+      throw new Error("two-member switch race failed");
+
+    // A switch and a decide door over the same approved candidate: the
+    // decide door finds the Candidacy already decided.
+    const decideCurrent = await currentDecision(owner, fixture, 10);
+    await a.query("begin");
+    const switchWins = await switchToRejected(a, fixture, 10, decideCurrent, 0);
+    const decideLoses = reject(b, fixture, 10, 1);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      [switchWins.rows[0]?.outcome, (await decideLoses).rows[0]?.outcome]
+        .sort()
+        .join() !== "rejected,state_conflict"
+    )
+      throw new Error("switch-versus-decide race failed");
+
+    // Publishing hands the Candidacy to a campaign. Whichever of publish and
+    // a switch to rejected takes the Candidacy first decides the outcome.
+    const campaign = randomUUID(),
+      campaignVersion = randomUUID();
+    await owner.query("begin");
+    await owner.query("set constraints all deferred");
+    await owner.query(
+      "insert into app.campaigns(id,company_id,role_id,created_by_member_id) values($1,$2,$3,$4)",
+      [campaign, fixture.company, fixture.role, fixture.members[0]],
+    );
+    await owner.query(
+      "insert into app.campaign_versions(id,campaign_id,company_id,version_number,schema_version,created_by_member_id,origin,content_hash) values($1,$2,$3,1,1,$4,'cpl_edited',repeat('a',64))",
+      [campaignVersion, campaign, fixture.company, fixture.members[0]],
+    );
+    await owner.query(
+      "insert into app.campaign_steps(campaign_version_id,position,day_offset,subject_template,body_template,template_variables_json) values($1,1,0,'Synthetic subject','<p>Synthetic opening.</p>','[]'),($1,2,3,null,'<p>Synthetic follow-up.</p>','[]')",
+      [campaignVersion],
+    );
+    await owner.query(
+      "update app.campaigns set current_version_id=$2,client_reviewed_version_id=$2,client_reviewed_by_member_id=$3,client_reviewed_at=now() where id=$1",
+      [campaign, campaignVersion, fixture.members[0]],
+    );
+    await owner.query("commit");
+
+    const publishFirstCurrent = await currentDecision(owner, fixture, 11);
+    await a.query("begin");
+    const publishWins = await publish(a, fixture, 11);
+    const switchLoses = switchToRejected(
+      b,
+      fixture,
+      11,
+      publishFirstCurrent,
+      1,
+    );
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      publishWins.rows[0]?.published_count !== 1 ||
+      (await switchLoses).rows[0]?.outcome !== "candidate_published"
+    )
+      throw new Error("publish-versus-switch publish-winner race failed");
+
+    const switchFirstCurrent = await currentDecision(owner, fixture, 12);
+    await a.query("begin");
+    const switchBeatsPublish = await switchToRejected(
+      a,
+      fixture,
+      12,
+      switchFirstCurrent,
+      0,
+    );
+    const publishLoses = publish(b, fixture, 12);
+    await requireBlockedBy(owner, bPid, aPid);
+    await a.query("commit");
+    if (
+      switchBeatsPublish.rows[0]?.outcome !== "rejected" ||
+      (await publishLoses).rows[0]?.published_count !== 0
+    )
+      throw new Error("publish-versus-switch switch-winner race failed");
+
+    const switched = await owner.query<{
+      broken_count: string;
+      losing_member_count: string;
+      mismatched_count: string;
+      original_count: string;
+      published_state: string;
+    }>(
+      `select
+        (select count(*)::text from app.candidacies ca
+          where ca.id=any($1::uuid[])
+            and (select count(*) from app.review_actions ra
+              where ra.candidacy_id=ca.id and ra.action in ('approve','reject')
+                and not exists (select 1 from app.review_actions s where s.supersedes_review_action_id=ra.id)) <> 1) broken_count,
+        (select count(*)::text from app.review_actions
+          where candidacy_id=any($1::uuid[]) and actor_member_id=$3 and supersedes_review_action_id is not null) losing_member_count,
+        (select count(*)::text from app.review_actions ra
+          join app.candidacies ca on ca.id=ra.candidacy_id
+          where ca.id=any($1::uuid[]) and ca.id<>$2 and ra.action in ('approve','reject')
+            and not exists (select 1 from app.review_actions s where s.supersedes_review_action_id=ra.id)
+            and ca.current_pipeline_state::text <> case ra.action when 'approve' then 'cpl_approved' else 'cpl_rejected' end) mismatched_count,
+        (select count(*)::text from app.review_actions ra
+          where ra.candidacy_id=any($1::uuid[]) and ra.supersedes_review_action_id is null) original_count,
+        (select current_pipeline_state::text from app.candidacies where id=$2) published_state`,
+      [
+        [9, 10, 11, 12, 14].map((i) => fixture!.candidacies[i]),
+        fixture.candidacies[11],
+        fixture.members[1],
+      ],
+    );
+    if (
+      switched.rows[0]?.broken_count !== "0" ||
+      switched.rows[0]?.losing_member_count !== "0" ||
+      switched.rows[0]?.mismatched_count !== "0" ||
+      switched.rows[0]?.original_count !== "5" ||
+      switched.rows[0]?.published_state !== "published"
+    )
+      throw new Error("candidate decision switch race residue check failed");
     process.stdout.write("Candidate review concurrency verification passed.\n");
   } finally {
     await owner.query("rollback").catch(() => undefined);

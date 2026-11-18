@@ -23,9 +23,12 @@ export const packPanelIds = Object.freeze({
   thread: "00000000-0000-4000-8000-000000000e04",
   toolCall: "00000000-0000-4000-8000-000000000e07",
   turn: "00000000-0000-4000-8000-000000000e08",
-  /** Result ids are 000000000e2n; their Candidacies are 000000000e3n. */
+  /** Result ids are 000000000e2n; their Candidacies are 000000000e3n and the
+   * review actions they stand on are 000000000e4n. */
   candidacy: (index: number) =>
     `00000000-0000-4000-8000-000000000e3${index.toString(16)}`,
+  reviewAction: (index: number) =>
+    `00000000-0000-4000-8000-000000000e4${index.toString(16)}`,
   result: (index: number) =>
     `00000000-0000-4000-8000-000000000e2${index.toString(16)}`,
 });
@@ -121,6 +124,8 @@ export type PackPanelRowOptions = Readonly<{
   evidence?: SourcingChecklistEvidence;
   photoUrl?: string | null;
   reviewable?: boolean;
+  /** A decided row the database says can be changed to the other decision. */
+  switchable?: boolean;
   unavailableReason?: "suppressed" | null;
 }>;
 
@@ -141,6 +146,14 @@ export function packPanelRowFixture(
     checklistEvidence,
     currentCompanyName: person[2],
     currentTitle: person[1],
+    decisionSwitch:
+      decided && options.switchable === true
+        ? {
+            action: options.decision,
+            candidacyLockVersion: "1",
+            reviewActionId: packPanelIds.reviewAction(index),
+          }
+        : null,
     displayedScore: 90 - index,
     eligibility: "eligible",
     evaluatedScore: 90 - index,

@@ -2258,6 +2258,26 @@ export {
   type LoadUnfinishedCandidateReviewRunsOutcome,
 } from "./candidate-review.ts";
 export {
+  candidateDecisionSwitchesMaximumResultIds,
+  candidateDecisionSwitchUnavailableReasons,
+  loadCandidateDecisionSwitches,
+  switchReviewedCandidateToApproved,
+  switchReviewedCandidateToRejected,
+  type CandidateDecisionSwitchCommand,
+  type CandidateDecisionSwitchPort,
+  type CandidateDecisionSwitchReceipt,
+  type CandidateDecisionSwitchRow,
+  type CandidateDecisionSwitchToApprovedRefusal,
+  type CandidateDecisionSwitchToRejectedRefusal,
+  type CandidateDecisionSwitchUnavailableReason,
+  type LoadCandidateDecisionSwitchesCommand,
+  type LoadCandidateDecisionSwitchesOutcome,
+  type SwitchReviewedCandidateToApprovedCommand,
+  type SwitchReviewedCandidateToApprovedOutcome,
+  type SwitchReviewedCandidateToRejectedCommand,
+  type SwitchReviewedCandidateToRejectedOutcome,
+} from "./candidate-decision-switch.ts";
+export {
   loadRoleCandidateStages,
   recordCandidateStage,
   type CandidateStageActor,

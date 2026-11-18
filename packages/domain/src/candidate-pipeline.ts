@@ -108,10 +108,15 @@ export const initialCandidatePipelineState = "surfaced" as const;
  * The complete legal graph. It is forward-only on purpose: a mistaken move is
  * corrected by a new, explicitly modelled edge rather than by silently walking
  * the pipeline backwards, which would make the event log stop explaining what
- * happened. A marked client correction adds the explicit
- * `client_passed -> client_approved` and `client_approved -> client_passed`
- * edges before an introduction; the original decision remains in history.
- * Two other edges look like shortcuts and are not:
+ * happened. Two corrections are modelled. A marked client correction adds the
+ * explicit `client_passed -> client_approved` and `client_approved ->
+ * client_passed` edges before an introduction. A Member's own review decision
+ * can be changed while the Candidacy has not been published, through the
+ * explicit `cpl_approved -> cpl_rejected` and `cpl_rejected -> cpl_approved`
+ * edges, each recorded by a review action that supersedes the earlier one;
+ * nothing leaves `published` or later for `cpl_rejected`. The original decision
+ * remains in history in every case. Two other edges look like shortcuts and are
+ * not:
  *
  * - `published -> replied` carries LinkedIn-only candidates, who are published
  *   and worked in HeyReach but never enter an email sequence.
@@ -120,9 +125,9 @@ export const initialCandidatePipelineState = "surfaced" as const;
  *   decision is ever taken.
  *
  * After the introduction the client's answer is the outcome. `hired`,
- * `offer_declined` and `rejected_by_client` are terminal, like `cpl_rejected`:
- * a hire, a declined offer and a client rejection are each final, so a mistaken
- * one is a new modelled edge, not a walk backwards. `rejected_by_client` is
+ * `offer_declined` and `rejected_by_client` are terminal: a hire, a declined
+ * offer and a client rejection are each final, so a mistaken one is a new
+ * modelled edge, not a walk backwards. `rejected_by_client` is
  * reachable from `introduced` as well, because a Role with client review
  * switched off reaches `introduced` without any earlier client decision and the
  * introduction is then the client's first look.
@@ -130,8 +135,8 @@ export const initialCandidatePipelineState = "surfaced" as const;
 const legalTransitions = Object.freeze({
   client_approved: Object.freeze(["client_passed", "introduced"] as const),
   client_passed: Object.freeze(["client_approved"] as const),
-  cpl_approved: Object.freeze(["published"] as const),
-  cpl_rejected: Object.freeze([] as const),
+  cpl_approved: Object.freeze(["published", "cpl_rejected"] as const),
+  cpl_rejected: Object.freeze(["cpl_approved"] as const),
   hired: Object.freeze([] as const),
   in_sequence: Object.freeze(["replied"] as const),
   interviewing: Object.freeze(["offer", "rejected_by_client"] as const),
@@ -190,6 +195,21 @@ function trim(value: string): string {
   return value.replace(boundaryWhitespacePattern, "");
 }
 
+/**
+ * The two edges that change a Member's review decision. Like publication they
+ * carry a source the database checks: the review action that records the new
+ * decision and supersedes the earlier one.
+ */
+function isDecisionSwitch(
+  from: CandidatePipelineState,
+  to: CandidatePipelineState,
+): boolean {
+  return (
+    (from === "cpl_approved" && to === "cpl_rejected") ||
+    (from === "cpl_rejected" && to === "cpl_approved")
+  );
+}
+
 /** Report whether one edge of the pipeline graph is legal. */
 export function isLegalCandidateTransition(
   from: CandidatePipelineState,
@@ -237,6 +257,10 @@ export function evaluateCandidateTransition(
     sourceType === "" ||
     (intent.to === "published" &&
       (sourceType !== "campaign_membership" ||
+        intent.sourceId === null ||
+        trim(intent.sourceId) === "")) ||
+    (isDecisionSwitch(intent.from, intent.to) &&
+      (sourceType !== "review_action" ||
         intent.sourceId === null ||
         trim(intent.sourceId) === ""))
   ) {

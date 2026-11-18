@@ -39,8 +39,18 @@ import { useCandidateDecisionRefusalCopy } from "./candidate-decision-refusal";
 import {
   useCandidateDecisionSaves,
   type CandidateDecisionRefusal,
+  type CandidateDecisionSaveKind,
   type CandidateDecisionVariant,
 } from "./candidate-decision-saves";
+
+/** PRO-527. What lets a decided row be changed to the other decision: the
+ * decision it stands on and the Candidacy lock version, as the database named
+ * them. Absent when the database says the decision cannot be changed now. */
+export type CandidateDecisionSwitchOffer = Readonly<{
+  action: "approve" | "reject";
+  candidacyLockVersion: string;
+  reviewActionId: string;
+}>;
 
 export type CandidateDecisionControlsProps = Readonly<{
   row: SourcingResultsReviewRowView;
@@ -53,6 +63,8 @@ export type CandidateDecisionControlsProps = Readonly<{
   /** PRO-347. The verdicts the Member disagreed with on this row's chips,
    * sent with Approve or Reject. */
   corrections?: readonly CriterionCorrectionDraft[];
+  /** PRO-527. Where the row is decided, the way to change that decision. */
+  decisionSwitch?: CandidateDecisionSwitchOffer | null | undefined;
   /** Called once, as the Member confirms a decision, with the row's id. The
    * decision is already shown and queued to save by then (PRO-430), so a
    * caller that moves on to the next candidate does not wait for the server. */
@@ -138,14 +150,16 @@ function CandidateDecisionRefusalAlert({
   /** Where focus goes when the refusal replaces the decision it follows. */
   region: Ref<HTMLDivElement>;
 }>): ReactNode {
-  const copy = useCandidateDecisionRefusalCopy(refusal.variant);
+  const copy = useCandidateDecisionRefusalCopy(refusal.variant, refusal.kind);
   return (
     <Alert ref={region} tabIndex={-1} variant="destructive">
       <CircleAlertIcon aria-hidden="true" />
       <AlertTitle>{copy.title}</AlertTitle>
       <AlertDescription>
         {copy.describe(refusal)}
-        {refusal.variant === "approve" && refusal.code === "superseded" ? (
+        {refusal.variant === "approve" &&
+        refusal.kind === "decide" &&
+        refusal.code === "superseded" ? (
           <span className="block">
             <Link className="underline underline-offset-2" href={newestRunHref}>
               {copy.supersededLink}
@@ -178,6 +192,7 @@ export function CandidateDecisionControls({
   reasons,
   presentation,
   corrections = [],
+  decisionSwitch = null,
   onConfirm,
   approveHint,
   approveLabel,
@@ -186,6 +201,7 @@ export function CandidateDecisionControls({
   rejectTriggerRef,
 }: CandidateDecisionControlsProps): ReactNode {
   const saves = useCandidateDecisionSaves();
+  const tDecision = useTranslations("Product.Role.sourcing.results.decision");
   // The browser's clock when this row appeared, for the dwell the action
   // computes. It is read when a decision is submitted, never during render.
   const shownAt = useRef<number | null>(null);
@@ -228,7 +244,36 @@ export function CandidateDecisionControls({
     }
   }, [decided]);
 
+  const confirm =
+    (variant: CandidateDecisionVariant, kind: CandidateDecisionSaveKind) =>
+    (request: FormData, optimistic: SourcingResultsDecisionView) => {
+      focusDecision.current = true;
+      saves.submit({
+        kind,
+        optimistic,
+        request,
+        resultId: row.resultId,
+        variant,
+      });
+      // Changing a decision does not move the Member on to the next candidate.
+      if (kind === "decide") onConfirm?.(row.resultId);
+    };
+
   if (decided !== null) {
+    // The stored decision can be changed to the other one while the database
+    // says so, the page shows that same decision and no save of it is in flight.
+    const switchFrom =
+      decisionSwitch !== null &&
+      row.candidacyId !== null &&
+      decided.action === decisionSwitch.action &&
+      !saves.switchBlocked(row.resultId)
+        ? decisionSwitch
+        : null;
+    const switchTo = switchFrom?.action === "approve" ? "reject" : "approve";
+    const switchLabel =
+      switchTo === "approve"
+        ? tDecision("switch.toApproved")
+        : tDecision("switch.toRejected");
     return (
       <div className="space-y-2">
         <div
@@ -244,6 +289,42 @@ export function CandidateDecisionControls({
             onRetry={() => saves.retry(row.resultId)}
             refusal={refusal}
             region={alertRegion}
+          />
+        )}
+        {switchFrom === null || row.candidacyId === null ? null : (
+          <CandidateDecisionDialog
+            actor={saves.actor}
+            common={{
+              roleId,
+              runId: row.decisionRow?.runId ?? runId,
+              resultId: row.decisionRow?.resultId ?? row.resultId,
+              candidacyId: row.candidacyId,
+              profileSnapshotId: row.profileSnapshotId,
+              strategyVersionId: row.strategyVersionId,
+              expectedLockVersion: switchFrom.candidacyLockVersion,
+              expectedReviewActionId: switchFrom.reviewActionId,
+              [criterionCorrectionsField]:
+                serializeCriterionCorrections(corrections),
+              ...(row.decisionRow !== null && presentation.kind === "pack_panel"
+                ? {
+                    [duplicatePackDecisionFields.packId]: runId,
+                    [duplicatePackDecisionFields.resultId]: row.resultId,
+                  }
+                : {}),
+              ...contextFields,
+            }}
+            onConfirm={confirm(switchTo, "switch")}
+            reasons={reasons}
+            readShownAt={readShownAt}
+            seed={
+              refusal?.kind === "switch" && refusal.variant === switchTo
+                ? refusal.request
+                : undefined
+            }
+            switching
+            triggerLabel={switchLabel}
+            triggerSize="sm"
+            variant={switchTo}
           />
         )}
       </div>
@@ -277,19 +358,6 @@ export function CandidateDecisionControls({
       : {}),
     ...contextFields,
   };
-  const confirm =
-    (variant: CandidateDecisionVariant) =>
-    (request: FormData, optimistic: SourcingResultsDecisionView) => {
-      focusDecision.current = true;
-      saves.submit({
-        optimistic,
-        request,
-        resultId: row.resultId,
-        variant,
-      });
-      onConfirm?.(row.resultId);
-    };
-
   return (
     <div className="space-y-2">
       {refusal === null ? null : (
@@ -304,7 +372,7 @@ export function CandidateDecisionControls({
         <CandidateDecisionDialog
           actor={saves.actor}
           common={common}
-          onConfirm={confirm("approve")}
+          onConfirm={confirm("approve", "decide")}
           readShownAt={readShownAt}
           triggerHint={approveHint}
           triggerLabel={approveLabel}
@@ -316,7 +384,7 @@ export function CandidateDecisionControls({
         <CandidateDecisionDialog
           actor={saves.actor}
           common={common}
-          onConfirm={confirm("reject")}
+          onConfirm={confirm("reject", "decide")}
           reasons={reasons}
           readShownAt={readShownAt}
           triggerHint={rejectHint}

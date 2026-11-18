@@ -116,6 +116,8 @@ values
   ('surfaced', 'cpl_approved'),
   ('surfaced', 'cpl_rejected'),
   ('cpl_approved', 'published'),
+  ('cpl_approved', 'cpl_rejected'),
+  ('cpl_rejected', 'cpl_approved'),
   ('published', 'in_sequence'),
   ('published', 'replied'),
   ('in_sequence', 'replied'),
@@ -402,8 +404,8 @@ reset role;
 
 select is(
   :contracted_edge_count,
-  22,
-  'the pipeline contract is exactly twenty-two edges'
+  24,
+  'the pipeline contract is exactly twenty-four edges'
 );
 
 select is(

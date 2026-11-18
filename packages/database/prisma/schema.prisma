@@ -2682,7 +2682,7 @@ model reply_label_events {
 
 model review_actions {
   id                            String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sourcing_run_result_id        String                          @unique(map: "review_actions_one_terminal_idx", where: raw("(action = ANY (ARRAY['approve'::app.review_action, 'reject'::app.review_action]))")) @db.Uuid
+  sourcing_run_result_id        String                          @unique(map: "review_actions_one_terminal_idx", where: raw("((action = ANY (ARRAY['approve'::app.review_action, 'reject'::app.review_action])) AND (supersedes_review_action_id IS NULL))")) @db.Uuid
   candidacy_id                  String                          @db.Uuid
   action                        review_action
   actor_member_id               String                          @db.Uuid
@@ -2691,14 +2691,19 @@ model review_actions {
   occurred_at                   DateTime                        @db.Timestamptz(6)
   recorded_at                   DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   decision_context_json         Json?
+  supersedes_review_action_id   String?                         @db.Uuid
   criterion_verdict_corrections criterion_verdict_corrections[]
   members                       members                         @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction)
   review_bulk_operations        review_bulk_operations?         @relation(fields: [bulk_operation_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   candidacies                   candidacies                     @relation(fields: [candidacy_id], references: [id], onUpdate: NoAction)
   feedback_events               feedback_events?                @relation(fields: [feedback_event_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "review_actions_feedback_event_id_fkey")
   sourcing_run_results          sourcing_run_results            @relation(fields: [sourcing_run_result_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "review_actions_sourcing_run_result_id_fkey")
+  review_actions                review_actions?                 @relation("review_actionsToreview_actions", fields: [supersedes_review_action_id, candidacy_id], references: [id, candidacy_id], onUpdate: NoAction, map: "review_actions_supersedes_fkey")
+  other_review_actions          review_actions?                 @relation("review_actionsToreview_actions")
 
   @@unique([id, actor_member_id], map: "review_actions_id_actor_key")
+  @@unique([id, candidacy_id], map: "review_actions_id_candidacy_key")
+  @@unique([supersedes_review_action_id, candidacy_id], map: "review_actions_one_successor_idx", where: raw("(supersedes_review_action_id IS NOT NULL)"))
   @@index([candidacy_id], map: "review_actions_candidacy_idx")
   @@schema("app")
 }

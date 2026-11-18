@@ -10,12 +10,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   reject: vi.fn(),
+  switchToApproved: vi.fn(),
+  switchToRejected: vi.fn(),
 }));
 vi.mock("next/link", () => import("@/test/next-link-stub"));
 vi.mock("next/navigation", () => import("@/test/next-navigation-search-stub"));
 vi.mock("@/features/chat/pack-decision-actions", () => ({
   approveCandidateFromPackAction: mocks.approve,
   rejectCandidateFromPackAction: mocks.reject,
+  switchCandidateToApprovedFromPackAction: mocks.switchToApproved,
+  switchCandidateToRejectedFromPackAction: mocks.switchToRejected,
 }));
 
 import {
@@ -104,6 +108,8 @@ function renderPanel(map: ReadonlyMap<string, string> = turnOf) {
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
+  mocks.switchToApproved.mockReset();
+  mocks.switchToRejected.mockReset();
   answers = {};
   failWith = null;
   answerFirst = null;
@@ -714,6 +720,253 @@ describe("deciding", () => {
     ).toBeVisible();
     expect(mocks.approve).not.toHaveBeenCalled();
     expect(mocks.reject).not.toHaveBeenCalled();
+  });
+});
+
+const switchedToRejected = {
+  decision: {
+    action: "reject" as const,
+    actorDisplayName: "Synthetic Owner",
+    actorMemberId: actor.memberId,
+    note: null,
+    occurredAt: "2026-11-14T11:00:00.000Z",
+    reasonText: "Too senior",
+  },
+  status: "success" as const,
+};
+const switchedToApproved = {
+  decision: {
+    action: "approve" as const,
+    actorDisplayName: "Synthetic Owner",
+    actorMemberId: actor.memberId,
+    note: null,
+    occurredAt: "2026-11-14T11:00:00.000Z",
+    reasonText: "Strong trajectory",
+  },
+  status: "success" as const,
+};
+
+describe("changing a decision", () => {
+  const switchable = (overrides: Partial<PackPanelFixtureOptions> = {}) => ({
+    rows: [
+      packPanelRowFixture(6, { decision: "approve", switchable: true }),
+      packPanelRowFixture(7, { decision: "reject", switchable: true }),
+    ],
+    ...overrides,
+  });
+  const openDecided = (candidate = packPanelIds.result(6)) => {
+    openAt({ candidate, tab: "decided" });
+    renderPanel();
+    return ready();
+  };
+  const detailOf = (index: number) =>
+    document.querySelector<HTMLElement>(
+      `article[data-result-id="${packPanelIds.result(index)}"]`,
+    ) as HTMLElement;
+  const changeTo = (name: "Change to approved" | "Change to rejected") =>
+    screen.queryByRole("button", { name });
+
+  it("offers a stored approval a change to rejected and a stored rejection a change to approved, on the decided tab only", async () => {
+    answers = { decided: switchable() };
+    await openDecided();
+    expect(changeTo("Change to rejected")).toBeVisible();
+    expect(changeTo("Change to approved")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
+    const list = screen.getByRole("list", { name: "Candidates" });
+    await act(async () => {
+      fireEvent.click(
+        within(list).getByRole("button", { name: /Grace Hopper/u }),
+      );
+    });
+    expect(changeTo("Change to approved")).toBeVisible();
+    expect(changeTo("Change to rejected")).toBeNull();
+  });
+
+  it("offers nothing where the database named no switch, in an archived chat, or without a tool call that shows the pack", async () => {
+    answers = {
+      decided: {
+        rows: [
+          packPanelRowFixture(6, { decision: "approve" }),
+          packPanelRowFixture(7, { decision: "reject", switchable: true }),
+        ],
+      },
+    };
+    await openDecided();
+    expect(changeTo("Change to rejected")).toBeNull();
+    expect(changeTo("Change to approved")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Ada Lovelace" }),
+    ).toBeVisible();
+
+    document.body.replaceChildren();
+    answers = { decided: switchable({ readOnly: true }) };
+    await openDecided();
+    expect(changeTo("Change to rejected")).toBeNull();
+  });
+
+  it("offers nothing for a suppressed person", async () => {
+    answers = {
+      decided: switchable({ suppressedResultIds: [packPanelIds.result(6)] }),
+    };
+    await openDecided();
+    expect(changeTo("Change to rejected")).toBeNull();
+  });
+
+  it("changes an approval to a rejection with a reason, fenced to the decision it saw, and keeps the candidate where it is", async () => {
+    let settle: (value: unknown) => void = () => undefined;
+    mocks.switchToRejected.mockImplementation(
+      () => new Promise((resolve) => (settle = resolve)),
+    );
+    answers = { decided: switchable() };
+    await openDecided();
+    await act(async () => {
+      fireEvent.click(changeTo("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Why are you changing this to rejected?",
+      }),
+    ).toBeVisible();
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+
+    expect(mocks.reject).not.toHaveBeenCalled();
+    expect(mocks.approve).not.toHaveBeenCalled();
+    const posted = Object.fromEntries(
+      (mocks.switchToRejected.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(posted).toMatchObject({
+      candidacyId: packPanelIds.candidacy(6),
+      contextConversationId: conversationId,
+      contextSchemaVersion: "5",
+      contextToolCallId: packPanelIds.toolCall,
+      contextTurnId: packPanelIds.turn,
+      contextView: "pack_panel",
+      criterionCorrections: "[]",
+      expectedLockVersion: "1",
+      expectedReviewActionId: packPanelIds.reviewAction(6),
+      reasonCode: "too_senior",
+      reasonKind: "standard",
+      resultId: packPanelIds.result(6),
+    });
+    expect(posted).not.toHaveProperty("expectedReviewDisposition");
+    expect(posted.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/u);
+
+    // The new decision shows at once and the row stays selected and counted
+    // once, so nothing moved on.
+    expect(
+      within(detailOf(6)).getByText(/Rejected · Too senior/u),
+    ).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Decided (2)" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Ada Lovelace" }),
+    ).toBeVisible();
+    // No second change while this one is being saved.
+    expect(changeTo("Change to approved")).toBeNull();
+    expect(changeTo("Change to rejected")).toBeNull();
+    await act(async () => {
+      settle(switchedToRejected);
+    });
+  });
+
+  it("changes a rejection to an approval with tags, and reads the tab again for the new fence", async () => {
+    mocks.switchToApproved.mockResolvedValue(switchedToApproved);
+    answers = { decided: switchable() };
+    await openDecided(packPanelIds.result(7));
+    const before = requests.filter((url) => url.includes("/packs/")).length;
+    answers = {
+      decided: {
+        rows: [
+          packPanelRowFixture(6, { decision: "approve", switchable: true }),
+          packPanelRowFixture(7, { decision: "approve", switchable: true }),
+        ],
+      },
+    };
+    await act(async () => {
+      fireEvent.click(changeTo("Change to approved") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Why are you changing this to approved?",
+      }),
+    ).toBeVisible();
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Strong trajectory" }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
+    });
+    const posted = Object.fromEntries(
+      (mocks.switchToApproved.mock.calls[0]?.[1] as FormData).entries(),
+    );
+    expect(posted).toMatchObject({
+      expectedReviewActionId: packPanelIds.reviewAction(7),
+      reasonCatalogVersion: "2",
+      reasonCodes: "strong_trajectory",
+      resultId: packPanelIds.result(7),
+    });
+    await waitFor(() => {
+      expect(requests.filter((url) => url.includes("/packs/")).length).toBe(
+        before + 1,
+      );
+    });
+    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(mocks.reject).not.toHaveBeenCalled();
+  });
+
+  it("puts the stored decision back and says why when the server refuses the change", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      code: "published",
+      status: "error",
+    });
+    answers = { decided: switchable() };
+    await openDecided();
+    await act(async () => {
+      fireEvent.click(changeTo("Change to rejected") as HTMLElement);
+    });
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Too senior" }),
+      );
+    });
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("Could not change the decision"),
+    ).toBeVisible();
+    expect(
+      within(alert).getByText(
+        "This candidate is already published to a campaign, so an approval can no longer be changed to a rejection.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(detailOf(6)).getByText(
+        /Approved · Strong trajectory · in the Ready pool/u,
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Decided (2)" })).toBeVisible();
+  });
+
+  it("is not a keyboard shortcut: A and R open nothing on a decided candidate", async () => {
+    answers = { decided: switchable() };
+    await openDecided();
+    const list = screen.getByRole("list", { name: "Candidates" });
+    const first = within(list).getAllByRole("button")[0] as HTMLElement;
+    for (const name of ["a", "r"])
+      await act(async () => {
+        fireEvent.keyDown(first, { key: name });
+      });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mocks.switchToApproved).not.toHaveBeenCalled();
+    expect(mocks.switchToRejected).not.toHaveBeenCalled();
   });
 });
 

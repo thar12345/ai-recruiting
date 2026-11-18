@@ -202,6 +202,7 @@ type StateId =
   | "executedCompany"
   | "refusedPlanExhausted"
   | "packApproved"
+  | "packChangeDecision"
   | "packEmptyTab"
   | "packError"
   | "packLoading"
@@ -2157,6 +2158,16 @@ function PackPanelSpecimens() {
           state="packSuppressed"
         />
         <PackPanelSample fixture={{ tab: "decided" }} state="packApproved" />
+        <PackPanelSample
+          fixture={{
+            rows: [
+              packPanelRowFixture(6, { decision: "approve", switchable: true }),
+              packPanelRowFixture(7, { decision: "reject", switchable: true }),
+            ],
+            tab: "decided",
+          }}
+          state="packChangeDecision"
+        />
         <PackPanelSample
           fixture={{
             approvedCount: 3,

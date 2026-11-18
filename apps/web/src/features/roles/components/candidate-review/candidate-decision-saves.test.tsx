@@ -5,11 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   approve: vi.fn(),
   reject: vi.fn(),
+  switchToApproved: vi.fn(),
+  switchToRejected: vi.fn(),
 }));
 const actions = {
   approve: (state: unknown, formData: FormData) =>
     mocks.approve(state, formData),
   reject: (state: unknown, formData: FormData) => mocks.reject(state, formData),
+  switchToApproved: (state: unknown, formData: FormData) =>
+    mocks.switchToApproved(state, formData),
+  switchToRejected: (state: unknown, formData: FormData) =>
+    mocks.switchToRejected(state, formData),
 };
 
 import type {
@@ -94,6 +100,7 @@ function Probe() {
     key: string,
   ) =>
     saves.submit({
+      kind: "decide",
       optimistic: optimistic(
         variant,
         variant === "approve" ? "Strong trajectory" : "Too senior",
@@ -167,6 +174,8 @@ function deferred<T>() {
 beforeEach(() => {
   mocks.approve.mockReset();
   mocks.reject.mockReset();
+  mocks.switchToApproved.mockReset();
+  mocks.switchToRejected.mockReset();
 });
 
 describe("CandidateDecisionSavesProvider actions", () => {
@@ -499,5 +508,188 @@ describe("CandidateDecisionSavesProvider", () => {
       "useCandidateDecisionSaves needs a CandidateDecisionSavesProvider.",
     );
     error.mockRestore();
+  });
+});
+
+describe("CandidateDecisionSavesProvider switching a stored decision", () => {
+  /** A decision as the page stores it once it has been reloaded. */
+  const stored = (
+    action: "approve" | "reject",
+    occurredAt: string,
+  ): SourcingResultsDecisionView => ({
+    ...storedDecision,
+    action,
+    occurredAt,
+    reasonText: action === "approve" ? "Strong trajectory" : "Too senior",
+  });
+  const decidedRow = (decision: SourcingResultsDecisionView) =>
+    person(thirdId, "Theo Third", {
+      decision,
+      reviewable: false,
+      reviewDisposition:
+        decision.action === "approve" ? "approved" : "rejected",
+      unavailableReason: "already_decided",
+    });
+
+  function SwitchProbe() {
+    const saves = useCandidateDecisionSaves();
+    const send = (variant: CandidateDecisionVariant, key: string) =>
+      saves.submit({
+        kind: "switch",
+        optimistic: optimistic(
+          variant,
+          variant === "approve" ? "Strong trajectory" : "Too senior",
+        ),
+        request: request(thirdId, key),
+        resultId: thirdId,
+        variant,
+      });
+    const decision = saves.decisionFor(thirdId);
+    const refusal = saves.refusalFor(thirdId);
+    return (
+      <>
+        <button onClick={() => send("reject", "switch-1")} type="button">
+          switch to rejected
+        </button>
+        <button onClick={() => saves.retry(thirdId)} type="button">
+          retry third
+        </button>
+        <p data-testid="switch-shown">
+          {`${decision === null ? "none" : `${decision.action}:${decision.reasonText}`}${refusal === null ? "" : `!${refusal.code}:${refusal.kind}`} blocked ${String(saves.switchBlocked(thirdId))}`}
+        </p>
+        <p data-testid="switch-counts">
+          {`delta ${saves.decidedDelta} pending ${saves.anyPending}`}
+        </p>
+      </>
+    );
+  }
+  const switchShown = () => screen.getByTestId("switch-shown").textContent;
+  const switchCounts = () => screen.getByTestId("switch-counts").textContent;
+
+  function renderSwitching(decision = storedDecision) {
+    const tree = (shown: SourcingResultsDecisionView) => (
+      <CandidateDecisionSavesProvider
+        actions={actions}
+        actor={decisionActor}
+        rows={[decidedRow(shown)]}
+      >
+        <SwitchProbe />
+      </CandidateDecisionSavesProvider>
+    );
+    const view = renderWithIntl(tree(decision));
+    return {
+      reload: (next: SourcingResultsDecisionView) => view.rerender(tree(next)),
+    };
+  }
+
+  it("sends a switch through its own action, never a decide action, and shows the new decision at once", async () => {
+    const save = deferred<unknown>();
+    mocks.switchToRejected.mockReturnValue(save.promise);
+    renderSwitching();
+    expect(switchShown()).toBe("approve:Exact skill match blocked false");
+    await press("switch to rejected");
+    expect(mocks.switchToRejected).toHaveBeenCalledOnce();
+    expect(mocks.reject).not.toHaveBeenCalled();
+    expect(mocks.approve).not.toHaveBeenCalled();
+    expect(switchShown()).toBe("reject:Too senior blocked true");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Changing the decision…",
+    );
+    await act(async () => {
+      save.resolve({
+        decision: receipt("reject", "Too senior"),
+        status: "success",
+      });
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Decision saved for Theo Third.",
+    );
+  });
+
+  it("does not count a switch as a decision made here", async () => {
+    const save = deferred<unknown>();
+    mocks.switchToRejected.mockReturnValue(save.promise);
+    renderSwitching();
+    expect(switchCounts()).toBe("delta 0 pending false");
+    await press("switch to rejected");
+    expect(switchCounts()).toBe("delta 0 pending true");
+    await act(async () => {
+      save.resolve({
+        decision: receipt("reject", "Too senior"),
+        status: "success",
+      });
+    });
+    expect(switchCounts()).toBe("delta 0 pending false");
+  });
+
+  it("holds the next switch back until the page stores the decision this one made", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      decision: receipt("reject", "Too senior"),
+      status: "success",
+    });
+    const { reload } = renderSwitching();
+    await press("switch to rejected");
+    // Answered, but the page still stores the approval the switch replaced.
+    expect(switchShown()).toBe("reject:Too senior blocked true");
+    await act(async () => {
+      reload(stored("reject", "2026-09-22T09:00:01.000Z"));
+    });
+    expect(switchShown()).toBe("reject:Too senior blocked false");
+  });
+
+  it("puts the stored decision back after a refusal and says it was a switch", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      code: "published",
+      status: "error",
+    });
+    renderSwitching();
+    await press("switch to rejected");
+    expect(switchShown()).toBe(
+      "approve:Exact skill match!published:switch blocked false",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Decision for Theo Third was not saved.",
+    );
+  });
+
+  it("retries an uncertain switch under the same request, and drops it once the page stores the new decision", async () => {
+    mocks.switchToRejected.mockResolvedValue({
+      code: "unavailable",
+      status: "error",
+    });
+    const { reload } = renderSwitching();
+    await press("switch to rejected");
+    expect(switchShown()).toBe(
+      "approve:Exact skill match!unavailable:switch blocked false",
+    );
+    await press("retry third");
+    expect(mocks.switchToRejected).toHaveBeenCalledTimes(2);
+    expect(
+      (mocks.switchToRejected.mock.calls[1]?.[1] as FormData).get(
+        "idempotencyKey",
+      ),
+    ).toBe("switch-1");
+    // The write was recorded after all: the page now stores the rejection.
+    await act(async () => {
+      reload(stored("reject", "2026-09-22T09:00:01.000Z"));
+    });
+    expect(switchShown()).toBe("reject:Too senior blocked false");
+  });
+
+  it("refuses a switch the surface gave no action for, and stores nothing", async () => {
+    renderWithIntl(
+      <CandidateDecisionSavesProvider
+        actions={{ approve: actions.approve, reject: actions.reject }}
+        actor={decisionActor}
+        rows={[decidedRow(storedDecision)]}
+      >
+        <SwitchProbe />
+      </CandidateDecisionSavesProvider>,
+    );
+    await press("switch to rejected");
+    expect(mocks.switchToRejected).not.toHaveBeenCalled();
+    expect(switchShown()).toBe(
+      "approve:Exact skill match!refused:switch blocked false",
+    );
   });
 });
