@@ -131,8 +131,8 @@ test("browser CI groups partition all seven configurations and the sequential en
       `tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm build:test && pnpm --filter @provena/web ${script}`,
     );
   }
-  assert.equal(configurations.length, 8);
-  assert.equal(new Set(configurations).size, 8);
+  assert.equal(configurations.length, 7);
+  assert.equal(new Set(configurations).size, 7);
   assert.equal(
     packageJson.scripts["test:e2e:ci"],
     "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:ci",
