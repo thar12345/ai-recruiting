@@ -779,7 +779,7 @@ test.describe("changing a decision in the pack panel", () => {
     await page.keyboard.press("a");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.screenshot({
-      path: testInfo.outputPath("pack-panel-desktop-1280-change-offer.png"),
+      path: testInfo.outputPath("pack-panel-desktop-1440-change-offer.png"),
     });
 
     const switched = decisionPost(page);
@@ -790,7 +790,7 @@ test.describe("changing a decision in the pack panel", () => {
     });
     await expect(rejectDialog).toBeVisible();
     await page.screenshot({
-      path: testInfo.outputPath("pack-panel-desktop-1280-change-dialog.png"),
+      path: testInfo.outputPath("pack-panel-desktop-1440-change-dialog.png"),
     });
     await rejectDialog
       .getByRole("button", { name: rejection.standards.too_senior })
@@ -828,7 +828,7 @@ test.describe("changing a decision in the pack panel", () => {
     });
     await expect(toApproved).toBeVisible();
     await page.screenshot({
-      path: testInfo.outputPath("pack-panel-desktop-1280-changed.png"),
+      path: testInfo.outputPath("pack-panel-desktop-1440-changed.png"),
     });
     const back = decisionPost(page);
     await toApproved.click();
@@ -893,7 +893,7 @@ test.describe("changing a decision in the pack panel", () => {
     await expect(alert).toContainText(switchCopy.errors.published);
     await page.screenshot({
       path: testInfo.outputPath(
-        "pack-panel-desktop-1280-published-refusal.png",
+        "pack-panel-desktop-1440-published-refusal.png",
       ),
     });
     await expect(
