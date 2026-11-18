@@ -1008,8 +1008,11 @@ reading a shared chat keeps the link to the Sourcing tab.
   return candidate rows.
 - Matches and Near misses show new candidates awaiting review. Previously seen
   shows repeat candidates whose existing Candidacy is still surfaced. Decided
-  shows approvals and rejections from this run and the earlier decisions of
-  people it found again. The Role-scoped results door applies those filters
+  shows approvals and rejections from this run and earlier decisions for repeat
+  candidates. Both history tabs include repeats only when this run found them again
+  and scored them as a Match or Near miss. An Exa repeat must complete any judgement
+  the search requires before it can appear, even when it already has a decision.
+  The Role-scoped results door applies those filters
   before pagination. A page holds 50 rows. The finished Exa search card and
   the home screen's waiting pack use the new undecided match count.
 - Decisions go through `approveCandidateFromPackAction` and

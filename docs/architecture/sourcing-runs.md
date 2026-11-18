@@ -298,8 +298,13 @@ Tables `app.company_facts` (key `provider_company_id`),
   (`packages/application/src/sourcing-judgement-validation.ts`), resolve
   (`sourcing-checklist-judgement.ts`) and settle.
 - `settle_sourcing_judgement_batch` admits a survivor through
-  `private.admit_checklist_survivor`, which opens the Candidacy after rechecking
-  duplicates and suppression, or hides it.
+  `private.admit_checklist_survivor`, which rechecks duplicate status and
+  suppression before opening a Candidacy. An Exa repeat that survives the code
+  stage is judged against the current run when it has judgement requirements.
+  The repeat does not count toward the fresh match target. Matches and near misses
+  keep their completed evidence on the repeat result and keep their earlier
+  Candidacy for review. A hidden repeat and any older repeat without required
+  judgement are excluded from the pack history tabs.
 - Judge adapter:
   `packages/integrations/src/sourcing-judgement/openai-sourcing-profile-judge.ts`.
   It uses no tools, `store: false`, a strict schema and no SDK retries. Verdicts
