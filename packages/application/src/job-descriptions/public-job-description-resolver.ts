@@ -15,7 +15,7 @@ export type JobDescriptionResolutionErrorCode =
   (typeof JOB_DESCRIPTION_RESOLUTION_ERROR_CODES)[number];
 
 export type JobDescriptionSourceFamily =
-  "ashby" | "generic" | "google_docs" | "greenhouse" | "lever";
+  "ashby" | "generic" | "google_docs" | "greenhouse" | "lever" | "notion";
 
 export type JobDescriptionSourceKind =
   "jobposting_jsonld" | "plain_text" | "visible_html";

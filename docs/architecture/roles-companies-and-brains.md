@@ -263,14 +263,21 @@ model call. The constants are in `packages/integrations/src/jd-extraction/consta
 | --------- | ----------------------------------------------------------------------------------------------------- |
 | Deadlines | Connect and total deadlines, five redirects at most.                                                  |
 | Body      | Compressed and decompressed size caps, an output character cap, a URL length cap, a markup token cap. |
-| Request   | Fixed user agent, no cookies, no credentials.                                                         |
+| Request   | GET, or for Notion a bounded JSON POST; fixed user agent, no cookies, no credentials.                 |
 
 URL policy (`packages/integrations/src/jd-extraction/url-policy.ts`):
 
 - `https` only. No userinfo, explicit ports, IP literals or credential-looking
   query names.
 - Source families `google_docs` (rewritten to a text export), `greenhouse`,
-  `lever`, `ashby`, `generic`. A redirect to a login page fails as
+  `lever`, `ashby`, `notion`, `generic`. A redirect to a login page fails as
+  `login_required`.
+- `notion` is a closed host list: one-label `*.notion.site`, `notion.so` and
+  `www.notion.so`. A public Notion page is a JavaScript shell, so the reader
+  sends a bounded JSON POST to `/api/v3/loadPageChunk` on the link's host (or
+  `www.notion.so`) for the page id in the link, follows the cursor for at most
+  four chunks, never follows a redirect, and renders the zod-validated block
+  records to plain text. A page Notion will not serve anonymously fails as
   `login_required`.
 
 Destination policy (`packages/integrations/src/jd-extraction/destination-policy.ts`):

@@ -25,7 +25,7 @@ type NodeHttpsSocketHandle = Readonly<{
 
 type NodeHttpsRequestHandle = Readonly<{
   destroy: (error: Error) => void;
-  end: () => void;
+  end: (body?: Uint8Array) => void;
   onceError: (listener: (error: Error) => void) => void;
   onceSocket: (listener: (socket: NodeHttpsSocketHandle) => void) => void;
 }>;
@@ -53,7 +53,10 @@ const systemNodeHttpsRequest: NodeHttpsRequestPrimitive = (
 
   return Object.freeze({
     destroy: (error: Error) => request.destroy(error),
-    end: () => request.end(),
+    end: (body?: Uint8Array) => {
+      if (body === undefined) request.end();
+      else request.end(body);
+    },
     onceError: (listener: (error: Error) => void) => {
       request.once("error", listener);
     },
@@ -131,7 +134,15 @@ export function createNodeHttpsTransport(
           {
             agent: false,
             family: pinnedRequest.address.family,
-            headers: pinnedRequest.headers,
+            headers:
+              pinnedRequest.body === undefined
+                ? pinnedRequest.headers
+                : {
+                    ...pinnedRequest.headers,
+                    "content-length": String(
+                      pinnedRequest.body.bytes.byteLength,
+                    ),
+                  },
             hostname: pinnedRequest.url.hostname,
             lookup: (_hostname, _options, callback) => {
               callback(
@@ -141,7 +152,7 @@ export function createNodeHttpsTransport(
               );
             },
             maxHeaderSize: 16_384,
-            method: "GET",
+            method: pinnedRequest.body === undefined ? "GET" : "POST",
             path: `${pinnedRequest.url.pathname}${pinnedRequest.url.search}`,
             port: 443,
             protocol: "https:",
@@ -219,7 +230,8 @@ export function createNodeHttpsTransport(
           abortRequest();
           return;
         }
-        request.end();
+        if (pinnedRequest.body === undefined) request.end();
+        else request.end(pinnedRequest.body.bytes);
       });
     },
   });

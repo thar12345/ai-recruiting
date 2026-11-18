@@ -14,6 +14,7 @@ export interface JdDnsResolver {
 
 export type PinnedHttpsRequest = Readonly<{
   address: ResolvedAddress;
+  body?: Readonly<{ bytes: Uint8Array }>;
   connectDeadlineMs: number;
   headers: Readonly<Record<string, string>>;
   signal: AbortSignal;
