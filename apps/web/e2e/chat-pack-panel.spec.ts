@@ -1134,6 +1134,7 @@ test.describe("changing a decision in the pack panel", () => {
     await dialog
       .getByRole("button", { name: rejection.standards.too_junior })
       .click();
+    await dialog.getByRole("button", { name: rejection.save }).click();
     await expect(dialog).toBeHidden();
     await rejected;
     await tab(region, "Decided (1)").click();
