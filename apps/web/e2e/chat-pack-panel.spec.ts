@@ -324,8 +324,8 @@ test.describe("reviewing a pack beside the chat", () => {
     await expect(listPhoto).toHaveAttribute("alt", "");
     await expect(first).toHaveAccessibleName(/^Match Person 1/u);
 
-    const detail = region.locator("article", {
-      has: candidateHeading(region, "Match Person 1"),
+    const detail = region.locator("article").filter({
+      has: page.getByRole("heading", { level: 3, name: "Match Person 1" }),
     });
     const detailPhoto = detail.locator(loadedPhoto);
     await expect(detailPhoto).toHaveCount(1);
@@ -337,14 +337,14 @@ test.describe("reviewing a pack beside the chat", () => {
       name: /Match Person 2/u,
     });
     await expect(second.locator("img")).toHaveCount(0);
-    await expect(second).toContainText("MP");
+    await expect(second).toContainText("M2");
     await second.click();
     await expect(candidateHeading(region, "Match Person 2")).toBeVisible();
-    const secondDetail = region.locator("article", {
-      has: candidateHeading(region, "Match Person 2"),
+    const secondDetail = region.locator("article").filter({
+      has: page.getByRole("heading", { level: 3, name: "Match Person 2" }),
     });
     await expect(secondDetail.locator("img")).toHaveCount(0);
-    await expect(secondDetail).toContainText("MP");
+    await expect(secondDetail).toContainText("M2");
 
     await first.click();
     await expect(candidateHeading(region, "Match Person 1")).toBeVisible();
