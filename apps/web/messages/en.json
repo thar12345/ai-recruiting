@@ -5282,7 +5282,7 @@
           "heading": "Cycle",
           "none": "No cycle has run for this Role yet.",
           "queued": "Cycle {number, number, integer} is queued.",
-          "planning": "Cycle {number, number, integer} is building the company list.",
+          "planning": "Cycle {number, number, integer} is building the company list and writing search personas.",
           "working": "Cycle {number, number, integer} is in progress.",
           "completed": "Cycle {number, number, integer} finished.",
           "failed": "Cycle {number, number, integer} failed. Start a new cycle to try again.",
@@ -5293,7 +5293,10 @@
             "monthly_cap_reached": "It stopped early because the Role reached its monthly spending limit.",
             "provider_rate_limited": "It stopped early because the company data provider asked it to slow down.",
             "provider_unavailable": "It stopped early because the company data provider isn't available.",
-            "lookup_budget_exhausted": "It stopped early because it ran out of time. Companies not looked up yet are looked up by the next cycle."
+            "lookup_budget_exhausted": "It stopped early because it ran out of time. Companies not looked up yet are looked up by the next cycle.",
+            "persona_prompt_unavailable": "Not available: the search persona step isn't switched on yet. Nothing was spent.",
+            "persona_agent_unavailable": "It stopped early because the search persona agent isn't available. Companies without a persona are tried by the next cycle.",
+            "persona_budget_exhausted": "It stopped early because it ran out of time. Companies without a persona are tried by the next cycle."
           },
           "cost": "Cost of this cycle: {cost, number, usd}"
         },
@@ -5320,7 +5323,8 @@
         },
         "nav": {
           "label": "Pages for this Role",
-          "companies": "Companies"
+          "companies": "Companies",
+          "searches": "Searches"
         },
         "companies": {
           "title": "Companies",
@@ -5351,6 +5355,63 @@
             "query_refused": "The text mentions a protected characteristic, so it wasn't looked up.",
             "duplicate_company": "Another company in this list is the same company.",
             "unknown": "No reason was recorded."
+          }
+        },
+        "searches": {
+          "title": "Searches",
+          "description": "The search persona written for each company: who to look for there. A persona is saved before any search runs and is never changed.",
+          "promptOff": "The search persona step isn't switched on yet. A new cycle ends without writing personas.",
+          "noWebsite": "No website",
+          "truncated": "More companies exist than this list shows.",
+          "groupTitle": "{group} ({count, number, integer})",
+          "groups": {
+            "ready": "Persona written",
+            "readyHint": "Each company's persona, in plain words.",
+            "waiting": "Being written",
+            "waitingHint": "Companies still waiting for their persona.",
+            "skipped": "Skipped this cycle",
+            "skippedHint": "Companies the cycle gave up on, and why.",
+            "notReached": "Not reached",
+            "notReachedHint": "Companies the cycle ended before trying. The next cycle tries them."
+          },
+          "sourceGroups": {
+            "mentioned": "From the Role Brain",
+            "recommended": "Recommended",
+            "market": "From the market"
+          },
+          "skipReasons": {
+            "output_invalid": "The persona agent's answer didn't match the persona shape after two tries.",
+            "protected_attribute": "The persona mentioned age or gender after two tries, so it wasn't saved.",
+            "provider_failed": "The persona agent couldn't be reached after two tries.",
+            "interrupted": "A crash interrupted the second try."
+          },
+          "persona": {
+            "employment": "{employment, select, current {People who work at {company} now.} former {People who used to work at {company}.} other {People who work or used to work at {company}.}}",
+            "titles": "{count, plural, one {Title: {titles}.} other {Titles: {titles}.}}",
+            "locations": "{count, plural, =0 {Based anywhere.} other {Based in {locations}.}}",
+            "experience": "{ending, select, open {{min, number, integer} or more years of experience.} same {{min, plural, one {# year} other {# years}} of experience.} other {{min, number, integer} to {max, number, integer} years of experience.}}",
+            "tenure": "{months, plural, =0 {Any time in the role.} one {In the role for at least # month.} other {In the role for at least # months.}}",
+            "education": "Education: {education}.",
+            "rationale": "Why: {rationale}"
+          },
+          "version": {
+            "line": "Version {version, number, integer} · {origin, select, agent {Written by the persona agent} other {Written by a Member}} · {date, date, shortDate}",
+            "reusedFromCycle": "Reused from cycle {cycle, number, integer}.",
+            "reusedEarlier": "Reused from an earlier cycle."
+          },
+          "empty": {
+            "none": {
+              "title": "No searches yet",
+              "description": "Start a cycle to write a search persona for each company."
+            },
+            "unavailable": {
+              "title": "Not available",
+              "description": "The search persona step isn't switched on yet. Nothing was spent."
+            },
+            "noCompanies": {
+              "title": "No companies planned",
+              "description": "This cycle planned no company, so it wrote no persona. A company needs to be identified before it gets one."
+            }
           }
         }
       }

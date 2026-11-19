@@ -17,25 +17,47 @@ describe("AutonomousSourcingRoleNav", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}/companies`;
   });
 
-  it("links the Companies page and marks it as the current page", () => {
+  it("links the Companies and Searches pages and marks the current one", () => {
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
     const nav = screen.getByRole("navigation", { name: copy.label });
-    const link = screen.getByRole("link", { name: copy.companies });
-    expect(nav).toContainElement(link);
-    expect(link).toHaveAttribute(
+    const companies = screen.getByRole("link", { name: copy.companies });
+    const searches = screen.getByRole("link", { name: copy.searches });
+    expect(nav).toContainElement(companies);
+    expect(nav).toContainElement(searches);
+    expect(companies).toHaveAttribute(
       "href",
       `/beta/autonomous-sourcing/${roleId}/companies`,
     );
-    expect(link).toHaveAttribute("aria-current", "page");
+    expect(searches).toHaveAttribute(
+      "href",
+      `/beta/autonomous-sourcing/${roleId}/searches`,
+    );
+    expect(companies).toHaveAttribute("aria-current", "page");
+    expect(searches).not.toHaveAttribute("aria-current");
   });
 
-  it("does not mark the link current on another page", () => {
-    mocks.pathname = `/beta/autonomous-sourcing/${roleId}`;
+  it("marks Searches current on its own page", () => {
+    mocks.pathname = `/beta/autonomous-sourcing/${roleId}/searches`;
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
+    expect(screen.getByRole("link", { name: copy.searches })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     expect(
       screen.getByRole("link", { name: copy.companies }),
     ).not.toHaveAttribute("aria-current");
+  });
+
+  it("does not mark a link current on another page", () => {
+    mocks.pathname = `/beta/autonomous-sourcing/${roleId}`;
+    renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
+
+    for (const name of [copy.companies, copy.searches]) {
+      expect(screen.getByRole("link", { name })).not.toHaveAttribute(
+        "aria-current",
+      );
+    }
   });
 });

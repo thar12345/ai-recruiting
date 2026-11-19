@@ -8,20 +8,19 @@ import { useTranslations } from "next-intl";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** The pages of one Role's autonomous sourcing. Companies is the only page so far. */
+const pages = ["companies", "searches"] as const;
+
+/** The pages of one Role's autonomous sourcing: its companies and their searches. */
 export function AutonomousSourcingRoleNav({
   roleId,
 }: Readonly<{ roleId: string }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.nav");
   const pathname = usePathname();
-  const href = `/beta/autonomous-sourcing/${roleId}/companies`;
-  const isCurrent = pathname === href;
 
-  return (
-    <nav
-      aria-label={t("label")}
-      className="flex min-w-0 items-center gap-1 overflow-x-auto border-b bg-card px-4 sm:px-6"
-    >
+  const links = pages.map((page) => {
+    const href = `/beta/autonomous-sourcing/${roleId}/${page}`;
+    const isCurrent = pathname === href;
+    return (
       <Link
         aria-current={isCurrent ? "page" : undefined}
         className={cn(
@@ -30,9 +29,19 @@ export function AutonomousSourcingRoleNav({
           { "border-primary": isCurrent },
         )}
         href={href as Route}
+        key={page}
       >
-        {t("companies")}
+        {t(page)}
       </Link>
+    );
+  });
+
+  return (
+    <nav
+      aria-label={t("label")}
+      className="flex min-w-0 items-center gap-1 overflow-x-auto border-b bg-card px-4 sm:px-6"
+    >
+      {links}
     </nav>
   );
 }
