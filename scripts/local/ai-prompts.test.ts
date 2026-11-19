@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { modelPriceAt } from "@provena/domain";
+import { autonomousSourcingPersonaAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-persona.js";
 import {
   companyBrainResearchJsonSchema,
   companyBrainResearchSectionNames,
@@ -37,7 +38,7 @@ test("every reviewed pin runs on a model the shared price table prices", () => {
 });
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 4);
+  assert.equal(reviewedLocalPrompts.length, 5);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -92,6 +93,53 @@ test("agent chat turn v12 is pinned to the reviewed inactive seed", () => {
   assert.doesNotMatch(
     migration.slice(migration.indexOf("insert into app.ai_prompt_versions")),
     /activated_at\s*\)/u,
+  );
+});
+
+test("the autonomous sourcing persona prompt is pinned to the reviewed inactive seed", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "autonomous_sourcing_persona",
+  )!;
+  assert.equal(reviewed.id, "a6000000-0000-4000-8000-000000000001");
+  assert.equal(reviewed.version, 1);
+  assert.equal(reviewed.provider, "openai");
+  assert.equal(reviewed.model, "gpt-5.6-luna");
+  const migration = readFileSync(
+    new URL(
+      "../../supabase/migrations/20261119224220_autonomous_sourcing_personas.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const block = migration
+    .split("do $autonomous_sourcing_persona_prompt_v1$")[1]
+    ?.split("$autonomous_sourcing_persona_prompt_v1$;")[0];
+  assert.ok(block);
+  const template = block.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), reviewed.templateHash);
+  // The stored schema is the contracts schema the adapter sends and the code
+  // validates against, and the lifecycle command compares its jsonb text hash.
+  assert.deepEqual(
+    JSON.parse(schema),
+    JSON.parse(JSON.stringify(autonomousSourcingPersonaAgentJsonSchema)),
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  // Seeded inactive: the insert names no activation column, and nothing in the
+  // migration activates or retires the row.
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+  assert.match(block, /existing\.activated_at is not null/u);
+  assert.doesNotMatch(
+    block.slice(block.indexOf("insert into app.ai_prompt_versions")),
+    /activated_at\s*\)/u,
+  );
+  // The template says what the code enforces, and names no protected attribute
+  // the persona may carry.
+  assert.match(template, /untrusted quoted data/u);
+  assert.match(
+    template,
+    /Never mention age, generation, gender or a calendar year/u,
   );
 });
 

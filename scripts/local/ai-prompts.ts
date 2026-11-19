@@ -83,6 +83,17 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
         "a9ea8a02c6b7ab39740c8a3471fd099ca57a182b96cf23a18974cf311cbc7d77",
       version: 1,
     }),
+    Object.freeze({
+      capability: "autonomous_sourcing_persona",
+      id: "a6000000-0000-4000-8000-000000000001",
+      model: "gpt-5.6-luna",
+      provider: "openai" as const,
+      schemaHash:
+        "ca7e8552eef4ff2fc60915263f4427a9f47917b8a4d103991af85581d67aeede",
+      templateHash:
+        "f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca",
+      version: 1,
+    }),
   ]);
 
 interface PromptDatabaseRow extends QueryResultRow {

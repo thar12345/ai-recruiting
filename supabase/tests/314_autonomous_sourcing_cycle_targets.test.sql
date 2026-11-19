@@ -958,7 +958,8 @@ select is(pg_temp.q($$select cycle_row.status || ':' || cycle_row.companies_plan
     || coalesce(cycle_row.stop_reason, '-') || ':' || (cycle_row.completed_at is not null)::text
     || ':' || cycle_row.cost_micro_usd::text
   from app.autonomous_sourcing_cycles as cycle_row where cycle_row.id = pg_temp.cyc(31)$$),
-  'completed:1:-:true:13800', 'the cycle is completed with one company planned and its cost');
+  'completed:0:-:true:13800',
+  'the cycle is completed with no company planned before a persona is ready, and its cost');
 select is(pg_temp.q($$select job_row.status::text || ':' || (job_row.claim_token is null)::text
     || ':' || (job_row.output_summary_json ->> 'targetsCount') || ':'
     || (job_row.output_summary_json ->> 'resolvedCount') || ':'

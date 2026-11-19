@@ -737,13 +737,15 @@ describe("schema compatibility", () => {
     // The autonomous sourcing foundation adds ten tables and two web-only doors,
     // so the ledger floor and worker minimum stay put; the web build calls the
     // doors, so its minimum moves.
-    // The cycle migration adds a table and doors for both runtimes: the web build
-    // starts a cycle and reads the company list, and the worker builds the list.
-    // An older build never calls them, so the ledger floor stays put, and both
+    // The persona migration adds a table, a prompt seeded inactive and doors for
+    // both runtimes: the web build reads the Searches section, and the worker
+    // checks the prompt and writes the personas. It also replaces the cycle doors
+    // with the same signatures and shapes. An older build never calls the new
+    // doors and the prompt is inactive, so the ledger floor stays put, and both
     // runtime minimums move to this head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261119192931");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261119192931");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261119192931");
+    expect(MAX_SCHEMA_REVISION).toBe("20261119224220");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261119224220");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261119224220");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

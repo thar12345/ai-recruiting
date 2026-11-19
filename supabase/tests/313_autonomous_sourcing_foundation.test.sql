@@ -494,9 +494,13 @@ insert into app.autonomous_sourcing_target_companies (id, role_id, name, source_
   ('00000000-0000-4000-8000-000000031443', '00000000-0000-4000-8000-000000031340',
    'Fixture Target Elsewhere', 'recommended', null, null, null);
 insert into app.autonomous_sourcing_persona_versions (id, role_id, target_company_id,
-  version_number, origin, schema_version, persona_json) values
+  version_number, origin, schema_version, persona_json, rationale, created_by_member_id,
+  role_brain_version_id) values
   ('00000000-0000-4000-8000-000000031451', '00000000-0000-4000-8000-000000031331',
-   '00000000-0000-4000-8000-000000031441', 1, 'agent', 1, '{}'::jsonb);
+   '00000000-0000-4000-8000-000000031441', 1, 'human_edit', 1,
+   '{"schemaVersion": 1, "company": {"targetCompanyId": "00000000-0000-4000-8000-000000031441", "providerCompanyId": "fixture-provider-1"}, "employment": "current", "titles": ["Fixture Engineer"], "locations": [], "experienceYears": {"min": 3, "max": null}, "minTenureMonths": 12, "education": null, "sourceGroup": "mentioned", "rationale": "Fixture rationale."}'::jsonb,
+   'Fixture rationale.', '00000000-0000-4000-8000-000000031311',
+   '00000000-0000-4000-8000-000000031381');
 insert into app.autonomous_sourcing_searches (id, role_id, cycle_id, target_company_id,
   persona_version_id) values
   ('00000000-0000-4000-8000-000000031461', '00000000-0000-4000-8000-000000031331',
@@ -603,14 +607,22 @@ select throws_ok($$insert into app.autonomous_sourcing_target_companies (role_id
   null)$$,
   '23505', null, 'a provider company is one target company per Role');
 select throws_ok($$insert into app.autonomous_sourcing_persona_versions (role_id,
-  target_company_id, version_number, origin, schema_version, persona_json) values (
+  target_company_id, version_number, origin, schema_version, persona_json, rationale,
+  role_brain_version_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031441', 2,
-  'human_edit', 1, '{}'::jsonb)$$, '23514', null,
+  'human_edit', 1,
+  '{"schemaVersion": 1, "company": {"targetCompanyId": "00000000-0000-4000-8000-000000031441", "providerCompanyId": "fixture-provider-1"}, "employment": "current", "titles": ["Fixture Engineer"], "locations": [], "experienceYears": {"min": 3, "max": null}, "minTenureMonths": 12, "education": null, "sourceGroup": "mentioned", "rationale": "Fixture rationale."}'::jsonb,
+  'Fixture rationale.', '00000000-0000-4000-8000-000000031381')$$, '23514',
+  'new row for relation "autonomous_sourcing_persona_versions" violates check constraint "autonomous_sourcing_persona_versions_author_check"',
   'a human edit of a persona names the Member who made it');
 select throws_ok($$insert into app.autonomous_sourcing_persona_versions (role_id,
-  target_company_id, version_number, origin, schema_version, persona_json) values (
+  target_company_id, version_number, origin, schema_version, persona_json, rationale,
+  created_by_member_id, role_brain_version_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031441', 2,
-  'agent', 1, '[]'::jsonb)$$, '23514', null, 'a persona is a JSON object');
+  'human_edit', 1, '[]'::jsonb, 'x', '00000000-0000-4000-8000-000000031311',
+  '00000000-0000-4000-8000-000000031381')$$, '23514',
+  'new row for relation "autonomous_sourcing_persona_versions" violates check constraint "autonomous_sourcing_persona_versions_json_check"',
+  'a persona is a JSON object');
 select throws_ok($$insert into app.autonomous_sourcing_judgements (role_id, result_id,
   cycle_id, batch_id, status, verdict, prompt_version_id, role_brain_version_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
