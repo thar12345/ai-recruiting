@@ -1,0 +1,185 @@
+# Autonomous sourcing
+
+Autonomous sourcing is a Beta section beside the chat-driven sourcing. A Member
+switches it on or off for one Role. The switch, the tables the engine builds on
+and a stored policy row exist. No cycle, search, judge or review queue runs.
+
+## Flow
+
+1. The sidebar shows a Beta group with one link, Autonomous sourcing. The code is
+   `apps/web/src/features/chat/components/chat-shell.tsx`.
+2. `/beta/autonomous-sourcing` lists every active Role with its switch. The page
+   is `apps/web/src/app/(workspace)/beta/autonomous-sourcing/page.tsx`. It calls
+   `requireMember()` and renders the screen from `loadAutonomousSourcingHomeData`.
+3. The loader calls `private.load_autonomous_sourcing_home` through the
+   application port. A failed read, or an actor the door refuses, is
+   `unavailable` and never draws as an empty list. No active Role is `empty`.
+4. A Member flips a switch. The client posts the Role id, the wanted state, the
+   Role's lock version and a new idempotency key to
+   `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-actions.ts`.
+5. The action re-checks the active Member and calls
+   `private.set_autonomous_sourcing`. It maps the outcome to a result and
+   refreshes the page.
+6. Neither direction opens a cycle or writes an outbox row. The settings row is
+   the only state a switch changes.
+
+## Components
+
+| Layer       | File                                                                       |
+| ----------- | -------------------------------------------------------------------------- |
+| Application | `packages/application/src/autonomous-sourcing.ts`                          |
+| Adapter     | `packages/database/src/autonomous-sourcing-repository.ts`                  |
+| Client      | `packages/database/src/client.ts`, web runtime only                        |
+| Migration   | `supabase/migrations/20261119165636_autonomous_sourcing_foundation.sql`    |
+| Web loader  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-data.ts`    |
+| Web action  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-actions.ts` |
+| Switch      | `apps/web/src/components/ui/switch.tsx`                                    |
+
+The repository reads every door result with exact keys and closed sets. An
+unknown outcome, readiness, pause reason or a row shape the door cannot produce
+throws the adapter's error. Identifiers that are not UUIDs are refused before
+any query.
+
+## Data
+
+All tables are in `app`, hold no personal data except where noted, and are
+reached only through doors. Composite `(id, role_id)` keys make every child row
+stay inside one Role.
+
+| Table                                       | Purpose                                                                                                    | Status                                                                           |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_policy_versions`   | Tuning numbers, one immutable row per version. The current policy is the highest `version_number`.         | none                                                                             |
+| `app.autonomous_sourcing_settings`          | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`.     | `enabled`, plus a `pause_reason` that needs `enabled`                            |
+| `app.autonomous_sourcing_target_companies`  | Ranked companies to search for a Role, by `source_group` mentioned, recommended or market.                 | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`     |
+| `app.autonomous_sourcing_cycles`            | One run of the engine. Records `policy_version_id`, cost and counts.                                       | `queued`, `planning`, `searching`, `judging`, `reviewing`, `completed`, `failed` |
+| `app.autonomous_sourcing_persona_versions`  | Search persona per target company. Immutable; a change is a new version.                                   | none                                                                             |
+| `app.autonomous_sourcing_searches`          | One search of one company in one cycle, saved before any paid call.                                        | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`                      |
+| `app.autonomous_sourcing_results`           | A person a search found. Unique per `(role_id, person_id)`. Links to `people` and a profile snapshot.      | `awaiting_judgement`, `queued`, `hidden`, `not_judged`                           |
+| `app.autonomous_sourcing_judgement_batches` | Results judged together. Carries `claim_token` and a lease.                                                | `queued`, `claimed`, `persisted`, `failed`                                       |
+| `app.autonomous_sourcing_judgements`        | Verdict, must-have readings and reason with prompt, Role Brain and learnings versions. Can quote profiles. | `judged`, `invalid`                                                              |
+| `app.autonomous_sourcing_review_decisions`  | Approve or reject with quick picks and a note. Append-only; a decision is superseded at most once.         | `approved`, `rejected`                                                           |
+
+The persona, policy and review decision tables carry the generic immutability
+trigger `private.reject_immutable_product_row`. It raises `55000` on update or
+delete.
+
+Constraints that carry the design:
+
+- `autonomous_sourcing_cycles_one_open_key` allows one cycle per Role that is not
+  `completed` or `failed`.
+- `autonomous_sourcing_results_role_person_key` keeps a person from being found
+  twice for one Role.
+- A rejected decision needs a quick pick or a note. Quick picks must come from a
+  closed list.
+- `learnings_version_id` on cycles and judgements has no foreign key, because no
+  learnings table exists.
+
+## Policy row
+
+Version 1 is seeded by the migration with a fixed id and the origin `migration`.
+
+| Column                       | Value       |
+| ---------------------------- | ----------- |
+| `cycle_cap_micro_usd`        | `75000000`  |
+| `monthly_role_cap_micro_usd` | `500000000` |
+| `profiles_per_company`       | `50`        |
+| `companies_per_cycle`        | `15`        |
+
+Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
+returns the highest version and raises `55000` when none exists. It is a helper
+with no runtime grant. `private.load_autonomous_sourcing_home` returns the same
+numbers to the page, which shows them in the limits line.
+
+The table is `migration-recreated` in
+`infrastructure/backups/production-classification.json`. The recovery drill
+replays migrations and then restores data, so a seeded table cannot also be
+exported. The other nine tables are `exported`. A cycle's `policy_version_id`
+points at the fixed seed id, so a restore still finds it.
+
+## Doors and authority
+
+| Door                                         | Caller        | Purpose                                                          |
+| -------------------------------------------- | ------------- | ---------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_home`      | `provena_web` | The policy and up to 500 active Roles with switch and readiness. |
+| `private.set_autonomous_sourcing`            | `provena_web` | Switch a Role on or off, audited and idempotent.                 |
+| `private.current_autonomous_sourcing_policy` | none          | Current policy row for doors that open a cycle.                  |
+
+No application login holds a privilege on any of the ten tables. Row-level
+security is on, and the only policy is `backup_select` for `provena_backup`.
+Any active Member may switch any Role. There is no per-Company Member scope.
+
+## Switch
+
+`private.set_autonomous_sourcing` runs in this order.
+
+1. Check the active `(member_id, auth_user_id)` pair, else `actor_forbidden`.
+2. Refuse a missing field or a negative lock version as `invalid_request`.
+3. Find the Role, else `role_not_found`.
+4. Lock the Company for share, the Role for no key update, then the Role Brain,
+   the Company Brain and the settings row. The Role lock serializes the first
+   insert of a settings row.
+5. Look up the idempotency record for scope `autonomous_sourcing.set:<role>` and
+   the request hash of the actor, Role, wanted state and lock version. The same
+   hash replays the stored answer as `replayed`. Another hash, or an unfinished
+   record, is `idempotency_conflict`.
+6. When switching on, refuse unless the readiness rule below holds.
+7. When the state already equals the request, return `unchanged` with no write
+   and no audit row. This check precedes the lock version compare, so a stale
+   repeat is never a conflict.
+8. When the lock version differs, return `state_conflict`.
+9. Upsert the settings row, clear the pause and add one to `lock_version`. Write
+   one `autonomous_sourcing.enabled` or `autonomous_sourcing.disabled` audit row
+   with the before and after state, and a 24 hour idempotency record.
+
+Switching off is always allowed. The readiness rule gates switching on only.
+
+Closed outcomes: `enabled`, `disabled`, `unchanged`, `replayed`,
+`actor_forbidden`, `invalid_request`, `role_not_found`, `role_inactive`,
+`role_brain_not_approved`, `company_brain_missing`, `state_conflict`,
+`idempotency_conflict`.
+
+## Readiness rule
+
+Switching on needs all of these, checked in this order.
+
+| Check                | Condition                                                                | Refusal                   |
+| -------------------- | ------------------------------------------------------------------------ | ------------------------- |
+| Role active          | Role `active` and not archived, in an `active`, unarchived Company.      | `role_inactive`           |
+| Role Brain approved  | `current_version_id` is set and `latest_approved_version_id` equals it.  | `role_brain_not_approved` |
+| Company Brain exists | A `company_brains` row of the Role's Company has a `current_version_id`. | `company_brain_missing`   |
+
+The home door reports the second and third checks as `readiness` for each Role
+(`ready`, `role_brain_not_approved` or `company_brain_missing`). The page
+disables the switch of an off Role that is not ready and links the reason with
+`aria-describedby`.
+
+## Web mapping
+
+The action accepts exactly `roleId`, `enabled`, `expectedLockVersion` and
+`idempotencyKey`. Any other, repeated or missing field is `invalid` before a
+database is opened.
+
+| Outcome                                                             | Result                                              |
+| ------------------------------------------------------------------- | --------------------------------------------------- |
+| `enabled`, `disabled`, `unchanged`, `replayed`                      | Success with the stored switch.                     |
+| `actor_forbidden`                                                   | Redirect to `/not-authorized`.                      |
+| `role_inactive`, `role_brain_not_approved`, `company_brain_missing` | The matching refusal message.                       |
+| `state_conflict`, `idempotency_conflict`                            | `state_conflict`; the page shows the current state. |
+| `role_not_found`                                                    | `not_found`.                                        |
+| `invalid_request`, an unknown outcome, a thrown error               | `invalid` or `unavailable`, never success.          |
+
+A refusal of a stale page refreshes the list. A Role that is no longer active or
+no longer exists is not refreshed, so its message stays until the next load.
+
+## Known gaps
+
+- Nothing writes to the target company, cycle, persona, search, result,
+  judgement batch, judgement or review decision tables. No background function
+  reads the switch.
+- `autonomous_sourcing_settings.pause_reason` and `monthly_cap_micro_usd` have no
+  writer, and the page does not show a pause.
+- No door adds a policy version. A version added after the seed would not be
+  restored from a backup, because the table is `migration-recreated` and the
+  restore replays migrations only.
+- The page lists active Roles only. A Role that is switched on and later stops
+  being active drops off the page and cannot be switched off from it.

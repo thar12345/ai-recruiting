@@ -163,6 +163,23 @@ How the chat uses these tables: [agent-chat.md](agent-chat.md).
 | `agent_sourcing_briefs`  | One version of a Role's search brief in one chat, append-only (a guard trigger refuses update and delete). `conversation_id`, `[company_id, role_id]`, `created_by_member_id` and `agent_tool_call_id` are restricting foreign keys. `version_number` is unique per `[conversation_id, role_id]`. `brief_json` is a `schemaVersion` 1 or 2 object of at most 32,768 bytes: every new version is 2 (`sourcingBriefV2Schema`) and a stored 1 is upgraded when read (`sourcingBriefStoredSchema`). `source` is `agent`, exactly when `agent_tool_call_id` names the call that wrote it, or `member`. Holds company ids and names the Member chose and free text about the search, never a candidate.                                                                                                                                                                                                                                                                                                                                                                                       | **version** by compare-and-set in `save_agent_sourcing_brief`; no status                                   |
 | Agent search save        | `private.save_agent_sourcing_search` writes one unapproved `prompt_generated` version of the Role's search for a chat, from the chat's newest brief (`p_brief_id` and its version). It runs for the owner, the Role in focus and an active Role, from a running `sourcing_propose_search` call of a running turn. It checks that every company id in the spec came from an ok `company_lookup` call of the chat, that the Role Brain is approved and that no search of the Role is queued or running. It then finds or opens the chat's one open thread (`thread_limit` at 10: only open threads of chats that are not archived count toward it, so threads opened on the Sourcing tab and threads of archived chats never hold a chat search back), appends the version with the spec, its query plan and the persona text, and moves the thread's current version and lock version. It never approves a version or starts a run. A repeat of the same call answers `replayed`. The audit row `agent.sourcing_search_saved` holds ids and counts only. Only `provena_web` executes it. |
 
+### Autonomous sourcing
+
+How the switch and the policy work: [autonomous-sourcing.md](autonomous-sourcing.md).
+
+| Table                                   | Purpose and key foreign keys                                                                                                                                    | Status                                                                        |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `autonomous_sourcing_policy_versions`   | The engine's tuning numbers. Immutable, seeded by a migration, current is the highest `version_number`. `created_by_member_id -> members`. Migration-recreated. | none                                                                          |
+| `autonomous_sourcing_settings`          | One row per Role, created by its first switch. `role_id` is the key and a foreign key to `roles`. Written by `private.set_autonomous_sourcing` only.            | **enabled**, optional **pause_reason**                                        |
+| `autonomous_sourcing_target_companies`  | Ranked companies for a Role. `[id, role_id]` is the key children point at.                                                                                      | **status** pending_lookup, not_found, queued, searching, exhausted, dropped   |
+| `autonomous_sourcing_cycles`            | One run for a Role, one open at a time. `policy_version_id -> autonomous_sourcing_policy_versions`.                                                             | **status** queued, planning, searching, judging, reviewing, completed, failed |
+| `autonomous_sourcing_persona_versions`  | Immutable search persona. `[target_company_id, role_id] -> autonomous_sourcing_target_companies`, optional `ai_run_id`.                                         | none                                                                          |
+| `autonomous_sourcing_searches`          | One search per company per cycle. Composite keys to the cycle, company and persona, each with `role_id`.                                                        | **status** planned, dispatched, persisted, failed, ambiguous                  |
+| `autonomous_sourcing_results`           | A person found for a Role, unique per `(role_id, person_id)`. `person_id -> people`, `[profile_snapshot_id, person_id] -> person_profile_snapshots`.            | **status** awaiting_judgement, queued, hidden, not_judged                     |
+| `autonomous_sourcing_judgement_batches` | Results judged together, fenced by `claim_token` and a lease. `[cycle_id, role_id] -> autonomous_sourcing_cycles`.                                              | **status** queued, claimed, persisted, failed                                 |
+| `autonomous_sourcing_judgements`        | The judge's output per result and cycle. `prompt_version_id -> ai_prompt_versions`, `role_brain_version_id -> role_brain_versions`, optional `ai_run_id`.       | **status** judged, invalid                                                    |
+| `autonomous_sourcing_review_decisions`  | Append-only approve or reject. `supersedes_decision_id` is self-referencing and unique, optional `candidacy_id -> candidacies`.                                 | **decision** approved, rejected                                               |
+
 ## State machines and their doors
 
 | Machine                          | Writer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -357,6 +374,19 @@ transaction that adds it commits.
 `private.stop_sourcing_run` is the only door that writes `cancelled`. A failed run must carry a failure code,
 enforced by `sourcing_runs_failure_code_status_check`.
 
+The autonomous sourcing switch has one state per Role, `autonomous_sourcing_settings.enabled`,
+and no row means off. `private.set_autonomous_sourcing` is the only writer. It
+refuses switching on unless the Role is active and unarchived in an active
+Company, its Role Brain is approved and current, and the Company has a current
+Company Brain. Switching off is always allowed. A request for the state a Role
+already has is `unchanged` and writes nothing, and a repeated idempotency key is
+`replayed`. A real change compares `lock_version`, writes one audit row and a
+24 hour idempotency record, and writes no outbox row. A cycle moves through
+`queued`, `planning`, `searching`, `judging` and `reviewing` to `completed` or
+`failed`, and the unique index `autonomous_sourcing_cycles_one_open_key` allows
+one open cycle per Role. No door writes a cycle. The full flow is in
+[autonomous-sourcing.md](autonomous-sourcing.md).
+
 Provider effect states live in `packages/domain/src/provider-effect.ts`:
 `pending` to `accepted`, `ambiguous` or `failed`; `accepted` to `confirmed`,
 `ambiguous` or `failed`; `ambiguous` to `confirmed`, `failed` or `pending`.
@@ -456,6 +486,12 @@ Tables that hold personal data:
   `agent_proposed_actions.payload_json` and `display_json` can name candidates
   for a batch proposal. The settle door's audit row and system note hold ids and
   tokens only.
+- Autonomous sourcing: `autonomous_sourcing_judgements.reason` and
+  `must_have_readings_json` can quote a profile, and
+  `autonomous_sourcing_review_decisions.note` is Member-typed text that can name
+  people. The settings, policy, company, cycle, persona, search and batch tables
+  hold identifiers, counts, cost and company names only. Results link to
+  `people` and `person_profile_snapshots` instead of copying them.
 - Job watches are not in this list: `agent_job_watches` holds identifiers, a
   state token and times, and the system note a settled job adds holds a run id
   and a state token only.
