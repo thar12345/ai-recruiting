@@ -7,9 +7,11 @@
 // No worker runs in these stories, so `settleCycleWithCompanies` writes what the
 // worker would have: its own pgTAP file and unit tests prove the worker doors.
 //
-// Every Company is new per call. Cycles, audit and idempotency rows are history a
-// test must not remove, and local and CI databases are rebuilt by
-// `pnpm local:setup`.
+// One Company serves every call in a worker and each call adds new Roles to it:
+// the Companies page lists 50 Companies by name and these Company names sort
+// first, so a Company per story would push other stories' Companies off it.
+// Cycles, audit and idempotency rows are history a test must not remove, and
+// local and CI databases are rebuilt by `pnpm local:setup`.
 
 import { randomUUID } from "node:crypto";
 
@@ -21,6 +23,9 @@ import {
   withMigrator,
   type AutonomousSourcingRole,
 } from "./autonomous-sourcing-fixture";
+
+let sharedCompany:
+  Promise<Readonly<{ companyId: string; companyName: string }>> | undefined;
 
 const policyVersionId = "a5000000-0000-4000-8000-000000000001";
 
@@ -160,7 +165,11 @@ export async function createAutonomousSourcingCycleFixture(
   memberId: string,
 ): Promise<AutonomousSourcingCycleFixture> {
   return withMigrator(async (owner) => {
-    const company = await insertCompany(owner, memberId, true);
+    sharedCompany ??= insertCompany(owner, memberId, true);
+    const company = await sharedCompany.catch((error: unknown) => {
+      sharedCompany = undefined;
+      throw error;
+    });
     const role = async (label: string, targets: readonly string[]) => {
       const created = await insertRole(
         owner,

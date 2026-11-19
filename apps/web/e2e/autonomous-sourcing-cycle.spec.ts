@@ -41,6 +41,15 @@ function cycleSentence(
   return role.cycle[key].replace("{number, number, integer}", String(number));
 }
 
+/** The sentence inside the live status region, which hidden route copies never join. */
+function cycleLine(
+  page: Page,
+  key: "queued" | "planning" | "completed",
+  number: number,
+): Locator {
+  return page.getByRole("status").getByText(cycleSentence(key, number));
+}
+
 function groupTitle(group: string, count: number): string {
   return role.companies.groupTitle
     .replace("{group}", group)
@@ -117,7 +126,7 @@ test.describe("starting an autonomous sourcing cycle", () => {
 
     await start(page, fixture.readyRole);
 
-    await expect(page.getByText(cycleSentence("queued", 1))).toBeVisible();
+    await expect(cycleLine(page, "queued", 1)).toBeVisible();
     await expect(startButton(page)).toBeDisabled();
     await expect(startButton(page)).toHaveAccessibleDescription(
       role.blockers.cycle_active,
@@ -173,22 +182,24 @@ test.describe("starting an autonomous sourcing cycle", () => {
   }) => {
     await openRole(page, fixture.readyRole);
     await start(page, fixture.readyRole);
-    await expect(page.getByText(cycleSentence("queued", 1))).toBeVisible();
+    await expect(cycleLine(page, "queued", 1)).toBeVisible();
 
     const settled = await settleCycleWithCompanies(fixture.readyRole.roleId);
 
     // The page asks for itself every five seconds while the cycle is open.
-    await expect(page.getByText(cycleSentence("completed", 1))).toBeVisible({
+    await expect(cycleLine(page, "completed", 1)).toBeVisible({
       timeout: 20_000,
     });
     await expect(startButton(page)).toBeEnabled();
     const identified = page.getByRole("region", {
+      exact: true,
       name: groupTitle(role.companies.identified, 1),
     });
     await expect(
       identified.getByRole("row", { name: /Stripe, Inc\./u }),
     ).toContainText(settled.identifiedDomain);
     const notIdentified = page.getByRole("region", {
+      exact: true,
       name: groupTitle(role.companies.notIdentified, 1),
     });
     await expect(
@@ -263,7 +274,7 @@ test.describe("starting an autonomous sourcing cycle", () => {
     const other = await page.context().newPage();
     await openRole(other, fixture.readyRole);
     await start(other, fixture.readyRole);
-    await expect(other.getByText(cycleSentence("queued", 1))).toBeVisible();
+    await expect(cycleLine(other, "queued", 1)).toBeVisible();
 
     await startButton(page).click();
 
@@ -307,9 +318,10 @@ test.describe("starting an autonomous sourcing cycle", () => {
     await start(page, fixture.readyRole);
     await settleCycleWithCompanies(fixture.readyRole.roleId);
     await page.reload();
-    await expect(page.getByText(cycleSentence("completed", 1))).toBeVisible();
+    await expect(cycleLine(page, "completed", 1)).toBeVisible();
     await expect(
       page.getByRole("region", {
+        exact: true,
         name: groupTitle(role.companies.identified, 1),
       }),
     ).toBeVisible();
