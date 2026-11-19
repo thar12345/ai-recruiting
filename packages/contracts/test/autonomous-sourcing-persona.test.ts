@@ -33,6 +33,12 @@ const storedPersona = {
   titles: ["Staff Engineer"],
 };
 
+function without(value: object, key: string): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(value).filter(([entry]) => entry !== key),
+  );
+}
+
 function parses(value: unknown) {
   return autonomousSourcingPersonaAgentOutputSchema.safeParse(value).success;
 }
@@ -56,9 +62,7 @@ describe("persona agent output", () => {
     expect(parses({ ...validOutput, age: 30 })).toBe(false);
     expect(parses({ ...validOutput, sourceGroup: "mentioned" })).toBe(false);
     for (const key of Object.keys(validOutput)) {
-      const { [key as keyof typeof validOutput]: _removed, ...rest } =
-        validOutput;
-      expect(parses(rest)).toBe(false);
+      expect(parses(without(validOutput, key))).toBe(false);
     }
     expect(
       parses({ ...validOutput, experienceYears: { max: 12, min: 5, x: 1 } }),
@@ -280,10 +284,10 @@ describe("stored persona", () => {
         schemaVersion: 2,
       }).success,
     ).toBe(false);
-    const { sourceGroup: _removed, ...withoutSourceGroup } = storedPersona;
     expect(
-      autonomousSourcingStoredPersonaSchema.safeParse(withoutSourceGroup)
-        .success,
+      autonomousSourcingStoredPersonaSchema.safeParse(
+        without(storedPersona, "sourceGroup"),
+      ).success,
     ).toBe(false);
     expect(
       autonomousSourcingStoredPersonaSchema.safeParse({

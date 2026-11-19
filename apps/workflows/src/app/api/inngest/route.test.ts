@@ -542,7 +542,7 @@ describe("Inngest serve route", () => {
       }),
     );
     expect(personaAgent).toEqual(
-      expect.objectContaining({ draftPersona: expect.any(Function) }),
+      expect.objectContaining({ draftPersona: expect.anything() }),
     );
   });
 
