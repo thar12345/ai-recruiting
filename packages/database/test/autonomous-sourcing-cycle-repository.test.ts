@@ -193,7 +193,12 @@ describe("autonomous sourcing Role read", () => {
       failureReason: "workflow_retries_exhausted",
       status: "failed",
     };
-    for (const cycle of [ended, failed]) {
+    const personaStops = [
+      "persona_prompt_unavailable",
+      "persona_agent_unavailable",
+      "persona_budget_exhausted",
+    ].map((stopReason) => ({ ...ended, stopReason }));
+    for (const cycle of [ended, failed, ...personaStops]) {
       const { port } = webRepository([{ ...loaded, cycleJson: cycle }]);
       await expect(
         port.loadAutonomousSourcingRole(actor, ids.role),

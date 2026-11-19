@@ -90,6 +90,9 @@ const stopReasons = [
   "provider_rate_limited",
   "provider_unavailable",
   "lookup_budget_exhausted",
+  "persona_prompt_unavailable",
+  "persona_agent_unavailable",
+  "persona_budget_exhausted",
 ] as const satisfies readonly AutonomousSourcingStopReason[];
 const cycleStatuses = [
   "queued",
