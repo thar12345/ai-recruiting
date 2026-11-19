@@ -734,9 +734,12 @@ describe("schema compatibility", () => {
     // rejecting through the wrappers it leaves.
     // Attributing late send callbacks by email id keeps every existing door's
     // shape, so the floor stays put; the worker reads the new lookup.
-    expect(MAX_SCHEMA_REVISION).toBe("20261118221512");
-    // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261118161124");
+    // The autonomous sourcing foundation adds ten tables and two web-only doors,
+    // so the ledger floor and worker minimum stay put; the web build calls the
+    // doors, so its minimum moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261119165636");
+    // The web build calls the new autonomous sourcing doors, so its minimum moves.
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261119165636");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261118221512");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });

@@ -19,6 +19,16 @@ values
   ('ai_run_sources'),
   ('ai_runs'),
   ('audit_events'),
+  ('autonomous_sourcing_cycles'),
+  ('autonomous_sourcing_judgement_batches'),
+  ('autonomous_sourcing_judgements'),
+  ('autonomous_sourcing_persona_versions'),
+  ('autonomous_sourcing_policy_versions'),
+  ('autonomous_sourcing_results'),
+  ('autonomous_sourcing_review_decisions'),
+  ('autonomous_sourcing_searches'),
+  ('autonomous_sourcing_settings'),
+  ('autonomous_sourcing_target_companies'),
   ('campaign_batch_dismissals'),
   ('campaign_bounce_acknowledgements'),
   ('campaign_copy_drafts'),
@@ -1670,6 +1680,9 @@ insert into expected_v1_immutable_tables (table_name)
 values
   ('ai_run_sources'),
   ('audit_events'),
+  ('autonomous_sourcing_persona_versions'),
+  ('autonomous_sourcing_policy_versions'),
+  ('autonomous_sourcing_review_decisions'),
   ('campaign_steps'),
   ('campaign_versions'),
   ('candidate_evaluations'),
@@ -1839,7 +1852,7 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 53 generic immutable guards and the eleven accepted custom guards are installed'
+  'exactly 56 generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;

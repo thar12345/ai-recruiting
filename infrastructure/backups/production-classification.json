@@ -46,6 +46,46 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_cycles",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judgement_batches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_judgements",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_persona_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_policy_versions",
+      "disposition": "migration-recreated"
+    },
+    {
+      "name": "app.autonomous_sourcing_results",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_review_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_searches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_settings",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_target_companies",
+      "disposition": "exported"
+    },
+    {
       "disposition": "exported",
       "name": "app.campaign_batch_dismissals"
     },
