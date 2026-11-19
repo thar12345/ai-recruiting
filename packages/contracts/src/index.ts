@@ -814,3 +814,13 @@ export {
   type AgentCompanyLookupRequest,
   type AgentCompanyLookupResponse,
 } from "./agent-company-lookup.ts";
+export {
+  autonomousSourcingPersonaAgentJsonSchema,
+  autonomousSourcingPersonaAgentOutputSchema,
+  autonomousSourcingPersonaProtectedAttributeFindings,
+  autonomousSourcingPersonaTextMentionsProtectedAttribute,
+  autonomousSourcingStoredPersonaSchema,
+  type AutonomousSourcingPersonaAgentOutput,
+  type AutonomousSourcingPersonaProtectedAttributeFinding,
+  type AutonomousSourcingStoredPersonaJson,
+} from "./autonomous-sourcing-persona.ts";
