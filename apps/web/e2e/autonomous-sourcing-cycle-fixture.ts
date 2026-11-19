@@ -11,7 +11,8 @@
 // the Companies page lists 50 Companies by name and these Company names sort
 // first, so a Company per story would push other stories' Companies off it.
 // Cycles, audit and idempotency rows are history a test must not remove, and
-// local and CI databases are rebuilt by `pnpm local:setup`.
+// local and CI databases are rebuilt by `pnpm local:setup`. Persona versions are
+// immutable, so the Searches fixture leaves its rows for the same reason.
 
 import { randomUUID } from "node:crypto";
 
@@ -429,6 +430,289 @@ export async function readAutonomousSourcingCycleEvidence(
           }),
         ),
       ),
+    });
+  });
+}
+
+export type AutonomousSourcingSearchesFixture = Readonly<{
+  /**
+   * Three completed cycles. The latest reused one company's persona (version 2,
+   * written by cycle 2), skipped one for a protected attribute and never reached
+   * a third.
+   */
+  personasRole: AutonomousSourcingRole;
+  /** The company whose persona the latest cycle reused, and its sentence parts. */
+  readyCompany: Readonly<{
+    name: string;
+    domain: string;
+    titles: readonly string[];
+  }>;
+  skippedCompanyName: string;
+  notReachedCompanyName: string;
+  /** A completed cycle that ended because the persona prompt is not switched on. */
+  notAvailableRole: AutonomousSourcingRole;
+  /** On, with no cycle at all. */
+  noCycleRole: AutonomousSourcingRole;
+}>;
+
+async function insertPersonaRun(owner: Client): Promise<string> {
+  const runId = randomUUID();
+  await owner.query(
+    `insert into app.ai_runs (
+       id, capability, prompt_version_id, provider, model, status,
+       idempotency_key, input_manifest_json, completed_at
+     ) values (
+       $1::uuid, 'autonomous_sourcing_persona',
+       'a6000000-0000-4000-8000-000000000001', 'openai', 'gpt-5.6-luna',
+       'succeeded'::app.work_status, $2::text, '{}'::jsonb, pg_catalog.now()
+     )`,
+    [runId, `fixture-persona-${runId}`],
+  );
+  return runId;
+}
+
+async function insertQueuedTarget(
+  owner: Client,
+  roleId: string,
+  name: string,
+  domain: string,
+  rank: number,
+  versionId: string,
+): Promise<string> {
+  const targetId = randomUUID();
+  await owner.query(
+    `insert into app.autonomous_sourcing_target_companies (
+       id, role_id, name, domain, provider_company_id, source_group, source_text,
+       source_key, mentioned_in_role_brain_version_id, rank, status
+     ) values ($1::uuid, $2::uuid, $3::text, $4::text, $5::text, 'mentioned',
+       $3::text, $6::text, $7::uuid, $8::integer, 'queued')`,
+    [
+      targetId,
+      roleId,
+      name,
+      domain,
+      `exa-${randomUUID().slice(0, 8)}`,
+      randomUUID().replaceAll("-", "").padEnd(64, "2"),
+      versionId,
+      rank,
+    ],
+  );
+  return targetId;
+}
+
+/** An immutable agent persona for a company, written by the given cycle. */
+async function insertAgentPersona(
+  owner: Client,
+  input: Readonly<{
+    cycleId: string;
+    providerCompanyId: string;
+    roleId: string;
+    targetId: string;
+    titles: readonly string[];
+    versionId: string;
+    versionNumber: number;
+  }>,
+): Promise<string> {
+  const personaId = randomUUID();
+  const runId = await insertPersonaRun(owner);
+  const rationale = "Engineers who run payment systems at scale.";
+  await owner.query(
+    `insert into app.autonomous_sourcing_persona_versions (
+       id, role_id, target_company_id, version_number, origin, schema_version,
+       persona_json, rationale, ai_run_id, cycle_id, role_brain_version_id
+     ) values ($1::uuid, $2::uuid, $3::uuid, $4::integer, 'agent', 1, $5::jsonb,
+       $6::text, $7::uuid, $8::uuid, $9::uuid)`,
+    [
+      personaId,
+      input.roleId,
+      input.targetId,
+      input.versionNumber,
+      JSON.stringify({
+        company: {
+          providerCompanyId: input.providerCompanyId,
+          targetCompanyId: input.targetId,
+        },
+        education: null,
+        employment: "current",
+        experienceYears: { max: 12, min: 5 },
+        locations: ["London", "Manchester"],
+        minTenureMonths: 12,
+        rationale,
+        schemaVersion: 1,
+        sourceGroup: "mentioned",
+        titles: input.titles,
+      }),
+      rationale,
+      runId,
+      input.cycleId,
+      input.versionId,
+    ],
+  );
+  return personaId;
+}
+
+/**
+ * Three Roles of the shared Company for the Searches stories. The rows are what
+ * the worker would leave; its own pgTAP file and unit tests prove the doors.
+ */
+export async function createAutonomousSourcingSearchesFixture(
+  memberId: string,
+): Promise<AutonomousSourcingSearchesFixture> {
+  return withMigrator(async (owner) => {
+    sharedCompany ??= insertCompany(owner, memberId, true);
+    const company = await sharedCompany.catch((error: unknown) => {
+      sharedCompany = undefined;
+      throw error;
+    });
+    const newRole = async (label: string) => {
+      const created = await insertRole(
+        owner,
+        memberId,
+        company.companyId,
+        label,
+        "active",
+        "approved",
+      );
+      await switchOn(owner, memberId, created.roleId);
+      return created;
+    };
+    const personasRole = await newRole("Searches Personas Role");
+    const notAvailableRole = await newRole("Searches Not Available Role");
+    const noCycleRole = await newRole("Searches No Cycle Role");
+
+    const version = await owner.query<{ versionId: string }>(
+      `select latest_approved_version_id as "versionId"
+         from app.role_brains where role_id = $1::uuid`,
+      [personasRole.roleId],
+    );
+    const versionId = version.rows[0]?.versionId;
+    if (versionId === undefined)
+      throw new Error("The Role has no approved Brain");
+
+    const readyCompany = Object.freeze({
+      domain: "northwind.example.test",
+      name: "Northwind Synthetic",
+      titles: Object.freeze(["Staff Engineer", "Engineering Manager"]),
+    });
+    const skippedCompanyName = "Quillfeather Analytics";
+    const notReachedCompanyName = "Harbor Synthetic";
+    const readyId = await insertQueuedTarget(
+      owner,
+      personasRole.roleId,
+      readyCompany.name,
+      readyCompany.domain,
+      1,
+      versionId,
+    );
+    const skippedId = await insertQueuedTarget(
+      owner,
+      personasRole.roleId,
+      skippedCompanyName,
+      "quillfeather.example.test",
+      2,
+      versionId,
+    );
+    const notReachedId = await insertQueuedTarget(
+      owner,
+      personasRole.roleId,
+      notReachedCompanyName,
+      "harbor.example.test",
+      3,
+      versionId,
+    );
+    const providerIds = await owner.query<{ id: string; providerId: string }>(
+      `select id, provider_company_id as "providerId"
+         from app.autonomous_sourcing_target_companies where role_id = $1::uuid`,
+      [personasRole.roleId],
+    );
+    const providerOf = (id: string) =>
+      providerIds.rows.find((row) => row.id === id)?.providerId ?? "";
+
+    const first = await insertCycle(
+      owner,
+      memberId,
+      personasRole.roleId,
+      "completed",
+      0,
+    );
+    const second = await insertCycle(
+      owner,
+      memberId,
+      personasRole.roleId,
+      "completed",
+      0,
+    );
+    const third = await insertCycle(
+      owner,
+      memberId,
+      personasRole.roleId,
+      "completed",
+      0,
+    );
+    await insertAgentPersona(owner, {
+      cycleId: first,
+      providerCompanyId: providerOf(readyId),
+      roleId: personasRole.roleId,
+      targetId: readyId,
+      titles: ["Software Engineer"],
+      versionId,
+      versionNumber: 1,
+    });
+    const reusedPersonaId = await insertAgentPersona(owner, {
+      cycleId: second,
+      providerCompanyId: providerOf(readyId),
+      roleId: personasRole.roleId,
+      targetId: readyId,
+      titles: readyCompany.titles,
+      versionId,
+      versionNumber: 2,
+    });
+    await owner.query(
+      `insert into app.autonomous_sourcing_cycle_personas (
+         role_id, cycle_id, target_company_id, rank, status, persona_version_id,
+         persona_reused, attempt_count, skip_reason, settled_at
+       ) values
+         ($1::uuid, $2::uuid, $3::uuid, 1, 'ready', $4::uuid, true, 0, null,
+          pg_catalog.now()),
+         ($1::uuid, $2::uuid, $5::uuid, 2, 'skipped', null, false, 2,
+          'protected_attribute', pg_catalog.now()),
+         ($1::uuid, $2::uuid, $6::uuid, 3, 'not_reached', null, false, 0, null,
+          pg_catalog.now())`,
+      [
+        personasRole.roleId,
+        third,
+        readyId,
+        reusedPersonaId,
+        skippedId,
+        notReachedId,
+      ],
+    );
+    await owner.query(
+      `update app.autonomous_sourcing_cycles
+          set companies_planned = 1, personas_planned_at = pg_catalog.now()
+        where id = $1::uuid`,
+      [third],
+    );
+
+    const stopped = await insertCycle(
+      owner,
+      memberId,
+      notAvailableRole.roleId,
+      "completed",
+      0,
+    );
+    await owner.query(
+      `update app.autonomous_sourcing_cycles
+          set stop_reason = 'persona_prompt_unavailable' where id = $1::uuid`,
+      [stopped],
+    );
+    return Object.freeze({
+      noCycleRole,
+      notAvailableRole,
+      notReachedCompanyName,
+      personasRole,
+      readyCompany,
+      skippedCompanyName,
     });
   });
 }
