@@ -5235,7 +5235,7 @@
     },
     "AutonomousSourcing": {
       "title": "Autonomous sourcing",
-      "description": "Switch autonomous sourcing on or off for each active Role. This is a Beta: the switch is saved now, but no searches run yet.",
+      "description": "Switch autonomous sourcing on or off for each active Role, and open a Role to start a cycle that builds its company list. This is a Beta: searches for people don't run yet.",
       "limits": "Starting limits: {cycle, number, usd} a cycle, {monthly, number, usd} a Role each month, {profiles, number, integer} profiles a company, {companies, number, integer} companies a cycle.",
       "loading": "Loading autonomous sourcing",
       "tableLabel": "Active Roles and their autonomous sourcing switch",
@@ -5271,6 +5271,88 @@
       "saved": {
         "on": "Autonomous sourcing is on for {role}.",
         "off": "Autonomous sourcing is off for {role}."
+      },
+      "role": {
+        "loading": "Loading this Role's autonomous sourcing",
+        "breadcrumbLabel": "Breadcrumb",
+        "backToList": "Autonomous sourcing",
+        "enabledBadge": "On",
+        "disabledBadge": "Off",
+        "cycle": {
+          "heading": "Cycle",
+          "none": "No cycle has run for this Role yet.",
+          "queued": "Cycle {number, number, integer} is queued.",
+          "planning": "Cycle {number, number, integer} is building the company list.",
+          "working": "Cycle {number, number, integer} is in progress.",
+          "completed": "Cycle {number, number, integer} finished.",
+          "failed": "Cycle {number, number, integer} failed. Start a new cycle to try again.",
+          "stopped": {
+            "not_enabled": "It stopped early because autonomous sourcing was switched off.",
+            "role_inactive": "It stopped early because the Role is no longer active.",
+            "cycle_cap_reached": "It stopped early because it reached the spending limit for one cycle.",
+            "monthly_cap_reached": "It stopped early because the Role reached its monthly spending limit.",
+            "provider_rate_limited": "It stopped early because the company data provider asked it to slow down.",
+            "provider_unavailable": "It stopped early because the company data provider isn't available.",
+            "lookup_budget_exhausted": "It stopped early because it ran out of time. Companies not looked up yet are looked up by the next cycle."
+          },
+          "cost": "Cost of this cycle: {cost, number, usd}"
+        },
+        "spend": "This month: {spent, number, usd} of {cap, number, usd}.",
+        "start": "Start cycle",
+        "starting": "Starting",
+        "started": "The cycle was started. The company list fills in as it runs.",
+        "blockers": {
+          "not_enabled": "Autonomous sourcing is off for this Role. Switch it on from the Autonomous sourcing page to start a cycle.",
+          "paused": "Autonomous sourcing paused itself for this Role, so a cycle can't start.",
+          "role_inactive": "This Role isn't active, so a cycle can't start.",
+          "role_brain_not_approved": "The Role Brain isn't approved and current yet, so a cycle can't start.",
+          "company_brain_missing": "The client has no Company Brain yet, so a cycle can't start.",
+          "cycle_active": "A cycle is already running for this Role.",
+          "sourcing_search_active": "A sourcing search is running for this Role. A cycle can start when it finishes.",
+          "monthly_cap_reached": "This Role has reached its monthly spending limit, so a cycle can't start.",
+          "no_target_companies": "The approved Role Brain names no target companies, so a cycle has nothing to look up."
+        },
+        "errors": {
+          "invalid": "That request couldn't be read. Reload the page and try again.",
+          "not_found": "This Role no longer exists.",
+          "state_conflict": "That request changed while you were looking at it. The page now shows the current state.",
+          "unavailable": "The cycle couldn't be started. Try again in a moment."
+        },
+        "nav": {
+          "label": "Pages for this Role",
+          "companies": "Companies"
+        },
+        "companies": {
+          "title": "Companies",
+          "description": "The companies named in the approved Role Brain, looked up once each.",
+          "groupTitle": "{group} ({count, number, integer})",
+          "empty": {
+            "title": "No companies yet",
+            "description": "Start a cycle to build the list from the target companies in the approved Role Brain."
+          },
+          "identified": "Identified",
+          "identifiedHint": "Companies the provider confirmed. These can be searched.",
+          "notIdentified": "Not identified",
+          "notIdentifiedHint": "Companies the provider couldn't confirm. These are never searched.",
+          "pending": "Not looked up yet",
+          "pendingHint": "Companies waiting for a lookup. The next cycle looks them up.",
+          "tableLabel": "{group} companies",
+          "companyColumn": "Company",
+          "websiteColumn": "Website",
+          "textColumn": "From the Role Brain",
+          "reasonColumn": "Why it wasn't identified",
+          "noWebsite": "No website",
+          "truncated": "More companies exist than this list shows.",
+          "reasons": {
+            "no_match": "The provider found no company named in this text.",
+            "lookup_failed": "The lookup failed.",
+            "lookup_ambiguous": "The lookup's answer couldn't be confirmed.",
+            "lookup_interrupted": "The lookup was interrupted, so it won't be sent again.",
+            "query_refused": "The text mentions a protected characteristic, so it wasn't looked up.",
+            "duplicate_company": "Another company in this list is the same company.",
+            "unknown": "No reason was recorded."
+          }
+        }
       }
     },
     "MailboxConnection": {

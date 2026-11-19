@@ -1,4 +1,6 @@
 import { CircleAlertIcon, FlaskConicalIcon } from "lucide-react";
+import type { Route } from "next";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { DocumentTitle } from "@/components/document-title";
@@ -52,7 +54,12 @@ function ReadyList({ view }: Readonly<{ view: AutonomousSourcingHomeView }>) {
             {view.rows.map((row) => (
               <TableRow key={row.roleId}>
                 <TableCell className="font-medium whitespace-normal">
-                  {row.roleTitle}
+                  <Link
+                    className="underline-offset-4 hover:underline"
+                    href={`/beta/autonomous-sourcing/${row.roleId}` as Route}
+                  >
+                    {row.roleTitle}
+                  </Link>
                 </TableCell>
                 <TableCell className="whitespace-normal text-muted-foreground">
                   {row.companyName}

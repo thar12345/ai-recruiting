@@ -60,6 +60,36 @@ const view: AutonomousSourcingHomeView = Object.freeze({
 });
 
 describe("AutonomousSourcingScreen", () => {
+  it("links each Role's title to its autonomous sourcing page", () => {
+    renderWithIntl(
+      <AutonomousSourcingScreen state={{ status: "ready", view }} />,
+    );
+
+    const table = screen.getByRole("table");
+    expect(
+      within(table)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      [
+        "Staff Engineer",
+        "/beta/autonomous-sourcing/00000000-0000-4000-8000-000000000201",
+      ],
+      [
+        "Designer",
+        "/beta/autonomous-sourcing/00000000-0000-4000-8000-000000000202",
+      ],
+      [
+        "Analyst",
+        "/beta/autonomous-sourcing/00000000-0000-4000-8000-000000000203",
+      ],
+      [
+        "Recruiter",
+        "/beta/autonomous-sourcing/00000000-0000-4000-8000-000000000204",
+      ],
+    ]);
+  });
+
   it("lists every active Role with its client and switch", () => {
     renderWithIntl(
       <AutonomousSourcingScreen state={{ status: "ready", view }} />,

@@ -429,6 +429,7 @@ describe("web authorization inventory", () => {
 
     expect(actionModules).toEqual([
       "features/autonomous-sourcing/autonomous-sourcing-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/pack-decision-actions.ts",
@@ -483,6 +484,7 @@ describe("web authorization inventory", () => {
   it("re-checks the current Member inside every product Server Action", () => {
     for (const file of [
       "features/autonomous-sourcing/autonomous-sourcing-actions.ts",
+      "features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts",
       "features/chat/chat-focus-search-actions.ts",
       "features/chat/conversation-actions.ts",
       "features/chat/proposal-actions.ts",
