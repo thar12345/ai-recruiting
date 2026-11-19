@@ -46,6 +46,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_company_lookups",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_cycles",
       "disposition": "exported"
     },

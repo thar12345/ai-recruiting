@@ -19,6 +19,7 @@ values
   ('ai_run_sources'),
   ('ai_runs'),
   ('audit_events'),
+  ('autonomous_sourcing_company_lookups'),
   ('autonomous_sourcing_cycles'),
   ('autonomous_sourcing_judgement_batches'),
   ('autonomous_sourcing_judgements'),

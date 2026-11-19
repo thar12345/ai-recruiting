@@ -471,15 +471,28 @@ insert into app.person_profile_snapshots (id, person_id, profile_schema_version,
    'Fixture Person One', '{}'::jsonb, 'autonomous-fixture-1', pg_catalog.now()),
   ('00000000-0000-4000-8000-000000031422', '00000000-0000-4000-8000-000000031412', 1,
    'Fixture Person Two', '{}'::jsonb, 'autonomous-fixture-2', pg_catalog.now());
+-- Each cycle names its own job run (ids 0315xx), which carries no outbox event
+-- because the fixture job type is not the cycle job type.
+insert into app.job_runs (id, job_type, workload_lane, subject_type, subject_id, status,
+  attempt_number, idempotency_key, input_json, correlation_id)
+select ('00000000-0000-4000-8000-0000000315' || pg_catalog.lpad(fixture.n::text, 2, '0'))::uuid,
+  'fixture-cycle-job', 'bulk', 'autonomous_sourcing_cycle',
+  ('00000000-0000-4000-8000-0000000316' || pg_catalog.lpad(fixture.n::text, 2, '0'))::uuid,
+  'pending', 1, 'fixture-cycle-' || fixture.n::text, '{}'::jsonb, pg_catalog.gen_random_uuid()
+from pg_catalog.generate_series(1, 6) as fixture(n);
 insert into app.autonomous_sourcing_cycles (id, role_id, cycle_number, status, trigger,
-  policy_version_id, started_at) values
+  policy_version_id, role_brain_version_id, job_run_id, started_at) values
   ('00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031331', 1,
-   'searching', 'switch_on', 'a5000000-0000-4000-8000-000000000001', pg_catalog.now());
-insert into app.autonomous_sourcing_target_companies (id, role_id, name, source_group) values
+   'searching', 'switch_on', 'a5000000-0000-4000-8000-000000000001',
+   '00000000-0000-4000-8000-000000031381', '00000000-0000-4000-8000-000000031501',
+   pg_catalog.now());
+insert into app.autonomous_sourcing_target_companies (id, role_id, name, source_group,
+  source_text, source_key, mentioned_in_role_brain_version_id) values
   ('00000000-0000-4000-8000-000000031441', '00000000-0000-4000-8000-000000031331',
-   'Fixture Target One', 'mentioned'),
+   'Fixture Target One', 'mentioned', 'Fixture Target One',
+   pg_catalog.repeat('a', 64), '00000000-0000-4000-8000-000000031381'),
   ('00000000-0000-4000-8000-000000031443', '00000000-0000-4000-8000-000000031340',
-   'Fixture Target Elsewhere', 'recommended');
+   'Fixture Target Elsewhere', 'recommended', null, null, null);
 insert into app.autonomous_sourcing_persona_versions (id, role_id, target_company_id,
   version_number, origin, schema_version, persona_json) values
   ('00000000-0000-4000-8000-000000031451', '00000000-0000-4000-8000-000000031331',
@@ -518,28 +531,37 @@ select throws_ok($$insert into app.autonomous_sourcing_results (role_id, person_
   '00000000-0000-4000-8000-000000031461', '00000000-0000-4000-8000-000000031441')$$,
   '23503', null, 'a result cannot point at another person''s profile snapshot');
 select throws_ok($$insert into app.autonomous_sourcing_cycles (role_id, cycle_number, status,
-  trigger, policy_version_id, started_at) values (
+  trigger, policy_version_id, role_brain_version_id, job_run_id, started_at) values (
   '00000000-0000-4000-8000-000000031331', 2, 'queued', 'manual',
-  'a5000000-0000-4000-8000-000000000001', null)$$, '23505', null,
+  'a5000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000031381',
+  '00000000-0000-4000-8000-000000031502', null)$$, '23505', null,
   'a Role has at most one open cycle');
 select lives_ok($$update app.autonomous_sourcing_cycles
   set status = 'completed', completed_at = pg_catalog.now()
   where id = '00000000-0000-4000-8000-000000031431';
   insert into app.autonomous_sourcing_cycles (role_id, cycle_number, status, trigger,
-    policy_version_id) values ('00000000-0000-4000-8000-000000031331', 2, 'queued',
-    'threshold', 'a5000000-0000-4000-8000-000000000001')$$,
+    policy_version_id, role_brain_version_id, job_run_id) values (
+    '00000000-0000-4000-8000-000000031331', 2, 'queued', 'threshold',
+    'a5000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000031381',
+    '00000000-0000-4000-8000-000000031502')$$,
   'a new cycle opens once the earlier one is closed');
 select throws_ok($$insert into app.autonomous_sourcing_cycles (role_id, cycle_number, status,
-  trigger, policy_version_id) values ('00000000-0000-4000-8000-000000031340', 1, 'running',
-  'manual', 'a5000000-0000-4000-8000-000000000001')$$, '23514', null,
+  trigger, policy_version_id, role_brain_version_id, job_run_id) values (
+  '00000000-0000-4000-8000-000000031340', 1, 'running', 'manual',
+  'a5000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000031390',
+  '00000000-0000-4000-8000-000000031503')$$, '23514', null,
   'a cycle status outside the closed set is refused');
 select throws_ok($$insert into app.autonomous_sourcing_cycles (role_id, cycle_number, status,
-  trigger, policy_version_id) values ('00000000-0000-4000-8000-000000031340', 1, 'completed',
-  'manual', 'a5000000-0000-4000-8000-000000000001')$$, '23514', null,
+  trigger, policy_version_id, role_brain_version_id, job_run_id) values (
+  '00000000-0000-4000-8000-000000031340', 1, 'completed', 'manual',
+  'a5000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000031390',
+  '00000000-0000-4000-8000-000000031504')$$, '23514', null,
   'a closed cycle needs its completion time');
 select throws_ok($$insert into app.autonomous_sourcing_cycles (role_id, cycle_number, status,
-  trigger, policy_version_id) values ('00000000-0000-4000-8000-000000031340', 1, 'queued',
-  'manual', pg_catalog.gen_random_uuid())$$, '23503', null,
+  trigger, policy_version_id, role_brain_version_id, job_run_id) values (
+  '00000000-0000-4000-8000-000000031340', 1, 'queued', 'manual',
+  pg_catalog.gen_random_uuid(), '00000000-0000-4000-8000-000000031390',
+  '00000000-0000-4000-8000-000000031505')$$, '23503', null,
   'a cycle must name a stored policy version');
 select throws_ok($$insert into app.autonomous_sourcing_searches (role_id, cycle_id,
   target_company_id, persona_version_id, status) values (
@@ -565,15 +587,20 @@ select throws_ok($$insert into app.autonomous_sourcing_target_companies (role_id
   source_group) values ('00000000-0000-4000-8000-000000031340', 'Odd Co', 'guessed')$$,
   '23514', null, 'a target company source group outside the closed set is refused');
 select lives_ok($$insert into app.autonomous_sourcing_target_companies (role_id, name,
-  source_group, status) values ('00000000-0000-4000-8000-000000031340', 'Unknown Co',
-  'mentioned', 'not_found')$$, 'a company the provider does not know is stored as not_found');
+  source_group, status, source_text, source_key, mentioned_in_role_brain_version_id) values (
+  '00000000-0000-4000-8000-000000031340', 'Unknown Co', 'mentioned', 'not_found',
+  'Unknown Co', pg_catalog.repeat('b', 64), '00000000-0000-4000-8000-000000031390')$$,
+  'a company the provider does not know is stored as not_found');
 select is((select target.status from app.autonomous_sourcing_target_companies as target
   where target.id = '00000000-0000-4000-8000-000000031441'), 'pending_lookup',
   'a new target company waits for its provider lookup');
 select throws_ok($$insert into app.autonomous_sourcing_target_companies (role_id,
-  provider_company_id, name, source_group) values (
-  '00000000-0000-4000-8000-000000031340', 'exa-1', 'Twin Co', 'mentioned'),
-  ('00000000-0000-4000-8000-000000031340', 'exa-1', 'Twin Co Again', 'market')$$,
+  provider_company_id, name, source_group, source_text, source_key,
+  mentioned_in_role_brain_version_id) values (
+  '00000000-0000-4000-8000-000000031340', 'exa-1', 'Twin Co', 'mentioned', 'Twin Co',
+  pg_catalog.repeat('c', 64), '00000000-0000-4000-8000-000000031390'),
+  ('00000000-0000-4000-8000-000000031340', 'exa-1', 'Twin Co Again', 'market', null, null,
+  null)$$,
   '23505', null, 'a provider company is one target company per Role');
 select throws_ok($$insert into app.autonomous_sourcing_persona_versions (role_id,
   target_company_id, version_number, origin, schema_version, persona_json) values (
