@@ -38,6 +38,10 @@ import {
   type SourcingEvidenceWarningSink,
   type SourcingRunScanCompanyFactsPorts,
 } from "@provena/application";
+import {
+  createOpenAIAutonomousSourcingPersonaAgent,
+  unavailableAutonomousSourcingPersonaAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { workflowsLogger } from "../../../observability";
@@ -188,6 +192,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableSourcingProfileJudge
       : createOpenAISourcingProfileJudge(config.openAiApiKey);
+  // The persona prompt ships inactive, so a cycle ends as not available at its
+  // gate before this agent is ever called.
+  const autonomousSourcingPersonaAgent =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingPersonaAgent
+      : createOpenAIAutonomousSourcingPersonaAgent(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   // The scan takes the people search and the company lookup; the chat agent
@@ -510,6 +520,7 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           exaSourcing.companyLookup,
+          autonomousSourcingPersonaAgent,
         ),
         createAcceptReply(
           client,

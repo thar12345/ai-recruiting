@@ -9,6 +9,10 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
+import {
+  createOpenAIAutonomousSourcingPersonaAgent,
+  unavailableAutonomousSourcingPersonaAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
 import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
 import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
@@ -65,6 +69,10 @@ vi.mock("@provena/database", () => ({
     finalizeAutonomousSourcingCycle: vi.fn(),
     failAutonomousSourcingCycle: vi.fn(),
     deadLetterAutonomousSourcingCycle: vi.fn(),
+    checkAutonomousSourcingPersonaPrompt: vi.fn(),
+    claimAutonomousSourcingPersonaStage: vi.fn(),
+    beginAutonomousSourcingPersona: vi.fn(),
+    completeAutonomousSourcingPersona: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
     claimRoleBrainDiff: vi.fn(),
     claimCompanyBrainGeneration: vi.fn(),
@@ -146,6 +154,16 @@ vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
   createOpenAISourcingChatAgent: vi.fn(),
   unavailableSourcingChatAgent: { respond: vi.fn() },
 }));
+
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-persona-agent",
+  () => ({
+    createOpenAIAutonomousSourcingPersonaAgent: vi.fn(() => ({
+      draftPersona: vi.fn(),
+    })),
+    unavailableAutonomousSourcingPersonaAgent: { draftPersona: vi.fn() },
+  }),
+);
 
 vi.mock("@provena/integrations/triage/openai-message-drafter", () => ({
   createOpenAIMessageDrafter: vi.fn(),
@@ -331,6 +349,38 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createAcceptReply).mock.lastCall?.[2]).toBe(true);
   });
 
+  it("gives the autonomous sourcing cycle the persona agent only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingPersonaAgent).not.toHaveBeenCalled();
+    expect(vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![3]).toBe(
+      unavailableAutonomousSourcingPersonaAgent,
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingPersonaAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![3],
+    ).not.toBe(unavailableAutonomousSourcingPersonaAgent);
+  });
+
   it("hands the judge evaluation the company facts store and a warning sink, and the scan the same sink", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -477,15 +527,22 @@ describe("Inngest serve route", () => {
       undefined,
     );
     expect(response.status).toBe(200);
-    const [, database, companyLookup] = vi.mocked(
+    const [, database, companyLookup, personaAgent] = vi.mocked(
       createRunAutonomousSourcingCycle,
     ).mock.lastCall!;
     expect(companyLookup).toBe(lookup);
     expect(database).toEqual(
       expect.objectContaining({
         admitExaCompanyLookup: expect.anything(),
+        beginAutonomousSourcingPersona: expect.anything(),
+        checkAutonomousSourcingPersonaPrompt: expect.anything(),
         claimAutonomousSourcingCycle: expect.anything(),
+        claimAutonomousSourcingPersonaStage: expect.anything(),
+        completeAutonomousSourcingPersona: expect.anything(),
       }),
+    );
+    expect(personaAgent).toEqual(
+      expect.objectContaining({ draftPersona: expect.any(Function) }),
     );
   });
 
