@@ -81,6 +81,19 @@ describe("AutonomousSourcingPersonaList", () => {
     expect(screen.getByText(text.description)).toBeVisible();
   });
 
+  it("says what the page is, in an empty state and beside a list", () => {
+    const { unmount } = renderWithIntl(
+      <AutonomousSourcingPersonaList view={{ ...base, emptyKey: "none" }} />,
+    );
+    expect(screen.getByText(copy.description)).toBeVisible();
+    unmount();
+
+    renderWithIntl(
+      <AutonomousSourcingPersonaList view={{ ...base, ready: [ready()] }} />,
+    );
+    expect(screen.getByText(copy.description)).toBeVisible();
+  });
+
   it("says the step is off when it is, in an empty state and beside a list", () => {
     const { unmount } = renderWithIntl(
       <AutonomousSourcingPersonaList

@@ -5358,7 +5358,6 @@
           }
         },
         "searches": {
-          "title": "Searches",
           "description": "The search persona written for each company: who to look for there. A persona is saved before any search runs and is never changed.",
           "promptOff": "The search persona step isn't switched on yet. A new cycle ends without writing personas.",
           "noWebsite": "No website",

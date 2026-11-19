@@ -186,6 +186,9 @@ export function AutonomousSourcingPersonaList({
   const t = useTranslations("Product.AutonomousSourcing.role.searches");
   const { emptyKey, notReached, ready, skipped, truncated, waiting } = view;
 
+  const intro = (
+    <p className="type-body text-muted-foreground">{t("description")}</p>
+  );
   const note = view.promptAvailable ? null : (
     <p className="type-body text-muted-foreground">{t("promptOff")}</p>
   );
@@ -193,6 +196,7 @@ export function AutonomousSourcingPersonaList({
   if (emptyKey !== null) {
     return (
       <div className="flex flex-col gap-4">
+        {intro}
         {note}
         <Empty>
           <EmptyHeader>
@@ -211,6 +215,7 @@ export function AutonomousSourcingPersonaList({
 
   return (
     <div className="flex flex-col gap-6">
+      {intro}
       {note}
       {ready.length === 0 ? null : (
         <Group count={ready.length} groupKey="ready">
