@@ -46,7 +46,7 @@ export type AutonomousSourcingEvidence = Readonly<{
   outboxEvents: number;
 }>;
 
-async function withMigrator<T>(
+export async function withMigrator<T>(
   operation: (owner: Client) => Promise<T>,
 ): Promise<T> {
   const owner = new Client({
@@ -75,7 +75,7 @@ async function withMigrator<T>(
   }
 }
 
-async function insertCompany(
+export async function insertCompany(
   owner: Client,
   memberId: string,
   withCompanyBrain: boolean,
@@ -111,7 +111,7 @@ async function insertCompany(
   return Object.freeze({ companyId, companyName });
 }
 
-async function insertRole(
+export async function insertRole(
   owner: Client,
   memberId: string,
   companyId: string,
