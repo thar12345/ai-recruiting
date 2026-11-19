@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 66;
+export const workflowRuntimeFunctionCount = 68;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -149,6 +149,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["rescore-sourcing-run-v1-failure", 1],
     ["respond-sourcing-chat-v1", 1],
     ["respond-sourcing-chat-v1-failure", 1],
+    ["run-autonomous-sourcing-cycle-v1", 1],
+    ["run-autonomous-sourcing-cycle-v1-failure", 1],
     ["send-triage-reply-v1", 1],
     ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],

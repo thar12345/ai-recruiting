@@ -56,6 +56,15 @@ vi.mock("@provena/database", () => ({
     loadSendingDayControlRecovery: vi.fn(),
     claim: vi.fn(),
     claimCampaignCopyDraft: vi.fn(),
+    admitExaCompanyLookup: vi.fn(),
+    recordExaCompanyLookupCooldown: vi.fn(),
+    claimAutonomousSourcingCycle: vi.fn(),
+    beginAutonomousSourcingTargetLookup: vi.fn(),
+    recordAutonomousSourcingTargetLookup: vi.fn(),
+    releaseAutonomousSourcingCycle: vi.fn(),
+    finalizeAutonomousSourcingCycle: vi.fn(),
+    failAutonomousSourcingCycle: vi.fn(),
+    deadLetterAutonomousSourcingCycle: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
     claimRoleBrainDiff: vi.fn(),
     claimCompanyBrainGeneration: vi.fn(),
@@ -193,6 +202,22 @@ vi.mock("../../../inngest/execute-sourcing-scan", async (importOriginal) => {
   };
 });
 
+vi.mock(
+  "../../../inngest/run-autonomous-sourcing-cycle",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/run-autonomous-sourcing-cycle")
+      >();
+    return {
+      ...actual,
+      createRunAutonomousSourcingCycle: vi.fn(
+        actual.createRunAutonomousSourcingCycle,
+      ),
+    };
+  },
+);
+
 vi.mock("../../../inngest/send-triage-reply", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../inngest/send-triage-reply")>();
@@ -223,6 +248,7 @@ import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
+import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createExaSourcingPorts } from "../../../lib/exa-sourcing-search";
 import { createSendTriageReply } from "../../../inngest/send-triage-reply";
 import { GET, PUT } from "./route";
@@ -244,7 +270,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 66,
+      function_count: 68,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -438,6 +464,31 @@ describe("Inngest serve route", () => {
     expect(tools?.companyLookup).toBe(lookup);
   });
 
+  it("hands the autonomous sourcing cycle the worker database and the company lookup the Exa ports composed", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: { provider: "exa", search: vi.fn() },
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const [, database, companyLookup] = vi.mocked(
+      createRunAutonomousSourcingCycle,
+    ).mock.lastCall!;
+    expect(companyLookup).toBe(lookup);
+    expect(database).toEqual(
+      expect.objectContaining({
+        admitExaCompanyLookup: expect.anything(),
+        claimAutonomousSourcingCycle: expect.anything(),
+      }),
+    );
+  });
+
   it("registers exactly the function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
@@ -528,6 +579,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-rescore-sourcing-run-v1-failure", 1],
         ["provena-workflows-respond-sourcing-chat-v1", 1],
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
+        ["provena-workflows-run-autonomous-sourcing-cycle-v1", 1],
+        ["provena-workflows-run-autonomous-sourcing-cycle-v1-failure", 1],
         ["provena-workflows-send-triage-reply-v1", 1],
         ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-stop-enrollment-v1", 2],

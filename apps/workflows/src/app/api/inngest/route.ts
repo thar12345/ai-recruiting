@@ -53,6 +53,7 @@ import { createExecuteSourcingRun } from "../../../inngest/execute-sourcing-run"
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
 import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-profiles";
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
+import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -505,6 +506,11 @@ function createHandlers(config: WorkflowsConfig) {
           warnSourcingEvidence,
         ),
         createRescoreSourcingRun(client, database, sourcingCompanyFacts),
+        createRunAutonomousSourcingCycle(
+          client,
+          database,
+          exaSourcing.companyLookup,
+        ),
         createAcceptReply(
           client,
           database,
