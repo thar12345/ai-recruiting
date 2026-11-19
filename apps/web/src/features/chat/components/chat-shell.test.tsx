@@ -268,6 +268,52 @@ describe("ChatShell", () => {
     );
   });
 
+  it("lists a Beta group with Autonomous sourcing as its only entry", () => {
+    render();
+
+    expect(screen.getByText("Beta")).toBeVisible();
+    const beta = screen.getByRole("navigation", { name: "Beta pages" });
+    const links = within(beta).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "Autonomous sourcing",
+    ]);
+    expect(links[0]).toHaveAttribute("href", "/beta/autonomous-sourcing");
+    expect(links[0]).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks Autonomous sourcing as the current page when it is open and leaves More as it was", () => {
+    navigation.pathname = "/beta/autonomous-sourcing";
+    render();
+
+    const link = within(
+      screen.getByRole("navigation", { name: "Beta pages" }),
+    ).getByRole("link", { name: "Autonomous sourcing" });
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(link).toHaveAttribute("data-active");
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(
+      within(screen.getByRole("navigation", { name: "More pages" }))
+        .getAllByRole("link")
+        .map((item) => item.textContent),
+    ).toEqual(["Companies", "Roles", "Settings"]);
+  });
+
+  it("does not mark Autonomous sourcing current on another page", () => {
+    navigation.pathname = "/roles";
+    render();
+
+    expect(
+      within(screen.getByRole("navigation", { name: "Beta pages" })).getByRole(
+        "link",
+        { name: "Autonomous sourcing" },
+      ),
+    ).not.toHaveAttribute("data-active");
+  });
+
   it("has the account menu in the footer", () => {
     render();
     expect(screen.getByRole("button", { name: /Ada Lovelace/u })).toBeVisible();

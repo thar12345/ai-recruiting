@@ -1,0 +1,107 @@
+import { CircleAlertIcon, FlaskConicalIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
+
+import { DocumentTitle } from "@/components/document-title";
+import { PageHeader } from "@/components/product/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type {
+  AutonomousSourcingHomeState,
+  AutonomousSourcingHomeView,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-state";
+
+import { AutonomousSourcingRoleSwitch } from "./autonomous-sourcing-role-switch";
+
+function ReadyList({ view }: Readonly<{ view: AutonomousSourcingHomeView }>) {
+  const t = useTranslations("Product.AutonomousSourcing");
+
+  return (
+    <>
+      <p className="type-body text-muted-foreground">
+        {t("limits", {
+          companies: view.limits.companiesPerCycle,
+          cycle: view.limits.cycleCapUsd,
+          monthly: view.limits.monthlyRoleCapUsd,
+          profiles: view.limits.profilesPerCompany,
+        })}
+      </p>
+      <div className="rounded-lg border bg-card">
+        <Table scrollRegionLabel={t("tableLabel")}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("roleColumn")}</TableHead>
+              <TableHead>{t("companyColumn")}</TableHead>
+              <TableHead>{t("switchColumn")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {view.rows.map((row) => (
+              <TableRow key={row.roleId}>
+                <TableCell className="font-medium whitespace-normal">
+                  {row.roleTitle}
+                </TableCell>
+                <TableCell className="whitespace-normal text-muted-foreground">
+                  {row.companyName}
+                </TableCell>
+                <TableCell className="whitespace-normal">
+                  <AutonomousSourcingRoleSwitch row={row} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      {view.truncated ? (
+        <p className="type-body text-muted-foreground">{t("truncated")}</p>
+      ) : null}
+    </>
+  );
+}
+
+export function AutonomousSourcingScreen({
+  state,
+}: Readonly<{ state: AutonomousSourcingHomeState }>) {
+  const t = useTranslations("Product.AutonomousSourcing");
+
+  return (
+    <div className="flex min-h-svh flex-col">
+      <DocumentTitle>{t("title")}</DocumentTitle>
+      <PageHeader title={t("title")} description={t("description")} />
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
+        {state.status === "unavailable" ? (
+          <Alert variant="destructive">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertTitle>{t("unavailable.title")}</AlertTitle>
+            <AlertDescription>{t("unavailable.description")}</AlertDescription>
+          </Alert>
+        ) : state.status === "empty" ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FlaskConicalIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyTitle>{t("empty.title")}</EmptyTitle>
+              <EmptyDescription>{t("empty.description")}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <ReadyList view={state.view} />
+        )}
+      </div>
+    </div>
+  );
+}

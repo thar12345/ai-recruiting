@@ -3113,3 +3113,17 @@ export {
   type BeginAgentCompanyLookupOutcome,
   type RecordAgentCompanyLookupCostOutcome,
 } from "./agent-company-lookup.ts";
+export {
+  loadAutonomousSourcingHome,
+  setAutonomousSourcing,
+  type AutonomousSourcingActor,
+  type AutonomousSourcingHome,
+  type AutonomousSourcingHomeRole,
+  type AutonomousSourcingPauseReason,
+  type AutonomousSourcingPolicy,
+  type AutonomousSourcingPort,
+  type AutonomousSourcingReadiness,
+  type SetAutonomousSourcingCommand,
+  type SetAutonomousSourcingOutcome,
+  type SetAutonomousSourcingResult,
+} from "./autonomous-sourcing.ts";

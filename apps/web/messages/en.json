@@ -62,7 +62,9 @@
           "loadingMore": "Loading",
           "recentUnavailable": "Recent chats couldn't be loaded.",
           "moreLabel": "More",
-          "moreNavigationLabel": "More pages"
+          "moreNavigationLabel": "More pages",
+          "betaLabel": "Beta",
+          "betaNavigationLabel": "Beta pages"
         },
         "home": {
           "heading": "Who are we hiring for today?",
@@ -1190,6 +1192,7 @@
       "triageUnread": "Triage, {count, number} unread",
       "companies": "Companies",
       "settings": "Settings",
+      "autonomousSourcing": "Autonomous sourcing",
       "memberFallback": "Member",
       "accountMenuLabel": "Account menu",
       "signOut": "Sign out",
@@ -5229,6 +5232,46 @@
       },
       "taskDismissed": "Task dismissed.",
       "taskRestored": "Task restored."
+    },
+    "AutonomousSourcing": {
+      "title": "Autonomous sourcing",
+      "description": "Switch autonomous sourcing on or off for each active Role. This is a Beta: the switch is saved now, but no searches run yet.",
+      "limits": "Starting limits: {cycle, number, usd} a cycle, {monthly, number, usd} a Role each month, {profiles, number, integer} profiles a company, {companies, number, integer} companies a cycle.",
+      "loading": "Loading autonomous sourcing",
+      "tableLabel": "Active Roles and their autonomous sourcing switch",
+      "roleColumn": "Role",
+      "companyColumn": "Client",
+      "switchColumn": "Autonomous sourcing",
+      "switchLabel": "Autonomous sourcing for {role}",
+      "on": "On",
+      "off": "Off",
+      "pending": "Saving",
+      "truncated": "More active Roles exist than this page lists.",
+      "readiness": {
+        "role_brain_not_approved": "The Role Brain isn't approved and current yet, so this Role can't be switched on.",
+        "company_brain_missing": "The client has no Company Brain yet, so this Role can't be switched on."
+      },
+      "empty": {
+        "title": "No active Roles",
+        "description": "Autonomous sourcing is switched on per Role, and only active Roles are listed. Activate a Role to see it here."
+      },
+      "unavailable": {
+        "title": "Autonomous sourcing couldn't be loaded",
+        "description": "The Roles and their switches couldn't be read. Reload the page, or try again in a moment."
+      },
+      "errors": {
+        "role_inactive": "This Role is no longer active, so it can't be switched on.",
+        "role_brain_not_approved": "The Role Brain isn't approved and current, so this Role can't be switched on.",
+        "company_brain_missing": "The client has no Company Brain, so this Role can't be switched on.",
+        "state_conflict": "This Role changed while you were looking at it. The page now shows its current state.",
+        "not_found": "This Role no longer exists.",
+        "invalid": "That change couldn't be read. Reload the page and try again.",
+        "unavailable": "The change couldn't be saved. Try again in a moment."
+      },
+      "saved": {
+        "on": "Autonomous sourcing is on for {role}.",
+        "off": "Autonomous sourcing is off for {role}."
+      }
     },
     "MailboxConnection": {
       "title": "Connect your work email",

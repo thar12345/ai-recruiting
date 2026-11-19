@@ -90,6 +90,7 @@ import type {
   SourcingAnalysisPort,
   SourcingWorkspacePort,
   RoleActivationPort,
+  AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
   SourcingChatTurnEnvelopeStore,
@@ -217,6 +218,7 @@ import { createCampaignReviewRepository } from "./campaign-review-repository.ts"
 import { createCampaignSendingStateRepository } from "./campaign-sending-state-repository.ts";
 import { createCampaignSequenceRepository } from "./campaign-sequence-repository.ts";
 import { createSourcingWorkspaceRepository } from "./sourcing-workspace-repository.ts";
+import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createRoleActivationRepository } from "./role-activation-repository.ts";
 import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatExaAdmission } from "./sourcing-chat-exa-admission.ts";
@@ -452,6 +454,7 @@ export interface Database
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleActivationPort,
+    AutonomousSourcingPort,
     RoleSourcingActivationPort,
     SourcingChatExaAdmission,
     SourcingChatTurnEnvelopeStore,
@@ -972,6 +975,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const roleActivation = createRoleActivationRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcing = createAutonomousSourcingRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4060,6 +4067,20 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return roleActivation.activateRole(...arguments_);
+    },
+    loadAutonomousSourcingHome: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingPort["loadAutonomousSourcingHome"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcing.loadAutonomousSourcingHome(...arguments_);
+    },
+    setAutonomousSourcing: async (
+      ...arguments_: Parameters<AutonomousSourcingPort["setAutonomousSourcing"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcing.setAutonomousSourcing(...arguments_);
     },
     saveSourcingStrategyEdit: async (
       ...arguments_: Parameters<

@@ -91,6 +91,9 @@ const moreItems = [
   { href: "/tasks", labelKey: "tasks", gate: "tasksEnabled" },
   { href: "/settings", labelKey: "settings", gate: null },
 ] as const;
+const betaItems = [
+  { href: "/beta/autonomous-sourcing", labelKey: "autonomousSourcing" },
+] as const;
 const currentPageAriaValue = "page";
 const currentLocationAriaValue = "location";
 
@@ -436,6 +439,55 @@ function MoreMenu({
   );
 }
 
+function BetaMenu({ pathname }: Readonly<{ pathname: string }>) {
+  const t = useTranslations("Product.Chat.shell.sidebar");
+  const shell = useTranslations("Product.Shell");
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  return (
+    <SidebarGroup>
+      <SidebarGroupLabel>{t("betaLabel")}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <nav aria-label={t("betaNavigationLabel")}>
+          <SidebarMenu>
+            {betaItems.map((item) => {
+              const isActive = isCurrentSection(pathname, item.href);
+              const current =
+                pathname === item.href
+                  ? currentPageAriaValue
+                  : isActive
+                    ? currentLocationAriaValue
+                    : undefined;
+
+              return (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton
+                    className="h-9 @max-[10rem]/chat-sidebar:h-auto @max-[10rem]/chat-sidebar:min-h-9 @max-[10rem]/chat-sidebar:px-1"
+                    isActive={isActive}
+                    render={
+                      <Link
+                        aria-current={current}
+                        href={item.href}
+                        onClick={() => {
+                          if (isMobile) setOpenMobile(false);
+                        }}
+                      />
+                    }
+                  >
+                    <span className="type-reading @max-[10rem]/chat-sidebar:wrap-anywhere @max-[10rem]/chat-sidebar:whitespace-normal">
+                      {shell(item.labelKey)}
+                    </span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+        </nav>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  );
+}
+
 function NewChatLink() {
   const t = useTranslations("Product.Chat.shell.sidebar");
   const { isMobile, setOpenMobile } = useSidebar();
@@ -551,6 +603,7 @@ export function ChatShell({
             pathname={pathname}
             {...badges}
           />
+          <BetaMenu pathname={pathname} />
         </SidebarContent>
         <SidebarFooter className="p-2">
           <AccountMenu labelTypography="reading" member={member} />
