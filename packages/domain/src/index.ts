@@ -911,6 +911,21 @@ export {
   type MentionedCompanyCandidate,
 } from "./autonomous-sourcing-company-match.ts";
 export {
+  autonomousSourcingPersonaEmployments,
+  autonomousSourcingPersonaLimits,
+  autonomousSourcingPersonaSchemaVersion,
+  autonomousSourcingPersonaSourceGroups,
+  completeAutonomousSourcingPersona,
+  defaultPersonaEmployment,
+  defaultPersonaMinTenureMonths,
+  personaTextMentionsYear,
+  type AutonomousSourcingPersonaDraft,
+  type AutonomousSourcingPersonaEmployment,
+  type AutonomousSourcingPersonaSourceGroup,
+  type AutonomousSourcingPersonaTarget,
+  type AutonomousSourcingStoredPersona,
+} from "./autonomous-sourcing/persona.ts";
+export {
   candidateCareerFigures,
   type CandidateCareerFigures,
 } from "./candidate-career.ts";
