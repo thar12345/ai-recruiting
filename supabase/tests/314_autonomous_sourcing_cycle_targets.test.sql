@@ -221,20 +221,27 @@ update app.autonomous_sourcing_settings set monthly_cap_micro_usd = 13999
 where role_id = pg_temp.tid(48);
 reset role;
 
--- Test helpers. pg_temp.q reads and pg_temp.x writes as the session owner, so an
+-- Test helpers. pg_temp.q reads and pg_temp.x writes as the table owner role, so an
 -- assertion can look at a table while the session is the web or worker runtime.
-create function pg_temp.q(p_sql text) returns text language plpgsql security definer
+-- Each hands the caller's role back; a security definer function created here would
+-- run as the connecting role, which holds no table privileges.
+create function pg_temp.q(p_sql text) returns text language plpgsql
 as $function$
-declare found_value text;
+declare found_value text; caller text := current_user;
 begin
+  set local role provena_migrator;
   execute p_sql into found_value;
+  execute pg_catalog.format('set local role %I', caller);
   return found_value;
 end
 $function$;
-create function pg_temp.x(p_sql text) returns void language plpgsql security definer
+create function pg_temp.x(p_sql text) returns void language plpgsql
 as $function$
+declare caller text := current_user;
 begin
+  set local role provena_migrator;
   execute p_sql;
+  execute pg_catalog.format('set local role %I', caller);
 end
 $function$;
 grant execute on function pg_temp.q(text), pg_temp.x(text) to public;
@@ -523,9 +530,16 @@ returns text language sql as $function$
   from private.request_autonomous_sourcing_cycle(pg_temp.tid(p_member), p_auth::uuid,
     pg_temp.tid(p_role), p_key, pg_catalog.gen_random_uuid()) as door
 $function$;
-create function pg_temp.blocker(p_role integer) returns text language sql security definer
+create function pg_temp.blocker(p_role integer) returns text language plpgsql
 as $function$
-  select coalesce(private.autonomous_sourcing_cycle_blocker(pg_temp.tid(p_role)), 'none')
+declare caller text := current_user; found_value text;
+begin
+  set local role provena_migrator;
+  found_value := coalesce(
+    private.autonomous_sourcing_cycle_blocker(pg_temp.tid(p_role)), 'none');
+  execute pg_catalog.format('set local role %I', caller);
+  return found_value;
+end
 $function$;
 grant execute on function pg_temp.counts(), pg_temp.blocker(integer),
   pg_temp.req(integer, uuid, integer, text) to public;
@@ -559,14 +573,18 @@ select pg_temp.seed_cycle(43, 1, 4000, pg_catalog.now());
 reset role;
 
 create function pg_temp.probe_search(p_source text, p_status text) returns text
-language plpgsql security definer as $function$
+language plpgsql as $function$
+declare caller text := current_user; found_value text;
 begin
+  set local role provena_migrator;
   update app.sourcing_runs set source = p_source::app.run_source,
     status = p_status::app.run_status,
     completed_at = case when p_status in ('completed', 'cancelled')
       then pg_catalog.now() end
   where id = pg_temp.tid(84);
-  return pg_temp.blocker(40);
+  execute pg_catalog.format('set local role %I', caller);
+  found_value := pg_temp.blocker(40);
+  return found_value;
 end
 $function$;
 grant execute on function pg_temp.probe_search(text, text) to public;
