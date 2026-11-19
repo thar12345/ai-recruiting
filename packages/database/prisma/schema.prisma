@@ -369,6 +369,27 @@ model audit_events {
   @@schema("app")
 }
 
+model autonomous_sourcing_company_lookups {
+  id                                   String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                              String                               @db.Uuid
+  cycle_id                             String                               @db.Uuid
+  target_company_id                    String                               @db.Uuid
+  query_text                           String
+  status                               String                               @default("dispatching")
+  error_code                           String?
+  cost_micro_usd                       BigInt?
+  cost_reported                        Boolean?
+  dispatched_at                        DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                           DateTime?                            @db.Timestamptz(6)
+  created_at                           DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  autonomous_sourcing_cycles           autonomous_sourcing_cycles           @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_company_lookups_cycle_fkey")
+  autonomous_sourcing_target_companies autonomous_sourcing_target_companies @relation(fields: [target_company_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_company_lookups_target_fkey")
+
+  @@unique([target_company_id, role_id], map: "autonomous_sourcing_company_lookups_target_key", where: raw("(status <> 'not_sent'::text)"))
+  @@index([cycle_id, status], map: "autonomous_sourcing_company_lookups_cycle_idx")
+  @@schema("app")
+}
+
 model autonomous_sourcing_cycles {
   id                                    String                                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   role_id                               String                                  @unique(map: "autonomous_sourcing_cycles_one_open_key", where: raw("(status <> ALL (ARRAY['completed'::text, 'failed'::text]))")) @db.Uuid
@@ -389,8 +410,14 @@ model autonomous_sourcing_cycles {
   completed_at                          DateTime?                               @db.Timestamptz(6)
   lock_version                          BigInt                                  @default(0)
   created_at                            DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  role_brain_version_id                 String                                  @db.Uuid
+  job_run_id                            String                                  @unique(map: "autonomous_sourcing_cycles_job_run_key") @db.Uuid
+  stop_reason                           String?
+  autonomous_sourcing_company_lookups   autonomous_sourcing_company_lookups[]
+  job_runs                              job_runs                                @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_job_run_fkey")
   members                               members?                                @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycles_member_fkey")
   autonomous_sourcing_policy_versions   autonomous_sourcing_policy_versions     @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_policy_fkey")
+  role_brain_versions                   role_brain_versions                     @relation(fields: [role_brain_version_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_brain_version_fkey")
   roles                                 roles                                   @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_cycles_role_fkey")
   autonomous_sourcing_judgement_batches autonomous_sourcing_judgement_batches[]
   autonomous_sourcing_judgements        autonomous_sourcing_judgements[]
@@ -400,6 +427,7 @@ model autonomous_sourcing_cycles {
 
   @@unique([id, role_id], map: "autonomous_sourcing_cycles_id_role_key")
   @@unique([role_id, cycle_number], map: "autonomous_sourcing_cycles_role_number_key")
+  @@index([role_id, created_at(sort: Desc)], map: "autonomous_sourcing_cycles_role_created_idx")
   @@schema("app")
 }
 
@@ -615,14 +643,21 @@ model autonomous_sourcing_target_companies {
   created_at                           DateTime                               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                           DateTime                               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                         BigInt                                 @default(0)
+  source_text                          String?
+  source_key                           String?
+  mentioned_in_role_brain_version_id   String?                                @db.Uuid
+  status_reason                        String?
+  autonomous_sourcing_company_lookups  autonomous_sourcing_company_lookups?
   autonomous_sourcing_persona_versions autonomous_sourcing_persona_versions[]
   autonomous_sourcing_results          autonomous_sourcing_results[]
   autonomous_sourcing_searches         autonomous_sourcing_searches[]
   members                              members?                               @relation(fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_member_fkey")
+  role_brain_versions                  role_brain_versions?                   @relation(fields: [mentioned_in_role_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_target_companies_mentioned_version_fkey")
   roles                                roles                                  @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_target_companies_role_fkey")
 
   @@unique([id, role_id], map: "autonomous_sourcing_target_companies_id_role_key")
   @@unique([role_id, provider, provider_company_id], map: "autonomous_sourcing_target_companies_provider_key", where: raw("(provider_company_id IS NOT NULL)"))
+  @@unique([role_id, source_key], map: "autonomous_sourcing_target_companies_mentioned_key", where: raw("(source_group = 'mentioned'::text)"))
   @@index([role_id, status, rank], map: "autonomous_sourcing_target_companies_role_status_idx")
   @@schema("app")
 }
@@ -2000,6 +2035,7 @@ model job_runs {
   workflow_outbox_event_id                                          String?                      @db.Uuid
   preclaim_recovery_count                                           Int                          @default(0)
   ai_runs                                                           ai_runs[]
+  autonomous_sourcing_cycles                                        autonomous_sourcing_cycles?
   campaign_copy_drafts                                              campaign_copy_drafts?
   company_facts_company_facts_history_reserved_by_job_idTojob_runs  company_facts[]              @relation("company_facts_history_reserved_by_job_idTojob_runs")
   company_facts_company_facts_snapshot_reserved_by_job_idTojob_runs company_facts[]              @relation("company_facts_snapshot_reserved_by_job_idTojob_runs")
@@ -3113,34 +3149,36 @@ model role_brain_items {
 }
 
 model role_brain_versions {
-  id                                                                                    String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  role_brain_id                                                                         String                           @db.Uuid
+  id                                                                                    String                                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_brain_id                                                                         String                                 @db.Uuid
   version_number                                                                        Int
-  parent_version_id                                                                     String?                          @db.Uuid
+  parent_version_id                                                                     String?                                @db.Uuid
   source                                                                                brain_version_source
   schema_version                                                                        Int
   content_checksum                                                                      String
   section_coverage_json                                                                 Json
-  transcript_id                                                                         String?                          @db.Uuid
-  ai_run_id                                                                             String?                          @unique(map: "role_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
-  created_by_member_id                                                                  String?                          @db.Uuid
-  created_at                                                                            DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  transcript_id                                                                         String?                                @db.Uuid
+  ai_run_id                                                                             String?                                @unique(map: "role_brain_versions_ai_run_key", where: raw("(ai_run_id IS NOT NULL)")) @db.Uuid
+  created_by_member_id                                                                  String?                                @db.Uuid
+  created_at                                                                            DateTime                               @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  autonomous_sourcing_cycles                                                            autonomous_sourcing_cycles[]
   autonomous_sourcing_judgements                                                        autonomous_sourcing_judgements[]
+  autonomous_sourcing_target_companies                                                  autonomous_sourcing_target_companies[]
   campaign_copy_drafts                                                                  campaign_copy_drafts[]
   campaign_versions                                                                     campaign_versions[]
   feedback_events                                                                       feedback_events[]
   role_brain_approvals                                                                  role_brain_approvals?
-  role_brain_change_sets_role_brain_change_sets_applied_version_idTorole_brain_versions role_brain_change_sets[]         @relation("role_brain_change_sets_applied_version_idTorole_brain_versions")
-  role_brain_change_sets_role_brain_change_sets_base_version_idTorole_brain_versions    role_brain_change_sets[]         @relation("role_brain_change_sets_base_version_idTorole_brain_versions")
+  role_brain_change_sets_role_brain_change_sets_applied_version_idTorole_brain_versions role_brain_change_sets[]               @relation("role_brain_change_sets_applied_version_idTorole_brain_versions")
+  role_brain_change_sets_role_brain_change_sets_base_version_idTorole_brain_versions    role_brain_change_sets[]               @relation("role_brain_change_sets_base_version_idTorole_brain_versions")
   role_brain_items                                                                      role_brain_items[]
-  ai_runs                                                                               ai_runs?                         @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  members                                                                               members?                         @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  role_brain_versions                                                                   role_brain_versions?             @relation("role_brain_versionsTorole_brain_versions", fields: [parent_version_id, role_brain_id], references: [id, role_brain_id], onUpdate: NoAction, map: "role_brain_versions_parent_version_fkey")
-  other_role_brain_versions                                                             role_brain_versions[]            @relation("role_brain_versionsTorole_brain_versions")
-  role_brains_role_brain_versions_role_brain_idTorole_brains                            role_brains                      @relation("role_brain_versions_role_brain_idTorole_brains", fields: [role_brain_id], references: [id], onUpdate: NoAction)
-  intake_transcripts                                                                    intake_transcripts?              @relation(fields: [transcript_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  role_brains_role_brains_current_version_id_idTorole_brain_versions                    role_brains[]                    @relation("role_brains_current_version_id_idTorole_brain_versions")
-  role_brains_role_brains_latest_approved_version_id_idTorole_brain_versions            role_brains[]                    @relation("role_brains_latest_approved_version_id_idTorole_brain_versions")
+  ai_runs                                                                               ai_runs?                               @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  members                                                                               members?                               @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  role_brain_versions                                                                   role_brain_versions?                   @relation("role_brain_versionsTorole_brain_versions", fields: [parent_version_id, role_brain_id], references: [id, role_brain_id], onUpdate: NoAction, map: "role_brain_versions_parent_version_fkey")
+  other_role_brain_versions                                                             role_brain_versions[]                  @relation("role_brain_versionsTorole_brain_versions")
+  role_brains_role_brain_versions_role_brain_idTorole_brains                            role_brains                            @relation("role_brain_versions_role_brain_idTorole_brains", fields: [role_brain_id], references: [id], onUpdate: NoAction)
+  intake_transcripts                                                                    intake_transcripts?                    @relation(fields: [transcript_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  role_brains_role_brains_current_version_id_idTorole_brain_versions                    role_brains[]                          @relation("role_brains_current_version_id_idTorole_brain_versions")
+  role_brains_role_brains_latest_approved_version_id_idTorole_brain_versions            role_brains[]                          @relation("role_brains_latest_approved_version_id_idTorole_brain_versions")
   sourcing_chat_turns                                                                   sourcing_chat_turns[]
   sourcing_runs                                                                         sourcing_runs[]
   strategy_versions                                                                     strategy_versions[]
