@@ -65,6 +65,7 @@ function parseObservation(value: unknown): ProvisionalSendObservation | null {
       "observationId",
       "occurredAt",
       "providerCampaignId",
+      "providerResourceId",
       "recipientAddress",
     ]) ||
     !uuidPattern.test(String(value.observationId)) ||
@@ -81,7 +82,9 @@ function parseObservation(value: unknown): ProvisionalSendObservation | null {
     recipientAddress === null ||
     !bounded(value.providerCampaignId, 200) ||
     (value.boundExternalMessageId !== null &&
-      !bounded(value.boundExternalMessageId, 500))
+      !bounded(value.boundExternalMessageId, 500)) ||
+    (value.providerResourceId !== null &&
+      !bounded(value.providerResourceId, 500))
   )
     return null;
   const candidates = value.attributionCandidates.map((candidate) => {
@@ -126,6 +129,7 @@ function parseObservation(value: unknown): ProvisionalSendObservation | null {
     observationId: String(value.observationId).toLowerCase(),
     occurredAt,
     providerCampaignId: String(value.providerCampaignId).toLowerCase(),
+    providerResourceId: value.providerResourceId as string | null,
     recipientAddress,
   });
 }
@@ -257,7 +261,7 @@ export function createSendingProvisionalSendRepository(
       let rows: unknown;
       try {
         rows = await execute`
-          select value from private.list_relevant_provisional_sends(
+          select value from private.list_relevant_provisional_sends_with_resource(
             ${request.providerConnectionId}::pg_catalog.uuid,
             ${JSON.stringify(evidence)}::pg_catalog.jsonb,
             ${request.maxCandidatesPerEvidence}::pg_catalog.int4,

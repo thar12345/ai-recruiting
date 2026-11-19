@@ -59,6 +59,7 @@ describe("sending provisional-send repository", () => {
               observationId,
               occurredAt: occurredAt.toISOString(),
               providerCampaignId: "campaign-1",
+              providerResourceId: "resource-1",
               recipientAddress: "lead@example.test",
             },
             providerResourceId: "resource-1",
@@ -71,10 +72,16 @@ describe("sending provisional-send repository", () => {
       createSendingProvisionalSendRepository(execute).listRelevant(request()),
     ).resolves.toEqual([
       expect.objectContaining({
+        observation: expect.objectContaining({
+          providerResourceId: "resource-1",
+        }),
         providerResourceId: "resource-1",
         state: "candidate",
       }),
     ]);
+    expect(execute.mock.calls[0]?.[0].join("")).toContain(
+      "private.list_relevant_provisional_sends_with_resource(",
+    );
     const serialized = JSON.parse(String(execute.mock.calls[0]?.[2]));
     expect(serialized).toEqual([
       {
@@ -185,6 +192,42 @@ describe("sending provisional-send repository", () => {
           },
         },
       ]).listRelevant(request()),
+    ).rejects.toBeInstanceOf(SendingProvisionalSendRepositoryError);
+  });
+
+  it("requires the candidate's provider email id, which may be absent but never omitted", async () => {
+    const candidate = (observationExtras: Record<string, unknown>) =>
+      createSendingProvisionalSendRepository(
+        vi.fn<SendingProvisionalSendQueryExecutor>().mockResolvedValue([
+          {
+            value: {
+              observation: {
+                attributionCandidates: [],
+                boundExternalMessageId: null,
+                mailboxAddress: "sender@example.test",
+                observationId,
+                occurredAt: occurredAt.toISOString(),
+                providerCampaignId: "campaign-1",
+                recipientAddress: "lead@example.test",
+                ...observationExtras,
+              },
+              providerResourceId: "resource-1",
+              state: "candidate",
+            },
+          },
+        ]),
+      ).listRelevant(request());
+
+    await expect(candidate({ providerResourceId: null })).resolves.toEqual([
+      expect.objectContaining({
+        observation: expect.objectContaining({ providerResourceId: null }),
+      }),
+    ]);
+    await expect(candidate({})).rejects.toBeInstanceOf(
+      SendingProvisionalSendRepositoryError,
+    );
+    await expect(
+      candidate({ providerResourceId: " resource-1" }),
     ).rejects.toBeInstanceOf(SendingProvisionalSendRepositoryError);
   });
 });

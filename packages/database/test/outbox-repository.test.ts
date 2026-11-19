@@ -309,6 +309,29 @@ describe("operator alert repository", () => {
     },
   );
 
+  it("raises a sending attention task for the Settings operator count", async () => {
+    const execute = vi
+      .fn<OutboxQueryExecutor>()
+      .mockResolvedValue([{ taskId }]);
+
+    await expect(
+      createOperatorAlertRepository(execute).raise({
+        dedupeKey: `sending_completion_evidence_stalled:${eventId}`,
+        reasonCode: "sending_completion_evidence_stalled",
+        subjectId: eventId,
+        subjectType: "webhook_inbox",
+        type: "sending_attention",
+      }),
+    ).resolves.toBeUndefined();
+    expect(execute.mock.calls[0]?.slice(1)).toEqual([
+      "sending_attention",
+      `sending_completion_evidence_stalled:${eventId}`,
+      "webhook_inbox",
+      eventId,
+      "sending_completion_evidence_stalled",
+    ]);
+  });
+
   it.each([
     ["a fleet-wide alert with no subject", { subjectId: null }],
     ["a subject the function does not know", { subjectType: "campaign" }],

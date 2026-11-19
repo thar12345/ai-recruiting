@@ -14,12 +14,11 @@ import type {
 /**
  * Recovering the message identity a send webhook never carried.
  *
- * The observed `email_sent` payload has `event_type`, `timestamp`, `campaign_id`,
- * `campaign_name`, `lead_email` and `step` and nothing else, so every
- * webhook-sourced send is provisional at the moment it lands: unattributed to a
- * step or a copy version, with its content explicitly unavailable. This is the
- * other half — the provider's own outbound history supplies the message id, and
- * that is what settles the attribution.
+ * The `email_sent` payload carries no message id, subject or body (at most the
+ * provider's email id), so every webhook-sourced send is provisional at the
+ * moment it lands: unattributed to a step or a copy version, with its content
+ * explicitly unavailable. This is the other half — the provider's own outbound
+ * history supplies the message id, and that is what settles the attribution.
  *
  * Two rules the caller cannot opt out of.
  *
@@ -47,6 +46,8 @@ export type ProvisionalSendObservation = Readonly<{
   observationId: string;
   occurredAt: Date;
   providerCampaignId: string | null;
+  /** The provider email id the send callback named, when it named one. */
+  providerResourceId: string | null;
   recipientAddress: string | null;
 }>;
 
@@ -206,7 +207,9 @@ export type OutboundAttributionRunResult = Readonly<{
 
 /**
  * How far apart a provisional send's occurrence and a history row's occurrence
- * may be and still be one message.
+ * may be and still be one message, when the callback named no provider email
+ * id. An exact email id is the message whatever the gap: the provider has
+ * delivered callbacks minutes late, stamped with the delivery time.
  *
  * Sixty seconds because the provider's webhook timestamp and its stored row
  * timestamp are written by different systems, and because the observed minimum
@@ -504,6 +507,7 @@ async function settleOutboundAttributionPass(
         mailboxAddress: observation.mailboxAddress,
         occurredAt: observation.occurredAt,
         providerCampaignId: observation.providerCampaignId,
+        providerResourceId: observation.providerResourceId,
         recipientAddress: observation.recipientAddress,
       },
     });

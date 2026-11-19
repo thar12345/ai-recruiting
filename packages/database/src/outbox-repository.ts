@@ -54,6 +54,7 @@ const operatorAlertTypes = new Set([
   "pending_client_chase",
   "post_approval_intro",
   "provider_failure",
+  "sending_attention",
 ]);
 const claimedKeys = [
   "attemptCount",

@@ -170,6 +170,19 @@ Neither migrations nor workers invoke it automatically.
   `packages/application/src/sending/`: `send-observation.ts`, `bounce-application.ts`,
   `complaint-application.ts`, `reply-capture.ts` and `observation-router.ts`.
   Attribution reads only the version stored on the execution.
+- A send webhook is provisional until outbound history names the same message.
+  When the callback carried the provider email id, that exact id is the match,
+  however late the callback was delivered. A different id never matches.
+  Callbacks without an id match only within 60 seconds of the history row. The
+  rule is applied in `planOutboundAttribution`, `list_relevant_provisional_sends`,
+  the attributed acknowledgement proof and the inherited-subject proof
+  (`supabase/migrations/20261118221512_attribute_late_send_webhooks_by_email_id.sql`).
+- A sequence completion waits as a pending observation until every step is
+  attributed. If it is still waiting a day after delivery and after an hour of
+  reclaims, `process-webhook-inbox-v1` raises a `sending_attention` task
+  (`sending_completion_evidence_stalled`), counted on the Settings sending health
+  card. `private.finalize_webhook_delivery` completes the task when that
+  delivery is finalized.
 - Client mailbox privacy admission also guards observation and lower-level
   reply writers, including content attachment to legacy observations. Ignored
   inbound history advances its cursor without persisting an observation.
@@ -217,6 +230,10 @@ Neither migrations nor workers invoke it automatically.
   `packages/application/src/sending/retained-attribution.ts` before scanning
   provider history, with its own bounded share of the run budget. Worker-only database doors recheck one resource per
   transaction through the existing identity, copy and acknowledgement guards.
+  The queue holds copy refusals and missed callbacks (`send_callback_unobserved`)
+  that now have an unbound send naming the same provider email id, campaign,
+  mailbox and recipient in one enrollment. A missed callback with no such send
+  is retained but not retried.
   Earlier sends establish subject evidence for later threaded follow-ups.
   Matching historical copies can fulfill one physical position while their
   exact execution remains unknown. Retries preserve evidence retention and
