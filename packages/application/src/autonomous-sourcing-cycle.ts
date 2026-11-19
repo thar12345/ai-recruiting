@@ -51,7 +51,10 @@ export type AutonomousSourcingStopReason =
   | "monthly_cap_reached"
   | "provider_rate_limited"
   | "provider_unavailable"
-  | "lookup_budget_exhausted";
+  | "lookup_budget_exhausted"
+  | "persona_prompt_unavailable"
+  | "persona_agent_unavailable"
+  | "persona_budget_exhausted";
 
 export type AutonomousSourcingCycleStatus =
   | "queued"
