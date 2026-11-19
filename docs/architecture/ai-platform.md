@@ -11,19 +11,20 @@ Capability is the value of `app.ai_prompt_versions.capability`. The active row
 for a capability supplies the template, model, output schema and reasoning
 effort. See each adapter for its limits.
 
-| Capability                   | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                       | Output contract (`packages/contracts/src/`)            | Function (event)                                                    | Gate                                                   |
-| ---------------------------- | ----------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------ |
-| `agent_chat_turn`            | `agent-chat/ai-sdk-agent-model.ts`                    | `runAgentTurn` in `agent-turn-runner.ts`                     | `agent-chat-turn.ts`                                   | `POST /api/chat/turns` (no event)                                   | Key, active prompt row, chat pilot. Seeded inactive.   |
-| `sourcing_chat_turn`         | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-chat-components.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Key. Tools also need `EXA_API_KEY`.                    |
-| `sourcing_strategy_analysis` | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`             | `sourcing-strategy-analysis.ts`                        | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)      | Retired: no new request. Key.                          |
-| `sourcing_profile_judgement` | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`  | `sourcing-profile-judgement.ts`                        | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`) | Key.                                                   |
-| `role_brain_generation`      | `role-brain/openai-role-brain.ts`                     | `runRoleBrainGeneration` in `role-brain-generation.ts`       | `role-brain-generation.ts`                             | `generate-role-brain-v1` (`role-brain.generate.requested.v1`)       | Key.                                                   |
-| `role_brain_weekly_diff`     | `role-brain/openai-role-brain-diff.ts`                | `runRoleBrainDiff` in `role-brain-diff.ts`                   | `role-brain-diff.ts`                                   | `generate-role-brain-diff-v1` (`role-brain.diff.requested.v1`)      | Key.                                                   |
-| `company_brain_generation`   | `company-brain/openai-company-brain.ts`               | `runCompanyBrainGeneration` in `company-brain-generation.ts` | `company-brain-research.ts`                            | `generate-company-brain-v1` (`company-brain.generate.requested.v1`) | Key.                                                   |
-| `campaign_copy_generation`   | `campaign-copy/openai-campaign-copy.ts`               | `runCampaignCopyDraft` in `campaign-copy-draft.ts`           | `campaign-copy-draft.ts`                               | `draft-campaign-copy-v1` (`campaign-copy.draft.requested.v1`)       | Key.                                                   |
-| `reply_classification`       | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`       | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)      | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
-| `triage_submission_note`     | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                    | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`) | Same as classifier.                                    |
-| `triage_reply_draft`         | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                            | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                         | Same as classifier. Prompt row can be seeded inactive. |
+| Capability                    | Adapter (`packages/integrations/src/`)                | Use case (`packages/application/src/`)                                 | Output contract (`packages/contracts/src/`)            | Function (event)                                                              | Gate                                                   |
+| ----------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `agent_chat_turn`             | `agent-chat/ai-sdk-agent-model.ts`                    | `runAgentTurn` in `agent-turn-runner.ts`                               | `agent-chat-turn.ts`                                   | `POST /api/chat/turns` (no event)                                             | Key, active prompt row, chat pilot. Seeded inactive.   |
+| `sourcing_chat_turn`          | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`                       | `sourcing-chat-components.ts`, `sourcing-checklist.ts` | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)                | Key. Tools also need `EXA_API_KEY`.                    |
+| `sourcing_strategy_analysis`  | `sourcing-chat/openai-sourcing-chat.ts`               | `runSourcingChatTurn` in `sourcing-chat-turn.ts`                       | `sourcing-strategy-analysis.ts`                        | `respond-sourcing-chat-v1` (`sourcing-chat.turn.requested.v1`)                | Retired: no new request. Key.                          |
+| `sourcing_profile_judgement`  | `sourcing-judgement/openai-sourcing-profile-judge.ts` | `runSourcingJudgementBatch` in `sourcing-run-evaluation.ts`            | `sourcing-profile-judgement.ts`                        | `evaluate-sourcing-run-v1` (`sourcing-run.evaluation.requested.v1`)           | Key.                                                   |
+| `role_brain_generation`       | `role-brain/openai-role-brain.ts`                     | `runRoleBrainGeneration` in `role-brain-generation.ts`                 | `role-brain-generation.ts`                             | `generate-role-brain-v1` (`role-brain.generate.requested.v1`)                 | Key.                                                   |
+| `role_brain_weekly_diff`      | `role-brain/openai-role-brain-diff.ts`                | `runRoleBrainDiff` in `role-brain-diff.ts`                             | `role-brain-diff.ts`                                   | `generate-role-brain-diff-v1` (`role-brain.diff.requested.v1`)                | Key.                                                   |
+| `company_brain_generation`    | `company-brain/openai-company-brain.ts`               | `runCompanyBrainGeneration` in `company-brain-generation.ts`           | `company-brain-research.ts`                            | `generate-company-brain-v1` (`company-brain.generate.requested.v1`)           | Key.                                                   |
+| `campaign_copy_generation`    | `campaign-copy/openai-campaign-copy.ts`               | `runCampaignCopyDraft` in `campaign-copy-draft.ts`                     | `campaign-copy-draft.ts`                               | `draft-campaign-copy-v1` (`campaign-copy.draft.requested.v1`)                 | Key.                                                   |
+| `reply_classification`        | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`                 | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)                | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
+| `autonomous_sourcing_persona` | `autonomous-sourcing/openai-persona-agent.ts`         | `runAutonomousSourcingPersonaStep` in `autonomous-sourcing-persona.ts` | `autonomous-sourcing-persona.ts`                       | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`) | Key and an active prompt row. Seeded inactive.         |
+| `triage_submission_note`      | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                              | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`)           | Same as classifier.                                    |
+| `triage_reply_draft`          | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                                      | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                                   | Same as classifier. Prompt row can be seeded inactive. |
 
 The agent chat turn is the only capability that streams to a person and the only
 one the web app runs. Its runner, limits, replay window, tools, approvals and
@@ -212,6 +213,16 @@ the statuses it restores. Failure doors take no cost. An agent turn is priced pe
 step through `record_agent_turn_step`, and `close_agent_turn` records a turn that
 is failed, stopped, interrupted or has no recorded step as `unknown`.
 
+The persona agent settles through `complete_autonomous_sourcing_persona`, which
+takes the attempt's outcome as well as the amount and status. It charges the
+calculated amount to the company and to the cycle. When the cost is unpriced or
+unknown, or a crash interrupted the attempt, it charges a reserve of 50,000
+micro-dollars instead (`private.autonomous_sourcing_persona_reserve_micro_usd`),
+and an attempt for an unavailable agent is charged nothing. The reserve of every
+attempt in flight counts against the cycle and monthly caps, so this spend is
+limited as well as recorded. See
+[autonomous-sourcing-personas.md](autonomous-sourcing-personas.md).
+
 `private.read_ai_spend_by_member_day` reads spend per UTC day, Member,
 capability and model for at most 93 days, for `provena_release_operator` only.
 The Member is the one who requested an agent turn, sourcing chat turn, campaign
@@ -385,6 +396,10 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   persona prompt that marks what was added and what came from the Role Brain,
   with the same transport. Only version 11 matches the brief and question tools.
   Activating one is a reviewed rollout; the others stay inactive.
+- `autonomous_sourcing_persona` has one seeded, inactive version. The cycle job
+  checks for an active row first and ends as `persona_prompt_unavailable` before
+  any lookup or call. A missing key selects the twin that fails closed with
+  `configuration_unavailable`, and the stage stops.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.
