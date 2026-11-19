@@ -597,3 +597,68 @@ function mountSignalCloud(canvas) {
 }
 
 mountSignalCloud(document.querySelector(".tech-cloud"));
+
+const sectionIndicator = document.querySelector(".section-indicator");
+const sectionIndicatorLabel = sectionIndicator.querySelector(
+  ".section-indicator-label",
+);
+const trackedSections = [
+  ...document.querySelectorAll("#main > [data-section-name]"),
+];
+const sectionIndicatorCurrent = sectionIndicator.querySelector(
+  ".section-indicator-current",
+);
+sectionIndicator.querySelector(".section-indicator-total").textContent = String(
+  trackedSections.length,
+).padStart(2, "0");
+let sectionIndicatorFrame = null;
+
+function updateSectionIndicator() {
+  sectionIndicatorFrame = null;
+  const readingPosition = Math.min(innerHeight * 0.35, 360);
+  let currentSection = trackedSections[0];
+  for (const section of trackedSections) {
+    if (section.getBoundingClientRect().top > readingPosition) break;
+    currentSection = section;
+  }
+
+  const label = currentSection.dataset.sectionName;
+  const currentNumber = String(
+    trackedSections.indexOf(currentSection) + 1,
+  ).padStart(2, "0");
+  if (sectionIndicatorCurrent.textContent !== currentNumber) {
+    sectionIndicatorCurrent.textContent = currentNumber;
+  }
+  const scrollRange = document.documentElement.scrollHeight - innerHeight;
+  const readingProgress =
+    scrollRange > 0 ? Math.max(0, Math.min(1, scrollY / scrollRange)) : 0;
+  sectionIndicator.style.setProperty("--reading-progress", readingProgress);
+  if (sectionIndicatorLabel.textContent !== label) {
+    sectionIndicatorLabel.textContent = label;
+    for (const animation of sectionIndicatorLabel.getAnimations()) {
+      animation.cancel();
+    }
+    if (!reducedMotion.matches) {
+      sectionIndicatorLabel.animate(
+        [
+          { opacity: 0, transform: "translateY(3px)" },
+          { opacity: 1, transform: "translateY(0)" },
+        ],
+        { duration: 180, easing: "ease-out" },
+      );
+    }
+  }
+  sectionIndicator.hidden = false;
+}
+
+function scheduleSectionIndicator() {
+  sectionIndicatorFrame ??= requestAnimationFrame(updateSectionIndicator);
+}
+
+addEventListener("scroll", scheduleSectionIndicator, { passive: true });
+addEventListener("resize", scheduleSectionIndicator);
+addEventListener("pageshow", scheduleSectionIndicator);
+new ResizeObserver(scheduleSectionIndicator).observe(
+  document.querySelector("#main"),
+);
+scheduleSectionIndicator();

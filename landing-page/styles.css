@@ -64,7 +64,9 @@ h3 {
   letter-spacing: -0.028em;
   text-wrap: balance;
 }
-h2 {
+h2,
+.feature-copy h3,
+.agent-handoff-copy h3 {
   font-size: 41px;
 }
 h3 {
@@ -125,6 +127,105 @@ img {
 .caption {
   color: var(--muted);
   font-size: 14px;
+}
+.section-indicator {
+  position: fixed;
+  z-index: 20;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 390px;
+  min-height: 76px;
+  max-width: calc(100% - 32px);
+  padding: 18px 20px;
+  border: 1px solid #ffffffe0;
+  border-bottom-color: #ffffff80;
+  border-radius: 25px;
+  background:
+    linear-gradient(135deg, #ffffff80, #ffffff00 48%, #e9edff38), #f8f7f2c7;
+  box-shadow:
+    0 12px 36px #1a1a171a,
+    0 2px 8px #1a1a170a,
+    inset 0 1px 1px #ffffff,
+    inset 0 -1px 1px #b6bfdf40;
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  transform: translateX(-50%);
+  pointer-events: none;
+  font: 18px/1.5 var(--mono);
+  color: var(--ink);
+}
+.section-indicator-dot {
+  position: relative;
+  flex: 0 0 28px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -90deg,
+    var(--accent) calc(var(--reading-progress, 0) * 1turn),
+    #2839d21f 0
+  );
+}
+.section-indicator-dot::before,
+.section-indicator-dot::after {
+  position: absolute;
+  border-radius: 50%;
+  content: "";
+}
+.section-indicator-dot::before {
+  inset: 2px;
+  background: var(--paper);
+  box-shadow: inset 0 1px 2px #1a1a170a;
+}
+.section-indicator-dot::after {
+  inset: 10px;
+  background: var(--accent);
+}
+.section-indicator-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: -0.035em;
+}
+.section-indicator-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 1px solid #1a1a171a;
+  color: #57554e;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.section-indicator-current {
+  color: var(--accent);
+}
+.section-indicator-slash {
+  color: #77756c;
+}
+@media (max-width: 530px) {
+  .section-indicator {
+    gap: 10px;
+    min-height: 70px;
+    padding: 16px;
+    font-size: 16px;
+  }
+  .section-indicator-dot {
+    flex-basis: 24px;
+    height: 24px;
+  }
+  .section-indicator-dot::after {
+    inset: 8px;
+  }
+  .section-indicator-count {
+    padding-left: 12px;
+    font-size: 11px;
+  }
 }
 .feature-status,
 .skip:not(:focus) {
@@ -613,6 +714,174 @@ pre {
   font: 11px/1.4 var(--mono);
 }
 
+.agent-handoff {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 14px clamp(32px, 6vw, 92px);
+  padding-block: clamp(60px, 7vw, 108px);
+}
+.agent-handoff-copy {
+  display: grid;
+  gap: 18px;
+}
+.agent-handoff-copy .eyebrow {
+  color: var(--accent);
+}
+.agent-handoff-copy h3 span {
+  display: block;
+  color: var(--accent);
+}
+.agent-handoff-description {
+  max-width: 43ch;
+  color: #55534d;
+  font-size: clamp(16px, 1.5vw, 20px);
+}
+.handoff-demo {
+  margin: 0;
+}
+.handoff-demo .terminal-bar {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-inline: clamp(13px, 2.1vw, 25px);
+}
+.handoff-result strong {
+  color: #b9dec6;
+  font-weight: 400;
+}
+.handoff-demo-body {
+  display: grid;
+  gap: 16px;
+  padding: clamp(13px, 2.1vw, 25px);
+  color: var(--paper);
+}
+.handoff-prompt {
+  display: flex;
+  gap: 9px;
+}
+.handoff-prompt span,
+.handoff-link {
+  color: #c3ccff;
+}
+.handoff-agents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(28px, 7vw, 78px) minmax(0, 1fr);
+}
+.handoff-agent {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: clamp(10px, 1.6vw, 20px);
+  background: #22241e;
+  border: 1px solid #42443a;
+  border-radius: 5px;
+  font:
+    14px/1.35 Schibsted,
+    Arial,
+    sans-serif;
+}
+.handoff-agent-provena {
+  background: #272b43;
+  border-color: #5c65a3;
+}
+.handoff-agent-logos,
+.handoff-provena-logo {
+  margin-bottom: 3px;
+}
+.handoff-agent-logos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-height: 27px;
+}
+.handoff-agent-logos img {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+.handoff-provena-logo {
+  width: 27px;
+  height: 27px;
+  filter: invert(1);
+}
+.handoff-logo-monochrome {
+  filter: invert(1);
+}
+.handoff-agent strong {
+  font-size: clamp(14px, 1.45vw, 18px);
+  font-weight: 600;
+}
+.handoff-agent p {
+  color: #d5d5cd;
+}
+.handoff-link {
+  display: grid;
+  align-content: center;
+  gap: 5px;
+  text-align: center;
+}
+.handoff-track {
+  position: relative;
+  height: 1px;
+  color: #98a6ff;
+  background: currentColor;
+}
+.handoff-track-return {
+  color: #b9dec6;
+}
+.handoff-result {
+  padding-top: 12px;
+  border-top: 1px solid var(--dark-line);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .handoff-track::after {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 0 8px 1px currentColor;
+    content: "";
+    animation: handoff-signal 3.2s ease-in-out infinite;
+  }
+  .handoff-track-return::after {
+    --signal-start: calc(100% - 6px);
+    --signal-end: 0%;
+    animation-delay: 1.05s;
+    animation-fill-mode: backwards;
+  }
+  @keyframes handoff-signal {
+    0% {
+      left: var(--signal-start, 0%);
+      opacity: 0;
+    }
+    5%,
+    20% {
+      opacity: 1;
+    }
+    27%,
+    100% {
+      left: var(--signal-end, calc(100% - 6px));
+      opacity: 0;
+    }
+  }
+}
+
+@media (max-width: 760px) {
+  .agent-handoff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .handoff-demo {
+    width: 100%;
+    max-width: 580px;
+  }
+}
+
 .painted {
   background-size: cover;
   background-position: center;
@@ -833,7 +1102,7 @@ table {
   }
 }
 
-.feature h2 {
+.feature-copy h3 {
   text-wrap: pretty;
 }
 .checklist {
@@ -922,6 +1191,56 @@ table {
 }
 .demo-success {
   color: var(--green);
+}
+.workforce-pools {
+  display: grid;
+  gap: 9px;
+  margin-left: 5px;
+  padding-left: 13px;
+  border-left: 1px solid #454c6e;
+}
+.workforce-pool {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px;
+  border: 1px solid var(--dark-line);
+  border-radius: 4px;
+  background: var(--demo-card);
+  color: var(--demo-text);
+}
+.workforce-pool::before {
+  position: absolute;
+  top: 50%;
+  left: -14px;
+  width: 13px;
+  height: 1px;
+  background: #454c6e;
+  content: "";
+}
+.workforce-pool > span {
+  font-size: 11px;
+}
+.workforce-dots {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 5px;
+}
+.workforce-dots i {
+  display: block;
+  width: min(100%, 7px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #72798f;
+}
+.workforce-dots i:nth-child(3n + 1) {
+  background: var(--demo-accent);
+}
+.workforce-dots i:nth-child(5n + 2) {
+  background: var(--green);
 }
 .demo-rejected {
   color: #e9a49b;
@@ -1305,9 +1624,6 @@ table {
 .technology-head {
   text-align: center;
   margin: 0 auto clamp(26px, 4vw, 54px);
-}
-.technology-head .eyebrow {
-  margin-bottom: 14px;
 }
 .technology-head h2 {
   font-size: clamp(32px, 4.25vw, 56px);
@@ -1941,7 +2257,9 @@ table {
   :root {
     --gutter: 24px;
   }
-  h2 {
+  h2,
+  .feature-copy h3,
+  .agent-handoff-copy h3 {
     font-size: 34px;
   }
   .section {
@@ -2064,6 +2382,14 @@ table {
 }
 
 @media (max-width: 370px) {
+  .handoff-agent-logos {
+    gap: 5px;
+  }
+  .handoff-agent-logos img {
+    flex-basis: 18px;
+    width: 18px;
+    height: 18px;
+  }
   .nav-shell {
     padding-inline: 16px;
   }
@@ -2083,7 +2409,9 @@ table {
   .section-head {
     margin-bottom: 28px;
   }
-  h2 {
+  h2,
+  .feature-copy h3,
+  .agent-handoff-copy h3 {
     font-size: 29px;
   }
   .hero {
