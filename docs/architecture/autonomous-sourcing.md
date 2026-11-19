@@ -1,8 +1,10 @@
 # Autonomous sourcing
 
 Autonomous sourcing is a Beta section beside the chat-driven sourcing. A Member
-switches it on or off for one Role. The switch, the tables the engine builds on
-and a stored policy row exist. No cycle, search, judge or review queue runs.
+switches it on or off for one Role, and starts one cycle at a time from the
+Role's page. The switch, the tables the engine builds on and a stored policy row
+exist. A cycle builds a list of target companies; no search, judge or review
+queue runs. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
 
 ## Flow
 
@@ -21,7 +23,8 @@ and a stored policy row exist. No cycle, search, judge or review queue runs.
    `private.set_autonomous_sourcing`. It maps the outcome to a result and
    refreshes the page.
 6. Neither direction opens a cycle or writes an outbox row. The settings row is
-   the only state a switch changes.
+   the only state a switch changes. The Role title links to the Role's page,
+   where Start cycle opens a cycle.
 
 ## Components
 
@@ -93,7 +96,7 @@ numbers to the page, which shows them in the limits line.
 The table is `migration-recreated` in
 `infrastructure/backups/production-classification.json`. The recovery drill
 replays migrations and then restores data, so a seeded table cannot also be
-exported. The other nine tables are `exported`. A cycle's `policy_version_id`
+exported. The other tables are `exported`. A cycle's `policy_version_id`
 points at the fixed seed id, so a restore still finds it.
 
 ## Doors and authority
@@ -104,7 +107,10 @@ points at the fixed seed id, so a restore still finds it.
 | `private.set_autonomous_sourcing`            | `provena_web` | Switch a Role on or off, audited and idempotent.                 |
 | `private.current_autonomous_sourcing_policy` | none          | Current policy row for doors that open a cycle.                  |
 
-No application login holds a privilege on any of the ten tables. Row-level
+The Role page and cycle doors are in
+[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
+
+No application login holds a privilege on any of these tables. Row-level
 security is on, and the only policy is `backup_select` for `provena_backup`.
 Any active Member may switch any Role. There is no per-Company Member scope.
 
@@ -173,9 +179,9 @@ no longer exists is not refreshed, so its message stays until the next load.
 
 ## Known gaps
 
-- Nothing writes to the target company, cycle, persona, search, result,
-  judgement batch, judgement or review decision tables. No background function
-  reads the switch.
+- Only the target company, cycle and company lookup tables have a writer. Nothing
+  writes the persona, search, result, judgement batch, judgement or review
+  decision tables. The cycle worker reads the switch, and nothing else does.
 - `autonomous_sourcing_settings.pause_reason` and `monthly_cap_micro_usd` have no
   writer, and the page does not show a pause.
 - No door adds a policy version. A version added after the seed would not be

@@ -167,18 +167,19 @@ How the chat uses these tables: [agent-chat.md](agent-chat.md).
 
 How the switch and the policy work: [autonomous-sourcing.md](autonomous-sourcing.md).
 
-| Table                                   | Purpose and key foreign keys                                                                                                                                    | Status                                                                        |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `autonomous_sourcing_policy_versions`   | The engine's tuning numbers. Immutable, seeded by a migration, current is the highest `version_number`. `created_by_member_id -> members`. Migration-recreated. | none                                                                          |
-| `autonomous_sourcing_settings`          | One row per Role, created by its first switch. `role_id` is the key and a foreign key to `roles`. Written by `private.set_autonomous_sourcing` only.            | **enabled**, optional **pause_reason**                                        |
-| `autonomous_sourcing_target_companies`  | Ranked companies for a Role. `[id, role_id]` is the key children point at.                                                                                      | **status** pending_lookup, not_found, queued, searching, exhausted, dropped   |
-| `autonomous_sourcing_cycles`            | One run for a Role, one open at a time. `policy_version_id -> autonomous_sourcing_policy_versions`.                                                             | **status** queued, planning, searching, judging, reviewing, completed, failed |
-| `autonomous_sourcing_persona_versions`  | Immutable search persona. `[target_company_id, role_id] -> autonomous_sourcing_target_companies`, optional `ai_run_id`.                                         | none                                                                          |
-| `autonomous_sourcing_searches`          | One search per company per cycle. Composite keys to the cycle, company and persona, each with `role_id`.                                                        | **status** planned, dispatched, persisted, failed, ambiguous                  |
-| `autonomous_sourcing_results`           | A person found for a Role, unique per `(role_id, person_id)`. `person_id -> people`, `[profile_snapshot_id, person_id] -> person_profile_snapshots`.            | **status** awaiting_judgement, queued, hidden, not_judged                     |
-| `autonomous_sourcing_judgement_batches` | Results judged together, fenced by `claim_token` and a lease. `[cycle_id, role_id] -> autonomous_sourcing_cycles`.                                              | **status** queued, claimed, persisted, failed                                 |
-| `autonomous_sourcing_judgements`        | The judge's output per result and cycle. `prompt_version_id -> ai_prompt_versions`, `role_brain_version_id -> role_brain_versions`, optional `ai_run_id`.       | **status** judged, invalid                                                    |
-| `autonomous_sourcing_review_decisions`  | Append-only approve or reject. `supersedes_decision_id` is self-referencing and unique, optional `candidacy_id -> candidacies`.                                 | **decision** approved, rejected                                               |
+| Table                                   | Purpose and key foreign keys                                                                                                                                                                                                                                                       | Status                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `autonomous_sourcing_policy_versions`   | The engine's tuning numbers. Immutable, seeded by a migration, current is the highest `version_number`. `created_by_member_id -> members`. Migration-recreated.                                                                                                                    | none                                                                                   |
+| `autonomous_sourcing_settings`          | One row per Role, created by its first switch. `role_id` is the key and a foreign key to `roles`. Written by `private.set_autonomous_sourcing` only.                                                                                                                               | **enabled**, optional **pause_reason**                                                 |
+| `autonomous_sourcing_target_companies`  | Ranked companies for a Role. `[id, role_id]` is the key children point at. A mentioned company carries its Role Brain item (`source_text`, `source_key`) and `mentioned_in_role_brain_version_id -> role_brain_versions`; `status_reason` says why it is `not_found` or `dropped`. | **status** pending_lookup, not_found, queued, searching, exhausted, dropped            |
+| `autonomous_sourcing_cycles`            | One run for a Role, one open at a time. `policy_version_id -> autonomous_sourcing_policy_versions`, `role_brain_version_id -> role_brain_versions`, unique `job_run_id -> job_runs`, `stop_reason` on a completed cycle.                                                           | **status** queued, planning, searching, judging, reviewing, completed, failed          |
+| `autonomous_sourcing_company_lookups`   | One row per intent to look a target company up in Exa, with its cost. `[cycle_id, role_id] -> autonomous_sourcing_cycles`, `[target_company_id, role_id] -> autonomous_sourcing_target_companies`. One lookup per company that is not `not_sent`.                                  | **status** dispatching, resolved, unresolved, failed, ambiguous, interrupted, not_sent |
+| `autonomous_sourcing_persona_versions`  | Immutable search persona. `[target_company_id, role_id] -> autonomous_sourcing_target_companies`, optional `ai_run_id`.                                                                                                                                                            | none                                                                                   |
+| `autonomous_sourcing_searches`          | One search per company per cycle. Composite keys to the cycle, company and persona, each with `role_id`.                                                                                                                                                                           | **status** planned, dispatched, persisted, failed, ambiguous                           |
+| `autonomous_sourcing_results`           | A person found for a Role, unique per `(role_id, person_id)`. `person_id -> people`, `[profile_snapshot_id, person_id] -> person_profile_snapshots`.                                                                                                                               | **status** awaiting_judgement, queued, hidden, not_judged                              |
+| `autonomous_sourcing_judgement_batches` | Results judged together, fenced by `claim_token` and a lease. `[cycle_id, role_id] -> autonomous_sourcing_cycles`.                                                                                                                                                                 | **status** queued, claimed, persisted, failed                                          |
+| `autonomous_sourcing_judgements`        | The judge's output per result and cycle. `prompt_version_id -> ai_prompt_versions`, `role_brain_version_id -> role_brain_versions`, optional `ai_run_id`.                                                                                                                          | **status** judged, invalid                                                             |
+| `autonomous_sourcing_review_decisions`  | Append-only approve or reject. `supersedes_decision_id` is self-referencing and unique, optional `candidacy_id -> candidacies`.                                                                                                                                                    | **decision** approved, rejected                                                        |
 
 ## State machines and their doors
 
@@ -384,7 +385,21 @@ already has is `unchanged` and writes nothing, and a repeated idempotency key is
 24 hour idempotency record, and writes no outbox row. A cycle moves through
 `queued`, `planning`, `searching`, `judging` and `reviewing` to `completed` or
 `failed`, and the unique index `autonomous_sourcing_cycles_one_open_key` allows
-one open cycle per Role. No door writes a cycle. The full flow is in
+one open cycle per Role. `private.request_autonomous_sourcing_cycle` writes
+`queued` with an outbox event and a job run, the first
+`private.claim_autonomous_sourcing_cycle` moves it to `planning`,
+`private.finalize_autonomous_sourcing_cycle` writes `completed` with an optional
+`stop_reason`, and `private.fail_autonomous_sourcing_cycle` or
+`private.dead_letter_autonomous_sourcing_cycle` write `failed`. A target company
+moves from `pending_lookup` to `queued` (identified), `not_found` or `dropped`
+with a `status_reason` through `private.record_autonomous_sourcing_target_lookup`
+and `private.begin_autonomous_sourcing_target_lookup`; `queued`, `searching` and
+`exhausted` need a provider company id. A lookup is written `dispatching` before
+the provider is called and settles once, except that a crash makes it
+`interrupted` and a late reported cost may replace its charge. The full flow is
+in [autonomous-sourcing.md](autonomous-sourcing.md) and
+[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
+
 [autonomous-sourcing.md](autonomous-sourcing.md).
 
 Provider effect states live in `packages/domain/src/provider-effect.ts`:
@@ -489,8 +504,9 @@ Tables that hold personal data:
 - Autonomous sourcing: `autonomous_sourcing_judgements.reason` and
   `must_have_readings_json` can quote a profile, and
   `autonomous_sourcing_review_decisions.note` is Member-typed text that can name
-  people. The settings, policy, company, cycle, persona, search and batch tables
-  hold identifiers, counts, cost and company names only. Results link to
+  people. The settings, policy, company, lookup, cycle, persona, search and batch
+  tables hold identifiers, counts, cost and company text only: a target company's
+  name and the Role Brain item it came from (`source_text`). Results link to
   `people` and `person_profile_snapshots` instead of copying them.
 - Job watches are not in this list: `agent_job_watches` holds identifiers, a
   state token and times, and the system note a settled job adds holds a run id

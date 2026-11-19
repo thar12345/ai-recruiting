@@ -25,16 +25,17 @@ Schedules are in each function definition.
 
 ## Sourcing
 
-| Id                                     | Trigger                                | Purpose                                             |
-| -------------------------------------- | -------------------------------------- | --------------------------------------------------- |
-| `respond-sourcing-chat-v1` F           | `sourcing-chat.turn.requested.v1`      | One AI chat turn with tools.                        |
-| `execute-sourcing-run-v1` F            | `sourcing-run.requested.v1`            | Single-shot paid people search, retries 0.          |
-| `execute-sourcing-scan-v1` F           | `sourcing-scan.requested.v1`           | Checklist scan, one step per provider page.         |
-| `import-linkedin-profiles-v1` F        | `linkedin-import.requested.v1`         | Import named LinkedIn profiles, one step per URL.   |
-| `evaluate-sourcing-run-v1` F           | `sourcing-run.evaluation.requested.v1` | AI judgement of survivors in batches.               |
-| `rescore-sourcing-run-v1` F            | `sourcing-run.rescore.requested.v1`    | Re-evaluate a parent run from stored data.          |
-| `redact-filtered-profile-snapshots-v1` | cron                                   | Redact profile JSON referenced only by hidden rows. |
-| `draw-sourcing-label-samples-v1`       | cron                                   | Draw a random calibration sample per completed run. |
+| Id                                     | Trigger                                  | Purpose                                                                                                                                           |
+| -------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respond-sourcing-chat-v1` F           | `sourcing-chat.turn.requested.v1`        | One AI chat turn with tools.                                                                                                                      |
+| `execute-sourcing-run-v1` F            | `sourcing-run.requested.v1`              | Single-shot paid people search, retries 0.                                                                                                        |
+| `execute-sourcing-scan-v1` F           | `sourcing-scan.requested.v1`             | Checklist scan, one step per provider page.                                                                                                       |
+| `import-linkedin-profiles-v1` F        | `linkedin-import.requested.v1`           | Import named LinkedIn profiles, one step per URL.                                                                                                 |
+| `evaluate-sourcing-run-v1` F           | `sourcing-run.evaluation.requested.v1`   | AI judgement of survivors in batches.                                                                                                             |
+| `rescore-sourcing-run-v1` F            | `sourcing-run.rescore.requested.v1`      | Re-evaluate a parent run from stored data.                                                                                                        |
+| `run-autonomous-sourcing-cycle-v1` F   | `autonomous-sourcing-cycle.requested.v1` | Build one cycle's target list: claim, one Exa lookup per new company, finalize. See [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md). |
+| `redact-filtered-profile-snapshots-v1` | cron                                     | Redact profile JSON referenced only by hidden rows.                                                                                               |
+| `draw-sourcing-label-samples-v1`       | cron                                     | Draw a random calibration sample per completed run.                                                                                               |
 
 ## Enrichment and sending
 

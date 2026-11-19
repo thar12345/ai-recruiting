@@ -1,0 +1,212 @@
+# Autonomous sourcing cycle
+
+A Member starts one cycle for a Role from its Beta page. The engine turns the
+target companies of the Role's approved Role Brain into a list of identified
+companies, looking each new one up once in Exa, and shows the list read-only.
+The cycle ends after that list. The switch, the engine tables and the policy row
+are in [autonomous-sourcing.md](autonomous-sourcing.md).
+
+## Flow
+
+1. The Role title on `/beta/autonomous-sourcing` links to
+   `/beta/autonomous-sourcing/[roleId]`. `apps/web/src/app/(workspace)/beta/autonomous-sourcing/[roleId]/layout.tsx`
+   draws the header, the cycle panel and the nav around each page.
+   `.../[roleId]/page.tsx` redirects to `.../companies/page.tsx`, which lists the
+   companies.
+2. The Start cycle button posts the Role id and a new idempotency key to
+   `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts`.
+   The action calls `private.request_autonomous_sourcing_cycle`, then
+   `scheduleCommittedOutboxWake` after the commit.
+3. One transaction writes the outbox event, the job run, the `queued` cycle, one
+   `autonomous_sourcing.cycle_requested` audit row and a 24 hour idempotency
+   record. The cycle pins the current policy version and the Role Brain's
+   `latest_approved_version_id`.
+4. `dispatch-outbox-v1` publishes `provena/autonomous-sourcing-cycle.requested.v1`.
+   `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts` runs up to four
+   `build-target-list-<round>` steps, then `finalize-cycle`.
+5. Each round claims the cycle, looks up the companies still waiting, and releases
+   the claim. `finalize-cycle` claims again and ends the cycle `completed`.
+6. The panel calls `router.refresh()` every five seconds while the cycle is
+   `queued`, `planning`, `searching`, `judging` or `reviewing`.
+
+## Components
+
+| Layer           | File                                                                                                                    |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Domain          | `packages/domain/src/autonomous-sourcing-company-match.ts`                                                              |
+| Contract        | `packages/contracts/src/outbox-events.ts`                                                                               |
+| Application     | `packages/application/src/autonomous-sourcing-cycle.ts`                                                                 |
+| Adapter         | `packages/database/src/autonomous-sourcing-cycle-repository.ts`, web and worker runtimes separately                     |
+| Migration       | `supabase/migrations/20261119192931_autonomous_sourcing_cycle_targets.sql`                                              |
+| Workflow        | `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts`                                                           |
+| Web loader      | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-role-data.ts`                                            |
+| Web action      | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts`                                        |
+| Cycle panel     | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-cycle-panel.tsx`                              |
+| Company list    | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-company-list.tsx`                             |
+| Exa lookup port | `packages/application/src/sourcing-company-lookup-port.ts`, composed in `apps/workflows/src/lib/exa-sourcing-search.ts` |
+
+## Start blockers
+
+`private.autonomous_sourcing_cycle_blocker` returns the first that applies. The
+request door and `private.load_autonomous_sourcing_role` both call it, so the
+button and the command agree. The door refuses with the code and writes nothing.
+
+| Order | Code                      | Condition                                                                                            |
+| ----- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1     | `not_enabled`             | No settings row, or `enabled` is false.                                                              |
+| 2     | `paused`                  | `pause_reason` is set.                                                                               |
+| 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                    |
+| 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                           |
+| 5     | `company_brain_missing`   | The Company Brain has no current version.                                                            |
+| 6     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                  |
+| 7     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`. |
+| 8     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                    |
+| 9     | `no_target_companies`     | The approved version has no non-blank `target_company` item.                                         |
+
+The request door adds `actor_forbidden`, `invalid_request`, `role_not_found`,
+`idempotency_conflict`, `replayed` and `requested`. It locks the Company, the
+Role, the Role Brain and the Company Brain in the order the switch does, so a
+request cannot race a switch-off. A unique violation on
+`autonomous_sourcing_cycles_one_open_key` rolls back the three inserts and answers
+`cycle_active`.
+
+## Data
+
+| Table                                      | Change                                                                                                                                                                       |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_cycles`           | `role_brain_version_id`, `job_run_id` (unique) and `stop_reason`, set only on a `completed` cycle.                                                                           |
+| `app.autonomous_sourcing_target_companies` | `source_text`, `source_key`, `mentioned_in_role_brain_version_id` and `status_reason`. A mentioned company has all three source columns, and no other group has any.         |
+| `app.autonomous_sourcing_company_lookups`  | One row per intent to look a company up. Status `dispatching`, `resolved`, `unresolved`, `failed`, `ambiguous`, `interrupted` or `not_sent`. Carries cost and a closed code. |
+| `app.job_runs`                             | `job_runs_autonomous_sourcing_cycle_shape_check`: bulk lane, subject `autonomous_sourcing_cycle`, one attempt, an outbox event, a claim token exactly while `processing`.    |
+
+`status_reason` is `no_match`, `lookup_failed`, `lookup_ambiguous`,
+`lookup_interrupted`, `query_refused` or `duplicate_company`, and only a
+`not_found` or `dropped` company has one. `source_key` is the sha256 of the
+item text after NFKC, whitespace collapse and lower-casing. Three constraints
+carry the design:
+
+- A company that is `queued`, `searching` or `exhausted` has a provider company
+  id. A company the provider did not identify is never searched.
+- `autonomous_sourcing_target_companies_mentioned_key` is unique per Role and
+  `source_key`, so one item text is one company per Role across cycles.
+- `autonomous_sourcing_company_lookups_target_key` allows one lookup per company
+  that is not `not_sent`, ever.
+
+## Claim and target build
+
+`private.claim_autonomous_sourcing_cycle` returns `not_found`, `stale` (the cycle
+or job run ended), `busy` (a live lease, with its end) or `claimed`. The lease is
+660 seconds, longer than the workflows route's `maxDuration`, so a live step
+cannot outlive it.
+
+A claim over a lapsed lease first settles every `dispatching` lookup of the cycle
+as `interrupted`. The first claim moves the cycle from `queued` to `planning`,
+sets `started_at` and builds the targets. It reads only the pinned version's
+`target_company` items, in `ordinal` order.
+
+- An item is normalized and skipped when blank. Items with the same key keep the
+  first. At most 50 are read.
+- A key the Role already holds is reused: its row is re-pinned to this version
+  and re-ranked, and it is not looked up again.
+- A new key is inserted as a `mentioned` company `pending_lookup`.
+- The claim returns the pinned version's companies that are `pending_lookup` and
+  have no lookup other than `not_sent`, each with the text to send, at most 200
+  characters.
+
+A newer Role Brain draft or approval never changes what a cycle reads. A company
+the newer version drops stays pinned to the older version.
+
+## Lookup fence
+
+`runAutonomousSourcingTargetStep` in `packages/application/src/autonomous-sourcing-cycle.ts`
+handles each company in this order.
+
+1. Text that mentions age or gender (`textMentionsProtectedAttribute`) is never
+   sent. The begin door marks the company `not_found` with `query_refused`.
+2. Wait for the shared Exa gate through `database.admitExaCompanyLookup`: at most
+   five tries, never waiting more than two seconds at a time. A gate that stays
+   busy yields the step.
+3. `private.begin_autonomous_sourcing_target_lookup` checks the claim and lease
+   (`stale`), that the company is waiting with no lookup (`already_dispatched`),
+   the switch and pause (`not_enabled`), the Role (`role_inactive`), the cycle cap
+   (`cycle_cap_reached`) and the monthly cap (`monthly_cap_reached`). It writes
+   the `dispatching` lookup. Each dispatching lookup holds the standard price
+   against both caps.
+4. One Exa call runs outside any transaction, with `numResults` 5 and a 30 second
+   deadline.
+5. `private.record_autonomous_sourcing_target_lookup` settles the lookup. It is
+   not fenced by the claim, because the provider was paid.
+
+The result decides the company.
+
+| Result                                               | Lookup        | Company                                                                         |
+| ---------------------------------------------------- | ------------- | ------------------------------------------------------------------------------- |
+| Accepted, a returned company is named in the text    | `resolved`    | `queued` with provider id, name and domain, or `dropped` as `duplicate_company` |
+| Accepted, none is named                              | `unresolved`  | `not_found`, `no_match`                                                         |
+| Failed after it reached the provider                 | `failed`      | `not_found`, `lookup_failed`                                                    |
+| Ambiguous (a lost response)                          | `ambiguous`   | `not_found`, `lookup_ambiguous`                                                 |
+| Refused before the provider, or a provider-wide stop | `not_sent`    | Still `pending_lookup`, looked up by a later cycle                              |
+| A crash left it `dispatching`                        | `interrupted` | `not_found`, `lookup_interrupted`                                               |
+
+`matchMentionedCompany` names a returned company when its name, minus trailing
+legal words, is a run of whole words in the text, or its domain is written in
+it. Only rows with a provider id of at most 64 characters and a canonical name
+are candidates. A record that throws propagates, so the lookup stays
+`dispatching` and the next claim after the lease interrupts it. A company is
+never sent twice.
+
+A rate limit records an Exa cooldown and stops with `provider_rate_limited`. No
+key, an unavailable or timed-out provider, or a gate that is unavailable stops
+with `provider_unavailable`. A refused credential, exhausted credit or missing
+entitlement calls `private.fail_autonomous_sourcing_cycle`, which fails the cycle.
+
+## Cost and caps
+
+- A lookup's cost is the provider's `costDollars.total` when reported, else
+  7,000 micro-dollars for an accepted or ambiguous call (`private.exa_variant_price_micro_usd`
+  for five results) and zero for a call never sent. `cost_reported` says which.
+- The cost is added to `autonomous_sourcing_cycles.cost_micro_usd` when the
+  lookup is recorded. An interrupted lookup is charged 7,000. A late answer with a
+  reported cost replaces that charge, and the cycle gets the difference.
+- The cycle cap is the pinned policy's `cycle_cap_micro_usd`. The monthly cap is
+  `autonomous_sourcing_settings.monthly_cap_micro_usd`, else the policy's
+  `monthly_role_cap_micro_usd`.
+- `private.autonomous_sourcing_month_spend_micro_usd` sums the Role's cycle costs
+  by `created_at` in the current UTC month.
+
+## Ending a cycle
+
+| Door                                            | Result                                                                                                                                                                                                             |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `private.release_autonomous_sourcing_cycle`     | Returns the job run to `pending` between steps. Refused while a lookup is `dispatching`.                                                                                                                           |
+| `private.finalize_autonomous_sourcing_cycle`    | `completed` with an optional `stop_reason`. Sets `companies_planned` to the queued count up to the policy's `companies_per_cycle`. Succeeds the job run with counts. Writes `autonomous_sourcing.cycle_completed`. |
+| `private.fail_autonomous_sourcing_cycle`        | `failed` with a provider refusal code. Interrupts any dispatching lookup. Writes `autonomous_sourcing.cycle_failed`.                                                                                               |
+| `private.dead_letter_autonomous_sourcing_cycle` | Retries exhausted: `failed` with `workflow_retries_exhausted`, the job run `dead_lettered`. A live lease answers `busy` with its end.                                                                              |
+
+A cycle that stops because the switch went off, the Role stopped being active, a
+cap was reached, the provider is limited or unavailable, or four rounds ran out
+(`lookup_budget_exhausted`) completes, not fails. The waiting companies stay
+`pending_lookup`.
+
+## Authority
+
+No application login holds a table privilege. `private.request_autonomous_sourcing_cycle`
+and `private.load_autonomous_sourcing_role` are granted to `provena_web` only.
+The seven cycle doors above are granted to `provena_worker` only. The helpers
+`private.autonomous_sourcing_cycle_blocker`, `private.autonomous_sourcing_month_spend_micro_usd`,
+`private.autonomous_sourcing_company_text` and
+`private.interrupt_autonomous_sourcing_lookups` have no grant. Events and step
+outputs carry ids, counts and codes. A company's text is reloaded inside the claim.
+
+## Known gaps
+
+- A company item names at most one company. An item that names several keeps the
+  first returned company the text names.
+- An interrupted or ambiguous lookup is never retried, and a company the provider
+  could not identify is not looked up again unless its item text changes.
+- Nothing excludes the client's own company or the Role Brain's anti-pattern
+  companies from the list.
+- A cycle's spend counts toward the month it was created in, and a lookup counts
+  only once recorded or while it is `dispatching`.
+- A cycle ends after the target list. No persona, search, judgement or review runs.
+- A cycle starts only from the button. Switching a Role on opens none.
