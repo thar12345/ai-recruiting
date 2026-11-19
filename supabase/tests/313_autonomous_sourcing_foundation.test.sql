@@ -104,6 +104,7 @@ select is((
 select is((select pg_catalog.count(*)::integer
   from app.autonomous_sourcing_policy_versions), 1,
   'exactly one policy version is seeded');
+set local role provena_migrator;
 select is((select pg_catalog.jsonb_build_object(
     'id', policy.id, 'version', policy.version_number, 'origin', policy.origin,
     'cycle', policy.cycle_cap_micro_usd, 'monthly', policy.monthly_role_cap_micro_usd,
@@ -113,6 +114,7 @@ select is((select pg_catalog.jsonb_build_object(
     "origin": "migration", "cycle": 75000000, "monthly": 500000000,
     "profiles": 50, "companies": 15}'::jsonb,
   'the helper returns version 1: $75 a cycle, $500 a Role a month, 50 profiles, 15 companies');
+reset role;
 
 -- Fixtures: ids 3130xx. 01-02 auth users, 11-12 Members, 21-24 Companies,
 -- 31-44 Roles, 41-42 Company Brains, 61-90 Role Brains, 81-94 brain versions.

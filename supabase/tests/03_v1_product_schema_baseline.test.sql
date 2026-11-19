@@ -1852,7 +1852,11 @@ select is(
       from expected_v1_custom_guard_triggers as custom
     ) as expected
   ),
-  'exactly 56 generic immutable guards and the eleven accepted custom guards are installed'
+  -- Composed from the expected list rather than typed: the figure describes
+  -- the list the assertion compares, so it cannot drift from it.
+  'exactly '
+    || (select pg_catalog.count(*) from expected_v1_immutable_tables)
+    || ' generic immutable guards and the eleven accepted custom guards are installed'
 );
 
 set role provena_migrator;
