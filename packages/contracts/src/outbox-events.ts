@@ -385,6 +385,30 @@ export type SendingReconcileRequestedEnvelope = z.infer<
   typeof sendingReconcileRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingCycleRequestedEventName =
+  "provena/autonomous-sourcing-cycle.requested.v1" as const;
+
+/**
+ * `private.request_autonomous_sourcing_cycle` is the producer for this event.
+ * `recordId` is the `app.autonomous_sourcing_cycles.id`; the Role Brain version,
+ * the policy and every company name stay off this envelope and are reloaded from
+ * the pinned cycle row in the claim.
+ */
+export const autonomousSourcingCycleRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingCycleRequestedEnvelope = z.infer<
+  typeof autonomousSourcingCycleRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -587,6 +611,11 @@ export type OutboxEventRegistryEntry = Readonly<{
  * fresh, so two registered Triage names sat outside the union unnoticed.
  */
 const outboxEventRegistrySource = {
+  [autonomousSourcingCycleRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
     lane: "bulk",
     schema: campaignCopyDraftRequestedEnvelopeSchema,

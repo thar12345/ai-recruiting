@@ -61,6 +61,9 @@ export {
 export {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
+  autonomousSourcingCycleRequestedEnvelopeSchema,
+  autonomousSourcingCycleRequestedEventName,
+  type AutonomousSourcingCycleRequestedEnvelope,
   campaignCopyDraftRequestedEnvelopeSchema,
   enrollmentControlRequestedEnvelopeSchema,
   publicationEnrichmentRequestedEnvelopeSchema,
