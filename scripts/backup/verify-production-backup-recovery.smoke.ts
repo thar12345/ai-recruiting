@@ -45,6 +45,7 @@ import {
   restoreProductionBackupLocally,
 } from "./verify-production-backup-recovery.js";
 import { verifyRecoveryForeignKeyTransactions } from "./recovery-foreign-keys.smoke.js";
+import { verifyRecoverySnapshotTriggers } from "./recovery-snapshot-triggers.smoke.js";
 
 const smokeFailure = "Local production backup recovery smoke test failed.";
 
@@ -147,6 +148,7 @@ async function runSmoke(): Promise<void> {
     await source.connect();
     sourceConnected = true;
     await verifyRecoveryForeignKeyTransactions(source);
+    await verifyRecoverySnapshotTriggers(source);
     if (await backupLoginExists(source)) fail();
     snapshotLoginOwned = true;
     const snapshotLoginPassword = `local-${randomUUID()}`;

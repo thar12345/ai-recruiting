@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Client, type ClientConfig } from "pg";
-import { withDeferredRecoveryForeignKeys } from "./recovery-foreign-keys.js";
+import { withRecoverySnapshotData } from "./recovery-snapshot-triggers.js";
 
 import {
   loadHostedProductionRecoveryConfig,
@@ -889,7 +889,7 @@ async function restoreHostedRecoveryData(
       config,
       "provena_hosted_recovery_archive",
       async (client) => {
-        await withDeferredRecoveryForeignKeys(client, async () => {
+        await withRecoverySnapshotData(client, async () => {
           withSupabaseRootCertificateFile((rootCertificatePath) => {
             checked(
               runner,
