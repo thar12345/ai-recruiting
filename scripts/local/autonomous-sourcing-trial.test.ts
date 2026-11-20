@@ -134,7 +134,6 @@ test("a changed reserve or cap that breaks the ordering blocks the trial", () =>
 });
 
 const cleanTexts: EnvironmentTexts = {
-  process: {},
   root: "APP_ENV=local\nOPENAI_API_KEY=\n",
   web: "OPENAI_API_KEY=\nEXA_SEARCH_AVAILABLE=\n",
   workflows:
@@ -158,18 +157,9 @@ test("every watched name that is set blocks, by name and place only", () => {
       assert.deepEqual(found, [{ name, source }], `${name} in ${source}`);
       assert.equal(JSON.stringify(found).includes(secret), false);
     }
-    const found = findWatchedEnvironment({
-      ...cleanTexts,
-      process: { [name]: secret },
-    });
-    assert.deepEqual(found, [{ name, source: "process" }]);
-    assert.equal(JSON.stringify(found).includes(secret), false);
   }
   assert.deepEqual(
-    findWatchedEnvironment({
-      ...cleanTexts,
-      process: { SLACK_BOT_TOKEN: " " },
-    }),
+    findWatchedEnvironment({ ...cleanTexts, root: "SLACK_BOT_TOKEN= \n" }),
     [],
   );
 });
@@ -186,7 +176,7 @@ test("the web app must hold no provider key, while the workers may", () => {
   assert.deepEqual(
     findWatchedEnvironment({
       ...cleanTexts,
-      process: { EXA_API_KEY: "exa-x", OPENAI_API_KEY: "sk-x" },
+      workflows: "EXA_API_KEY=exa-x\nOPENAI_API_KEY=sk-x\n",
     }),
     [],
   );
@@ -195,10 +185,10 @@ test("the web app must hold no provider key, while the workers may", () => {
 test("provider key presence names the key and the place, never the value", () => {
   const presence = providerKeyPresence({
     ...cleanTexts,
-    process: { EXA_API_KEY: "exa-secret-never-printed" },
+    workflows: "EXA_API_KEY=exa-secret-never-printed\nOPENAI_API_KEY=sk-x\n",
   });
   assert.deepEqual(presence, [
-    { name: "EXA_API_KEY", presentIn: ["process"] },
+    { name: "EXA_API_KEY", presentIn: ["workflows"] },
     { name: "OPENAI_API_KEY", presentIn: ["workflows"] },
   ]);
   assert.equal(JSON.stringify(presence).includes("never-printed"), false);
@@ -718,13 +708,13 @@ test("a leaked key is reported by name and place and never by value", async () =
     harness({
       texts: {
         ...cleanTexts,
-        process: { INSTANTLY_API_KEY: "instantly-secret-never-printed" },
+        root: "INSTANTLY_API_KEY=instantly-secret-never-printed\n",
       },
     }).dependencies,
   );
   assert.ok(preview);
   assert.deepEqual(preview.environment.setWhereBlankRequired, [
-    { name: "INSTANTLY_API_KEY", source: "process" },
+    { name: "INSTANTLY_API_KEY", source: "root" },
   ]);
   assert.equal(JSON.stringify(preview).includes("never-printed"), false);
 });

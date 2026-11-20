@@ -255,7 +255,7 @@ export function trialCapsAreOrdered(
   );
 }
 
-export type EnvironmentSource = "process" | "root" | "web" | "workflows";
+export type EnvironmentSource = "root" | "web" | "workflows";
 
 export interface EnvironmentFinding {
   readonly name: string;
@@ -263,7 +263,6 @@ export interface EnvironmentFinding {
 }
 
 export interface EnvironmentTexts {
-  readonly process: Readonly<Record<string, string | undefined>>;
   readonly root: string | null;
   readonly web: string | null;
   readonly workflows: string | null;
@@ -274,16 +273,14 @@ function valueOf(
   environment: EnvironmentTexts,
   name: string,
 ): string | undefined {
-  if (source === "process") return environment.process[name];
   return parseEnvironmentAssignments(environment[source]).get(name);
 }
 
-const environmentSources = Object.freeze([
-  "process",
-  "root",
-  "web",
-  "workflows",
-] as const);
+// The shell's own environment is not read: the environment-access boundary
+// keeps process.env out of scripts. The files above are what `local:setup`
+// writes and the workers load, and the workers' own readiness report is the
+// check on what they actually run with.
+const environmentSources = Object.freeze(["root", "web", "workflows"] as const);
 
 /**
  * Names that are set where they must be blank. Only a name and the place it was
@@ -1210,7 +1207,6 @@ const systemDependencies: TrialDependencies = Object.freeze({
   createDatabase: () => new PgTrialDatabase(),
   environmentTexts: async () =>
     Object.freeze({
-      process: process.env,
       root: await readOptionalText(
         path.join(localSupabaseIdentity.workdir, ".env.local"),
       ),
