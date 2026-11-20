@@ -37,6 +37,7 @@
     "local:ai:status": "tsx scripts/local/ai-status.ts",
     "local:ai:configure": "tsx scripts/local/ai-config.ts",
     "local:ai:prompts": "tsx scripts/local/ai-prompts.ts",
+    "local:autonomous-sourcing:trial": "tsx scripts/local/autonomous-sourcing-trial.ts",
     "local:ai:canary": "node --conditions=react-server --import tsx scripts/local/ai-account-canary.ts",
     "local:ai:agent-chat:record": "node --conditions=react-server --import tsx scripts/local/agent-chat-eval-record.ts",
     "local:ai:sourcing-chat:record": "node --conditions=react-server --import tsx scripts/local/sourcing-chat-eval-record.ts",
