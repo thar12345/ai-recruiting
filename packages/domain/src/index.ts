@@ -941,6 +941,20 @@ export {
   type BoundAutonomousVerdictInput,
 } from "./autonomous-sourcing/verdict.ts";
 export {
+  autonomousSourcingApproveReasonCodes,
+  autonomousSourcingRejectReasonCodes,
+  autonomousSourcingReviewDecisions,
+  autonomousSourcingReviewDwellMaxMs,
+  autonomousSourcingReviewNoteMaxLength,
+  autonomousSourcingReviewNoteRequiredCodes,
+  autonomousSourcingReviewReasonCodes,
+  isBlankAutonomousSourcingReviewNote,
+  validateAutonomousSourcingReviewReasons,
+  type AutonomousSourcingReviewDecision,
+  type AutonomousSourcingReviewReasonCode,
+  type AutonomousSourcingReviewReasonResult,
+} from "./autonomous-sourcing/review-reason.ts";
+export {
   candidateCareerFigures,
   type CandidateCareerFigures,
 } from "./candidate-career.ts";
