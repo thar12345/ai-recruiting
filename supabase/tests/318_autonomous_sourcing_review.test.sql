@@ -4,7 +4,7 @@
 -- it with a reason. A decision is never edited, an approval sends nothing, and an
 -- autonomously approved candidate publishes like any other.
 begin;
-select plan(203);
+select plan(207);
 
 create temporary table review_doors (signature text primary key, runtime_role text) on commit drop;
 insert into review_doors (signature, runtime_role) values
@@ -1152,6 +1152,24 @@ select is((select pg_catalog.string_agg(decided.entry ->> 'canApprove', ',' orde
   from qres, pg_catalog.jsonb_array_elements(qres.decided) as decided(entry)
   where decided.entry ->> 'resultId' in (:'va', :'vb')), 'false,false',
   'the decided list stops offering to approve them');
+
+-- ---------------------------------------------------------------------------
+-- A long queue is cut at fifty cards and says so
+-- ---------------------------------------------------------------------------
+
+select pg_temp.judged(6, 'long' || n::text, case when n <= 3 then 'strong' else 'maybe' end, 100 - n)
+from pg_catalog.generate_series(1, 52) as long_result(n);
+select is(pg_temp.qload(6), 'loaded', 'a Role with fifty-two waiting people loads');
+select is((select qres.summary::text from qres),
+  pg_catalog.jsonb_build_object('waitingCount', 52, 'strongCount', 3, 'maybeCount', 49,
+    'suppressedCount', 0, 'inPipelineCount', 0, 'truncated', true)::text,
+  'the summary counts every waiting person and says the list was cut');
+select is((select pg_catalog.jsonb_array_length(qres.cards) from qres), 50,
+  'the list holds fifty cards');
+select is((select pg_catalog.count(*)::integer from qres,
+    pg_catalog.jsonb_array_elements(qres.cards) with ordinality as card(entry, position)
+  where card.position <= 3 and card.entry ->> 'verdict' = 'strong'), 3,
+  'the strong ones lead the cut list');
 
 -- ---------------------------------------------------------------------------
 -- An autonomously approved candidate publishes like any other
