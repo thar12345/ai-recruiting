@@ -93,6 +93,7 @@ import type {
   AutonomousSourcingCyclePort,
   AutonomousSourcingCycleWorkerPort,
   AutonomousSourcingJudgementWorkerPort,
+  AutonomousSourcingReviewPort,
   AutonomousSourcingPersonaWorkerPort,
   AutonomousSourcingSearchWorkerPort,
   AutonomousSourcingSearchesPort,
@@ -235,6 +236,7 @@ import {
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
+import { createAutonomousSourcingReviewRepository } from "./autonomous-sourcing-review-repository.ts";
 import { createRoleActivationRepository } from "./role-activation-repository.ts";
 import { createRoleSourcingActivationRepository } from "./role-sourcing-activation-repository.ts";
 import { createSourcingChatExaAdmission } from "./sourcing-chat-exa-admission.ts";
@@ -473,6 +475,7 @@ export interface Database
     AutonomousSourcingPort,
     AutonomousSourcingCyclePort,
     AutonomousSourcingCycleWorkerPort,
+    AutonomousSourcingReviewPort,
     AutonomousSourcingSearchesPort,
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
@@ -1005,6 +1008,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const autonomousSourcingCycles = createAutonomousSourcingCycleRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingReview = createAutonomousSourcingReviewRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4147,6 +4154,56 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingCycles.requestAutonomousSourcingCycle(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingReviewQueue: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["loadAutonomousSourcingReviewQueue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.loadAutonomousSourcingReviewQueue(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingResultProfile: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["loadAutonomousSourcingResultProfile"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.loadAutonomousSourcingResultProfile(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingResultShown: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["recordAutonomousSourcingResultShown"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.recordAutonomousSourcingResultShown(
+        ...arguments_,
+      );
+    },
+    approveAutonomousSourcingResult: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["approveAutonomousSourcingResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.approveAutonomousSourcingResult(
+        ...arguments_,
+      );
+    },
+    rejectAutonomousSourcingResult: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingReviewPort["rejectAutonomousSourcingResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingReview.rejectAutonomousSourcingResult(
         ...arguments_,
       );
     },
