@@ -24,6 +24,9 @@ vi.mock("@provena/application", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@provena/application")>();
   return {
     ...actual,
+    runAutonomousSourcingJudgementStep: vi.fn(
+      actual.runAutonomousSourcingJudgementStep,
+    ),
     runAutonomousSourcingPersonaStep: vi.fn(
       actual.runAutonomousSourcingPersonaStep,
     ),
@@ -34,15 +37,19 @@ vi.mock("@provena/application", async (importOriginal) => {
 });
 
 import {
+  runAutonomousSourcingJudgementStep,
   runAutonomousSourcingPersonaStep,
   runAutonomousSourcingSearchStep,
   type AutonomousSourcingCycleWorkerPort,
+  type AutonomousSourcingJudgementStepResult,
+  type AutonomousSourcingJudgementWorkerPort,
   type AutonomousSourcingPendingSearch,
   type AutonomousSourcingPersonaWorkerPort,
   type AutonomousSourcingPersonaStepResult,
   type AutonomousSourcingSearchWorkerPort,
   type BeginAutonomousSourcingPersonaPortResult,
   type ClaimAutonomousSourcingCyclePortResult,
+  type ClaimAutonomousSourcingJudgementStagePortResult,
   type ClaimAutonomousSourcingPersonaStagePortResult,
   type ClaimAutonomousSourcingSearchStagePortResult,
   type SourcingChatExaAdmission,
@@ -53,6 +60,7 @@ import {
 import {
   assertNoPersonalData,
   FakeAutonomousSourcingPersonaAgent,
+  FakeAutonomousSourcingProfileJudge,
   FakeExaCompanySearch,
   FakeExaPeopleSearch,
   type AutonomousSourcingPersonaAgentFakeScenario,
@@ -80,6 +88,7 @@ const secretCompany = "Quillfeather Analytics";
 type Store = AutonomousSourcingCycleWorkerPort &
   AutonomousSourcingPersonaWorkerPort &
   AutonomousSourcingSearchWorkerPort &
+  AutonomousSourcingJudgementWorkerPort &
   SourcingChatExaAdmission &
   Pick<
     SourcingExaRunScanStore,
@@ -160,6 +169,19 @@ const claimed = (
   roleId: ids.role,
 });
 
+const judgementClaim = (
+  pending: ClaimAutonomousSourcingJudgementStagePortResult extends infer T
+    ? T extends { outcome: "claimed"; pending: infer P }
+      ? P
+      : never
+    : never = [],
+): ClaimAutonomousSourcingJudgementStagePortResult => ({
+  claimToken: ids.claim,
+  leaseExpiresAt: "2026-11-19T12:11:00.000Z",
+  outcome: "claimed",
+  pending,
+});
+
 const searchClaim = (
   pending: readonly AutonomousSourcingPendingSearch[] = [],
 ): ClaimAutonomousSourcingSearchStagePortResult => ({
@@ -196,6 +218,18 @@ const pendingSearch = (index: number): AutonomousSourcingPendingSearch => ({
 
 function database(overrides: Partial<Store> = {}): Store {
   return {
+    beginAutonomousSourcingJudgementBatch: vi
+      .fn<Store["beginAutonomousSourcingJudgementBatch"]>()
+      .mockResolvedValue({ outcome: "stale" }),
+    claimAutonomousSourcingJudgementStage: vi
+      .fn<Store["claimAutonomousSourcingJudgementStage"]>()
+      .mockResolvedValue(judgementClaim()),
+    pinAutonomousSourcingJudgementPrompt: vi
+      .fn<Store["pinAutonomousSourcingJudgementPrompt"]>()
+      .mockResolvedValue({ outcome: "pinned", promptVersionId: ids.outbox }),
+    settleAutonomousSourcingJudgementBatch: vi
+      .fn<Store["settleAutonomousSourcingJudgementBatch"]>()
+      .mockResolvedValue({ outcome: "stale" }),
     admitExaRequest: vi
       .fn<Store["admitExaRequest"]>()
       .mockResolvedValue({ nextEligibleAt: new Date(), outcome: "admitted" }),
@@ -326,6 +360,7 @@ function workflow(
   agent = new FakeAutonomousSourcingPersonaAgent(),
   people = new FakeExaPeopleSearch(),
   sleeps: readonly string[] = [],
+  judge = new FakeAutonomousSourcingProfileJudge(),
 ) {
   const fn = createRunAutonomousSourcingCycle(
     new Inngest({ id: "run-autonomous-sourcing-cycle-test", isDev: true }),
@@ -333,6 +368,7 @@ function workflow(
     lookup,
     agent,
     people,
+    judge,
   );
   // The engine does not resolve a sleep on its own, so each sleep a test reaches
   // is mocked as a step that completes at once.
@@ -375,6 +411,10 @@ beforeEach(() => {
   vi.mocked(runAutonomousSourcingSearchStep).mockImplementation(
     actualApplication.runAutonomousSourcingSearchStep,
   );
+  vi.mocked(runAutonomousSourcingJudgementStep).mockReset();
+  vi.mocked(runAutonomousSourcingJudgementStep).mockImplementation(
+    actualApplication.runAutonomousSourcingJudgementStep,
+  );
 });
 
 describe("run autonomous sourcing cycle workflow", () => {
@@ -385,6 +425,7 @@ describe("run autonomous sourcing cycle workflow", () => {
       fakeLookup(),
       new FakeAutonomousSourcingPersonaAgent(),
       new FakeExaPeopleSearch(),
+      new FakeAutonomousSourcingProfileJudge(),
     );
     const options = (
       fn as unknown as {
@@ -422,8 +463,8 @@ describe("run autonomous sourcing cycle workflow", () => {
       "Northwind Synthetic",
     ]);
     expect(db.recordAutonomousSourcingTargetLookup).toHaveBeenCalledTimes(2);
-    // The target, persona and search rounds each claim and release the cycle.
-    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(3);
+    // The target, persona, search and judge rounds each claim and release the cycle.
+    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(4);
     expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledWith({
       claimToken: ids.claim,
       cycleId: ids.cycle,
@@ -478,10 +519,10 @@ describe("run autonomous sourcing cycle workflow", () => {
 
     expect(result.error).toBeUndefined();
     expect(lookup.requests).toHaveLength(0);
-    // Four target rounds, one persona round and one search round claim and
-    // release, and the finalize step claims once more.
+    // Four target rounds, one persona round, one search round and one judge
+    // round claim and release, and the finalize step claims once more.
     expect(db.claimAutonomousSourcingCycle).toHaveBeenCalledTimes(5);
-    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(6);
+    expect(db.releaseAutonomousSourcingCycle).toHaveBeenCalledTimes(7);
     expect(db.finalizeAutonomousSourcingCycle).toHaveBeenCalledExactlyOnceWith({
       claimToken: ids.claim,
       cycleId: ids.cycle,
@@ -1342,6 +1383,429 @@ describe("run autonomous sourcing cycle workflow, search stage", () => {
     });
     expect(people.requests).toHaveLength(1);
     expect(db.settleAutonomousSourcingSearch).not.toHaveBeenCalled();
+    expect(db.finalizeAutonomousSourcingCycle).not.toHaveBeenCalled();
+    expect(db.deadLetterAutonomousSourcingCycle).not.toHaveBeenCalled();
+  });
+});
+
+const judgeProfile = (n: number) => ({
+  currentCompanyName: "Acme Analytics",
+  currentTitle: "Staff Engineer",
+  fullName: `Zed Quillfeather ${String(n)}`,
+  profileText: "Led a team of 12 engineers running card payment systems.",
+  schemaVersion: 5,
+});
+
+describe("run autonomous sourcing cycle workflow, judge stage", () => {
+  const finalizeCalls = (store: Store) =>
+    vi.mocked(store.finalizeAutonomousSourcingCycle).mock.calls;
+  const judgeStep = (
+    fields: Partial<AutonomousSourcingJudgementStepResult> &
+      Pick<AutonomousSourcingJudgementStepResult, "outcome">,
+  ): AutonomousSourcingJudgementStepResult => ({
+    calls: 0,
+    hidden: 0,
+    judged: 0,
+    notJudged: 0,
+    pending: 0,
+    queued: 0,
+    retryAt: null,
+    stopReason: null,
+    ...fields,
+  });
+
+  /** One batch of two profiles the doors admit, judge and settle. */
+  function oneBatch(store: Store) {
+    vi.mocked(store.claimAutonomousSourcingJudgementStage).mockResolvedValue(
+      judgementClaim([
+        {
+          attemptCount: 0,
+          batchId: "00000000-0000-4000-8000-000000000861",
+          batchIndex: 0,
+        },
+      ]),
+    );
+    vi.mocked(store.beginAutonomousSourcingJudgementBatch).mockResolvedValue({
+      aiRunId: "00000000-0000-4000-8000-000000000862",
+      attemptNumber: 1,
+      batchClaimToken: "00000000-0000-4000-8000-000000000863",
+      jsonSchema: { type: "object" },
+      model: "gpt-6-sol",
+      outcome: "admitted",
+      projectionVersion: 1,
+      promptTemplate: "Judge each profile.",
+      promptVersionId: ids.outbox,
+      reasoningEffort: "medium",
+      roleBrain: {
+        antiPatterns: [],
+        locationRule: [],
+        mustHaveKeys: ["must_have:1"],
+        mustHaves: [{ stableKey: "must_have:1", text: "Runs payments" }],
+        niceToHaves: [],
+        seniority: [],
+        targetBackgrounds: [],
+      },
+      rows: [1, 2].map((n) => ({
+        profileJson: judgeProfile(n),
+        profileSnapshotId: `00000000-0000-4000-8000-00000000087${String(n)}`,
+        resultId: `00000000-0000-4000-8000-00000000088${String(n)}`,
+      })),
+    });
+    vi.mocked(store.settleAutonomousSourcingJudgementBatch).mockResolvedValue({
+      batchStatus: "persisted",
+      hiddenCount: 0,
+      invalidCount: 0,
+      judgedCount: 2,
+      notJudgedCount: 0,
+      outcome: "settled",
+      queuedCount: 2,
+    });
+  }
+
+  it("ends as not available before any lookup, persona or search when the judge prompt is not active", async () => {
+    vi.mocked(db.pinAutonomousSourcingJudgementPrompt).mockResolvedValue({
+      outcome: "unavailable",
+    });
+    vi.mocked(db.claimAutonomousSourcingCycle).mockResolvedValue(claimed([]));
+    const lookup = fakeLookup();
+    const agent = new FakeAutonomousSourcingPersonaAgent();
+    const people = new FakeExaPeopleSearch();
+    const judge = new FakeAutonomousSourcingProfileJudge();
+
+    const result = await workflow(db, lookup, agent, people, [], judge).execute(
+      {
+        events: [event()],
+      },
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(lookup.requests).toHaveLength(0);
+    expect(agent.requests).toHaveLength(0);
+    expect(people.requests).toHaveLength(0);
+    expect(judge.requests).toHaveLength(0);
+    expect(db.beginAutonomousSourcingTargetLookup).not.toHaveBeenCalled();
+    expect(db.claimAutonomousSourcingPersonaStage).not.toHaveBeenCalled();
+    expect(db.claimAutonomousSourcingSearchStage).not.toHaveBeenCalled();
+    expect(db.claimAutonomousSourcingJudgementStage).not.toHaveBeenCalled();
+    // Only the finalize step claims the cycle.
+    expect(db.claimAutonomousSourcingCycle).toHaveBeenCalledTimes(1);
+    expect(finalizeCalls(db)).toEqual([
+      [
+        {
+          claimToken: ids.claim,
+          cycleId: ids.cycle,
+          stopReason: "judge_prompt_unavailable",
+        },
+      ],
+    ]);
+    expect(result.result).toMatchObject({
+      outcome: "completed",
+      stopReason: "judge_prompt_unavailable",
+    });
+  });
+
+  it("pins the judge prompt only once the persona prompt is available", async () => {
+    vi.mocked(db.checkAutonomousSourcingPersonaPrompt).mockResolvedValue({
+      outcome: "unavailable",
+    });
+    await workflow(db, fakeLookup()).execute({ events: [event()] });
+    expect(db.pinAutonomousSourcingJudgementPrompt).not.toHaveBeenCalled();
+    expect(db.claimAutonomousSourcingJudgementStage).not.toHaveBeenCalled();
+    expect(finalizeCalls(db)[0]![0].stopReason).toBe(
+      "persona_prompt_unavailable",
+    );
+  });
+
+  it.each(["stale", "not_found"] as const)(
+    "returns a %s pin without reaching anything else",
+    async (outcome) => {
+      vi.mocked(db.pinAutonomousSourcingJudgementPrompt).mockResolvedValue({
+        outcome,
+      });
+      const lookup = fakeLookup();
+
+      const result = await workflow(db, lookup).execute({ events: [event()] });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toEqual({
+        cycleId: ids.cycle,
+        outcome,
+        stopReason: null,
+      });
+      expect(lookup.requests).toHaveLength(0);
+      expect(db.claimAutonomousSourcingCycle).not.toHaveBeenCalled();
+      expect(db.finalizeAutonomousSourcingCycle).not.toHaveBeenCalled();
+    },
+  );
+
+  it("judges the waiting profiles between the searches and the finalize", async () => {
+    oneBatch(db);
+    const judge = new FakeAutonomousSourcingProfileJudge();
+
+    const result = await workflow(
+      db,
+      fakeLookup(),
+      new FakeAutonomousSourcingPersonaAgent(),
+      new FakeExaPeopleSearch(),
+      [],
+      judge,
+    ).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(judge.requests).toHaveLength(1);
+    expect(judge.requests[0]!.input.profiles.map((p) => p.ref)).toEqual([
+      "p1",
+      "p2",
+    ]);
+    expect(JSON.stringify(judge.requests[0]!.input)).not.toContain(
+      "Quillfeather",
+    );
+    expect(db.settleAutonomousSourcingJudgementBatch).toHaveBeenCalledTimes(1);
+    expect(finalizeCalls(db)).toEqual([
+      [{ claimToken: ids.claim, cycleId: ids.cycle, stopReason: null }],
+    ]);
+    expect(
+      vi.mocked(db.settleAutonomousSourcingJudgementBatch).mock
+        .invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(db.finalizeAutonomousSourcingCycle).mock
+        .invocationCallOrder[0]!,
+    );
+  });
+
+  it("carries no reason, evidence or profile text in its output, its durable state or its logs", async () => {
+    oneBatch(db);
+    const result = await workflow(
+      db,
+      fakeLookup(),
+      new FakeAutonomousSourcingPersonaAgent(),
+      new FakeExaPeopleSearch(),
+      [],
+      new FakeAutonomousSourcingProfileJudge(),
+    ).execute({ events: [event()] });
+
+    const durable = await Promise.all(Object.values(result.state));
+    const serialized = JSON.stringify({
+      durable,
+      logged,
+      result: result.result,
+    });
+    for (const forbidden of [
+      "Quillfeather",
+      "Meets the must-haves",
+      "Led a team of 12",
+      "Staff Engineer",
+      ids.claim,
+    ]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+    assertNoPersonalData("autonomous sourcing judge step output", durable);
+    assertNoPersonalData("autonomous sourcing judge log records", logged);
+    expect(
+      logged.some(
+        (record) =>
+          record.message === "autonomous_sourcing_cycle_judgement_step" &&
+          record.fields.judged === 2 &&
+          record.fields.queued === 2,
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps judging while a round yields, and finalizes once a round is done", async () => {
+    vi.mocked(runAutonomousSourcingJudgementStep)
+      .mockResolvedValueOnce(
+        judgeStep({ outcome: "judgement_yielded", pending: 3 }),
+      )
+      .mockResolvedValueOnce(
+        judgeStep({ outcome: "judgement_yielded", pending: 1 }),
+      )
+      .mockResolvedValueOnce(judgeStep({ outcome: "judgement_done" }));
+
+    const result = await workflow(db, fakeLookup()).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(runAutonomousSourcingJudgementStep).toHaveBeenCalledTimes(3);
+    expect(finalizeCalls(db)[0]![0].stopReason).toBeNull();
+  });
+
+  it("finalizes with judge_budget_exhausted after forty rounds that all yield", async () => {
+    vi.mocked(runAutonomousSourcingJudgementStep).mockResolvedValue(
+      judgeStep({ outcome: "judgement_yielded", pending: 1 }),
+    );
+
+    const result = await workflow(db, fakeLookup()).execute({
+      events: [event()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(runAutonomousSourcingJudgementStep).toHaveBeenCalledTimes(40);
+    expect(finalizeCalls(db)[0]![0].stopReason).toBe("judge_budget_exhausted");
+  });
+
+  it("sleeps until a rate-limited judge may be asked again, then goes on", async () => {
+    vi.mocked(runAutonomousSourcingJudgementStep)
+      .mockResolvedValueOnce(
+        judgeStep({
+          outcome: "judgement_backoff",
+          pending: 1,
+          retryAt: "2026-11-19T12:00:30.000Z",
+        }),
+      )
+      .mockResolvedValueOnce(judgeStep({ outcome: "judgement_done" }));
+
+    const result = await workflow(db, fakeLookup(), undefined, undefined, [
+      "judge-backoff-1",
+    ]).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(runAutonomousSourcingJudgementStep).toHaveBeenCalledTimes(2);
+    expect(finalizeCalls(db)[0]![0].stopReason).toBeNull();
+  });
+
+  it("retries a busy judge claim after the lease without calling the judge", async () => {
+    vi.mocked(db.claimAutonomousSourcingJudgementStage).mockResolvedValue({
+      outcome: "busy",
+      retryAt: "2026-11-19T12:11:00.000Z",
+    });
+    const judge = new FakeAutonomousSourcingProfileJudge();
+
+    const result = await workflow(
+      db,
+      fakeLookup(),
+      undefined,
+      undefined,
+      [],
+      judge,
+    ).execute({ events: [event()] });
+
+    expect(result.error).toMatchObject({
+      message: "autonomous_sourcing_cycle_claim_busy",
+      name: "RetryAfterError",
+    });
+    expect(judge.requests).toHaveLength(0);
+    expect(db.finalizeAutonomousSourcingCycle).not.toHaveBeenCalled();
+  });
+
+  it.each(["stale", "not_found"] as const)(
+    "returns a %s judge claim without finalizing",
+    async (outcome) => {
+      vi.mocked(db.claimAutonomousSourcingJudgementStage).mockResolvedValue({
+        outcome,
+      });
+
+      const result = await workflow(db, fakeLookup()).execute({
+        events: [event()],
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.result).toEqual({
+        cycleId: ids.cycle,
+        outcome,
+        stopReason: null,
+      });
+      expect(db.finalizeAutonomousSourcingCycle).not.toHaveBeenCalled();
+    },
+  );
+
+  it("still judges after the switch is turned off or a cap is reached, and keeps that stop reason", async () => {
+    for (const stop of [
+      "not_enabled",
+      "cycle_cap_reached",
+      "monthly_cap_reached",
+    ] as const) {
+      const store = database();
+      vi.mocked(store.beginAutonomousSourcingTargetLookup).mockResolvedValue({
+        outcome: stop,
+      });
+      vi.mocked(runAutonomousSourcingJudgementStep).mockResolvedValueOnce(
+        judgeStep({
+          outcome: "judgement_done",
+          stopReason: "judge_unavailable",
+        }),
+      );
+      await workflow(store, fakeLookup()).execute({ events: [event()] });
+      expect(runAutonomousSourcingJudgementStep).toHaveBeenCalledTimes(1);
+      expect(finalizeCalls(store)[0]![0].stopReason).toBe(stop);
+      vi.mocked(runAutonomousSourcingJudgementStep).mockClear();
+    }
+  });
+
+  it("skips the judge when the Role is inactive", async () => {
+    vi.mocked(db.beginAutonomousSourcingTargetLookup).mockResolvedValue({
+      outcome: "role_inactive",
+    });
+
+    await workflow(db, fakeLookup()).execute({ events: [event()] });
+
+    expect(db.claimAutonomousSourcingJudgementStage).not.toHaveBeenCalled();
+    expect(finalizeCalls(db)[0]![0].stopReason).toBe("role_inactive");
+  });
+
+  it("lets a judge stop replace a softer earlier stop", async () => {
+    vi.mocked(runAutonomousSourcingPersonaStep).mockResolvedValueOnce({
+      attempts: 0,
+      drafted: 0,
+      outcome: "personas_done",
+      pending: 0,
+      retryAt: null,
+      skipped: 0,
+      stopReason: "persona_agent_unavailable",
+    });
+    vi.mocked(runAutonomousSourcingJudgementStep).mockResolvedValueOnce(
+      judgeStep({ outcome: "judgement_done", stopReason: "judge_unavailable" }),
+    );
+
+    await workflow(db, fakeLookup()).execute({ events: [event()] });
+
+    expect(finalizeCalls(db)[0]![0].stopReason).toBe("judge_unavailable");
+  });
+
+  it("stops with judge_unavailable when the judge is not configured", async () => {
+    oneBatch(db);
+    const judge = new FakeAutonomousSourcingProfileJudge("unavailable");
+
+    const result = await workflow(
+      db,
+      fakeLookup(),
+      undefined,
+      undefined,
+      [],
+      judge,
+    ).execute({ events: [event()] });
+
+    expect(result.error).toBeUndefined();
+    expect(judge.requests).toHaveLength(1);
+    expect(
+      vi.mocked(db.settleAutonomousSourcingJudgementBatch).mock.calls[0]![0],
+    ).toMatchObject({
+      errorCode: "configuration_unavailable",
+      outcome: "judge_unavailable",
+    });
+    expect(finalizeCalls(db)[0]![0].stopReason).toBe("judge_unavailable");
+  });
+
+  it("lets a throwing settle door fail the attempt for an Inngest retry, finalizing nothing", async () => {
+    oneBatch(db);
+    vi.mocked(db.settleAutonomousSourcingJudgementBatch).mockRejectedValue(
+      new Error("Autonomous sourcing database unavailable."),
+    );
+    const judge = new FakeAutonomousSourcingProfileJudge();
+
+    const result = await workflow(
+      db,
+      fakeLookup(),
+      undefined,
+      undefined,
+      [],
+      judge,
+    ).execute({ events: [event()] });
+
+    expect(result.error).toMatchObject({
+      message: "Autonomous sourcing database unavailable.",
+    });
+    expect(judge.requests).toHaveLength(1);
     expect(db.finalizeAutonomousSourcingCycle).not.toHaveBeenCalled();
     expect(db.deadLetterAutonomousSourcingCycle).not.toHaveBeenCalled();
   });

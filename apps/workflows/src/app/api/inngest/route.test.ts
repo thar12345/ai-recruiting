@@ -13,6 +13,10 @@ import {
   createOpenAIAutonomousSourcingPersonaAgent,
   unavailableAutonomousSourcingPersonaAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
+import {
+  createOpenAIAutonomousSourcingProfileJudge,
+  unavailableAutonomousSourcingProfileJudge,
+} from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
 import { createOpenAISourcingChatAgent } from "@provena/integrations/sourcing-chat/openai";
 import { createOpenAIMessageDrafter } from "@provena/integrations/triage/openai-message-drafter";
 import { createOpenAIReplyClassifier } from "@provena/integrations/triage/openai-reply-classifier";
@@ -78,6 +82,10 @@ vi.mock("@provena/database", () => ({
     markAutonomousSourcingSearchDispatched: vi.fn(),
     persistAutonomousSourcingResults: vi.fn(),
     settleAutonomousSourcingSearch: vi.fn(),
+    pinAutonomousSourcingJudgementPrompt: vi.fn(),
+    claimAutonomousSourcingJudgementStage: vi.fn(),
+    beginAutonomousSourcingJudgementBatch: vi.fn(),
+    settleAutonomousSourcingJudgementBatch: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
     claimRoleBrainDiff: vi.fn(),
     claimCompanyBrainGeneration: vi.fn(),
@@ -159,6 +167,16 @@ vi.mock("@provena/integrations/sourcing-chat/openai", () => ({
   createOpenAISourcingChatAgent: vi.fn(),
   unavailableSourcingChatAgent: { respond: vi.fn() },
 }));
+
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-profile-judge",
+  () => ({
+    createOpenAIAutonomousSourcingProfileJudge: vi.fn(() => ({
+      judge: vi.fn(),
+    })),
+    unavailableAutonomousSourcingProfileJudge: { judge: vi.fn() },
+  }),
+);
 
 vi.mock(
   "@provena/integrations/autonomous-sourcing/openai-persona-agent",
@@ -386,6 +404,38 @@ describe("Inngest serve route", () => {
     ).not.toBe(unavailableAutonomousSourcingPersonaAgent);
   });
 
+  it("gives the autonomous sourcing cycle the judge only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingProfileJudge).not.toHaveBeenCalled();
+    expect(vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![5]).toBe(
+      unavailableAutonomousSourcingProfileJudge,
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingProfileJudge).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createRunAutonomousSourcingCycle).mock.lastCall![5],
+    ).not.toBe(unavailableAutonomousSourcingProfileJudge);
+  });
+
   it("hands the judge evaluation the company facts store and a warning sink, and the scan the same sink", async () => {
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -549,6 +599,10 @@ describe("Inngest serve route", () => {
         claimAutonomousSourcingSearchStage: expect.anything(),
         persistAutonomousSourcingResults: expect.anything(),
         settleAutonomousSourcingSearch: expect.anything(),
+        pinAutonomousSourcingJudgementPrompt: expect.anything(),
+        claimAutonomousSourcingJudgementStage: expect.anything(),
+        beginAutonomousSourcingJudgementBatch: expect.anything(),
+        settleAutonomousSourcingJudgementBatch: expect.anything(),
       }),
     );
     expect(personaAgent).toEqual(

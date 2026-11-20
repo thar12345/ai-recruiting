@@ -4,12 +4,16 @@ import {
   checkAutonomousSourcingPersonaPrompt,
   deadLetterAutonomousSourcingCycle,
   finalizeAutonomousSourcingCycleStep,
+  pinAutonomousSourcingJudgementPrompt,
+  runAutonomousSourcingJudgementStep,
   runAutonomousSourcingPersonaStep,
   runAutonomousSourcingSearchStep,
   runAutonomousSourcingTargetStep,
   type AutonomousSourcingCycleWorkerPort,
+  type AutonomousSourcingJudgementWorkerPort,
   type AutonomousSourcingPersonaAgentPort,
   type AutonomousSourcingPersonaWorkerPort,
+  type AutonomousSourcingProfileJudgePort,
   type AutonomousSourcingSearchWorkerPort,
   type AutonomousSourcingStopReason,
   type DeadLetterAutonomousSourcingCyclePortResult,
@@ -33,6 +37,7 @@ export const autonomousSourcingCycleRequestedEvent = eventType(
 type AutonomousSourcingCycleWorkerStore = AutonomousSourcingCycleWorkerPort &
   AutonomousSourcingPersonaWorkerPort &
   AutonomousSourcingSearchWorkerPort &
+  AutonomousSourcingJudgementWorkerPort &
   SourcingChatExaAdmission &
   Pick<
     SourcingExaRunScanStore,
@@ -71,6 +76,31 @@ const maximumSearchRounds = 20;
  * the Role to finish before it gives up and completes the cycle.
  */
 const maximumSearchWaits = 12;
+
+/**
+ * Each judge round is one step of up to four batches of about 150 seconds of
+ * model calls at once, so the most results one cycle plans (750 at the default
+ * policy) fit well inside forty rounds. A cycle still unfinished after the last
+ * round ends with `judge_budget_exhausted`, and the batches left are recorded as
+ * not reached and judged by the next cycle.
+ */
+const maximumJudgeRounds = 40;
+
+/**
+ * A stop that is kept as the cycle's reason when the judge stage stops for
+ * another one: the switch is off, the Role is inactive, a cap is reached, or the
+ * persona prompt is not available. A softer earlier stop (the provider, a spent
+ * budget, an unavailable agent, a search wait) is replaced by the judge's own.
+ */
+const hardJudgeStopReasons: ReadonlySet<AutonomousSourcingStopReason> = new Set(
+  [
+    "not_enabled",
+    "role_inactive",
+    "cycle_cap_reached",
+    "monthly_cap_reached",
+    "persona_prompt_unavailable",
+  ],
+);
 
 /**
  * A stop that ends the whole cycle before any search: the switch is off, the
@@ -123,27 +153,31 @@ export async function settleAutonomousSourcingCycleFailure(
 }
 
 /**
- * PRO-632, PRO-633, PRO-634. One manual autonomous sourcing cycle as far as its
- * searches.
- * The first step checks the persona prompt: with none active the cycle ends as
- * not available before any lookup or model call is paid for. Otherwise the
- * companies of the Role's approved Role Brain are looked up in Exa, the persona
- * agent writes one search persona for each company the cycle plans, one capped
- * Exa people search runs for each persona, and the cycle is finalized. A normal
- * sourcing search active on the Role makes the search rounds wait. Judging is
- * inserted between the search rounds and the final step by a later ticket.
+ * PRO-632, PRO-633, PRO-634, PRO-635. One manual autonomous sourcing cycle, from
+ * its target list to the judged profiles.
+ * The first steps check the persona prompt and pin the judge prompt: with either
+ * not active the cycle ends as not available before any lookup or model call is
+ * paid for. Otherwise the companies of the Role's approved Role Brain are looked
+ * up in Exa, the persona agent writes one search persona for each company the
+ * cycle plans, one capped Exa people search runs for each persona, the judge
+ * reads every stored profile that waits against the pinned Role Brain, and the
+ * cycle is finalized. A normal sourcing search active on the Role makes the
+ * search rounds wait. Judging runs after a switch-off or a cap too, because the
+ * profiles are already paid for; only an inactive Role or a prompt that is not
+ * active skips it.
  *
- * Retries are 3 and cover crashes only. Every paid lookup, persona attempt and
- * search is fenced in PostgreSQL: the intent is written before the provider is
- * called, so a re-run step never sends a company twice as the same attempt, and
- * one a crash left behind is settled as interrupted by the next claim.
+ * Retries are 3 and cover crashes only. Every paid lookup, persona attempt,
+ * search and judge call is fenced in PostgreSQL: the intent is written before the
+ * provider is called, so a re-run step never sends one twice as the same attempt,
+ * and one a crash left behind is settled as interrupted by the next claim.
  * Concurrency is one cycle per Role, with two cycles at a time overall because
  * each holds a provider gate slot.
  *
  * The claim token never leaves a step. Each round claims, works, and releases;
  * the final step claims again and finalizes. Step outputs carry ids, counts and
  * codes: a company's text and a persona are reloaded from PostgreSQL inside the
- * claim and never carried by a step.
+ * claim and never carried by a step, and a judge's reason and evidence are never
+ * read here at all.
  */
 export function createRunAutonomousSourcingCycle(
   inngest: Inngest,
@@ -151,6 +185,7 @@ export function createRunAutonomousSourcingCycle(
   companyLookup: SourcingCompanyLookupPort,
   personaAgent: AutonomousSourcingPersonaAgentPort,
   peopleSearch: ExaSourcingRunSearchPort,
+  profileJudge: AutonomousSourcingProfileJudgePort,
 ) {
   return inngest.createFunction(
     {
@@ -205,7 +240,33 @@ export function createRunAutonomousSourcingCycle(
         stopReason = "persona_prompt_unavailable";
       }
 
-      for (let round = 0; gate.outcome === "available"; round += 1) {
+      // The judge prompt is pinned now so every batch of the cycle reads one
+      // version, and so a cycle that could not judge what it finds spends nothing
+      // on finding it.
+      let judgementPromptAvailable = false;
+      if (gate.outcome === "available") {
+        const pinned = await step.run("pin-judgement-prompt", async () => {
+          const outcome = await pinAutonomousSourcingJudgementPrompt(database, {
+            cycleId,
+          });
+          workflowsLogger.info(
+            { cycle_id: cycleId, outcome },
+            "autonomous_sourcing_cycle_judgement_gate",
+          );
+          return { outcome };
+        });
+        if (pinned.outcome === "stale" || pinned.outcome === "not_found") {
+          return { cycleId, outcome: pinned.outcome, stopReason: null };
+        }
+        judgementPromptAvailable = pinned.outcome === "available";
+        if (pinned.outcome === "unavailable") {
+          stopReason = "judge_prompt_unavailable";
+        }
+      }
+
+      const stagesMayRun =
+        gate.outcome === "available" && judgementPromptAvailable;
+      for (let round = 0; stagesMayRun; round += 1) {
         const built = await step.run(`build-target-list-${round}`, async () => {
           const attempt = await runAutonomousSourcingTargetStep(
             { admission: database, doors: database, lookup: companyLookup },
@@ -261,7 +322,7 @@ export function createRunAutonomousSourcingCycle(
 
       // A switch, a Role or a cap that stopped the lookups stops the personas too.
       const personasMayRun =
-        gate.outcome === "available" &&
+        stagesMayRun &&
         (stopReason === null || !hardTargetStopReasons.has(stopReason));
       for (let round = 0; personasMayRun; round += 1) {
         const written = await step.run(`write-personas-${round}`, async () => {
@@ -377,6 +438,77 @@ export function createRunAutonomousSourcingCycle(
         }
         if (round + 1 >= maximumSearchRounds) {
           stopReason = "search_budget_exhausted";
+          break;
+        }
+      }
+
+      // The profiles are paid for, so a switch-off or a cap does not stop them
+      // being judged. An inactive Role, or a prompt that is not active, does.
+      const judgementMayRun =
+        stagesMayRun &&
+        stopReason !== "role_inactive" &&
+        stopReason !== "judge_prompt_unavailable";
+      let backoffs = 0;
+      for (let round = 0; judgementMayRun; round += 1) {
+        const judged = await step.run(`judge-results-${round}`, async () => {
+          const attempt = await runAutonomousSourcingJudgementStep(
+            { doors: database, judge: profileJudge },
+            { cycleId },
+          );
+          if (attempt.outcome === "busy") {
+            if (attempt.retryAt === null) {
+              throw new Error("autonomous_sourcing_cycle_claim_busy");
+            }
+            throw new RetryAfterError(
+              "autonomous_sourcing_cycle_claim_busy",
+              afterLease(attempt.retryAt),
+            );
+          }
+          workflowsLogger.info(
+            {
+              calls: attempt.calls,
+              cycle_id: cycleId,
+              hidden: attempt.hidden,
+              judged: attempt.judged,
+              not_judged: attempt.notJudged,
+              outcome: attempt.outcome,
+              pending: attempt.pending,
+              queued: attempt.queued,
+              round,
+              stop_reason: attempt.stopReason,
+            },
+            "autonomous_sourcing_cycle_judgement_step",
+          );
+          return attempt;
+        });
+
+        if (judged.outcome === "stale" || judged.outcome === "not_found") {
+          return {
+            cycleId,
+            outcome: judged.outcome,
+            stopReason: judged.stopReason,
+          };
+        }
+        if (judged.stopReason !== null) {
+          // A judge stop replaces a soft stop from an earlier stage and never a
+          // hard one, which says why the cycle really ended.
+          if (stopReason === null || !hardJudgeStopReasons.has(stopReason)) {
+            stopReason = judged.stopReason;
+          }
+          break;
+        }
+        if (judged.outcome === "judgement_done") break;
+        if (judged.outcome === "judgement_backoff" && judged.retryAt !== null) {
+          backoffs += 1;
+          await step.sleepUntil(
+            `judge-backoff-${String(backoffs)}`,
+            new Date(judged.retryAt),
+          );
+        }
+        if (round + 1 >= maximumJudgeRounds) {
+          if (stopReason === null || !hardJudgeStopReasons.has(stopReason)) {
+            stopReason = "judge_budget_exhausted";
+          }
           break;
         }
       }
