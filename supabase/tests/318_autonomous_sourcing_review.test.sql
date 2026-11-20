@@ -66,6 +66,7 @@ select is((select pg_catalog.count(*)::integer
   0, 'no relation name of the review decisions was cut at 63 characters');
 
 grant provena_web to postgres with inherit false, set true;
+grant provena_worker to postgres with inherit false, set true;
 insert into auth.users (id) values
   ('00000000-0000-4000-8000-000000031801'),
   ('00000000-0000-4000-8000-000000031802'),
