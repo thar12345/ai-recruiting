@@ -97,6 +97,7 @@ import type {
   AutonomousSourcingPersonaWorkerPort,
   AutonomousSourcingSearchWorkerPort,
   AutonomousSourcingSearchesPort,
+  AutonomousSourcingExclusionPort,
   AutonomousSourcingTargetListPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
@@ -234,6 +235,7 @@ import {
   createAutonomousSourcingPersonaWorkerRepository,
   createAutonomousSourcingSearchesRepository,
 } from "./autonomous-sourcing-persona-repository.ts";
+import { createAutonomousSourcingExclusionRepository } from "./autonomous-sourcing-exclusion-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
@@ -480,6 +482,7 @@ export interface Database
     AutonomousSourcingReviewPort,
     AutonomousSourcingSearchesPort,
     AutonomousSourcingTargetListPort,
+    AutonomousSourcingExclusionPort,
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
     AutonomousSourcingJudgementWorkerPort,
@@ -1029,6 +1032,11 @@ export function createDatabase(
   );
   const autonomousSourcingTargetList =
     createAutonomousSourcingTargetListRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingExclusion =
+    createAutonomousSourcingExclusionRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -4346,6 +4354,36 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingTargetList.restoreAutonomousSourcingTarget(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingExclusions: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingExclusionPort["loadAutonomousSourcingExclusions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingExclusion.loadAutonomousSourcingExclusions(
+        ...arguments_,
+      );
+    },
+    addAutonomousSourcingExclusion: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingExclusionPort["addAutonomousSourcingExclusion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingExclusion.addAutonomousSourcingExclusion(
+        ...arguments_,
+      );
+    },
+    liftAutonomousSourcingExclusion: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingExclusionPort["liftAutonomousSourcingExclusion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingExclusion.liftAutonomousSourcingExclusion(
         ...arguments_,
       );
     },
