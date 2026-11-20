@@ -3202,6 +3202,16 @@ export {
   type LoadAutonomousSourcingSearchesPortResult,
 } from "./autonomous-sourcing-persona.ts";
 export {
+  loadAutonomousSourcingTargetList,
+  type AutonomousSourcingTargetListCompany,
+  type AutonomousSourcingTargetListLastSearch,
+  type AutonomousSourcingTargetListPort,
+  type AutonomousSourcingTargetListSearchStatus,
+  type AutonomousSourcingTargetListSource,
+  type AutonomousSourcingTargetListView,
+  type LoadAutonomousSourcingTargetListPortResult,
+} from "./autonomous-sourcing-target-list.ts";
+export {
   compileAutonomousSourcingSearchQuery,
   matchAutonomousSourcingProfileToPersona,
   autonomousSourcingSearchQueryMaximumLength,
