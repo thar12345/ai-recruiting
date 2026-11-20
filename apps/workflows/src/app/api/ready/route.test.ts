@@ -830,6 +830,7 @@ function databaseHandle(
     failAutonomousSourcingCycle: vi.fn(),
     deadLetterAutonomousSourcingCycle: vi.fn(),
     loadAutonomousSourcingSearches: vi.fn(),
+    loadAutonomousSourcingTargetList: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),

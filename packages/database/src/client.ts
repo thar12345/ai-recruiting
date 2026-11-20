@@ -97,6 +97,7 @@ import type {
   AutonomousSourcingPersonaWorkerPort,
   AutonomousSourcingSearchWorkerPort,
   AutonomousSourcingSearchesPort,
+  AutonomousSourcingTargetListPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -233,6 +234,7 @@ import {
   createAutonomousSourcingPersonaWorkerRepository,
   createAutonomousSourcingSearchesRepository,
 } from "./autonomous-sourcing-persona-repository.ts";
+import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
@@ -477,6 +479,7 @@ export interface Database
     AutonomousSourcingCycleWorkerPort,
     AutonomousSourcingReviewPort,
     AutonomousSourcingSearchesPort,
+    AutonomousSourcingTargetListPort,
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
     AutonomousSourcingJudgementWorkerPort,
@@ -1024,6 +1027,11 @@ export function createDatabase(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
+  const autonomousSourcingTargetList =
+    createAutonomousSourcingTargetListRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
   const autonomousSourcingPersonaWorker =
     createAutonomousSourcingPersonaWorkerRepository(
       executeMemberAccessQuery,
@@ -4298,6 +4306,16 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingSearches.loadAutonomousSourcingSearches(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingTargetList: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["loadAutonomousSourcingTargetList"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.loadAutonomousSourcingTargetList(
         ...arguments_,
       );
     },
