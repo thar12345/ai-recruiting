@@ -336,6 +336,33 @@ test.describe("starting an autonomous sourcing cycle", () => {
     });
   });
 
+  for (const [label, key, attachment] of [
+    ["a searching cycle", "searchingRole", "searching"],
+    [
+      "a cycle stopped by a normal search",
+      "searchStoppedRole",
+      "search-stopped",
+    ],
+  ] as const) {
+    test(`fits a phone with no accessibility violations for ${label}`, async ({
+      fixture,
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 320, height: 700 });
+      await openRole(page, fixture[key]);
+
+      const overflow = await page
+        .locator('[data-slot="sidebar-inset"]')
+        .evaluate((element) => element.scrollWidth - element.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+      await expectNoAccessibilityViolations({
+        attachmentName: `autonomous-sourcing-cycle-${attachment}-phone`,
+        page,
+        testInfo,
+      });
+    });
+  }
+
   test("lists companies at phone width with no accessibility violations", async ({
     fixture,
     page,
