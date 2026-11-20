@@ -84,13 +84,13 @@ request cannot race a switch-off. A unique violation on
 
 ## Data
 
-| Table                                            | Change                                                                                                                                                                                                            |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_cycles`                 | `role_brain_version_id`, `job_run_id` (unique), `stop_reason`, set only on a `completed` cycle, and `personas_planned_at`.                                                                                        |
-| `app.autonomous_sourcing_target_companies`       | `source_text`, `source_key`, `mentioned_in_role_brain_version_id` and `status_reason`. A mentioned company has all three source columns, and no other group has any.                                              |
-| `app.autonomous_sourcing_target_company_sources` | One row per target company and group that lists it: `source_group`, the `reason` shown, the `ordinal` within the group and `last_seen_at`. A mentioned row points at its Role Brain item and no other group does. |
-| `app.autonomous_sourcing_company_lookups`        | One row per intent to look a company up. Status `dispatching`, `resolved`, `unresolved`, `failed`, `ambiguous`, `interrupted` or `not_sent`. Carries cost and a closed code.                                      |
-| `app.job_runs`                                   | `job_runs_autonomous_sourcing_cycle_shape_check`: bulk lane, subject `autonomous_sourcing_cycle`, one attempt, an outbox event, a claim token exactly while `processing`.                                         |
+| Table                                            | Change                                                                                                                                                                                                                                                          |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_cycles`                 | `role_brain_version_id`, `job_run_id` (unique), `stop_reason`, set only on a `completed` cycle, and `personas_planned_at`.                                                                                                                                      |
+| `app.autonomous_sourcing_target_companies`       | `source_text`, `source_key`, `mentioned_in_role_brain_version_id` and `status_reason`. A mentioned company has all three source columns, and no other group has any. `pinned_at`, `removed_at` and the Member who made each, set only by the target edit doors. |
+| `app.autonomous_sourcing_target_company_sources` | One row per target company and group that lists it: `source_group`, the `reason` shown, the `ordinal` within the group and `last_seen_at`. A mentioned row points at its Role Brain item and no other group does.                                               |
+| `app.autonomous_sourcing_company_lookups`        | One row per intent to look a company up. Status `dispatching`, `resolved`, `unresolved`, `failed`, `ambiguous`, `interrupted` or `not_sent`. Carries cost and a closed code.                                                                                    |
+| `app.job_runs`                                   | `job_runs_autonomous_sourcing_cycle_shape_check`: bulk lane, subject `autonomous_sourcing_cycle`, one attempt, an outbox event, a claim token exactly while `processing`.                                                                                       |
 
 `status_reason` is `no_match`, `lookup_failed`, `lookup_ambiguous`,
 `lookup_interrupted`, `query_refused` or `duplicate_company`, and only a
@@ -122,11 +122,13 @@ sets `started_at` and builds the targets. It reads only the pinned version's
 - An item is normalized and skipped when blank. Items with the same key keep the
   first. At most 50 are read.
 - A key the Role already holds is reused: its row is re-pinned to this version
-  and re-ranked, and it is not looked up again.
+  and re-ranked, and it is not looked up again. The upsert changes only the
+  version, the rank, the lock version and the update time, so a Member's pin or
+  removal survives every later cycle.
 - A new key is inserted as a `mentioned` company `pending_lookup`.
-- The claim returns the pinned version's companies that are `pending_lookup` and
-  have no lookup other than `not_sent`, each with the text to send, at most 200
-  characters.
+- The claim returns the pinned version's companies that are `pending_lookup`, not
+  removed, and have no lookup other than `not_sent`, each with the text to send, at
+  most 200 characters. A removed company is never looked up.
 - The claim then calls `private.record_autonomous_sourcing_mentioned_sources`,
   which rebuilds the same item list and upserts one `mentioned` source per target
   the version lists. The reason is the item text, the ordinal is the place in the
@@ -142,16 +144,17 @@ or `role_not_found`, and writes nothing. It lists the companies in the scope the
 persona planner uses: a company the Role Brain named, for the latest cycle's
 version, and every company of another group. With no cycle the list is empty.
 
-- The order is `private.autonomous_sourcing_target_order`: pinned first, then the
-  best group that lists the company (`mentioned`, `recommended`, `market`), then
-  the place in that group, then the id. A company with no source row sorts last
-  and is never hidden. The persona planner reads the same function, so the page
-  and the plan cannot disagree.
+- The order is `private.autonomous_sourcing_target_order`: pinned companies first
+  by `pinned_at`, oldest first, then the best group that lists the company
+  (`mentioned`, `recommended`, `market`), then the place in that group, then the
+  id. A removed company sorts after every other. A company with no source row
+  sorts last among the rest and is never hidden. The persona planner reads the
+  same function, so the page and the plan cannot disagree.
 - At most 200 companies are returned, with `truncated` when more qualify. Each
   carries its position, name, domain, status, status reason, `excluded`,
   `pinned`, `lock_version`, its sources (best group first) and its newest search
   with the cycle number.
-- The page words each status in text: excluded, not identified (with the reason),
+- The page words each status in text: removed, not identified (with the reason),
   awaiting lookup, not searched, searching, searched with a profile count, or the
   last search did not finish. A `not_sent` search reads as not searched.
 - The empty states are no cycle yet, autonomous sourcing off, and a cycle that

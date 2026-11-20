@@ -52,20 +52,20 @@ All tables are in `app`, hold no personal data except where noted, and are
 reached only through doors. Composite `(id, role_id)` keys make every child row
 stay inside one Role.
 
-| Table                                            | Purpose                                                                                                                                               | Status                                                                           |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_policy_versions`        | Tuning numbers, one immutable row per version. The current policy is the highest `version_number`.                                                    | none                                                                             |
-| `app.autonomous_sourcing_settings`               | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`.                                                | `enabled`, plus a `pause_reason` that needs `enabled`                            |
-| `app.autonomous_sourcing_target_companies`       | Companies to search for a Role, by `source_group` mentioned, recommended or market. `rank` orders the lookup queue only.                              | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`     |
-| `app.autonomous_sourcing_target_company_sources` | Why a company is listed: one row per company and group, with the reason shown, its place in the group and, for a mentioned row, the Role Brain item.  | none                                                                             |
-| `app.autonomous_sourcing_cycles`                 | One run of the engine. Records `policy_version_id`, cost and counts.                                                                                  | `queued`, `planning`, `searching`, `judging`, `reviewing`, `completed`, `failed` |
-| `app.autonomous_sourcing_persona_versions`       | Search persona per target company. Immutable; a change is a new version. Records its cycle and Role Brain version.                                    | none                                                                             |
-| `app.autonomous_sourcing_cycle_personas`         | What a cycle did about each planned company: reused, wrote, skipped or never reached a persona.                                                       | `pending`, `drafting`, `ready`, `skipped`, `not_reached`                         |
-| `app.autonomous_sourcing_searches`               | One search of one company in one cycle, saved before any paid call.                                                                                   | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`, `not_sent`          |
-| `app.autonomous_sourcing_results`                | A person a search found. Unique per `(role_id, person_id)`. Links to `people` and a profile snapshot. `shown_at` is the first sight of the card.      | `awaiting_judgement`, `queued`, `hidden`, `not_judged`, `approved`, `rejected`   |
-| `app.autonomous_sourcing_judgement_batches`      | Up to eight results judged together, with attempts, the run and the cost. Carries `claim_token` and a lease.                                          | `queued`, `claimed`, `persisted`, `failed`                                       |
-| `app.autonomous_sourcing_judgements`             | Final and model verdict, must-have readings and reason with prompt, Role Brain, snapshot and projection. Can quote profiles.                          | `judged`, `invalid`                                                              |
-| `app.autonomous_sourcing_review_decisions`       | Approve or reject with quick picks, a note, the judgement shown and the dwell time. Append-only; one original per result and superseded at most once. | `approved`, `rejected`                                                           |
+| Table                                            | Purpose                                                                                                                                                                                                                                                        | Status                                                                           |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_policy_versions`        | Tuning numbers, one immutable row per version. The current policy is the highest `version_number`.                                                                                                                                                             | none                                                                             |
+| `app.autonomous_sourcing_settings`               | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`.                                                                                                                                                         | `enabled`, plus a `pause_reason` that needs `enabled`                            |
+| `app.autonomous_sourcing_target_companies`       | Companies to search for a Role, by `source_group` mentioned, recommended or market. `rank` orders the lookup queue only. A Member pins (`pinned`, `pinned_at`, `pinned_by_member_id`) or removes (`excluded`, `removed_at`, `removed_by_member_id`) a company. | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`     |
+| `app.autonomous_sourcing_target_company_sources` | Why a company is listed: one row per company and group, with the reason shown, its place in the group and, for a mentioned row, the Role Brain item.                                                                                                           | none                                                                             |
+| `app.autonomous_sourcing_cycles`                 | One run of the engine. Records `policy_version_id`, cost and counts.                                                                                                                                                                                           | `queued`, `planning`, `searching`, `judging`, `reviewing`, `completed`, `failed` |
+| `app.autonomous_sourcing_persona_versions`       | Search persona per target company. Immutable; a change is a new version. Records its cycle and Role Brain version.                                                                                                                                             | none                                                                             |
+| `app.autonomous_sourcing_cycle_personas`         | What a cycle did about each planned company: reused, wrote, skipped or never reached a persona.                                                                                                                                                                | `pending`, `drafting`, `ready`, `skipped`, `not_reached`                         |
+| `app.autonomous_sourcing_searches`               | One search of one company in one cycle, saved before any paid call.                                                                                                                                                                                            | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`, `not_sent`          |
+| `app.autonomous_sourcing_results`                | A person a search found. Unique per `(role_id, person_id)`. Links to `people` and a profile snapshot. `shown_at` is the first sight of the card.                                                                                                               | `awaiting_judgement`, `queued`, `hidden`, `not_judged`, `approved`, `rejected`   |
+| `app.autonomous_sourcing_judgement_batches`      | Up to eight results judged together, with attempts, the run and the cost. Carries `claim_token` and a lease.                                                                                                                                                   | `queued`, `claimed`, `persisted`, `failed`                                       |
+| `app.autonomous_sourcing_judgements`             | Final and model verdict, must-have readings and reason with prompt, Role Brain, snapshot and projection. Can quote profiles.                                                                                                                                   | `judged`, `invalid`                                                              |
+| `app.autonomous_sourcing_review_decisions`       | Approve or reject with quick picks, a note, the judgement shown and the dwell time. Append-only; one original per result and superseded at most once.                                                                                                          | `approved`, `rejected`                                                           |
 
 The persona, policy and review decision tables carry the generic immutability
 trigger `private.reject_immutable_product_row`. It raises `55000` on update or
@@ -81,6 +81,10 @@ Constraints that carry the design:
   closed list.
 - `learnings_version_id` on cycles and judgements has no foreign key, because no
   learnings table exists.
+- On a target company `pinned` is true exactly when `pinned_at` is set, `excluded`
+  is true exactly when `removed_at` is set, the two `*_by_member_id` columns are
+  set only with their flag, and a removed company is never pinned. Only the target
+  edit doors write these columns. The cycle claim's upsert never touches them.
 
 ## Policy row
 
@@ -114,6 +118,10 @@ points at the fixed seed id, so a restore still finds it.
 | `private.load_autonomous_sourcing_target_list`         | `provena_web` | A Role's target companies in the planner's order, with sources.        |
 | `private.autonomous_sourcing_target_order`             | none          | The one order of a Role's companies, read by the planner and the page. |
 | `private.record_autonomous_sourcing_mentioned_sources` | none          | Writes the mentioned source rows of one Role Brain version.            |
+| `private.set_autonomous_sourcing_target_pin`           | `provena_web` | Pin a company to the top of the list, or unpin it.                     |
+| `private.remove_autonomous_sourcing_target`            | `provena_web` | Remove a company and settle its planned searches as not sent.          |
+| `private.restore_autonomous_sourcing_target`           | `provena_web` | Bring a removed company back, unpinned.                                |
+| `private.edit_autonomous_sourcing_target`              | none          | The one edit the three doors above call.                               |
 
 The Role page and cycle doors are in
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md), and the review doors in
@@ -156,6 +164,40 @@ Closed outcomes: `enabled`, `disabled`, `unchanged`, `replayed`,
 `role_brain_not_approved`, `company_brain_missing`, `state_conflict`,
 `idempotency_conflict`.
 
+## Target company edits
+
+The three edit doors call `private.edit_autonomous_sourcing_target`, which is
+audited and idempotent. It runs these steps in order and returns the first outcome
+that applies.
+
+1. `actor_forbidden` unless the Member pair is active.
+2. `invalid_request` for a command that is not `pin`, `remove` or `restore`, for a
+   pin flag that is missing from a pin or present on another command, and for any
+   null identifier or a negative lock version.
+3. `not_found` for a company that is not on the Role.
+4. It locks the Role's open cycle, then the company, never the Role or the
+   Company. The dispatch door locks the cycle before the Role, so the order keeps
+   the two from deadlocking.
+5. A stored request with the same key replays its answer as `replayed`. The same
+   key with another request is `idempotency_conflict`. Scope is
+   `autonomous_sourcing.target_list:<role id>`.
+6. `unchanged` when the company already is as asked. This comes before the lock
+   version is compared, so a stale repeat never reports a conflict.
+7. `state_conflict` when `lock_version` differs from the one the page showed.
+   Another Member's edit and the engine's own claim both move it.
+8. `target_removed` for a pin of a removed company.
+
+A change adds one to `lock_version` and writes one `app.audit_events` row,
+`autonomous_sourcing.target_pinned`, `target_unpinned`, `target_removed` or
+`target_restored`, and one idempotency record. The audit row holds identifiers and
+flags only: the Role and company ids, `pinned`, `removed`, the lock versions and the
+ids of the searches a removal settled. A pin stores the time and the Member and
+orders pins oldest first. A removal clears the pin, stores the time and the Member,
+and settles each `planned` search of the company under its row lock as `not_sent`
+with `target_removed` and no cost. A search that was `dispatched`, `persisted`,
+`failed` or `ambiguous` has been paid for and stays as it is. A restore clears the
+removal and does not pin the company again.
+
 ## Readiness rule
 
 Switching on needs all of these, checked in this order.
@@ -188,6 +230,24 @@ database is opened.
 
 A refusal of a stale page refreshes the list. A Role that is no longer active or
 no longer exists is not refreshed, so its message stays until the next load.
+
+Each company row on the Companies page has a menu with Pin to top or Unpin, and
+Remove, and a removed row offers only Restore. Three actions in
+`apps/web/src/features/autonomous-sourcing/autonomous-sourcing-company-actions.ts`
+accept exactly `roleId`, `targetCompanyId`, `expectedLockVersion` and
+`idempotencyKey`, plus `pinned` for the pin action. Any other, repeated or missing
+field is `invalid` before a Member is read or a database opened.
+
+| Outcome                                                              | Result                                     |
+| -------------------------------------------------------------------- | ------------------------------------------ |
+| `pinned`, `unpinned`, `removed`, `restored`, `unchanged`, `replayed` | Success, and the Companies page refreshes. |
+| `actor_forbidden`                                                    | Redirect to `/not-authorized`.             |
+| `state_conflict`, `idempotency_conflict`, `target_removed`           | `conflict`; the page refreshes.            |
+| `not_found`                                                          | `not_found`.                               |
+| `invalid_request`, an unknown outcome, a thrown error                | `invalid` or `unavailable`, never success. |
+
+One status region says what the last edit did. Each menu item keeps one
+idempotency key while its answer is unknown, so a retry repeats the request.
 
 ## Known gaps
 

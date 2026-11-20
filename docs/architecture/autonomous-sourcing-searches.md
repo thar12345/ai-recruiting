@@ -74,7 +74,7 @@ Otherwise it settles what a lapsed lease left in flight, records pending persona
 as `not_reached`, and on the first claim plans once.
 
 - One `planned` search is written for each `ready` persona whose company is still
-  `queued` and not excluded, by persona rank, up to the pinned policy's
+  `queued` and not removed, by persona rank, up to the pinned policy's
   `companies_per_cycle`. The cycle becomes `searching` and `searches_planned_at`
   is set.
 - It returns the planned searches with the company name, domain, provider id,
@@ -149,10 +149,22 @@ refuses too, records each `planned` search as `not_sent` with `not_reached`, and
 adds the search counts to the job run summary and the completion audit row. The
 cycle claim also takes a `searching` cycle, so the final step can claim it.
 
+A Member's removal of a company settles its `planned` searches the same way, as
+`not_sent` with `target_removed` and no cost. `private.edit_autonomous_sourcing_target`
+locks the Role's open cycle, then the company, then each planned search, and calls
+`private.not_send_autonomous_sourcing_search`, which updates only a `planned` row.
+The claim and mark-dispatched doors lock the cycle first, so a worker either marked
+the search `dispatched` before the removal, which then leaves it alone, or finds it
+settled and answers `already_settled`. A search already `dispatched`, `persisted`,
+`failed` or `ambiguous` is never changed by a removal, and the cycle's cost and search
+count do not move.
+
 ## Authority
 
 No application login holds a table privilege. The five search doors are granted to
-`provena_worker` only, and the helpers have no grant. Step outputs, events and logs
+`provena_worker` only, and the helpers have no grant. The edit doors that can settle
+a planned search are granted to `provena_web` only, see
+[autonomous-sourcing.md](autonomous-sourcing.md). Step outputs, events and logs
 carry ids, counts and codes. A person is a number until the persist door stores
 the profile.
 

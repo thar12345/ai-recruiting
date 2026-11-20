@@ -84,10 +84,12 @@ of 660 seconds. It answers `stale` unless the cycle is `planning`, `busy` while 
 lease is live, and otherwise settles what a lapsed lease left in flight. The first
 claim plans once and sets `personas_planned_at`.
 
-- Targets are `queued`, not excluded, and either not `mentioned` or pinned to the
+- Targets are `queued`, not removed, and either not `mentioned` or pinned to the
   cycle's Role Brain version. They keep the order of
-  `private.autonomous_sourcing_target_order`, the order the Companies page shows,
-  and the first `companies_per_cycle` of the pinned policy are planned.
+  `private.autonomous_sourcing_target_order`, the order the Companies page shows:
+  pinned companies first by when they were pinned, then by group, place in the
+  group and id, with removed companies last. The first `companies_per_cycle` of the
+  pinned policy are planned, so a removed company is never planned.
 - A company whose newest persona version was written against the cycle's Role
   Brain version is `ready` with `persona_reused` and makes no call. Any other
   company is `pending`.
@@ -181,5 +183,7 @@ reloaded from PostgreSQL and never carried by a step.
 - An interrupted attempt is charged the reserve, not its cost.
 - No Member can edit a persona. `origin` allows `human_edit`, and no door writes
   one.
+- A company removed while its persona attempt is in flight still finishes that
+  attempt, at most the persona reserve of two attempts, and is never searched.
 - A search is planned from each ready persona by the search stage, see
   [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md).
