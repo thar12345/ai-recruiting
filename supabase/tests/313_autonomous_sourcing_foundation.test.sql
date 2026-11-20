@@ -517,12 +517,24 @@ insert into app.autonomous_sourcing_judgement_batches (id, role_id, cycle_id, ba
   ('00000000-0000-4000-8000-000000031481', '00000000-0000-4000-8000-000000031331',
    '00000000-0000-4000-8000-000000031431', 0,
    array['00000000-0000-4000-8000-000000031471'::uuid]);
+insert into app.autonomous_sourcing_judgements (id, role_id, result_id, cycle_id, batch_id,
+  status, verdict, model_verdict, must_have_readings_json, anti_patterns_json, reason,
+  prompt_version_id, role_brain_version_id, profile_snapshot_id, projection_version) values
+  ('00000000-0000-4000-8000-000000031495', '00000000-0000-4000-8000-000000031331',
+   '00000000-0000-4000-8000-000000031471', '00000000-0000-4000-8000-000000031431',
+   '00000000-0000-4000-8000-000000031481', 'judged', 'maybe', 'maybe', '[]'::jsonb,
+   '[]'::jsonb, 'Fixture reason.',
+   (select prompt.id from app.ai_prompt_versions as prompt limit 1),
+   '00000000-0000-4000-8000-000000031381', '00000000-0000-4000-8000-000000031421', 1);
 insert into app.autonomous_sourcing_review_decisions (id, role_id, result_id, person_id,
-  cycle_id, decision, quick_picks, decided_by_member_id) values
+  cycle_id, decision, quick_picks, decided_by_member_id, judgement_id) values
   ('00000000-0000-4000-8000-000000031491', '00000000-0000-4000-8000-000000031331',
    '00000000-0000-4000-8000-000000031471', '00000000-0000-4000-8000-000000031411',
    '00000000-0000-4000-8000-000000031431', 'rejected', array['wrong_level'],
-   '00000000-0000-4000-8000-000000031311');
+   '00000000-0000-4000-8000-000000031311', '00000000-0000-4000-8000-000000031495');
+select candidacy_id as fixture_candidacy from private.open_candidacy(
+  '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031411', 'system',
+  null, null, null, null, 'autonomous-fixture', null, pg_catalog.now(), null, null) \gset
 
 select throws_ok($$insert into app.autonomous_sourcing_results (role_id, person_id,
   first_cycle_id, search_id, target_company_id) values (
@@ -646,11 +658,11 @@ select throws_ok($$insert into app.autonomous_sourcing_judgements (role_id, resu
   '00000000-0000-4000-8000-000000031381', '00000000-0000-4000-8000-000000031421', 1)$$,
   '23514', null, 'a strong verdict with no must-have read as met is refused');
 select lives_ok($$insert into app.autonomous_sourcing_judgements (role_id, result_id,
-  cycle_id, batch_id, status, verdict, model_verdict, must_have_readings_json,
+  cycle_id, batch_id, attempt, status, verdict, model_verdict, must_have_readings_json,
   anti_patterns_json, reason, prompt_version_id, role_brain_version_id, profile_snapshot_id,
   projection_version) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
-  '00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031481',
+  '00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031481', 2,
   'judged', 'strong', 'strong',
   '[{"stableKey": "must_have:1", "modelReading": "met", "reading": "met", "evidence": "Fixture excerpt"}]'::jsonb,
   '[]'::jsonb, 'Meets every must-have.',
@@ -658,43 +670,57 @@ select lives_ok($$insert into app.autonomous_sourcing_judgements (role_id, resul
   '00000000-0000-4000-8000-000000031381', '00000000-0000-4000-8000-000000031421', 1)$$,
   'a judged result with its readings, both verdicts, snapshot and reason is stored');
 select throws_ok($$insert into app.autonomous_sourcing_review_decisions (role_id, result_id,
-  person_id, cycle_id, decision, decided_by_member_id) values (
+  person_id, cycle_id, decision, decided_by_member_id, judgement_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
   '00000000-0000-4000-8000-000000031411', '00000000-0000-4000-8000-000000031431',
-  'rejected', '00000000-0000-4000-8000-000000031311')$$, '23514', null,
+  'rejected', '00000000-0000-4000-8000-000000031311',
+  '00000000-0000-4000-8000-000000031495')$$, '23514',
+  'new row for relation "autonomous_sourcing_review_decisions" violates check constraint "autonomous_sourcing_review_decisions_reject_reason_check"',
   'a rejection needs a quick pick or a note');
 select throws_ok($$insert into app.autonomous_sourcing_review_decisions (role_id, result_id,
-  person_id, cycle_id, decision, quick_picks, decided_by_member_id) values (
+  person_id, cycle_id, decision, quick_picks, decided_by_member_id, judgement_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
   '00000000-0000-4000-8000-000000031411', '00000000-0000-4000-8000-000000031431',
-  'rejected', array['too_old'], '00000000-0000-4000-8000-000000031311')$$, '23514', null,
+  'rejected', array['too_old'], '00000000-0000-4000-8000-000000031311',
+  '00000000-0000-4000-8000-000000031495')$$, '23514',
+  'new row for relation "autonomous_sourcing_review_decisions" violates check constraint "autonomous_sourcing_review_decisions_picks_check"',
   'a quick pick outside the closed list is refused');
 select throws_ok($$insert into app.autonomous_sourcing_review_decisions (role_id, result_id,
-  person_id, cycle_id, decision, note, decided_by_member_id) values (
+  person_id, cycle_id, decision, note, decided_by_member_id, judgement_id, candidacy_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
   '00000000-0000-4000-8000-000000031411', '00000000-0000-4000-8000-000000031431',
-  'approved', pg_catalog.repeat('x', 2001), '00000000-0000-4000-8000-000000031311')$$,
-  '23514', null, 'a decision note is at most 2000 characters');
+  'approved', pg_catalog.repeat('x', 2001), '00000000-0000-4000-8000-000000031311',
+  '00000000-0000-4000-8000-000000031495', gen_random_uuid())$$,
+  '23514',
+  'new row for relation "autonomous_sourcing_review_decisions" violates check constraint "autonomous_sourcing_review_decisions_note_check"',
+  'a decision note is at most 2000 characters');
 select throws_ok($$insert into app.autonomous_sourcing_review_decisions (role_id, result_id,
-  person_id, cycle_id, decision, decided_by_member_id) values (
+  person_id, cycle_id, decision, quick_picks, supersedes_decision_id, decided_by_member_id,
+  judgement_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
   '00000000-0000-4000-8000-000000031412', '00000000-0000-4000-8000-000000031431',
-  'approved', '00000000-0000-4000-8000-000000031311')$$, '23503', null,
+  'rejected', array['wrong_level'], '00000000-0000-4000-8000-000000031491',
+  '00000000-0000-4000-8000-000000031311',
+  '00000000-0000-4000-8000-000000031495')$$, '23503',
+  'insert or update on table "autonomous_sourcing_review_decisions" violates foreign key constraint "autonomous_sourcing_review_decisions_result_person_fkey"',
   'a decision names the person its result found');
-select lives_ok($$insert into app.autonomous_sourcing_review_decisions (id, role_id, result_id,
-  person_id, cycle_id, decision, supersedes_decision_id, decided_by_member_id) values (
+select lives_ok(pg_catalog.format($$insert into app.autonomous_sourcing_review_decisions (id,
+  role_id, result_id, person_id, cycle_id, decision, supersedes_decision_id,
+  decided_by_member_id, judgement_id, candidacy_id) values (
   '00000000-0000-4000-8000-000000031492', '00000000-0000-4000-8000-000000031331',
   '00000000-0000-4000-8000-000000031471', '00000000-0000-4000-8000-000000031411',
   '00000000-0000-4000-8000-000000031431', 'approved',
-  '00000000-0000-4000-8000-000000031491', '00000000-0000-4000-8000-000000031311')$$,
+  '00000000-0000-4000-8000-000000031491', '00000000-0000-4000-8000-000000031311',
+  '00000000-0000-4000-8000-000000031495', %L)$$, :'fixture_candidacy'),
   'an approval needs no reason and can supersede an earlier decision');
-select throws_ok($$insert into app.autonomous_sourcing_review_decisions (role_id, result_id,
-  person_id, cycle_id, decision, supersedes_decision_id, decided_by_member_id) values (
+select throws_ok(pg_catalog.format($$insert into app.autonomous_sourcing_review_decisions (role_id,
+  result_id, person_id, cycle_id, decision, supersedes_decision_id, decided_by_member_id,
+  judgement_id, candidacy_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
   '00000000-0000-4000-8000-000000031411', '00000000-0000-4000-8000-000000031431',
   'approved', '00000000-0000-4000-8000-000000031491',
-  '00000000-0000-4000-8000-000000031311')$$, '23505', null,
-  'a decision is superseded at most once');
+  '00000000-0000-4000-8000-000000031311', '00000000-0000-4000-8000-000000031495', %L)$$,
+  :'fixture_candidacy'), '23505', null, 'a decision is superseded at most once');
 select throws_ok($$update app.autonomous_sourcing_policy_versions set cycle_cap_micro_usd = 1$$,
   '55000', null, 'a policy version cannot be updated');
 select throws_ok($$delete from app.autonomous_sourcing_policy_versions$$, '55000', null,

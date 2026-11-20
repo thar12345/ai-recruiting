@@ -755,8 +755,15 @@ describe("schema compatibility", () => {
     // learn three new stop reasons and the judging status, which an older build
     // would refuse. An older build never calls the new doors, so the ledger
     // floor stays put, and both runtime minimums move to this head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120034822");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120034822");
+    // The review migration adds a defaulted candidacy column, a nullable result
+    // column, a wider result status check and five web doors over an empty
+    // decision table. Only the web build calls the doors and reads the two new
+    // result statuses, so the head and the web minimum move to this revision. No
+    // worker build writes a decision or reads a result status it did not already
+    // know, and an older build never calls the doors, so the worker minimum and
+    // the ledger floor stay put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120060438");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120060438");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
