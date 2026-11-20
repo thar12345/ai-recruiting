@@ -9,6 +9,11 @@ after capture is in [triage.md](triage.md).
 
 1. **Ready pool.** Candidacies with `current_pipeline_state = 'cpl_approved'`
    form a Role's Ready pool. The index `candidacies_ready_pool_idx` supports it.
+   A candidacy of either `origin` is in it: an autonomous approval opens the
+   candidacy and approves it in one step (see
+   [autonomous-sourcing-review.md](autonomous-sourcing-review.md)), and the
+   publish gate `private.sourcing_approval_origin_complete` accepts an approval
+   whose source is not a `review_action`.
    A Member can switch an approved candidate to rejected while it is in the
    pool, which removes it; once it is published the switch is refused
    (`candidate_published`). Switching a rejected candidate to approved adds it.

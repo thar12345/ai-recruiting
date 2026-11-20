@@ -4,7 +4,8 @@ After the searches, a cycle judges each stored profile against the Role Brain it
 pinned. A model reads up to eight profiles at a time and returns a reading for
 every must-have, the anti-patterns it found, a verdict and one sentence of
 reason. Code checks that answer and applies the verdict rules, so they are the
-same every time. Strong and maybe results become `queued` for review, no is
+same every time. Strong and maybe results become `queued` for review (see
+[autonomous-sourcing-review.md](autonomous-sourcing-review.md)), no is
 stored and hidden, and an answer that is invalid twice leaves the result
 `not_judged`. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
 the searches that store the profiles in

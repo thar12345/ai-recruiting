@@ -55,15 +55,15 @@ Newer vocabularies are `text` with a named check constraint.
 
 ### Candidates and contact
 
-| Table                                                                           | Purpose and key foreign keys                                                                                            | Status                                      |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots. A snapshot's `provider` is `crust`, `exa` or `import`.      | none                                        |
-| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`.                                                      | **current_pipeline_state**                  |
-| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.                                                             | none                                        |
-| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`. `decision_context_json` holds the list the Member decided from. | `action` approve, reject, skip              |
-| `feedback_events`                                                               | Learning signals such as approval and rejection reasons, client pass, regenerate complaints.                            | `kind`                                      |
-| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                                                                            | `verification_status`, work item **status** |
-| `enrichment_policy`, `enrichment_call_gate`, `exa_rate_gate`                    | Singletons. `exa_rate_gate` spaces Exa admissions and holds them back after a Retry-After.                              | none                                        |
+| Table                                                                           | Purpose and key foreign keys                                                                                                                                | Status                                      |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `people`, `person_identifiers`, `person_profile_snapshots`, `person_highlights` | Canonical person, identifiers, immutable profile snapshots. A snapshot's `provider` is `crust`, `exa` or `import`.                                          | none                                        |
+| `candidacies`                                                                   | A person on a Role. Unique `(role_id, person_id)`. `lock_version`. `origin` is `sourcing`, or `autonomous_sourcing` for a candidacy the review door opened. | **current_pipeline_state**                  |
+| `candidate_state_events`                                                        | Append-only history with a per-candidacy `sequence_number`.                                                                                                 | none                                        |
+| `review_actions`, `review_bulk_operations`                                      | Approve and reject decisions. `sourcing_run_result_id`. `decision_context_json` holds the list the Member decided from.                                     | `action` approve, reject, skip              |
+| `feedback_events`                                                               | Learning signals such as approval and rejection reasons, client pass, regenerate complaints.                                                                | `kind`                                      |
+| `contact_methods`, `enrichment_attempts`, `enrichment_work_items`               | Verified contacts and the enrichment ledger.                                                                                                                | `verification_status`, work item **status** |
+| `enrichment_policy`, `enrichment_call_gate`, `exa_rate_gate`                    | Singletons. `exa_rate_gate` spaces Exa admissions and holds them back after a Retry-After.                                                                  | none                                        |
 
 ### Suppression and contact safety
 
@@ -177,10 +177,10 @@ How the switch and the policy work: [autonomous-sourcing.md](autonomous-sourcing
 | `autonomous_sourcing_persona_versions`  | Immutable search persona with a table check on its exact shape. `[target_company_id, role_id] -> autonomous_sourcing_target_companies`, `[cycle_id, role_id] -> autonomous_sourcing_cycles`, `role_brain_version_id -> role_brain_versions`, optional unique `ai_run_id -> ai_runs`. An agent version needs its run and cycle.                                     | none                                                                                   |
 | `autonomous_sourcing_cycle_personas`    | What one cycle did about each company it planned a persona for. `[cycle_id, role_id] -> autonomous_sourcing_cycles`, `[target_company_id, role_id] -> autonomous_sourcing_target_companies`, `[persona_version_id, target_company_id] -> autonomous_sourcing_persona_versions`, optional unique `last_ai_run_id -> ai_runs`. One row per cycle and company.        | **status** pending, drafting, ready, skipped, not_reached                              |
 | `autonomous_sourcing_searches`          | One search per company per cycle. Composite keys to the cycle, company and persona, each with `role_id`. Holds the query, the result count, the cost, the returned count and drop counts, never an identity.                                                                                                                                                       | **status** planned, dispatched, persisted, failed, ambiguous, not_sent                 |
-| `autonomous_sourcing_results`           | A person found for a Role, unique per `(role_id, person_id)`. `person_id -> people`, `[profile_snapshot_id, person_id] -> person_profile_snapshots`.                                                                                                                                                                                                               | **status** awaiting_judgement, queued, hidden, not_judged                              |
+| `autonomous_sourcing_results`           | A person found for a Role, unique per `(role_id, person_id)`. `person_id -> people`, `[profile_snapshot_id, person_id] -> person_profile_snapshots`. `shown_at` is the first time a Member had the card in front of them.                                                                                                                                          | **status** awaiting_judgement, queued, hidden, not_judged, approved, rejected          |
 | `autonomous_sourcing_judgement_batches` | One to eight results judged together (`result_ids`), fenced by `claim_token` and a lease, with attempts, the current AI run and the cost. `[cycle_id, role_id] -> autonomous_sourcing_cycles`, optional unique `current_ai_run_id -> ai_runs`.                                                                                                                     | **status** queued, claimed, persisted, failed                                          |
 | `autonomous_sourcing_judgements`        | The judge's output per result, cycle and attempt, with the model's verdict beside the final one and a table check on the verdict rules. `prompt_version_id -> ai_prompt_versions`, `role_brain_version_id -> role_brain_versions`, `profile_snapshot_id -> person_profile_snapshots`, optional `ai_run_id`.                                                        | **status** judged, invalid                                                             |
-| `autonomous_sourcing_review_decisions`  | Append-only approve or reject. `supersedes_decision_id` is self-referencing and unique, optional `candidacy_id -> candidacies`.                                                                                                                                                                                                                                    | **decision** approved, rejected                                                        |
+| `autonomous_sourcing_review_decisions`  | Append-only approve or reject. One original per result. `[supersedes_decision_id, result_id]` is self-referencing and `supersedes_decision_id` is unique, `[judgement_id, result_id] -> autonomous_sourcing_judgements`, `[candidacy_id, role_id, person_id] -> candidacies` set exactly for an approval, and `dwell_ms`.                                          | **decision** approved, rejected                                                        |
 
 ## State machines and their doors
 
@@ -425,11 +425,17 @@ and makes the batch `persisted` or offers it again. After the second attempt a
 result still waiting is `not_judged` and a later cycle plans it again.
 `private.finalize_autonomous_sourcing_cycle` makes a batch the cycle never judged
 `failed` with `not_reached`. A crash makes a `claimed` batch `queued` again, or
-`persisted` after its second attempt. The full flow is in [autonomous-sourcing.md](autonomous-sourcing.md),
+`persisted` after its second attempt. A Member then decides a `queued` result.
+`private.approve_autonomous_sourcing_result` opens the candidacy, sets its origin and
+moves it to `cpl_approved` in one transaction and makes the result `approved`.
+`private.reject_autonomous_sourcing_result` makes it `rejected` and opens no
+candidacy. A `rejected` result becomes `approved` only by a new decision that
+supersedes the rejection, and an `approved` result never moves. The full flow is in [autonomous-sourcing.md](autonomous-sourcing.md),
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
 [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md),
-[autonomous-sourcing-searches.md](autonomous-sourcing-searches.md) and
-[autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md).
+[autonomous-sourcing-searches.md](autonomous-sourcing-searches.md),
+[autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md) and
+[autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 
 [autonomous-sourcing.md](autonomous-sourcing.md).
 
