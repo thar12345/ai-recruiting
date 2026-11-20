@@ -22,6 +22,7 @@ values
   ('autonomous_sourcing_company_lookups'),
   ('autonomous_sourcing_cycle_personas'),
   ('autonomous_sourcing_cycles'),
+  ('autonomous_sourcing_exclusions'),
   ('autonomous_sourcing_judgement_batches'),
   ('autonomous_sourcing_judgements'),
   ('autonomous_sourcing_persona_versions'),

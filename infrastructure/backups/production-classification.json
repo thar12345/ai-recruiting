@@ -58,6 +58,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_exclusions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_judgement_batches",
       "disposition": "exported"
     },

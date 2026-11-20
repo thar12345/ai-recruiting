@@ -788,8 +788,15 @@ describe("schema compatibility", () => {
     // The worker behaves the same against the earlier schema, so its minimum and
     // the ledger floor stay put. The web minimum moves because the new web build
     // needs the doors.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120180147");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120180147");
+    // The Role exclusion list adds a table, three web-only doors the new web build
+    // calls, helpers no runtime calls, one reason on a closed list, and replaced
+    // bodies that keep every signature, result shape and outcome set: the review
+    // queue keeps its keys and lists fewer cards, and begin-lookup answers
+    // not_found, which the worker already treats as handled. The worker behaves the
+    // same against the earlier schema, so its minimum and the ledger floor stay
+    // put. The web minimum moves because the new web build needs the doors.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120212413");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120212413");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
