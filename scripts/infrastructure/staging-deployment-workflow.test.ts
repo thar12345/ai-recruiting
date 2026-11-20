@@ -27,7 +27,7 @@ test("client-mailbox staging release requires a same-commit snapshot and mainten
     "Prepare reviewed staging contract bridge",
     "Select staging serving deployments",
   );
-  assert.match(preflight, /TARGET_SCHEMA_HEAD\}" = "20261120034822"/u);
+  assert.match(preflight, /TARGET_SCHEMA_HEAD\}" = "20261120060438"/u);
   assert.match(
     preflight,
     /TARGET_SCHEMA_MINIMUM_RUNTIME\}" = "20261117030958"/u,
