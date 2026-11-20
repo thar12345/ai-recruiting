@@ -442,6 +442,371 @@ describe("autonomous sourcing target list read", () => {
   });
 });
 
+const editIds = {
+  correlation: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  key: "99999999-9999-4999-8999-999999999999",
+};
+const editCommand = {
+  ...actor,
+  correlationId: editIds.correlation,
+  expectedLockVersion: BigInt(3),
+  idempotencyKey: editIds.key,
+  roleId: ids.role,
+  targetCompanyId: ids.target,
+};
+const pinCommand = { ...editCommand, pinned: true };
+const editRow = (change: Record<string, unknown>) => ({
+  cancelledSearchCount: 0,
+  lockVersion: BigInt(4),
+  outcome: "pinned",
+  pinned: true,
+  removed: false,
+  wasReplayed: false,
+  ...change,
+});
+const refusalRow = (outcome: string) => ({
+  cancelledSearchCount: null,
+  lockVersion: null,
+  outcome,
+  pinned: null,
+  removed: null,
+  wasReplayed: false,
+});
+
+type Edit = "pin" | "remove" | "restore";
+const doors: Record<
+  Edit,
+  (port: ReturnType<typeof repository>["port"], command: never) => unknown
+> = {
+  pin: (port, command) => port.setAutonomousSourcingTargetPin(command),
+  remove: (port, command) => port.removeAutonomousSourcingTarget(command),
+  restore: (port, command) => port.restoreAutonomousSourcingTarget(command),
+};
+const commandFor = (edit: Edit) => (edit === "pin" ? pinCommand : editCommand);
+
+describe("autonomous sourcing target edits", () => {
+  it("pins a company at the lock version the page showed and reads what the door wrote", async () => {
+    const { execute, port } = repository([editRow({})]);
+
+    expect(await port.setAutonomousSourcingTargetPin(pinCommand)).toEqual({
+      cancelledSearchCount: 0,
+      lockVersion: BigInt(4),
+      outcome: "pinned",
+      pinned: true,
+      removed: false,
+      wasReplayed: false,
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = execute.mock.calls[0]!;
+    expect(strings.join("?")).toContain(
+      "from private.set_autonomous_sourcing_target_pin(",
+    );
+    expect(values).toEqual([
+      ids.member,
+      ids.user,
+      ids.role,
+      ids.target,
+      true,
+      BigInt(3),
+      editIds.key,
+      editIds.correlation,
+    ]);
+  });
+
+  it("unpins a company", async () => {
+    const { port } = repository([
+      editRow({ outcome: "unpinned", pinned: false }),
+    ]);
+    expect(
+      await port.setAutonomousSourcingTargetPin({
+        ...pinCommand,
+        pinned: false,
+      }),
+    ).toMatchObject({ outcome: "unpinned", pinned: false, removed: false });
+  });
+
+  it("removes a company and reports the planned searches it settled", async () => {
+    const { execute, port } = repository([
+      editRow({
+        cancelledSearchCount: 1,
+        outcome: "removed",
+        pinned: false,
+        removed: true,
+      }),
+    ]);
+
+    expect(await port.removeAutonomousSourcingTarget(editCommand)).toEqual({
+      cancelledSearchCount: 1,
+      lockVersion: BigInt(4),
+      outcome: "removed",
+      pinned: false,
+      removed: true,
+      wasReplayed: false,
+    });
+    const [strings, ...values] = execute.mock.calls[0]!;
+    expect(strings.join("?")).toContain(
+      "from private.remove_autonomous_sourcing_target(",
+    );
+    expect(values).toEqual([
+      ids.member,
+      ids.user,
+      ids.role,
+      ids.target,
+      BigInt(3),
+      editIds.key,
+      editIds.correlation,
+    ]);
+  });
+
+  it("restores a company, not pinned", async () => {
+    const { execute, port } = repository([
+      editRow({ outcome: "restored", pinned: false, removed: false }),
+    ]);
+    expect(
+      await port.restoreAutonomousSourcingTarget(editCommand),
+    ).toMatchObject({ outcome: "restored", pinned: false, removed: false });
+    expect(execute.mock.calls[0]![0].join("?")).toContain(
+      "from private.restore_autonomous_sourcing_target(",
+    );
+  });
+
+  it("lowercases identifiers before the query", async () => {
+    const { execute, port } = repository([editRow({})]);
+    await port.setAutonomousSourcingTargetPin({
+      ...pinCommand,
+      actorMemberId: ids.member.toUpperCase(),
+      targetCompanyId: ids.target.toUpperCase(),
+    });
+    expect(execute.mock.calls[0]!.slice(1, 5)).toEqual([
+      ids.member,
+      ids.user,
+      ids.role,
+      ids.target,
+    ]);
+  });
+
+  it.each(["actor_forbidden", "invalid_request", "not_found"])(
+    "reads %s as a refusal that carries no company state",
+    async (outcome) => {
+      for (const edit of ["pin", "remove", "restore"] as const) {
+        const { port } = repository([refusalRow(outcome)]);
+        expect(await doors[edit](port, commandFor(edit) as never)).toEqual({
+          ...refusalRow(outcome),
+        });
+      }
+    },
+  );
+
+  it.each([
+    ["state_conflict", { pinned: false, removed: true }],
+    ["idempotency_conflict", { pinned: true, removed: false }],
+  ])(
+    "reads %s with the company as it now is, so the page can say the list changed",
+    async (outcome, state) => {
+      for (const edit of ["pin", "remove", "restore"] as const) {
+        const { port } = repository([
+          editRow({ lockVersion: BigInt(9), outcome, ...state }),
+        ]);
+        expect(
+          await doors[edit](port, commandFor(edit) as never),
+        ).toMatchObject({ lockVersion: BigInt(9), outcome, ...state });
+      }
+    },
+  );
+
+  it("reads a company that is already in the state asked for as unchanged", async () => {
+    expect(
+      await repository([
+        editRow({ outcome: "unchanged", pinned: true }),
+      ]).port.setAutonomousSourcingTargetPin(pinCommand),
+    ).toMatchObject({ outcome: "unchanged" });
+    expect(
+      await repository([
+        editRow({ outcome: "unchanged", pinned: false, removed: true }),
+      ]).port.removeAutonomousSourcingTarget(editCommand),
+    ).toMatchObject({ outcome: "unchanged", removed: true });
+    expect(
+      await repository([
+        editRow({ outcome: "unchanged", pinned: true, removed: false }),
+      ]).port.restoreAutonomousSourcingTarget(editCommand),
+    ).toMatchObject({ outcome: "unchanged", pinned: true, removed: false });
+  });
+
+  it("reads a replay, including the searches the first removal settled", async () => {
+    expect(
+      await repository([
+        editRow({
+          cancelledSearchCount: 2,
+          outcome: "replayed",
+          pinned: false,
+          removed: true,
+          wasReplayed: true,
+        }),
+      ]).port.removeAutonomousSourcingTarget(editCommand),
+    ).toMatchObject({
+      cancelledSearchCount: 2,
+      outcome: "replayed",
+      wasReplayed: true,
+    });
+  });
+
+  it("reads a pin of a removed company as target_removed", async () => {
+    expect(
+      await repository([
+        editRow({ outcome: "target_removed", pinned: false, removed: true }),
+      ]).port.setAutonomousSourcingTargetPin(pinCommand),
+    ).toMatchObject({ outcome: "target_removed", removed: true });
+  });
+
+  it.each<[string, Edit, Record<string, unknown>]>([
+    ["an outcome of no door", "pin", { outcome: "made_up" }],
+    ["remove's outcome from the pin door", "pin", { outcome: "removed" }],
+    [
+      "target_removed from the remove door",
+      "remove",
+      { outcome: "target_removed", pinned: false, removed: true },
+    ],
+    [
+      "pinned from the restore door",
+      "restore",
+      { outcome: "pinned", pinned: true },
+    ],
+    [
+      "a pinned company that is also removed",
+      "remove",
+      { outcome: "state_conflict", pinned: true, removed: true },
+    ],
+    ["a pin that did not pin", "pin", { pinned: false }],
+    ["a pin that left the company removed", "pin", { removed: true }],
+    [
+      "an unpin that left it pinned",
+      "pin",
+      { outcome: "unpinned", pinned: true },
+    ],
+    [
+      "a removal that left the company listed",
+      "remove",
+      { outcome: "removed", pinned: false, removed: false },
+    ],
+    [
+      "a removal that left the company pinned",
+      "remove",
+      { outcome: "removed", pinned: true, removed: true },
+    ],
+    [
+      "a restore that left it removed",
+      "restore",
+      { outcome: "restored", pinned: false, removed: true },
+    ],
+    [
+      "a restore that pinned it",
+      "restore",
+      { outcome: "restored", pinned: true, removed: false },
+    ],
+    ["settled searches reported by a pin", "pin", { cancelledSearchCount: 1 }],
+    [
+      "settled searches reported by a restore",
+      "restore",
+      { cancelledSearchCount: 1, outcome: "restored", pinned: false },
+    ],
+    [
+      "settled searches reported by an unchanged removal",
+      "remove",
+      {
+        cancelledSearchCount: 1,
+        outcome: "unchanged",
+        pinned: false,
+        removed: true,
+      },
+    ],
+    ["a negative count", "remove", { cancelledSearchCount: -1 }],
+    ["a count that is not whole", "remove", { cancelledSearchCount: 1.5 }],
+    ["a lock version that is not a number", "pin", { lockVersion: "4" }],
+    ["a negative lock version", "pin", { lockVersion: BigInt(-1) }],
+    ["a missing lock version", "pin", { lockVersion: null }],
+    ["a replay flag on a change", "pin", { wasReplayed: true }],
+    [
+      "a replay without the flag",
+      "pin",
+      { outcome: "replayed", wasReplayed: false },
+    ],
+    ["a replay flag that is not a boolean", "pin", { wasReplayed: "no" }],
+  ])("refuses %s", async (_name, edit, change) => {
+    const { port } = repository([editRow(change)]);
+    await expect(doors[edit](port, commandFor(edit) as never)).rejects.toThrow(
+      "database unavailable",
+    );
+  });
+
+  it.each([
+    ["a pinned flag on", { pinned: true }],
+    ["a removed flag on", { removed: true }],
+    ["a lock version", { lockVersion: BigInt(1) }],
+    ["a count", { cancelledSearchCount: 0 }],
+  ])("refuses a refusal that carries %s", async (_name, extra) => {
+    const { port } = repository([{ ...refusalRow("not_found"), ...extra }]);
+    await expect(
+      port.removeAutonomousSourcingTarget(editCommand),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("refuses a missing or extra key, no row, and more than one row", async () => {
+    const short: Record<string, unknown> = editRow({});
+    delete short.cancelledSearchCount;
+    for (const rows of [
+      [short],
+      [{ ...editRow({}), extra: 1 }],
+      [],
+      [editRow({}), editRow({})],
+      "nothing",
+    ]) {
+      await expect(
+        repository(rows).port.setAutonomousSourcingTargetPin(pinCommand),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["a member that is not a UUID", { actorMemberId: "member" }],
+    ["an auth user that is not a UUID", { actorAuthUserId: "user" }],
+    ["a Role that is not a UUID", { roleId: "role" }],
+    ["a company that is not a UUID", { targetCompanyId: "company" }],
+    ["a key that is not a UUID", { idempotencyKey: "key" }],
+    ["a correlation id that is not a UUID", { correlationId: "id" }],
+    ["a lock version that is not a bigint", { expectedLockVersion: 3 }],
+    ["a negative lock version", { expectedLockVersion: BigInt(-1) }],
+  ])("sends no query for %s", async (_name, change) => {
+    for (const edit of ["pin", "remove", "restore"] as const) {
+      const { execute, port } = repository([editRow({})]);
+      await expect(
+        doors[edit](port, { ...commandFor(edit), ...change } as never),
+      ).rejects.toThrow("database unavailable");
+      expect(execute).not.toHaveBeenCalled();
+    }
+  });
+
+  it("sends no query for a pin flag that is not a boolean", async () => {
+    const { execute, port } = repository([editRow({})]);
+    await expect(
+      port.setAutonomousSourcingTargetPin({
+        ...pinCommand,
+        pinned: "yes" as unknown as boolean,
+      }),
+    ).rejects.toThrow("database unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("answers an unavailable database with the caller's error, whatever it said", async () => {
+    const execute = vi
+      .fn<AutonomousSourcingTargetListQueryExecutor>()
+      .mockRejectedValue(new Error("password=secret host=db.internal"));
+    const port = createAutonomousSourcingTargetListRepository(execute, error);
+    await expect(
+      port.removeAutonomousSourcingTarget(editCommand),
+    ).rejects.toThrow("database unavailable");
+  });
+});
+
 describe("autonomous sourcing target list runtime guards", () => {
   beforeEach(() => {
     prisma.query.mockReset();
@@ -469,6 +834,42 @@ describe("autonomous sourcing target list runtime guards", () => {
     await web.close();
     await expect(
       web.loadAutonomousSourcingTargetList(actor, ids.role),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    expect(prisma.query).not.toHaveBeenCalled();
+  });
+
+  it("keeps the three edits to the web runtime", async () => {
+    for (const runtime of [
+      "worker",
+      "worker-readiness",
+      "web-readiness",
+    ] as const) {
+      const database = createDatabase(url, { runtime });
+      await expect(
+        database.setAutonomousSourcingTargetPin(pinCommand),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.removeAutonomousSourcingTarget(editCommand),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.restoreAutonomousSourcingTarget(editCommand),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await database.close();
+    }
+    expect(prisma.query).not.toHaveBeenCalled();
+  });
+
+  it("refuses the three edits on a closed handle", async () => {
+    const web = createDatabase(url, { runtime: "web" });
+    await web.close();
+    await expect(
+      web.setAutonomousSourcingTargetPin(pinCommand),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.removeAutonomousSourcingTarget(editCommand),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.restoreAutonomousSourcingTarget(editCommand),
     ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prisma.query).not.toHaveBeenCalled();
   });

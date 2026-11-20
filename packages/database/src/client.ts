@@ -4319,6 +4319,36 @@ export function createDatabase(
         ...arguments_,
       );
     },
+    setAutonomousSourcingTargetPin: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["setAutonomousSourcingTargetPin"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.setAutonomousSourcingTargetPin(
+        ...arguments_,
+      );
+    },
+    removeAutonomousSourcingTarget: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["removeAutonomousSourcingTarget"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.removeAutonomousSourcingTarget(
+        ...arguments_,
+      );
+    },
+    restoreAutonomousSourcingTarget: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["restoreAutonomousSourcingTarget"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.restoreAutonomousSourcingTarget(
+        ...arguments_,
+      );
+    },
     checkAutonomousSourcingPersonaPrompt: async (
       ...arguments_: Parameters<
         AutonomousSourcingPersonaWorkerPort["checkAutonomousSourcingPersonaPrompt"]

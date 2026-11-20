@@ -10,6 +10,15 @@ import type {
   AutonomousSourcingTargetStatus,
   AutonomousSourcingTargetStatusReason,
   LoadAutonomousSourcingTargetListPortResult,
+  RemoveAutonomousSourcingTargetCommand,
+  RemoveAutonomousSourcingTargetOutcome,
+  RemoveAutonomousSourcingTargetResult,
+  RestoreAutonomousSourcingTargetCommand,
+  RestoreAutonomousSourcingTargetOutcome,
+  RestoreAutonomousSourcingTargetResult,
+  SetAutonomousSourcingTargetPinCommand,
+  SetAutonomousSourcingTargetPinOutcome,
+  SetAutonomousSourcingTargetPinResult,
 } from "@provena/application";
 import { autonomousSourcingTargetSourceGroups } from "@provena/domain";
 
@@ -229,7 +238,162 @@ function readView(
   });
 }
 
-/** The web door: read one Role's target list. */
+const editKeys = [
+  "outcome",
+  "pinned",
+  "removed",
+  "lockVersion",
+  "cancelledSearchCount",
+  "wasReplayed",
+] as const;
+/** A company has one search a cycle, so a removal settles at most one per open cycle. */
+const maximumCancelledSearches = 1_000;
+
+/** Outcomes decided before the company is read, so they carry no state. */
+const stateFreeOutcomes: readonly string[] = [
+  "actor_forbidden",
+  "invalid_request",
+  "not_found",
+];
+const refusalOutcomes = [
+  "unchanged",
+  "replayed",
+  "actor_forbidden",
+  "invalid_request",
+  "not_found",
+  "state_conflict",
+  "idempotency_conflict",
+] as const;
+const pinOutcomes = [
+  "pinned",
+  "unpinned",
+  "target_removed",
+  ...refusalOutcomes,
+] as const satisfies readonly SetAutonomousSourcingTargetPinOutcome[];
+const removeOutcomes = [
+  "removed",
+  ...refusalOutcomes,
+] as const satisfies readonly RemoveAutonomousSourcingTargetOutcome[];
+const restoreOutcomes = [
+  "restored",
+  ...refusalOutcomes,
+] as const satisfies readonly RestoreAutonomousSourcingTargetOutcome[];
+
+/**
+ * Reads one edit's row with the same strictness as the list: a refusal decided
+ * before the company was read carries no state, every other outcome carries it, a
+ * company is never pinned and removed at once, and only a removal, or the replay
+ * of one, can report a settled search.
+ */
+function readEditRow<Outcome extends string>(
+  value: unknown,
+  outcomes: readonly Outcome[],
+  settlesSearches: boolean,
+): Readonly<{
+  outcome: Outcome;
+  pinned: boolean | null;
+  removed: boolean | null;
+  lockVersion: bigint | null;
+  cancelledSearchCount: number | null;
+  wasReplayed: boolean;
+}> {
+  const row = readSingleRow(value, editKeys);
+  const outcome = readMember(row.outcome, outcomes);
+  const wasReplayed = readBoolean(row.wasReplayed);
+  if (wasReplayed !== (outcome === "replayed")) fail();
+  if (stateFreeOutcomes.includes(outcome)) {
+    if (
+      row.pinned !== null ||
+      row.removed !== null ||
+      row.lockVersion !== null ||
+      row.cancelledSearchCount !== null
+    ) {
+      fail();
+    }
+    return Object.freeze({
+      cancelledSearchCount: null,
+      lockVersion: null,
+      outcome,
+      pinned: null,
+      removed: null,
+      wasReplayed,
+    });
+  }
+  const pinned = readBoolean(row.pinned);
+  const removed = readBoolean(row.removed);
+  if (pinned && removed) fail();
+  const cancelledSearchCount = readInteger(
+    row.cancelledSearchCount,
+    0,
+    maximumCancelledSearches,
+  );
+  if (
+    cancelledSearchCount > 0 &&
+    !(settlesSearches && (outcome === "removed" || outcome === "replayed"))
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    cancelledSearchCount,
+    lockVersion: BigInt(readInteger(row.lockVersion, 0)),
+    outcome,
+    pinned,
+    removed,
+    wasReplayed,
+  });
+}
+
+type EditIdentifiers = Readonly<{
+  memberId: string;
+  authUserId: string;
+  roleId: string;
+  targetCompanyId: string;
+  idempotencyKey: string;
+  correlationId: string;
+  expectedLockVersion: bigint;
+}>;
+
+/** Every identifier is checked before any query; a bad one never reaches the database. */
+function readEditIdentifiers(
+  command: AutonomousSourcingActor &
+    Readonly<{
+      roleId: string;
+      targetCompanyId: string;
+      expectedLockVersion: bigint;
+      idempotencyKey: string;
+      correlationId: string;
+    }>,
+): EditIdentifiers {
+  const memberId = normalizeUuidInput(command.actorMemberId);
+  const authUserId = normalizeUuidInput(command.actorAuthUserId);
+  const roleId = normalizeUuidInput(command.roleId);
+  const targetCompanyId = normalizeUuidInput(command.targetCompanyId);
+  const idempotencyKey = normalizeUuidInput(command.idempotencyKey);
+  const correlationId = normalizeUuidInput(command.correlationId);
+  if (
+    memberId === null ||
+    authUserId === null ||
+    roleId === null ||
+    targetCompanyId === null ||
+    idempotencyKey === null ||
+    correlationId === null ||
+    typeof command.expectedLockVersion !== "bigint" ||
+    command.expectedLockVersion < BigInt(0)
+  ) {
+    throw new Error();
+  }
+  return {
+    authUserId,
+    correlationId,
+    expectedLockVersion: command.expectedLockVersion,
+    idempotencyKey,
+    memberId,
+    roleId,
+    targetCompanyId,
+  };
+}
+
+/** The web doors: read one Role's target list, and pin, remove or restore a company. */
 export function createAutonomousSourcingTargetListRepository(
   execute: AutonomousSourcingTargetListQueryExecutor,
   createError: TriageErrorFactory,
@@ -273,6 +437,111 @@ export function createAutonomousSourcingTargetListRepository(
           outcome: "loaded" as const,
           view: readView(row),
         });
+      } catch {
+        throw createError();
+      }
+    },
+    async setAutonomousSourcingTargetPin(
+      command: SetAutonomousSourcingTargetPinCommand,
+    ): Promise<SetAutonomousSourcingTargetPinResult> {
+      try {
+        const ids = readEditIdentifiers(command);
+        if (typeof command.pinned !== "boolean") throw new Error();
+        const rows = await execute`
+          select changed.outcome, changed.pinned, changed.removed,
+            changed.lock_version as "lockVersion",
+            changed.cancelled_search_count as "cancelledSearchCount",
+            changed.was_replayed as "wasReplayed"
+          from private.set_autonomous_sourcing_target_pin(
+            ${ids.memberId}::pg_catalog.uuid, ${ids.authUserId}::pg_catalog.uuid,
+            ${ids.roleId}::pg_catalog.uuid, ${ids.targetCompanyId}::pg_catalog.uuid,
+            ${command.pinned}::pg_catalog.bool,
+            ${ids.expectedLockVersion}::pg_catalog.int8,
+            ${ids.idempotencyKey}::pg_catalog.uuid,
+            ${ids.correlationId}::pg_catalog.uuid) as changed
+        `;
+        const result = readEditRow(rows, pinOutcomes, false);
+        // What the company reads after the edit follows from what was asked for.
+        if (
+          (result.outcome === "pinned" &&
+            (result.pinned !== true || result.removed !== false)) ||
+          (result.outcome === "unpinned" &&
+            (result.pinned !== false || result.removed !== false)) ||
+          (result.outcome === "target_removed" && result.removed !== true) ||
+          (result.outcome === "replayed" &&
+            (result.pinned !== command.pinned || result.removed !== false)) ||
+          (result.outcome === "unchanged" && result.pinned !== command.pinned)
+        ) {
+          throw new Error();
+        }
+        return result;
+      } catch {
+        throw createError();
+      }
+    },
+    async removeAutonomousSourcingTarget(
+      command: RemoveAutonomousSourcingTargetCommand,
+    ): Promise<RemoveAutonomousSourcingTargetResult> {
+      try {
+        const ids = readEditIdentifiers(command);
+        const rows = await execute`
+          select changed.outcome, changed.pinned, changed.removed,
+            changed.lock_version as "lockVersion",
+            changed.cancelled_search_count as "cancelledSearchCount",
+            changed.was_replayed as "wasReplayed"
+          from private.remove_autonomous_sourcing_target(
+            ${ids.memberId}::pg_catalog.uuid, ${ids.authUserId}::pg_catalog.uuid,
+            ${ids.roleId}::pg_catalog.uuid, ${ids.targetCompanyId}::pg_catalog.uuid,
+            ${ids.expectedLockVersion}::pg_catalog.int8,
+            ${ids.idempotencyKey}::pg_catalog.uuid,
+            ${ids.correlationId}::pg_catalog.uuid) as changed
+        `;
+        const result = readEditRow(rows, removeOutcomes, true);
+        // A removed company is never pinned.
+        if (
+          (result.outcome === "removed" ||
+            result.outcome === "replayed" ||
+            result.outcome === "unchanged") &&
+          (result.removed !== true || result.pinned !== false)
+        ) {
+          throw new Error();
+        }
+        return result;
+      } catch {
+        throw createError();
+      }
+    },
+    async restoreAutonomousSourcingTarget(
+      command: RestoreAutonomousSourcingTargetCommand,
+    ): Promise<RestoreAutonomousSourcingTargetResult> {
+      try {
+        const ids = readEditIdentifiers(command);
+        const rows = await execute`
+          select changed.outcome, changed.pinned, changed.removed,
+            changed.lock_version as "lockVersion",
+            changed.cancelled_search_count as "cancelledSearchCount",
+            changed.was_replayed as "wasReplayed"
+          from private.restore_autonomous_sourcing_target(
+            ${ids.memberId}::pg_catalog.uuid, ${ids.authUserId}::pg_catalog.uuid,
+            ${ids.roleId}::pg_catalog.uuid, ${ids.targetCompanyId}::pg_catalog.uuid,
+            ${ids.expectedLockVersion}::pg_catalog.int8,
+            ${ids.idempotencyKey}::pg_catalog.uuid,
+            ${ids.correlationId}::pg_catalog.uuid) as changed
+        `;
+        const result = readEditRow(rows, restoreOutcomes, false);
+        // A restored company is not removed, and is not pinned again.
+        if (
+          (result.outcome === "restored" ||
+            result.outcome === "replayed" ||
+            result.outcome === "unchanged") &&
+          result.removed !== false
+        ) {
+          throw new Error();
+        }
+        if (result.outcome === "restored" && result.pinned !== false) {
+          throw new Error();
+        }
+        return result;
       } catch {
         throw createError();
       }
