@@ -1,7 +1,6 @@
 import type {
   AutonomousSourcingStartBlocker,
   AutonomousSourcingStopReason,
-  AutonomousSourcingTargetStatusReason,
 } from "@provena/application";
 
 /** How the Role's latest cycle reads; a stop reason qualifies a finished one. */
@@ -23,28 +22,6 @@ export type AutonomousSourcingCycleView = Readonly<{
   costUsd: number;
 }>;
 
-export type AutonomousSourcingCompanyView = Readonly<{
-  targetCompanyId: string;
-  /** The Role Brain text the company came from. */
-  sourceText: string;
-}>;
-
-export type AutonomousSourcingIdentifiedCompanyView =
-  AutonomousSourcingCompanyView &
-    Readonly<{ name: string; domain: string | null }>;
-
-export type AutonomousSourcingUnidentifiedCompanyView =
-  AutonomousSourcingCompanyView &
-    Readonly<{ reason: AutonomousSourcingTargetStatusReason | null }>;
-
-export type AutonomousSourcingCompaniesView = Readonly<{
-  identified: readonly AutonomousSourcingIdentifiedCompanyView[];
-  unidentified: readonly AutonomousSourcingUnidentifiedCompanyView[];
-  pending: readonly AutonomousSourcingCompanyView[];
-  /** True when more companies qualified than the page lists. */
-  truncated: boolean;
-}>;
-
 /** What the Role page shows. Serialisable, for client components. */
 export type AutonomousSourcingRoleView = Readonly<{
   roleId: string;
@@ -55,7 +32,6 @@ export type AutonomousSourcingRoleView = Readonly<{
   startBlocker: AutonomousSourcingStartBlocker | null;
   cycle: AutonomousSourcingCycleView | null;
   spend: Readonly<{ monthUsd: number; monthlyCapUsd: number }>;
-  companies: AutonomousSourcingCompaniesView;
 }>;
 
 /** Unavailable is never drawn as an empty list: an honest empty list is a ready view with no companies. */

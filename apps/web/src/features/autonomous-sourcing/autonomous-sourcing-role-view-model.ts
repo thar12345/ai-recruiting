@@ -43,50 +43,13 @@ function toCycleView(
 }
 
 /**
- * Projects the application view into what the page draws. A company is
- * identified once it has a provider id (queued onward), not identified when the
- * lookup found none, and waiting while its lookup has not run.
+ * Projects the application view into what the Role header and cycle panel draw.
+ * The company list is a page of its own and is read separately.
  */
 export function toAutonomousSourcingRoleView(
   view: ApplicationRoleView,
 ): AutonomousSourcingRoleView {
-  const identified = [];
-  const unidentified = [];
-  const pending = [];
-  for (const target of view.targets) {
-    if (target.status === "pending_lookup") {
-      pending.push(
-        Object.freeze({
-          sourceText: target.sourceText,
-          targetCompanyId: target.targetCompanyId,
-        }),
-      );
-    } else if (target.status === "not_found" || target.status === "dropped") {
-      unidentified.push(
-        Object.freeze({
-          reason: target.statusReason,
-          sourceText: target.sourceText,
-          targetCompanyId: target.targetCompanyId,
-        }),
-      );
-    } else {
-      identified.push(
-        Object.freeze({
-          domain: target.domain,
-          name: target.name,
-          sourceText: target.sourceText,
-          targetCompanyId: target.targetCompanyId,
-        }),
-      );
-    }
-  }
   return Object.freeze({
-    companies: Object.freeze({
-      identified: Object.freeze(identified),
-      pending: Object.freeze(pending),
-      truncated: view.targetsTruncated,
-      unidentified: Object.freeze(unidentified),
-    }),
     companyName: view.role.companyName,
     cycle: view.cycle === null ? null : toCycleView(view.cycle),
     enabled: view.role.enabled,

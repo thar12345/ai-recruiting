@@ -1,0 +1,102 @@
+import type {
+  AutonomousSourcingTargetListCompany,
+  AutonomousSourcingTargetListView,
+} from "@provena/application";
+
+import type {
+  AutonomousSourcingCompaniesEmptyKey,
+  AutonomousSourcingCompaniesView,
+  AutonomousSourcingCompanyStatusView,
+  AutonomousSourcingListedCompanyView,
+} from "./autonomous-sourcing-companies-state";
+
+function statusOf(
+  company: AutonomousSourcingTargetListCompany,
+): AutonomousSourcingCompanyStatusView {
+  const base = {
+    cycleNumber: null,
+    profilesFound: null,
+    reason: null,
+  } as const;
+  if (company.excluded) return Object.freeze({ ...base, key: "excluded" });
+  if (company.status === "not_found" || company.status === "dropped") {
+    return Object.freeze({
+      ...base,
+      key: "notIdentified",
+      reason: company.statusReason,
+    });
+  }
+  if (company.status === "pending_lookup") {
+    return Object.freeze({ ...base, key: "awaitingLookup" });
+  }
+  const search = company.lastSearch;
+  // A search that was never sent spent nothing and found no one, so it reads as
+  // not searched.
+  if (search === null || search.status === "not_sent") {
+    return Object.freeze({ ...base, key: "notSearched" });
+  }
+  if (search.status === "planned" || search.status === "dispatched") {
+    return Object.freeze({
+      ...base,
+      cycleNumber: search.cycleNumber,
+      key: "searching",
+    });
+  }
+  if (search.status === "persisted") {
+    return Object.freeze({
+      ...base,
+      cycleNumber: search.cycleNumber,
+      key: "searched",
+      profilesFound: search.profilesFound,
+    });
+  }
+  return Object.freeze({
+    ...base,
+    cycleNumber: search.cycleNumber,
+    key: "searchFailed",
+  });
+}
+
+function toCompanyView(
+  company: AutonomousSourcingTargetListCompany,
+): AutonomousSourcingListedCompanyView {
+  return Object.freeze({
+    domain: company.domain,
+    lockVersion: company.lockVersion,
+    name: company.name,
+    pinned: company.pinned,
+    position: company.position,
+    sources: Object.freeze(
+      company.sources.map((source) =>
+        Object.freeze({ group: source.group, reason: source.reason }),
+      ),
+    ),
+    status: statusOf(company),
+    targetCompanyId: company.targetCompanyId,
+  });
+}
+
+function emptyKeyOf(
+  view: AutonomousSourcingTargetListView,
+): AutonomousSourcingCompaniesEmptyKey | null {
+  if (view.companies.length > 0) return null;
+  if (!view.enabled) return "off";
+  return view.cycleNumber === null ? "none" : "noCompanies";
+}
+
+/**
+ * Projects the application view into what the page draws. The order is the
+ * database's, the same one the cycle planner takes its companies in, so nothing
+ * here sorts. Each company's status is one sentence the screen words in text.
+ */
+export function toAutonomousSourcingCompaniesView(
+  view: AutonomousSourcingTargetListView,
+): AutonomousSourcingCompaniesView {
+  return Object.freeze({
+    companies: Object.freeze(view.companies.map(toCompanyView)),
+    cycleNumber: view.cycleNumber,
+    emptyKey: emptyKeyOf(view),
+    enabled: view.enabled,
+    truncated: view.truncated,
+  });
+}

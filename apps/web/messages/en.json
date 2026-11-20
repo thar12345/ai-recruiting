@@ -5338,26 +5338,51 @@
           "searches": "Searches"
         },
         "companies": {
-          "title": "Companies",
-          "description": "The companies named in the approved Role Brain, looked up once each.",
-          "groupTitle": "{group} ({count, number, integer})",
+          "description": "Every company the engine plans to search for this Role, in the order it takes them.",
+          "tableLabel": "Target companies in the order they are searched",
+          "columns": {
+            "position": "Order",
+            "company": "Company",
+            "group": "Group",
+            "reason": "Why it's listed",
+            "status": "Status"
+          },
+          "noWebsite": "No website",
+          "pinned": "Pinned",
+          "noGroup": "Not recorded",
+          "noReason": "No reason was recorded.",
+          "reasonWithGroup": "{group}: {reason}",
+          "truncated": "Showing the first {count, number, integer} companies. More exist than this list shows.",
+          "groups": {
+            "mentioned": "From the Role Brain",
+            "recommended": "Recommended",
+            "market": "From the market"
+          },
+          "status": {
+            "excluded": "Excluded. It won't be searched.",
+            "notIdentified": "Not identified. It won't be searched. {reason}",
+            "awaitingLookup": "Waiting to be looked up. The next cycle looks it up.",
+            "notSearched": "Not searched yet.",
+            "searching": "Searching now, in cycle {cycle, number, integer}.",
+            "searched": "Searched in cycle {cycle, number, integer}: {profiles, plural, =0 {no profiles found} one {# profile found} other {# profiles found}}.",
+            "searchFailed": "The last search, in cycle {cycle, number, integer}, didn't finish. The next cycle tries again."
+          },
           "empty": {
             "title": "No companies yet",
             "description": "Start a cycle to build the list from the target companies in the approved Role Brain."
           },
-          "identified": "Identified",
-          "identifiedHint": "Companies the provider confirmed. These can be searched.",
-          "notIdentified": "Not identified",
-          "notIdentifiedHint": "Companies the provider couldn't confirm. These are never searched.",
-          "pending": "Not looked up yet",
-          "pendingHint": "Companies waiting for a lookup. The next cycle looks them up.",
-          "tableLabel": "{group} companies",
-          "companyColumn": "Company",
-          "websiteColumn": "Website",
-          "textColumn": "From the Role Brain",
-          "reasonColumn": "Why it wasn't identified",
-          "noWebsite": "No website",
-          "truncated": "More companies exist than this list shows.",
+          "engineOff": {
+            "title": "Autonomous sourcing is off",
+            "description": "The engine searches no company while it is off. Switch it on from the Autonomous sourcing page."
+          },
+          "noCompanies": {
+            "title": "No companies planned",
+            "description": "The latest cycle listed no company. Check that the approved Role Brain names target companies."
+          },
+          "unavailable": {
+            "title": "Companies unavailable",
+            "description": "The company list couldn't be loaded, so nothing is shown. Reload the page, or try again in a moment."
+          },
           "reasons": {
             "no_match": "The provider found no company named in this text.",
             "lookup_failed": "The lookup failed.",

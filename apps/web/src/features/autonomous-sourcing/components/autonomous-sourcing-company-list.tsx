@@ -1,6 +1,8 @@
+import { BuildingIcon, CircleAlertIcon, PowerOffIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { BuildingIcon } from "lucide-react";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import {
   Empty,
   EmptyDescription,
@@ -17,156 +19,191 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type {
-  AutonomousSourcingCompaniesView,
-  AutonomousSourcingUnidentifiedCompanyView,
-} from "@/features/autonomous-sourcing/autonomous-sourcing-role-state";
+  AutonomousSourcingCompaniesEmptyKey,
+  AutonomousSourcingCompaniesState,
+  AutonomousSourcingCompanyStatusView,
+  AutonomousSourcingListedCompanyView,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-companies-state";
 
-type GroupKey = "identified" | "notIdentified" | "pending";
-
-function Reason({
-  reason,
-}: Readonly<{
-  reason: AutonomousSourcingUnidentifiedCompanyView["reason"];
-}>) {
+function Status({
+  status,
+}: Readonly<{ status: AutonomousSourcingCompanyStatusView }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
-  const key = reason ?? "unknown";
-  return t(`reasons.${key}`);
+  switch (status.key) {
+    case "notIdentified":
+      return t("status.notIdentified", {
+        reason: t(`reasons.${status.reason ?? "unknown"}`),
+      });
+    case "searching":
+    case "searchFailed":
+      return t(`status.${status.key}`, { cycle: status.cycleNumber ?? 0 });
+    case "searched":
+      return t("status.searched", {
+        cycle: status.cycleNumber ?? 0,
+        profiles: status.profilesFound ?? 0,
+      });
+    default:
+      return t(`status.${status.key}`);
+  }
 }
 
-function Group({
-  children,
-  count,
-  groupKey,
-}: Readonly<{
-  children: React.ReactNode;
-  count: number;
-  groupKey: GroupKey;
-}>) {
+function Groups({
+  company,
+}: Readonly<{ company: AutonomousSourcingListedCompanyView }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
-  const headingId = `autonomous-sourcing-companies-${groupKey}`;
-
+  if (company.sources.length === 0) {
+    return <span className="text-muted-foreground">{t("noGroup")}</span>;
+  }
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <div className="flex flex-col gap-0.5">
-        <h2
-          className="font-heading type-section-title font-semibold"
-          id={headingId}
-        >
-          {t("groupTitle", { count, group: t(groupKey) })}
-        </h2>
-        <p className="type-body text-muted-foreground">
-          {t(`${groupKey}Hint`)}
-        </p>
-      </div>
-      <div className="rounded-lg border bg-card">{children}</div>
-    </section>
+    <ul className="flex flex-wrap gap-1">
+      {company.sources.map((source) => (
+        <li key={source.group}>
+          <Badge variant="outline">{t(`groups.${source.group}`)}</Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Reasons({
+  company,
+}: Readonly<{ company: AutonomousSourcingListedCompanyView }>) {
+  const t = useTranslations("Product.AutonomousSourcing.role.companies");
+  if (company.sources.length === 0) {
+    return <span>{t("noReason")}</span>;
+  }
+  // With more than one group the reasons name theirs, so each reads on its own.
+  const named = company.sources.length > 1;
+  return (
+    <ul className="flex flex-col gap-1">
+      {company.sources.map((source) => (
+        <li key={source.group}>
+          {named
+            ? t("reasonWithGroup", {
+                group: t(`groups.${source.group}`),
+                reason: source.reason,
+              })
+            : source.reason}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Rows({
+  companies,
+}: Readonly<{ companies: readonly AutonomousSourcingListedCompanyView[] }>) {
+  const t = useTranslations("Product.AutonomousSourcing.role.companies");
+  return (
+    <Table scrollRegionLabel={t("tableLabel")}>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t("columns.position")}</TableHead>
+          <TableHead>{t("columns.company")}</TableHead>
+          <TableHead>{t("columns.group")}</TableHead>
+          <TableHead>{t("columns.reason")}</TableHead>
+          <TableHead>{t("columns.status")}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {companies.map((company) => (
+          <TableRow key={company.targetCompanyId}>
+            <TableCell className="align-top">{company.position}</TableCell>
+            <TableCell className="align-top whitespace-normal">
+              <div className="flex flex-col gap-1">
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium">{company.name}</span>
+                  {company.pinned ? (
+                    <Badge variant="secondary">{t("pinned")}</Badge>
+                  ) : null}
+                </span>
+                <span className="text-muted-foreground">
+                  {company.domain ?? t("noWebsite")}
+                </span>
+              </div>
+            </TableCell>
+            <TableCell className="align-top whitespace-normal">
+              <Groups company={company} />
+            </TableCell>
+            <TableCell className="align-top whitespace-normal text-muted-foreground">
+              <Reasons company={company} />
+            </TableCell>
+            <TableCell className="align-top whitespace-normal">
+              <Status status={company.status} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function EmptyState({
+  emptyKey,
+}: Readonly<{ emptyKey: AutonomousSourcingCompaniesEmptyKey }>) {
+  const t = useTranslations("Product.AutonomousSourcing.role.companies");
+  const copy =
+    emptyKey === "off"
+      ? "engineOff"
+      : emptyKey === "none"
+        ? "empty"
+        : "noCompanies";
+  const Icon = emptyKey === "off" ? PowerOffIcon : BuildingIcon;
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <Icon aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle>{t(`${copy}.title`)}</EmptyTitle>
+        <EmptyDescription>{t(`${copy}.description`)}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
   );
 }
 
 /**
- * The companies of the latest cycle, read-only: those the provider identified,
- * those it did not (with why), and those still waiting for their lookup.
+ * Every company the engine plans to search for the Role, read-only, in the order
+ * the cycle planner takes them. Group, reason and status are text, so no meaning
+ * rests on colour. A failed read is an alert, never an empty list.
  */
 export function AutonomousSourcingCompanyList({
-  companies,
-}: Readonly<{ companies: AutonomousSourcingCompaniesView }>) {
+  state,
+}: Readonly<{
+  state: Exclude<AutonomousSourcingCompaniesState, { status: "not_found" }>;
+}>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
-  const { identified, pending, truncated, unidentified } = companies;
 
-  if (identified.length + unidentified.length + pending.length === 0) {
+  if (state.status === "unavailable") {
     return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <BuildingIcon aria-hidden="true" />
-          </EmptyMedia>
-          <EmptyTitle>{t("empty.title")}</EmptyTitle>
-          <EmptyDescription>{t("empty.description")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <Alert variant="destructive">
+        <CircleAlertIcon aria-hidden="true" />
+        <AlertTitle>{t("unavailable.title")}</AlertTitle>
+        <AlertDescription>{t("unavailable.description")}</AlertDescription>
+      </Alert>
     );
   }
 
+  const { companies, emptyKey, enabled, truncated } = state.view;
+  if (emptyKey !== null) return <EmptyState emptyKey={emptyKey} />;
+
   return (
-    <div className="flex flex-col gap-6">
-      {identified.length === 0 ? null : (
-        <Group count={identified.length} groupKey="identified">
-          <Table
-            scrollRegionLabel={t("tableLabel", { group: t("identified") })}
-          >
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("companyColumn")}</TableHead>
-                <TableHead>{t("websiteColumn")}</TableHead>
-                <TableHead>{t("textColumn")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {identified.map((company) => (
-                <TableRow key={company.targetCompanyId}>
-                  <TableCell className="font-medium whitespace-normal">
-                    {company.name}
-                  </TableCell>
-                  <TableCell className="whitespace-normal text-muted-foreground">
-                    {company.domain ?? t("noWebsite")}
-                  </TableCell>
-                  <TableCell className="whitespace-normal text-muted-foreground">
-                    {company.sourceText}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Group>
+    <div className="flex flex-col gap-4">
+      <p className="type-body text-muted-foreground">{t("description")}</p>
+      {enabled ? null : (
+        <Alert>
+          <PowerOffIcon aria-hidden="true" />
+          <AlertTitle>{t("engineOff.title")}</AlertTitle>
+          <AlertDescription>{t("engineOff.description")}</AlertDescription>
+        </Alert>
       )}
-      {unidentified.length === 0 ? null : (
-        <Group count={unidentified.length} groupKey="notIdentified">
-          <Table
-            scrollRegionLabel={t("tableLabel", { group: t("notIdentified") })}
-          >
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("textColumn")}</TableHead>
-                <TableHead>{t("reasonColumn")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {unidentified.map((company) => (
-                <TableRow key={company.targetCompanyId}>
-                  <TableCell className="font-medium whitespace-normal">
-                    {company.sourceText}
-                  </TableCell>
-                  <TableCell className="whitespace-normal text-muted-foreground">
-                    <Reason reason={company.reason} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Group>
-      )}
-      {pending.length === 0 ? null : (
-        <Group count={pending.length} groupKey="pending">
-          <Table scrollRegionLabel={t("tableLabel", { group: t("pending") })}>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("textColumn")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pending.map((company) => (
-                <TableRow key={company.targetCompanyId}>
-                  <TableCell className="whitespace-normal">
-                    {company.sourceText}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Group>
-      )}
+      <div className="rounded-lg border bg-card">
+        <Rows companies={companies} />
+      </div>
       {truncated ? (
-        <p className="type-body text-muted-foreground">{t("truncated")}</p>
+        <p className="type-body text-muted-foreground">
+          {t("truncated", { count: companies.length })}
+        </p>
       ) : null}
     </div>
   );

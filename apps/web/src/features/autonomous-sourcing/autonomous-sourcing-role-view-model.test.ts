@@ -72,12 +72,6 @@ describe("microUsdToUsd", () => {
 describe("toAutonomousSourcingRoleView", () => {
   it("carries the Role, the blocker and the spend in dollars", () => {
     expect(toAutonomousSourcingRoleView(view())).toEqual({
-      companies: {
-        identified: [],
-        pending: [],
-        truncated: false,
-        unidentified: [],
-      },
       companyName: "Alpha Co",
       cycle: null,
       enabled: true,
@@ -133,78 +127,24 @@ describe("toAutonomousSourcingRoleView", () => {
     expect(projected.cycle?.stopReason).toBe("monthly_cap_reached");
   });
 
-  it("groups companies into identified, not identified and waiting, in order", () => {
+  it("leaves the company list to its own page, whatever the Role read holds", () => {
     const projected = toAutonomousSourcingRoleView(
       view({
         targets: [
-          target({
-            domain: "stripe.com",
-            name: "Stripe",
-            status: "queued",
-            targetCompanyId: "00000000-0000-4000-8000-000000000511",
-          }),
+          target({ name: "Stripe", status: "queued" }),
           target({
             sourceText: "Quill Data",
             status: "not_found",
             statusReason: "no_match",
             targetCompanyId: "00000000-0000-4000-8000-000000000512",
           }),
-          target({
-            sourceText: "Twin Co",
-            status: "dropped",
-            statusReason: "duplicate_company",
-            targetCompanyId: "00000000-0000-4000-8000-000000000513",
-          }),
-          target({
-            sourceText: "Next Co",
-            targetCompanyId: "00000000-0000-4000-8000-000000000514",
-          }),
-          target({
-            name: "Adyen",
-            sourceText: "Adyen",
-            status: "exhausted",
-            targetCompanyId: "00000000-0000-4000-8000-000000000515",
-          }),
         ],
         targetsTruncated: true,
       }),
     );
 
-    expect(projected.companies).toEqual({
-      identified: [
-        {
-          domain: "stripe.com",
-          name: "Stripe",
-          sourceText: "Stripe, payments",
-          targetCompanyId: "00000000-0000-4000-8000-000000000511",
-        },
-        {
-          domain: null,
-          name: "Adyen",
-          sourceText: "Adyen",
-          targetCompanyId: "00000000-0000-4000-8000-000000000515",
-        },
-      ],
-      pending: [
-        {
-          sourceText: "Next Co",
-          targetCompanyId: "00000000-0000-4000-8000-000000000514",
-        },
-      ],
-      truncated: true,
-      unidentified: [
-        {
-          reason: "no_match",
-          sourceText: "Quill Data",
-          targetCompanyId: "00000000-0000-4000-8000-000000000512",
-        },
-        {
-          reason: "duplicate_company",
-          sourceText: "Twin Co",
-          targetCompanyId: "00000000-0000-4000-8000-000000000513",
-        },
-      ],
-    });
+    expect(projected).not.toHaveProperty("companies");
+    expect(JSON.stringify(projected)).not.toContain("Quill Data");
   });
 
   it("returns a frozen view with no cost per company", () => {
@@ -212,7 +152,6 @@ describe("toAutonomousSourcingRoleView", () => {
       view({ targets: [target({ lookupCostMicroUsd: 7_000 })] }),
     );
     expect(Object.isFrozen(projected)).toBe(true);
-    expect(Object.isFrozen(projected.companies.pending)).toBe(true);
     expect(JSON.stringify(projected)).not.toContain("7000");
   });
 });

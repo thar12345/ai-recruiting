@@ -74,12 +74,6 @@ describe("loadAutonomousSourcingRoleData", () => {
     await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toEqual({
       status: "ready",
       view: {
-        companies: {
-          identified: [],
-          pending: [],
-          truncated: false,
-          unidentified: [],
-        },
         companyName: "Alpha Co",
         cycle: null,
         enabled: true,
