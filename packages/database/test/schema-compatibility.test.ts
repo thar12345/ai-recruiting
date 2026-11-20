@@ -762,8 +762,13 @@ describe("schema compatibility", () => {
     // worker build writes a decision or reads a result status it did not already
     // know, and an older build never calls the doors, so the worker minimum and
     // the ledger floor stay put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120060438");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120060438");
+    // The candidacy origin reads add three web-only doors that copy the
+    // Candidates list, the candidate detail and the Ready pool reads with an
+    // `origin` key. The older doors keep their shape, so deployed builds still
+    // read them and the ledger floor stays. The new web build calls the new
+    // doors, so its minimum moves; the worker calls none.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120100743");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120100743");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
