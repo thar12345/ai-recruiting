@@ -271,10 +271,13 @@ test.describe("reviewing the autonomous sourcing queue", () => {
       },
     ]);
     expect(evidence.candidacies).toEqual([]);
-    expect(evidence.resultStatuses).toEqual([
-      { fullName: strong.fullName, status: "rejected" },
-      { fullName: maybe.fullName, status: "queued" },
-    ]);
+    // The evidence is listed by name, so the order is the names' own.
+    expect(evidence.resultStatuses).toEqual(
+      [
+        { fullName: strong.fullName, status: "rejected" },
+        { fullName: maybe.fullName, status: "queued" },
+      ].sort((left, right) => left.fullName.localeCompare(right.fullName)),
+    );
   });
 
   test("changes a rejection into an approval by a new decision", async ({
