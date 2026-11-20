@@ -926,6 +926,21 @@ export {
   type AutonomousSourcingStoredPersona,
 } from "./autonomous-sourcing/persona.ts";
 export {
+  autonomousProfileTexts,
+  autonomousSourcingReadings,
+  autonomousSourcingVerdicts,
+  boundAutonomousVerdict,
+  evidenceAppearsInProfile,
+  type AutonomousSourcingAntiPatternAnswer,
+  type AutonomousSourcingMustHaveAnswer,
+  type AutonomousSourcingReading,
+  type AutonomousSourcingStoredAntiPatternHit,
+  type AutonomousSourcingStoredReading,
+  type AutonomousSourcingVerdict,
+  type BoundAutonomousVerdict,
+  type BoundAutonomousVerdictInput,
+} from "./autonomous-sourcing/verdict.ts";
+export {
   candidateCareerFigures,
   type CandidateCareerFigures,
 } from "./candidate-career.ts";
