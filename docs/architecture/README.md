@@ -8,35 +8,36 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 
 ## Reading order
 
-| Page                                                                 | Covers                                                                                  |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [system-overview.md](system-overview.md)                             | Layout, dependency direction, runtime topology, request lifecycle, enforced principles. |
-| [data-model.md](data-model.md)                                       | Entity map, state machines, conventions, domain invariants, personal data.              |
-| [database-access.md](database-access.md)                             | Roles, doors, RLS, concurrency, client, schema revisions, migrations.                   |
-| [background-jobs.md](background-jobs.md)                             | Outbox, Inngest runtime, leases, provider effects, webhook inbox.                       |
-| [background-functions.md](background-functions.md)                   | Inventory of every Inngest function.                                                    |
-| [roles-companies-and-brains.md](roles-companies-and-brains.md)       | Members, Companies, Roles, both Brains, tasks, settings, seed data.                     |
-| [sourcing.md](sourcing.md)                                           | Sourcing flow, checklist model, strategy versions, data sources.                        |
-| [sourcing-chat.md](sourcing-chat.md)                                 | Chat agent, tools, grounding, admission.                                                |
-| [sourcing-runs.md](sourcing-runs.md)                                 | Scans, company facts, judgement, continuation, review.                                  |
-| [autonomous-sourcing.md](autonomous-sourcing.md)                     | Beta switch per Role, policy row, engine tables, readiness rule.                        |
-| [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md)         | Manual cycle, start blockers, target build, lookup fence, cost and caps.                |
-| [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md)   | Persona agent, shape, age and gender screen, attempt fence, reuse, Searches page.       |
-| [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md)   | Exa search per persona, persona check, search fence, persist, caps and wait rule.       |
-| [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md) | Judge per profile, verdict rules, input, batch fence, reserve, not judged.              |
-| [autonomous-sourcing-review.md](autonomous-sourcing-review.md)       | Review queue, approve into the Ready pool, reject, never-edited decisions, publish.     |
-| [ai-platform.md](ai-platform.md)                                     | Capabilities, prompt versioning, adapter pattern, cost, evaluation, gating.             |
-| [agent-chat.md](agent-chat.md)                                       | Agent chat turn and limits, storage and retention, tools, approvals, audit trail.       |
-| [outreach-and-sending.md](outreach-and-sending.md)                   | Ready pool to delivery, tables, policy, gates, suppression, enrichment.                 |
-| [sending-authority.md](sending-authority.md)                         | Authority layers, scoped acceptance, provider execution, webhooks, observation.         |
-| [triage.md](triage.md)                                               | Inbound reply to decision, thread model, classification, gates.                         |
-| [triage-replies.md](triage-replies.md)                               | Reply drafting and the outbound reply send.                                             |
-| [slack-client-approval.md](slack-client-approval.md)                 | Slack topology, ingress, fail-closed decisions, cards and threads.                      |
-| [web-application.md](web-application.md)                             | App Router, authentication, feature modules, design system, deploy.                     |
-| [providers-and-integrations.md](providers-and-integrations.md)       | Provider inventory, ports and adapters, validation, credentials.                        |
-| [operations-and-infrastructure.md](operations-and-infrastructure.md) | Hosting, CI, release, backups, observability, local stack.                              |
-| [releases.md](releases.md)                                           | Batch state, staging observation, promotion, maintenance and rollback.                  |
-| [testing-and-quality-gates.md](testing-and-quality-gates.md)         | Test layers, testkit, provider-free principle, command contract.                        |
+| Page                                                                   | Covers                                                                                  |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| [system-overview.md](system-overview.md)                               | Layout, dependency direction, runtime topology, request lifecycle, enforced principles. |
+| [data-model.md](data-model.md)                                         | Entity map, state machines, conventions, domain invariants, personal data.              |
+| [database-access.md](database-access.md)                               | Roles, doors, RLS, concurrency, client, schema revisions, migrations.                   |
+| [background-jobs.md](background-jobs.md)                               | Outbox, Inngest runtime, leases, provider effects, webhook inbox.                       |
+| [background-functions.md](background-functions.md)                     | Inventory of every Inngest function.                                                    |
+| [roles-companies-and-brains.md](roles-companies-and-brains.md)         | Members, Companies, Roles, both Brains, tasks, settings, seed data.                     |
+| [sourcing.md](sourcing.md)                                             | Sourcing flow, checklist model, strategy versions, data sources.                        |
+| [sourcing-chat.md](sourcing-chat.md)                                   | Chat agent, tools, grounding, admission.                                                |
+| [sourcing-runs.md](sourcing-runs.md)                                   | Scans, company facts, judgement, continuation, review.                                  |
+| [autonomous-sourcing.md](autonomous-sourcing.md)                       | Beta switch per Role, policy row, engine tables, readiness rule.                        |
+| [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md)           | Manual cycle, start blockers, target build, lookup fence, cost and caps.                |
+| [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md)     | Persona agent, shape, age and gender screen, attempt fence, reuse, Searches page.       |
+| [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md)     | Exa search per persona, persona check, search fence, persist, caps and wait rule.       |
+| [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md) | Role exclusion list, match rule, where it is enforced, add and lift doors.              |
+| [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md)   | Judge per profile, verdict rules, input, batch fence, reserve, not judged.              |
+| [autonomous-sourcing-review.md](autonomous-sourcing-review.md)         | Review queue, approve into the Ready pool, reject, never-edited decisions, publish.     |
+| [ai-platform.md](ai-platform.md)                                       | Capabilities, prompt versioning, adapter pattern, cost, evaluation, gating.             |
+| [agent-chat.md](agent-chat.md)                                         | Agent chat turn and limits, storage and retention, tools, approvals, audit trail.       |
+| [outreach-and-sending.md](outreach-and-sending.md)                     | Ready pool to delivery, tables, policy, gates, suppression, enrichment.                 |
+| [sending-authority.md](sending-authority.md)                           | Authority layers, scoped acceptance, provider execution, webhooks, observation.         |
+| [triage.md](triage.md)                                                 | Inbound reply to decision, thread model, classification, gates.                         |
+| [triage-replies.md](triage-replies.md)                                 | Reply drafting and the outbound reply send.                                             |
+| [slack-client-approval.md](slack-client-approval.md)                   | Slack topology, ingress, fail-closed decisions, cards and threads.                      |
+| [web-application.md](web-application.md)                               | App Router, authentication, feature modules, design system, deploy.                     |
+| [providers-and-integrations.md](providers-and-integrations.md)         | Provider inventory, ports and adapters, validation, credentials.                        |
+| [operations-and-infrastructure.md](operations-and-infrastructure.md)   | Hosting, CI, release, backups, observability, local stack.                              |
+| [releases.md](releases.md)                                             | Batch state, staging observation, promotion, maintenance and rollback.                  |
+| [testing-and-quality-gates.md](testing-and-quality-gates.md)           | Test layers, testkit, provider-free principle, command contract.                        |
 
 ## Where things live
 

@@ -104,8 +104,11 @@ judged judgement and a profile snapshot that is not redacted. Strong results com
 first, then the oldest judgement, then the result id. A person who is on the
 company's do-not-contact list now, or who already has a candidacy for the Role, is
 left out and counted in the summary as `suppressedCount` or `inPipelineCount`.
-Each card reads the Role Brain text of the judgement's own pinned version, never a
-newer draft.
+An undecided result of a company an active Role exclusion covers is left out and
+not counted, and the summary keeps its keys. A decided card stays listed, but its
+`canApprove` is false while its company is excluded. Each card reads the Role Brain
+text of the judgement's own pinned version, never a newer draft. Lifting the
+exclusion brings the cards back. See [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).
 
 ## Approve
 
@@ -123,7 +126,8 @@ newer draft.
 5. Re-read the idempotency record, the current decision and the latest judged
    judgement. The current decision is the one no other decision supersedes.
 6. Refuse with `already_approved`, `state_conflict` for a stale expected decision,
-   or `not_reviewable`.
+   or `not_reviewable`. A result whose company an active Role exclusion covers is
+   `not_reviewable`, for a first approval and a re-approval alike.
 7. Refuse with `suppressed` when `private.find_person_suppression` answers, and
    with `already_in_pipeline` when a candidacy exists for the Role and person. A
    refusal removes the subjects it created and stores no idempotency record.

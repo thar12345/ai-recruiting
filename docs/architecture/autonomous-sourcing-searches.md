@@ -74,9 +74,13 @@ Otherwise it settles what a lapsed lease left in flight, records pending persona
 as `not_reached`, and on the first claim plans once.
 
 - One `planned` search is written for each `ready` persona whose company is still
-  `queued` and not removed, by persona rank, up to the pinned policy's
-  `companies_per_cycle`. The cycle becomes `searching` and `searches_planned_at`
+  `queued`, not removed and not covered by an active Role exclusion, by persona
+  rank, up to the pinned policy's `companies_per_cycle`. The cycle becomes `searching` and `searches_planned_at`
   is set.
+- A Member's exclusion of a company with a `planned` search settles that search as
+  `not_sent` with `company_excluded` and no cost, under its row lock, so the dispatch
+  door finds it settled. A dispatched, persisted, failed or ambiguous search is left
+  alone. See [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).
 - It returns the planned searches with the company name, domain, provider id,
   persona and `numResults`, which is the policy's `profiles_per_company` and at
   most 100. Exa has no next page, so a call is one page.

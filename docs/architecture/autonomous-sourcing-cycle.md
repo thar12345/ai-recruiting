@@ -127,8 +127,13 @@ sets `started_at` and builds the targets. It reads only the pinned version's
   removal survives every later cycle.
 - A new key is inserted as a `mentioned` company `pending_lookup`.
 - The claim returns the pinned version's companies that are `pending_lookup`, not
-  removed, and have no lookup other than `not_sent`, each with the text to send, at
-  most 200 characters. A removed company is never looked up.
+  removed, not covered by an active Role exclusion, and have no lookup other than
+  `not_sent`, each with the text to send, at most 200 characters. A removed or
+  excluded company is never looked up.
+- `private.begin_autonomous_sourcing_target_lookup` answers `not_found` for a company
+  an exclusion covers and writes no lookup row, so an exclusion made after the claim
+  still stops the paid call. The worker treats `not_found` as handled. See
+  [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).
 - The claim then calls `private.record_autonomous_sourcing_mentioned_sources`,
   which rebuilds the same item list and upserts one `mentioned` source per target
   the version lists. The reason is the item text, the ordinal is the place in the

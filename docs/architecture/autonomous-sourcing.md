@@ -58,6 +58,7 @@ stay inside one Role.
 | `app.autonomous_sourcing_settings`               | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`.                                                                                                                                                         | `enabled`, plus a `pause_reason` that needs `enabled`                            |
 | `app.autonomous_sourcing_target_companies`       | Companies to search for a Role, by `source_group` mentioned, recommended or market. `rank` orders the lookup queue only. A Member pins (`pinned`, `pinned_at`, `pinned_by_member_id`) or removes (`excluded`, `removed_at`, `removed_by_member_id`) a company. | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`     |
 | `app.autonomous_sourcing_target_company_sources` | Why a company is listed: one row per company and group, with the reason shown, its place in the group and, for a mentioned row, the Role Brain item.                                                                                                           | none                                                                             |
+| `app.autonomous_sourcing_exclusions`             | Companies the engine never searches for a Role: the client's own and any a Member excludes. See [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).                                                                                        | active, or lifted with `lifted_at`                                               |
 | `app.autonomous_sourcing_cycles`                 | One run of the engine. Records `policy_version_id`, cost and counts.                                                                                                                                                                                           | `queued`, `planning`, `searching`, `judging`, `reviewing`, `completed`, `failed` |
 | `app.autonomous_sourcing_persona_versions`       | Search persona per target company. Immutable; a change is a new version. Records its cycle and Role Brain version.                                                                                                                                             | none                                                                             |
 | `app.autonomous_sourcing_cycle_personas`         | What a cycle did about each planned company: reused, wrote, skipped or never reached a persona.                                                                                                                                                                | `pending`, `drafting`, `ready`, `skipped`, `not_reached`                         |
@@ -84,7 +85,8 @@ Constraints that carry the design:
 - On a target company `pinned` is true exactly when `pinned_at` is set, `excluded`
   is true exactly when `removed_at` is set, the two `*_by_member_id` columns are
   set only with their flag, and a removed company is never pinned. Only the target
-  edit doors write these columns. The cycle claim's upsert never touches them.
+  edit doors write these columns. The cycle claim's upsert never touches them. The
+  Role exclusion list never writes them either.
 
 ## Policy row
 
@@ -122,6 +124,9 @@ points at the fixed seed id, so a restore still finds it.
 | `private.remove_autonomous_sourcing_target`            | `provena_web` | Remove a company and settle its planned searches as not sent.          |
 | `private.restore_autonomous_sourcing_target`           | `provena_web` | Bring a removed company back, unpinned.                                |
 | `private.edit_autonomous_sourcing_target`              | none          | The one edit the three doors above call.                               |
+| `private.load_autonomous_sourcing_exclusions`          | `provena_web` | A Role's active exclusions and which one covers each listed company.   |
+| `private.add_autonomous_sourcing_exclusion`            | `provena_web` | Exclude a listed company or a typed name.                              |
+| `private.lift_autonomous_sourcing_exclusion`           | `provena_web` | Stop excluding a company.                                              |
 
 The Role page and cycle doors are in
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md), and the review doors in
@@ -153,9 +158,11 @@ Any active Member may switch any Role. There is no per-Company Member scope.
    and no audit row. This check precedes the lock version compare, so a stale
    repeat is never a conflict.
 8. When the lock version differs, return `state_conflict`.
-9. Upsert the settings row, clear the pause and add one to `lock_version`. Write
-   one `autonomous_sourcing.enabled` or `autonomous_sourcing.disabled` audit row
-   with the before and after state, and a 24 hour idempotency record.
+9. Upsert the settings row, clear the pause and add one to `lock_version`. When
+   switching on, call `private.record_autonomous_sourcing_client_exclusion`, which
+   writes or refreshes the Role's own Company as its exclusion with no provider
+   call. Write one `autonomous_sourcing.enabled` or `autonomous_sourcing.disabled`
+   audit row with the before and after state, and a 24 hour idempotency record.
 
 Switching off is always allowed. The readiness rule gates switching on only.
 
@@ -248,6 +255,9 @@ field is `invalid` before a Member is read or a database opened.
 
 One status region says what the last edit did. Each menu item keeps one
 idempotency key while its answer is unknown, so a retry repeats the request.
+
+The row menu also offers Exclude from this Role, and the page ends with the
+Exclusions section. Both are described in [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).
 
 ## Known gaps
 
