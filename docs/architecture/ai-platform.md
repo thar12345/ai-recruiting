@@ -22,8 +22,8 @@ effort. See each adapter for its limits.
 | `company_brain_generation`      | `company-brain/openai-company-brain.ts`               | `runCompanyBrainGeneration` in `company-brain-generation.ts`               | `company-brain-research.ts`                            | `generate-company-brain-v1` (`company-brain.generate.requested.v1`)           | Key.                                                   |
 | `campaign_copy_generation`      | `campaign-copy/openai-campaign-copy.ts`               | `runCampaignCopyDraft` in `campaign-copy-draft.ts`                         | `campaign-copy-draft.ts`                               | `draft-campaign-copy-v1` (`campaign-copy.draft.requested.v1`)                 | Key.                                                   |
 | `reply_classification`          | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`                     | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)                | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
-| `autonomous_sourcing_persona`   | `autonomous-sourcing/openai-persona-agent.ts`         | `runAutonomousSourcingPersonaStep` in `autonomous-sourcing-persona.ts`     | `autonomous-sourcing-persona.ts`                       | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`) | Key and an active prompt row. Seeded inactive.         |
-| `autonomous_sourcing_judgement` | `autonomous-sourcing/openai-profile-judge.ts`         | `runAutonomousSourcingJudgementStep` in `autonomous-sourcing-judgement.ts` | `autonomous-sourcing-judgement.ts`                     | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`) | Key and an active prompt row. Seeded inactive.         |
+| `autonomous_sourcing_persona`   | `autonomous-sourcing/openai-persona-agent.ts`         | `runAutonomousSourcingPersonaStep` in `autonomous-sourcing-persona.ts`     | `autonomous-sourcing-persona.ts`                       | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`) | Key and an active row. Activated by migration.         |
+| `autonomous_sourcing_judgement` | `autonomous-sourcing/openai-profile-judge.ts`         | `runAutonomousSourcingJudgementStep` in `autonomous-sourcing-judgement.ts` | `autonomous-sourcing-judgement.ts`                     | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`) | Key and an active row. Activated by migration.         |
 | `triage_submission_note`        | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                                  | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`)           | Same as classifier.                                    |
 | `triage_reply_draft`            | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                                          | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                                   | Same as classifier. Prompt row can be seeded inactive. |
 
@@ -407,14 +407,19 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   persona prompt that marks what was added and what came from the Role Brain,
   with the same transport. Only version 11 matches the brief and question tools.
   Activating one is a reviewed rollout; the others stay inactive.
-- `autonomous_sourcing_persona` has one seeded, inactive version. The cycle job
-  checks for an active row first and ends as `persona_prompt_unavailable` before
-  any lookup or call. A missing key selects the twin that fails closed with
-  `configuration_unavailable`, and the stage stops.
-- `autonomous_sourcing_judgement` has one seeded, inactive version, on `gpt-6-sol`
-  at medium effort. The cycle job pins the active row at its start and ends as
-  `judge_prompt_unavailable` before any lookup, persona or search is paid for.
-  A missing key selects the twin that fails closed with `configuration_unavailable`.
+- `autonomous_sourcing_persona` has one version, seeded inactive with its doors
+  and activated by a later migration that re-checks the model, effort and both
+  digests first. The cycle job checks for an active row first and, when none is
+  active, ends as `persona_prompt_unavailable` before any lookup or call.
+  Retirement is one-way, so that is also where a rollback ends. A missing key
+  selects the twin that fails closed with `configuration_unavailable`, and the
+  stage stops.
+- `autonomous_sourcing_judgement` has one version, on `gpt-6-sol` at medium
+  effort, seeded inactive with its doors and activated by a migration after the
+  persona's, with the same digest check. The cycle job pins the active row at its
+  start and, when none is active, ends as `judge_prompt_unavailable` before any
+  lookup, persona or search is paid for. A missing key selects the twin that
+  fails closed with `configuration_unavailable`.
   The answer is validated and bounded in code, and its stored quotes are personal
   data classified with the profile snapshot.
 - Prompt activation is the remaining gate. No active row returns
