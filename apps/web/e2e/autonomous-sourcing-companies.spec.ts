@@ -85,6 +85,7 @@ test.describe("the Companies section of a Role", () => {
       companies.columns.group,
       companies.columns.reason,
       companies.columns.status,
+      companies.columns.actions,
     ]);
     const names = fixture.listedNames;
     await expect(rows(page)).toHaveCount(6);
@@ -93,8 +94,8 @@ test.describe("the Companies section of a Role", () => {
       names.searched,
       names.notSearched,
       names.notIdentified,
-      names.excluded,
       names.waiting,
+      names.excluded,
     ];
     for (const [index, name] of order.entries()) {
       const row = rows(page).nth(index);
@@ -104,7 +105,7 @@ test.describe("the Companies section of a Role", () => {
 
     // The pinned company leads, and says so in a word.
     const pinned = rows(page).nth(0);
-    await expect(pinned).toContainText(companies.pinned);
+    await expect(pinned).toContainText(companies.badges.pinned);
     await expect(pinned).toContainText(companies.groups.mentioned);
     await expect(pinned).toContainText(names.pinned);
     await expect(pinned).toContainText(companies.status.notSearched);
@@ -133,10 +134,11 @@ test.describe("the Companies section of a Role", () => {
     await expect(rows(page).nth(3)).toContainText(
       `${companies.status.notIdentified.replace(" {reason}", "")} ${companies.reasons.no_match}`,
     );
-    await expect(rows(page).nth(4)).toContainText(companies.status.excluded);
-    await expect(rows(page).nth(5)).toContainText(
+    await expect(rows(page).nth(4)).toContainText(
       companies.status.awaitingLookup,
     );
+    await expect(rows(page).nth(5)).toContainText(companies.badges.removed);
+    await expect(rows(page).nth(5)).toContainText(companies.status.removed);
   });
 
   test("shows the engine-off note above the list when autonomous sourcing is off", async ({

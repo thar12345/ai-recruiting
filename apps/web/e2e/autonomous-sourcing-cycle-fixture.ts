@@ -923,10 +923,12 @@ async function insertListedTarget(
     `insert into app.autonomous_sourcing_target_companies (
        id, role_id, name, domain, provider_company_id, source_group, source_text,
        source_key, mentioned_in_role_brain_version_id, rank, status, status_reason,
-       pinned, excluded
+       pinned, excluded, pinned_at, removed_at
      ) values ($1::uuid, $2::uuid, $3::text, $4::text, $5::text, 'mentioned',
        $3::text, $6::text, $7::uuid, $8::integer, $9::text, $10::text,
-       $11::boolean, $12::boolean)`,
+       $11::boolean, $12::boolean,
+       case when $11::boolean then now() end,
+       case when $12::boolean then now() end)`,
     [
       targetId,
       roleId,
@@ -1110,5 +1112,259 @@ export async function createAutonomousSourcingCompaniesFixture(
       offEmptyRole: offEmpty.role,
       offRole: off.role,
     });
+  });
+}
+
+export type AutonomousSourcingCompanyEditsFixture = Readonly<{
+  /** On, with a finished cycle and four queued companies, none pinned. */
+  pinRole: AutonomousSourcingRole;
+  /** The companies of `pinRole`, in the order the page must show them. */
+  pinNames: readonly [string, string, string, string];
+  /**
+   * On, with a cycle that is searching: a search planned and not sent for one
+   * company, one already dispatched for another, and a third with none.
+   */
+  searchRole: AutonomousSourcingRole;
+  searchNames: Readonly<{
+    dispatched: string;
+    planned: string;
+    unsearched: string;
+  }>;
+  /** On, with a finished cycle and two queued companies, for two tabs. */
+  conflictRole: AutonomousSourcingRole;
+  conflictNames: readonly [string, string];
+  /** On, with a finished cycle and three queued companies, for a phone. */
+  phoneRole: AutonomousSourcingRole;
+  phoneNames: readonly [string, string, string];
+}>;
+
+/** One search of a cycle, as the worker would leave it in the given state. */
+async function insertSearchFor(
+  owner: Client,
+  input: Readonly<{
+    cycleId: string;
+    personaId: string;
+    roleId: string;
+    status: "planned" | "dispatched";
+    targetId: string;
+  }>,
+): Promise<void> {
+  await owner.query(
+    `insert into app.autonomous_sourcing_searches (
+       role_id, cycle_id, target_company_id, persona_version_id, status,
+       query_text, num_results, dispatched_at
+     ) select $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text,
+         case when $5::text = 'dispatched' then 'Staff Engineer at ' || target_row.name end,
+         case when $5::text = 'dispatched' then 12 end,
+         case when $5::text = 'dispatched' then pg_catalog.now() end
+       from app.autonomous_sourcing_target_companies as target_row
+      where target_row.id = $3::uuid`,
+    [
+      input.roleId,
+      input.cycleId,
+      input.targetId,
+      input.personaId,
+      input.status,
+    ],
+  );
+}
+
+/**
+ * Four Roles of the shared Company for the Companies edit stories. Each story
+ * edits its own Role, because an edit changes the list the next story would read.
+ * The rows are what the worker would leave; its own pgTAP file proves the doors.
+ */
+export async function createAutonomousSourcingCompanyEditsFixture(
+  memberId: string,
+): Promise<AutonomousSourcingCompanyEditsFixture> {
+  return withMigrator(async (owner) => {
+    sharedCompany ??= insertCompany(owner, memberId, true);
+    const company = await sharedCompany.catch((error: unknown) => {
+      sharedCompany = undefined;
+      throw error;
+    });
+    const newRole = async (
+      label: string,
+      names: readonly string[],
+      cycle: "completed" | "searching",
+    ) => {
+      const created = await insertRole(
+        owner,
+        memberId,
+        company.companyId,
+        label,
+        "active",
+        "approved",
+      );
+      await addTargetCompanies(owner, memberId, created.roleId, names);
+      const version = await owner.query<{ versionId: string }>(
+        `select latest_approved_version_id as "versionId"
+           from app.role_brains where role_id = $1::uuid`,
+        [created.roleId],
+      );
+      const versionId = version.rows[0]?.versionId;
+      if (versionId === undefined)
+        throw new Error("The Role has no approved Brain");
+      await switchOn(owner, memberId, created.roleId);
+      const cycleId = await insertCycle(
+        owner,
+        memberId,
+        created.roleId,
+        cycle,
+        0,
+      );
+      const targetIds: string[] = [];
+      for (const [index, name] of names.entries()) {
+        targetIds.push(
+          await insertListedTarget(owner, created.roleId, versionId, {
+            name,
+            ordinal: index + 1,
+            status: "queued",
+          }),
+        );
+      }
+      return { created, cycleId, targetIds, versionId };
+    };
+
+    const pinNames = [
+      "Larch Synthetic",
+      "Maple Synthetic",
+      "Nettle Synthetic",
+      "Olive Synthetic",
+    ] as const;
+    const pin = await newRole("Edits Pin Role", pinNames, "completed");
+
+    const searchNames = Object.freeze({
+      dispatched: "Quince Synthetic",
+      planned: "Rowan Synthetic",
+      unsearched: "Sumac Synthetic",
+    });
+    const search = await newRole(
+      "Edits Search Role",
+      [searchNames.planned, searchNames.dispatched, searchNames.unsearched],
+      "searching",
+    );
+    await owner.query(
+      `update app.autonomous_sourcing_cycles
+          set personas_planned_at = pg_catalog.now(),
+              searches_planned_at = pg_catalog.now()
+        where id = $1::uuid`,
+      [search.cycleId],
+    );
+    for (const [index, status] of (
+      ["planned", "dispatched"] as const
+    ).entries()) {
+      const targetId = search.targetIds[index]!;
+      const provider = await owner.query<{ providerId: string }>(
+        `select provider_company_id as "providerId"
+           from app.autonomous_sourcing_target_companies where id = $1::uuid`,
+        [targetId],
+      );
+      const personaId = await insertAgentPersona(owner, {
+        cycleId: search.cycleId,
+        providerCompanyId: provider.rows[0]?.providerId ?? "",
+        roleId: search.created.roleId,
+        targetId,
+        titles: ["Staff Engineer"],
+        versionId: search.versionId,
+        versionNumber: 1,
+      });
+      await owner.query(
+        `insert into app.autonomous_sourcing_cycle_personas (
+           role_id, cycle_id, target_company_id, rank, status, persona_version_id,
+           settled_at
+         ) values ($1::uuid, $2::uuid, $3::uuid, $4::integer, 'ready', $5::uuid,
+           pg_catalog.now())`,
+        [search.created.roleId, search.cycleId, targetId, index + 1, personaId],
+      );
+      await insertSearchFor(owner, {
+        cycleId: search.cycleId,
+        personaId,
+        roleId: search.created.roleId,
+        status,
+        targetId,
+      });
+    }
+
+    const conflictNames = ["Tamarack Synthetic", "Umber Synthetic"] as const;
+    const conflict = await newRole(
+      "Edits Conflict Role",
+      conflictNames,
+      "completed",
+    );
+    const phoneNames = [
+      "Vetch Synthetic",
+      "Willow Synthetic",
+      "Yarrow Synthetic",
+    ] as const;
+    const phone = await newRole("Edits Phone Role", phoneNames, "completed");
+
+    return Object.freeze({
+      conflictNames,
+      conflictRole: conflict.created,
+      phoneNames,
+      phoneRole: phone.created,
+      pinNames,
+      pinRole: pin.created,
+      searchNames,
+      searchRole: search.created,
+    });
+  });
+}
+
+export type AutonomousSourcingCompanyEvidence = ReadonlyMap<
+  string,
+  Readonly<{
+    pinned: boolean;
+    removed: boolean;
+    /** Each search of the company, oldest cycle first. */
+    searches: readonly Readonly<{
+      costMicroUsd: number;
+      failureReason: string | null;
+      status: string;
+    }>[];
+  }>
+>;
+
+/** What the database holds for each company of a Role, by name. */
+export async function readAutonomousSourcingCompanyEvidence(
+  roleId: string,
+): Promise<AutonomousSourcingCompanyEvidence> {
+  return withMigrator(async (owner) => {
+    const rows = await owner.query<{
+      name: string;
+      pinned: boolean;
+      removed: boolean;
+      searches: readonly {
+        costMicroUsd: number;
+        failureReason: string | null;
+        status: string;
+      }[];
+    }>(
+      `select target_row.name, target_row.pinned,
+              (target_row.excluded and target_row.removed_at is not null) as removed,
+              coalesce((
+                select pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+                  'status', search_row.status,
+                  'failureReason', search_row.failure_reason,
+                  'costMicroUsd', search_row.cost_micro_usd)
+                  order by search_row.created_at)
+                from app.autonomous_sourcing_searches as search_row
+                where search_row.target_company_id = target_row.id), '[]'::jsonb)
+                as searches
+         from app.autonomous_sourcing_target_companies as target_row
+        where target_row.role_id = $1::uuid`,
+      [roleId],
+    );
+    return new Map(
+      rows.rows.map((row) => [
+        row.name,
+        Object.freeze({
+          pinned: row.pinned,
+          removed: row.removed,
+          searches: row.searches,
+        }),
+      ]),
+    );
   });
 }
