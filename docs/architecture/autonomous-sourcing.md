@@ -3,8 +3,9 @@
 Autonomous sourcing is a Beta section beside the chat-driven sourcing. A Member
 switches it on or off for one Role, and starts one cycle at a time from the
 Role's page. The switch, the tables the engine builds on and a stored policy row
-exist. A cycle builds a list of target companies, writes a persona for each and runs one
-Exa search for each persona; no judge or review queue runs. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
+exist. A cycle builds a list of target companies, writes a persona for each, runs one
+Exa search for each persona and judges each profile it stores; no review queue
+reads the judged results yet. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
 
 ## Flow
 
@@ -49,19 +50,19 @@ All tables are in `app`, hold no personal data except where noted, and are
 reached only through doors. Composite `(id, role_id)` keys make every child row
 stay inside one Role.
 
-| Table                                       | Purpose                                                                                                            | Status                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_policy_versions`   | Tuning numbers, one immutable row per version. The current policy is the highest `version_number`.                 | none                                                                             |
-| `app.autonomous_sourcing_settings`          | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`.             | `enabled`, plus a `pause_reason` that needs `enabled`                            |
-| `app.autonomous_sourcing_target_companies`  | Ranked companies to search for a Role, by `source_group` mentioned, recommended or market.                         | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`     |
-| `app.autonomous_sourcing_cycles`            | One run of the engine. Records `policy_version_id`, cost and counts.                                               | `queued`, `planning`, `searching`, `judging`, `reviewing`, `completed`, `failed` |
-| `app.autonomous_sourcing_persona_versions`  | Search persona per target company. Immutable; a change is a new version. Records its cycle and Role Brain version. | none                                                                             |
-| `app.autonomous_sourcing_cycle_personas`    | What a cycle did about each planned company: reused, wrote, skipped or never reached a persona.                    | `pending`, `drafting`, `ready`, `skipped`, `not_reached`                         |
-| `app.autonomous_sourcing_searches`          | One search of one company in one cycle, saved before any paid call.                                                | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`, `not_sent`          |
-| `app.autonomous_sourcing_results`           | A person a search found. Unique per `(role_id, person_id)`. Links to `people` and a profile snapshot.              | `awaiting_judgement`, `queued`, `hidden`, `not_judged`                           |
-| `app.autonomous_sourcing_judgement_batches` | Results judged together. Carries `claim_token` and a lease.                                                        | `queued`, `claimed`, `persisted`, `failed`                                       |
-| `app.autonomous_sourcing_judgements`        | Verdict, must-have readings and reason with prompt, Role Brain and learnings versions. Can quote profiles.         | `judged`, `invalid`                                                              |
-| `app.autonomous_sourcing_review_decisions`  | Approve or reject with quick picks and a note. Append-only; a decision is superseded at most once.                 | `approved`, `rejected`                                                           |
+| Table                                       | Purpose                                                                                                                      | Status                                                                           |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_policy_versions`   | Tuning numbers, one immutable row per version. The current policy is the highest `version_number`.                           | none                                                                             |
+| `app.autonomous_sourcing_settings`          | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`.                       | `enabled`, plus a `pause_reason` that needs `enabled`                            |
+| `app.autonomous_sourcing_target_companies`  | Ranked companies to search for a Role, by `source_group` mentioned, recommended or market.                                   | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`     |
+| `app.autonomous_sourcing_cycles`            | One run of the engine. Records `policy_version_id`, cost and counts.                                                         | `queued`, `planning`, `searching`, `judging`, `reviewing`, `completed`, `failed` |
+| `app.autonomous_sourcing_persona_versions`  | Search persona per target company. Immutable; a change is a new version. Records its cycle and Role Brain version.           | none                                                                             |
+| `app.autonomous_sourcing_cycle_personas`    | What a cycle did about each planned company: reused, wrote, skipped or never reached a persona.                              | `pending`, `drafting`, `ready`, `skipped`, `not_reached`                         |
+| `app.autonomous_sourcing_searches`          | One search of one company in one cycle, saved before any paid call.                                                          | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`, `not_sent`          |
+| `app.autonomous_sourcing_results`           | A person a search found. Unique per `(role_id, person_id)`. Links to `people` and a profile snapshot.                        | `awaiting_judgement`, `queued`, `hidden`, `not_judged`                           |
+| `app.autonomous_sourcing_judgement_batches` | Up to eight results judged together, with attempts, the run and the cost. Carries `claim_token` and a lease.                 | `queued`, `claimed`, `persisted`, `failed`                                       |
+| `app.autonomous_sourcing_judgements`        | Final and model verdict, must-have readings and reason with prompt, Role Brain, snapshot and projection. Can quote profiles. | `judged`, `invalid`                                                              |
+| `app.autonomous_sourcing_review_decisions`  | Approve or reject with quick picks and a note. Append-only; a decision is superseded at most once.                           | `approved`, `rejected`                                                           |
 
 The persona, policy and review decision tables carry the generic immutability
 trigger `private.reject_immutable_product_row`. It raises `55000` on update or
@@ -110,8 +111,9 @@ points at the fixed seed id, so a restore still finds it.
 
 The Role page and cycle doors are in
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md). The persona doors
-are in [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md) and the
-search doors in [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md).
+are in [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md), the
+search doors in [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md)
+and the judge doors in [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md).
 
 No application login holds a privilege on any of these tables. Row-level
 security is on, and the only policy is `backup_select` for `provena_backup`.

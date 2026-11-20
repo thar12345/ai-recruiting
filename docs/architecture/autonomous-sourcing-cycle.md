@@ -6,8 +6,10 @@ companies, looking each new one up once in Exa, and shows the list read-only.
 The persona agent then writes a search persona for each planned company, see
 [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md), and one capped
 Exa search runs for each persona, see
-[autonomous-sourcing-searches.md](autonomous-sourcing-searches.md). The cycle ends
-after the searches. The switch, the engine tables and the policy row are in
+[autonomous-sourcing-searches.md](autonomous-sourcing-searches.md). A judge then
+reads each stored profile against the Role Brain, see
+[autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md), and the cycle
+ends after the judging. The switch, the engine tables and the policy row are in
 [autonomous-sourcing.md](autonomous-sourcing.md).
 
 ## Flow
@@ -27,13 +29,14 @@ after the searches. The switch, the engine tables and the policy row are in
    `latest_approved_version_id`.
 4. `dispatch-outbox-v1` publishes `provena/autonomous-sourcing-cycle.requested.v1`.
    `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts` runs
-   `check-persona-prompt`, up to four `build-target-list-<round>` steps, up to six
-   `write-personas-<round>` steps, up to 20 `run-searches-<round>` steps, then
+   `check-persona-prompt`, `pin-judgement-prompt`, up to four
+   `build-target-list-<round>` steps, up to six `write-personas-<round>` steps, up
+   to 20 `run-searches-<round>` steps, up to 40 `judge-results-<round>` steps, then
    `finalize-cycle`.
 5. Each round claims the cycle, looks up the companies still waiting, and releases
    the claim. `finalize-cycle` claims again and ends the cycle `completed`. With no
-   active persona prompt the job runs `finalize-cycle` straight after the check,
-   with no lookup.
+   active persona prompt, or no active judge prompt to pin, the job runs
+   `finalize-cycle` straight after the check, with no lookup.
 6. The panel calls `router.refresh()` every five seconds while the cycle is
    `queued`, `planning`, `searching`, `judging` or `reviewing`.
 
@@ -110,7 +113,7 @@ cannot outlive it.
 A claim over a lapsed lease first settles every `dispatching` lookup, every
 `drafting` persona attempt and every `dispatched` search of the cycle as
 `interrupted`. The claim takes a cycle that is `queued`, `planning` or
-`searching`, so the final step can claim a cycle that searched. The first claim moves the cycle from `queued` to `planning`,
+`searching` or `judging`, so the final step can claim a cycle that judged. The first claim moves the cycle from `queued` to `planning`,
 sets `started_at` and builds the targets. It reads only the pinned version's
 `target_company` items, in `ordinal` order.
 
@@ -186,12 +189,12 @@ entitlement calls `private.fail_autonomous_sourcing_cycle`, which fails the cycl
 
 ## Ending a cycle
 
-| Door                                            | Result                                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `private.release_autonomous_sourcing_cycle`     | Returns the job run to `pending` between steps. Refused while a lookup or a search is in flight.                                                                                                                                                                                                                                                             |
-| `private.finalize_autonomous_sourcing_cycle`    | `completed` with an optional `stop_reason`. Sets `companies_planned` to the companies with a ready persona. Records waiting personas and planned searches as not reached. Succeeds the job run with the target, persona and search counts. Writes `autonomous_sourcing.cycle_completed`. Refused while a lookup, a persona attempt or a search is in flight. |
-| `private.fail_autonomous_sourcing_cycle`        | `failed` with a provider refusal code. Interrupts any dispatching lookup and drafting persona attempt. Writes `autonomous_sourcing.cycle_failed`.                                                                                                                                                                                                            |
-| `private.dead_letter_autonomous_sourcing_cycle` | Retries exhausted: `failed` with `workflow_retries_exhausted`, the job run `dead_lettered`, dispatched searches interrupted. A live lease answers `busy` with its end.                                                                                                                                                                                       |
+| Door                                            | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `private.release_autonomous_sourcing_cycle`     | Returns the job run to `pending` between steps. Refused while a lookup, a search or a judgement batch is in flight.                                                                                                                                                                                                                                                                                                                                   |
+| `private.finalize_autonomous_sourcing_cycle`    | `completed` with an optional `stop_reason`. Sets `companies_planned` to the companies with a ready persona. Records waiting personas and planned searches as not reached, and queued judgement batches as failed with `not_reached`. Succeeds the job run with the target, persona, search and judgement counts. Writes `autonomous_sourcing.cycle_completed`. Refused while a lookup, a persona attempt, a search or a judgement batch is in flight. |
+| `private.fail_autonomous_sourcing_cycle`        | `failed` with a provider refusal code. Interrupts any dispatching lookup and drafting persona attempt. Writes `autonomous_sourcing.cycle_failed`.                                                                                                                                                                                                                                                                                                     |
+| `private.dead_letter_autonomous_sourcing_cycle` | Retries exhausted: `failed` with `workflow_retries_exhausted`, the job run `dead_lettered`, dispatched searches and claimed judgement batches interrupted. A live lease answers `busy` with its end.                                                                                                                                                                                                                                                  |
 
 A cycle that stops because the switch went off, the Role stopped being active, a
 cap was reached, the provider is limited or unavailable, four rounds ran out
@@ -199,9 +202,11 @@ cap was reached, the provider is limited or unavailable, four rounds ran out
 (`persona_prompt_unavailable`), the persona agent is not available
 (`persona_agent_unavailable`), six persona rounds ran out
 (`persona_budget_exhausted`), a normal search on the Role stayed active through
-12 waits (`sourcing_search_active`) or 20 search rounds ran out
-(`search_budget_exhausted`) completes, not fails. The waiting companies stay
-`pending_lookup`.
+12 waits (`sourcing_search_active`), 20 search rounds ran out
+(`search_budget_exhausted`), the judge prompt is not switched on
+(`judge_prompt_unavailable`), the judge is not available (`judge_unavailable`) or
+40 judge rounds ran out (`judge_budget_exhausted`) completes, not fails. The
+waiting companies stay `pending_lookup`.
 
 ## Authority
 
@@ -223,6 +228,6 @@ outputs carry ids, counts and codes. A company's text is reloaded inside the cla
   companies from the list.
 - A cycle's spend counts toward the month it was created in, and a lookup counts
   only once recorded or while it is `dispatching`.
-- A cycle ends after the searches. No judgement or review runs, and the results
-  stay `awaiting_judgement`.
+- A cycle ends after the judging. No review queue reads the `queued` and `hidden`
+  results yet.
 - A cycle starts only from the button. Switching a Role on opens none.
