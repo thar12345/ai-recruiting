@@ -17,8 +17,8 @@ ends after the judging. The switch, the engine tables and the policy row are in
 1. The Role title on `/beta/autonomous-sourcing` links to
    `/beta/autonomous-sourcing/[roleId]`. `apps/web/src/app/(workspace)/beta/autonomous-sourcing/[roleId]/layout.tsx`
    draws the header, the cycle panel and the nav around each page.
-   `.../[roleId]/page.tsx` redirects to `.../companies/page.tsx`, which lists the
-   companies.
+   `.../[roleId]/page.tsx` redirects to `.../review`. The Companies tab is
+   `.../companies/page.tsx`, which reads `private.load_autonomous_sourcing_target_list`.
 2. The Start cycle button posts the Role id and a new idempotency key to
    `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts`.
    The action calls `private.request_autonomous_sourcing_cycle`, then
@@ -42,19 +42,20 @@ ends after the judging. The switch, the engine tables and the policy row are in
 
 ## Components
 
-| Layer           | File                                                                                                                    |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Domain          | `packages/domain/src/autonomous-sourcing-company-match.ts`                                                              |
-| Contract        | `packages/contracts/src/outbox-events.ts`                                                                               |
-| Application     | `packages/application/src/autonomous-sourcing-cycle.ts`                                                                 |
-| Adapter         | `packages/database/src/autonomous-sourcing-cycle-repository.ts`, web and worker runtimes separately                     |
-| Migration       | `supabase/migrations/20261119192931_autonomous_sourcing_cycle_targets.sql`                                              |
-| Workflow        | `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts`                                                           |
-| Web loader      | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-role-data.ts`                                            |
-| Web action      | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts`                                        |
-| Cycle panel     | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-cycle-panel.tsx`                              |
-| Company list    | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-company-list.tsx`                             |
-| Exa lookup port | `packages/application/src/sourcing-company-lookup-port.ts`, composed in `apps/workflows/src/lib/exa-sourcing-search.ts` |
+| Layer           | File                                                                                                                                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain          | `packages/domain/src/autonomous-sourcing-company-match.ts`                                                                                                                                                                 |
+| Contract        | `packages/contracts/src/outbox-events.ts`                                                                                                                                                                                  |
+| Application     | `packages/application/src/autonomous-sourcing-cycle.ts`                                                                                                                                                                    |
+| Adapter         | `packages/database/src/autonomous-sourcing-cycle-repository.ts`, web and worker runtimes separately                                                                                                                        |
+| Migration       | `supabase/migrations/20261119192931_autonomous_sourcing_cycle_targets.sql`, `supabase/migrations/20261120142206_autonomous_sourcing_target_list.sql`                                                                       |
+| Workflow        | `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts`                                                                                                                                                              |
+| Web loader      | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-role-data.ts`                                                                                                                                               |
+| Companies read  | `packages/application/src/autonomous-sourcing-target-list.ts`, `packages/database/src/autonomous-sourcing-target-list-repository.ts` and `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-companies-data.ts` |
+| Web action      | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts`                                                                                                                                           |
+| Cycle panel     | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-cycle-panel.tsx`                                                                                                                                 |
+| Company list    | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-company-list.tsx`                                                                                                                                |
+| Exa lookup port | `packages/application/src/sourcing-company-lookup-port.ts`, composed in `apps/workflows/src/lib/exa-sourcing-search.ts`                                                                                                    |
 
 ## Start blockers
 
@@ -83,12 +84,13 @@ request cannot race a switch-off. A unique violation on
 
 ## Data
 
-| Table                                      | Change                                                                                                                                                                       |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_cycles`           | `role_brain_version_id`, `job_run_id` (unique), `stop_reason`, set only on a `completed` cycle, and `personas_planned_at`.                                                   |
-| `app.autonomous_sourcing_target_companies` | `source_text`, `source_key`, `mentioned_in_role_brain_version_id` and `status_reason`. A mentioned company has all three source columns, and no other group has any.         |
-| `app.autonomous_sourcing_company_lookups`  | One row per intent to look a company up. Status `dispatching`, `resolved`, `unresolved`, `failed`, `ambiguous`, `interrupted` or `not_sent`. Carries cost and a closed code. |
-| `app.job_runs`                             | `job_runs_autonomous_sourcing_cycle_shape_check`: bulk lane, subject `autonomous_sourcing_cycle`, one attempt, an outbox event, a claim token exactly while `processing`.    |
+| Table                                            | Change                                                                                                                                                                                                            |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_cycles`                 | `role_brain_version_id`, `job_run_id` (unique), `stop_reason`, set only on a `completed` cycle, and `personas_planned_at`.                                                                                        |
+| `app.autonomous_sourcing_target_companies`       | `source_text`, `source_key`, `mentioned_in_role_brain_version_id` and `status_reason`. A mentioned company has all three source columns, and no other group has any.                                              |
+| `app.autonomous_sourcing_target_company_sources` | One row per target company and group that lists it: `source_group`, the `reason` shown, the `ordinal` within the group and `last_seen_at`. A mentioned row points at its Role Brain item and no other group does. |
+| `app.autonomous_sourcing_company_lookups`        | One row per intent to look a company up. Status `dispatching`, `resolved`, `unresolved`, `failed`, `ambiguous`, `interrupted` or `not_sent`. Carries cost and a closed code.                                      |
+| `app.job_runs`                                   | `job_runs_autonomous_sourcing_cycle_shape_check`: bulk lane, subject `autonomous_sourcing_cycle`, one attempt, an outbox event, a claim token exactly while `processing`.                                         |
 
 `status_reason` is `no_match`, `lookup_failed`, `lookup_ambiguous`,
 `lookup_interrupted`, `query_refused` or `duplicate_company`, and only a
@@ -125,9 +127,39 @@ sets `started_at` and builds the targets. It reads only the pinned version's
 - The claim returns the pinned version's companies that are `pending_lookup` and
   have no lookup other than `not_sent`, each with the text to send, at most 200
   characters.
+- The claim then calls `private.record_autonomous_sourcing_mentioned_sources`,
+  which rebuilds the same item list and upserts one `mentioned` source per target
+  the version lists. The reason is the item text, the ordinal is the place in the
+  list, and a later version rewrites the row instead of adding one.
 
 A newer Role Brain draft or approval never changes what a cycle reads. A company
 the newer version drops stays pinned to the older version.
+
+## Companies page
+
+`private.load_autonomous_sourcing_target_list` returns `loaded`, `actor_forbidden`
+or `role_not_found`, and writes nothing. It lists the companies in the scope the
+persona planner uses: a company the Role Brain named, for the latest cycle's
+version, and every company of another group. With no cycle the list is empty.
+
+- The order is `private.autonomous_sourcing_target_order`: pinned first, then the
+  best group that lists the company (`mentioned`, `recommended`, `market`), then
+  the place in that group, then the id. A company with no source row sorts last
+  and is never hidden. The persona planner reads the same function, so the page
+  and the plan cannot disagree.
+- At most 200 companies are returned, with `truncated` when more qualify. Each
+  carries its position, name, domain, status, status reason, `excluded`,
+  `pinned`, `lock_version`, its sources (best group first) and its newest search
+  with the cycle number.
+- The page words each status in text: excluded, not identified (with the reason),
+  awaiting lookup, not searched, searching, searched with a profile count, or the
+  last search did not finish. A `not_sent` search reads as not searched.
+- The empty states are no cycle yet, autonomous sourcing off, and a cycle that
+  listed nothing. With the switch off and a list, a note shows above the table. A
+  failed read is an alert and never an empty list, and a Role that does not exist
+  or an id that is not a UUID is the not-found page.
+- `private.load_autonomous_sourcing_role` still returns `targets_json`, so a build
+  that reads it keeps working. The web reads the list from the new door.
 
 ## Lookup fence
 
@@ -210,12 +242,14 @@ waiting companies stay `pending_lookup`.
 
 ## Authority
 
-No application login holds a table privilege. `private.request_autonomous_sourcing_cycle`
-and `private.load_autonomous_sourcing_role` are granted to `provena_web` only.
+No application login holds a table privilege. `private.request_autonomous_sourcing_cycle`,
+`private.load_autonomous_sourcing_role` and `private.load_autonomous_sourcing_target_list`
+are granted to `provena_web` only.
 The seven cycle doors above are granted to `provena_worker` only. The helpers
 `private.autonomous_sourcing_cycle_blocker`, `private.autonomous_sourcing_month_spend_micro_usd`,
-`private.autonomous_sourcing_company_text` and
-`private.interrupt_autonomous_sourcing_lookups` have no grant. Events and step
+`private.autonomous_sourcing_company_text`, `private.interrupt_autonomous_sourcing_lookups`,
+`private.autonomous_sourcing_target_order`, `private.autonomous_sourcing_target_group_rank`
+and `private.record_autonomous_sourcing_mentioned_sources` have no grant. Events and step
 outputs carry ids, counts and codes. A company's text is reloaded inside the claim.
 
 ## Known gaps

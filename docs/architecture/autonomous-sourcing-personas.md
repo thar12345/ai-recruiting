@@ -85,8 +85,9 @@ lease is live, and otherwise settles what a lapsed lease left in flight. The fir
 claim plans once and sets `personas_planned_at`.
 
 - Targets are `queued`, not excluded, and either not `mentioned` or pinned to the
-  cycle's Role Brain version. They sort pinned first, then by rank, and the first
-  `companies_per_cycle` of the pinned policy are planned.
+  cycle's Role Brain version. They keep the order of
+  `private.autonomous_sourcing_target_order`, the order the Companies page shows,
+  and the first `companies_per_cycle` of the pinned policy are planned.
 - A company whose newest persona version was written against the cycle's Role
   Brain version is `ready` with `persona_reused` and makes no call. Any other
   company is `pending`.
