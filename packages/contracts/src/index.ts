@@ -829,3 +829,19 @@ export {
   type AutonomousSourcingSearchFailureReason,
   type AutonomousSourcingStoredPersonaJson,
 } from "./autonomous-sourcing-persona.ts";
+export {
+  autonomousJudgeProfileProjectionVersion,
+  autonomousSourcingAntiPatternHitSchema,
+  autonomousSourcingJudgeAntiPatternIdPattern,
+  autonomousSourcingJudgeJsonSchema,
+  autonomousSourcingJudgeMustHaveIdPattern,
+  autonomousSourcingJudgeOutputSchema,
+  autonomousSourcingJudgeRefPattern,
+  autonomousSourcingJudgementInvalidReasons,
+  autonomousSourcingJudgementLimits,
+  autonomousSourcingJudgementProtectedAttributeFindings,
+  autonomousSourcingMustHaveReadingSchema,
+  type AutonomousSourcingJudgeOutput,
+  type AutonomousSourcingJudgementInvalidReason,
+  type AutonomousSourcingJudgementProtectedAttributeFinding,
+} from "./autonomous-sourcing-judgement.ts";
