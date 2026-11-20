@@ -149,13 +149,18 @@ test.describe("the Companies section of a Role", () => {
     await openCompanies(page, fixture.offRole);
 
     await expect(
-      page.getByText(companies.engineOff.title, { exact: true }),
+      page
+        .getByRole("alert")
+        .getByText(companies.engineOff.title, { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText(companies.engineOff.description, { exact: true }),
+      page
+        .getByRole("alert")
+        .getByText(companies.engineOff.description, { exact: true }),
     ).toBeVisible();
     await expect(rows(page)).toHaveCount(2);
     const note = await page
+      .getByRole("alert")
       .getByText(companies.engineOff.title, { exact: true })
       .boundingBox();
     const table = await list(page).boundingBox();
@@ -252,7 +257,9 @@ test.describe("the Companies section of a Role", () => {
     await page.setViewportSize({ width: 320, height: 700 });
     await openCompanies(page, fixture.offRole);
     await expect(
-      page.getByText(companies.engineOff.title, { exact: true }),
+      page
+        .getByRole("alert")
+        .getByText(companies.engineOff.title, { exact: true }),
     ).toBeVisible();
     await expectNoOverflow(page);
     await expectNoAccessibilityViolations({

@@ -77,6 +77,8 @@ async function expectOrder(page: Page, names: readonly string[]) {
  * one asked for.
  */
 async function chooseByKeyboard(page: Page, name: string, item: string) {
+  // A menu that was just closed can still be leaving the page.
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await trigger(page, name).focus();
   await page.keyboard.press("Enter");
   const menu = page.getByRole("menu");
@@ -91,6 +93,7 @@ async function chooseByKeyboard(page: Page, name: string, item: string) {
   }
   await expect(choice).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("menu")).toHaveCount(0);
 }
 
 async function expectNoOverflow(page: Page) {
@@ -141,6 +144,7 @@ test.describe("editing the companies of a Role", () => {
       page.getByRole("menuitem", { exact: true, name: companies.menu.pin }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await chooseByKeyboard(page, olive, companies.menu.unpin);
     await expect(
       says(page, companies.edits.unpinned.replace("{company}", olive)),
@@ -193,6 +197,7 @@ test.describe("editing the companies of a Role", () => {
       companies.menu.restore,
     ]);
     await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
 
     // The planned search was settled as not sent, at no cost. The one already
     // dispatched was not touched.
