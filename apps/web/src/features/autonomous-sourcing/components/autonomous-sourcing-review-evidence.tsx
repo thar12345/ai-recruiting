@@ -1,0 +1,118 @@
+import { CheckIcon, CircleHelpIcon, XIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
+
+import { Badge } from "@/components/ui/badge";
+import type {
+  AutonomousSourcingReviewCardView,
+  AutonomousSourcingReviewMustHaveView,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-review-state";
+
+const readingBadge = {
+  cant_tell: "secondary",
+  met: "success",
+  not_met: "destructive",
+} as const satisfies Record<
+  AutonomousSourcingReviewMustHaveView["reading"],
+  "secondary" | "success" | "destructive"
+>;
+
+const readingIcon = {
+  cant_tell: CircleHelpIcon,
+  met: CheckIcon,
+  not_met: XIcon,
+} as const satisfies Record<
+  AutonomousSourcingReviewMustHaveView["reading"],
+  typeof CheckIcon
+>;
+
+const verdictBadge = {
+  maybe: "warning",
+  no: "secondary",
+  strong: "success",
+} as const satisfies Record<
+  AutonomousSourcingReviewCardView["verdict"],
+  "secondary" | "success" | "warning"
+>;
+
+/**
+ * What the judge said about the person: the verdict and its one-sentence reason,
+ * a reading with its quoted evidence for every must-have, any warning sign it
+ * found, and which company's search found them. Every reading and verdict is a
+ * word as well as a colour and an icon.
+ */
+export function AutonomousSourcingReviewEvidence({
+  card,
+}: Readonly<{ card: AutonomousSourcingReviewCardView }>) {
+  const t = useTranslations("Product.AutonomousSourcing.role.review");
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <section className="flex min-w-0 flex-col gap-2">
+        <h4 className="type-section-title">{t("judgeVerdict")}</h4>
+        <div>
+          <Badge size="lg" variant={verdictBadge[card.verdict]}>
+            {t(`verdict.${card.verdict}`)}
+          </Badge>
+        </div>
+        <p className="type-reading break-words">{card.reason}</p>
+      </section>
+
+      <section className="flex min-w-0 flex-col gap-2">
+        <h4 className="type-section-title">{t("mustHavesTitle")}</h4>
+        {card.mustHaves.length === 0 ? (
+          <p className="type-body text-muted-foreground">{t("noMustHaves")}</p>
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {card.mustHaves.map((mustHave) => {
+              const Icon = readingIcon[mustHave.reading];
+              return (
+                <li
+                  className="flex min-w-0 flex-col gap-1"
+                  key={mustHave.stableKey}
+                >
+                  <p className="type-body font-medium break-words">
+                    {mustHave.text}
+                  </p>
+                  <div>
+                    <Badge variant={readingBadge[mustHave.reading]}>
+                      <Icon aria-hidden="true" />
+                      {t(`reading.${mustHave.reading}`)}
+                    </Badge>
+                  </div>
+                  <p className="type-caption break-words text-muted-foreground">
+                    {mustHave.evidence === null
+                      ? t("noEvidence")
+                      : t("evidence", { quote: mustHave.evidence })}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {card.antiPatterns.length === 0 ? null : (
+        <section className="flex min-w-0 flex-col gap-2">
+          <h4 className="type-section-title">{t("antiPatternsTitle")}</h4>
+          <ul className="flex flex-col gap-3">
+            {card.antiPatterns.map((hit) => (
+              <li className="flex min-w-0 flex-col gap-1" key={hit.stableKey}>
+                <p className="type-body font-medium break-words">{hit.text}</p>
+                <p className="type-caption break-words text-muted-foreground">
+                  {t("evidence", { quote: hit.evidence })}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <p className="type-caption break-words text-muted-foreground">
+        {t("foundBy", {
+          company: card.foundBy.companyName,
+          group: t(`groups.${card.foundBy.group}`),
+        })}
+      </p>
+    </div>
+  );
+}

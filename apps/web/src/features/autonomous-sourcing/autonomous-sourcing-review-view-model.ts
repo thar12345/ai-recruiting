@@ -1,0 +1,76 @@
+import type { AutonomousSourcingReviewQueue } from "@provena/application";
+
+import type { AutonomousSourcingReviewView } from "./autonomous-sourcing-review-state";
+
+/**
+ * Projects the queue into what the page draws. The database already orders the
+ * cards, strong first and then the oldest judgement, so the order is kept as it
+ * came. Dates become ISO text so the view can cross to a client component.
+ */
+export function toAutonomousSourcingReviewView(
+  roleId: string,
+  queue: AutonomousSourcingReviewQueue,
+  now: Date,
+): AutonomousSourcingReviewView {
+  const { summary } = queue;
+  return Object.freeze({
+    asOfUtc: now.toISOString().slice(0, 10),
+    cards: Object.freeze(
+      queue.cards.map((card) =>
+        Object.freeze({
+          antiPatterns: Object.freeze(
+            card.antiPatterns.map((hit) =>
+              Object.freeze({
+                evidence: hit.evidence,
+                stableKey: hit.stableKey,
+                text: hit.text,
+              }),
+            ),
+          ),
+          foundBy: Object.freeze({
+            companyName: card.company.name,
+            group: card.company.sourceGroup,
+          }),
+          fullName: card.person.fullName,
+          headline: card.person.headline,
+          linkedinUrl: card.person.linkedinUrl,
+          mustHaves: Object.freeze(
+            card.mustHaves.map((mustHave) =>
+              Object.freeze({
+                evidence: mustHave.evidence,
+                reading: mustHave.reading,
+                stableKey: mustHave.stableKey,
+                text: mustHave.text,
+              }),
+            ),
+          ),
+          reason: card.reason,
+          resultId: card.resultId,
+          verdict: card.verdict,
+        }),
+      ),
+    ),
+    decided: Object.freeze(
+      queue.decided.map((entry) =>
+        Object.freeze({
+          canApprove: entry.canApprove,
+          decidedAt: entry.decidedAt.toISOString(),
+          decidedByName: entry.decidedByName,
+          decision: entry.decision,
+          decisionId: entry.decisionId,
+          fullName: entry.fullName,
+          note: entry.note,
+          quickPicks: entry.quickPicks,
+          resultId: entry.resultId,
+        }),
+      ),
+    ),
+    inPipelineCount: summary.inPipelineCount,
+    maybeCount: summary.maybeCount,
+    roleId,
+    strongCount: summary.strongCount,
+    suppressedCount: summary.suppressedCount,
+    truncated: summary.truncated,
+    waitingCount: summary.waitingCount,
+  });
+}

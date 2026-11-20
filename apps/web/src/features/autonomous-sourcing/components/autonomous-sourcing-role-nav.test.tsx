@@ -17,6 +17,35 @@ describe("AutonomousSourcingRoleNav", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}/companies`;
   });
 
+  it("lists Review first, then Companies and Searches", () => {
+    renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
+
+    expect(
+      screen
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      [copy.review, `/beta/autonomous-sourcing/${roleId}/review`],
+      [copy.companies, `/beta/autonomous-sourcing/${roleId}/companies`],
+      [copy.searches, `/beta/autonomous-sourcing/${roleId}/searches`],
+    ]);
+  });
+
+  it("marks Review current on its own page", () => {
+    mocks.pathname = `/beta/autonomous-sourcing/${roleId}/review`;
+    renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
+
+    expect(screen.getByRole("link", { name: copy.review })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    for (const name of [copy.companies, copy.searches]) {
+      expect(screen.getByRole("link", { name })).not.toHaveAttribute(
+        "aria-current",
+      );
+    }
+  });
+
   it("links the Companies and Searches pages and marks the current one", () => {
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
@@ -54,7 +83,7 @@ describe("AutonomousSourcingRoleNav", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}`;
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
-    for (const name of [copy.companies, copy.searches]) {
+    for (const name of [copy.review, copy.companies, copy.searches]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",
       );

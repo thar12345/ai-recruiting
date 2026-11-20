@@ -5330,6 +5330,7 @@
         },
         "nav": {
           "label": "Pages for this Role",
+          "review": "Review",
           "companies": "Companies",
           "searches": "Searches"
         },
@@ -5418,6 +5419,107 @@
               "title": "No companies planned",
               "description": "This cycle planned no company, so it wrote no persona. A company needs to be identified before it gets one."
             }
+          }
+        },
+        "review": {
+          "title": "Review",
+          "description": "People the judge found worth a look for this Role, strongest first. Approving puts a person in the Role's Ready pool. Nothing is sent.",
+          "waiting": "{count, plural, one {# person is waiting for your decision.} other {# people are waiting for your decision.}}",
+          "mix": "{strong, number, integer} strong, {maybe, number, integer} maybe.",
+          "truncated": "Showing the first {count, number, integer}. The rest follow as you decide.",
+          "suppressed": "{count, plural, one {# person on the do-not-contact list isn't shown.} other {# people on the do-not-contact list aren't shown.}}",
+          "inPipeline": "{count, plural, one {# person already in the pipeline isn't shown.} other {# people already in the pipeline aren't shown.}}",
+          "empty": {
+            "title": "Nothing is waiting",
+            "description": "Every judged person has been decided. The next cycle adds more."
+          },
+          "cardLabel": "Next person to review",
+          "judgeVerdict": "Judge's verdict",
+          "verdict": {
+            "strong": "Strong match",
+            "maybe": "Maybe",
+            "no": "Judged no"
+          },
+          "mustHavesTitle": "Must-haves",
+          "noMustHaves": "The Role Brain has no must-haves.",
+          "reading": {
+            "met": "Met",
+            "not_met": "Not met",
+            "cant_tell": "Can't tell"
+          },
+          "evidence": "Evidence: “{quote}”",
+          "noEvidence": "The profile doesn't say.",
+          "antiPatternsTitle": "Warning signs found",
+          "foundBy": "Found by searching {company} ({group}).",
+          "groups": {
+            "mentioned": "named in the Role Brain",
+            "recommended": "recommended for this Role",
+            "market": "from the market"
+          },
+          "linkedin": "Open {name} on LinkedIn",
+          "profile": {
+            "loading": "Loading the profile.",
+            "unavailable": "The profile couldn't be loaded.",
+            "retry": "Try again",
+            "notFound": "This profile isn't available any more.",
+            "unsupported": "This profile was saved in a format this version can't show."
+          },
+          "decision": {
+            "approve": "Approve",
+            "reject": "Reject",
+            "cancel": "Cancel",
+            "confirmApprove": "Confirm approval",
+            "confirmReject": "Confirm rejection",
+            "saving": "Saving.",
+            "approveTitle": "Approve {name}",
+            "rejectTitle": "Reject {name}",
+            "approvePicks": "What stood out (optional)",
+            "rejectPicks": "Why not (pick any that apply)",
+            "approveNote": "Note (optional)",
+            "rejectNote": "Note (needed when you pick no reason)",
+            "needReason": "Pick a reason or write a note.",
+            "needNote": "Add a note when you pick Other.",
+            "tooLong": "The note is too long. Keep it under 2,000 characters.",
+            "picks": {
+              "wrong_level": "Wrong level",
+              "wrong_background": "Wrong background",
+              "wrong_company_type": "Wrong type of company",
+              "job_hopper": "Changes jobs too often",
+              "location": "Location",
+              "great_fit": "Great fit",
+              "strong_company": "Strong company",
+              "other": "Other"
+            }
+          },
+          "decided": {
+            "title": "Recent decisions",
+            "description": "The last decisions for this Role. A rejection can still be approved.",
+            "approved": "Approved",
+            "rejected": "Rejected",
+            "reasons": "Reasons: {reasons}",
+            "note": "Note: {note}",
+            "by": "{name} on {date, date, medium}",
+            "readyPool": "Open the Ready pool",
+            "approveInstead": "Approve instead",
+            "approveInsteadFor": "Approve {name} instead"
+          },
+          "success": {
+            "approved": "{name} was approved and is in the Ready pool. Nothing was sent.",
+            "rejected": "{name} was rejected."
+          },
+          "errors": {
+            "invalid": "That request couldn't be read. Reload the page and try again.",
+            "not_found": "This person or Role no longer exists.",
+            "state_conflict": "That changed while you were looking at it. The page now shows the current queue.",
+            "unavailable": "The decision couldn't be saved. Try again in a moment.",
+            "role_inactive": "This Role isn't active, so it can't take decisions.",
+            "note_too_long": "The note is too long. Keep it under 2,000 characters.",
+            "reason_invalid": "One of the reasons isn't allowed for this decision.",
+            "reason_required": "Pick a reason or write a note.",
+            "already_decided": "This person was already decided.",
+            "not_reviewable": "This person isn't waiting for review any more.",
+            "suppressed": "This person is on the do-not-contact list, so they can't be approved.",
+            "already_in_pipeline": "This person is already in the pipeline for this Role."
           }
         }
       }

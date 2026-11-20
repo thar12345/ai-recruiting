@@ -8,5 +8,5 @@ export default async function AutonomousSourcingRolePage(
   await requireMember();
   const { roleId } = await props.params;
 
-  redirect(`/beta/autonomous-sourcing/${roleId}/companies`);
+  redirect(`/beta/autonomous-sourcing/${roleId}/review`);
 }
