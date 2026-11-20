@@ -2129,6 +2129,9 @@
           "import": "Import",
           "none": "Not from a search"
         },
+        "origin": {
+          "autonomousSourcing": "Autonomously sourced"
+        },
         "filters": {
           "label": "Filter candidates by pipeline state",
           "all": "All {count, number}",
