@@ -50,12 +50,6 @@ function cycleLine(
   return page.getByRole("status").getByText(cycleSentence(key, number));
 }
 
-function groupTitle(group: string, count: number): string {
-  return role.companies.groupTitle
-    .replace("{group}", group)
-    .replace("{count, number, integer}", String(count));
-}
-
 async function openRole(page: Page, target: AutonomousSourcingRole) {
   await page.goto(`${rolePath(target)}/companies`);
   await waitForLandmark(
@@ -197,20 +191,18 @@ test.describe("starting an autonomous sourcing cycle", () => {
       timeout: 20_000,
     });
     await expect(startButton(page)).toBeEnabled();
-    const identified = page.getByRole("region", {
+    const list = page.getByRole("region", {
       exact: true,
-      name: groupTitle(role.companies.identified, 1),
+      name: role.companies.tableLabel,
     });
-    await expect(
-      identified.getByRole("row", { name: /Stripe, Inc\./u }),
-    ).toContainText(settled.identifiedDomain);
-    const notIdentified = page.getByRole("region", {
-      exact: true,
-      name: groupTitle(role.companies.notIdentified, 1),
-    });
-    await expect(
-      notIdentified.getByRole("row", { name: /Quill Data/u }),
-    ).toContainText(role.companies.reasons.no_match);
+    const identified = list.getByRole("row", { name: /Stripe, Inc\./u });
+    await expect(identified).toContainText(settled.identifiedDomain);
+    await expect(identified).toContainText(role.companies.groups.mentioned);
+    await expect(identified).toContainText("Stripe, payments infrastructure");
+    await expect(identified).toContainText(role.companies.status.notSearched);
+    const notIdentified = list.getByRole("row", { name: /Quill Data/u });
+    await expect(notIdentified).toContainText(role.companies.groups.mentioned);
+    await expect(notIdentified).toContainText(role.companies.reasons.no_match);
     await expect(
       page.getByText(role.cycle.cost.replace("{cost, number, usd}", "$0.01")),
     ).toBeVisible();
@@ -417,7 +409,7 @@ test.describe("starting an autonomous sourcing cycle", () => {
     await expect(
       page.getByRole("region", {
         exact: true,
-        name: groupTitle(role.companies.identified, 1),
+        name: role.companies.tableLabel,
       }),
     ).toBeVisible();
 
