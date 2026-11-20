@@ -92,6 +92,7 @@ import type {
   RoleActivationPort,
   AutonomousSourcingCyclePort,
   AutonomousSourcingCycleWorkerPort,
+  AutonomousSourcingJudgementWorkerPort,
   AutonomousSourcingPersonaWorkerPort,
   AutonomousSourcingSearchWorkerPort,
   AutonomousSourcingSearchesPort,
@@ -231,6 +232,7 @@ import {
   createAutonomousSourcingPersonaWorkerRepository,
   createAutonomousSourcingSearchesRepository,
 } from "./autonomous-sourcing-persona-repository.ts";
+import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
 import { createAutonomousSourcingRepository } from "./autonomous-sourcing-repository.ts";
 import { createRoleActivationRepository } from "./role-activation-repository.ts";
@@ -474,6 +476,7 @@ export interface Database
     AutonomousSourcingSearchesPort,
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
+    AutonomousSourcingJudgementWorkerPort,
     RoleSourcingActivationPort,
     SourcingChatExaAdmission,
     SourcingChatTurnEnvelopeStore,
@@ -1021,6 +1024,11 @@ export function createDatabase(
     );
   const autonomousSourcingSearchWorker =
     createAutonomousSourcingSearchWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingJudgementWorker =
+    createAutonomousSourcingJudgementWorkerRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -4341,6 +4349,54 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingSearchWorker.settleAutonomousSourcingSearch(
+        ...arguments_,
+      );
+    },
+    pinAutonomousSourcingJudgementPrompt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["pinAutonomousSourcingJudgementPrompt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.pinAutonomousSourcingJudgementPrompt(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingJudgementStage: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["claimAutonomousSourcingJudgementStage"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.claimAutonomousSourcingJudgementStage(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingJudgementBatch: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["beginAutonomousSourcingJudgementBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.beginAutonomousSourcingJudgementBatch(
+        ...arguments_,
+      );
+    },
+    settleAutonomousSourcingJudgementBatch: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingJudgementWorkerPort["settleAutonomousSourcingJudgementBatch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingJudgementWorker.settleAutonomousSourcingJudgementBatch(
         ...arguments_,
       );
     },

@@ -225,6 +225,9 @@ describe("autonomous sourcing Searches read", () => {
       "persona_budget_exhausted",
       "sourcing_search_active",
       "search_budget_exhausted",
+      "judge_prompt_unavailable",
+      "judge_unavailable",
+      "judge_budget_exhausted",
     ]) {
       const { port: next } = webRepository([
         { ...loaded, cycleJson: { ...stopped, stopReason } },
