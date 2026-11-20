@@ -6,6 +6,8 @@ import { test as authenticatedTest } from "./authenticated-test";
 import type { AutonomousSourcingRole } from "./autonomous-sourcing-fixture";
 import {
   createAutonomousSourcingSearchesFixture,
+  personaPromptId,
+  withPromptInactive,
   type AutonomousSourcingSearchesFixture,
 } from "./autonomous-sourcing-cycle-fixture";
 import { expectHydrated } from "./hydration";
@@ -147,38 +149,59 @@ test.describe("the Searches section of a Role", () => {
     fixture,
     page,
   }) => {
+    await withPromptInactive(personaPromptId, async () => {
+      await openSearches(page, fixture.personasRole);
+
+      await expect(page.getByText(searches.promptOff)).toBeVisible();
+    });
+  });
+
+  test("does not say the persona step is off now its prompt is switched on", async ({
+    fixture,
+    page,
+  }) => {
     await openSearches(page, fixture.personasRole);
 
-    await expect(page.getByText(searches.promptOff)).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        level: 3,
+        name: fixture.readyCompany.name,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(searches.promptOff)).toHaveCount(0);
   });
 
   test("shows a cycle that ended before the step was switched on as not available, with nothing spent", async ({
     fixture,
     page,
   }) => {
-    await openCompanies(page, fixture.notAvailableRole);
+    await withPromptInactive(personaPromptId, async () => {
+      await openCompanies(page, fixture.notAvailableRole);
 
-    await expect(
-      page
-        .getByRole("status")
-        .getByText(role.cycle.stopped.persona_prompt_unavailable),
-    ).toBeVisible();
-    await expect(
-      page.getByText(role.cycle.cost.replace("{cost, number, usd}", "$0.00")),
-    ).toBeVisible();
+      await expect(
+        page
+          .getByRole("status")
+          .getByText(role.cycle.stopped.persona_prompt_unavailable),
+      ).toBeVisible();
+      await expect(
+        page.getByText(role.cycle.cost.replace("{cost, number, usd}", "$0.00")),
+      ).toBeVisible();
 
-    await searchesLink(page).click();
+      await searchesLink(page).click();
 
-    await expect(page).toHaveURL(
-      `${rolePath(fixture.notAvailableRole)}/searches`,
-    );
-    await expect(
-      page.getByText(searches.empty.unavailable.title, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(searches.empty.unavailable.description, { exact: true }),
-    ).toBeVisible();
-    await expect(page.getByText(searches.promptOff)).toBeVisible();
+      await expect(page).toHaveURL(
+        `${rolePath(fixture.notAvailableRole)}/searches`,
+      );
+      await expect(
+        page.getByText(searches.empty.unavailable.title, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(searches.empty.unavailable.description, {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(page.getByText(searches.promptOff)).toBeVisible();
+    });
   });
 
   test("says no searches yet for a Role that never ran a cycle", async ({

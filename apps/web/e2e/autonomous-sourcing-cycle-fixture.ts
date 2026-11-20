@@ -29,6 +29,7 @@ let sharedCompany:
   Promise<Readonly<{ companyId: string; companyName: string }>> | undefined;
 
 const policyVersionId = "a5000000-0000-4000-8000-000000000001";
+export const personaPromptId = "a6000000-0000-4000-8000-000000000001";
 
 export type AutonomousSourcingCycleFixture = Readonly<{
   /** On, with three target companies and nothing else in the way. */
@@ -505,6 +506,55 @@ export type AutonomousSourcingSearchesFixture = Readonly<{
   noCycleRole: AutonomousSourcingRole;
 }>;
 
+/**
+ * Migration 20261120105203 activates the persona prompt, so a story about the
+ * switched-off state turns it off for `operation` alone and puts the row back
+ * exactly as it was, even when the operation throws. The browser suite runs one
+ * worker, so no other story reads the prompt in between. Lifecycle timestamps
+ * are one-way for every login, so both writes run with triggers off as the owner.
+ */
+export async function withPromptInactive<T>(
+  promptId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const asOwnerWithoutTriggers = <R>(write: (owner: Client) => Promise<R>) =>
+    withMigrator(async (owner) => {
+      await owner.query("reset role");
+      await owner.query("set local session_replication_role = replica");
+      await owner.query("set local role provena_migrator");
+      return write(owner);
+    });
+  const previous = await asOwnerWithoutTriggers(async (owner) => {
+    const found = await owner.query<{
+      activated_at: string | null;
+      retired_at: string | null;
+    }>(
+      `select activated_at::text as activated_at, retired_at::text as retired_at
+         from app.ai_prompt_versions where id = $1::uuid`,
+      [promptId],
+    );
+    const lifecycle = found.rows[0];
+    if (lifecycle === undefined) throw new Error("The prompt is not seeded");
+    await owner.query(
+      `update app.ai_prompt_versions set activated_at = null where id = $1::uuid`,
+      [promptId],
+    );
+    return lifecycle;
+  });
+  try {
+    return await operation();
+  } finally {
+    await asOwnerWithoutTriggers(async (owner) => {
+      await owner.query(
+        `update app.ai_prompt_versions
+            set activated_at = $2::timestamptz, retired_at = $3::timestamptz
+          where id = $1::uuid`,
+        [promptId, previous.activated_at, previous.retired_at],
+      );
+    });
+  }
+}
+
 async function insertPersonaRun(owner: Client): Promise<string> {
   const runId = randomUUID();
   await owner.query(
@@ -513,10 +563,10 @@ async function insertPersonaRun(owner: Client): Promise<string> {
        idempotency_key, input_manifest_json, completed_at
      ) values (
        $1::uuid, 'autonomous_sourcing_persona',
-       'a6000000-0000-4000-8000-000000000001', 'openai', 'gpt-5.6-luna',
+       $3::uuid, 'openai', 'gpt-5.6-luna',
        'succeeded'::app.work_status, $2::text, '{}'::jsonb, pg_catalog.now()
      )`,
-    [runId, `fixture-persona-${runId}`],
+    [runId, `fixture-persona-${runId}`, personaPromptId],
   );
   return runId;
 }
