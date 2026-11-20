@@ -232,6 +232,8 @@ export { FakeContactEnrichmentDiscovery } from "./contact-enrichment-discovery-f
 export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
 export {
   FakeAutonomousSourcingPersonaAgent,
+  FakeAutonomousSourcingProfileJudge,
   syntheticPersonaAgentOutput,
   type AutonomousSourcingPersonaAgentFakeScenario,
+  type AutonomousSourcingProfileJudgeFakeScenario,
 } from "./autonomous-sourcing-fakes.ts";
