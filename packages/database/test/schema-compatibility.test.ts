@@ -743,9 +743,15 @@ describe("schema compatibility", () => {
     // with the same signatures and shapes. An older build never calls the new
     // doors and the prompt is inactive, so the ledger floor stays put, and both
     // runtime minimums move to this head.
-    expect(MAX_SCHEMA_REVISION).toBe("20261119224220");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261119224220");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261119224220");
+    // The search migration adds columns, checks and doors for both runtimes and
+    // replaces cycle doors with the same signatures and shapes. The worker calls
+    // the new doors, and both readers learn two new stop reasons and the
+    // searching status counts, which an older build would refuse. An older build
+    // never calls the new doors, so the ledger floor stays put, and both runtime
+    // minimums move to this head.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120005345");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120005345");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120005345");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
