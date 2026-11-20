@@ -7,6 +7,11 @@
  * neither depends on what the prompt asked for.
  */
 
+import {
+  autonomousSourcingTargetSourceGroups,
+  type AutonomousSourcingTargetSourceGroup,
+} from "./target-list.ts";
+
 export const autonomousSourcingPersonaSchemaVersion = 1 as const;
 
 export const autonomousSourcingPersonaEmployments = [
@@ -17,13 +22,10 @@ export const autonomousSourcingPersonaEmployments = [
 export type AutonomousSourcingPersonaEmployment =
   (typeof autonomousSourcingPersonaEmployments)[number];
 
-export const autonomousSourcingPersonaSourceGroups = [
-  "mentioned",
-  "recommended",
-  "market",
-] as const;
+export const autonomousSourcingPersonaSourceGroups =
+  autonomousSourcingTargetSourceGroups;
 export type AutonomousSourcingPersonaSourceGroup =
-  (typeof autonomousSourcingPersonaSourceGroups)[number];
+  AutonomousSourcingTargetSourceGroup;
 
 /** People are searched for where they work now unless the Role Brain says otherwise. */
 export const defaultPersonaEmployment: AutonomousSourcingPersonaEmployment =

@@ -926,6 +926,10 @@ export {
   type AutonomousSourcingStoredPersona,
 } from "./autonomous-sourcing/persona.ts";
 export {
+  autonomousSourcingTargetSourceGroups,
+  type AutonomousSourcingTargetSourceGroup,
+} from "./autonomous-sourcing/target-list.ts";
+export {
   autonomousProfileTexts,
   autonomousSourcingReadings,
   autonomousSourcingVerdicts,
