@@ -767,7 +767,11 @@ describe("schema compatibility", () => {
     // `origin` key. The older doors keep their shape, so deployed builds still
     // read them and the ledger floor stays. The new web build calls the new
     // doors, so its minimum moves; the worker calls none.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120100743");
+    // Activating the reviewed persona prompt changes data only: one lifecycle
+    // timestamp on a row an earlier migration seeded inactive. No door, table,
+    // column or grant changes and no build reads anything new, so the ledger
+    // floor and both runtime minimums stay put and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120105203");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120100743");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

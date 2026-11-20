@@ -91,6 +91,18 @@ select is((select pg_catalog.count(*)::integer
   0, 'no constraint name of the persona tables was cut at 63 characters');
 
 -- The prompt row: seeded inactive and never retired.
+
+-- Migration 20261120105203 activates v1 (suite 320). This suite proves the gate
+-- before that activation as well as after it, so it returns v1 to its seeded
+-- lifecycle inside its own rolled-back transaction, as suite 135 rewinds the
+-- classification prompt, and activates it again below.
+set local role provena_migrator;
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null
+where id = 'a6000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+reset role;
+
 select is((select pg_catalog.count(*)::integer from app.ai_prompt_versions as prompt_row
   where prompt_row.capability = 'autonomous_sourcing_persona'), 1,
   'exactly one persona prompt row is seeded');
