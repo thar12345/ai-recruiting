@@ -5,11 +5,12 @@ import { Client, type QueryResultRow } from "pg";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 
 /**
- * Proves, with real sessions, the four races of editing a target company: two
- * Members editing one company from the same page, a removal and a worker marking
- * the company's search dispatched in either order, and a removal and the search
- * stage planning its searches. Every block is proven with pg_blocking_pids, never
- * with a sleep.
+ * Proves, with real sessions, the races of editing a target company and of the
+ * Role exclusion list: two Members editing one company from the same page, a
+ * removal and a worker marking the company's search dispatched in either order, a
+ * removal and the search stage planning its searches, an exclusion against the same
+ * worker doors and the lookup, and two Members excluding one name. Every block is
+ * proven with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -113,6 +114,7 @@ async function createWorld(owner: Client): Promise<World> {
 
 type Cycle = Readonly<{
   cycleId: string;
+  claimToken: string;
   roleId: string;
   targets: readonly string[];
 }>;
@@ -120,12 +122,15 @@ type Cycle = Readonly<{
 /**
  * A Role with two target companies and a cycle the way production leaves one
  * after its persona stage: requested through the door, its target list built, and
- * a ready persona for each company.
+ * a ready persona for each company. With stage "lookups" the cycle stays at its
+ * target stage instead: the claim is still held and both companies wait for
+ * their lookup.
  */
 async function createCycle(
   owner: Client,
   world: World,
   label: string,
+  stage: "personas" | "lookups" = "personas",
 ): Promise<Cycle> {
   const roleId = randomUUID();
   const brain = randomUUID();
@@ -178,11 +183,27 @@ async function createCycle(
     "select claim_token from private.claim_autonomous_sourcing_cycle($1::uuid)",
     [cycleId],
   );
+  const claimToken = claimed.rows[0]?.claim_token;
+  assert.ok(claimToken);
+  if (stage === "lookups") {
+    const listed = await as<{ id: string }>(
+      owner,
+      "provena_migrator",
+      "select id from app.autonomous_sourcing_target_companies where role_id=$1::uuid order by rank",
+      [roleId],
+    );
+    return {
+      claimToken,
+      cycleId,
+      roleId,
+      targets: listed.rows.map((row) => row.id),
+    };
+  }
   await as(
     owner,
     "provena_worker",
     "select outcome from private.release_autonomous_sourcing_cycle($1::uuid,$2::uuid)",
-    [cycleId, claimed.rows[0]?.claim_token],
+    [cycleId, claimToken],
   );
 
   await owner.query("begin");
@@ -229,7 +250,12 @@ async function createCycle(
     );
   }
   await owner.query("commit");
-  return { cycleId, roleId, targets: targets.rows.map((row) => row.id) };
+  return {
+    claimToken,
+    cycleId,
+    roleId,
+    targets: targets.rows.map((row) => row.id),
+  };
 }
 
 type Stage = Readonly<{
@@ -279,6 +305,22 @@ function editArguments(
     cycle.roleId,
     target,
     lock,
+    randomUUID(),
+    randomUUID(),
+  ];
+}
+
+const addExclusionSql =
+  "select outcome, exclusion_id, cancelled_search_count as cancelled from private.add_autonomous_sourcing_exclusion($1::uuid,$2::uuid,$3::uuid,null,$4::text,null,null,$5::uuid,$6::uuid)";
+const beginLookupSql =
+  "select outcome, lookup_id from private.begin_autonomous_sourcing_target_lookup($1::uuid,$2::uuid,$3::uuid,null)";
+
+function addArguments(person: Person, cycle: Cycle, name: string) {
+  return [
+    person.member,
+    person.auth,
+    cycle.roleId,
+    name,
     randomUUID(),
     randomUUID(),
   ];
@@ -524,6 +566,273 @@ async function planningRace(
   assert.equal(planned.rows[0]?.planned, 0);
 }
 
+/**
+ * The worker marks the company's search dispatched and holds it open; the Member's
+ * exclusion waits behind the cycle, then leaves the search as it was, because a
+ * dispatched search has been paid for.
+ */
+async function excludeAfterDispatch(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(owner, world, "exclude-after-dispatch");
+  const stage = await claimStage(owner, cycle);
+  const target = cycle.targets[0]!;
+  const search = stage.searches.get(target);
+  assert.ok(search);
+  const firstPid = await backendPid(first);
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const dispatched = await second.query(markSql, [
+    cycle.cycleId,
+    stage.claimToken,
+    search,
+  ]);
+  assert.equal(dispatched.rows[0]?.outcome, "dispatched");
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const waiting = first.query(
+    addExclusionSql,
+    addArguments(world.first, cycle, "Synthetic One"),
+  );
+  try {
+    await blocked(owner, firstPid);
+    await second.query("commit");
+  } catch (error) {
+    await second.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const excluded = await waiting;
+  await first.query("commit");
+  assert.deepEqual(
+    [excluded.rows[0]?.outcome, excluded.rows[0]?.cancelled],
+    ["excluded", 0],
+  );
+  assert.deepEqual(await searchState(owner, search), {
+    reason: null,
+    status: "dispatched",
+  });
+}
+
+/**
+ * The Member's exclusion holds the cycle and settles the planned search; the
+ * worker's dispatch waits behind it, then finds the search settled.
+ */
+async function excludeFirst(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(owner, world, "exclude-first");
+  const stage = await claimStage(owner, cycle);
+  const target = cycle.targets[0]!;
+  const search = stage.searches.get(target);
+  assert.ok(search);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const excluded = await first.query(
+    addExclusionSql,
+    addArguments(world.first, cycle, "Synthetic One"),
+  );
+  assert.deepEqual(
+    [excluded.rows[0]?.outcome, excluded.rows[0]?.cancelled],
+    ["excluded", 1],
+  );
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(markSql, [
+    cycle.cycleId,
+    stage.claimToken,
+    search,
+  ]);
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const marked = await waiting;
+  await second.query("commit");
+  assert.equal(marked.rows[0]?.outcome, "already_settled");
+  assert.deepEqual(await searchState(owner, search), {
+    reason: "company_excluded",
+    status: "not_sent",
+  });
+}
+
+/** The exclusion holds the cycle; the search stage waits, then plans no search for it. */
+async function excludeBeforePlanning(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(owner, world, "exclude-planning");
+  const target = cycle.targets[0]!;
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const excluded = await first.query(
+    addExclusionSql,
+    addArguments(world.first, cycle, "Synthetic One"),
+  );
+  assert.deepEqual(
+    [excluded.rows[0]?.outcome, excluded.rows[0]?.cancelled],
+    ["excluded", 0],
+  );
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{
+    outcome: string;
+    pending_json: readonly { targetCompanyId: string }[];
+  }>(
+    "select outcome, pending_json from private.claim_autonomous_sourcing_search_stage($1::uuid)",
+    [cycle.cycleId],
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const claimed = await waiting;
+  await second.query("commit");
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  assert.deepEqual(
+    claimed.rows[0]?.pending_json.map((entry) => entry.targetCompanyId),
+    [cycle.targets[1]],
+  );
+  const planned = await as<{ planned: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as planned from app.autonomous_sourcing_searches where target_company_id=$1::uuid",
+    [target],
+  );
+  assert.equal(planned.rows[0]?.planned, 0);
+}
+
+/**
+ * The exclusion holds the cycle while the worker is about to begin the company's
+ * lookup, which is the first thing paid for: the lookup waits, then is refused, and
+ * no lookup row is written.
+ */
+async function excludeBeforeLookup(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(owner, world, "exclude-lookup", "lookups");
+  const target = cycle.targets[0]!;
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const excluded = await first.query(
+    addExclusionSql,
+    addArguments(world.first, cycle, "Synthetic One"),
+  );
+  assert.equal(excluded.rows[0]?.outcome, "excluded");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{ outcome: string; lookup_id: string | null }>(
+    beginLookupSql,
+    [cycle.cycleId, cycle.claimToken, target],
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const begun = await waiting;
+  await second.query("commit");
+  assert.equal(begun.rows[0]?.outcome, "not_found");
+  assert.equal(begun.rows[0]?.lookup_id, null);
+  const lookups = await as<{ lookups: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as lookups from app.autonomous_sourcing_company_lookups where target_company_id=$1::uuid",
+    [target],
+  );
+  assert.equal(lookups.rows[0]?.lookups, 0);
+
+  // A company no exclusion covers is still admitted for its lookup.
+  const other = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    beginLookupSql,
+    [cycle.cycleId, cycle.claimToken, cycle.targets[1]],
+  );
+  assert.equal(other.rows[0]?.outcome, "admitted");
+}
+
+/**
+ * Two Members exclude the same name from the same page: the second waits behind the
+ * first, then is told the name is already excluded, and one exclusion exists.
+ */
+async function twoExclusions(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(owner, world, "two-exclusions");
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const excluded = await first.query(
+    addExclusionSql,
+    addArguments(world.first, cycle, "Partner Holdings"),
+  );
+  assert.equal(excluded.rows[0]?.outcome, "excluded");
+
+  await second.query("begin");
+  await second.query("set local role provena_web");
+  const waiting = second.query(
+    addExclusionSql,
+    addArguments(world.second, cycle, "partner holdings"),
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const repeated = await waiting;
+  await second.query("commit");
+  assert.equal(repeated.rows[0]?.outcome, "already_excluded");
+  assert.equal(repeated.rows[0]?.exclusion_id, excluded.rows[0]?.exclusion_id);
+  const rows = await as<{ rows: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as rows from app.autonomous_sourcing_exclusions where role_id=$1::uuid and lifted_at is null",
+    [cycle.roleId],
+  );
+  assert.equal(rows.rows[0]?.rows, 1);
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -541,6 +850,11 @@ async function main() {
     await dispatchFirst(owner, first, second, world);
     await removeFirst(owner, first, second, world);
     await planningRace(owner, first, second, world);
+    await excludeAfterDispatch(owner, first, second, world);
+    await excludeFirst(owner, first, second, world);
+    await excludeBeforePlanning(owner, first, second, world);
+    await excludeBeforeLookup(owner, first, second, world);
+    await twoExclusions(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
