@@ -109,7 +109,8 @@ export type AutonomousSourcingReviewQueue = Readonly<{
 
 export type LoadAutonomousSourcingReviewQueuePortResult =
   | Readonly<{ outcome: "loaded"; queue: AutonomousSourcingReviewQueue }>
-  | Readonly<{ outcome: "actor_forbidden" | "role_not_found" }>;
+  | Readonly<{ outcome: "actor_forbidden" }>
+  | Readonly<{ outcome: "role_not_found" }>;
 
 export type LoadAutonomousSourcingResultProfilePortResult =
   | Readonly<{
