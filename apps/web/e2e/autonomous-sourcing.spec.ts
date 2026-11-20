@@ -232,8 +232,20 @@ test.describe("autonomous sourcing under Beta", () => {
     const other = await page.context().newPage();
     const otherControl = await openPage(other, fixture.readyRole);
     await toggle(other, otherControl);
+    // The switch shows its new state at once and ignores a press until the
+    // answer arrives, so the next press waits for the answer's own message.
+    await expect(
+      rowOf(other, fixture.readyRole).getByText(
+        copy.saved.on.replace("{role}", fixture.readyRole.roleTitle),
+      ),
+    ).toBeVisible();
     await expect(otherControl).toBeChecked();
     await toggle(other, otherControl);
+    await expect(
+      rowOf(other, fixture.readyRole).getByText(
+        copy.saved.off.replace("{role}", fixture.readyRole.roleTitle),
+      ),
+    ).toBeVisible();
     await expect(otherControl).not.toBeChecked();
 
     await control.click();
