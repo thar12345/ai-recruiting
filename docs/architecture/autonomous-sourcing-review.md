@@ -150,7 +150,7 @@ audit row without the note.
 
 `private.sourcing_approval_origin_complete` returns true when the candidacy's
 current state event is not a `review_action`, so `private.publish_campaign_members`
-publishes an autonomous approval and `private.load_ready_pool` lists it as
+publishes an autonomous approval and `private.load_ready_pool_v2` lists it as
 complete. pgTAP file `supabase/tests/318_autonomous_sourcing_review.test.sql` pins
 both.
 
@@ -171,6 +171,18 @@ same without `expectedDecisionId`. Any other, repeated or missing field is
 | `reason_required`, `reason_invalid`, `note_too_long`, `invalid_request`, `not_found` | The matching refusal; no refresh.                          |
 | An unknown outcome, a thrown error                                                   | `unavailable`, never success.                              |
 
+## Origin tag
+
+The stored `candidacies.origin` is read by `private.load_role_candidates_v3`,
+`private.load_role_candidate_detail_v3` and `private.load_ready_pool_v2`. Their
+readers in `packages/database/src/` refuse any value other than the two in
+`packages/domain/src/candidacy-origin.ts`. A candidacy of the `autonomous_sourcing`
+origin shows the text tag "Autonomously sourced" in the Found by column of the
+Candidates tab, on the Found by line of its slide-over and in its row of the
+Publish dialog. A candidacy of the default origin shows no tag. The origin wins over
+a search: the Found by cell of an autonomous candidacy never reads "Not from a
+search". The tag is words in an outline badge, so colour never carries it.
+
 ## Known gaps
 
 - An autonomous rejection opens no candidacy, so normal sourcing can still surface
@@ -183,3 +195,5 @@ same without `expectedDecisionId`. Any other, repeated or missing field is
 - Approval does not check whether the person was contacted for another Role. Publish
   keeps its own exclusions.
 - An approval cannot be undone from this page.
+- Slack submission cards, the chat pack panel and the agent tools do not read
+  `origin`, so they show no tag.

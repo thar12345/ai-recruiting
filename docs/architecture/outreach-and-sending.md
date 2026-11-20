@@ -18,7 +18,10 @@ after capture is in [triage.md](triage.md).
    pool, which removes it; once it is published the switch is refused
    (`candidate_published`). Switching a rejected candidate to approved adds it.
    The web loads it with `loadReadyPoolAction` in
-   `apps/web/src/features/outreach/publish-selection-actions.ts`.
+   `apps/web/src/features/outreach/publish-selection-actions.ts`, through
+   `private.load_ready_pool_v2`. Each row carries the candidacy's stored `origin`,
+   and the Publish dialog tags a candidacy of the `autonomous_sourcing` origin with
+   the text "Autonomously sourced"; the default origin has no tag.
 2. **Publish.** `publishCampaignMembersAction` in
    `apps/web/src/features/outreach/members-actions.ts` calls
    `packages/application/src/campaign-publication.ts`. It writes an immutable

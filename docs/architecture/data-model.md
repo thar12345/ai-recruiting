@@ -248,24 +248,26 @@ including the three outcomes. `rejected_by_client` is reachable from
 `introduced` as well, because a Role with client review switched off reaches
 `introduced` without an earlier client decision. `private.load_role_candidate_stages`
 is the matching read and keeps listing a candidacy at an outcome.
-`private.load_role_candidates_v2` is the web read behind the Candidates tab (the
-v1 door stays for a web build that has not rolled). It
+`private.load_role_candidates_v3` is the web read behind the Candidates tab (the
+v1 and v2 doors stay, unchanged, for a web build that has not rolled, because a
+reader checks the exact key set of a row). It
 returns one summary row, with a count for each of the 16 states, followed by one
 page of candidacies. Each row carries the person's name, title and company, the
 tier and score, the current state, whether a campaign membership is LinkedIn
-only and the chat that found it. The found-by keys (`foundByStrategyId`,
+only, the chat that found it and the stored `origin`, `sourcing` or
+`autonomous_sourcing`. The found-by keys (`foundByStrategyId`,
 `foundByThreadNumber`, `foundByThreadTitle`, `foundByRunSource`) come from the
 lowest-numbered non-cancelled run holding an eligible result row for the
 candidacy, so a candidacy a stopped run opened and a kept run took over names
 the kept run's chat. They are all null when no such run exists and when that run
 is a `candidate_csv` run, which has no chat. The caller may narrow the rows to one state; the counts are never
 narrowed. It checks the active Member pair and an active Company, and an
-archived Role stays readable. `private.load_role_candidate_detail_v2` is the web
+archived Role stays readable. `private.load_role_candidate_detail_v3` is the web
 read behind the Candidates tab slide-over. It is keyed by Role and candidacy, so
 a candidacy of another Role answers `not_found`; the other outcomes are
 `actor_forbidden`, `role_not_found` and `invalid_request`. It returns the
-candidacy's name, headline, title and company, tier, score, current state and the
-same four found-by keys,
+candidacy's name, headline, title and company, tier, score, current state, the
+same four found-by keys, the stored `origin`,
 the saved profile (the candidacy's pinned snapshot, else the person's current
 one, and none when the snapshot is redacted), and the state history in sequence
 order with each event's actor kind and, for a Member, display name. It never
@@ -274,7 +276,12 @@ out a Candidacy that only stopped searches hold
 (`private.candidacy_held_only_by_stopped_searches`): the page neither lists nor
 counts it and the detail answers `not_found`. The list door inlines that
 helper's four conditions as anti-joins so they are evaluated as sets, so a change
-to the helper must change `private.load_role_candidates_v2` with it. None of these
+to the helper must change `private.load_role_candidates_v2` and
+`private.load_role_candidates_v3` with it. `private.load_ready_pool_v2` is the
+Ready pool read with the same `origin` key; `private.load_ready_pool` stays for
+older web builds. The three newer doors are granted to the web runtime only, and
+their readers refuse an `origin` they do not know, so a further origin needs a new
+door version. None of these
 doors touches the weekly approval count, which reads the latest state of each
 approved candidacy and keeps counting one that has been hired, has declined an
 offer or has been rejected by the client; only a correction to `client_passed`
