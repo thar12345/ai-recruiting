@@ -78,8 +78,8 @@ async function configure(
 }
 
 /** Only for an isolated, verified recovery target. The archive must restore in
- * one transaction: circular references are checked at its commit, with every
- * trigger still enabled. The checked migrations' timing is restored even when
+ * one transaction: circular references are checked at its commit, with foreign-key
+ * triggers still enabled. The checked migrations' timing is restored even when
  * archive restoration fails; a failure never reports a verified recovery. */
 export async function withDeferredRecoveryForeignKeys<T>(
   client: RecoveryCatalogClient,

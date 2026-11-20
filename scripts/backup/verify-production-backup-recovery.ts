@@ -53,7 +53,7 @@ import {
   verifyEnrichmentRecoveryFixture,
   type EnrichmentRecoveryExpectation,
 } from "./enrichment-recovery-fixture.js";
-import { withDeferredRecoveryForeignKeys } from "./recovery-foreign-keys.js";
+import { withRecoverySnapshotData } from "./recovery-snapshot-triggers.js";
 
 const failureMessage = "Production backup recovery verification failed.";
 const databaseNamePattern = /^provena_recovery_[0-9a-f]{32}$/u;
@@ -714,7 +714,7 @@ export async function restoreProductionBackupLocally(
       checked(runner, "docker", ["pull", postgresDumpImage]);
       const environmentPath = writeRestoreEnvironment(bundleRoot);
       try {
-        await withDeferredRecoveryForeignKeys(target, async () => {
+        await withRecoverySnapshotData(target, async () => {
           checked(
             runner,
             "docker",

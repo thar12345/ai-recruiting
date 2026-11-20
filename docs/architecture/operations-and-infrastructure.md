@@ -114,9 +114,16 @@ production, staging and recovery project references.
 Local and hosted recovery use `scripts/backup/recovery-foreign-keys.ts` on the
 verified isolated target. It temporarily makes `app` foreign keys initially
 deferred so circular references can load in one `pg_restore` transaction.
-Triggers stay enabled, and foreign keys are checked at commit. After a successful
-or failed load, the helper restores each constraint's original timing and rejects
-any mismatch in the foreign-key timing inventory.
+Constraint triggers stay enabled, and foreign keys are checked at commit.
+After a successful or failed load, the helper restores each constraint's original
+timing and rejects any mismatch in the foreign-key timing inventory.
+
+`scripts/backup/recovery-snapshot-triggers.ts` requires empty affected tables in
+the isolated target before temporarily suspending ordinary insert triggers.
+A snapshot retains historical command results, so loading it does not re-run
+current command checks, rewrite saved values or enqueue duplicate work.
+The helper restores each trigger's original mode after success or failure and
+requires the trigger definitions and modes to match the original inventory.
 
 Staging maintenance custody (`scripts/backup/staging-maintenance-*.ts`): snapshot
 inside a quiesced transaction including Auth and Storage inventory, operator

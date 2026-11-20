@@ -77,6 +77,11 @@ describe("NewCompanyDialog", () => {
     await waitFor(() =>
       expect(mocks.push).toHaveBeenCalledWith("/companies/acme"),
     );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: copy.title }),
+      ).not.toBeInTheDocument(),
+    );
     fireEvent.click(screen.getByRole("button", { name: copy.trigger }));
     await screen.findByRole("dialog", { name: copy.title });
     expect(screen.getByLabelText(copy.name)).toHaveValue("");
