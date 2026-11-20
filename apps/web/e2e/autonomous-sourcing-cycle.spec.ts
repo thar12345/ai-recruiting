@@ -35,7 +35,7 @@ const startButton = (page: Page): Locator =>
 
 /** The sentence of a cycle state, with its number filled in. */
 function cycleSentence(
-  key: "queued" | "planning" | "completed",
+  key: "queued" | "planning" | "searching" | "completed",
   number: number,
 ): string {
   return role.cycle[key].replace("{number, number, integer}", String(number));
@@ -44,7 +44,7 @@ function cycleSentence(
 /** The sentence inside the live status region, which hidden route copies never join. */
 function cycleLine(
   page: Page,
-  key: "queued" | "planning" | "completed",
+  key: "queued" | "planning" | "searching" | "completed",
   number: number,
 ): Locator {
   return page.getByRole("status").getByText(cycleSentence(key, number));
@@ -241,6 +241,33 @@ test.describe("starting an autonomous sourcing cycle", () => {
       ).toEqual([]);
     });
   }
+
+  test("says a cycle is searching, and keeps Start cycle off while it does", async ({
+    fixture,
+    page,
+  }) => {
+    await openRole(page, fixture.searchingRole);
+
+    await expect(cycleLine(page, "searching", 1)).toBeVisible();
+    await expect(startButton(page)).toBeDisabled();
+    await expect(startButton(page)).toHaveAccessibleDescription(
+      role.blockers.cycle_active,
+    );
+  });
+
+  test("explains a cycle that stopped because a normal search stayed active", async ({
+    fixture,
+    page,
+  }) => {
+    await openRole(page, fixture.searchStoppedRole);
+
+    await expect(
+      page
+        .getByRole("status")
+        .getByText(role.cycle.stopped.sourcing_search_active),
+    ).toBeVisible();
+    await expect(cycleLine(page, "completed", 1)).toBeVisible();
+  });
 
   test("refuses to start while a search runs on the Role, started after the page loaded", async ({
     fixture,

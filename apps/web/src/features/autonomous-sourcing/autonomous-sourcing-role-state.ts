@@ -6,7 +6,7 @@ import type {
 
 /** How the Role's latest cycle reads; a stop reason qualifies a finished one. */
 export type AutonomousSourcingCycleStateKey =
-  "queued" | "planning" | "working" | "completed" | "failed";
+  "queued" | "planning" | "searching" | "working" | "completed" | "failed";
 
 export type AutonomousSourcingCycleView = Readonly<{
   cycleNumber: number;

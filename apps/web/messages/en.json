@@ -5283,6 +5283,7 @@
           "none": "No cycle has run for this Role yet.",
           "queued": "Cycle {number, number, integer} is queued.",
           "planning": "Cycle {number, number, integer} is building the company list and writing search personas.",
+          "searching": "Cycle {number, number, integer} is searching for people at each company.",
           "working": "Cycle {number, number, integer} is in progress.",
           "completed": "Cycle {number, number, integer} finished.",
           "failed": "Cycle {number, number, integer} failed. Start a new cycle to try again.",
@@ -5296,7 +5297,9 @@
             "lookup_budget_exhausted": "It stopped early because it ran out of time. Companies not looked up yet are looked up by the next cycle.",
             "persona_prompt_unavailable": "Not available: the search persona step isn't switched on yet. Nothing was spent.",
             "persona_agent_unavailable": "It stopped early because the search persona agent isn't available. Companies without a persona are tried by the next cycle.",
-            "persona_budget_exhausted": "It stopped early because it ran out of time. Companies without a persona are tried by the next cycle."
+            "persona_budget_exhausted": "It stopped early because it ran out of time. Companies without a persona are tried by the next cycle.",
+            "sourcing_search_active": "It stopped early because a normal search on this Role stayed active too long. Companies not searched yet are tried by the next cycle.",
+            "search_budget_exhausted": "It stopped early because search time ran out. Companies not searched yet are tried by the next cycle."
           },
           "cost": "Cost of this cycle: {cost, number, usd}"
         },

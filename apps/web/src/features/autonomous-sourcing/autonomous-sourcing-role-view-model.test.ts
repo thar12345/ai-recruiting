@@ -91,7 +91,7 @@ describe("toAutonomousSourcingRoleView", () => {
   it.each([
     ["queued", "queued", true],
     ["planning", "planning", true],
-    ["searching", "working", true],
+    ["searching", "searching", true],
     ["judging", "working", true],
     ["reviewing", "working", true],
     ["completed", "completed", false],

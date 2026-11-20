@@ -87,6 +87,7 @@ describe("AutonomousSourcingCyclePanel", () => {
       "planning",
       "Cycle 3 is building the company list and writing search personas.",
     ],
+    ["searching", "Cycle 3 is searching for people at each company."],
     ["working", "Cycle 3 is in progress."],
     ["completed", "Cycle 3 finished."],
     ["failed", "Cycle 3 failed. Start a new cycle to try again."],
@@ -94,7 +95,10 @@ describe("AutonomousSourcingCyclePanel", () => {
     renderWithIntl(
       <AutonomousSourcingCyclePanel
         view={withCycle({
-          active: stateKey === "queued" || stateKey === "planning",
+          active:
+            stateKey === "queued" ||
+            stateKey === "planning" ||
+            stateKey === "searching",
           stateKey,
         })}
       />,

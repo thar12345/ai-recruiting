@@ -43,6 +43,10 @@ export type AutonomousSourcingCycleFixture = Readonly<{
   runningRole: AutonomousSourcingRole;
   /** On, ready to start, and given a search by a story after the page loads. */
   searchRole: AutonomousSourcingRole;
+  /** On, with a cycle that is searching for people at its companies. */
+  searchingRole: AutonomousSourcingRole;
+  /** On, with a finished cycle that waited too long for a normal search. */
+  searchStoppedRole: AutonomousSourcingRole;
 }>;
 
 export type AutonomousSourcingCycleEvidence = Readonly<{
@@ -112,7 +116,7 @@ async function insertCycle(
   owner: Client,
   memberId: string,
   roleId: string,
-  status: "completed" | "planning",
+  status: "completed" | "planning" | "searching",
   costMicroUsd: number,
 ): Promise<string> {
   const jobRunId = randomUUID();
@@ -159,7 +163,7 @@ async function insertCycle(
 }
 
 /**
- * Six Roles of one Company, each in the state one story needs. The Role titles
+ * Eight Roles of one Company, each in the state one story needs. The Role titles
  * are unique per call, and the Company name sorts first on the list page.
  */
 export async function createAutonomousSourcingCycleFixture(
@@ -193,12 +197,18 @@ export async function createAutonomousSourcingCycleFixture(
     const cappedRole = await role("Cycle Capped Role", ["Stripe"]);
     const runningRole = await role("Cycle Running Role", ["Stripe"]);
     const searchRole = await role("Cycle Search Role", ["Stripe"]);
+    const searchingRole = await role("Cycle Searching Role", ["Stripe"]);
+    const searchStoppedRole = await role("Cycle Search Stopped Role", [
+      "Stripe",
+    ]);
     for (const switched of [
       readyRole,
       noTargetsRole,
       cappedRole,
       runningRole,
       searchRole,
+      searchingRole,
+      searchStoppedRole,
     ]) {
       await switchOn(owner, memberId, switched.roleId);
     }
@@ -211,12 +221,27 @@ export async function createAutonomousSourcingCycleFixture(
       499_995_000,
     );
     await insertCycle(owner, memberId, runningRole.roleId, "planning", 0);
+    await insertCycle(owner, memberId, searchingRole.roleId, "searching", 0);
+    const stopped = await insertCycle(
+      owner,
+      memberId,
+      searchStoppedRole.roleId,
+      "completed",
+      0,
+    );
+    await owner.query(
+      `update app.autonomous_sourcing_cycles
+          set stop_reason = 'sourcing_search_active' where id = $1::uuid`,
+      [stopped],
+    );
     return Object.freeze({
       cappedRole,
       noTargetsRole,
       readyRole,
       runningRole,
       searchRole,
+      searchStoppedRole,
+      searchingRole,
       switchedOffRole,
     });
   });

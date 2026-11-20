@@ -27,7 +27,7 @@ const stateKeys: Readonly<
   planning: "planning",
   queued: "queued",
   reviewing: "working",
-  searching: "working",
+  searching: "searching",
 });
 
 function toCycleView(
