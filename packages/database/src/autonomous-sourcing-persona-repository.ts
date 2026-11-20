@@ -88,6 +88,8 @@ const stopReasons = [
   "persona_prompt_unavailable",
   "persona_agent_unavailable",
   "persona_budget_exhausted",
+  "sourcing_search_active",
+  "search_budget_exhausted",
 ] as const satisfies readonly AutonomousSourcingStopReason[];
 const rowStatuses = [
   "pending",
@@ -177,7 +179,9 @@ function readLines(
   return Object.freeze(value.map((entry) => readLine(entry, maximumLength)));
 }
 
-function readStoredPersona(value: unknown): AutonomousSourcingStoredPersona {
+export function readStoredPersona(
+  value: unknown,
+): AutonomousSourcingStoredPersona {
   const record = readRecord(value, personaKeys);
   if (record.schemaVersion !== autonomousSourcingPersonaSchemaVersion) fail();
   const company = readRecord(record.company, [

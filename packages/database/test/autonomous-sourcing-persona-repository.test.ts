@@ -223,6 +223,8 @@ describe("autonomous sourcing Searches read", () => {
     for (const stopReason of [
       "persona_agent_unavailable",
       "persona_budget_exhausted",
+      "sourcing_search_active",
+      "search_budget_exhausted",
     ]) {
       const { port: next } = webRepository([
         { ...loaded, cycleJson: { ...stopped, stopReason } },

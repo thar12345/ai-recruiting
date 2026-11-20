@@ -197,6 +197,8 @@ describe("autonomous sourcing Role read", () => {
       "persona_prompt_unavailable",
       "persona_agent_unavailable",
       "persona_budget_exhausted",
+      "sourcing_search_active",
+      "search_budget_exhausted",
     ].map((stopReason) => ({ ...ended, stopReason }));
     for (const cycle of [ended, failed, ...personaStops]) {
       const { port } = webRepository([{ ...loaded, cycleJson: cycle }]);

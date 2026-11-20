@@ -93,6 +93,8 @@ const stopReasons = [
   "persona_prompt_unavailable",
   "persona_agent_unavailable",
   "persona_budget_exhausted",
+  "sourcing_search_active",
+  "search_budget_exhausted",
 ] as const satisfies readonly AutonomousSourcingStopReason[];
 const cycleStatuses = [
   "queued",
