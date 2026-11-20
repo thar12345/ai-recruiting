@@ -955,6 +955,11 @@ export {
   type AutonomousSourcingReviewReasonResult,
 } from "./autonomous-sourcing/review-reason.ts";
 export {
+  candidacyOrigins,
+  isCandidacyOrigin,
+  type CandidacyOrigin,
+} from "./candidacy-origin.ts";
+export {
   candidateCareerFigures,
   type CandidateCareerFigures,
 } from "./candidate-career.ts";
