@@ -35,7 +35,7 @@ const startButton = (page: Page): Locator =>
 
 /** The sentence of a cycle state, with its number filled in. */
 function cycleSentence(
-  key: "queued" | "planning" | "searching" | "completed",
+  key: "queued" | "planning" | "searching" | "judging" | "completed",
   number: number,
 ): string {
   return role.cycle[key].replace("{number, number, integer}", String(number));
@@ -44,7 +44,7 @@ function cycleSentence(
 /** The sentence inside the live status region, which hidden route copies never join. */
 function cycleLine(
   page: Page,
-  key: "queued" | "planning" | "searching" | "completed",
+  key: "queued" | "planning" | "searching" | "judging" | "completed",
   number: number,
 ): Locator {
   return page.getByRole("status").getByText(cycleSentence(key, number));
@@ -269,6 +269,35 @@ test.describe("starting an autonomous sourcing cycle", () => {
     await expect(cycleLine(page, "completed", 1)).toBeVisible();
   });
 
+  test("says a cycle is judging the profiles it found, and keeps Start cycle off while it does", async ({
+    fixture,
+    page,
+  }) => {
+    await openRole(page, fixture.judgingRole);
+
+    await expect(cycleLine(page, "judging", 1)).toBeVisible();
+    await expect(startButton(page)).toBeDisabled();
+    await expect(startButton(page)).toHaveAccessibleDescription(
+      role.blockers.cycle_active,
+    );
+  });
+
+  test("says a cycle that ended before the judging step was switched on is not available", async ({
+    fixture,
+    page,
+  }) => {
+    await openRole(page, fixture.judgeUnavailableRole);
+
+    await expect(
+      page
+        .getByRole("status")
+        .getByText(role.cycle.stopped.judge_prompt_unavailable, {
+          exact: true,
+        }),
+    ).toBeVisible();
+    await expect(cycleLine(page, "completed", 1)).toBeVisible();
+  });
+
   test("refuses to start while a search runs on the Role, started after the page loaded", async ({
     fixture,
     page,
@@ -342,6 +371,12 @@ test.describe("starting an autonomous sourcing cycle", () => {
       "a cycle stopped by a normal search",
       "searchStoppedRole",
       "search-stopped",
+    ],
+    ["a judging cycle", "judgingRole", "judging"],
+    [
+      "a cycle that ended before the judging step was on",
+      "judgeUnavailableRole",
+      "judge-unavailable",
     ],
   ] as const) {
     test(`fits a phone with no accessibility violations for ${label}`, async ({

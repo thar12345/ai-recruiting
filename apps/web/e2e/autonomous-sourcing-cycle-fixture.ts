@@ -47,6 +47,10 @@ export type AutonomousSourcingCycleFixture = Readonly<{
   searchingRole: AutonomousSourcingRole;
   /** On, with a finished cycle that waited too long for a normal search. */
   searchStoppedRole: AutonomousSourcingRole;
+  /** On, with a cycle that is judging the profiles it found. */
+  judgingRole: AutonomousSourcingRole;
+  /** On, with a finished cycle that ended before the judging step was switched on. */
+  judgeUnavailableRole: AutonomousSourcingRole;
 }>;
 
 export type AutonomousSourcingCycleEvidence = Readonly<{
@@ -116,7 +120,7 @@ async function insertCycle(
   owner: Client,
   memberId: string,
   roleId: string,
-  status: "completed" | "planning" | "searching",
+  status: "completed" | "planning" | "searching" | "judging",
   costMicroUsd: number,
 ): Promise<string> {
   const jobRunId = randomUUID();
@@ -163,7 +167,7 @@ async function insertCycle(
 }
 
 /**
- * Eight Roles of one Company, each in the state one story needs. The Role titles
+ * Ten Roles of one Company, each in the state one story needs. The Role titles
  * are unique per call, and the Company name sorts first on the list page.
  */
 export async function createAutonomousSourcingCycleFixture(
@@ -201,6 +205,10 @@ export async function createAutonomousSourcingCycleFixture(
     const searchStoppedRole = await role("Cycle Search Stopped Role", [
       "Stripe",
     ]);
+    const judgingRole = await role("Cycle Judging Role", ["Stripe"]);
+    const judgeUnavailableRole = await role("Cycle Judge Unavailable Role", [
+      "Stripe",
+    ]);
     for (const switched of [
       readyRole,
       noTargetsRole,
@@ -209,6 +217,8 @@ export async function createAutonomousSourcingCycleFixture(
       searchRole,
       searchingRole,
       searchStoppedRole,
+      judgingRole,
+      judgeUnavailableRole,
     ]) {
       await switchOn(owner, memberId, switched.roleId);
     }
@@ -234,8 +244,23 @@ export async function createAutonomousSourcingCycleFixture(
           set stop_reason = 'sourcing_search_active' where id = $1::uuid`,
       [stopped],
     );
+    await insertCycle(owner, memberId, judgingRole.roleId, "judging", 0);
+    const unavailable = await insertCycle(
+      owner,
+      memberId,
+      judgeUnavailableRole.roleId,
+      "completed",
+      0,
+    );
+    await owner.query(
+      `update app.autonomous_sourcing_cycles
+          set stop_reason = 'judge_prompt_unavailable' where id = $1::uuid`,
+      [unavailable],
+    );
     return Object.freeze({
       cappedRole,
+      judgeUnavailableRole,
+      judgingRole,
       noTargetsRole,
       readyRole,
       runningRole,
