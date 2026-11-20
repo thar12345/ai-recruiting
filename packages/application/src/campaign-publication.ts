@@ -3,6 +3,7 @@ import {
   checksumHeyReachExportRequestV1,
   parseCampaignPublicationRequest,
   parseHeyReachExportRequest,
+  type CandidacyOrigin,
   type CampaignPublicationExclusionsV1,
   type CampaignPublicationRequest,
   type HeyReachExportRequest,
@@ -59,6 +60,8 @@ export type ReadyPoolMember = Readonly<{
   currentCompanyName: string | null;
   currentTier: number | null;
   currentRankingReason: string | null;
+  /** How the candidacy entered the pipeline; the Publish dialog tags a non-default one. */
+  origin: CandidacyOrigin;
   scoringComplete: boolean;
   updatedAt: Date;
   suppression: Readonly<{
