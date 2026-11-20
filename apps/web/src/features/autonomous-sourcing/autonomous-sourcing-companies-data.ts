@@ -1,6 +1,9 @@
 import "server-only";
 
-import { loadAutonomousSourcingTargetList } from "@provena/application";
+import {
+  loadAutonomousSourcingExclusions,
+  loadAutonomousSourcingTargetList,
+} from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
@@ -15,9 +18,10 @@ import { toAutonomousSourcingCompaniesView } from "./autonomous-sourcing-compani
 const roleIdSchema = z.uuid();
 
 /**
- * One Role's target companies in the planner's order. Memoised for the request.
- * A failed read is `unavailable`, never an empty list, and a Role that does not
- * exist, or an id that is not a Role id, is `not_found`.
+ * One Role's target companies in the planner's order, with the exclusions that
+ * cover them and the whole exclusion list. Memoised for the request. A failed read
+ * of either is `unavailable`, never an empty list, and a Role that does not exist,
+ * or an id that is not a Role id, is `not_found`.
  */
 export const loadAutonomousSourcingCompaniesData = cache(
   async (roleId: string): Promise<AutonomousSourcingCompaniesState> => {
@@ -26,15 +30,27 @@ export const loadAutonomousSourcingCompaniesData = cache(
     const parsedRoleId = roleIdSchema.safeParse(roleId);
     if (!parsedRoleId.success) return Object.freeze({ status: "not_found" });
 
+    const memberActor = {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+    };
     let database: Database | undefined;
-    let result: Awaited<ReturnType<typeof loadAutonomousSourcingTargetList>>;
+    let list: Awaited<ReturnType<typeof loadAutonomousSourcingTargetList>>;
+    let exclusions: Awaited<
+      ReturnType<typeof loadAutonomousSourcingExclusions>
+    >;
     try {
       database = createDatabase(loadWebServerConfig().databaseUrl, {
         runtime: "web",
       });
-      result = await loadAutonomousSourcingTargetList(
+      list = await loadAutonomousSourcingTargetList(
         database,
-        { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+        memberActor,
+        parsedRoleId.data,
+      );
+      exclusions = await loadAutonomousSourcingExclusions(
+        database,
+        memberActor,
         parsedRoleId.data,
       );
     } catch {
@@ -43,13 +59,21 @@ export const loadAutonomousSourcingCompaniesData = cache(
       await database?.close().catch(() => undefined);
     }
 
-    if (result.outcome === "actor_forbidden") redirect("/not-authorized");
-    if (result.outcome === "role_not_found") {
+    if (
+      list.outcome === "actor_forbidden" ||
+      exclusions.outcome === "actor_forbidden"
+    ) {
+      redirect("/not-authorized");
+    }
+    if (
+      list.outcome === "role_not_found" ||
+      exclusions.outcome === "role_not_found"
+    ) {
       return Object.freeze({ status: "not_found" });
     }
     return Object.freeze({
       status: "ready",
-      view: toAutonomousSourcingCompaniesView(result.view),
+      view: toAutonomousSourcingCompaniesView(list.view, exclusions.view),
     });
   },
 );

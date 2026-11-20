@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadAutonomousSourcingExclusions: vi.fn(),
   loadAutonomousSourcingTargetList: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
@@ -34,6 +35,25 @@ const view = {
   pauseReason: null,
   truncated: false,
 };
+const exclusionsView = {
+  exclusions: [
+    {
+      createdAt: new Date("2026-11-20T10:00:00Z"),
+      createdByName: null,
+      displayName: "Synthetic Client",
+      domain: "client.example.test",
+      exclusionId: "00000000-0000-4000-8000-000000000401",
+      kind: "client_self",
+      liftable: false,
+      lockVersion: 0,
+      matchedCount: 0,
+      note: null,
+      origin: "system",
+    },
+  ],
+  matches: [],
+  truncated: false,
+};
 
 describe("loadAutonomousSourcingCompaniesData", () => {
   beforeEach(() => {
@@ -44,7 +64,12 @@ describe("loadAutonomousSourcingCompaniesData", () => {
     });
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
+      loadAutonomousSourcingExclusions: mocks.loadAutonomousSourcingExclusions,
       loadAutonomousSourcingTargetList: mocks.loadAutonomousSourcingTargetList,
+    });
+    mocks.loadAutonomousSourcingExclusions.mockResolvedValue({
+      outcome: "loaded",
+      view: exclusionsView,
     });
     mocks.close.mockResolvedValue(undefined);
     mocks.redirect.mockImplementation((path: string) => {
@@ -65,6 +90,22 @@ describe("loadAutonomousSourcingCompaniesData", () => {
         cycleNumber: null,
         emptyKey: "none",
         enabled: true,
+        exclusions: {
+          exclusions: [
+            {
+              createdAt: "2026-11-20T10:00:00.000Z",
+              createdByName: null,
+              displayName: "Synthetic Client",
+              domain: "client.example.test",
+              exclusionId: "00000000-0000-4000-8000-000000000401",
+              kind: "client_self",
+              liftable: false,
+              lockVersion: 0,
+              note: null,
+            },
+          ],
+          truncated: false,
+        },
         truncated: false,
       },
     });
@@ -74,10 +115,111 @@ describe("loadAutonomousSourcingCompaniesData", () => {
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
       roleId,
     );
+    expect(
+      mocks.loadAutonomousSourcingExclusions,
+    ).toHaveBeenCalledExactlyOnceWith(
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+    );
     expect(mocks.createDatabase).toHaveBeenCalledExactlyOnceWith(
       "postgresql://synthetic-only",
       { runtime: "web" },
     );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("marks a company an exclusion covers", async () => {
+    mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+      outcome: "loaded",
+      view: {
+        ...view,
+        companies: [
+          {
+            domain: null,
+            excluded: false,
+            identified: false,
+            lastSearch: null,
+            lockVersion: 0,
+            name: "Partner Co",
+            pinned: false,
+            position: 1,
+            sources: [],
+            status: "pending_lookup",
+            statusReason: null,
+            targetCompanyId: "00000000-0000-4000-8000-000000000301",
+          },
+        ],
+        cycleNumber: 1,
+      },
+    });
+    mocks.loadAutonomousSourcingExclusions.mockResolvedValue({
+      outcome: "loaded",
+      view: {
+        ...exclusionsView,
+        matches: [
+          {
+            exclusionId: "00000000-0000-4000-8000-000000000401",
+            targetCompanyId: "00000000-0000-4000-8000-000000000301",
+          },
+        ],
+      },
+    });
+
+    const state = await loadAutonomousSourcingCompaniesData(roleId);
+
+    expect(state).toMatchObject({
+      status: "ready",
+      view: {
+        companies: [
+          {
+            excludedBy: { kind: "client_self", note: null },
+            status: { key: "excludedByRule" },
+          },
+        ],
+      },
+    });
+  });
+
+  it.each(["actor_forbidden"] as const)(
+    "redirects when the exclusion read says %s, after closing the handle",
+    async (outcome) => {
+      mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+        outcome: "loaded",
+        view,
+      });
+      mocks.loadAutonomousSourcingExclusions.mockResolvedValue({ outcome });
+
+      await expect(loadAutonomousSourcingCompaniesData(roleId)).rejects.toThrow(
+        "REDIRECT:/not-authorized",
+      );
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("reports a Role the exclusion read does not find as not found", async () => {
+    mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingExclusions.mockResolvedValue({
+      outcome: "role_not_found",
+    });
+
+    await expect(loadAutonomousSourcingCompaniesData(roleId)).resolves.toEqual({
+      status: "not_found",
+    });
+  });
+
+  it("reports the page as unavailable when only the exclusion read failed, never as a list without it", async () => {
+    mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingExclusions.mockRejectedValue(new Error("down"));
+
+    await expect(loadAutonomousSourcingCompaniesData(roleId)).resolves.toEqual({
+      status: "unavailable",
+    });
     expect(mocks.close).toHaveBeenCalledOnce();
   });
 
@@ -135,6 +277,7 @@ describe("loadAutonomousSourcingCompaniesData", () => {
         loadAutonomousSourcingCompaniesData(roleId),
       ).resolves.toEqual({ status: "unavailable" });
       expect(mocks.loadAutonomousSourcingTargetList).not.toHaveBeenCalled();
+      expect(mocks.loadAutonomousSourcingExclusions).not.toHaveBeenCalled();
     },
   );
 

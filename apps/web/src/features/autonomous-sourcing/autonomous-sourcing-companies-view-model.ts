@@ -1,4 +1,5 @@
 import type {
+  AutonomousSourcingExclusionsView,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
 } from "@provena/application";
@@ -9,9 +10,15 @@ import type {
   AutonomousSourcingCompanyStatusView,
   AutonomousSourcingListedCompanyView,
 } from "./autonomous-sourcing-companies-state";
+import type { AutonomousSourcingCompanyExclusionView } from "./autonomous-sourcing-exclusions-state";
+import {
+  exclusionsByCompany,
+  toAutonomousSourcingExclusionSectionView,
+} from "./autonomous-sourcing-exclusions-view-model";
 
 function statusOf(
   company: AutonomousSourcingTargetListCompany,
+  excludedBy: AutonomousSourcingCompanyExclusionView | null,
 ): AutonomousSourcingCompanyStatusView {
   const base = {
     cycleNumber: null,
@@ -19,6 +26,9 @@ function statusOf(
     reason: null,
   } as const;
   if (company.excluded) return Object.freeze({ ...base, key: "removed" });
+  if (excludedBy !== null) {
+    return Object.freeze({ ...base, key: "excludedByRule" });
+  }
   if (company.status === "not_found" || company.status === "dropped") {
     return Object.freeze({
       ...base,
@@ -59,9 +69,11 @@ function statusOf(
 
 function toCompanyView(
   company: AutonomousSourcingTargetListCompany,
+  excludedBy: AutonomousSourcingCompanyExclusionView | null,
 ): AutonomousSourcingListedCompanyView {
   return Object.freeze({
     domain: company.domain,
+    excludedBy,
     lockVersion: company.lockVersion,
     name: company.name,
     pinned: company.pinned,
@@ -72,7 +84,7 @@ function toCompanyView(
         Object.freeze({ group: source.group, reason: source.reason }),
       ),
     ),
-    status: statusOf(company),
+    status: statusOf(company, excludedBy),
     targetCompanyId: company.targetCompanyId,
   });
 }
@@ -86,18 +98,26 @@ function emptyKeyOf(
 }
 
 /**
- * Projects the application view into what the page draws. The order is the
- * database's, the same one the cycle planner takes its companies in, so nothing
- * here sorts. Each company's status is one sentence the screen words in text.
+ * Projects the application views into what the page draws. The order is the
+ * database's, the same one the cycle planner takes its companies in, with removed
+ * and excluded companies last, so nothing here sorts. Each company's status is one
+ * sentence the screen words in text.
  */
 export function toAutonomousSourcingCompaniesView(
   view: AutonomousSourcingTargetListView,
+  exclusions: AutonomousSourcingExclusionsView,
 ): AutonomousSourcingCompaniesView {
+  const excludedBy = exclusionsByCompany(exclusions);
   return Object.freeze({
-    companies: Object.freeze(view.companies.map(toCompanyView)),
+    companies: Object.freeze(
+      view.companies.map((company) =>
+        toCompanyView(company, excludedBy.get(company.targetCompanyId) ?? null),
+      ),
+    ),
     cycleNumber: view.cycleNumber,
     emptyKey: emptyKeyOf(view),
     enabled: view.enabled,
+    exclusions: toAutonomousSourcingExclusionSectionView(exclusions),
     truncated: view.truncated,
   });
 }

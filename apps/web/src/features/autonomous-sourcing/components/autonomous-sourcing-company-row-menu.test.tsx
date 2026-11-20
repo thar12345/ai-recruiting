@@ -2,10 +2,24 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  excludeListed: vi.fn(),
+  excludeNamed: vi.fn(),
+  lift: vi.fn(),
   pin: vi.fn(),
   remove: vi.fn(),
   restore: vi.fn(),
 }));
+vi.mock(
+  "@/features/autonomous-sourcing/autonomous-sourcing-exclusion-actions",
+  () => ({
+    excludeListedCompanyAction: (state: unknown, formData: FormData) =>
+      mocks.excludeListed(state, formData),
+    excludeNamedCompanyAction: (state: unknown, formData: FormData) =>
+      mocks.excludeNamed(state, formData),
+    liftExclusionAction: (state: unknown, formData: FormData) =>
+      mocks.lift(state, formData),
+  }),
+);
 vi.mock(
   "@/features/autonomous-sourcing/autonomous-sourcing-company-actions",
   () => ({
@@ -38,6 +52,7 @@ function company(
 ): AutonomousSourcingListedCompanyView {
   return {
     domain: "aurora.example.test",
+    excludedBy: null,
     lockVersion: 4,
     name: "Aurora Pay",
     pinned: false,
@@ -85,7 +100,7 @@ describe("AutonomousSourcingCompanyRowMenu", () => {
     mocks.restore.mockResolvedValue(success("restored"));
   });
 
-  it("names its trigger for the company and opens a menu with two items", async () => {
+  it("names its trigger for the company and opens a menu with three items", async () => {
     show(company());
 
     expect(trigger()).toBeEnabled();
@@ -96,7 +111,7 @@ describe("AutonomousSourcingCompanyRowMenu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual([copy.menu.pin, copy.menu.remove]);
+    ).toEqual([copy.menu.pin, copy.menu.exclude, copy.menu.remove]);
   });
 
   it("offers Unpin instead of Pin to top for a pinned company", async () => {
@@ -108,7 +123,19 @@ describe("AutonomousSourcingCompanyRowMenu", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual([copy.menu.unpin, copy.menu.remove]);
+    ).toEqual([copy.menu.unpin, copy.menu.exclude, copy.menu.remove]);
+  });
+
+  it("does not offer Exclude for a company an exclusion already covers", async () => {
+    show(company({ excludedBy: { kind: "member_added", note: null } }));
+    open();
+
+    const menu = await screen.findByRole("menu");
+    expect(
+      within(menu)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual([copy.menu.pin, copy.menu.remove]);
   });
 
   it("offers only Restore for a removed company", async () => {
@@ -130,7 +157,7 @@ describe("AutonomousSourcingCompanyRowMenu", () => {
     fireEvent.keyDown(trigger(), { key: "ArrowDown" });
 
     expect(await screen.findByRole("menu")).toBeVisible();
-    expect(await screen.findAllByRole("menuitem")).toHaveLength(2);
+    expect(await screen.findAllByRole("menuitem")).toHaveLength(3);
   });
 
   it("pins with the company's lock version and a fresh idempotency key", async () => {
@@ -305,5 +332,181 @@ describe("AutonomousSourcingCompanyRowMenu", () => {
     show(company());
 
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  describe("Exclude from this Role", () => {
+    const exclusionSuccess = (matchedCount = 1, cancelledSearchCount = 0) => ({
+      cancelledSearchCount,
+      edit: "excluded",
+      matchedCount,
+      status: "success",
+    });
+    const dialogCopy = copy.exclusions.dialog;
+
+    beforeEach(() => {
+      mocks.excludeListed.mockResolvedValue(exclusionSuccess());
+    });
+
+    async function openDialog() {
+      open();
+      await choose(copy.menu.exclude);
+      return screen.findByRole("dialog");
+    }
+
+    it("opens a dialog that names the company and asks for an optional reason", async () => {
+      show(company());
+
+      const dialog = await openDialog();
+
+      expect(
+        within(dialog).getByRole("heading", {
+          name: `Exclude Aurora Pay from this Role?`,
+        }),
+      ).toBeVisible();
+      expect(within(dialog).getByText(dialogCopy.description)).toBeVisible();
+      expect(
+        within(dialog).getByRole("textbox", { name: dialogCopy.reason }),
+      ).toHaveValue("");
+      expect(
+        within(dialog).getByRole("button", { name: dialogCopy.confirm }),
+      ).toBeEnabled();
+      expect(mocks.excludeListed).not.toHaveBeenCalled();
+    });
+
+    it("excludes with the reason, the company and a fresh idempotency key, then says so once", async () => {
+      show(company());
+      const dialog = await openDialog();
+
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: dialogCopy.reason }),
+        { target: { value: "No poaching agreement" } },
+      );
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: dialogCopy.confirm }),
+      );
+
+      await waitFor(() => expect(mocks.excludeListed).toHaveBeenCalledOnce());
+      expect(posted(mocks.excludeListed)).toEqual({
+        idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        note: "No poaching agreement",
+        roleId,
+        targetCompanyId: "00000000-0000-4000-8000-000000000301",
+      });
+      expect(
+        await within(screen.getByRole("status")).findByText(
+          "Aurora Pay is excluded. 1 listed company matches.",
+        ),
+      ).toBeVisible();
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
+
+    it("says how many listed companies match and that planned searches were cancelled", async () => {
+      mocks.excludeListed.mockResolvedValue(exclusionSuccess(2, 1));
+      show(company());
+      const dialog = await openDialog();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: dialogCopy.confirm }),
+      );
+
+      expect(
+        await within(screen.getByRole("status")).findByText(
+          "Aurora Pay is excluded. 2 listed companies match. Its planned search was cancelled.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("sends no reason when none was typed", async () => {
+      show(company());
+      const dialog = await openDialog();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: dialogCopy.confirm }),
+      );
+
+      await waitFor(() => expect(mocks.excludeListed).toHaveBeenCalledOnce());
+      expect(posted(mocks.excludeListed).note).toBe("");
+    });
+
+    it("cancels without a request and hands focus back to the row's menu button", async () => {
+      show(company());
+      const dialog = await openDialog();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(mocks.excludeListed).not.toHaveBeenCalled();
+      await waitFor(() => expect(trigger()).toHaveFocus());
+    });
+
+    it("closes with Escape and sends nothing", async () => {
+      show(company());
+      await openDialog();
+
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(mocks.excludeListed).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      "already_excluded",
+      "conflict",
+      "not_found",
+      "unavailable",
+    ] as const)("says %s in the status region", async (code) => {
+      mocks.excludeListed.mockResolvedValue({ code, status: "error" });
+      show(company());
+      const dialog = await openDialog();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: dialogCopy.confirm }),
+      );
+
+      expect(
+        await within(screen.getByRole("status")).findByText(
+          copy.edits.errors[code],
+        ),
+      ).toBeVisible();
+    });
+
+    it("repeats the same key when the same exclusion is tried again after an unavailable answer", async () => {
+      mocks.excludeListed.mockResolvedValue({
+        code: "unavailable",
+        status: "error",
+      });
+      show(company());
+      for (const attempt of [0, 1]) {
+        const dialog = await openDialog();
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: dialogCopy.confirm }),
+        );
+        await waitFor(() =>
+          expect(mocks.excludeListed).toHaveBeenCalledTimes(attempt + 1),
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await waitFor(() => expect(trigger()).toBeEnabled());
+      }
+
+      expect(posted(mocks.excludeListed, 1).idempotencyKey).toBe(
+        posted(mocks.excludeListed, 0).idempotencyKey,
+      );
+    });
+
+    it("treats a thrown action as unavailable", async () => {
+      mocks.excludeListed.mockRejectedValue(new Error("boom"));
+      show(company());
+      const dialog = await openDialog();
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: dialogCopy.confirm }),
+      );
+
+      expect(
+        await within(screen.getByRole("status")).findByText(
+          copy.edits.errors.unavailable,
+        ),
+      ).toBeVisible();
+    });
   });
 });

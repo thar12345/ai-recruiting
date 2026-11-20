@@ -21,17 +21,27 @@ import {
 import type {
   AutonomousSourcingCompaniesEmptyKey,
   AutonomousSourcingCompaniesState,
-  AutonomousSourcingCompanyStatusView,
   AutonomousSourcingListedCompanyView,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-companies-state";
 
 import { AutonomousSourcingCompanyEdits } from "./autonomous-sourcing-company-edits";
 import { AutonomousSourcingCompanyRowMenu } from "./autonomous-sourcing-company-row-menu";
+import { AutonomousSourcingExclusionSection } from "./autonomous-sourcing-exclusion-section";
 
 function Status({
-  status,
-}: Readonly<{ status: AutonomousSourcingCompanyStatusView }>) {
+  company,
+}: Readonly<{ company: AutonomousSourcingListedCompanyView }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
+  const { status } = company;
+  // The reason a rule excludes a company: the Member's own words when they gave
+  // some, else who or what excluded it.
+  const excludedBy = company.excludedBy;
+  const excludedReason =
+    excludedBy === null
+      ? ""
+      : excludedBy.note === null
+        ? t(`exclusions.reasons.${excludedBy.kind}`)
+        : t("exclusions.note", { note: excludedBy.note });
   switch (status.key) {
     case "notIdentified":
       return t("status.notIdentified", {
@@ -45,6 +55,8 @@ function Status({
         cycle: status.cycleNumber ?? 0,
         profiles: status.profilesFound ?? 0,
       });
+    case "excludedByRule":
+      return t("status.excludedByRule", { reason: excludedReason });
     default:
       return t(`status.${status.key}`);
   }
@@ -125,6 +137,9 @@ function Rows({
                   {company.removed ? (
                     <Badge variant="outline">{t("badges.removed")}</Badge>
                   ) : null}
+                  {company.excludedBy === null ? null : (
+                    <Badge variant="outline">{t("badges.excluded")}</Badge>
+                  )}
                 </span>
                 <span className="text-muted-foreground">
                   {company.domain ?? t("noWebsite")}
@@ -138,7 +153,7 @@ function Rows({
               <Reasons company={company} />
             </TableCell>
             <TableCell className="align-top whitespace-normal">
-              <Status status={company.status} />
+              <Status company={company} />
             </TableCell>
             <TableCell className="align-top">
               <AutonomousSourcingCompanyRowMenu company={company} />
@@ -176,9 +191,11 @@ function EmptyState({
 
 /**
  * Every company the engine plans to search for the Role, in the order the cycle
- * planner takes them, each with a menu to pin, unpin, remove or restore it. Pinned
- * and removed are words, group, reason and status are text, so no meaning rests on
- * colour. A failed read is an alert, never an empty list.
+ * planner takes them, each with a menu to pin, unpin, exclude, remove or restore
+ * it, and below them the Role's exclusion list. Pinned, removed and excluded are
+ * words, group, reason and status are text, so no meaning rests on colour. The
+ * exclusion list is drawn in every state the page can be in, including no
+ * companies and the engine off. A failed read is an alert, never an empty list.
  */
 export function AutonomousSourcingCompanyList({
   roleId,
@@ -199,29 +216,33 @@ export function AutonomousSourcingCompanyList({
     );
   }
 
-  const { companies, emptyKey, enabled, truncated } = state.view;
-  if (emptyKey !== null) return <EmptyState emptyKey={emptyKey} />;
+  const { companies, emptyKey, enabled, exclusions, truncated } = state.view;
 
   return (
-    <div className="flex flex-col gap-4">
-      <p className="type-body text-muted-foreground">{t("description")}</p>
-      {enabled ? null : (
-        <Alert>
-          <PowerOffIcon aria-hidden="true" />
-          <AlertTitle>{t("engineOff.title")}</AlertTitle>
-          <AlertDescription>{t("engineOff.description")}</AlertDescription>
-        </Alert>
-      )}
-      <AutonomousSourcingCompanyEdits roleId={roleId}>
-        <div className="rounded-lg border bg-card">
-          <Rows companies={companies} />
+    <AutonomousSourcingCompanyEdits roleId={roleId}>
+      {emptyKey !== null ? (
+        <EmptyState emptyKey={emptyKey} />
+      ) : (
+        <div className="flex flex-col gap-4">
+          <p className="type-body text-muted-foreground">{t("description")}</p>
+          {enabled ? null : (
+            <Alert>
+              <PowerOffIcon aria-hidden="true" />
+              <AlertTitle>{t("engineOff.title")}</AlertTitle>
+              <AlertDescription>{t("engineOff.description")}</AlertDescription>
+            </Alert>
+          )}
+          <div className="rounded-lg border bg-card">
+            <Rows companies={companies} />
+          </div>
+          {truncated ? (
+            <p className="type-body text-muted-foreground">
+              {t("truncated", { count: companies.length })}
+            </p>
+          ) : null}
         </div>
-      </AutonomousSourcingCompanyEdits>
-      {truncated ? (
-        <p className="type-body text-muted-foreground">
-          {t("truncated", { count: companies.length })}
-        </p>
-      ) : null}
-    </div>
+      )}
+      <AutonomousSourcingExclusionSection view={exclusions} />
+    </AutonomousSourcingCompanyEdits>
   );
 }

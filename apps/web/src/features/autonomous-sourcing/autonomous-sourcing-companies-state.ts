@@ -1,13 +1,20 @@
 import type { AutonomousSourcingTargetStatusReason } from "@provena/application";
 import type { AutonomousSourcingTargetSourceGroup } from "@provena/domain";
 
+import type {
+  AutonomousSourcingCompanyExclusionView,
+  AutonomousSourcingExclusionSectionView,
+} from "./autonomous-sourcing-exclusions-state";
+
 /**
  * How a company reads in the list. The first that applies wins: a company a
- * Member removed, then one the provider could not identify, then one still
- * waiting for its lookup, then what its newest search did.
+ * Member removed, then one an exclusion covers, then one the provider could not
+ * identify, then one still waiting for its lookup, then what its newest search
+ * did.
  */
 export type AutonomousSourcingCompanyStatusKey =
   | "removed"
+  | "excludedByRule"
   | "notIdentified"
   | "awaitingLookup"
   | "notSearched"
@@ -42,6 +49,11 @@ export type AutonomousSourcingListedCompanyView = Readonly<{
   pinned: boolean;
   /** A Member removed it: it stays listed, last, and can be restored. */
   removed: boolean;
+  /**
+   * An exclusion on the Role's list covers it: it stays listed, last, and is never
+   * looked up, planned or searched. Separate from `removed`, which Restore undoes.
+   */
+  excludedBy: AutonomousSourcingCompanyExclusionView | null;
   /** Best group first; empty only for a company no group has recorded. */
   sources: readonly AutonomousSourcingCompanySourceView[];
   status: AutonomousSourcingCompanyStatusView;
@@ -61,6 +73,8 @@ export type AutonomousSourcingCompaniesView = Readonly<{
   companies: readonly AutonomousSourcingListedCompanyView[];
   /** True when more companies qualified than the page lists. */
   truncated: boolean;
+  /** The Role's exclusion list, shown whether or not any company is listed. */
+  exclusions: AutonomousSourcingExclusionSectionView;
 }>;
 
 /** Unavailable is never drawn as an empty list: an honest empty list is a ready view with an empty key. */

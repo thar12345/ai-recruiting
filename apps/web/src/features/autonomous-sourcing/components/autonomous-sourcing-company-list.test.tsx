@@ -9,6 +9,14 @@ vi.mock(
     restoreAutonomousSourcingCompanyAction: vi.fn(),
   }),
 );
+vi.mock(
+  "@/features/autonomous-sourcing/autonomous-sourcing-exclusion-actions",
+  () => ({
+    excludeListedCompanyAction: vi.fn(),
+    excludeNamedCompanyAction: vi.fn(),
+    liftExclusionAction: vi.fn(),
+  }),
+);
 
 import englishMessages from "../../../../messages/en.json";
 import type {
@@ -32,6 +40,7 @@ function company(
 ): AutonomousSourcingListedCompanyView {
   return {
     domain: "aurora.example.test",
+    excludedBy: null,
     lockVersion: 0,
     name: "Aurora Pay",
     pinned: false,
@@ -53,6 +62,7 @@ function ready(
       cycleNumber: 2,
       emptyKey: null,
       enabled: true,
+      exclusions: { exclusions: [], truncated: false },
       truncated: false,
       ...overrides,
     },
@@ -359,8 +369,10 @@ describe("AutonomousSourcingCompanyList", () => {
       expect(buttons).toHaveLength(1);
       expect(buttons[0]).toHaveAccessibleName(`Actions for ${names[index]}`);
     });
-    expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(within(screen.getByRole("table")).queryByRole("textbox")).toBeNull();
+    expect(
+      within(screen.getByRole("table")).queryByRole("checkbox"),
+    ).toBeNull();
   });
 
   it("keeps the status region present and empty until an edit says something", () => {
@@ -370,5 +382,183 @@ describe("AutonomousSourcingCompanyList", () => {
 
     const status = screen.getByRole("status");
     expect(status).toBeEmptyDOMElement();
+  });
+
+  describe("exclusions", () => {
+    const section = copy.exclusions.section;
+    const excluded = company({
+      excludedBy: { kind: "member_added", note: "No poaching agreement" },
+      name: "Partner Co",
+      status: { ...noStatus, key: "excludedByRule" },
+      targetCompanyId: id(7),
+    });
+
+    it("marks a company an exclusion covers with the word Excluded and says why", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({ companies: [company(), excluded] })}
+        />,
+      );
+
+      const [plain, covered] = rowsOf();
+      expect(
+        within(covered!).getByText(copy.badges.excluded, { exact: true }),
+      ).toBeVisible();
+      expect(
+        within(plain!).queryByText(copy.badges.excluded, { exact: true }),
+      ).toBeNull();
+      expect(
+        within(covered!).getByText(
+          "Excluded. It won't be looked up, planned or searched. Reason: No poaching agreement",
+        ),
+      ).toBeVisible();
+    });
+
+    it.each([
+      ["client_self", copy.exclusions.reasons.client_self],
+      ["client_affiliate", copy.exclusions.reasons.client_affiliate],
+      ["member_added", copy.exclusions.reasons.member_added],
+      [
+        "role_brain_anti_pattern",
+        copy.exclusions.reasons.role_brain_anti_pattern,
+      ],
+    ] as const)(
+      "words the reason for a company excluded as %s when no reason was given",
+      (kind, reason) => {
+        renderWithIntl(
+          <AutonomousSourcingCompanyList
+            roleId={roleId}
+            state={ready({
+              companies: [
+                company({
+                  excludedBy: { kind, note: null },
+                  status: { ...noStatus, key: "excludedByRule" },
+                }),
+              ],
+            })}
+          />,
+        );
+
+        expect(
+          within(rowsOf()[0]!).getByText(
+            `Excluded. It won't be looked up, planned or searched. ${reason}`,
+          ),
+        ).toBeVisible();
+      },
+    );
+
+    it("shows both words for a company that is removed and excluded", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({
+            companies: [
+              company({
+                excludedBy: { kind: "client_self", note: null },
+                removed: true,
+                status: { ...noStatus, key: "removed" },
+              }),
+            ],
+          })}
+        />,
+      );
+
+      const row = rowsOf()[0]!;
+      expect(
+        within(row).getByText(copy.badges.removed, { exact: true }),
+      ).toBeVisible();
+      expect(
+        within(row).getByText(copy.badges.excluded, { exact: true }),
+      ).toBeVisible();
+    });
+
+    it("draws the Exclusions section after the table", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({
+            exclusions: {
+              exclusions: [
+                {
+                  createdAt: "2026-11-20T11:00:00.000Z",
+                  createdByName: null,
+                  displayName: "Synthetic Client",
+                  domain: "client.example.test",
+                  exclusionId: id(51),
+                  kind: "client_self",
+                  liftable: false,
+                  lockVersion: 0,
+                  note: null,
+                },
+              ],
+              truncated: false,
+            },
+          })}
+        />,
+      );
+
+      const heading = screen.getByRole("heading", { name: section.title });
+      expect(heading).toBeVisible();
+      expect(
+        screen.getByRole("table").compareDocumentPosition(heading) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ["none", copy.empty],
+      ["off", copy.engineOff],
+      ["noCompanies", copy.noCompanies],
+    ] as const)(
+      "draws the Exclusions section when the list is empty for %s",
+      (emptyKey, text) => {
+        renderWithIntl(
+          <AutonomousSourcingCompanyList
+            roleId={roleId}
+            state={ready({
+              companies: [],
+              cycleNumber: emptyKey === "none" ? null : 1,
+              emptyKey,
+              enabled: emptyKey !== "off",
+            })}
+          />,
+        );
+
+        expect(screen.getByText(text.title)).toBeVisible();
+        expect(
+          screen.getByRole("heading", { name: section.title }),
+        ).toBeVisible();
+        expect(
+          screen.getByRole("textbox", { name: copy.exclusions.form.name }),
+        ).toBeVisible();
+      },
+    );
+
+    it("draws the section beside the engine-off note when the list is not empty", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({ enabled: false })}
+        />,
+      );
+
+      expect(screen.getByRole("alert")).toBeVisible();
+      expect(
+        screen.getByRole("heading", { name: section.title }),
+      ).toBeVisible();
+    });
+
+    it("draws no section, only the alert, when the read failed", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={{ status: "unavailable" }}
+        />,
+      );
+
+      expect(screen.queryByRole("heading", { name: section.title })).toBeNull();
+      expect(screen.queryByText(section.none)).toBeNull();
+    });
   });
 });

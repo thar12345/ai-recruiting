@@ -1,10 +1,12 @@
 import type {
+  AutonomousSourcingExclusion,
+  AutonomousSourcingExclusionsView,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
 } from "@provena/application";
 import { describe, expect, it } from "vitest";
 
-import { toAutonomousSourcingCompaniesView } from "./autonomous-sourcing-companies-view-model";
+import { toAutonomousSourcingCompaniesView as projectCompaniesView } from "./autonomous-sourcing-companies-view-model";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -40,6 +42,35 @@ function listView(
     enabled: true,
     pauseReason: null,
     truncated: false,
+    ...overrides,
+  };
+}
+
+const noExclusions: AutonomousSourcingExclusionsView = {
+  exclusions: [],
+  matches: [],
+  truncated: false,
+};
+const toAutonomousSourcingCompaniesView = (
+  list: AutonomousSourcingTargetListView,
+  exclusions: AutonomousSourcingExclusionsView = noExclusions,
+) => projectCompaniesView(list, exclusions);
+
+function exclusion(
+  overrides: Partial<AutonomousSourcingExclusion> = {},
+): AutonomousSourcingExclusion {
+  return {
+    createdAt: new Date("2026-11-20T11:00:00Z"),
+    createdByName: "Active Member",
+    displayName: "Partner Co",
+    domain: null,
+    exclusionId: id(50),
+    kind: "member_added",
+    liftable: true,
+    lockVersion: 3,
+    matchedCount: 1,
+    note: "No poaching agreement",
+    origin: "member",
     ...overrides,
   };
 }
@@ -103,6 +134,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
       "cycleNumber",
       "emptyKey",
       "enabled",
+      "exclusions",
       "truncated",
     ]);
     expect(
@@ -288,5 +320,141 @@ describe("toAutonomousSourcingCompaniesView", () => {
     );
     expect(projected.enabled).toBe(false);
     expect(projected.truncated).toBe(true);
+  });
+
+  describe("exclusions", () => {
+    const empty = { cycleNumber: null, profilesFound: null, reason: null };
+
+    it("marks a company an exclusion covers and carries the reason the row words", () => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([
+          company(),
+          company({ name: "Quill Data", position: 2, targetCompanyId: id(2) }),
+        ]),
+        {
+          exclusions: [exclusion()],
+          matches: [{ exclusionId: id(50), targetCompanyId: id(2) }],
+          truncated: false,
+        },
+      );
+      expect(projected.companies.map((entry) => entry.excludedBy)).toEqual([
+        null,
+        { kind: "member_added", note: "No poaching agreement" },
+      ]);
+      expect(projected.companies[1]?.status).toEqual({
+        ...empty,
+        key: "excludedByRule",
+      });
+      expect(projected.companies[1]?.removed).toBe(false);
+      expect(projected.companies[0]?.status.key).toBe("notSearched");
+    });
+
+    it("reads a removed company as removed first, and keeps both flags", () => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([company({ excluded: true })]),
+        {
+          exclusions: [exclusion({ kind: "client_self", note: null })],
+          matches: [{ exclusionId: id(50), targetCompanyId: id(1) }],
+          truncated: false,
+        },
+      );
+      expect(projected.companies[0]).toMatchObject({
+        excludedBy: { kind: "client_self", note: null },
+        removed: true,
+        status: { key: "removed" },
+      });
+    });
+
+    it("reads an excluded company as excluded before it reads as not identified", () => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([
+          company({
+            identified: false,
+            status: "not_found",
+            statusReason: "no_match",
+          }),
+        ]),
+        {
+          exclusions: [exclusion()],
+          matches: [{ exclusionId: id(50), targetCompanyId: id(1) }],
+          truncated: false,
+        },
+      );
+      expect(projected.companies[0]?.status.key).toBe("excludedByRule");
+    });
+
+    it("carries every exclusion as a serialisable row, in the door's order", () => {
+      const projected = toAutonomousSourcingCompaniesView(listView([]), {
+        exclusions: [
+          exclusion({
+            createdByName: null,
+            displayName: "Synthetic Client",
+            domain: "client.example.test",
+            exclusionId: id(51),
+            kind: "client_self",
+            liftable: false,
+            note: null,
+            origin: "system",
+          }),
+          exclusion(),
+        ],
+        matches: [],
+        truncated: true,
+      });
+      expect(projected.exclusions).toEqual({
+        exclusions: [
+          {
+            createdAt: "2026-11-20T11:00:00.000Z",
+            createdByName: null,
+            displayName: "Synthetic Client",
+            domain: "client.example.test",
+            exclusionId: id(51),
+            kind: "client_self",
+            liftable: false,
+            lockVersion: 3,
+            note: null,
+          },
+          {
+            createdAt: "2026-11-20T11:00:00.000Z",
+            createdByName: "Active Member",
+            displayName: "Partner Co",
+            domain: null,
+            exclusionId: id(50),
+            kind: "member_added",
+            liftable: true,
+            lockVersion: 3,
+            note: "No poaching agreement",
+          },
+        ],
+        truncated: true,
+      });
+      expect(Object.isFrozen(projected.exclusions.exclusions)).toBe(true);
+      expect(Object.isFrozen(projected.exclusions.exclusions[0])).toBe(true);
+    });
+
+    it("reads a company as excluded when its exclusion fell off a cut-off list", () => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([company()]),
+        {
+          exclusions: [],
+          matches: [{ exclusionId: id(77), targetCompanyId: id(1) }],
+          truncated: true,
+        },
+      );
+      expect(projected.companies[0]?.excludedBy).toEqual({
+        kind: "member_added",
+        note: null,
+      });
+      expect(projected.companies[0]?.status.key).toBe("excludedByRule");
+    });
+
+    it("keeps the exclusion list when no company is listed", () => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([], { cycleNumber: null, enabled: false }),
+        { exclusions: [exclusion()], matches: [], truncated: false },
+      );
+      expect(projected.emptyKey).toBe("off");
+      expect(projected.exclusions.exclusions).toHaveLength(1);
+    });
   });
 });

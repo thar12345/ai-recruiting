@@ -5351,7 +5351,8 @@
           "noWebsite": "No website",
           "badges": {
             "pinned": "Pinned",
-            "removed": "Removed"
+            "removed": "Removed",
+            "excluded": "Excluded"
           },
           "noGroup": "Not recorded",
           "noReason": "No reason was recorded.",
@@ -5369,7 +5370,8 @@
             "notSearched": "Not searched yet.",
             "searching": "Searching now, in cycle {cycle, number, integer}.",
             "searched": "Searched in cycle {cycle, number, integer}: {profiles, plural, =0 {no profiles found} one {# profile found} other {# profiles found}}.",
-            "searchFailed": "The last search, in cycle {cycle, number, integer}, didn't finish. The next cycle tries again."
+            "searchFailed": "The last search, in cycle {cycle, number, integer}, didn't finish. The next cycle tries again.",
+            "excludedByRule": "Excluded. It won't be looked up, planned or searched. {reason}"
           },
           "empty": {
             "title": "No companies yet",
@@ -5401,7 +5403,8 @@
             "pin": "Pin to top",
             "unpin": "Unpin",
             "remove": "Remove",
-            "restore": "Restore"
+            "restore": "Restore",
+            "exclude": "Exclude from this Role…"
           },
           "edits": {
             "pinned": "Pinned {company}.",
@@ -5413,7 +5416,57 @@
               "conflict": "The list changed. Refresh to see the latest.",
               "not_found": "That company is no longer on this list.",
               "invalid": "That change couldn't be read. Reload the page and try again.",
-              "unavailable": "The change couldn't be saved. Try again in a moment."
+              "unavailable": "The change couldn't be saved. Try again in a moment.",
+              "already_excluded": "That company is already excluded.",
+              "name_invalid": "Enter a company name with at least two letters or digits.",
+              "website_invalid": "Enter a valid website, such as example.com.",
+              "locked": "The client company is always excluded."
+            },
+            "excluded": "{company} is excluded. {matched, plural, =0 {No listed company matches.} one {# listed company matches.} other {# listed companies match.}}",
+            "excludedCancelled": "{company} is excluded. {matched, plural, =0 {No listed company matches.} one {# listed company matches.} other {# listed companies match.}} {cancelled, plural, one {Its planned search was cancelled.} other {# planned searches were cancelled.}}",
+            "lifted": "{company} is no longer excluded."
+          },
+          "exclusions": {
+            "note": "Reason: {note}",
+            "reasons": {
+              "client_self": "It's the client company.",
+              "client_affiliate": "It belongs to the client company's group.",
+              "member_added": "A Member excluded it.",
+              "role_brain_anti_pattern": "The Role Brain says to avoid it."
+            },
+            "dialog": {
+              "title": "Exclude {company} from this Role?",
+              "description": "The engine never looks for candidates at this company, or at any company that matches it, for this Role. You can stop excluding it at any time.",
+              "reason": "Reason (optional)",
+              "reasonHint": "Shown with the company on this page. Up to 500 characters.",
+              "confirm": "Exclude",
+              "close": "Close"
+            },
+            "section": {
+              "title": "Excluded companies",
+              "description": "The engine never looks for candidates at these companies for this Role, including companies added to the list later.",
+              "listLabel": "Excluded companies",
+              "none": "No company is excluded yet. The client company is added when you switch the engine on.",
+              "truncated": "Showing the first {count, number, integer} exclusions. More exist than this list shows.",
+              "lift": "Stop excluding",
+              "liftLabel": "Stop excluding {company}",
+              "always": "Always excluded",
+              "source": {
+                "client_self": "Client company",
+                "client_affiliate": "Linked to the client company",
+                "member_added": "Added by {name}, {date}",
+                "role_brain_anti_pattern": "From the Role Brain"
+              }
+            },
+            "form": {
+              "title": "Exclude a company by name",
+              "name": "Company name",
+              "website": "Website (optional)",
+              "websitePlaceholder": "example.com",
+              "websiteHint": "A website also excludes the company's subdomains.",
+              "reason": "Reason (optional)",
+              "reasonHint": "Shown with the company on this page. Up to 500 characters.",
+              "submit": "Exclude company"
             }
           }
         },
