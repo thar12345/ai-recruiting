@@ -776,8 +776,13 @@ describe("schema compatibility", () => {
     // prompts through doors an earlier head added, and neither reads anything
     // new, so the ledger floor and both runtime minimums stay put and only the
     // head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120105207");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120100743");
+    // The target list adds a source table, helpers no runtime calls, one web-only
+    // read door the new web build calls, and two worker doors replaced with their
+    // signatures and result shapes unchanged. The worker behaves the same against
+    // the earlier schema, so its minimum and the ledger floor stay put. The web
+    // minimum moves because the new web build needs the read door.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120142206");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120142206");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });

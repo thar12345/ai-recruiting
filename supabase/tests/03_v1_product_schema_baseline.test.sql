@@ -31,6 +31,7 @@ values
   ('autonomous_sourcing_searches'),
   ('autonomous_sourcing_settings'),
   ('autonomous_sourcing_target_companies'),
+  ('autonomous_sourcing_target_company_sources'),
   ('campaign_batch_dismissals'),
   ('campaign_bounce_acknowledgements'),
   ('campaign_copy_drafts'),

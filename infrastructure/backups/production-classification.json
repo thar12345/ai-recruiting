@@ -94,6 +94,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_target_company_sources",
+      "disposition": "exported"
+    },
+    {
       "disposition": "exported",
       "name": "app.campaign_batch_dismissals"
     },
