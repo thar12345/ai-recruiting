@@ -3224,6 +3224,23 @@ export {
   type SetAutonomousSourcingTargetPinResult,
 } from "./autonomous-sourcing-target-list.ts";
 export {
+  addAutonomousSourcingExclusion,
+  liftAutonomousSourcingExclusion,
+  loadAutonomousSourcingExclusions,
+  type AddAutonomousSourcingExclusionCommand,
+  type AddAutonomousSourcingExclusionOutcome,
+  type AddAutonomousSourcingExclusionResult,
+  type AutonomousSourcingExclusion,
+  type AutonomousSourcingExclusionMatch,
+  type AutonomousSourcingExclusionPort,
+  type AutonomousSourcingExclusionSubject,
+  type AutonomousSourcingExclusionsView,
+  type LiftAutonomousSourcingExclusionCommand,
+  type LiftAutonomousSourcingExclusionOutcome,
+  type LiftAutonomousSourcingExclusionResult,
+  type LoadAutonomousSourcingExclusionsPortResult,
+} from "./autonomous-sourcing-exclusion.ts";
+export {
   compileAutonomousSourcingSearchQuery,
   matchAutonomousSourcingProfileToPersona,
   autonomousSourcingSearchQueryMaximumLength,
