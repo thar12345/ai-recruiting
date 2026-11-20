@@ -253,3 +253,69 @@ export function autonomousSourcingPersonaProtectedAttributeFindings(
   }
   return Object.freeze(findings);
 }
+
+/**
+ * The one place the engine decides that the text it is about to send an Exa
+ * people search asks for an age, a generation or a gender. A later widening of
+ * the screen changes this function and nothing else. Checked in code over the
+ * whole query, never left to the persona's own screen, because the query adds
+ * a company name and a place the persona text never held.
+ */
+export function autonomousSourcingSearchQueryMentionsProtectedAttribute(
+  query: string,
+): boolean {
+  return textMentionsProtectedAttribute(query);
+}
+
+/**
+ * Why a search did not store people it returned or was not sent: the closed
+ * set the searches table's failure_reason check holds. The first eleven are the
+ * provider error codes of one Exa call.
+ */
+export const autonomousSourcingSearchFailureReasons = Object.freeze([
+  "provider_not_configured",
+  "provider_invalid_request",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_not_entitled",
+  "provider_rate_limited",
+  "provider_unavailable",
+  "provider_timeout",
+  "provider_response_malformed",
+  "provider_response_oversized",
+  "provider_response_over_cardinality",
+  "search_interrupted",
+  "search_outcome_unknown",
+  "results_not_stored",
+  "query_refused",
+  "cycle_cap_reached",
+  "monthly_cap_reached",
+  "not_enabled",
+  "role_inactive",
+  "not_reached",
+  "configuration_unavailable",
+] as const);
+
+export type AutonomousSourcingSearchFailureReason =
+  (typeof autonomousSourcingSearchFailureReasons)[number];
+
+/**
+ * Why a returned profile was dropped before storage: the keys of a search's
+ * drop counts. A dropped profile is a number here and nothing else.
+ */
+export const autonomousSourcingSearchDropReasons = Object.freeze([
+  "quarantined",
+  "employer",
+  "title",
+  "location",
+  "experience",
+  "tenure",
+  "suppressed",
+  "pipeline",
+  "duplicate",
+  "identityConflict",
+  "redactedProfile",
+] as const);
+
+export type AutonomousSourcingSearchDropReason =
+  (typeof autonomousSourcingSearchDropReasons)[number];

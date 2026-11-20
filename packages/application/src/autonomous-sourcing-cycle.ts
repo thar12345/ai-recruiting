@@ -54,7 +54,9 @@ export type AutonomousSourcingStopReason =
   | "lookup_budget_exhausted"
   | "persona_prompt_unavailable"
   | "persona_agent_unavailable"
-  | "persona_budget_exhausted";
+  | "persona_budget_exhausted"
+  | "sourcing_search_active"
+  | "search_budget_exhausted";
 
 export type AutonomousSourcingCycleStatus =
   | "queued"

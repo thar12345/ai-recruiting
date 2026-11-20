@@ -4,6 +4,9 @@ import {
   autonomousSourcingPersonaAgentJsonSchema,
   autonomousSourcingPersonaAgentOutputSchema,
   autonomousSourcingPersonaProtectedAttributeFindings,
+  autonomousSourcingSearchDropReasons,
+  autonomousSourcingSearchFailureReasons,
+  autonomousSourcingSearchQueryMentionsProtectedAttribute,
   autonomousSourcingStoredPersonaSchema,
 } from "../src/index.ts";
 
@@ -359,6 +362,56 @@ describe("persona protected attribute screen", () => {
       { path: "titles[0]" },
       { path: "education" },
       { path: "rationale" },
+    ]);
+  });
+});
+
+describe("the search query screen", () => {
+  it("refuses a query that asks for an age, a generation or a gender", () => {
+    for (const query of [
+      "female staff engineers at Acme",
+      "staff engineers under 30 at Acme",
+      "Gen Z designers at Acme in London",
+    ]) {
+      expect(
+        autonomousSourcingSearchQueryMentionsProtectedAttribute(query),
+      ).toBe(true);
+    }
+  });
+
+  it("lets a query that states years of experience or a company through", () => {
+    for (const query of [
+      "Staff Engineer or Engineering Manager at Acme Payments (acme.example) in London",
+      "engineers with 10 years of experience at Acme",
+    ]) {
+      expect(
+        autonomousSourcingSearchQueryMentionsProtectedAttribute(query),
+      ).toBe(false);
+    }
+  });
+});
+
+describe("the search vocabularies", () => {
+  it("keep the failure reasons and drop reasons closed and free of repeats", () => {
+    expect(new Set(autonomousSourcingSearchFailureReasons).size).toBe(
+      autonomousSourcingSearchFailureReasons.length,
+    );
+    expect(autonomousSourcingSearchFailureReasons).toContain("query_refused");
+    expect(autonomousSourcingSearchFailureReasons).toContain(
+      "search_interrupted",
+    );
+    expect(autonomousSourcingSearchDropReasons).toEqual([
+      "quarantined",
+      "employer",
+      "title",
+      "location",
+      "experience",
+      "tenure",
+      "suppressed",
+      "pipeline",
+      "duplicate",
+      "identityConflict",
+      "redactedProfile",
     ]);
   });
 });

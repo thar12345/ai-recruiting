@@ -3201,3 +3201,31 @@ export {
   type CompleteAutonomousSourcingPersonaPortResult,
   type LoadAutonomousSourcingSearchesPortResult,
 } from "./autonomous-sourcing-persona.ts";
+export {
+  compileAutonomousSourcingSearchQuery,
+  matchAutonomousSourcingProfileToPersona,
+  autonomousSourcingSearchQueryMaximumLength,
+  type AutonomousSourcingPersonaMatch,
+  type AutonomousSourcingPersonaMismatch,
+  type AutonomousSourcingSearchQueryResult,
+} from "./autonomous-sourcing-search-query.ts";
+export {
+  runAutonomousSourcingSearchStep,
+  type AutonomousSourcingFilterCounts,
+  type AutonomousSourcingPendingSearch,
+  type AutonomousSourcingSearchSettleOutcome,
+  type AutonomousSourcingSearchSettleReason,
+  type AutonomousSourcingSearchStepDependencies,
+  type AutonomousSourcingSearchStepResult,
+  type AutonomousSourcingSearchStopOutcome,
+  type AutonomousSourcingSearchWorkerPort,
+  type ClaimAutonomousSourcingSearchCommand,
+  type ClaimAutonomousSourcingSearchPortResult,
+  type ClaimAutonomousSourcingSearchStagePortResult,
+  type MarkAutonomousSourcingSearchDispatchedCommand,
+  type MarkAutonomousSourcingSearchDispatchedPortResult,
+  type PersistAutonomousSourcingResultsCommand,
+  type PersistAutonomousSourcingResultsPortResult,
+  type SettleAutonomousSourcingSearchCommand,
+  type SettleAutonomousSourcingSearchPortResult,
+} from "./autonomous-sourcing-search.ts";

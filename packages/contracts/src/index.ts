@@ -819,8 +819,13 @@ export {
   autonomousSourcingPersonaAgentOutputSchema,
   autonomousSourcingPersonaProtectedAttributeFindings,
   autonomousSourcingPersonaTextMentionsProtectedAttribute,
+  autonomousSourcingSearchDropReasons,
+  autonomousSourcingSearchFailureReasons,
+  autonomousSourcingSearchQueryMentionsProtectedAttribute,
   autonomousSourcingStoredPersonaSchema,
   type AutonomousSourcingPersonaAgentOutput,
   type AutonomousSourcingPersonaProtectedAttributeFinding,
+  type AutonomousSourcingSearchDropReason,
+  type AutonomousSourcingSearchFailureReason,
   type AutonomousSourcingStoredPersonaJson,
 } from "./autonomous-sourcing-persona.ts";
