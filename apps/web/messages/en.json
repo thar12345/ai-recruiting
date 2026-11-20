@@ -5345,10 +5345,14 @@
             "company": "Company",
             "group": "Group",
             "reason": "Why it's listed",
-            "status": "Status"
+            "status": "Status",
+            "actions": "Actions"
           },
           "noWebsite": "No website",
-          "pinned": "Pinned",
+          "badges": {
+            "pinned": "Pinned",
+            "removed": "Removed"
+          },
           "noGroup": "Not recorded",
           "noReason": "No reason was recorded.",
           "reasonWithGroup": "{group}: {reason}",
@@ -5359,7 +5363,7 @@
             "market": "From the market"
           },
           "status": {
-            "excluded": "Excluded. It won't be searched.",
+            "removed": "Removed. It won't be looked up, planned or searched.",
             "notIdentified": "Not identified. It won't be searched. {reason}",
             "awaitingLookup": "Waiting to be looked up. The next cycle looks it up.",
             "notSearched": "Not searched yet.",
@@ -5391,6 +5395,26 @@
             "query_refused": "The text mentions a protected characteristic, so it wasn't looked up.",
             "duplicate_company": "Another company in this list is the same company.",
             "unknown": "No reason was recorded."
+          },
+          "menu": {
+            "label": "Actions for {company}",
+            "pin": "Pin to top",
+            "unpin": "Unpin",
+            "remove": "Remove",
+            "restore": "Restore"
+          },
+          "edits": {
+            "pinned": "Pinned {company}.",
+            "unpinned": "Unpinned {company}.",
+            "removed": "Removed {company}.",
+            "removedCancelled": "Removed {company}. Its planned search was cancelled.",
+            "restored": "Restored {company}.",
+            "errors": {
+              "conflict": "The list changed. Refresh to see the latest.",
+              "not_found": "That company is no longer on this list.",
+              "invalid": "That change couldn't be read. Reload the page and try again.",
+              "unavailable": "The change couldn't be saved. Try again in a moment."
+            }
           }
         },
         "searches": {

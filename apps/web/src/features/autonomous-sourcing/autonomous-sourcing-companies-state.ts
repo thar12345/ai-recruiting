@@ -3,11 +3,11 @@ import type { AutonomousSourcingTargetSourceGroup } from "@provena/domain";
 
 /**
  * How a company reads in the list. The first that applies wins: a company a
- * Member ruled out, then one the provider could not identify, then one still
+ * Member removed, then one the provider could not identify, then one still
  * waiting for its lookup, then what its newest search did.
  */
 export type AutonomousSourcingCompanyStatusKey =
-  | "excluded"
+  | "removed"
   | "notIdentified"
   | "awaitingLookup"
   | "notSearched"
@@ -40,6 +40,8 @@ export type AutonomousSourcingListedCompanyView = Readonly<{
   name: string;
   domain: string | null;
   pinned: boolean;
+  /** A Member removed it: it stays listed, last, and can be restored. */
+  removed: boolean;
   /** Best group first; empty only for a company no group has recorded. */
   sources: readonly AutonomousSourcingCompanySourceView[];
   status: AutonomousSourcingCompanyStatusView;

@@ -1,5 +1,14 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock(
+  "@/features/autonomous-sourcing/autonomous-sourcing-company-actions",
+  () => ({
+    pinAutonomousSourcingCompanyAction: vi.fn(),
+    removeAutonomousSourcingCompanyAction: vi.fn(),
+    restoreAutonomousSourcingCompanyAction: vi.fn(),
+  }),
+);
 
 import englishMessages from "../../../../messages/en.json";
 import type {
@@ -15,6 +24,8 @@ const copy = englishMessages.Product.AutonomousSourcing.role.companies;
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
+const roleId = id(900);
+
 const noStatus = { cycleNumber: null, profilesFound: null, reason: null };
 function company(
   overrides: Partial<AutonomousSourcingListedCompanyView> = {},
@@ -25,6 +36,7 @@ function company(
     name: "Aurora Pay",
     pinned: false,
     position: 1,
+    removed: false,
     sources: [{ group: "mentioned", reason: "Aurora Pay, payments" }],
     status: { ...noStatus, key: "notSearched" },
     targetCompanyId: id(1),
@@ -80,8 +92,9 @@ const full = ready({
     company({
       name: "Dune Data",
       position: 4,
+      removed: true,
       sources: [],
-      status: { ...noStatus, key: "excluded" },
+      status: { ...noStatus, key: "removed" },
       targetCompanyId: id(4),
     }),
   ],
@@ -94,7 +107,9 @@ function rowsOf() {
 
 describe("AutonomousSourcingCompanyList", () => {
   it("lists the companies in one table, in the order given, with position, group, reason and status as text", () => {
-    renderWithIntl(<AutonomousSourcingCompanyList state={full} />);
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+    );
 
     expect(
       within(screen.getByRole("table"))
@@ -106,6 +121,7 @@ describe("AutonomousSourcingCompanyList", () => {
       copy.columns.group,
       copy.columns.reason,
       copy.columns.status,
+      copy.columns.actions,
     ]);
     const rows = rowsOf().map((row) =>
       within(row)
@@ -115,10 +131,11 @@ describe("AutonomousSourcingCompanyList", () => {
     expect(rows.map((cells) => cells[0])).toEqual(["1", "2", "3", "4"]);
     expect(rows[0]).toEqual([
       "1",
-      `Aurora Pay${copy.pinned}aurora.example.test`,
+      `Aurora Pay${copy.badges.pinned}aurora.example.test`,
       `${copy.groups.mentioned}${copy.groups.recommended}`,
       `${copy.groups.mentioned}: Aurora Pay, payments${copy.groups.recommended}: Recommended for payments depth`,
       "Searched in cycle 2: 12 profiles found.",
+      "",
     ]);
     expect(rows[1]).toEqual([
       "2",
@@ -126,6 +143,7 @@ describe("AutonomousSourcingCompanyList", () => {
       copy.groups.market,
       "Hiring in London",
       copy.status.notSearched,
+      "",
     ]);
     expect(rows[2]?.[4]).toBe(
       `Not identified. It won't be searched. ${copy.reasons.no_match}`,
@@ -133,20 +151,44 @@ describe("AutonomousSourcingCompanyList", () => {
   });
 
   it("marks a pinned company with the word Pinned, not a colour", () => {
-    renderWithIntl(<AutonomousSourcingCompanyList state={full} />);
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+    );
 
     const [first, second] = rowsOf();
-    expect(within(first!).getByText(copy.pinned)).toBeVisible();
-    expect(within(second!).queryByText(copy.pinned)).toBeNull();
+    expect(
+      within(first!).getByText(copy.badges.pinned, { exact: true }),
+    ).toBeVisible();
+    expect(
+      within(second!).queryByText(copy.badges.pinned, { exact: true }),
+    ).toBeNull();
   });
 
   it("says a company no group has recorded has no group and no reason, and is still listed", () => {
-    renderWithIntl(<AutonomousSourcingCompanyList state={full} />);
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+    );
 
     const last = rowsOf()[3]!;
     expect(within(last).getByText(copy.noGroup)).toBeVisible();
     expect(within(last).getByText(copy.noReason)).toBeVisible();
-    expect(within(last).getByText(copy.status.excluded)).toBeVisible();
+    expect(within(last).getByText(copy.status.removed)).toBeVisible();
+  });
+
+  it("marks a removed company with the word Removed, and no other", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+    );
+
+    const rows = rowsOf();
+    expect(
+      within(rows[3]!).getByText(copy.badges.removed, { exact: true }),
+    ).toBeVisible();
+    for (const row of rows.slice(0, 3)) {
+      expect(
+        within(row).queryByText(copy.badges.removed, { exact: true }),
+      ).toBeNull();
+    }
   });
 
   it.each([
@@ -188,6 +230,7 @@ describe("AutonomousSourcingCompanyList", () => {
   ])("words the status %s as a sentence", (_name, status, sentence) => {
     renderWithIntl(
       <AutonomousSourcingCompanyList
+        roleId={roleId}
         state={ready({ companies: [company({ status })] })}
       />,
     );
@@ -200,6 +243,7 @@ describe("AutonomousSourcingCompanyList", () => {
     (reason) => {
       renderWithIntl(
         <AutonomousSourcingCompanyList
+          roleId={roleId}
           state={ready({
             companies: [
               company({
@@ -224,7 +268,10 @@ describe("AutonomousSourcingCompanyList", () => {
 
   it("shows the engine-off note above the list when Autonomous sourcing is off", () => {
     renderWithIntl(
-      <AutonomousSourcingCompanyList state={ready({ enabled: false })} />,
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({ enabled: false })}
+      />,
     );
 
     const note = screen.getByRole("alert");
@@ -238,7 +285,9 @@ describe("AutonomousSourcingCompanyList", () => {
   });
 
   it("shows no engine-off note while it is on", () => {
-    renderWithIntl(<AutonomousSourcingCompanyList state={full} />);
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+    );
 
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(copy.engineOff.title)).toBeNull();
@@ -251,6 +300,7 @@ describe("AutonomousSourcingCompanyList", () => {
   ] as const)("explains an empty list for %s", (emptyKey, text) => {
     renderWithIntl(
       <AutonomousSourcingCompanyList
+        roleId={roleId}
         state={ready({
           companies: [],
           cycleNumber: emptyKey === "none" ? null : 1,
@@ -267,7 +317,10 @@ describe("AutonomousSourcingCompanyList", () => {
 
   it("shows an unavailable alert and never an empty list or a table when the read failed", () => {
     renderWithIntl(
-      <AutonomousSourcingCompanyList state={{ status: "unavailable" }} />,
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={{ status: "unavailable" }}
+      />,
     );
 
     const alert = screen.getByRole("alert");
@@ -281,7 +334,10 @@ describe("AutonomousSourcingCompanyList", () => {
 
   it("says when the list was cut", () => {
     renderWithIntl(
-      <AutonomousSourcingCompanyList state={ready({ truncated: true })} />,
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({ truncated: true })}
+      />,
     );
 
     expect(
@@ -291,11 +347,28 @@ describe("AutonomousSourcingCompanyList", () => {
     ).toBeVisible();
   });
 
-  it("is read-only: no control to change a company", () => {
-    renderWithIntl(<AutonomousSourcingCompanyList state={full} />);
+  it("gives each company one menu named for it, and no other control", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+    );
 
-    expect(screen.queryByRole("button")).toBeNull();
+    const rows = rowsOf();
+    const names = ["Aurora Pay", "Borealis Bank", "Quill Data", "Dune Data"];
+    rows.forEach((row, index) => {
+      const buttons = within(row).getAllByRole("button");
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]).toHaveAccessibleName(`Actions for ${names[index]}`);
+    });
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("keeps the status region present and empty until an edit says something", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
   });
 });

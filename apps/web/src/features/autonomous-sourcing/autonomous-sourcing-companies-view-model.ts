@@ -18,7 +18,7 @@ function statusOf(
     profilesFound: null,
     reason: null,
   } as const;
-  if (company.excluded) return Object.freeze({ ...base, key: "excluded" });
+  if (company.excluded) return Object.freeze({ ...base, key: "removed" });
   if (company.status === "not_found" || company.status === "dropped") {
     return Object.freeze({
       ...base,
@@ -66,6 +66,7 @@ function toCompanyView(
     name: company.name,
     pinned: company.pinned,
     position: company.position,
+    removed: company.excluded,
     sources: Object.freeze(
       company.sources.map((source) =>
         Object.freeze({ group: source.group, reason: source.reason }),

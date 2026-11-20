@@ -13,5 +13,5 @@ export default async function AutonomousSourcingCompaniesPage(
 
   if (state.status === "not_found") notFound();
 
-  return <AutonomousSourcingCompanyList state={state} />;
+  return <AutonomousSourcingCompanyList roleId={roleId} state={state} />;
 }

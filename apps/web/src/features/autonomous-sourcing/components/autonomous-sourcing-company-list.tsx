@@ -25,6 +25,9 @@ import type {
   AutonomousSourcingListedCompanyView,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-companies-state";
 
+import { AutonomousSourcingCompanyEdits } from "./autonomous-sourcing-company-edits";
+import { AutonomousSourcingCompanyRowMenu } from "./autonomous-sourcing-company-row-menu";
+
 function Status({
   status,
 }: Readonly<{ status: AutonomousSourcingCompanyStatusView }>) {
@@ -103,6 +106,9 @@ function Rows({
           <TableHead>{t("columns.group")}</TableHead>
           <TableHead>{t("columns.reason")}</TableHead>
           <TableHead>{t("columns.status")}</TableHead>
+          <TableHead>
+            <span className="sr-only">{t("columns.actions")}</span>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -114,7 +120,10 @@ function Rows({
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="font-medium">{company.name}</span>
                   {company.pinned ? (
-                    <Badge variant="secondary">{t("pinned")}</Badge>
+                    <Badge variant="secondary">{t("badges.pinned")}</Badge>
+                  ) : null}
+                  {company.removed ? (
+                    <Badge variant="outline">{t("badges.removed")}</Badge>
                   ) : null}
                 </span>
                 <span className="text-muted-foreground">
@@ -130,6 +139,9 @@ function Rows({
             </TableCell>
             <TableCell className="align-top whitespace-normal">
               <Status status={company.status} />
+            </TableCell>
+            <TableCell className="align-top">
+              <AutonomousSourcingCompanyRowMenu company={company} />
             </TableCell>
           </TableRow>
         ))}
@@ -163,13 +175,16 @@ function EmptyState({
 }
 
 /**
- * Every company the engine plans to search for the Role, read-only, in the order
- * the cycle planner takes them. Group, reason and status are text, so no meaning
- * rests on colour. A failed read is an alert, never an empty list.
+ * Every company the engine plans to search for the Role, in the order the cycle
+ * planner takes them, each with a menu to pin, unpin, remove or restore it. Pinned
+ * and removed are words, group, reason and status are text, so no meaning rests on
+ * colour. A failed read is an alert, never an empty list.
  */
 export function AutonomousSourcingCompanyList({
+  roleId,
   state,
 }: Readonly<{
+  roleId: string;
   state: Exclude<AutonomousSourcingCompaniesState, { status: "not_found" }>;
 }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
@@ -197,9 +212,11 @@ export function AutonomousSourcingCompanyList({
           <AlertDescription>{t("engineOff.description")}</AlertDescription>
         </Alert>
       )}
-      <div className="rounded-lg border bg-card">
-        <Rows companies={companies} />
-      </div>
+      <AutonomousSourcingCompanyEdits roleId={roleId}>
+        <div className="rounded-lg border bg-card">
+          <Rows companies={companies} />
+        </div>
+      </AutonomousSourcingCompanyEdits>
       {truncated ? (
         <p className="type-body text-muted-foreground">
           {t("truncated", { count: companies.length })}

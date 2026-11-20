@@ -79,6 +79,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
       lockVersion: 4,
       pinned: true,
       position: 1,
+      removed: false,
       sources: [{ group: "mentioned", reason: "Aurora Pay" }],
       targetCompanyId: id(1),
     });
@@ -112,7 +113,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
   describe("status", () => {
     const empty = { cycleNumber: null, profilesFound: null, reason: null };
 
-    it("reads an excluded company as excluded whatever else it holds", () => {
+    it("reads a removed company as removed whatever else it holds", () => {
       expect(
         statusOf(
           company({
@@ -125,7 +126,20 @@ describe("toAutonomousSourcingCompaniesView", () => {
             },
           }),
         ),
-      ).toEqual({ ...empty, key: "excluded" });
+      ).toEqual({ ...empty, key: "removed" });
+    });
+
+    it("carries the removal as a flag the row menu reads, and never for a company still listed", () => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([
+          company({ excluded: true }),
+          company({ position: 2, targetCompanyId: id(2) }),
+        ]),
+      );
+      expect(projected.companies.map((entry) => entry.removed)).toEqual([
+        true,
+        false,
+      ]);
     });
 
     it.each(["not_found", "dropped"] as const)(
