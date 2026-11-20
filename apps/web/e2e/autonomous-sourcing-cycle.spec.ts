@@ -76,7 +76,7 @@ async function start(page: Page, target: AutonomousSourcingRole) {
 }
 
 test.describe("starting an autonomous sourcing cycle", () => {
-  test("opens a Role from the list and lands on its empty company list", async ({
+  test("opens a Role from the list and lands on its empty review queue", async ({
     fixture,
     page,
   }) => {
@@ -92,30 +92,36 @@ test.describe("starting an autonomous sourcing cycle", () => {
 
     await link.click();
 
-    await expect(page).toHaveURL(`${rolePath(fixture.readyRole)}/companies`);
+    await expect(page).toHaveURL(`${rolePath(fixture.readyRole)}/review`);
     await expect(
       page.getByRole("heading", {
         level: 1,
         name: fixture.readyRole.roleTitle,
       }),
     ).toBeVisible();
+    const nav = page.getByRole("navigation", { name: role.nav.label });
     await expect(
-      page
-        .getByRole("navigation", { name: role.nav.label })
-        .getByRole("link", { name: role.nav.companies }),
+      nav.getByRole("link", { exact: true, name: role.nav.review }),
     ).toHaveAttribute("aria-current", "page");
     await expect(page.getByText(role.cycle.none)).toBeVisible();
-    await expect(page.getByText(role.companies.empty.title)).toBeVisible();
+    await expect(page.getByText(role.review.empty.title)).toBeVisible();
     await expect(startButton(page)).toBeEnabled();
+
+    await nav
+      .getByRole("link", { exact: true, name: role.nav.companies })
+      .click();
+
+    await expect(page).toHaveURL(`${rolePath(fixture.readyRole)}/companies`);
+    await expect(page.getByText(role.companies.empty.title)).toBeVisible();
   });
 
-  test("opens the Role's address and goes to its Companies page", async ({
+  test("opens the Role's address and goes to its Review page", async ({
     fixture,
     page,
   }) => {
     await page.goto(rolePath(fixture.readyRole));
 
-    await expect(page).toHaveURL(`${rolePath(fixture.readyRole)}/companies`);
+    await expect(page).toHaveURL(`${rolePath(fixture.readyRole)}/review`);
   });
 
   test("starts a cycle, shows it queued and stores one request", async ({

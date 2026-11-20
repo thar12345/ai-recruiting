@@ -116,7 +116,7 @@ async function switchOn(
 }
 
 /** A cycle written as the worker would leave it, with its own job run. */
-async function insertCycle(
+export async function insertCycle(
   owner: Client,
   memberId: string,
   roleId: string,
@@ -521,7 +521,7 @@ async function insertPersonaRun(owner: Client): Promise<string> {
   return runId;
 }
 
-async function insertQueuedTarget(
+export async function insertQueuedTarget(
   owner: Client,
   roleId: string,
   name: string,
@@ -551,7 +551,7 @@ async function insertQueuedTarget(
 }
 
 /** An immutable agent persona for a company, written by the given cycle. */
-async function insertAgentPersona(
+export async function insertAgentPersona(
   owner: Client,
   input: Readonly<{
     cycleId: string;

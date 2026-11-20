@@ -1,0 +1,463 @@
+import { expect, type Locator, type Page } from "@playwright/test";
+
+import englishMessages from "../messages/en.json";
+import { expectNoAccessibilityViolations } from "./accessibility";
+import { test as authenticatedTest } from "./authenticated-test";
+import {
+  createAutonomousSourcingReviewFixture,
+  readAutonomousSourcingReviewEvidence,
+  type AutonomousSourcingReviewFixture,
+  type AutonomousSourcingReviewRole,
+} from "./autonomous-sourcing-review-fixture";
+import { expectHydrated } from "./hydration";
+import { waitForLandmark } from "./landmarks";
+
+const role = englishMessages.Product.AutonomousSourcing.role;
+const review = role.review;
+const decision = review.decision;
+const listRoute = "/beta/autonomous-sourcing";
+
+const test = authenticatedTest.extend<{
+  fixture: AutonomousSourcingReviewFixture;
+}>({
+  fixture: async ({ syntheticSession }, provide) => {
+    await provide(
+      await createAutonomousSourcingReviewFixture(
+        syntheticSession.ids.memberId,
+      ),
+    );
+  },
+});
+
+const rolePath = (target: AutonomousSourcingReviewRole) =>
+  `${listRoute}/${target.roleId}`;
+
+const reviewRegion = (page: Page): Locator =>
+  page.getByRole("region", { exact: true, name: review.title });
+
+const button = (scope: Locator | Page, name: string): Locator =>
+  scope.getByRole("button", { exact: true, name });
+
+async function openReview(
+  page: Page,
+  target: AutonomousSourcingReviewRole,
+): Promise<Locator> {
+  await page.goto(`${rolePath(target)}/review`);
+  await waitForLandmark(
+    page.getByRole("heading", { level: 1, name: target.roleTitle }),
+  );
+  return waitForLandmark(reviewRegion(page));
+}
+
+/** The status and alert regions of the review screen, read as one text. */
+async function said(region: Locator): Promise<string> {
+  return (
+    await region.locator('[role="status"], [role="alert"]').allInnerTexts()
+  )
+    .join(" ")
+    .trim();
+}
+
+async function expectNoOverflow(page: Page): Promise<void> {
+  const overflow = await page
+    .locator('[data-slot="sidebar-inset"]')
+    .evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function attachScreenshot(
+  page: Page,
+  testInfo: Parameters<typeof expectNoAccessibilityViolations>[0]["testInfo"],
+  name: string,
+): Promise<void> {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ fullPage: true, path });
+  await testInfo.attach(name, { contentType: "image/png", path });
+}
+
+const approved = (name: string) =>
+  `${name} was approved and is in the Ready pool. Nothing was sent.`;
+
+test.describe("reviewing the autonomous sourcing queue", () => {
+  test("shows the strongest person first with the judge's reading and the saved profile", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.orderRole);
+    const [maybe, strong] = fixture.orderRole.people;
+    if (maybe === undefined || strong === undefined)
+      throw new Error("The fixture holds two people");
+    const card = region.getByRole("article");
+
+    await expect(
+      card.getByRole("heading", { level: 3, name: strong.fullName }),
+    ).toBeVisible();
+    await expect(
+      region.getByText("2 people are waiting for your decision.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      region.getByText("1 strong, 1 maybe.", { exact: true }),
+    ).toBeVisible();
+    await expect(region.getByText(maybe.fullName)).toHaveCount(0);
+    await expect(
+      card.getByText(review.verdict.strong, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(
+        "Runs payment systems and leads engineers, as the Role asks.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    const first = card
+      .getByRole("listitem")
+      .filter({ hasText: "Five years running payment systems" });
+    await expect(
+      first.getByText(review.reading.met, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      first.getByText("Evidence: “Led card payment systems.”", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card
+        .getByRole("listitem")
+        .filter({ hasText: "Has led a team of engineers" })
+        .getByText("Evidence: “Managed a team of engineers.”", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(
+        "Found by searching Northwind Synthetic (named in the Role Brain).",
+        { exact: true },
+      ),
+    ).toBeVisible();
+
+    // The profile is the stored snapshot, read when the card appeared.
+    await expect(
+      card.getByRole("heading", { name: "Recent experience" }),
+    ).toBeVisible();
+    await expect(card.getByText("Synthetic University")).toBeVisible();
+
+    // The first sight of the card is recorded once.
+    await expect
+      .poll(
+        async () =>
+          (await readAutonomousSourcingReviewEvidence(fixture.orderRole.roleId))
+            .resultsShown,
+      )
+      .toBe(1);
+  });
+
+  test("approves a person into the Ready pool and sends nothing", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.approveRole);
+    const [person] = fixture.approveRole.people;
+    if (person === undefined) throw new Error("The fixture holds one person");
+    await expectHydrated(button(region, decision.approve));
+
+    await button(region, decision.approve).click();
+    await button(region, decision.confirmApprove).click();
+
+    await expect(region.getByRole("status")).toContainText(
+      approved(person.fullName),
+    );
+    await expect(
+      region.getByRole("heading", { name: review.empty.title }),
+    ).toBeVisible();
+    const decided = region.getByRole("list", { name: review.decided.title });
+    await expect(
+      decided.getByText(review.decided.approved, { exact: true }),
+    ).toBeVisible();
+
+    const evidence = await readAutonomousSourcingReviewEvidence(
+      fixture.approveRole.roleId,
+    );
+    expect(evidence.candidacies).toEqual([
+      {
+        approveEventSource: "autonomous_sourcing_review_decision",
+        fullName: person.fullName,
+        openEventSource: "autonomous_sourcing_result",
+        origin: "autonomous_sourcing",
+        state: "cpl_approved",
+      },
+    ]);
+    expect(evidence.decisions).toEqual([
+      {
+        dwellRecorded: true,
+        fullName: person.fullName,
+        hasCandidacy: true,
+        kind: "approved",
+        note: null,
+        quickPicks: [],
+        supersedesAnother: false,
+      },
+    ]);
+    expect(evidence.resultStatuses).toEqual([
+      { fullName: person.fullName, status: "approved" },
+    ]);
+    expect(evidence.auditActions).toEqual([
+      "autonomous_sourcing.result_approved",
+    ]);
+    // Approving sends nothing and makes no campaign, membership or outreach row.
+    expect(evidence.outboxEvents).toBe(0);
+    expect(evidence.campaigns).toBe(0);
+    expect(evidence.campaignMemberships).toBe(0);
+    expect(evidence.feedbackEvents).toBe(0);
+    expect(evidence.reviewActions).toBe(0);
+
+    await decided.getByRole("link", { name: review.decided.readyPool }).click();
+    await expect(page).toHaveURL(
+      `/roles/${fixture.approveRole.roleId}/outreach`,
+    );
+  });
+
+  test("keeps Reject closed until there is a reason, then rejects and moves on", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.rejectRole);
+    const [strong, maybe] = fixture.rejectRole.people;
+    if (maybe === undefined || strong === undefined)
+      throw new Error("The fixture holds two people");
+    await expectHydrated(button(region, decision.reject));
+    await expect(
+      region.getByRole("heading", { level: 3, name: strong.fullName }),
+    ).toBeVisible();
+
+    await button(region, decision.reject).click();
+    const confirm = button(region, decision.confirmReject);
+    await expect(confirm).toBeDisabled();
+    await expect(region.getByText(decision.needReason)).toBeVisible();
+    await region.getByRole("textbox").fill("   ");
+    await expect(confirm).toBeDisabled();
+
+    await button(region, decision.picks.wrong_level).click();
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+
+    await expect(region.getByRole("status")).toContainText(
+      `${strong.fullName} was rejected.`,
+    );
+    await expect(
+      region.getByRole("heading", { level: 3, name: maybe.fullName }),
+    ).toBeVisible();
+    await expect(
+      region.getByText("1 person is waiting for your decision.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      region.getByText("Reasons: Wrong level", { exact: true }),
+    ).toBeVisible();
+
+    const evidence = await readAutonomousSourcingReviewEvidence(
+      fixture.rejectRole.roleId,
+    );
+    expect(evidence.decisions).toEqual([
+      {
+        dwellRecorded: true,
+        fullName: strong.fullName,
+        hasCandidacy: false,
+        kind: "rejected",
+        note: null,
+        quickPicks: ["wrong_level"],
+        supersedesAnother: false,
+      },
+    ]);
+    expect(evidence.candidacies).toEqual([]);
+    expect(evidence.resultStatuses).toEqual([
+      { fullName: strong.fullName, status: "rejected" },
+      { fullName: maybe.fullName, status: "queued" },
+    ]);
+  });
+
+  test("changes a rejection into an approval by a new decision", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.changeRole);
+    const [person] = fixture.changeRole.people;
+    if (person === undefined) throw new Error("The fixture holds one person");
+    await expectHydrated(button(region, decision.reject));
+
+    await button(region, decision.reject).click();
+    await region.getByRole("textbox").fill("Not this quarter");
+    await button(region, decision.confirmReject).click();
+    await expect(region.getByRole("status")).toContainText(
+      `${person.fullName} was rejected.`,
+    );
+
+    const instead = region.getByRole("button", {
+      exact: true,
+      name: `Approve ${person.fullName} instead`,
+    });
+    await expectHydrated(instead);
+    await instead.click();
+    await button(region, decision.confirmApprove).click();
+
+    await expect(region.getByRole("status")).toContainText(
+      approved(person.fullName),
+    );
+    const decided = region.getByRole("list", { name: review.decided.title });
+    await expect(decided.getByRole("listitem")).toHaveCount(1);
+    await expect(
+      decided.getByText(review.decided.approved, { exact: true }),
+    ).toBeVisible();
+
+    const evidence = await readAutonomousSourcingReviewEvidence(
+      fixture.changeRole.roleId,
+    );
+    expect(evidence.decisions).toEqual([
+      {
+        dwellRecorded: true,
+        fullName: person.fullName,
+        hasCandidacy: false,
+        kind: "rejected",
+        note: "Not this quarter",
+        quickPicks: [],
+        supersedesAnother: false,
+      },
+      {
+        dwellRecorded: false,
+        fullName: person.fullName,
+        hasCandidacy: true,
+        kind: "approved",
+        note: null,
+        quickPicks: [],
+        supersedesAnother: true,
+      },
+    ]);
+    expect(evidence.candidacies).toHaveLength(1);
+    expect(evidence.candidacies[0]).toMatchObject({
+      origin: "autonomous_sourcing",
+      state: "cpl_approved",
+    });
+    expect(evidence.auditActions).toEqual([
+      "autonomous_sourcing.result_rejected",
+      "autonomous_sourcing.result_approved",
+    ]);
+    expect(evidence.outboxEvents).toBe(0);
+  });
+
+  test("says nothing is waiting for a Role with no judged person", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.emptyRole);
+
+    await expect(
+      region.getByRole("heading", { name: review.empty.title }),
+    ).toBeVisible();
+    await expect(
+      region.getByText("0 people are waiting for your decision.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(await said(region)).toBe("");
+  });
+
+  test("fits a phone with no accessibility violations while a rejection is being written", async ({
+    fixture,
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    const region = await openReview(page, fixture.phoneRole);
+    const [person] = fixture.phoneRole.people;
+    if (person === undefined) throw new Error("The fixture holds one person");
+    await expect(
+      region.getByRole("heading", { level: 3, name: person.fullName }),
+    ).toBeVisible();
+    await expect(
+      region.getByRole("heading", { name: "Recent experience" }),
+    ).toBeVisible();
+    await expectHydrated(button(region, decision.reject));
+
+    await expectNoOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "autonomous-sourcing-review-card-phone",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(
+      page,
+      testInfo,
+      "autonomous-sourcing-review-card-phone",
+    );
+
+    await button(region, decision.reject).click();
+    await button(region, decision.picks.job_hopper).click();
+    await expect(button(region, decision.confirmReject)).toBeEnabled();
+
+    // The touch targets are tall enough to press.
+    for (const name of [decision.confirmReject, decision.cancel]) {
+      const box = await button(region, name).boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await expectNoOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "autonomous-sourcing-review-reject-form-phone",
+      page,
+      testInfo,
+    });
+  });
+
+  test("fits a phone with no accessibility violations once the queue is decided", async ({
+    fixture,
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    const region = await openReview(page, fixture.approveRole);
+    const [person] = fixture.approveRole.people;
+    if (person === undefined) throw new Error("The fixture holds one person");
+    await expectHydrated(button(region, decision.approve));
+    await button(region, decision.approve).click();
+    await button(region, decision.confirmApprove).click();
+    await expect(region.getByRole("status")).toContainText(
+      approved(person.fullName),
+    );
+    await expect(
+      region.getByRole("heading", { name: review.empty.title }),
+    ).toBeVisible();
+
+    await expectNoOverflow(page);
+    await expectNoAccessibilityViolations({
+      attachmentName: "autonomous-sourcing-review-decided-phone",
+      page,
+      testInfo,
+    });
+    await attachScreenshot(
+      page,
+      testInfo,
+      "autonomous-sourcing-review-decided-phone",
+    );
+  });
+
+  test.describe("in dark mode", () => {
+    test.use({ colorScheme: "dark" });
+
+    test("has no accessibility violations", async ({
+      fixture,
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const region = await openReview(page, fixture.orderRole);
+      await expect(
+        region.getByRole("heading", { name: "Recent experience" }),
+      ).toBeVisible();
+
+      await expectNoAccessibilityViolations({
+        attachmentName: "autonomous-sourcing-review-dark",
+        page,
+        testInfo,
+      });
+    });
+  });
+});
