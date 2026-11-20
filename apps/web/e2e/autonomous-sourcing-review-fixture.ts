@@ -58,6 +58,8 @@ export type AutonomousSourcingReviewFixture = Readonly<{
   changeRole: AutonomousSourcingReviewRole;
   /** One strong person for the phone-width stories. */
   phoneRole: AutonomousSourcingReviewRole;
+  /** One strong person, hidden and brought back by excluding and un-excluding the company. */
+  excludeRole: AutonomousSourcingReviewRole;
   /** No judged result at all. */
   emptyRole: AutonomousSourcingReviewRole;
 }>;
@@ -411,6 +413,13 @@ export async function createAutonomousSourcingReviewFixture(
       "Review Phone Role",
       [person("Phone Parker", "strong", 10)],
     );
+    const excludeRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Exclude Role",
+      [person("Exclude Ellis", "strong", 10)],
+    );
     const emptyRole = await insertReviewRole(
       owner,
       memberId,
@@ -422,6 +431,7 @@ export async function createAutonomousSourcingReviewFixture(
       approveRole,
       changeRole,
       emptyRole,
+      excludeRole,
       orderRole,
       phoneRole,
       rejectRole,
