@@ -456,7 +456,16 @@ Both Vercel projects use the same checked settings as staging: Next.js, Node.js
 command, North Virginia function region `iad1`, frozen root install, source
 files outside the root, no Git link, no persistent custom environment values,
 disabled Git previews, and protected immutable deployment URLs. Each project
-owns exactly its matching `<project>.vercel.app` production domain.
+owns its matching `<project>.vercel.app` production domain. The web project
+also serves `useprovena.ai`. Its `www` alias permanently redirects to the
+apex. Release probes use the two project hostnames.
+
+The production workflow supplies `https://useprovena.ai` as `APP_ORIGIN` to
+both runtimes. Supabase Auth uses the same Site URL and the exact redirect URL
+`https://useprovena.ai/auth/callback`. When moving sign-in, add the new callback
+before promoting the app, retain the previous callback during the transition,
+and verify a sign-in on the new origin before removing the old callback. For a
+rollback, restore the previous callback and Site URL before restoring the app.
 
 Before introducing runtime credentials, publish one credential-free liveness
 bootstrap for each project and record its immutable deployment ID. `/api/health`

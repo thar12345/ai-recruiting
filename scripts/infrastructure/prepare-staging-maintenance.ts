@@ -14,7 +14,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "pg";
 import { verifiedPostgresConnection } from "@provena/database/transport-security";
 import { loadStagingBackupEnvironment } from "../../packages/config/src/staging-backup.js";
-import { verifyStagingMaintenance } from "../backup/staging-maintenance-snapshot.js";
+import {
+  maintenanceAuthUrlsMatch,
+  verifyStagingMaintenance,
+} from "../backup/staging-maintenance-snapshot.js";
 import {
   maintenanceEnvironmentMatches,
   maintenanceRuntimeWindowMatches,
@@ -287,9 +290,7 @@ export async function prepareStagingMaintenance(
       ([key]) => key.startsWith("external_") && key.endsWith("_enabled"),
     );
     if (
-      auth.site_url !== `https://provena-web-${env.APP_ENV}.vercel.app` ||
-      auth.uri_allow_list !==
-        `https://provena-web-${env.APP_ENV}.vercel.app/auth/callback` ||
+      !maintenanceAuthUrlsMatch(env.APP_ENV, auth) ||
       auth.hook_before_user_created_enabled !== true ||
       auth.hook_before_user_created_uri !==
         "pg-functions://postgres/private/before_user_created" ||

@@ -129,6 +129,21 @@ const record = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 
+export function maintenanceAuthUrlsMatch(
+  environment: string | undefined,
+  auth: Record<string, unknown>,
+): boolean {
+  if (environment !== "staging" && environment !== "production") return false;
+  const origin =
+    environment === "production"
+      ? "https://useprovena.ai"
+      : "https://provena-web-staging.vercel.app";
+  return (
+    auth.site_url === origin &&
+    auth.uri_allow_list === `${origin}/auth/callback`
+  );
+}
+
 /** Every hosted operation here is an authenticated read. Archive/drain is operator-owned. */
 export async function verifyStagingMaintenance(
   env: SourceEnvironment,
@@ -161,9 +176,7 @@ export async function verifyStagingMaintenance(
     ([key]) => key.startsWith("external_") && key.endsWith("_enabled"),
   );
   if (
-    auth.site_url !== `https://provena-web-${env.APP_ENV}.vercel.app` ||
-    auth.uri_allow_list !==
-      `https://provena-web-${env.APP_ENV}.vercel.app/auth/callback` ||
+    !maintenanceAuthUrlsMatch(env.APP_ENV, auth) ||
     auth.hook_before_user_created_enabled !== true ||
     auth.hook_before_user_created_uri !==
       "pg-functions://postgres/private/before_user_created" ||

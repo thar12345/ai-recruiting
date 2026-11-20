@@ -114,10 +114,14 @@ function fixture(
       assert.ok(init?.method === undefined || init.method === "GET");
       gets.push(url.href);
       if (url.hostname === "api.supabase.com") {
+        const authOrigin =
+          surfaceEnv.APP_ENV === "production"
+            ? "https://useprovena.ai"
+            : "https://provena-web-staging.vercel.app";
         data = url.pathname.endsWith("/config/auth")
           ? {
-              site_url: `https://provena-web-${surfaceEnv.APP_ENV}.vercel.app`,
-              uri_allow_list: `https://provena-web-${surfaceEnv.APP_ENV}.vercel.app/auth/callback`,
+              site_url: authOrigin,
+              uri_allow_list: `${authOrigin}/auth/callback`,
               hook_before_user_created_enabled: true,
               hook_before_user_created_uri:
                 "pg-functions://postgres/private/before_user_created",

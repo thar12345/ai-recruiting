@@ -9,11 +9,11 @@ Shared mechanics of `.github/workflows/deploy-staging.yml` and
    controller. Manual staging accepts `main` only when no batch is active.
    Both paths require successful exact-SHA `CI` and `Database` runs.
 2. Preflight. Frozen install, exact Vercel project settings, validated release and
-   runtime values, Inngest API preflight. Production web accepts its canonical
-   Vercel hostname and the optional public domain `useprovena.ai`, with
-   `www.useprovena.ai` permanently redirecting to the apex when configured.
-   Probes use the canonical Vercel hostname. Public-domain sign-in redirects
-   there before OAuth starts, keeping the verifier cookie on the callback host.
+   runtime values, Inngest API preflight. Production web requires both its
+   Vercel project hostname and the public domain. Probes use the project
+   hostname. Web and worker runtimes use the public `APP_ORIGIN` for OAuth,
+   browser origin checks and links to the app. Sign-in starts on the public
+   domain so the callback receives the verifier cookie set during login.
 3. Schema contract. Read the revision constants from
    `packages/database/src/schema-compatibility.ts`.
 4. Candidate builds before any database mutation, with source maps uploaded to

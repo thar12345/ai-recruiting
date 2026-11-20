@@ -268,6 +268,23 @@ test("runs production for an admitted batch or a reviewed release-branch request
   );
 });
 
+test("uses the public app origin for both runtimes and Vercel for release probes", () => {
+  assert.match(workflow, /^      APP_ORIGIN: https:\/\/useprovena[.]ai$/mu);
+  assert.equal(
+    workflow.match(/--env="APP_ORIGIN=\$\{APP_ORIGIN\}"/gu)?.length,
+    2,
+  );
+  assert.doesNotMatch(workflow, /APP_ORIGIN: .*VERCEL_WEB_ORIGIN/u);
+  const capture = step(
+    "Capture canonical production web deployment",
+    "Capture canonical production workflow deployment",
+  );
+  assert.match(
+    capture,
+    /test "\$\{canonical_origin\}" = "https:\/\/provena-web-production[.]vercel[.]app"/u,
+  );
+});
+
 test("allows only verified production routes for the public website", () => {
   const web = "provena-web-production";
   const worker = "provena-workflows-production";
@@ -301,7 +318,7 @@ test("allows only verified production routes for the public website", () => {
     );
     return result.status === 0;
   }
-  assert.ok(accepts(web, [canonical]));
+  assert.equal(accepts(web, [canonical]), false);
   assert.ok(accepts(web, [apex, canonical]));
   assert.ok(accepts(web, [www, canonical, apex]));
   assert.ok(accepts(worker, [route(worker + ".vercel.app")]));
@@ -318,7 +335,7 @@ test("allows only verified production routes for the public website", () => {
     [canonical, apex, { ...www, redirectStatusCode: 302 }],
   ])
     assert.equal(accepts(web, domains), false);
-  assert.equal(accepts(web, [canonical], 1), false);
+  assert.equal(accepts(web, [canonical, apex], 1), false);
   assert.equal(accepts(worker, [route(worker + ".vercel.app"), apex]), false);
 });
 

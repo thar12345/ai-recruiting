@@ -53,14 +53,6 @@ function unavailableResponse(isApi: boolean): NextResponse {
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const pathname = request.nextUrl.pathname;
 
-  // Start OAuth on the callback host so the PKCE verifier cookie is available there.
-  if (pathname === "/login" && request.nextUrl.hostname === "useprovena.ai") {
-    return NextResponse.redirect(
-      "https://provena-web-production.vercel.app/login",
-      303,
-    );
-  }
-
   if (
     isStaticPath(pathname) ||
     operationalPaths.has(pathname) ||
@@ -77,6 +69,24 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
+  }
+
+  if (request.nextUrl.hostname === "provena-web-production.vercel.app") {
+    const appUrl = new URL("https://useprovena.ai");
+    if (pathname === "/login") {
+      appUrl.pathname = "/login";
+      return NextResponse.redirect(appUrl, 303);
+    }
+    // Keep the OAuth exchange on the host that received the verifier cookie.
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      !isHumanApi(pathname) &&
+      pathname !== "/auth/callback"
+    ) {
+      appUrl.pathname = pathname;
+      appUrl.search = request.nextUrl.search;
+      return NextResponse.redirect(appUrl, 307);
+    }
   }
 
   if (isDesignSystem(pathname) && process.env.NODE_ENV !== "development") {

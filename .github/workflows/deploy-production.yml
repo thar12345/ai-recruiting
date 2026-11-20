@@ -40,6 +40,7 @@ jobs:
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       VERCEL_CLI_VERSION: "59.3.0"
+      APP_ORIGIN: https://useprovena.ai
 
     steps:
       - name: Check out reviewed release request
@@ -254,7 +255,6 @@ jobs:
       - name: Preflight production release configuration
         env:
           APP_ENV: production
-          APP_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           APP_VERSION: ${{ steps.authorize.outputs.release_sha }}
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           HEALTHCHECK_TOKEN: ${{ secrets.HEALTHCHECK_TOKEN }}
@@ -1302,7 +1302,6 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WORKFLOWS_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
           WORKER_DATABASE_URL: ${{ secrets.WORKER_DATABASE_URL }}
         run: |
@@ -1313,7 +1312,7 @@ jobs:
             --skip-domain \
             --env="APP_ENV=production" \
             --env="APP_VERSION=${APP_VERSION}" \
-            --env="APP_ORIGIN=${VERCEL_WEB_ORIGIN%/}" \
+            --env="APP_ORIGIN=${APP_ORIGIN}" \
             --env="LOG_LEVEL=info" \
             --env="OTEL_SERVICE_NAME=provena-workflows" \
             --env="SENTRY_DSN=${SENTRY_DSN}" \
@@ -2073,7 +2072,6 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_WEB_ORIGIN: ${{ vars.VERCEL_WEB_ORIGIN }}
           VERCEL_WORKFLOWS_ORIGIN: ${{ vars.VERCEL_WORKFLOWS_ORIGIN }}
           WEB_DATABASE_URL: ${{ secrets.WEB_DATABASE_URL }}
         run: |
@@ -2084,7 +2082,7 @@ jobs:
             --skip-domain \
             --env="APP_ENV=production" \
             --env="APP_VERSION=${APP_VERSION}" \
-            --env="APP_ORIGIN=${VERCEL_WEB_ORIGIN%/}" \
+            --env="APP_ORIGIN=${APP_ORIGIN}" \
             --env="WORKFLOWS_ORIGIN=${VERCEL_WORKFLOWS_ORIGIN%/}" \
             --env="WORKFLOWS_INTERNAL_BASE_URL=${VERCEL_WORKFLOWS_ORIGIN%/}" \
             --env="LOG_LEVEL=info" \

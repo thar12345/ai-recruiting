@@ -48,17 +48,41 @@ describe("root Auth proxy", () => {
     "starts %s login on the production callback host",
     async (method) => {
       const response = await proxy(
-        new NextRequest("https://useprovena.ai/login?next=elsewhere", {
-          method,
-        }),
+        new NextRequest(
+          "https://provena-web-production.vercel.app/login?next=elsewhere",
+          {
+            method,
+          },
+        ),
       );
       expect(response.status).toBe(303);
       expect(response.headers.get("location")).toBe(
-        "https://provena-web-production.vercel.app/login",
+        "https://useprovena.ai/login",
       );
       expect(refreshProxySession).not.toHaveBeenCalled();
     },
   );
+
+  it("opens a legacy workspace bookmark at the same path on the app domain", async () => {
+    const response = await proxy(
+      new NextRequest(
+        "https://provena-web-production.vercel.app/triage?view=open",
+      ),
+    );
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe(
+      "https://useprovena.ai/triage?view=open",
+    );
+    expect(refreshProxySession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "https://useprovena.ai/login",
+    "https://provena-web-production.vercel.app/auth/callback?code=example",
+    "https://provena-web-production.vercel.app/api/health",
+  ])("keeps %s on its requested host", async (url) => {
+    await expectNext(await proxy(new NextRequest(url)));
+  });
 
   it.each([
     `/connect/email/${"x".repeat(43)}`,

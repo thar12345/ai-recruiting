@@ -12,5 +12,5 @@ def expected_route:
 .pagination.next == null and
 (.domains | type == "array") and
 ([.domains[].name] | length == (unique | length) and index(canonical($project)) != null and
-  (index("www.useprovena.ai") == null or index("useprovena.ai") != null)) and
+  ($project != "provena-web-production" or index("useprovena.ai") != null)) and
 all(.domains[]; .verified == true and .gitBranch == null and .customEnvironmentId == null and expected_route)
