@@ -659,7 +659,8 @@ describe("the candidate detail contract", () => {
       candidateDetailResponseSchema.safeParse({ ...response, origin: "other" })
         .success,
     ).toBe(false);
-    const { origin: _origin, ...withoutOrigin } = response;
+    const withoutOrigin: Partial<CandidateDetailResponse> = { ...response };
+    delete withoutOrigin.origin;
     expect(candidateDetailResponseSchema.safeParse(withoutOrigin).success).toBe(
       false,
     );
