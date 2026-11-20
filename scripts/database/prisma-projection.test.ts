@@ -137,8 +137,9 @@ model campaign_versions {
 }
 
 model roles {
-  campaigns     campaigns?
-  sourcing_runs sourcing_runs?
+  campaigns                      campaigns?
+  sourcing_runs                  sourcing_runs?
+  autonomous_sourcing_exclusions autonomous_sourcing_exclusions?
 
   @@schema("app")
 }
@@ -262,6 +263,12 @@ model autonomous_sourcing_review_decisions {
   other_autonomous_sourcing_review_decisions autonomous_sourcing_review_decisions?
 
   @@schema("app")
+}
+
+model autonomous_sourcing_target_companies {
+  autonomous_sourcing_exclusions autonomous_sourcing_exclusions?
+
+  @@schema("app")
 }`;
 
 function schema(...blocks: readonly string[]): string {
@@ -360,6 +367,10 @@ test("normalizes every reviewed many-side relation including historical sourcing
   );
   assert.match(
     sanitized,
+    /model autonomous_sourcing_target_companies \{\n\s+autonomous_sourcing_exclusions\s+autonomous_sourcing_exclusions\[\]/u,
+  );
+  assert.match(
+    sanitized,
     /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
   );
   assert.match(
@@ -370,7 +381,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    28,
+    30,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));

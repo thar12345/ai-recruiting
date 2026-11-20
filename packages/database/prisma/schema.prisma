@@ -468,6 +468,35 @@ model autonomous_sourcing_cycles {
   @@schema("app")
 }
 
+model autonomous_sourcing_exclusions {
+  id                                                                   String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  role_id                                                              String                                @unique(map: "autonomous_sourcing_exclusions_client_self_key", where: raw("(kind = 'client_self'::text)")) @db.Uuid
+  kind                                                                 String
+  origin                                                               String
+  display_name                                                         String
+  name_key                                                             String
+  domain                                                               String?
+  provider                                                             String?
+  provider_company_id                                                  String?
+  target_company_id                                                    String?                               @db.Uuid
+  note                                                                 String?
+  created_by_member_id                                                 String?                               @db.Uuid
+  created_at                                                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lifted_at                                                            DateTime?                             @db.Timestamptz(6)
+  lifted_by_member_id                                                  String?                               @db.Uuid
+  lock_version                                                         BigInt                                @default(0)
+  members_autonomous_sourcing_exclusions_created_by_member_idTomembers members?                              @relation("autonomous_sourcing_exclusions_created_by_member_idTomembers", fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_exclusions_created_by_fkey")
+  members_autonomous_sourcing_exclusions_lifted_by_member_idTomembers  members?                              @relation("autonomous_sourcing_exclusions_lifted_by_member_idTomembers", fields: [lifted_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_exclusions_lifted_by_fkey")
+  roles                                                                roles                                 @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_exclusions_role_fkey")
+  autonomous_sourcing_target_companies                                 autonomous_sourcing_target_companies? @relation(fields: [target_company_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_exclusions_target_fkey")
+
+  @@unique([role_id, domain], map: "autonomous_sourcing_exclusions_active_domain_key", where: raw("((lifted_at IS NULL) AND (kind <> 'client_self'::text) AND (domain IS NOT NULL))"))
+  @@unique([role_id, name_key], map: "autonomous_sourcing_exclusions_active_name_key", where: raw("((lifted_at IS NULL) AND (kind <> 'client_self'::text) AND (name_key <> ''::text))"))
+  @@index([role_id], map: "autonomous_sourcing_exclusions_role_active_idx", where: raw("(lifted_at IS NULL)"))
+  @@schema("app")
+}
+
 model autonomous_sourcing_judgement_batches {
   id                                                                                                                     String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   role_id                                                                                                                String                           @db.Uuid
@@ -724,6 +753,7 @@ model autonomous_sourcing_target_companies {
   removed_by_member_id                                                       String?                                      @db.Uuid
   autonomous_sourcing_company_lookups                                        autonomous_sourcing_company_lookups?
   autonomous_sourcing_cycle_personas                                         autonomous_sourcing_cycle_personas[]
+  autonomous_sourcing_exclusions                                             autonomous_sourcing_exclusions[]
   autonomous_sourcing_persona_versions                                       autonomous_sourcing_persona_versions[]
   autonomous_sourcing_results                                                autonomous_sourcing_results[]
   autonomous_sourcing_searches                                               autonomous_sourcing_searches[]
@@ -2348,6 +2378,8 @@ model members {
   agent_turns                                                                                             agent_turns[]
   audit_events                                                                                            audit_events[]
   autonomous_sourcing_cycles                                                                              autonomous_sourcing_cycles[]
+  autonomous_sourcing_exclusions_autonomous_sourcing_exclusions_created_by_member_idTomembers             autonomous_sourcing_exclusions[]            @relation("autonomous_sourcing_exclusions_created_by_member_idTomembers")
+  autonomous_sourcing_exclusions_autonomous_sourcing_exclusions_lifted_by_member_idTomembers              autonomous_sourcing_exclusions[]            @relation("autonomous_sourcing_exclusions_lifted_by_member_idTomembers")
   autonomous_sourcing_persona_versions                                                                    autonomous_sourcing_persona_versions[]
   autonomous_sourcing_policy_versions                                                                     autonomous_sourcing_policy_versions[]
   autonomous_sourcing_review_decisions                                                                    autonomous_sourcing_review_decisions[]
@@ -3382,6 +3414,7 @@ model roles {
   agent_proposed_actions                                                                 agent_proposed_actions[]
   agent_sourcing_briefs                                                                  agent_sourcing_briefs[]
   autonomous_sourcing_cycles                                                             autonomous_sourcing_cycles?
+  autonomous_sourcing_exclusions                                                         autonomous_sourcing_exclusions[]
   autonomous_sourcing_settings                                                           autonomous_sourcing_settings?
   autonomous_sourcing_target_companies                                                   autonomous_sourcing_target_companies[]
   autonomous_sourcing_target_company_sources                                             autonomous_sourcing_target_company_sources[]

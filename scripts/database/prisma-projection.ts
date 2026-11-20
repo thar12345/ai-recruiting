@@ -133,6 +133,16 @@ const inferredManyRelationCorrections = Object.freeze([
     "other_autonomous_sourcing_review_decisions",
     "autonomous_sourcing_review_decisions",
   ],
+  // The key that says a Role has one client exclusion is on role_id alone, which
+  // is part of both the Role's foreign key and the target company's composite one,
+  // so Prisma infers a 1:1 inverse it cannot validate. A Role has many exclusions
+  // and a listed company can be the source of several, so both keep the many side.
+  ["roles", "autonomous_sourcing_exclusions", "autonomous_sourcing_exclusions"],
+  [
+    "autonomous_sourcing_target_companies",
+    "autonomous_sourcing_exclusions",
+    "autonomous_sourcing_exclusions",
+  ],
 ] as const);
 
 interface TopLevelBlock {
