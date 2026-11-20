@@ -2955,7 +2955,8 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     version: "20261120105203",
   }),
   Object.freeze({
-    filename: "20261120105207_activate_autonomous_sourcing_judgement_prompt.sql",
+    filename:
+      "20261120105207_activate_autonomous_sourcing_judgement_prompt.sql",
     name: "activate_autonomous_sourcing_judgement_prompt",
     statements: Object.freeze(["select 444"]),
     version: "20261120105207",
