@@ -771,7 +771,12 @@ describe("schema compatibility", () => {
     // timestamp on a row an earlier migration seeded inactive. No door, table,
     // column or grant changes and no build reads anything new, so the ledger
     // floor and both runtime minimums stay put and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120105203");
+    // Activating the reviewed judge prompt changes data only, like the persona
+    // prompt's activation before it. Both runtimes already read the active
+    // prompts through doors an earlier head added, and neither reads anything
+    // new, so the ledger floor and both runtime minimums stay put and only the
+    // head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120105207");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120100743");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

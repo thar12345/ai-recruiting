@@ -144,6 +144,17 @@ reset role;
 -- The prompt row: one inactive version, hash-pinned.
 -- ---------------------------------------------------------------------------
 
+-- Migration 20261120105207 activates v1 (suite 321). This suite proves the gate
+-- before that activation as well as after it, so it returns v1 to its seeded
+-- lifecycle inside its own rolled-back transaction, as suite 135 rewinds the
+-- classification prompt, and activates it again below.
+select pg_temp.x($q$alter table app.ai_prompt_versions
+  disable trigger ai_prompt_versions_immutable$q$);
+select pg_temp.x($q$update app.ai_prompt_versions set activated_at = null
+  where id = 'a7000000-0000-4000-8000-000000000001'$q$);
+select pg_temp.x($q$alter table app.ai_prompt_versions
+  enable trigger ai_prompt_versions_immutable$q$);
+
 select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.ai_prompt_versions
   where capability = 'autonomous_sourcing_judgement'$q$), '1',
   'there is exactly one judge prompt row');
