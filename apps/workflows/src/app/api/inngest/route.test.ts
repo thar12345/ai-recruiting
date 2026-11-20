@@ -73,6 +73,11 @@ vi.mock("@provena/database", () => ({
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),
     completeAutonomousSourcingPersona: vi.fn(),
+    claimAutonomousSourcingSearchStage: vi.fn(),
+    claimAutonomousSourcingSearch: vi.fn(),
+    markAutonomousSourcingSearchDispatched: vi.fn(),
+    persistAutonomousSourcingResults: vi.fn(),
+    settleAutonomousSourcingSearch: vi.fn(),
     claimRoleBrainGeneration: vi.fn(),
     claimRoleBrainDiff: vi.fn(),
     claimCompanyBrainGeneration: vi.fn(),
@@ -514,11 +519,12 @@ describe("Inngest serve route", () => {
     expect(tools?.companyLookup).toBe(lookup);
   });
 
-  it("hands the autonomous sourcing cycle the worker database and the company lookup the Exa ports composed", async () => {
+  it("hands the autonomous sourcing cycle the worker database, the company lookup and the people search the Exa ports composed", async () => {
     const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    const peopleSearch = { provider: "exa" as const, search: vi.fn() };
     vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
       companyLookup: lookup,
-      peopleSearch: { provider: "exa", search: vi.fn() },
+      peopleSearch,
     });
     const response = await GET(
       new NextRequest("http://127.0.0.1:3001/api/inngest", {
@@ -527,10 +533,11 @@ describe("Inngest serve route", () => {
       undefined,
     );
     expect(response.status).toBe(200);
-    const [, database, companyLookup, personaAgent] = vi.mocked(
+    const [, database, companyLookup, personaAgent, searchPort] = vi.mocked(
       createRunAutonomousSourcingCycle,
     ).mock.lastCall!;
     expect(companyLookup).toBe(lookup);
+    expect(searchPort).toBe(peopleSearch);
     expect(database).toEqual(
       expect.objectContaining({
         admitExaCompanyLookup: expect.anything(),
@@ -539,6 +546,9 @@ describe("Inngest serve route", () => {
         claimAutonomousSourcingCycle: expect.anything(),
         claimAutonomousSourcingPersonaStage: expect.anything(),
         completeAutonomousSourcingPersona: expect.anything(),
+        claimAutonomousSourcingSearchStage: expect.anything(),
+        persistAutonomousSourcingResults: expect.anything(),
+        settleAutonomousSourcingSearch: expect.anything(),
       }),
     );
     expect(personaAgent).toEqual(

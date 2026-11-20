@@ -521,6 +521,7 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           exaSourcing.companyLookup,
           autonomousSourcingPersonaAgent,
+          exaSourcing.peopleSearch,
         ),
         createAcceptReply(
           client,

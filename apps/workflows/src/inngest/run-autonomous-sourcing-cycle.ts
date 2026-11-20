@@ -5,14 +5,18 @@ import {
   deadLetterAutonomousSourcingCycle,
   finalizeAutonomousSourcingCycleStep,
   runAutonomousSourcingPersonaStep,
+  runAutonomousSourcingSearchStep,
   runAutonomousSourcingTargetStep,
   type AutonomousSourcingCycleWorkerPort,
   type AutonomousSourcingPersonaAgentPort,
   type AutonomousSourcingPersonaWorkerPort,
+  type AutonomousSourcingSearchWorkerPort,
   type AutonomousSourcingStopReason,
   type DeadLetterAutonomousSourcingCyclePortResult,
+  type ExaSourcingRunSearchPort,
   type SourcingChatExaAdmission,
   type SourcingCompanyLookupPort,
+  type SourcingExaRunScanStore,
 } from "@provena/application";
 import {
   autonomousSourcingCycleRequestedEnvelopeSchema,
@@ -28,7 +32,14 @@ export const autonomousSourcingCycleRequestedEvent = eventType(
 
 type AutonomousSourcingCycleWorkerStore = AutonomousSourcingCycleWorkerPort &
   AutonomousSourcingPersonaWorkerPort &
-  SourcingChatExaAdmission;
+  AutonomousSourcingSearchWorkerPort &
+  SourcingChatExaAdmission &
+  Pick<
+    SourcingExaRunScanStore,
+    | "admitExaRequest"
+    | "ensureGlobalProviderConnectionId"
+    | "recordExaRateCooldown"
+  >;
 
 /**
  * Each round is one step of at most about 200 seconds of lookups, so a cycle of
@@ -45,6 +56,36 @@ const maximumTargetRounds = 4;
  * `persona_budget_exhausted`, and the companies left are recorded as not reached.
  */
 const maximumPersonaRounds = 6;
+
+/**
+ * Each search round is one step of at most about 200 seconds of searches, so a
+ * cycle of the most companies one cycle plans (200) would not fit, but the
+ * default policy's 15 do. A cycle still unfinished after the last round ends
+ * with `search_budget_exhausted`, and the searches left are recorded as not
+ * reached.
+ */
+const maximumSearchRounds = 20;
+
+/**
+ * How many times the engine sleeps five minutes for a normal sourcing search on
+ * the Role to finish before it gives up and completes the cycle.
+ */
+const maximumSearchWaits = 12;
+
+/**
+ * A stop that ends the whole cycle before any search: the switch is off, the
+ * Role is inactive, a cap is reached, or the persona prompt is not available.
+ * Every other earlier stop (the provider, a spent budget, an unavailable agent)
+ * leaves companies with a ready persona that can still be searched.
+ */
+const hardSearchStopReasons: ReadonlySet<AutonomousSourcingStopReason> =
+  new Set([
+    "not_enabled",
+    "role_inactive",
+    "cycle_cap_reached",
+    "monthly_cap_reached",
+    "persona_prompt_unavailable",
+  ]);
 
 /**
  * A target stop that ends the whole cycle: the switch is off, the Role is
@@ -82,16 +123,18 @@ export async function settleAutonomousSourcingCycleFailure(
 }
 
 /**
- * PRO-632, PRO-633. One manual autonomous sourcing cycle as far as its personas.
+ * PRO-632, PRO-633, PRO-634. One manual autonomous sourcing cycle as far as its
+ * searches.
  * The first step checks the persona prompt: with none active the cycle ends as
  * not available before any lookup or model call is paid for. Otherwise the
  * companies of the Role's approved Role Brain are looked up in Exa, the persona
- * agent writes one search persona for each company the cycle plans, and the
- * cycle is finalized. Searches and judging are inserted between the persona
- * rounds and the final step by later tickets.
+ * agent writes one search persona for each company the cycle plans, one capped
+ * Exa people search runs for each persona, and the cycle is finalized. A normal
+ * sourcing search active on the Role makes the search rounds wait. Judging is
+ * inserted between the search rounds and the final step by a later ticket.
  *
- * Retries are 3 and cover crashes only. Every paid lookup and every paid persona
- * attempt is fenced in PostgreSQL: the intent is written before the provider is
+ * Retries are 3 and cover crashes only. Every paid lookup, persona attempt and
+ * search is fenced in PostgreSQL: the intent is written before the provider is
  * called, so a re-run step never sends a company twice as the same attempt, and
  * one a crash left behind is settled as interrupted by the next claim.
  * Concurrency is one cycle per Role, with two cycles at a time overall because
@@ -107,6 +150,7 @@ export function createRunAutonomousSourcingCycle(
   database: AutonomousSourcingCycleWorkerStore,
   companyLookup: SourcingCompanyLookupPort,
   personaAgent: AutonomousSourcingPersonaAgentPort,
+  peopleSearch: ExaSourcingRunSearchPort,
 ) {
   return inngest.createFunction(
     {
@@ -264,6 +308,75 @@ export function createRunAutonomousSourcingCycle(
         }
         if (round + 1 >= maximumPersonaRounds) {
           stopReason = "persona_budget_exhausted";
+          break;
+        }
+      }
+
+      // A hard stop skips the searches. Otherwise each round runs searches until
+      // they are all handled, a stop reason ends them, or the rounds run out. A
+      // normal sourcing search on the Role makes the stage sleep and ask again.
+      const searchesMayRun =
+        personasMayRun &&
+        (stopReason === null || !hardSearchStopReasons.has(stopReason));
+      let waits = 0;
+      for (let round = 0; searchesMayRun; round += 1) {
+        const searched = await step.run(`run-searches-${round}`, async () => {
+          const attempt = await runAutonomousSourcingSearchStep(
+            { doors: database, gate: database, search: peopleSearch },
+            { cycleId },
+          );
+          if (attempt.outcome === "busy") {
+            if (attempt.retryAt === null) {
+              throw new Error("autonomous_sourcing_cycle_claim_busy");
+            }
+            throw new RetryAfterError(
+              "autonomous_sourcing_cycle_claim_busy",
+              afterLease(attempt.retryAt),
+            );
+          }
+          workflowsLogger.info(
+            {
+              cycle_id: cycleId,
+              outcome: attempt.outcome,
+              pending: attempt.pending,
+              round,
+              searched: attempt.searched,
+              stop_reason: attempt.stopReason,
+              stored: attempt.stored,
+              suppressed: attempt.suppressed,
+            },
+            "autonomous_sourcing_cycle_search_step",
+          );
+          return attempt;
+        });
+
+        if (searched.outcome === "stale" || searched.outcome === "not_found") {
+          return {
+            cycleId,
+            outcome: searched.outcome,
+            stopReason: searched.stopReason,
+          };
+        }
+        if (searched.outcome === "searches_done") {
+          // A search stop replaces a softer one from an earlier stage.
+          if (searched.stopReason !== null) stopReason = searched.stopReason;
+          break;
+        }
+        if (searched.outcome === "searches_waiting") {
+          if (waits >= maximumSearchWaits) {
+            stopReason = "sourcing_search_active";
+            break;
+          }
+          waits += 1;
+          await step.sleep(`wait-for-sourcing-search-${waits}`, "5m");
+        } else if (searched.retryAt !== null) {
+          await step.sleepUntil(
+            `search-cooldown-${round}`,
+            new Date(searched.retryAt),
+          );
+        }
+        if (round + 1 >= maximumSearchRounds) {
+          stopReason = "search_budget_exhausted";
           break;
         }
       }
