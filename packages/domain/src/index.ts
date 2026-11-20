@@ -930,6 +930,19 @@ export {
   type AutonomousSourcingTargetSourceGroup,
 } from "./autonomous-sourcing/target-list.ts";
 export {
+  autonomousSourcingExclusionKinds,
+  autonomousSourcingExclusionLegalSuffixes,
+  autonomousSourcingExclusionMinimumKeyLength,
+  autonomousSourcingExclusionOrigins,
+  companyDomainKey,
+  companyNameKey,
+  exclusionMatches,
+  type AutonomousSourcingExclusionKind,
+  type AutonomousSourcingExclusionOrigin,
+  type AutonomousSourcingExclusionRule,
+  type AutonomousSourcingExclusionSubject,
+} from "./autonomous-sourcing/exclusion.ts";
+export {
   autonomousProfileTexts,
   autonomousSourcingReadings,
   autonomousSourcingVerdicts,

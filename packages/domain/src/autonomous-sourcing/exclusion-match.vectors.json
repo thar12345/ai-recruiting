@@ -1,0 +1,709 @@
+{
+  "schemaVersion": 1,
+  "nameKeys": [
+    {
+      "text": "Acme",
+      "key": "acme"
+    },
+    {
+      "text": "ACME Inc.",
+      "key": "acme"
+    },
+    {
+      "text": "Acme, Inc.",
+      "key": "acme"
+    },
+    {
+      "text": "The Acme Company",
+      "key": "acme"
+    },
+    {
+      "text": "Acme & Sons Ltd",
+      "key": "acme and sons"
+    },
+    {
+      "text": "Café Münch",
+      "key": "cafe munch"
+    },
+    {
+      "text": "Acmé",
+      "key": "acme"
+    },
+    {
+      "text": "ＡＣＭＥ　Labs",
+      "key": "acme labs"
+    },
+    {
+      "text": "Acme-Labs, Inc",
+      "key": "acme labs"
+    },
+    {
+      "text": "  Acme   Labs  ",
+      "key": "acme labs"
+    },
+    {
+      "text": "AT&T Inc.",
+      "key": "at and t"
+    },
+    {
+      "text": "Ørsted A/S",
+      "key": "ørsted a s"
+    },
+    {
+      "text": "Straße Co",
+      "key": "straße"
+    },
+    {
+      "text": "3M Company",
+      "key": "3m"
+    },
+    {
+      "text": "7-Eleven",
+      "key": "7 eleven"
+    },
+    {
+      "text": "Meta",
+      "key": "meta"
+    },
+    {
+      "text": "The",
+      "key": "the"
+    },
+    {
+      "text": "Group Inc",
+      "key": "group"
+    },
+    {
+      "text": "Inc",
+      "key": "inc"
+    },
+    {
+      "text": "!!",
+      "key": ""
+    },
+    {
+      "text": "",
+      "key": ""
+    }
+  ],
+  "domainKeys": [
+    {
+      "value": "acme.com",
+      "key": "acme.com"
+    },
+    {
+      "value": "https://www.Acme.com/careers?x=1#y",
+      "key": "acme.com"
+    },
+    {
+      "value": "http://acme.com:8080/",
+      "key": "acme.com"
+    },
+    {
+      "value": "WWW.ACME.COM.",
+      "key": "acme.com"
+    },
+    {
+      "value": "eu.acme.com",
+      "key": "eu.acme.com"
+    },
+    {
+      "value": "acme",
+      "key": null
+    },
+    {
+      "value": "",
+      "key": null
+    },
+    {
+      "value": "   ",
+      "key": null
+    },
+    {
+      "value": "ftp://acme.com",
+      "key": null
+    },
+    {
+      "value": "user@acme.com",
+      "key": null
+    },
+    {
+      "value": "https://user:pw@acme.com",
+      "key": null
+    },
+    {
+      "value": "192.168.0.1",
+      "key": null
+    },
+    {
+      "value": "localhost",
+      "key": null
+    },
+    {
+      "value": "app.localhost",
+      "key": null
+    },
+    {
+      "value": "www.www.acme.com",
+      "key": null
+    },
+    {
+      "value": "-acme.com",
+      "key": null
+    },
+    {
+      "value": "acme..com",
+      "key": null
+    },
+    {
+      "value": "a b.com",
+      "key": null
+    }
+  ],
+  "matches": [
+    {
+      "label": "the row the exclusion was made from",
+      "rule": {
+        "targetCompanyId": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Rowname"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Different",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "another listed row",
+      "rule": {
+        "targetCompanyId": "00000000-0000-4000-8000-00000000a001",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Rowname"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Different",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "the same provider company",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": "exa-1",
+        "domain": null,
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": "exa-1",
+        "domain": null,
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "another provider company",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": "exa-1",
+        "domain": null,
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": "exa-2",
+        "domain": null,
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "no provider company on the company",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": "exa-1",
+        "domain": null,
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a subdomain of the excluded host",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": "eu.acme.com",
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "the excluded host reaches no parent",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "eu.acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a host that only ends the same",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": "notacme.com",
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a website written with www and a path",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": "https://www.acme.com/careers",
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "the host written in the source text",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Zed",
+        "sourceText": "Zed, spun out of acme.com."
+      },
+      "matches": true
+    },
+    {
+      "label": "the host written as a subdomain in the source text",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Zed",
+        "sourceText": "See eu.acme.com/careers"
+      },
+      "matches": true
+    },
+    {
+      "label": "a longer host in the source text",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Zed",
+        "sourceText": "see acme.com.au"
+      },
+      "matches": false
+    },
+    {
+      "label": "a host inside another word",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Zzz"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Zed",
+        "sourceText": "xacme.com"
+      },
+      "matches": false
+    },
+    {
+      "label": "the name equals the company's",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "the company extends the name by whole words",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme Labs",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "a word that only starts the same",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acmeco",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "the name is longer than the company's",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme Labs"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a short name and a longer word",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Meta"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Metaview",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a short name and a legal suffix",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Meta"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Meta Platforms, Inc.",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "legal suffixes are dropped on both sides",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme Inc."
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "ACME LLC",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "a one character name never matches",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "X"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "X",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a one character name never extends",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "X"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "X Corp",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a name without letters never matches by name",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "!!"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Anything",
+        "sourceText": null
+      },
+      "matches": false
+    },
+    {
+      "label": "a name without letters still matches by host",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "!!"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": "acme.com",
+        "name": "Other",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "the name written in the source text",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Zed",
+        "sourceText": "Zed, a rival of Acme, Inc."
+      },
+      "matches": true
+    },
+    {
+      "label": "the name inside another word of the source text",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Zed",
+        "sourceText": "Zed, formerly Acmeco"
+      },
+      "matches": false
+    },
+    {
+      "label": "a longer name that the source text only starts",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme Labs"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Zed",
+        "sourceText": "Acme Laboratories"
+      },
+      "matches": false
+    },
+    {
+      "label": "a leading the is dropped",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "The Acme"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "accents are dropped",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Café"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Cafe Roma",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "full width letters are read as plain ones",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "ＡＣＭＥ"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "Acme Labs",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "an ampersand is read as and",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "AT&T"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "AT&T Inc.",
+        "sourceText": null
+      },
+      "matches": true
+    },
+    {
+      "label": "an ampersand is not read as nothing",
+      "rule": {
+        "targetCompanyId": null,
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "AT&T"
+      },
+      "company": {
+        "id": "00000000-0000-4000-8000-00000000b002",
+        "providerCompanyId": null,
+        "domain": null,
+        "name": "AT Technologies",
+        "sourceText": null
+      },
+      "matches": false
+    }
+  ]
+}
