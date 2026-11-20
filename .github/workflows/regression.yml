@@ -105,6 +105,9 @@ jobs:
       - name: Verify autonomous sourcing search concurrency
         run: pnpm test:autonomous-sourcing-search-concurrency
 
+      - name: Verify autonomous sourcing target list concurrency
+        run: pnpm test:autonomous-sourcing-target-list-concurrency
+
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
 
