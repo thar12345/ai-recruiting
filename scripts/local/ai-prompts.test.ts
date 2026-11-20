@@ -611,6 +611,7 @@ const autonomousActivations = [
     model: "gpt-5.6-luna",
     revision: "20261120105203",
     seedFile: "20261119224220_autonomous_sourcing_personas.sql",
+    suite: "320_autonomous_sourcing_persona_prompt_activation.test.sql",
   },
   {
     capability: "autonomous_sourcing_judgement",
@@ -619,6 +620,7 @@ const autonomousActivations = [
     model: "gpt-6-sol",
     revision: "20261120105207",
     seedFile: "20261120034822_autonomous_sourcing_judgement.sql",
+    suite: "321_autonomous_sourcing_judgement_prompt_activation.test.sql",
   },
 ] as const;
 
@@ -698,6 +700,26 @@ for (const activation of autonomousActivations) {
     assert.doesNotMatch(
       migration.replace(/^--.*$/gmu, ""),
       /create (?:or replace )?function|grant |alter table/iu,
+    );
+  });
+
+  test(`${activation.capability} pgTAP suite runs the migration's activation block unchanged`, () => {
+    const read = (directory: string, file: string) =>
+      readFileSync(
+        new URL(`../../supabase/${directory}/${file}`, import.meta.url),
+        "utf8",
+      );
+    const migration = read("migrations", activation.file);
+    const tag = `$activate_${activation.capability}_prompt_v1$`;
+    const start = migration.indexOf(`do ${tag}`);
+    const end = migration.indexOf(`${tag};`, start) + tag.length + 1;
+    assert.ok(start > 0 && end > start);
+    // The suite's refusal cases run this exact text, so a changed migration
+    // cannot leave them proving an older block.
+    assert.ok(
+      read("tests", activation.suite).includes(
+        `insert into activation_block values ($block$${migration.slice(start, end)}$block$);`,
+      ),
     );
   });
 

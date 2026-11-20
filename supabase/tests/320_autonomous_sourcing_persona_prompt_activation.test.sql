@@ -1,5 +1,76 @@
 begin;
-select plan(10);
+select plan(17);
+
+-- The migration's activation block, byte for byte (scripts/local/ai-prompts.test.ts
+-- compares it with the migration), so its refusals run against this database.
+create temporary table activation_block (sql text) on commit drop;
+insert into activation_block values ($block$do $activate_autonomous_sourcing_persona_prompt_v1$
+declare
+  prompt_id constant uuid := 'a6000000-0000-4000-8000-000000000001';
+  expected_template_hash constant text :=
+    'f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca';
+  expected_schema_hash constant text :=
+    'ca7e8552eef4ff2fc60915263f4427a9f47917b8a4d103991af85581d67aeede';
+  prompt_record app.ai_prompt_versions%rowtype;
+begin
+  select prompt_row.* into prompt_record
+  from app.ai_prompt_versions as prompt_row
+  where prompt_row.id = prompt_id
+  for update;
+
+  if prompt_record.id is null
+    or prompt_record.capability is distinct from 'autonomous_sourcing_persona'
+    or prompt_record.version_number is distinct from 1
+    or prompt_record.provider is distinct from 'openai'
+    or prompt_record.model_default is distinct from 'gpt-5.6-luna'
+    or prompt_record.reasoning_effort is distinct from 'low'
+    or prompt_record.schema_hash is distinct from expected_schema_hash
+    or pg_catalog.encode(extensions.digest(
+      pg_catalog.convert_to(prompt_record.output_schema_json::text, 'UTF8'),
+      'sha256'), 'hex') is distinct from expected_schema_hash
+    or pg_catalog.encode(extensions.digest(
+      pg_catalog.convert_to(prompt_record.prompt_template, 'UTF8'),
+      'sha256'), 'hex') is distinct from expected_template_hash
+  then
+    raise exception using errcode = '23514',
+      message = 'The reviewed autonomous sourcing persona V1 prompt conflicts.';
+  end if;
+
+  if prompt_record.retired_at is not null then
+    raise exception using errcode = '23514',
+      message = 'The reviewed autonomous sourcing persona V1 prompt is retired.';
+  end if;
+
+  if exists (
+    select 1 from app.ai_prompt_versions as prompt_row
+    where prompt_row.capability = 'autonomous_sourcing_persona'
+      and prompt_row.id <> prompt_id
+      and prompt_row.activated_at is not null
+      and prompt_row.retired_at is null
+  ) then
+    raise exception using errcode = '23514',
+      message = 'Another autonomous sourcing persona prompt is already active.';
+  end if;
+
+  if prompt_record.activated_at is null then
+    update app.ai_prompt_versions as prompt_row
+    set activated_at = pg_catalog.transaction_timestamp()
+    where prompt_row.id = prompt_id;
+  end if;
+end
+$activate_autonomous_sourcing_persona_prompt_v1$;$block$);
+grant select on activation_block to public;
+create temporary table prompt_original on commit drop as
+  select prompt_template, activated_at from app.ai_prompt_versions
+  where id = 'a6000000-0000-4000-8000-000000000001';
+grant select on prompt_original to public;
+create function pg_temp.run_activation() returns void language plpgsql
+as $function$
+begin
+  execute (select block.sql from activation_block as block);
+end
+$function$;
+grant execute on function pg_temp.run_activation() to public;
 
 select ok(
   exists(select 1 from app.schema_revisions
@@ -62,6 +133,52 @@ select throws_ok(
   '55000', 'AI prompt lifecycle timestamps are one-way',
   'the activation cannot be rewound');
 
+-- A second run of the migration's activation changes nothing.
+select lives_ok($q$select pg_temp.run_activation()$q$,
+  'running the activation again is a no-op');
+select is(
+  (select activated_at from app.ai_prompt_versions where id = 'a6000000-0000-4000-8000-000000000001'),
+  (select activated_at from prompt_original),
+  'and leaves the activation time alone');
+
+-- Content that differs from the reviewed seed is refused. The immutability
+-- trigger is off only to put different text in place, and everything is put back.
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set prompt_template = prompt_template || ' tampered'
+where id = 'a6000000-0000-4000-8000-000000000001';
+select throws_ok($q$select pg_temp.run_activation()$q$,
+  '23514', 'The reviewed autonomous sourcing persona V1 prompt conflicts.',
+  'tampered template text is refused');
+update app.ai_prompt_versions
+set prompt_template = (select prompt_template from prompt_original)
+where id = 'a6000000-0000-4000-8000-000000000001';
+
+-- Another active version of the capability is refused.
+update app.ai_prompt_versions set activated_at = null where id = 'a6000000-0000-4000-8000-000000000001';
+insert into app.ai_prompt_versions (id, capability, version_number, provider,
+  model_default, prompt_template, output_schema_json, schema_hash,
+  reasoning_effort, activated_at)
+select 'a6000000-0000-4000-8000-000000000002', capability, 2, provider, model_default, prompt_template,
+  output_schema_json, schema_hash, reasoning_effort,
+  pg_catalog.transaction_timestamp()
+from app.ai_prompt_versions where id = 'a6000000-0000-4000-8000-000000000001';
+select throws_ok($q$select pg_temp.run_activation()$q$,
+  '23514', 'Another autonomous sourcing persona prompt is already active.',
+  'a second active version is refused');
+delete from app.ai_prompt_versions where id = 'a6000000-0000-4000-8000-000000000002';
+update app.ai_prompt_versions
+set activated_at = (select activated_at from prompt_original)
+where id = 'a6000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+select is(
+  (select pg_catalog.count(*)::integer from app.ai_prompt_versions
+   where capability = 'autonomous_sourcing_persona' and activated_at is not null and retired_at is null),
+  1, 'the tampering and the second version are gone again');
+select is(
+  (select pg_catalog.count(*)::integer from app.ai_prompt_versions
+   where id = 'a6000000-0000-4000-8000-000000000001' and prompt_template = (select prompt_template from prompt_original)),
+  1, 'and the reviewed text is back');
+
 -- The rollback shape: v1 is retired and nothing replaces it, so no row is
 -- active and the cycle's persona gate reads unavailable. This runs inside the
 -- rolled-back test transaction.
@@ -76,6 +193,10 @@ select is(
      and activated_at is not null and retired_at is null),
   0,
   'a retired v1 leaves no active persona prompt');
+
+select throws_ok($q$select pg_temp.run_activation()$q$,
+  '23514', 'The reviewed autonomous sourcing persona V1 prompt is retired.',
+  'the activation refuses a retired v1');
 
 select throws_ok(
   $$update app.ai_prompt_versions set retired_at = null
