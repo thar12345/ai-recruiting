@@ -337,12 +337,8 @@ for project in provena-web-production provena-workflows-production; do
     .ssoProtection.deploymentType == "prod_deployment_urls_and_all_previews"
   ' > /dev/null
   vercel api "/v9/projects/${project}/domains" \
-    --scope provena1 --raw | jq --exit-status --arg project "${project}" '
-      (.domains | length) == 1 and
-      .domains[0].name == ($project + ".vercel.app") and
-      .domains[0].verified == true and
-      .domains[0].redirect == null
-    ' > /dev/null
+    --scope provena1 --raw | jq --exit-status --arg project "${project}" \
+      --from-file scripts/infrastructure/production-project-domains.jq > /dev/null
   vercel api "/v10/projects/${project}/env" \
     --scope provena1 --raw | \
     jq --exit-status '.envs == [] and .hiddenProductionEnvCount == 0' > /dev/null

@@ -245,7 +245,18 @@ test("runs production for an admitted batch or a reviewed release-branch request
       ?.length,
     2,
   );
-  assert.equal(workflow.match(/\([.]domains \| length\) == 1/gu)?.length, 2);
+  for (const project of [
+    "provena-web-production",
+    "provena-workflows-production",
+  ]) {
+    assert.ok(workflow.includes(`--arg project "${project}"`));
+  }
+  assert.equal(
+    workflow.match(
+      /--from-file scripts\/infrastructure\/production-project-domains[.]jq/gu,
+    )?.length,
+    2,
+  );
   assert.equal(
     workflow.match(/\/v10\/projects\/\$\{VERCEL_PROJECT_ID\}\/env/gu)?.length,
     2,
@@ -255,6 +266,60 @@ test("runs production for an admitted batch or a reviewed release-branch request
       ?.length,
     2,
   );
+});
+
+test("allows only verified production routes for the public website", () => {
+  const web = "provena-web-production";
+  const worker = "provena-workflows-production";
+  const route = (name: string) => ({ name, verified: true, redirect: null });
+  const canonical = route(web + ".vercel.app");
+  const apex = route("useprovena.ai");
+  const www = {
+    ...route("www.useprovena.ai"),
+    redirect: apex.name,
+    redirectStatusCode: 308,
+  };
+  const filter = fileURLToPath(
+    new URL("./production-project-domains.jq", import.meta.url),
+  );
+  function accepts(
+    project: string,
+    domains: object[],
+    next: number | null = null,
+  ) {
+    const result = spawnSync(
+      "jq",
+      ["-e", "--arg", "project", project, "-f", filter],
+      {
+        input: JSON.stringify({ domains, pagination: { next } }),
+      },
+    );
+    assert.ifError(result.error);
+    assert.ok(
+      result.status === 0 || result.status === 1,
+      result.stderr.toString(),
+    );
+    return result.status === 0;
+  }
+  assert.ok(accepts(web, [canonical]));
+  assert.ok(accepts(web, [apex, canonical]));
+  assert.ok(accepts(web, [www, canonical, apex]));
+  assert.ok(accepts(worker, [route(worker + ".vercel.app")]));
+  for (const domains of [
+    [apex],
+    [canonical, www],
+    [canonical, apex, apex],
+    [canonical, route("other.example")],
+    [canonical, { ...apex, verified: false }],
+    [canonical, { ...apex, gitBranch: "preview" }],
+    [canonical, { ...apex, customEnvironmentId: "staging" }],
+    [canonical, { ...apex, redirect: www.name }],
+    [canonical, apex, { ...www, redirect: "other.example" }],
+    [canonical, apex, { ...www, redirectStatusCode: 302 }],
+  ])
+    assert.equal(accepts(web, domains), false);
+  assert.equal(accepts(web, [canonical], 1), false);
+  assert.equal(accepts(worker, [route(worker + ".vercel.app"), apex]), false);
 });
 
 test("checks web and workflow runtimes against their own schema floors", () => {

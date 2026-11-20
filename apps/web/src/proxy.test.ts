@@ -44,6 +44,22 @@ describe("root Auth proxy", () => {
     vi.unstubAllEnvs();
   });
 
+  it.each(["GET", "POST"])(
+    "starts %s login on the production callback host",
+    async (method) => {
+      const response = await proxy(
+        new NextRequest("https://useprovena.ai/login?next=elsewhere", {
+          method,
+        }),
+      );
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(
+        "https://provena-web-production.vercel.app/login",
+      );
+      expect(refreshProxySession).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     `/connect/email/${"x".repeat(43)}`,
     `/connect/email/admin/${"x".repeat(43)}`,

@@ -431,12 +431,8 @@ jobs:
             "/v9/projects/${VERCEL_PROJECT_ID}/domains" \
             --raw \
             --token="${VERCEL_TOKEN}" | \
-            jq --exit-status '
-              (.domains | length) == 1 and
-              .domains[0].name == "provena-web-production.vercel.app" and
-              .domains[0].verified == true and
-              .domains[0].redirect == null
-            ' > /dev/null
+            jq --exit-status --arg project "provena-web-production" \
+              --from-file scripts/infrastructure/production-project-domains.jq > /dev/null
           pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
             "/v10/projects/${VERCEL_PROJECT_ID}/env" \
             --raw \
@@ -591,12 +587,8 @@ jobs:
             "/v9/projects/${VERCEL_PROJECT_ID}/domains" \
             --raw \
             --token="${VERCEL_TOKEN}" | \
-            jq --exit-status '
-              (.domains | length) == 1 and
-              .domains[0].name == "provena-workflows-production.vercel.app" and
-              .domains[0].verified == true and
-              .domains[0].redirect == null
-            ' > /dev/null
+            jq --exit-status --arg project "provena-workflows-production" \
+              --from-file scripts/infrastructure/production-project-domains.jq > /dev/null
           pnpm dlx vercel@${VERCEL_CLI_VERSION} api \
             "/v10/projects/${VERCEL_PROJECT_ID}/env" \
             --raw \

@@ -53,6 +53,14 @@ function unavailableResponse(isApi: boolean): NextResponse {
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const pathname = request.nextUrl.pathname;
 
+  // Start OAuth on the callback host so the PKCE verifier cookie is available there.
+  if (pathname === "/login" && request.nextUrl.hostname === "useprovena.ai") {
+    return NextResponse.redirect(
+      "https://provena-web-production.vercel.app/login",
+      303,
+    );
+  }
+
   if (
     isStaticPath(pathname) ||
     operationalPaths.has(pathname) ||
