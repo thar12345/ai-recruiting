@@ -541,7 +541,7 @@ select is(pg_temp.q(pg_catalog.format($q$select cycle_row.status from app.autono
 -- A queued or excluded company is not searched.
 select pg_temp.ready_cycle(6);
 select pg_temp.x(pg_catalog.format($q$update app.autonomous_sourcing_target_companies
-  set excluded = true where id = %L$q$, pg_temp.tgt(6, 1)));
+  set excluded = true, removed_at = pg_catalog.now() where id = %L$q$, pg_temp.tgt(6, 1)));
 set local role provena_worker;
 select is(pg_temp.sclaim(pg_temp.cyc(6)), 'claimed:1',
   'a company ruled out after its persona was written is not searched');

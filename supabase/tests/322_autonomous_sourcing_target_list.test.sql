@@ -223,7 +223,7 @@ begin
   perform pg_temp.x(pg_catalog.format($q$insert into app.autonomous_sourcing_target_companies
     (id, role_id, name, source_group, source_text, source_key,
      mentioned_in_role_brain_version_id, rank, status, provider_company_id, domain,
-     pinned, excluded)
+     pinned, excluded, pinned_at, removed_at)
     select %L, %L, %L, %L,
       case when %L = 'mentioned' then %L end,
       case when %L = 'mentioned' then pg_catalog.encode(extensions.digest(
@@ -233,11 +233,11 @@ begin
       case when %L in ('queued', 'searching', 'exhausted') then 'exa-' || %L end,
       case when %L in ('queued', 'searching', 'exhausted')
         then 'company-' || %L || '.example.test' end,
-      %L, %L
+      %L, %L, case when %L then pg_catalog.now() end, case when %L then pg_catalog.now() end
     from app.role_brains as brain_row where brain_row.role_id = %L$q$,
     pg_temp.tid(p_n), pg_temp.tid(p_role), p_name, p_group, p_group, p_name, p_group, p_name,
     p_group, p_n, p_status, p_status, p_n::text, p_status, p_n::text, p_pinned, p_excluded,
-    pg_temp.tid(p_role)));
+    p_pinned, p_excluded, pg_temp.tid(p_role)));
 end
 $function$;
 -- A source row of a target company; a mentioned one points at the Role's item.
@@ -287,10 +287,12 @@ begin
     provider_company_id = 'exa-' || target_row.id::text,
     domain = 'company-' || target_row.rank::text || '.example.test'
   where target_row.role_id = pg_temp.tid(p_role) and target_row.status = 'pending_lookup';
-  update app.autonomous_sourcing_target_companies as target_row set pinned = true
+  update app.autonomous_sourcing_target_companies as target_row set
+    pinned = true, pinned_at = pg_catalog.now()
   where target_row.role_id = pg_temp.tid(p_role) and target_row.rank = p_pin
     and target_row.mentioned_in_role_brain_version_id is not null;
-  update app.autonomous_sourcing_target_companies as target_row set excluded = true
+  update app.autonomous_sourcing_target_companies as target_row set
+    excluded = true, removed_at = pg_catalog.now()
   where target_row.role_id = pg_temp.tid(p_role) and target_row.rank = p_exclude
     and target_row.mentioned_in_role_brain_version_id is not null;
   execute pg_catalog.format('set local role %I', caller);
@@ -628,9 +630,11 @@ reset role;
 select pg_temp.x($q$update app.autonomous_sourcing_target_companies set
     status = 'not_found', status_reason = 'no_match', provider_company_id = null, domain = null
   where role_id = '00000000-0000-4000-8000-000003220031' and name = 'Dune Data'$q$);
-select pg_temp.x($q$update app.autonomous_sourcing_target_companies set excluded = true
+select pg_temp.x($q$update app.autonomous_sourcing_target_companies set
+    excluded = true, removed_at = pg_catalog.now()
   where role_id = '00000000-0000-4000-8000-000003220031' and name = 'Borealis Bank'$q$);
-select pg_temp.x($q$update app.autonomous_sourcing_target_companies set pinned = true
+select pg_temp.x($q$update app.autonomous_sourcing_target_companies set
+    pinned = true, pinned_at = pg_catalog.now()
   where role_id = '00000000-0000-4000-8000-000003220031' and name = 'Aurora Pay'$q$);
 select pg_temp.x($q$insert into app.autonomous_sourcing_target_company_sources
     (role_id, target_company_id, source_group, reason, ordinal)
@@ -646,8 +650,8 @@ select is((select pg_catalog.string_agg(
   from private.load_autonomous_sourcing_target_list(pg_temp.tid(11),
     '00000000-0000-4000-8000-000000032201', pg_temp.tid(31)) as load,
     pg_catalog.jsonb_array_elements(load.companies_json) with ordinality as company(value, ordinality)),
-  '1:Aurora Pay:queued:-:true:false:true,2:Borealis Bank:queued:-:true:true:false,3:Dune Data:not_found:no_match:false:false:false',
-  'a pinned company leads, and an excluded and a not identified company stay listed with their state');
+  '1:Aurora Pay:queued:-:true:false:true,2:Dune Data:not_found:no_match:false:false:false,3:Borealis Bank:queued:-:true:true:false',
+  'a pinned company leads, a not identified company stays in its place, and an excluded one is listed last with its state');
 select is((select pg_catalog.string_agg(source.value ->> 'group', ',' order by source.ordinality)
   from private.load_autonomous_sourcing_target_list(pg_temp.tid(11),
     '00000000-0000-4000-8000-000000032201', pg_temp.tid(31)) as load,
@@ -666,7 +670,7 @@ select is((select pg_catalog.string_agg(
   from private.load_autonomous_sourcing_target_list(pg_temp.tid(11),
     '00000000-0000-4000-8000-000000032201', pg_temp.tid(31)) as load,
     pg_catalog.jsonb_array_elements(load.companies_json) with ordinality as company(value, ordinality)),
-  'Aurora Pay:number:7,Borealis Bank:number:1,Dune Data:number:0',
+  'Aurora Pay:number:7,Dune Data:number:0,Borealis Bank:number:1',
   'each company carries its lock version as a number: the claim bumps a re-listed row, a new one starts at 0');
 reset role;
 
@@ -750,7 +754,7 @@ select is((select pg_catalog.string_agg(
   from private.load_autonomous_sourcing_target_list(pg_temp.tid(11),
     '00000000-0000-4000-8000-000000032201', pg_temp.tid(31)) as load,
     pg_catalog.jsonb_array_elements(load.companies_json) with ordinality as company(value, ordinality)),
-  'Aurora Pay:persisted:12:2,Borealis Bank:planned:0:2,Dune Data:-:-:-',
+  'Aurora Pay:persisted:12:2,Dune Data:-:-:-,Borealis Bank:planned:0:2',
   'the last search is the newest cycle''s, and a company never searched has none');
 select is((select (company.value -> 'lastSearch' ->> 'settledAt') is not null
   from private.load_autonomous_sourcing_target_list(pg_temp.tid(11),
@@ -761,7 +765,7 @@ select is((select company.value -> 'lastSearch'
   from private.load_autonomous_sourcing_target_list(pg_temp.tid(11),
     '00000000-0000-4000-8000-000000032201', pg_temp.tid(31)) as load,
     pg_catalog.jsonb_array_elements(load.companies_json) with ordinality as company(value, ordinality)
-  where company.ordinality = 3), 'null'::jsonb, 'a company never searched reads null, not a missing key');
+  where company.ordinality = 2), 'null'::jsonb, 'a company never searched reads null, not a missing key');
 reset role;
 
 -- A Role with no cycle, a Role switched off and a Role never switched on.

@@ -319,9 +319,11 @@ begin
     domain = 'company-' || target_row.rank::text || '.example.test'
   where target_row.role_id = pg_temp.tid(p_role) and target_row.status = 'pending_lookup'
     and target_row.rank is distinct from p_unqueue;
-  update app.autonomous_sourcing_target_companies as target_row set pinned = true
+  update app.autonomous_sourcing_target_companies as target_row set
+    pinned = true, pinned_at = pg_catalog.now()
   where target_row.role_id = pg_temp.tid(p_role) and target_row.rank = p_pin;
-  update app.autonomous_sourcing_target_companies as target_row set excluded = true
+  update app.autonomous_sourcing_target_companies as target_row set
+    excluded = true, removed_at = pg_catalog.now()
   where target_row.role_id = pg_temp.tid(p_role) and target_row.rank = p_exclude;
   execute pg_catalog.format('set local role %I', caller);
   return requested.cycle_id;

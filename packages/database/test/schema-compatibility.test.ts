@@ -781,8 +781,15 @@ describe("schema compatibility", () => {
     // signatures and result shapes unchanged. The worker behaves the same against
     // the earlier schema, so its minimum and the ledger floor stay put. The web
     // minimum moves because the new web build needs the read door.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120142206");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120142206");
+    // The target list edits add nullable columns and checks no deployed writer can
+    // violate (no runtime wrote either flag), one reason on a closed list, a helper
+    // replaced with its signature and shape unchanged, a cycle claim that only
+    // filters its lookup queue, and three web-only doors the new web build calls.
+    // The worker behaves the same against the earlier schema, so its minimum and
+    // the ledger floor stay put. The web minimum moves because the new web build
+    // needs the doors.
+    expect(MAX_SCHEMA_REVISION).toBe("20261120180147");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120180147");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
