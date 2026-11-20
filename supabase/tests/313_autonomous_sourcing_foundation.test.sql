@@ -2,7 +2,7 @@
 -- switch: no application login reaches a table directly, every refusal returns
 -- an outcome and writes nothing, and a repeat of a request changes nothing.
 begin;
-select plan(101);
+select plan(102);
 
 select ok(exists (select 1 from app.schema_revisions as revision
   where revision.revision = '20261119165636'
@@ -512,9 +512,11 @@ insert into app.autonomous_sourcing_results (id, role_id, person_id, profile_sna
    '00000000-0000-4000-8000-000000031411', '00000000-0000-4000-8000-000000031421',
    '00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031461',
    '00000000-0000-4000-8000-000000031441');
-insert into app.autonomous_sourcing_judgement_batches (id, role_id, cycle_id, batch_index) values
+insert into app.autonomous_sourcing_judgement_batches (id, role_id, cycle_id, batch_index,
+  result_ids) values
   ('00000000-0000-4000-8000-000000031481', '00000000-0000-4000-8000-000000031331',
-   '00000000-0000-4000-8000-000000031431', 0);
+   '00000000-0000-4000-8000-000000031431', 0,
+   array['00000000-0000-4000-8000-000000031471'::uuid]);
 insert into app.autonomous_sourcing_review_decisions (id, role_id, result_id, person_id,
   cycle_id, decision, quick_picks, decided_by_member_id) values
   ('00000000-0000-4000-8000-000000031491', '00000000-0000-4000-8000-000000031331',
@@ -624,19 +626,37 @@ select throws_ok($$insert into app.autonomous_sourcing_persona_versions (role_id
   'new row for relation "autonomous_sourcing_persona_versions" violates check constraint "autonomous_sourcing_persona_versions_json_check"',
   'a persona is a JSON object');
 select throws_ok($$insert into app.autonomous_sourcing_judgements (role_id, result_id,
-  cycle_id, batch_id, status, verdict, prompt_version_id, role_brain_version_id) values (
+  cycle_id, batch_id, status, verdict, model_verdict, must_have_readings_json,
+  anti_patterns_json, prompt_version_id, role_brain_version_id, profile_snapshot_id,
+  projection_version) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
   '00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031481',
-  'judged', 'strong', (select prompt.id from app.ai_prompt_versions as prompt limit 1),
-  '00000000-0000-4000-8000-000000031381')$$, '23514', null,
-  'a judged result needs its one-sentence reason');
-select lives_ok($$insert into app.autonomous_sourcing_judgements (role_id, result_id,
-  cycle_id, batch_id, status, verdict, reason, prompt_version_id, role_brain_version_id) values (
-  '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
-  '00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031481',
-  'judged', 'strong', 'Meets every must-have.',
+  'judged', 'strong', 'strong', '[]'::jsonb, '[]'::jsonb,
   (select prompt.id from app.ai_prompt_versions as prompt limit 1),
-  '00000000-0000-4000-8000-000000031381')$$, 'a judged result with a verdict and reason is stored');
+  '00000000-0000-4000-8000-000000031381', '00000000-0000-4000-8000-000000031421', 1)$$,
+  '23514', null, 'a judged result needs its one-sentence reason');
+select throws_ok($$insert into app.autonomous_sourcing_judgements (role_id, result_id,
+  cycle_id, batch_id, status, verdict, model_verdict, must_have_readings_json,
+  anti_patterns_json, reason, prompt_version_id, role_brain_version_id, profile_snapshot_id,
+  projection_version) values (
+  '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
+  '00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031481',
+  'judged', 'strong', 'strong', '[]'::jsonb, '[]'::jsonb, 'Meets every must-have.',
+  (select prompt.id from app.ai_prompt_versions as prompt limit 1),
+  '00000000-0000-4000-8000-000000031381', '00000000-0000-4000-8000-000000031421', 1)$$,
+  '23514', null, 'a strong verdict with no must-have read as met is refused');
+select lives_ok($$insert into app.autonomous_sourcing_judgements (role_id, result_id,
+  cycle_id, batch_id, status, verdict, model_verdict, must_have_readings_json,
+  anti_patterns_json, reason, prompt_version_id, role_brain_version_id, profile_snapshot_id,
+  projection_version) values (
+  '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
+  '00000000-0000-4000-8000-000000031431', '00000000-0000-4000-8000-000000031481',
+  'judged', 'strong', 'strong',
+  '[{"stableKey": "must_have:1", "modelReading": "met", "reading": "met", "evidence": "Fixture excerpt"}]'::jsonb,
+  '[]'::jsonb, 'Meets every must-have.',
+  (select prompt.id from app.ai_prompt_versions as prompt limit 1),
+  '00000000-0000-4000-8000-000000031381', '00000000-0000-4000-8000-000000031421', 1)$$,
+  'a judged result with its readings, both verdicts, snapshot and reason is stored');
 select throws_ok($$insert into app.autonomous_sourcing_review_decisions (role_id, result_id,
   person_id, cycle_id, decision, decided_by_member_id) values (
   '00000000-0000-4000-8000-000000031331', '00000000-0000-4000-8000-000000031471',
