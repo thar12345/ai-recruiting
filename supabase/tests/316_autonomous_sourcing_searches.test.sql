@@ -83,6 +83,8 @@ select ok(exists (select 1 from pg_catalog.pg_index as index_row
     and index_row.indpred is not null),
   'the redaction job finds an autonomous result by its profile snapshot through a partial index');
 
+-- The helpers belong to the migration owner, which no runtime role is.
+set local role provena_migrator;
 -- The reserve is the Exa price for the result count.
 select is((select array[private.autonomous_sourcing_search_reserve_micro_usd(5),
     private.autonomous_sourcing_search_reserve_micro_usd(10),
@@ -102,6 +104,8 @@ select is((select array[
     private.autonomous_sourcing_counts_are_valid(null, array['a', 'b'])]),
   array[true, false, false, false, false, false, false, false],
   'a counts object has exactly its keys and whole, non-negative numbers');
+
+reset role;
 
 -- Fixtures: ids 316xxxx. Auth users 1-2, Members 11-12, Companies 21-23, Company
 -- Brain 41/51, policy 91-92, and a Role n has id 316nn.
@@ -751,12 +755,14 @@ select pg_temp.x(pg_catalog.format($q$update app.autonomous_sourcing_settings
   pg_temp.tid(1600)));
 select pg_temp.x(pg_catalog.format($q$update app.autonomous_sourcing_settings
   set monthly_cap_micro_usd = 600000000 where role_id = %L$q$, pg_temp.tid(1800)));
+set local role provena_migrator;
 select pg_temp.seed_cycle(15, 50, 9000, pg_catalog.now());
 select pg_temp.seed_cycle(16, 50, 9000, pg_catalog.timezone('UTC', pg_catalog.date_trunc('month',
   pg_catalog.timezone('UTC', pg_catalog.now()))) - interval '1 second');
 select pg_temp.seed_cycle(17, 50, 499995000, pg_catalog.now());
 select pg_temp.seed_cycle(18, 50, 499995000, pg_catalog.now());
 select pg_temp.seed_cycle(19, 50, 499990000, pg_catalog.now());
+reset role;
 set local role provena_worker;
 select is(pg_temp.sc(pg_temp.cyc(15), pg_temp.srch(pg_temp.cyc(15), pg_temp.tgt(15, 1))),
   'monthly_cap_reached:-:-', 'an earlier cycle of this month counts against the cap');
@@ -947,7 +953,9 @@ select is(pg_temp.sstate(pg_temp.srch(pg_temp.cyc(24), pg_temp.tgt(24, 1))),
 -- Persist: the people of one dispatched search, and what is dropped before storage.
 -- ---------------------------------------------------------------------------
 
+set local role provena_migrator;
 select private.ensure_global_provider_connection_id('exa') as exa_connection_id \gset
+reset role;
 
 create function pg_temp.exa_row(p_rank integer, p_person text, p_url text, p_name text)
 returns jsonb language sql as $function$
@@ -1083,8 +1091,8 @@ insert into chunk_rows (provider_rank, provider_id, url, full_name) values
   (12, 'exa-n7', 'https://www.linkedin.com/in/Same-Twice/', 'Same Twice Again');
 grant select on chunk_rows to public;
 create temporary table persist_baseline on commit drop as select
-  (select pg_catalog.count(*) from app.people) as people_count,
-  (select pg_catalog.count(*) from app.person_profile_snapshots) as snapshot_count;
+  pg_temp.q('select pg_catalog.count(*)::text from app.people')::bigint as people_count,
+  pg_temp.q('select pg_catalog.count(*)::text from app.person_profile_snapshots')::bigint as snapshot_count;
 grant select on persist_baseline to public;
 
 set local role provena_worker;
@@ -1110,7 +1118,7 @@ select is(pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text from a
   where result_row.search_id = %L and result_row.status = 'awaiting_judgement'
     and result_row.first_cycle_id = %L and result_row.profile_snapshot_id is not null$q$,
   pg_temp.s1(30), pg_temp.cyc(30))), '5', 'each result awaits judgement and points at its profile snapshot');
-select is((select (select pg_catalog.count(*) from app.people) - baseline.people_count
+select is((select pg_temp.q('select pg_catalog.count(*)::text from app.people')::bigint - baseline.people_count
     from persist_baseline as baseline), 4::bigint,
   'only the four new people were created, and no suppressed row created one');
 select is(pg_temp.q($q$select ((select pg_catalog.count(*) from app.person_profile_snapshots
@@ -1162,8 +1170,8 @@ select is(pg_temp.q(pg_catalog.format($q$select (select pg_catalog.count(*) from
 -- An unreadable URL stops the whole search from storing anything.
 select pg_temp.dsp(32);
 create temporary table unreadable_baseline on commit drop as select
-  (select pg_catalog.count(*) from app.people) as people_count,
-  (select pg_catalog.count(*) from app.autonomous_sourcing_results) as result_count;
+  pg_temp.q('select pg_catalog.count(*)::text from app.people')::bigint as people_count,
+  pg_temp.q('select pg_catalog.count(*)::text from app.autonomous_sourcing_results')::bigint as result_count;
 grant select on unreadable_baseline to public;
 set local role provena_worker;
 select throws_ok(pg_catalog.format($q$select * from private.persist_autonomous_sourcing_results(
@@ -1173,8 +1181,8 @@ select throws_ok(pg_catalog.format($q$select * from private.persist_autonomous_s
       pg_temp.exa_row(2, 'exa-bad', 'https://example.com/in/not-linkedin', 'Not Linkedin'))::text,
     pg_temp.zero_filters()::text), '22023', null, 'an unreadable URL is refused');
 reset role;
-select is((select (select pg_catalog.count(*) from app.people) - baseline.people_count
-    + (select pg_catalog.count(*) from app.autonomous_sourcing_results) - baseline.result_count
+select is((select pg_temp.q('select pg_catalog.count(*)::text from app.people')::bigint - baseline.people_count
+    + pg_temp.q('select pg_catalog.count(*)::text from app.autonomous_sourcing_results')::bigint - baseline.result_count
   from unreadable_baseline as baseline), 0::bigint, 'an unreadable URL stores nothing, not even the rows before it');
 select is(pg_temp.sstate(pg_temp.s1(32)), 'dispatched:-:0:-:0', 'and the search is still dispatched');
 
