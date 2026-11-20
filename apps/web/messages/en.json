@@ -1209,7 +1209,7 @@
       "tasksOpen": "My Tasks, {count, number} open"
     },
     "Landing": {
-      "getStarted": "Get started",
+      "getStarted": "Join the waitlist",
       "viewDashboard": "View dashboard"
     },
     "Auth": {

@@ -167,7 +167,7 @@ for (const viewport of viewports) {
 }
 
 anonymousTest(
-  "opens Google sign-in from the public home on the same origin",
+  "opens and dismisses the waitlist from the public home",
   async ({ page }) => {
     const response = await page.goto("/");
     expect(response?.status()).toBe(200);
@@ -175,21 +175,26 @@ anonymousTest(
     await expect(page).toHaveURL("/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const header = page.getByRole("banner");
-    const getStarted = header.getByRole("link", {
+    const waitlist = header.getByRole("button", {
       name: landing.getStarted,
       exact: true,
     });
     await expect(
       header.getByRole("link", { name: landing.viewDashboard }),
     ).toHaveCount(0);
-    await expect(getStarted).toHaveAttribute("href", "/login");
-    await expect(getStarted).toHaveCSS("display", "flex");
-    await getStarted.click();
-
-    await expect(page).toHaveURL("/login");
+    await waitlist.click();
+    const dialog = page.getByRole("dialog", { name: landing.getStarted });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("textbox")).toHaveCount(3);
+    await expect(dialog.getByRole("textbox").first()).toBeFocused();
+    await expect(dialog.getByRole("link")).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: auth.signIn, exact: true }),
+      dialog.getByRole("button", { name: landing.getStarted }),
     ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(waitlist).toBeFocused();
+    await expect(page).toHaveURL("/");
   },
 );
 

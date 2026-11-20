@@ -19,7 +19,7 @@ run_selected() {
 
 case "${1:-}" in
   production)
-    run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop|opens Google sign-in from the public home on the same origin' 'Auth and keyboard access'
+    run_selected playwright.config.ts e2e/auth.spec.ts 'fails a revoked Member closed on the next request|login is exactly the product mark and one Google action on desktop|opens and dismisses the waitlist from the public home' 'Auth and keyboard access'
     run_selected playwright.config.ts e2e/app.spec.ts 'opens the chat from the signed-in home|renders the accessible roles workspace' 'Signed-in home'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'persists pasted and uploaded transcript versions through the private intake boundary' 'Persisted Role'
     run_selected playwright.config.ts e2e/roles-dashboard.spec.ts 'imports client DNC CSV into the Company list at 320px' 'CSV suppression intake'
