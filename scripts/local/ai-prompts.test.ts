@@ -9,7 +9,10 @@ import {
   companyBrainResearchJsonSchema,
   companyBrainResearchSectionNames,
 } from "../../packages/contracts/src/company-brain-research.js";
-import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
+import {
+  MAX_SCHEMA_REVISION,
+  MINIMUM_RUNTIME_SCHEMA_REVISION,
+} from "../../packages/database/src/schema-compatibility.js";
 import {
   planReviewedPromptLifecycle,
   reviewedLocalPrompts,
@@ -598,4 +601,137 @@ test("Company Brain v8 keeps factual bullets within one inspected source page", 
     ...companyBrainResearchJsonSchema,
     "x-provena-wire-format": "native-cited-sections-v1",
   });
+});
+
+const autonomousActivations = [
+  {
+    capability: "autonomous_sourcing_persona",
+    effort: "low",
+    file: "20261120105203_activate_autonomous_sourcing_persona_prompt.sql",
+    model: "gpt-5.6-luna",
+    revision: "20261120105203",
+    seedFile: "20261119224220_autonomous_sourcing_personas.sql",
+  },
+  {
+    capability: "autonomous_sourcing_judgement",
+    effort: "medium",
+    file: "20261120105207_activate_autonomous_sourcing_judgement_prompt.sql",
+    model: "gpt-6-sol",
+    revision: "20261120105207",
+    seedFile: "20261120034822_autonomous_sourcing_judgement.sql",
+  },
+] as const;
+
+for (const activation of autonomousActivations) {
+  test(`${activation.capability} activation migration re-checks exactly the pinned row`, () => {
+    const reviewed = reviewedLocalPrompts.find(
+      (item) => item.capability === activation.capability,
+    )!;
+    const migration = readFileSync(
+      new URL(`../../supabase/migrations/${activation.file}`, import.meta.url),
+      "utf8",
+    );
+    const constant = (name: string) =>
+      migration.match(
+        new RegExp(`${name} constant (?:uuid|text) :=\\s*'([^']+)'`, "u"),
+      )?.[1];
+    // The migration's digests are the local pin's digests, so a changed prompt
+    // cannot be pinned locally while its activation checks different text.
+    assert.equal(constant("prompt_id"), reviewed.id);
+    assert.equal(constant("expected_template_hash"), reviewed.templateHash);
+    assert.equal(constant("expected_schema_hash"), reviewed.schemaHash);
+    assert.match(
+      migration,
+      new RegExp(`capability is distinct from '${activation.capability}'`, "u"),
+    );
+    assert.match(migration, /version_number is distinct from 1\b/u);
+    assert.match(
+      migration,
+      new RegExp(`provider is distinct from '${reviewed.provider}'`, "u"),
+    );
+    assert.match(
+      migration,
+      new RegExp(`model_default is distinct from '${activation.model}'`, "u"),
+    );
+    assert.match(
+      migration,
+      new RegExp(
+        `reasoning_effort is distinct from '${activation.effort}'`,
+        "u",
+      ),
+    );
+    // The schema is compared both as stored and as its jsonb text, and the
+    // template as stored.
+    assert.match(migration, /prompt_record\.schema_hash is distinct from/u);
+    assert.match(migration, /prompt_record\.output_schema_json::text/u);
+    assert.match(migration, /prompt_record\.prompt_template/u);
+    // The row is locked, a retired row and a second active row are refused, and
+    // an already active row is left alone.
+    assert.match(migration, /for update;/u);
+    assert.match(migration, /prompt_record\.retired_at is not null/u);
+    assert.match(
+      migration,
+      /prompt_row\.id <> prompt_id\s+and prompt_row\.activated_at is not null\s+and prompt_row\.retired_at is null/u,
+    );
+    assert.match(migration, /if prompt_record\.activated_at is null then/u);
+    // Only activated_at moves.
+    assert.equal(
+      migration.match(/update app\.ai_prompt_versions/gu)?.length,
+      1,
+    );
+    assert.match(
+      migration,
+      /set activated_at = pg_catalog\.transaction_timestamp\(\)/u,
+    );
+    assert.doesNotMatch(migration, /retired_at =/u);
+    // Data only: the revision row keeps the ledger floor and the head is this
+    // migration's own timestamp.
+    assert.match(
+      migration,
+      new RegExp(
+        `values \\('${activation.revision}', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+        "u",
+      ),
+    );
+    assert.ok(activation.file.startsWith(activation.revision));
+    assert.ok(activation.seedFile < activation.file);
+    assert.doesNotMatch(
+      migration.replace(/^--.*$/gmu, ""),
+      /create (?:or replace )?function|grant |alter table/iu,
+    );
+  });
+
+  test(`${activation.capability} activation leaves the pinned row planned as already active`, () => {
+    const reviewed = reviewedLocalPrompts.find(
+      (item) => item.capability === activation.capability,
+    )!;
+    const active = {
+      ...reviewed,
+      lifecycle: "active",
+      schemaJsonHash: reviewed.schemaHash,
+      template: "Reviewed template stays inside the repository boundary",
+    };
+    assert.deepEqual(planReviewedPromptLifecycle([active], [reviewed]), [
+      {
+        action: "already_active",
+        capability: reviewed.capability,
+        promptId: reviewed.id,
+        retirePromptIds: [],
+      },
+    ]);
+    // A retired row cannot be re-planned: a rollback has to replace the pin.
+    assert.equal(
+      planReviewedPromptLifecycle(
+        [{ ...active, lifecycle: "retired" }],
+        [reviewed],
+      ),
+      null,
+    );
+  });
+}
+
+test("the persona prompt is activated before the judgement prompt", () => {
+  const [persona, judgement] = autonomousActivations;
+  assert.ok(persona.revision < judgement.revision);
+  assert.ok(judgement.revision <= MAX_SCHEMA_REVISION);
 });
