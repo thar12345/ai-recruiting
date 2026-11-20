@@ -16,6 +16,7 @@ const role = englishMessages.Product.AutonomousSourcing.role;
 const review = role.review;
 const decision = review.decision;
 const listRoute = "/beta/autonomous-sourcing";
+const candidates = englishMessages.Product.Role.candidates;
 
 const test = authenticatedTest.extend<{
   fixture: AutonomousSourcingReviewFixture;
@@ -214,6 +215,16 @@ test.describe("reviewing the autonomous sourcing queue", () => {
     await expect(page).toHaveURL(
       `/roles/${fixture.approveRole.roleId}/outreach`,
     );
+
+    // The approved candidacy carries the stored origin, so the Candidates tab
+    // tags it in words.
+    await page.goto(`/roles/${fixture.approveRole.roleId}/candidates`);
+    const candidateRow = page.getByRole("row", { name: person.fullName });
+    await expect(
+      candidateRow.getByText(candidates.origin.autonomousSourcing, {
+        exact: true,
+      }),
+    ).toBeVisible();
   });
 
   test("keeps Reject closed until there is a reason, then rejects and moves on", async ({

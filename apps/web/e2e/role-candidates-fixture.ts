@@ -103,6 +103,8 @@ export type RoleCandidateSeed = Readonly<{
    * the system's. */
   memberMovedTo?: FixtureCandidateState;
   name: string;
+  /** Stored as the candidacy's origin; the default sourcing origin when omitted. */
+  origin?: "autonomous_sourcing";
   /** A saved profile pinned on the candidacy; none when omitted. */
   profile?: RoleCandidateProfileSeed;
   score?: number | null;
@@ -476,13 +478,13 @@ export async function createRoleCandidatesFixture(
           `insert into app.candidacies (
              id, role_id, person_id, current_pipeline_state,
              current_state_event_id, current_tier, current_score,
-             current_profile_snapshot_id, surfaced_at
+             current_profile_snapshot_id, surfaced_at, origin
            )
            values ($1::uuid, $2::uuid, $3::uuid,
              $4::app.candidate_pipeline_state, $5::uuid,
              $6::smallint, $7::numeric, $8::uuid,
              now() - $9::integer * interval '1 minute'
-               - $10::integer * interval '1 hour')`,
+               - $10::integer * interval '1 hour', $11::text)`,
           [
             candidate.candidacyId,
             role.roleId,
@@ -494,6 +496,7 @@ export async function createRoleCandidatesFixture(
             snapshotId,
             seed.ageMinutes,
             history.length,
+            seed.origin ?? "sourcing",
           ],
         );
         for (const [index, state] of history.entries()) {
