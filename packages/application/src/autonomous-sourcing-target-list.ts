@@ -1,9 +1,12 @@
 /**
- * PRO-639. A Role's target companies as the Member sees them: every company the
- * engine plans to search, in the order the cycle planner takes them, with the
- * group or groups that listed it, the reason it is there and how its last search
- * went. The order comes from the database, from the one helper the planner also
- * reads, so this read never sorts and the screen cannot disagree with the plan.
+ * PRO-639, PRO-640. A Role's target companies as the Member sees them: every
+ * company the engine plans to search, in the order the cycle planner takes them,
+ * with the group or groups that listed it, the reason it is there and how its last
+ * search went. The order comes from the database, from the one helper the planner
+ * also reads, so this read never sorts and the screen cannot disagree with the
+ * plan. A Member can pin a company to the top, unpin it, remove it and restore it;
+ * each edit compares the lock version the page showed, so a second Member who
+ * edited the same company is told the list changed.
  */
 
 import type { AutonomousSourcingTargetSourceGroup } from "@provena/domain";
@@ -70,11 +73,93 @@ export type LoadAutonomousSourcingTargetListPortResult =
   | Readonly<{ outcome: "actor_forbidden" }>
   | Readonly<{ outcome: "role_not_found" }>;
 
+type AutonomousSourcingTargetEditCommand = AutonomousSourcingActor &
+  Readonly<{
+    roleId: string;
+    targetCompanyId: string;
+    /** The lock version the Member's page showed for the company. */
+    expectedLockVersion: bigint;
+    idempotencyKey: string;
+    correlationId: string;
+  }>;
+
+export type SetAutonomousSourcingTargetPinCommand =
+  AutonomousSourcingTargetEditCommand & Readonly<{ pinned: boolean }>;
+export type RemoveAutonomousSourcingTargetCommand =
+  AutonomousSourcingTargetEditCommand;
+export type RestoreAutonomousSourcingTargetCommand =
+  AutonomousSourcingTargetEditCommand;
+
+/** What every edit can answer besides the change it made. */
+type AutonomousSourcingTargetEditRefusal =
+  | "unchanged"
+  | "replayed"
+  | "actor_forbidden"
+  | "invalid_request"
+  | "not_found"
+  | "state_conflict"
+  | "idempotency_conflict";
+
+export type SetAutonomousSourcingTargetPinOutcome =
+  | "pinned"
+  | "unpinned"
+  | "target_removed"
+  | AutonomousSourcingTargetEditRefusal;
+export type RemoveAutonomousSourcingTargetOutcome =
+  "removed" | AutonomousSourcingTargetEditRefusal;
+export type RestoreAutonomousSourcingTargetOutcome =
+  "restored" | AutonomousSourcingTargetEditRefusal;
+
+/**
+ * The company as the database holds it after the edit, or as it already was for a
+ * refusal that read it. Every field is null when the outcome was decided before
+ * the company was read: `actor_forbidden`, `invalid_request` and `not_found`.
+ */
+type AutonomousSourcingTargetEditState = Readonly<{
+  pinned: boolean | null;
+  removed: boolean | null;
+  lockVersion: bigint | null;
+  /** The planned searches a removal settled as not sent; 0 for any other edit. */
+  cancelledSearchCount: number | null;
+  wasReplayed: boolean;
+}>;
+
+export type SetAutonomousSourcingTargetPinResult =
+  AutonomousSourcingTargetEditState &
+    Readonly<{ outcome: SetAutonomousSourcingTargetPinOutcome }>;
+export type RemoveAutonomousSourcingTargetResult =
+  AutonomousSourcingTargetEditState &
+    Readonly<{ outcome: RemoveAutonomousSourcingTargetOutcome }>;
+export type RestoreAutonomousSourcingTargetResult =
+  AutonomousSourcingTargetEditState &
+    Readonly<{ outcome: RestoreAutonomousSourcingTargetOutcome }>;
+
 export interface AutonomousSourcingTargetListPort {
   loadAutonomousSourcingTargetList: (
     actor: AutonomousSourcingActor,
     roleId: string,
   ) => Promise<LoadAutonomousSourcingTargetListPortResult>;
+  /**
+   * Pins a company to the top of its Role's list, or unpins it. Pins are ordered
+   * by when they were made, oldest first. A removed company cannot be pinned. A
+   * request for the state the company already has answers `unchanged` and writes
+   * nothing.
+   */
+  setAutonomousSourcingTargetPin: (
+    command: SetAutonomousSourcingTargetPinCommand,
+  ) => Promise<SetAutonomousSourcingTargetPinResult>;
+  /**
+   * Removes a company: the engine never looks it up, plans it or searches it, and
+   * never adds it back. A search planned for it that has not been sent is settled
+   * as not sent; one already paid for is left alone. The company stays listed, last.
+   */
+  removeAutonomousSourcingTarget: (
+    command: RemoveAutonomousSourcingTargetCommand,
+  ) => Promise<RemoveAutonomousSourcingTargetResult>;
+  /** Brings a removed company back, unpinned. The next cycle can plan it. */
+  restoreAutonomousSourcingTarget: (
+    command: RestoreAutonomousSourcingTargetCommand,
+  ) => Promise<RestoreAutonomousSourcingTargetResult>;
 }
 
 export async function loadAutonomousSourcingTargetList(
@@ -86,4 +171,34 @@ export async function loadAutonomousSourcingTargetList(
   roleId: string,
 ) {
   return port.loadAutonomousSourcingTargetList(actor, roleId);
+}
+
+export async function setAutonomousSourcingTargetPin(
+  port: Pick<
+    AutonomousSourcingTargetListPort,
+    "setAutonomousSourcingTargetPin"
+  >,
+  command: SetAutonomousSourcingTargetPinCommand,
+) {
+  return port.setAutonomousSourcingTargetPin(command);
+}
+
+export async function removeAutonomousSourcingTarget(
+  port: Pick<
+    AutonomousSourcingTargetListPort,
+    "removeAutonomousSourcingTarget"
+  >,
+  command: RemoveAutonomousSourcingTargetCommand,
+) {
+  return port.removeAutonomousSourcingTarget(command);
+}
+
+export async function restoreAutonomousSourcingTarget(
+  port: Pick<
+    AutonomousSourcingTargetListPort,
+    "restoreAutonomousSourcingTarget"
+  >,
+  command: RestoreAutonomousSourcingTargetCommand,
+) {
+  return port.restoreAutonomousSourcingTarget(command);
 }

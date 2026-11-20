@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   loadAutonomousSourcingTargetList,
+  removeAutonomousSourcingTarget,
+  restoreAutonomousSourcingTarget,
+  setAutonomousSourcingTargetPin,
   type LoadAutonomousSourcingTargetListPortResult,
+  type RemoveAutonomousSourcingTargetResult,
+  type RestoreAutonomousSourcingTargetResult,
+  type SetAutonomousSourcingTargetPinResult,
 } from "../src/index.ts";
 
 const id = (n: number) =>
@@ -66,5 +72,92 @@ describe("loading a Role's target list", () => {
       ),
     ).toEqual(refusal);
     expect(read).toHaveBeenCalledWith(actor, id(9));
+  });
+});
+
+describe("editing a target company", () => {
+  const edit = {
+    ...actor,
+    correlationId: id(13),
+    expectedLockVersion: BigInt(3),
+    idempotencyKey: id(12),
+    roleId: id(9),
+    targetCompanyId: id(1),
+  };
+
+  it("hands the pin command to the port and returns its answer", async () => {
+    const answer: SetAutonomousSourcingTargetPinResult = {
+      cancelledSearchCount: 0,
+      lockVersion: BigInt(4),
+      outcome: "pinned",
+      pinned: true,
+      removed: false,
+      wasReplayed: false,
+    };
+    const pin = vi.fn(async () => answer);
+    const command = { ...edit, pinned: true };
+    expect(
+      await setAutonomousSourcingTargetPin(
+        { setAutonomousSourcingTargetPin: pin },
+        command,
+      ),
+    ).toBe(answer);
+    expect(pin).toHaveBeenCalledWith(command);
+  });
+
+  it("hands the remove command to the port and returns how many searches it settled", async () => {
+    const answer: RemoveAutonomousSourcingTargetResult = {
+      cancelledSearchCount: 1,
+      lockVersion: BigInt(4),
+      outcome: "removed",
+      pinned: false,
+      removed: true,
+      wasReplayed: false,
+    };
+    const remove = vi.fn(async () => answer);
+    expect(
+      await removeAutonomousSourcingTarget(
+        { removeAutonomousSourcingTarget: remove },
+        edit,
+      ),
+    ).toBe(answer);
+    expect(remove).toHaveBeenCalledWith(edit);
+  });
+
+  it("hands the restore command to the port and returns its answer", async () => {
+    const answer: RestoreAutonomousSourcingTargetResult = {
+      cancelledSearchCount: 0,
+      lockVersion: BigInt(4),
+      outcome: "restored",
+      pinned: false,
+      removed: false,
+      wasReplayed: false,
+    };
+    const restore = vi.fn(async () => answer);
+    expect(
+      await restoreAutonomousSourcingTarget(
+        { restoreAutonomousSourcingTarget: restore },
+        edit,
+      ),
+    ).toBe(answer);
+    expect(restore).toHaveBeenCalledWith(edit);
+  });
+
+  it("passes a refusal through unchanged", async () => {
+    const refusal: SetAutonomousSourcingTargetPinResult = {
+      cancelledSearchCount: null,
+      lockVersion: null,
+      outcome: "not_found",
+      pinned: null,
+      removed: null,
+      wasReplayed: false,
+    };
+    const pin = vi.fn(async () => refusal);
+    expect(
+      await setAutonomousSourcingTargetPin(
+        { setAutonomousSourcingTargetPin: pin },
+        { ...edit, pinned: false },
+      ),
+    ).toEqual(refusal);
   });
 });

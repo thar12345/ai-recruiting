@@ -3203,6 +3203,9 @@ export {
 } from "./autonomous-sourcing-persona.ts";
 export {
   loadAutonomousSourcingTargetList,
+  removeAutonomousSourcingTarget,
+  restoreAutonomousSourcingTarget,
+  setAutonomousSourcingTargetPin,
   type AutonomousSourcingTargetListCompany,
   type AutonomousSourcingTargetListLastSearch,
   type AutonomousSourcingTargetListPort,
@@ -3210,6 +3213,15 @@ export {
   type AutonomousSourcingTargetListSource,
   type AutonomousSourcingTargetListView,
   type LoadAutonomousSourcingTargetListPortResult,
+  type RemoveAutonomousSourcingTargetCommand,
+  type RemoveAutonomousSourcingTargetOutcome,
+  type RemoveAutonomousSourcingTargetResult,
+  type RestoreAutonomousSourcingTargetCommand,
+  type RestoreAutonomousSourcingTargetOutcome,
+  type RestoreAutonomousSourcingTargetResult,
+  type SetAutonomousSourcingTargetPinCommand,
+  type SetAutonomousSourcingTargetPinOutcome,
+  type SetAutonomousSourcingTargetPinResult,
 } from "./autonomous-sourcing-target-list.ts";
 export {
   compileAutonomousSourcingSearchQuery,
