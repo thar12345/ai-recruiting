@@ -180,4 +180,5 @@ reloaded from PostgreSQL and never carried by a step.
 - An interrupted attempt is charged the reserve, not its cost.
 - No Member can edit a persona. `origin` allows `human_edit`, and no door writes
   one.
-- Nothing plans a search from a ready persona yet.
+- A search is planned from each ready persona by the search stage, see
+  [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md).

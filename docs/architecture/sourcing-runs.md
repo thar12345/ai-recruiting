@@ -65,15 +65,15 @@ lock across threads.
 
 ## Execution
 
-| Function                                | File                                                              | Retries and concurrency              | Notes                                                                                                                                                                   |
-| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                                                |
-| `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page, Crust or Exa by the claim. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`. |
-| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.                                  |
-| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. 4 steps per Role.   | Judgement batches in waves, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.                         |
-| `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                                               |
-| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it.                             |
-| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                        |
+| Function                                | File                                                              | Retries and concurrency              | Notes                                                                                                                                                                                      |
+| --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `execute-sourcing-run-v1` (single-shot) | `apps/workflows/src/inngest/execute-sourcing-run.ts`              | Retries 0. One per Role.             | One paid search must never run twice. An incomplete result dead-letters.                                                                                                                   |
+| `execute-sourcing-scan-v1`              | `apps/workflows/src/inngest/execute-sourcing-scan.ts`             | Crash retries only. One per Role.    | One step per page, Crust or Exa by the claim. A `waiting` pacing gate sleeps until `nextEligibleAt`, within a bounded horizon, then fails with `provider_rate_limited`.                    |
+| `import-linkedin-profiles-v1`           | `apps/workflows/src/inngest/import-linkedin-profiles.ts`          | Crash retries only. One per Role.    | One step per URL. A `waiting` pacing gate sleeps, within a bounded horizon, then the import dead-letters with `provider_rate_limited`.                                                     |
+| `evaluate-sourcing-run-v1`              | `apps/workflows/src/inngest/evaluate-sourcing-run.ts`             | Bounded retries. 4 steps per Role.   | Judgement batches in waves, one provider attempt per step, three per batch. Short-circuits on auth, credits, refusal or configuration failures.                                            |
+| `rescore-sourcing-run-v1`               | `apps/workflows/src/inngest/rescore-sourcing-run.ts`              | Database-only retries. One per Role. | Batches from stored snapshots. One job-level claim token.                                                                                                                                  |
+| `redact-filtered-profile-snapshots-v1`  | `apps/workflows/src/inngest/redact-filtered-profile-snapshots.ts` | Cron.                                | Redacts `profile_json` of snapshots only hidden rows reference, 30 days after the newest reference, unless a calibration sample retains it or an autonomous sourcing result references it. |
+| `draw-sourcing-label-samples-v1`        | `apps/workflows/src/inngest/draw-sourcing-label-samples.ts`       | Cron. Concurrency 1.                 | Draws up to five rows per kind from each completed run into `app.sourcing_label_samples`. Counts-only telemetry.                                                                           |
 
 Every door above that writes `sourcing_runs.status` fires the trigger
 `sourcing_runs_notify_agent_job_watch`, which tells the chats watching the run in
@@ -809,7 +809,10 @@ random sample from every completed run, and redaction honours it.
   and a second label, and recomputes `retain_until`, which can only shrink.
 - `private.redact_expired_filtered_profile_snapshots` skips a snapshot while any
   sample for it has `retain_until` after the clock it was given. Redaction
-  resumes after that instant. Labels (verdicts, no profile text) are kept.
+  resumes after that instant. It also skips a snapshot an
+  `autonomous_sourcing_results` row references, with no end: the autonomous
+  persist door reads the snapshot `for share`, so a redaction that has not claimed
+  it yet skips it. Labels (verdicts, no profile text) are kept.
 
 ### Labelling a sample
 

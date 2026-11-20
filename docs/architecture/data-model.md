@@ -172,11 +172,11 @@ How the switch and the policy work: [autonomous-sourcing.md](autonomous-sourcing
 | `autonomous_sourcing_policy_versions`   | The engine's tuning numbers. Immutable, seeded by a migration, current is the highest `version_number`. `created_by_member_id -> members`. Migration-recreated.                                                                                                                                                                                             | none                                                                                   |
 | `autonomous_sourcing_settings`          | One row per Role, created by its first switch. `role_id` is the key and a foreign key to `roles`. Written by `private.set_autonomous_sourcing` only.                                                                                                                                                                                                        | **enabled**, optional **pause_reason**                                                 |
 | `autonomous_sourcing_target_companies`  | Ranked companies for a Role. `[id, role_id]` is the key children point at. A mentioned company carries its Role Brain item (`source_text`, `source_key`) and `mentioned_in_role_brain_version_id -> role_brain_versions`; `status_reason` says why it is `not_found` or `dropped`.                                                                          | **status** pending_lookup, not_found, queued, searching, exhausted, dropped            |
-| `autonomous_sourcing_cycles`            | One run for a Role, one open at a time. `policy_version_id -> autonomous_sourcing_policy_versions`, `role_brain_version_id -> role_brain_versions`, unique `job_run_id -> job_runs`, `stop_reason` on a completed cycle, `personas_planned_at`.                                                                                                             | **status** queued, planning, searching, judging, reviewing, completed, failed          |
+| `autonomous_sourcing_cycles`            | One run for a Role, one open at a time. `policy_version_id -> autonomous_sourcing_policy_versions`, `role_brain_version_id -> role_brain_versions`, unique `job_run_id -> job_runs`, `stop_reason` on a completed cycle, `personas_planned_at`, `searches_planned_at`.                                                                                      | **status** queued, planning, searching, judging, reviewing, completed, failed          |
 | `autonomous_sourcing_company_lookups`   | One row per intent to look a target company up in Exa, with its cost. `[cycle_id, role_id] -> autonomous_sourcing_cycles`, `[target_company_id, role_id] -> autonomous_sourcing_target_companies`. One lookup per company that is not `not_sent`.                                                                                                           | **status** dispatching, resolved, unresolved, failed, ambiguous, interrupted, not_sent |
 | `autonomous_sourcing_persona_versions`  | Immutable search persona with a table check on its exact shape. `[target_company_id, role_id] -> autonomous_sourcing_target_companies`, `[cycle_id, role_id] -> autonomous_sourcing_cycles`, `role_brain_version_id -> role_brain_versions`, optional unique `ai_run_id -> ai_runs`. An agent version needs its run and cycle.                              | none                                                                                   |
 | `autonomous_sourcing_cycle_personas`    | What one cycle did about each company it planned a persona for. `[cycle_id, role_id] -> autonomous_sourcing_cycles`, `[target_company_id, role_id] -> autonomous_sourcing_target_companies`, `[persona_version_id, target_company_id] -> autonomous_sourcing_persona_versions`, optional unique `last_ai_run_id -> ai_runs`. One row per cycle and company. | **status** pending, drafting, ready, skipped, not_reached                              |
-| `autonomous_sourcing_searches`          | One search per company per cycle. Composite keys to the cycle, company and persona, each with `role_id`.                                                                                                                                                                                                                                                    | **status** planned, dispatched, persisted, failed, ambiguous                           |
+| `autonomous_sourcing_searches`          | One search per company per cycle. Composite keys to the cycle, company and persona, each with `role_id`. Holds the query, the result count, the cost, the returned count and drop counts, never an identity.                                                                                                                                                | **status** planned, dispatched, persisted, failed, ambiguous, not_sent                 |
 | `autonomous_sourcing_results`           | A person found for a Role, unique per `(role_id, person_id)`. `person_id -> people`, `[profile_snapshot_id, person_id] -> person_profile_snapshots`.                                                                                                                                                                                                        | **status** awaiting_judgement, queued, hidden, not_judged                              |
 | `autonomous_sourcing_judgement_batches` | Results judged together, fenced by `claim_token` and a lease. `[cycle_id, role_id] -> autonomous_sourcing_cycles`.                                                                                                                                                                                                                                          | **status** queued, claimed, persisted, failed                                          |
 | `autonomous_sourcing_judgements`        | The judge's output per result and cycle. `prompt_version_id -> ai_prompt_versions`, `role_brain_version_id -> role_brain_versions`, optional `ai_run_id`.                                                                                                                                                                                                   | **status** judged, invalid                                                             |
@@ -405,9 +405,21 @@ with a new persona version, or returns it to `pending`, or after two attempts
 makes it `skipped` with a closed reason. A crash settles a `drafting` row as
 interrupted. `private.finalize_autonomous_sourcing_cycle` makes the rest
 `not_reached`. A `ready` row may reuse the company's newest version without a call.
+The first `private.claim_autonomous_sourcing_search_stage` moves the cycle to
+`searching` and writes one `planned` search for each ready persona. A search is
+`planned`, then `dispatched` through
+`private.mark_autonomous_sourcing_search_dispatched` before the one paid call, then
+`persisted` by `private.persist_autonomous_sourcing_results` in the transaction
+that stores its people, or `failed`, `ambiguous` or `not_sent` through
+`private.settle_autonomous_sourcing_search`. A crash makes a `dispatched` search
+`ambiguous` with `search_interrupted`, and a search refused before any call or left
+over when the cycle ends is `not_sent` with a closed reason. A person a search
+returns is stored once per Role as an `awaiting_judgement` result linked to the
+shared person and profile snapshot, and a search holds counts, never an identity.
 The full flow is in [autonomous-sourcing.md](autonomous-sourcing.md),
-[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md) and
-[autonomous-sourcing-personas.md](autonomous-sourcing-personas.md).
+[autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md),
+[autonomous-sourcing-personas.md](autonomous-sourcing-personas.md) and
+[autonomous-sourcing-searches.md](autonomous-sourcing-searches.md).
 
 [autonomous-sourcing.md](autonomous-sourcing.md).
 
@@ -536,7 +548,8 @@ Protection layers:
 2. Hashing instead of storage: `value_hmac`, `checked_identifier_hashes_json`,
    `ip_hash`, test recipient hashes.
 3. Retention doors: `private.redact_expired_webhook_payloads`,
-   `redact_sending_outbound_evidence`, `redact_expired_filtered_profile_snapshots`,
+   `redact_sending_outbound_evidence`, `redact_expired_filtered_profile_snapshots`
+   (which skips a snapshot an autonomous sourcing result references),
    `redact_expired_agent_transcripts`. The last one runs 12 months after a tool
    call that touched personal data finishes, or starts when it never finished.
    It replaces `input_json`, `result_json` and `model_result_json` with

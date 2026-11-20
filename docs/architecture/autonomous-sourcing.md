@@ -3,8 +3,8 @@
 Autonomous sourcing is a Beta section beside the chat-driven sourcing. A Member
 switches it on or off for one Role, and starts one cycle at a time from the
 Role's page. The switch, the tables the engine builds on and a stored policy row
-exist. A cycle builds a list of target companies; no search, judge or review
-queue runs. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
+exist. A cycle builds a list of target companies, writes a persona for each and runs one
+Exa search for each persona; no judge or review queue runs. The cycle is in [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md).
 
 ## Flow
 
@@ -57,7 +57,7 @@ stay inside one Role.
 | `app.autonomous_sourcing_cycles`            | One run of the engine. Records `policy_version_id`, cost and counts.                                               | `queued`, `planning`, `searching`, `judging`, `reviewing`, `completed`, `failed` |
 | `app.autonomous_sourcing_persona_versions`  | Search persona per target company. Immutable; a change is a new version. Records its cycle and Role Brain version. | none                                                                             |
 | `app.autonomous_sourcing_cycle_personas`    | What a cycle did about each planned company: reused, wrote, skipped or never reached a persona.                    | `pending`, `drafting`, `ready`, `skipped`, `not_reached`                         |
-| `app.autonomous_sourcing_searches`          | One search of one company in one cycle, saved before any paid call.                                                | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`                      |
+| `app.autonomous_sourcing_searches`          | One search of one company in one cycle, saved before any paid call.                                                | `planned`, `dispatched`, `persisted`, `failed`, `ambiguous`, `not_sent`          |
 | `app.autonomous_sourcing_results`           | A person a search found. Unique per `(role_id, person_id)`. Links to `people` and a profile snapshot.              | `awaiting_judgement`, `queued`, `hidden`, `not_judged`                           |
 | `app.autonomous_sourcing_judgement_batches` | Results judged together. Carries `claim_token` and a lease.                                                        | `queued`, `claimed`, `persisted`, `failed`                                       |
 | `app.autonomous_sourcing_judgements`        | Verdict, must-have readings and reason with prompt, Role Brain and learnings versions. Can quote profiles.         | `judged`, `invalid`                                                              |
@@ -110,7 +110,8 @@ points at the fixed seed id, so a restore still finds it.
 
 The Role page and cycle doors are in
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md). The persona doors
-are in [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md).
+are in [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md) and the
+search doors in [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md).
 
 No application login holds a privilege on any of these tables. Row-level
 security is on, and the only policy is `backup_select` for `provena_backup`.
@@ -181,9 +182,9 @@ no longer exists is not refreshed, so its message stays until the next load.
 
 ## Known gaps
 
-- Only the target company, cycle, company lookup, cycle persona and persona
-  version tables have a writer. Nothing writes the search, result, judgement
-  batch, judgement or review decision tables. The cycle worker reads the switch, and nothing else does.
+- Only the target company, cycle, company lookup, cycle persona, persona version,
+  search and result tables have a writer. Nothing writes the judgement batch,
+  judgement or review decision tables, and no result leaves `awaiting_judgement`. The cycle worker reads the switch, and nothing else does.
 - `autonomous_sourcing_settings.pause_reason` and `monthly_cap_micro_usd` have no
   writer, and the page does not show a pause.
 - No door adds a policy version. A version added after the seed would not be
