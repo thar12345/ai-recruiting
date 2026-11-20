@@ -92,7 +92,7 @@ describe("toAutonomousSourcingRoleView", () => {
     ["queued", "queued", true],
     ["planning", "planning", true],
     ["searching", "searching", true],
-    ["judging", "working", true],
+    ["judging", "judging", true],
     ["reviewing", "working", true],
     ["completed", "completed", false],
     ["failed", "failed", false],

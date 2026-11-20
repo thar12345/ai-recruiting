@@ -23,7 +23,7 @@ const stateKeys: Readonly<
 > = Object.freeze({
   completed: "completed",
   failed: "failed",
-  judging: "working",
+  judging: "judging",
   planning: "planning",
   queued: "queued",
   reviewing: "working",

@@ -88,6 +88,7 @@ describe("AutonomousSourcingCyclePanel", () => {
       "Cycle 3 is building the company list and writing search personas.",
     ],
     ["searching", "Cycle 3 is searching for people at each company."],
+    ["judging", "Cycle 3 is judging the profiles it found."],
     ["working", "Cycle 3 is in progress."],
     ["completed", "Cycle 3 finished."],
     ["failed", "Cycle 3 failed. Start a new cycle to try again."],
@@ -98,7 +99,8 @@ describe("AutonomousSourcingCyclePanel", () => {
           active:
             stateKey === "queued" ||
             stateKey === "planning" ||
-            stateKey === "searching",
+            stateKey === "searching" ||
+            stateKey === "judging",
           stateKey,
         })}
       />,
@@ -131,6 +133,23 @@ describe("AutonomousSourcingCyclePanel", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent(
       "Not available: the search persona step isn't switched on yet. Nothing was spent.",
+    );
+    expect(screen.getByText("Cost of this cycle: $0.00")).toBeVisible();
+  });
+
+  it("says a cycle that ended before the judging step was switched on is not available and cost nothing", () => {
+    renderWithIntl(
+      <AutonomousSourcingCyclePanel
+        view={withCycle({
+          costUsd: 0,
+          stateKey: "completed",
+          stopReason: "judge_prompt_unavailable",
+        })}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Not available: the judging step isn't switched on yet. Nothing was spent.",
     );
     expect(screen.getByText("Cost of this cycle: $0.00")).toBeVisible();
   });

@@ -5284,6 +5284,7 @@
           "queued": "Cycle {number, number, integer} is queued.",
           "planning": "Cycle {number, number, integer} is building the company list and writing search personas.",
           "searching": "Cycle {number, number, integer} is searching for people at each company.",
+          "judging": "Cycle {number, number, integer} is judging the profiles it found.",
           "working": "Cycle {number, number, integer} is in progress.",
           "completed": "Cycle {number, number, integer} finished.",
           "failed": "Cycle {number, number, integer} failed. Start a new cycle to try again.",
@@ -5299,7 +5300,10 @@
             "persona_agent_unavailable": "It stopped early because the search persona agent isn't available. Companies without a persona are tried by the next cycle.",
             "persona_budget_exhausted": "It stopped early because it ran out of time. Companies without a persona are tried by the next cycle.",
             "sourcing_search_active": "It stopped early because a normal search on this Role stayed active too long. Companies not searched yet are tried by the next cycle.",
-            "search_budget_exhausted": "It stopped early because search time ran out. Companies not searched yet are tried by the next cycle."
+            "search_budget_exhausted": "It stopped early because search time ran out. Companies not searched yet are tried by the next cycle.",
+            "judge_prompt_unavailable": "Not available: the judging step isn't switched on yet. Nothing was spent.",
+            "judge_unavailable": "It stopped early because the judge couldn't be reached. Profiles not judged yet are judged by the next cycle.",
+            "judge_budget_exhausted": "It stopped early because judging time ran out. Profiles not judged yet are judged by the next cycle."
           },
           "cost": "Cost of this cycle: {cost, number, usd}"
         },
