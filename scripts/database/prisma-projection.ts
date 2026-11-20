@@ -106,6 +106,33 @@ const inferredManyRelationCorrections = Object.freeze([
   ["reply_label_events", "reply_label_event_notes", "reply_label_event_notes"],
   ["companies", "slack_channel_requests", "slack_channel_requests"],
   ["companies", "slack_channels", "slack_channels"],
+  // A result holds a rejection and the approval that supersedes it, and the
+  // partial unique key on result_id (one original decision) makes Prisma infer a
+  // 1:1 inverse from each foreign key that names result_id. The judgement the
+  // Member saw is shared by both, so it keeps the many side too.
+  [
+    "autonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_role_idToautonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions",
+  ],
+  [
+    "autonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions_autonomous_sourcing_review_decisions_result_id_person_idToautonomous_sourcing_results",
+    "autonomous_sourcing_review_decisions",
+  ],
+  [
+    "autonomous_sourcing_judgements",
+    "autonomous_sourcing_review_decisions",
+    "autonomous_sourcing_review_decisions",
+  ],
+  // A decision is superseded at most once, but the key that says so is on
+  // supersedes_decision_id alone while the foreign key also names result_id, which
+  // Prisma cannot validate as one-to-one. Keep the many side, as parent_run_id does.
+  [
+    "autonomous_sourcing_review_decisions",
+    "other_autonomous_sourcing_review_decisions",
+    "autonomous_sourcing_review_decisions",
+  ],
 ] as const);
 
 interface TopLevelBlock {
