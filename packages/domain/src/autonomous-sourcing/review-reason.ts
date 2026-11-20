@@ -59,16 +59,13 @@ export const autonomousSourcingReviewNoteMaxLength = 2_000;
 export const autonomousSourcingReviewDwellMaxMs = 3_600_000;
 
 export type AutonomousSourcingReviewReasonResult =
-  | "ok"
-  | "reason_required"
-  | "reason_invalid"
-  | "note_too_long";
+  "ok" | "reason_required" | "reason_invalid" | "note_too_long";
 
-/** A note of only whitespace is no note. */
+/** A note of only whitespace is no note. `\s` already covers U+FEFF and the Unicode spaces. */
 export function isBlankAutonomousSourcingReviewNote(
   note: string | null,
 ): boolean {
-  return note === null || /^[\s\u0085﻿]*$/u.test(note);
+  return note === null || /^[\s\u0085]*$/u.test(note);
 }
 
 function codesFor(

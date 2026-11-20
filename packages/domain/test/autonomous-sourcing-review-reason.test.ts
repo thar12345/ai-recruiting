@@ -81,7 +81,11 @@ describe("autonomous sourcing review reasons", () => {
   it("treats a note of only whitespace as no note", () => {
     expect(isBlankAutonomousSourcingReviewNote(null)).toBe(true);
     expect(isBlankAutonomousSourcingReviewNote("")).toBe(true);
-    expect(isBlankAutonomousSourcingReviewNote(" \n\t\u0085﻿")).toBe(true);
+    expect(
+      isBlankAutonomousSourcingReviewNote(
+        ` \n\t\u0085${String.fromCharCode(0xfeff)}`,
+      ),
+    ).toBe(true);
     expect(isBlankAutonomousSourcingReviewNote(" a ")).toBe(false);
   });
 });

@@ -121,10 +121,7 @@ export type LoadAutonomousSourcingResultProfilePortResult =
   | Readonly<{ outcome: "unsupported_profile" }>
   | Readonly<{
       outcome:
-        | "actor_forbidden"
-        | "not_found"
-        | "suppressed"
-        | "profile_redacted";
+        "actor_forbidden" | "not_found" | "suppressed" | "profile_redacted";
     }>;
 
 export type RecordAutonomousSourcingResultShownPortResult =
