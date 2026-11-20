@@ -5,7 +5,7 @@
 -- leaves a batch to be offered again with an attempt left, and the doors that end a
 -- cycle know about batches in flight.
 begin;
-select plan(238);
+select plan(240);
 
 create temporary table judgement_doors (signature text primary key, runtime_role text) on commit drop;
 insert into judgement_doors (signature, runtime_role) values
@@ -1073,6 +1073,9 @@ select pg_temp.x(pg_catalog.format($q$update app.autonomous_sourcing_judgement_b
 set local role provena_worker;
 select is(pg_temp.jbegin(pg_temp.cyc(10), pg_temp.bat(pg_temp.cyc(10), 0)), 'already_settled',
   'a batch that used both attempts is not admitted a third time');
+select is(pg_temp.jrel(pg_temp.cyc(10)), 'released', 'the claim is released');
+select is(pg_temp.jclaim(pg_temp.cyc(10)), 'claimed:0',
+  'a queued batch with no attempt left is not listed again');
 reset role;
 
 select pg_temp.mk_cycle(11);

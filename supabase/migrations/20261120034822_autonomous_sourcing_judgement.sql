@@ -643,7 +643,8 @@ begin
     order by batch_row.batch_index), '[]'::jsonb)
   into pending_batches
   from app.autonomous_sourcing_judgement_batches as batch_row
-  where batch_row.cycle_id = cycle_record.id and batch_row.status = 'queued';
+  where batch_row.cycle_id = cycle_record.id and batch_row.status = 'queued'
+    and batch_row.attempt_count < 2;
 
   return query select 'claimed'::text, new_claim_token, new_lease_expires_at,
     pending_batches;
@@ -1922,7 +1923,7 @@ comment on function private.interrupt_autonomous_sourcing_judgement_batches(uuid
 comment on function private.pin_autonomous_sourcing_judgement_prompt(uuid) is
   'PRO-635. Worker gate: pins the one active, unretired autonomous_sourcing_judgement prompt on the cycle so every batch reads one version. Writes only the pin. Outcomes: pinned, replayed (already pinned), unavailable (no active prompt), stale (the cycle ended), not_found. Worker only.';
 comment on function private.claim_autonomous_sourcing_judgement_stage(uuid) is
-  'PRO-635. Worker claim of one cycle''s job run for the judge stage, with a 660 second lease. A finished cycle or job returns stale, a cycle with no pinned prompt returns prompt_unavailable, and a live lease returns busy with its expiry. A lapsed lease first settles the previous claimant''s dispatching lookups, drafting personas, dispatched searches and claimed batches. The first claim moves the cycle to judging and plans the batches once: this cycle''s awaiting results and the Role''s earlier awaiting or not_judged ones, which become awaiting again. Returns the queued batches with their attempt counts. Outcomes: claimed, busy, stale, prompt_unavailable, not_found. Worker only.';
+  'PRO-635. Worker claim of one cycle''s job run for the judge stage, with a 660 second lease. A finished cycle or job returns stale, a cycle with no pinned prompt returns prompt_unavailable, and a live lease returns busy with its expiry. A lapsed lease first settles the previous claimant''s dispatching lookups, drafting personas, dispatched searches and claimed batches. The first claim moves the cycle to judging and plans the batches once: this cycle''s awaiting results and the Role''s earlier awaiting or not_judged ones, which become awaiting again. Returns the queued batches that still have an attempt left, with their attempt counts. Outcomes: claimed, busy, stale, prompt_unavailable, not_found. Worker only.';
 comment on function private.begin_autonomous_sourcing_judgement_batch(uuid, uuid, uuid) is
   'PRO-635. Worker admission of one judge attempt, after the claim and before the model. Checks the claim and lease, the batch (settled, claimed or out of attempts), the Role, the pinned prompt and both caps, counting each claimed batch at the reserve; the switch is not checked, so a switched-off cycle still judges profiles already paid for. Writes the AI run with its manifest and one source per profile and claims the batch, so the attempt is never sent twice. Returns the pinned prompt, the Role Brain sections the judge reads and each waiting profile''s projection input, never a name column. Outcomes: admitted, invalid_request, stale, not_found, already_settled, busy, role_inactive, prompt_unavailable, cycle_cap_reached, monthly_cap_reached. Worker only.';
 comment on function private.settle_autonomous_sourcing_judgement_batch(uuid, uuid, uuid, text, jsonb, text, integer, integer, bigint, text) is
