@@ -834,9 +834,14 @@ describe("schema compatibility", () => {
     // runtime calls. A deployed worker behaves the same against the earlier
     // schema, so its minimum and the ledger floor stay put. The web minimum moves
     // because the new web build needs the read.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121174920");
+    // The unreviewed rejection redaction adds one worker door and one helper no
+    // runtime calls, and changes no table, column or existing body. A deployed
+    // worker never calls the door and no web build reads what it writes, so the
+    // ledger floor and the web minimum stay put. The new worker calls the door, so
+    // only its minimum moves to this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121181806");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121174920");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121160531");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121181806");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
