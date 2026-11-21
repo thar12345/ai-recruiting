@@ -3307,6 +3307,22 @@ export {
   type LoadAutonomousSourcingExclusionsPortResult,
 } from "./autonomous-sourcing-exclusion.ts";
 export {
+  editAutonomousSourcingLearnings,
+  loadAutonomousSourcingLearnings,
+  type AutonomousSourcingLearningDecision,
+  type AutonomousSourcingLearningEditLine,
+  type AutonomousSourcingLearningExample,
+  type AutonomousSourcingLearningLine,
+  type AutonomousSourcingLearningProtectedFinding,
+  type AutonomousSourcingLearningsPort,
+  type AutonomousSourcingLearningsView,
+  type EditAutonomousSourcingLearningsCommand,
+  type EditAutonomousSourcingLearningsPortOutcome,
+  type EditAutonomousSourcingLearningsPortResult,
+  type EditAutonomousSourcingLearningsResult,
+  type LoadAutonomousSourcingLearningsPortResult,
+} from "./autonomous-sourcing-learnings.ts";
+export {
   compileAutonomousSourcingSearchQuery,
   matchAutonomousSourcingProfileToPersona,
   autonomousSourcingSearchQueryMaximumLength,
