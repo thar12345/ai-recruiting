@@ -46,6 +46,10 @@ import {
   createOpenAIAutonomousSourcingProfileJudge,
   unavailableAutonomousSourcingProfileJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
+import {
+  createOpenAIAutonomousTargetCompanyAgent,
+  unavailableAutonomousTargetCompanyAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-target-company-agent";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { workflowsLogger } from "../../../observability";
@@ -62,6 +66,7 @@ import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-sca
 import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-profiles";
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
+import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
@@ -209,6 +214,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingProfileJudge
       : createOpenAIAutonomousSourcingProfileJudge(config.openAiApiKey);
+  // The target company prompt ships inactive, so a build ends as not available at
+  // its begin door before this agent is ever called.
+  const autonomousTargetCompanyAgent =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousTargetCompanyAgent
+      : createOpenAIAutonomousTargetCompanyAgent(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   // The scan takes the people search and the company lookup; the chat agent
@@ -538,6 +549,12 @@ function createHandlers(config: WorkflowsConfig) {
         createConfirmAutonomousSourcingTargetCompany(
           client,
           database,
+          exaSourcing.companyLookup,
+        ),
+        createBuildAutonomousSourcingTargetList(
+          client,
+          database,
+          autonomousTargetCompanyAgent,
           exaSourcing.companyLookup,
         ),
         createAcceptReply(

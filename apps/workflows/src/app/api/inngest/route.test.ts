@@ -14,6 +14,10 @@ import {
   unavailableAutonomousSourcingPersonaAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-persona-agent";
 import {
+  createOpenAIAutonomousTargetCompanyAgent,
+  unavailableAutonomousTargetCompanyAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-target-company-agent";
+import {
   createOpenAIAutonomousSourcingProfileJudge,
   unavailableAutonomousSourcingProfileJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
@@ -77,6 +81,14 @@ vi.mock("@provena/database", () => ({
     beginAutonomousSourcingTargetConfirmation: vi.fn(),
     settleAutonomousSourcingTargetConfirmation: vi.fn(),
     deadLetterAutonomousSourcingTargetConfirmation: vi.fn(),
+    claimAutonomousSourcingTargetListBuild: vi.fn(),
+    beginAutonomousSourcingTargetListResearch: vi.fn(),
+    recordAutonomousSourcingTargetListProposals: vi.fn(),
+    beginAutonomousSourcingProposalLookup: vi.fn(),
+    releaseAutonomousSourcingTargetListBuild: vi.fn(),
+    completeAutonomousSourcingTargetListBuild: vi.fn(),
+    failAutonomousSourcingTargetListBuild: vi.fn(),
+    deadLetterAutonomousSourcingTargetListBuild: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),
@@ -192,6 +204,16 @@ vi.mock(
   }),
 );
 
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-target-company-agent",
+  () => ({
+    createOpenAIAutonomousTargetCompanyAgent: vi.fn(() => ({
+      recommend: vi.fn(),
+    })),
+    unavailableAutonomousTargetCompanyAgent: { recommend: vi.fn() },
+  }),
+);
+
 vi.mock("@provena/integrations/triage/openai-message-drafter", () => ({
   createOpenAIMessageDrafter: vi.fn(),
   unavailableMessageDrafter: { draft: vi.fn() },
@@ -264,6 +286,22 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/build-autonomous-sourcing-target-list",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/build-autonomous-sourcing-target-list")
+      >();
+    return {
+      ...actual,
+      createBuildAutonomousSourcingTargetList: vi.fn(
+        actual.createBuildAutonomousSourcingTargetList,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/confirm-autonomous-sourcing-target-company",
   async (importOriginal) => {
     const actual =
@@ -306,6 +344,7 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
@@ -332,7 +371,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 70,
+      function_count: 72,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -631,6 +670,78 @@ describe("Inngest serve route", () => {
     );
   });
 
+  it("gives the target list build the target company agent only with the shared key", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousTargetCompanyAgent).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(createBuildAutonomousSourcingTargetList).mock.lastCall![2],
+    ).toBe(unavailableAutonomousTargetCompanyAgent);
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousTargetCompanyAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createBuildAutonomousSourcingTargetList).mock.lastCall![2],
+    ).not.toBe(unavailableAutonomousTargetCompanyAgent);
+  });
+
+  it("gives the target list build the same company lookup as the cycle, and the doors it calls", async () => {
+    const lookup = {
+      lookup: vi.fn(),
+      provider: "exa" as const,
+    } as unknown as ReturnType<typeof createExaSourcingPorts>["companyLookup"];
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: {
+        provider: "exa",
+        search: vi.fn(),
+      } as unknown as ReturnType<typeof createExaSourcingPorts>["peopleSearch"],
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const [, database, , companyLookup] = vi.mocked(
+      createBuildAutonomousSourcingTargetList,
+    ).mock.lastCall!;
+    expect(companyLookup).toBe(lookup);
+    expect(database).toEqual(
+      expect.objectContaining({
+        admitExaCompanyLookup: expect.anything(),
+        beginAutonomousSourcingProposalLookup: expect.anything(),
+        beginAutonomousSourcingTargetListResearch: expect.anything(),
+        claimAutonomousSourcingTargetListBuild: expect.anything(),
+        completeAutonomousSourcingTargetListBuild: expect.anything(),
+        deadLetterAutonomousSourcingTargetListBuild: expect.anything(),
+        failAutonomousSourcingTargetListBuild: expect.anything(),
+        recordAutonomousSourcingTargetListProposals: expect.anything(),
+        recordAutonomousSourcingTargetLookup: expect.anything(),
+        recordExaCompanyLookupCooldown: expect.anything(),
+        releaseAutonomousSourcingTargetListBuild: expect.anything(),
+      }),
+    );
+  });
+
   it("gives the Member company check the same company lookup as the cycle, and the doors it calls", async () => {
     const lookup = {
       lookup: vi.fn(),
@@ -697,6 +808,11 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
+        ["provena-workflows-build-autonomous-sourcing-target-list-v1", 1],
+        [
+          "provena-workflows-build-autonomous-sourcing-target-list-v1-failure",
+          1,
+        ],
         ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
