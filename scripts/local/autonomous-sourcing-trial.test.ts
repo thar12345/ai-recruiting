@@ -20,6 +20,11 @@ import {
   seedTrial,
   trialCaps,
   trialCapsAreOrdered,
+  buildEventPayloadKeys,
+  buildJobInputKeys,
+  maximumBuildLookups,
+  projectBuildReport,
+  reportBuildTrial,
   trialClientCompanyName,
   trialFixtureItems,
   trialOwnerBudgetMicroUsd,
@@ -30,6 +35,7 @@ import {
   type EnvironmentTexts,
   type PreviewSnapshot,
   type PromptSnapshot,
+  type RawBuildReport,
   type RawReport,
   type SeedResult,
   type TrialDatabase,
@@ -39,7 +45,9 @@ import {
 
 const sha = "0123456789abcdef0123456789abcdef01234567";
 const cycleId = "00000000-0000-4000-8000-000000063801";
+const buildId = "00000000-0000-4000-8000-000000064401";
 const reserves: TrialReserves = {
+  agentBuildMicroUsd: 500_000,
   exaLookupMicroUsd: 7_000,
   exaSearchMicroUsd: 7_000,
   judgeAttemptMicroUsd: 200_000,
@@ -54,16 +62,20 @@ test("preview is the default and only seed and report take arguments", () => {
   });
   assert.equal(parseTrialArguments(["preview", "extra"]), null);
   assert.deepEqual(
-    parseTrialArguments(["seed", "--confirm-reviewed-pro-638", sha]),
+    parseTrialArguments(["seed", "--confirm-reviewed-pro-644", sha]),
     { command: "seed", commit: sha },
   );
   assert.deepEqual(
-    parseTrialArguments(["--", "seed", "--confirm-reviewed-pro-638", sha]),
+    parseTrialArguments(["--", "seed", "--confirm-reviewed-pro-644", sha]),
     { command: "seed", commit: sha },
   );
   assert.deepEqual(parseTrialArguments(["report", cycleId]), {
     command: "report",
     cycleId,
+  });
+  assert.deepEqual(parseTrialArguments(["--", "report-build", buildId]), {
+    command: "report-build",
+    buildId,
   });
 });
 
@@ -72,16 +84,19 @@ test("seed needs the PRO-638 confirmation and a full lowercase commit, and repor
     ["seed"],
     ["seed", sha],
     ["seed", "--confirm-reviewed-local", sha],
-    ["seed", "--confirm-reviewed-pro-638"],
-    ["seed", "--confirm-reviewed-pro-638", sha.slice(0, 39)],
-    ["seed", "--confirm-reviewed-pro-638", sha.toUpperCase()],
-    ["seed", "--confirm-reviewed-pro-638", `${sha}0`],
-    ["seed", "--confirm-reviewed-pro-638", sha, "extra"],
+    ["seed", "--confirm-reviewed-pro-644"],
+    ["seed", "--confirm-reviewed-pro-644", sha.slice(0, 39)],
+    ["seed", "--confirm-reviewed-pro-644", sha.toUpperCase()],
+    ["seed", "--confirm-reviewed-pro-644", `${sha}0`],
+    ["seed", "--confirm-reviewed-pro-644", sha, "extra"],
     ["report"],
     ["report", "not-a-uuid"],
     ["report", cycleId, "extra"],
+    ["report-build"],
+    ["report-build", "not-a-uuid"],
+    ["report-build", buildId, "extra"],
     ["activate"],
-    ["--confirm-reviewed-pro-638", sha],
+    ["--confirm-reviewed-pro-644", sha],
   ])
     assert.equal(parseTrialArguments(refused), null, refused.join(" "));
 });
@@ -94,19 +109,28 @@ test("the trial caps keep the worst case under the cycle cap, the Role-month cap
     profilesPerCompany: 5,
   });
   const worstCase = trialWorstCase(trialCaps, reserves);
-  // Two lookups and two searches, four persona attempts and, with ten profiles
-  // in batches of eight, four judge attempts, each at its reserve.
+  // The build: the agent at its reserve and one lookup for each of the most
+  // companies it may propose. The cycle: two lookups and two searches, four
+  // persona attempts and, with ten profiles in batches of eight, four judge
+  // attempts, each at its reserve.
+  assert.equal(maximumBuildLookups, 40);
   assert.deepEqual(worstCase, {
-    exaMicroUsd: 28_000,
+    agentMicroUsd: 500_000,
+    buildLookupsMicroUsd: 280_000,
+    buildMicroUsd: 780_000,
+    cycleLookupsMicroUsd: 14_000,
+    cycleMicroUsd: 1_028_000,
     judgeMicroUsd: 800_000,
     personaMicroUsd: 200_000,
-    totalMicroUsd: 1_028_000,
+    searchesMicroUsd: 14_000,
+    totalMicroUsd: 1_808_000,
   });
   assert.equal(judgementBatchRowCap, 8);
-  assert.ok(worstCase.totalMicroUsd < trialCaps.cycleCapMicroUsd);
+  assert.ok(worstCase.cycleMicroUsd < trialCaps.cycleCapMicroUsd);
+  assert.ok(worstCase.totalMicroUsd < trialCaps.monthlyRoleCapMicroUsd);
   assert.ok(trialCaps.cycleCapMicroUsd < trialCaps.monthlyRoleCapMicroUsd);
   assert.ok(trialCaps.monthlyRoleCapMicroUsd < trialOwnerBudgetMicroUsd);
-  assert.equal(trialOwnerBudgetMicroUsd, 20_000_000);
+  assert.equal(trialOwnerBudgetMicroUsd, 10_000_000);
   assert.equal(trialCapsAreOrdered(trialCaps, worstCase), true);
 });
 
@@ -116,6 +140,14 @@ test("a changed reserve or cap that breaks the ordering blocks the trial", () =>
     judgeAttemptMicroUsd: 900_000,
   });
   assert.equal(trialCapsAreOrdered(trialCaps, pricey), false);
+  // The cycle fits its cap, but the build and the cycle together do not fit the
+  // Role-month cap.
+  const dearAgent = trialWorstCase(trialCaps, {
+    ...reserves,
+    agentBuildMicroUsd: 4_500_000,
+  });
+  assert.ok(dearAgent.cycleMicroUsd < trialCaps.cycleCapMicroUsd);
+  assert.equal(trialCapsAreOrdered(trialCaps, dearAgent), false);
   const worstCase = trialWorstCase(trialCaps, reserves);
   assert.equal(
     trialCapsAreOrdered(
@@ -217,63 +249,87 @@ test("readiness is only off when the workers report every sending flag false", (
 });
 
 function activePromptRows(): PromptSnapshot[] {
-  return ["autonomous_sourcing_persona", "autonomous_sourcing_judgement"].map(
-    (capability) => {
-      const pin = reviewedLocalPrompts.find(
-        (prompt) => prompt.capability === capability,
-      )!;
-      return {
-        capability,
-        id: pin.id,
-        lifecycle: "active" as const,
-        model: pin.model,
-        schemaHash: pin.schemaHash,
-        schemaJsonHash: pin.schemaHash,
-        templateHash: pin.templateHash,
-      };
-    },
-  );
+  return [
+    "autonomous_sourcing_target_companies",
+    "autonomous_sourcing_persona",
+    "autonomous_sourcing_judgement",
+  ].map((capability) => {
+    const pin = reviewedLocalPrompts.find(
+      (prompt) => prompt.capability === capability,
+    )!;
+    return {
+      capability,
+      id: pin.id,
+      lifecycle: "active" as const,
+      model: pin.model,
+      schemaHash: pin.schemaHash,
+      schemaJsonHash: pin.schemaHash,
+      templateHash: pin.templateHash,
+    };
+  });
 }
 
 test("exactly the pinned row of each prompt must be active", () => {
   assert.deepEqual(promptBlockers(activePromptRows()), []);
-  const [persona, judgement] = activePromptRows() as [
+  const [targetCompanies, persona, judgement] = activePromptRows() as [
+    PromptSnapshot,
     PromptSnapshot,
     PromptSnapshot,
   ];
-  assert.deepEqual(promptBlockers([judgement]), [
+  assert.deepEqual(promptBlockers([persona, judgement]), [
+    "autonomous_sourcing_target_companies_prompt_not_active",
+  ]);
+  assert.deepEqual(promptBlockers([targetCompanies, judgement]), [
     "autonomous_sourcing_persona_prompt_not_active",
   ]);
   assert.deepEqual(
-    promptBlockers([{ ...persona, lifecycle: "inactive" }, judgement]),
-    ["autonomous_sourcing_persona_prompt_not_active"],
-  );
-  assert.deepEqual(
-    promptBlockers([persona, { ...judgement, lifecycle: "retired" }]),
-    ["autonomous_sourcing_judgement_prompt_not_active"],
+    promptBlockers([
+      { ...targetCompanies, lifecycle: "inactive" },
+      persona,
+      judgement,
+    ]),
+    ["autonomous_sourcing_target_companies_prompt_not_active"],
   );
   assert.deepEqual(
     promptBlockers([
+      targetCompanies,
       persona,
-      judgement,
-      {
-        ...judgement,
-        id: "a7000000-0000-4000-8000-000000000002",
-      },
+      { ...judgement, lifecycle: "retired" },
     ]),
     ["autonomous_sourcing_judgement_prompt_not_active"],
   );
   assert.deepEqual(
-    promptBlockers([persona, { ...judgement, templateHash: "0".repeat(64) }]),
-    ["autonomous_sourcing_judgement_prompt_not_active"],
+    promptBlockers([
+      targetCompanies,
+      persona,
+      judgement,
+      { ...targetCompanies, id: "a8000000-0000-4000-8000-000000000002" },
+    ]),
+    ["autonomous_sourcing_target_companies_prompt_not_active"],
   );
   assert.deepEqual(
-    promptBlockers([{ ...persona, schemaJsonHash: "0".repeat(64) }, judgement]),
+    promptBlockers([
+      { ...targetCompanies, templateHash: "0".repeat(64) },
+      persona,
+      judgement,
+    ]),
+    ["autonomous_sourcing_target_companies_prompt_not_active"],
+  );
+  assert.deepEqual(
+    promptBlockers([
+      targetCompanies,
+      { ...persona, schemaJsonHash: "0".repeat(64) },
+      judgement,
+    ]),
     ["autonomous_sourcing_persona_prompt_not_active"],
   );
   assert.deepEqual(
-    promptBlockers([persona, { ...judgement, model: "gpt-5.6-luna" }]),
-    ["autonomous_sourcing_judgement_prompt_not_active"],
+    promptBlockers([
+      { ...targetCompanies, model: "gpt-5.6-luna" },
+      persona,
+      judgement,
+    ]),
+    ["autonomous_sourcing_target_companies_prompt_not_active"],
   );
 });
 
@@ -520,6 +576,294 @@ test("the report refuses rows it cannot read", () => {
   );
 });
 
+function rawBuildReport(
+  overrides: Partial<RawBuildReport> = {},
+): RawBuildReport {
+  return {
+    aiRuns: [
+      {
+        calls: "1",
+        costMicroUsd: "180000",
+        costStatus: "calculated",
+        errorCode: null,
+        inputTokens: "40000",
+        model: "gpt-6-sol",
+        outputTokens: "9000",
+        status: "succeeded",
+        toolCalls: "5",
+        // A column that was never selected must not survive the projection.
+        outputJson: sentinel,
+      },
+    ],
+    build: {
+      aiCostMicroUsd: "180000",
+      aiRunId: "00000000-0000-4000-8000-000000064402",
+      companiesPerCycle: 2,
+      cycleStartOutcome: "opened",
+      errorCode: null,
+      jobRunId: "00000000-0000-4000-8000-000000064403",
+      monthlyCapMicroUsd: "5000000",
+      openCycleOnFinish: true,
+      openedCycleId: "00000000-0000-4000-8000-000000064404",
+      promptVersionId: "a8000000-0000-4000-8000-000000000001",
+      roleId: "00000000-0000-4000-8000-000000064405",
+      roleMonthSpendMicroUsd: "260000",
+      status: "completed",
+      triggerKind: "switch_on",
+      companyName: sentinel,
+    },
+    job: {
+      errorCode: null,
+      executionAttempts: 1,
+      inputKeys: [...buildJobInputKeys],
+      status: "succeeded",
+    },
+    lookupTiming: {
+      mostLookupsPerProposal: "1",
+      proposalsSavedBeforeFirstLookup: true,
+      runSettledBeforeFirstLookup: true,
+    },
+    lookups: [
+      {
+        costMicroUsd: "28000",
+        costReported: "3",
+        count: "4",
+        status: "resolved",
+      },
+      {
+        costMicroUsd: "0",
+        costReported: "0",
+        count: "1",
+        status: "unresolved",
+      },
+    ],
+    outbox: { payloadKeys: [...buildEventPayloadKeys] },
+    proposals: [
+      {
+        confirmationStatus: "confirmed",
+        count: "3",
+        dropCode: "none",
+        hasExclusion: false,
+        hasTarget: true,
+        kind: "recommended",
+        mergeOutcome: "added",
+        reason: sentinel,
+      },
+      {
+        confirmationStatus: "not_confirmed",
+        count: "1",
+        dropCode: "no_match",
+        hasExclusion: false,
+        hasTarget: false,
+        kind: "recommended",
+        mergeOutcome: "none",
+        name: sentinel,
+      },
+      {
+        confirmationStatus: "none",
+        count: "1",
+        dropCode: "none",
+        hasExclusion: true,
+        hasTarget: false,
+        kind: "client_affiliate",
+        mergeOutcome: "none",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+test("the build report projects an exact key set and no company text", () => {
+  const report = projectBuildReport(buildId, rawBuildReport());
+  assert.deepEqual(Object.keys(report).sort(), [
+    "aiRuns",
+    "build",
+    "checks",
+    "job",
+    "lookups",
+    "proposals",
+    "totals",
+  ]);
+  assert.deepEqual(Object.keys(report.build).sort(), [
+    "aiCostMicroUsd",
+    "aiRunId",
+    "companiesCapForCycle",
+    "cycleStartOutcome",
+    "errorCode",
+    "id",
+    "jobRunId",
+    "monthlyCapMicroUsd",
+    "openCycleOnFinish",
+    "openedCycleId",
+    "promptVersionId",
+    "roleId",
+    "roleMonthSpendMicroUsd",
+    "status",
+    "triggerKind",
+  ]);
+  assert.deepEqual(Object.keys(report.proposals).sort(), [
+    "confirmation",
+    "dropCodes",
+    "exclusionsWritten",
+    "kinds",
+    "merge",
+    "notConfirmedWithTarget",
+    "total",
+    "withTarget",
+  ]);
+  assert.equal(JSON.stringify(report).includes(sentinel), false);
+  for (const forbidden of [
+    "name",
+    "companyName",
+    "reason",
+    "domain",
+    "outputJson",
+    "text",
+    "url",
+  ])
+    assert.equal(keysOf(report).includes(forbidden), false, forbidden);
+});
+
+test("the build report counts proposals by code and adds up the build cost", () => {
+  const report = projectBuildReport(buildId, rawBuildReport());
+  assert.deepEqual(report.proposals, {
+    confirmation: { confirmed: 3, none: 1, not_confirmed: 1 },
+    dropCodes: { no_match: 1, none: 4 },
+    exclusionsWritten: 1,
+    kinds: { client_affiliate: 1, recommended: 4 },
+    merge: { added: 3, none: 2 },
+    notConfirmedWithTarget: 0,
+    total: 5,
+    withTarget: 3,
+  });
+  assert.deepEqual(report.lookups, {
+    costMicroUsd: 28_000,
+    costReported: 3,
+    mostPerProposal: 1,
+    statuses: { resolved: 4, unresolved: 1 },
+    total: 5,
+  });
+  assert.deepEqual(report.aiRuns.statuses, { succeeded: 1 });
+  assert.deepEqual(report.totals, {
+    agentUsd: 0.18,
+    buildUsd: 0.208,
+    lookupsUsd: 0.028,
+  });
+  assert.equal(
+    report.build.openedCycleId,
+    "00000000-0000-4000-8000-000000064404",
+  );
+});
+
+test("every acceptance check holds for a clean build and fails for a broken one", () => {
+  assert.deepEqual(projectBuildReport(buildId, rawBuildReport()).checks, {
+    atMostOneLookupPerProposal: true,
+    backgroundMessagesHoldIdsOnly: true,
+    buildCostEqualsAgentRunCost: true,
+    costSettledBeforeAnyLookup: true,
+    notConfirmedNeverATarget: true,
+    oneAgentCallAtMost: true,
+    proposalsSavedBeforeAnyLookup: true,
+  });
+  const base = rawBuildReport();
+  const failing = (overrides: Partial<RawBuildReport>, check: string) => {
+    const checks = projectBuildReport(buildId, rawBuildReport(overrides))
+      .checks as Record<string, boolean | null>;
+    assert.equal(checks[check], false, check);
+  };
+  failing({ aiRuns: [...base.aiRuns, ...base.aiRuns] }, "oneAgentCallAtMost");
+  failing(
+    {
+      lookupTiming: { ...base.lookupTiming, mostLookupsPerProposal: 2 },
+    },
+    "atMostOneLookupPerProposal",
+  );
+  failing(
+    {
+      lookupTiming: {
+        ...base.lookupTiming,
+        proposalsSavedBeforeFirstLookup: false,
+      },
+    },
+    "proposalsSavedBeforeAnyLookup",
+  );
+  failing(
+    {
+      lookupTiming: {
+        ...base.lookupTiming,
+        runSettledBeforeFirstLookup: false,
+      },
+    },
+    "costSettledBeforeAnyLookup",
+  );
+  failing(
+    { outbox: { payloadKeys: [...buildEventPayloadKeys, "companyName"] } },
+    "backgroundMessagesHoldIdsOnly",
+  );
+  failing(
+    {
+      job: {
+        ...(base.job as Record<string, unknown>),
+        inputKeys: [...buildJobInputKeys, "reason"],
+      },
+    },
+    "backgroundMessagesHoldIdsOnly",
+  );
+  failing(
+    {
+      proposals: [
+        ...base.proposals,
+        {
+          confirmationStatus: "not_confirmed",
+          count: 1,
+          dropCode: "no_match",
+          hasExclusion: false,
+          hasTarget: true,
+          kind: "recommended",
+          mergeOutcome: "none",
+        },
+      ],
+    },
+    "notConfirmedNeverATarget",
+  );
+  failing(
+    {
+      build: { ...(base.build as Record<string, unknown>), aiCostMicroUsd: 1 },
+    },
+    "buildCostEqualsAgentRunCost",
+  );
+});
+
+test("a build with no lookup yet has no ordering to judge, and a missing build is refused", () => {
+  const checks = projectBuildReport(
+    buildId,
+    rawBuildReport({
+      lookups: [],
+      lookupTiming: {
+        mostLookupsPerProposal: null,
+        proposalsSavedBeforeFirstLookup: null,
+        runSettledBeforeFirstLookup: null,
+      },
+    }),
+  ).checks;
+  assert.equal(checks.proposalsSavedBeforeAnyLookup, null);
+  assert.equal(checks.costSettledBeforeAnyLookup, null);
+  assert.equal(checks.atMostOneLookupPerProposal, true);
+  assert.throws(() =>
+    projectBuildReport(buildId, rawBuildReport({ build: undefined })),
+  );
+  assert.throws(() =>
+    projectBuildReport(
+      buildId,
+      rawBuildReport({
+        lookups: [
+          { costMicroUsd: "12.5", costReported: 0, count: 1, status: "x" },
+        ],
+      }),
+    ),
+  );
+});
+
 const runtime: ActiveLocalSupabaseRuntime = {
   desktop: false,
   docker: {
@@ -561,6 +905,7 @@ interface Harness {
 
 interface HarnessOptions {
   readonly agentMember?: string | null;
+  readonly buildReport?: RawBuildReport | null;
   readonly commit?: string;
   readonly matches?: boolean;
   readonly probe?: unknown;
@@ -584,6 +929,10 @@ function harness(options: HarnessOptions = {}): Harness {
     close: async () => {
       calls.close += 1;
     },
+    readBuildReport: async () =>
+      options.buildReport === undefined
+        ? rawBuildReport()
+        : options.buildReport,
     readPreview: async () => options.snapshot ?? snapshot(),
     readReport: async () =>
       options.report === undefined ? rawReport() : options.report,
@@ -634,7 +983,8 @@ test("a clean stack previews with no blocker, the caps and the worst case", asyn
   assert.deepEqual(preview.blockers, []);
   assert.equal(preview.commit, sha);
   assert.deepEqual(preview.caps, trialCaps);
-  assert.equal(preview.worstCase.totalMicroUsd, 1_028_000);
+  assert.equal(preview.worstCase.totalMicroUsd, 1_808_000);
+  assert.equal(preview.ownerBudgetMicroUsd, 10_000_000);
   assert.equal(preview.readiness, "not_running");
   assert.equal(preview.schemaRevision, MAX_SCHEMA_REVISION);
   assert.deepEqual(preview.fixture.targetCompanies, ["Datadog", "HubSpot"]);
@@ -659,6 +1009,16 @@ test("preview names a blocker for each unsafe condition", async () => {
         snapshot: snapshot({
           prompts: activePromptRows().filter(
             (row) => row.capability !== "autonomous_sourcing_persona",
+          ),
+        }),
+      },
+    ],
+    [
+      "autonomous_sourcing_target_companies_prompt_not_active",
+      {
+        snapshot: snapshot({
+          prompts: activePromptRows().filter(
+            (row) => row.capability !== "autonomous_sourcing_target_companies",
           ),
         }),
       },
@@ -801,6 +1161,37 @@ test("report reads one cycle and reports a missing one without detail", async ()
   );
 });
 
+test("report-build reads one build and reports a missing one without detail", async () => {
+  const run = harness();
+  const outcome = await reportBuildTrial(run.dependencies, buildId);
+  assert.ok("report" in outcome);
+  assert.equal(outcome.report.build.status, "completed");
+  assert.equal(run.calls.dispose, 1);
+  assert.equal(run.calls.close, 1);
+  assert.deepEqual(
+    await reportBuildTrial(
+      harness({ buildReport: null }).dependencies,
+      buildId,
+    ),
+    { failure: "build_not_found" },
+  );
+  assert.deepEqual(
+    await reportBuildTrial(
+      harness({ buildReport: rawBuildReport({ build: undefined }) })
+        .dependencies,
+      buildId,
+    ),
+    { failure: "report_failed" },
+  );
+  assert.deepEqual(
+    await reportBuildTrial(
+      harness({ topology: "unsafe" }).dependencies,
+      buildId,
+    ),
+    { failure: "topology_unavailable" },
+  );
+});
+
 test("the command line prints JSON on success and a fixed cause on failure", async () => {
   const lines: string[] = [];
   const errors: string[] = [];
@@ -831,7 +1222,7 @@ test("the command line prints JSON on success and a fixed cause on failure", asy
 
   assert.equal(
     await runAutonomousSourcingTrialCli(
-      ["seed", "--confirm-reviewed-pro-638", sha],
+      ["seed", "--confirm-reviewed-pro-644", sha],
       harness().dependencies,
       write,
       writeError,
@@ -850,6 +1241,35 @@ test("the command line prints JSON on success and a fixed cause on failure", asy
     0,
   );
   assert.equal(JSON.parse(lines.at(-1) ?? "").cycle.status, "completed");
+
+  assert.equal(
+    await runAutonomousSourcingTrialCli(
+      ["report-build", buildId],
+      harness().dependencies,
+      write,
+      writeError,
+    ),
+    0,
+  );
+  assert.equal(JSON.parse(lines.at(-1) ?? "").build.status, "completed");
+  assert.equal(
+    JSON.stringify(JSON.parse(lines.at(-1) ?? "")).includes(sentinel),
+    false,
+  );
+
+  assert.equal(
+    await runAutonomousSourcingTrialCli(
+      ["report-build", buildId],
+      harness({ buildReport: null }).dependencies,
+      write,
+      writeError,
+    ),
+    1,
+  );
+  assert.equal(
+    errors.at(-1),
+    "The autonomous sourcing trial did not complete. Cause: build_not_found.",
+  );
 
   assert.equal(
     await runAutonomousSourcingTrialCli(

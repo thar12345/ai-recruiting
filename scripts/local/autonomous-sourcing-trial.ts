@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { Client } from "pg";
 
+import { autonomousSourcingTargetCompanyLimits } from "../../packages/contracts/src/autonomous-sourcing-target-companies.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import {
@@ -25,24 +26,27 @@ import {
 import { parseEnvironmentAssignments } from "./ai-status.js";
 import { reviewedLocalPrompts } from "./ai-prompts.js";
 
-// One budgeted local cycle on synthetic Roles, run before the persona and judge
-// prompts are switched on anywhere else. The cycle itself is started from the
-// web app by the synthetic Member, so the request door, the outbox, the workers
-// and the provider adapters all run as they do in production; this script only
-// checks the stack is safe, seeds one Role under tight caps, and reads back what
-// the cycle cost and called. It never calls a provider and never prints a name,
-// a profile, a URL or a key.
+// One budgeted local target list build and the first cycle it opens, on one
+// synthetic Role, run before the target company prompt is switched on anywhere
+// else. The Role is seeded switched off under tight caps and then switched on
+// from the web app by the synthetic Member, so the switch-on door, the outbox,
+// the workers and the provider adapters all run as they do in production: the
+// build asks the agent once, confirms each recommended company with one lookup,
+// merges the confirmed ones, and opens cycle 1. This script only checks the stack
+// is safe, seeds the Role, and reads back what the build and the cycle cost and
+// called. It never calls a provider and never prints a name, a reason, a profile,
+// a URL or a key.
 
-const confirmation = "--confirm-reviewed-pro-638" as const;
+const confirmation = "--confirm-reviewed-pro-644" as const;
 const failureMessage = "The autonomous sourcing trial did not complete.";
 const usageMessage =
-  "Usage: pnpm local:autonomous-sourcing:trial -- [preview] | seed --confirm-reviewed-pro-638 <commit> | report <cycle-id>";
+  "Usage: pnpm local:autonomous-sourcing:trial -- [preview] | seed --confirm-reviewed-pro-644 <commit> | report <cycle-id> | report-build <build-id>";
 const commitPattern = /^[0-9a-f]{40}$/u;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 export const trialPolicyReason = "Local trial caps" as const;
-export const trialOwnerBudgetMicroUsd = 20_000_000;
+export const trialOwnerBudgetMicroUsd = 10_000_000;
 
 /**
  * The tuning numbers the seeded policy version carries. They bound the cycle:
@@ -67,6 +71,9 @@ export const trialCaps: TrialCaps = Object.freeze({
 export const maximumAttemptsPerCall = 2;
 /** The row cap the judge stage plans its batches with. */
 export const judgementBatchRowCap = 8;
+/** One lookup for each recommended company the agent may propose. */
+export const maximumBuildLookups =
+  autonomousSourcingTargetCompanyLimits.recommendedMaximum;
 
 export const trialRoleTitle = "Account Executive";
 export const trialTargetCompanies = Object.freeze(["Datadog", "HubSpot"]);
@@ -160,12 +167,36 @@ export const readinessFlagNames = Object.freeze([
 
 const expectedEffectTypes = Object.freeze([
   "provena/autonomous-sourcing-cycle.requested.v1",
+  "provena/autonomous-sourcing-target-list.build.requested.v1",
   "run-autonomous-sourcing-cycle-v1",
+  "build-autonomous-sourcing-target-list-v1",
+]);
+
+/**
+ * The keys a build's background messages may carry: identifiers and versions
+ * only, so no company name, reason or Brain text can travel in them.
+ */
+export const buildEventPayloadKeys = Object.freeze([
+  "candidacyId",
+  "causationId",
+  "companyId",
+  "correlationId",
+  "outboxEventId",
+  "recordId",
+  "roleId",
+  "schemaVersion",
+]);
+export const buildJobInputKeys = Object.freeze([
+  "buildId",
+  "companyId",
+  "roleId",
+  "triggerKind",
 ]);
 
 export type TrialCommand =
   | { readonly command: "preview" }
   | { readonly command: "report"; readonly cycleId: string }
+  | { readonly command: "report-build"; readonly buildId: string }
   | { readonly command: "seed"; readonly commit: string };
 
 export function parseTrialArguments(
@@ -196,10 +227,19 @@ export function parseTrialArguments(
       ? Object.freeze({ command: "report", cycleId })
       : null;
   }
+  if (mode === "report-build") {
+    const [buildId, ...extra] = rest;
+    return buildId !== undefined &&
+      uuidPattern.test(buildId) &&
+      extra.length === 0
+      ? Object.freeze({ command: "report-build", buildId })
+      : null;
+  }
   return null;
 }
 
 export interface TrialReserves {
+  readonly agentBuildMicroUsd: number;
   readonly exaLookupMicroUsd: number;
   readonly exaSearchMicroUsd: number;
   readonly judgeAttemptMicroUsd: number;
@@ -207,25 +247,35 @@ export interface TrialReserves {
 }
 
 export interface TrialWorstCase {
-  readonly exaMicroUsd: number;
+  readonly agentMicroUsd: number;
+  readonly buildLookupsMicroUsd: number;
+  readonly buildMicroUsd: number;
+  readonly cycleLookupsMicroUsd: number;
+  readonly cycleMicroUsd: number;
   readonly judgeMicroUsd: number;
   readonly personaMicroUsd: number;
+  readonly searchesMicroUsd: number;
   readonly totalMicroUsd: number;
 }
 
 /**
- * What the cycle can spend if every call is charged at its reserve, the most the
- * doors let it count. One lookup and one search per company; every attempt of the
- * persona and the judge charged in full; the judge batches filled to their row
- * cap. Actual costs are read back from the database afterwards.
+ * What the build and the cycle can spend if every call is charged at its
+ * reserve, the most the doors let them count. The build: the one agent call at
+ * its reserve and one lookup for each of the most companies it may propose. The
+ * cycle: one lookup and one search per company; every attempt of the persona and
+ * the judge charged in full; the judge batches filled to their row cap. The
+ * doors also hold the build and the cycle together under the Role-month cap.
+ * Actual costs are read back from the database afterwards.
  */
 export function trialWorstCase(
   caps: TrialCaps,
   reserves: TrialReserves,
 ): TrialWorstCase {
-  const exaMicroUsd =
-    caps.companiesPerCycle *
-    (reserves.exaLookupMicroUsd + reserves.exaSearchMicroUsd);
+  const agentMicroUsd = reserves.agentBuildMicroUsd;
+  const buildLookupsMicroUsd = maximumBuildLookups * reserves.exaLookupMicroUsd;
+  const cycleLookupsMicroUsd =
+    caps.companiesPerCycle * reserves.exaLookupMicroUsd;
+  const searchesMicroUsd = caps.companiesPerCycle * reserves.exaSearchMicroUsd;
   const personaMicroUsd =
     caps.companiesPerCycle *
     maximumAttemptsPerCall *
@@ -235,21 +285,33 @@ export function trialWorstCase(
   );
   const judgeMicroUsd =
     batches * maximumAttemptsPerCall * reserves.judgeAttemptMicroUsd;
+  const buildMicroUsd = agentMicroUsd + buildLookupsMicroUsd;
+  const cycleMicroUsd =
+    cycleLookupsMicroUsd + searchesMicroUsd + personaMicroUsd + judgeMicroUsd;
   return Object.freeze({
-    exaMicroUsd,
+    agentMicroUsd,
+    buildLookupsMicroUsd,
+    buildMicroUsd,
+    cycleLookupsMicroUsd,
+    cycleMicroUsd,
     judgeMicroUsd,
     personaMicroUsd,
-    totalMicroUsd: exaMicroUsd + personaMicroUsd + judgeMicroUsd,
+    searchesMicroUsd,
+    totalMicroUsd: buildMicroUsd + cycleMicroUsd,
   });
 }
 
-/** The worst case stays under the cycle cap, then the Role-month cap, then the budget. */
+/**
+ * The cycle's worst case stays under the cycle cap, the build and the cycle
+ * together under the Role-month cap, and that cap under the budget.
+ */
 export function trialCapsAreOrdered(
   caps: TrialCaps,
   worstCase: TrialWorstCase,
 ): boolean {
   return (
-    worstCase.totalMicroUsd < caps.cycleCapMicroUsd &&
+    worstCase.cycleMicroUsd < caps.cycleCapMicroUsd &&
+    worstCase.totalMicroUsd < caps.monthlyRoleCapMicroUsd &&
     caps.cycleCapMicroUsd < caps.monthlyRoleCapMicroUsd &&
     caps.monthlyRoleCapMicroUsd < trialOwnerBudgetMicroUsd
   );
@@ -355,6 +417,7 @@ export interface PromptSnapshot {
 }
 
 const trialCapabilities = Object.freeze([
+  "autonomous_sourcing_target_companies",
   "autonomous_sourcing_persona",
   "autonomous_sourcing_judgement",
 ] as const);
@@ -438,8 +501,19 @@ export interface RawReport {
   readonly trialPolicyId: string | null;
 }
 
+export interface RawBuildReport {
+  readonly aiRuns: readonly Record<string, unknown>[];
+  readonly build: Record<string, unknown> | undefined;
+  readonly job: Record<string, unknown> | undefined;
+  readonly lookups: readonly Record<string, unknown>[];
+  readonly lookupTiming: Record<string, unknown> | undefined;
+  readonly outbox: Record<string, unknown> | undefined;
+  readonly proposals: readonly Record<string, unknown>[];
+}
+
 export interface TrialDatabase {
   readonly close: () => Promise<void>;
+  readonly readBuildReport: (buildId: string) => Promise<RawBuildReport | null>;
   readonly readPreview: () => Promise<PreviewSnapshot>;
   readonly readReport: (cycleId: string) => Promise<RawReport | null>;
   readonly seed: (memberId: string) => Promise<SeedResult>;
@@ -789,6 +863,185 @@ export async function reportTrial(
   return prepared.session.dispose() ? outcome : { failure: "cleanup_failed" };
 }
 
+function sortedKeys(value: unknown): readonly string[] {
+  if (!Array.isArray(value)) throw new Error("invalid_report_value");
+  return Object.freeze(value.map(text).sort());
+}
+
+function sameKeys(
+  found: readonly string[],
+  allowed: readonly string[],
+): boolean {
+  const expectedKeys = [...allowed].sort();
+  return (
+    found.length === expectedKeys.length &&
+    found.every((key, index) => key === expectedKeys[index])
+  );
+}
+
+function optionalFlag(value: unknown): boolean | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "boolean") throw new Error("invalid_report_value");
+  return value;
+}
+
+/**
+ * The build report holds identifiers, status codes, counts and micro-dollars
+ * only. It copies named columns out of the rows and counts proposals by their
+ * codes, so a proposal's name, domain or reason, and a Brain's text, cannot
+ * reach the output.
+ */
+export function projectBuildReport(buildId: string, raw: RawBuildReport) {
+  const buildRow = raw.build;
+  if (buildRow === undefined || raw.job === undefined)
+    throw new Error("invalid_report_value");
+  const proposals = raw.proposals;
+  const lookups = raw.lookups;
+  const timing = raw.lookupTiming ?? {};
+  const aiCalls = sum(raw.aiRuns, "calls");
+  const aiRunsMicroUsd = sum(raw.aiRuns, "costMicroUsd");
+  const aiCostMicroUsd = integer(buildRow.aiCostMicroUsd);
+  const lookupsMicroUsd = sum(lookups, "costMicroUsd");
+  const notConfirmedWithTarget = proposals
+    .filter(
+      (row) =>
+        optionalText(row.confirmationStatus) !== "confirmed" &&
+        row.hasTarget === true,
+    )
+    .reduce((total, row) => total + integer(row.count), 0);
+  const mostLookupsPerProposal = integer(timing.mostLookupsPerProposal ?? 0);
+  const payloadKeys = sortedKeys(raw.outbox?.payloadKeys ?? []);
+  const inputKeys = sortedKeys(raw.job.inputKeys);
+  const proposalsBeforeLookups = optionalFlag(
+    timing.proposalsSavedBeforeFirstLookup,
+  );
+  const costBeforeLookups = optionalFlag(timing.runSettledBeforeFirstLookup);
+  const buildMicroUsd = aiCostMicroUsd + lookupsMicroUsd;
+  return Object.freeze({
+    aiRuns: Object.freeze({
+      calls: aiCalls,
+      costMicroUsd: aiRunsMicroUsd,
+      costStatuses: tally(
+        raw.aiRuns.map((row) => ({
+          ...row,
+          costStatus: optionalText(row.costStatus) ?? "none",
+        })),
+        "costStatus",
+        "calls",
+      ),
+      errorCodes: tally(
+        raw.aiRuns
+          .filter((row) => optionalText(row.errorCode) !== null)
+          .map((row) => ({ ...row, errorCode: text(row.errorCode) })),
+        "errorCode",
+        "calls",
+      ),
+      inputTokens: sum(raw.aiRuns, "inputTokens"),
+      models: tally(raw.aiRuns, "model", "calls"),
+      outputTokens: sum(raw.aiRuns, "outputTokens"),
+      statuses: tally(raw.aiRuns, "status", "calls"),
+      toolCalls: sum(raw.aiRuns, "toolCalls"),
+    }),
+    build: Object.freeze({
+      aiCostMicroUsd,
+      aiRunId: optionalText(buildRow.aiRunId),
+      companiesCapForCycle: integer(buildRow.companiesPerCycle),
+      cycleStartOutcome: optionalText(buildRow.cycleStartOutcome),
+      errorCode: optionalText(buildRow.errorCode),
+      id: buildId,
+      jobRunId: text(buildRow.jobRunId),
+      monthlyCapMicroUsd: integer(buildRow.monthlyCapMicroUsd),
+      openCycleOnFinish: buildRow.openCycleOnFinish === true,
+      openedCycleId: optionalText(buildRow.openedCycleId),
+      promptVersionId: optionalText(buildRow.promptVersionId),
+      roleId: text(buildRow.roleId),
+      roleMonthSpendMicroUsd: integer(buildRow.roleMonthSpendMicroUsd),
+      status: text(buildRow.status),
+      triggerKind: text(buildRow.triggerKind),
+    }),
+    checks: Object.freeze({
+      backgroundMessagesHoldIdsOnly:
+        sameKeys(payloadKeys, buildEventPayloadKeys) &&
+        sameKeys(inputKeys, buildJobInputKeys),
+      costSettledBeforeAnyLookup: costBeforeLookups,
+      notConfirmedNeverATarget: notConfirmedWithTarget === 0,
+      oneAgentCallAtMost: aiCalls <= 1,
+      proposalsSavedBeforeAnyLookup: proposalsBeforeLookups,
+      atMostOneLookupPerProposal: mostLookupsPerProposal <= 1,
+      buildCostEqualsAgentRunCost: aiCostMicroUsd === aiRunsMicroUsd,
+    }),
+    job: Object.freeze({
+      errorCode: optionalText(raw.job.errorCode),
+      executionAttempts: integer(raw.job.executionAttempts),
+      inputKeys,
+      outboxPayloadKeys: payloadKeys,
+      status: text(raw.job.status),
+    }),
+    lookups: Object.freeze({
+      costMicroUsd: lookupsMicroUsd,
+      costReported: sum(lookups, "costReported"),
+      mostPerProposal: mostLookupsPerProposal,
+      statuses: tally(lookups, "status", "count"),
+      total: sum(lookups, "count"),
+    }),
+    proposals: Object.freeze({
+      confirmation: tally(proposals, "confirmationStatus", "count"),
+      dropCodes: tally(proposals, "dropCode", "count"),
+      exclusionsWritten: proposals
+        .filter((row) => row.hasExclusion === true)
+        .reduce((total, row) => total + integer(row.count), 0),
+      kinds: tally(proposals, "kind", "count"),
+      merge: tally(proposals, "mergeOutcome", "count"),
+      notConfirmedWithTarget,
+      total: sum(proposals, "count"),
+      withTarget: proposals
+        .filter((row) => row.hasTarget === true)
+        .reduce((total, row) => total + integer(row.count), 0),
+    }),
+    totals: Object.freeze({
+      agentUsd: usd(aiCostMicroUsd),
+      buildUsd: usd(buildMicroUsd),
+      lookupsUsd: usd(lookupsMicroUsd),
+    }),
+  });
+}
+
+export type BuildReport = ReturnType<typeof projectBuildReport>;
+
+export type BuildReportOutcome =
+  { readonly failure: string } | { readonly report: BuildReport };
+
+export async function reportBuildTrial(
+  dependencies: TrialDependencies,
+  buildId: string,
+): Promise<BuildReportOutcome> {
+  const prepared = dependencies.prepareSession();
+  if (!("session" in prepared)) return { failure: "topology_unavailable" };
+  let outcome: BuildReportOutcome;
+  try {
+    const topology = await dependencies.verifyTopology(
+      prepared.session.runtime,
+    );
+    if (!("state" in topology) || topology.state !== "ready") {
+      outcome = { failure: "topology_unavailable" };
+    } else {
+      const database = dependencies.createDatabase();
+      try {
+        const raw = await database.readBuildReport(buildId);
+        outcome =
+          raw === null
+            ? { failure: "build_not_found" }
+            : { report: projectBuildReport(buildId, raw) };
+      } finally {
+        await database.close();
+      }
+    }
+  } catch {
+    outcome = { failure: "report_failed" };
+  }
+  return prepared.session.dispose() ? outcome : { failure: "cleanup_failed" };
+}
+
 type Queryable = Pick<Client, "query">;
 
 async function readRows(
@@ -877,6 +1130,7 @@ export class PgTrialDatabase implements TrialDatabase {
              where change_reason = $1::text) as "trialPolicies",
            private.exa_variant_price_micro_usd('{"numResults": 5}'::pg_catalog.jsonb) as "exaLookup",
            private.autonomous_sourcing_search_reserve_micro_usd($2::integer) as "exaSearch",
+           private.autonomous_sourcing_build_reserve_micro_usd() as "agentBuild",
            private.autonomous_sourcing_persona_reserve_micro_usd() as "persona",
            private.autonomous_sourcing_judgement_reserve_micro_usd() as "judge"`,
         [trialPolicyReason, trialCaps.profilesPerCompany],
@@ -890,6 +1144,7 @@ export class PgTrialDatabase implements TrialDatabase {
         pendingOutbox: integer(counts.pendingOutbox),
         prompts: Object.freeze(rows),
         reserves: Object.freeze({
+          agentBuildMicroUsd: integer(counts.agentBuild),
           exaLookupMicroUsd: integer(counts.exaLookup),
           exaSearchMicroUsd: integer(counts.exaSearch),
           judgeAttemptMicroUsd: integer(counts.judge),
@@ -1022,11 +1277,13 @@ export class PgTrialDatabase implements TrialDatabase {
           trialPolicyReason,
         ],
       );
+      // Switched off: the Member switches it on from the web app, which asks for
+      // the build and, when the build ends, opens the first cycle.
       await this.#client.query(
         `insert into app.autonomous_sourcing_settings (
            role_id, enabled, monthly_cap_micro_usd, enabled_changed_by_member_id,
            enabled_changed_at, lock_version
-         ) values ($1::uuid, true, $2::bigint, $3::uuid, pg_catalog.now(), 1)`,
+         ) values ($1::uuid, false, $2::bigint, $3::uuid, pg_catalog.now(), 1)`,
         [roleId, trialCaps.monthlyRoleCapMicroUsd, memberId],
       );
       await this.#client.query("commit");
@@ -1158,6 +1415,152 @@ export class PgTrialDatabase implements TrialDatabase {
     }
   }
 
+  async readBuildReport(buildId: string): Promise<RawBuildReport | null> {
+    await this.#begin(true);
+    try {
+      const [build] = await readRows(
+        this.#client,
+        `select build_row.role_id::text as "roleId", build_row.status,
+           build_row.trigger_kind as "triggerKind",
+           build_row.error_code as "errorCode",
+           build_row.open_cycle_on_finish as "openCycleOnFinish",
+           build_row.cycle_start_outcome as "cycleStartOutcome",
+           build_row.opened_cycle_id::text as "openedCycleId",
+           build_row.ai_cost_micro_usd as "aiCostMicroUsd",
+           build_row.ai_run_id::text as "aiRunId",
+           build_row.prompt_version_id::text as "promptVersionId",
+           build_row.job_run_id::text as "jobRunId",
+           private.autonomous_sourcing_month_spend_micro_usd(build_row.role_id)
+             as "roleMonthSpendMicroUsd",
+           coalesce(setting_row.monthly_cap_micro_usd,
+             (select policy.monthly_role_cap_micro_usd
+                from private.current_autonomous_sourcing_policy() as policy))
+             as "monthlyCapMicroUsd",
+           (select policy.companies_per_cycle
+              from private.current_autonomous_sourcing_policy() as policy)
+             as "companiesPerCycle"
+         from app.autonomous_sourcing_target_list_builds as build_row
+         left join app.autonomous_sourcing_settings as setting_row
+           on setting_row.role_id = build_row.role_id
+         where build_row.id = $1::uuid`,
+        [buildId],
+      );
+      if (build === undefined) {
+        await this.#client.query("rollback");
+        return null;
+      }
+      const [job] = await readRows(
+        this.#client,
+        `select job_row.status::text as status, job_row.error_code as "errorCode",
+           job_row.execution_attempt_count as "executionAttempts",
+           (select coalesce(pg_catalog.array_agg(key_name order by key_name), '{}')
+              from pg_catalog.jsonb_object_keys(job_row.input_json) as key_name)
+             as "inputKeys"
+         from app.job_runs as job_row
+         join app.autonomous_sourcing_target_list_builds as build_row
+           on build_row.job_run_id = job_row.id
+         where build_row.id = $1::uuid`,
+        [buildId],
+      );
+      const [outbox] = await readRows(
+        this.#client,
+        `select (select coalesce(pg_catalog.array_agg(key_name order by key_name), '{}')
+                  from pg_catalog.jsonb_object_keys(event_row.payload_json) as key_name)
+                 as "payloadKeys"
+         from app.outbox_events as event_row
+         join app.job_runs as job_row on job_row.workflow_outbox_event_id = event_row.id
+         join app.autonomous_sourcing_target_list_builds as build_row
+           on build_row.job_run_id = job_row.id
+         where build_row.id = $1::uuid`,
+        [buildId],
+      );
+      const aiRuns = await readRows(
+        this.#client,
+        `select model, status::text as status, error_code as "errorCode",
+           cost_calculation_status as "costStatus",
+           pg_catalog.count(*)::bigint as calls,
+           coalesce(pg_catalog.sum(input_token_count), 0)::bigint as "inputTokens",
+           coalesce(pg_catalog.sum(output_token_count), 0)::bigint as "outputTokens",
+           coalesce(pg_catalog.sum(tool_call_count), 0)::bigint as "toolCalls",
+           coalesce(pg_catalog.sum(cost_micro_usd), 0)::bigint as "costMicroUsd"
+         from app.ai_runs
+         where capability = 'autonomous_sourcing_target_companies'
+           and idempotency_key = 'autonomous-sourcing-target-list:' || $1::text
+         group by model, status, error_code, cost_calculation_status`,
+        [buildId],
+      );
+      const proposals = await readRows(
+        this.#client,
+        `select kind, coalesce(confirmation_status, 'none') as "confirmationStatus",
+           coalesce(merge_outcome, 'none') as "mergeOutcome",
+           coalesce(drop_code, 'none') as "dropCode",
+           (target_company_id is not null) as "hasTarget",
+           (exclusion_id is not null) as "hasExclusion",
+           pg_catalog.count(*)::bigint as count
+         from app.autonomous_sourcing_target_proposals
+         where build_id = $1::uuid
+         group by kind, confirmation_status, merge_outcome, drop_code,
+           (target_company_id is not null), (exclusion_id is not null)`,
+        [buildId],
+      );
+      const lookups = await readRows(
+        this.#client,
+        `select lookup_row.status, pg_catalog.count(*)::bigint as count,
+           coalesce(pg_catalog.sum(lookup_row.cost_micro_usd), 0)::bigint as "costMicroUsd",
+           pg_catalog.count(*) filter (where lookup_row.cost_reported)::bigint as "costReported"
+         from app.autonomous_sourcing_company_lookups as lookup_row
+         join app.autonomous_sourcing_target_proposals as proposal_row
+           on proposal_row.id = lookup_row.proposal_id
+          and proposal_row.role_id = lookup_row.role_id
+         where proposal_row.build_id = $1::uuid
+         group by lookup_row.status`,
+        [buildId],
+      );
+      const [lookupTiming] = await readRows(
+        this.#client,
+        `with lookup_rows as (
+           select lookup_row.proposal_id, lookup_row.dispatched_at
+           from app.autonomous_sourcing_company_lookups as lookup_row
+           join app.autonomous_sourcing_target_proposals as proposal_row
+             on proposal_row.id = lookup_row.proposal_id
+            and proposal_row.role_id = lookup_row.role_id
+           where proposal_row.build_id = $1::uuid
+         ), first_lookup as (
+           select pg_catalog.min(dispatched_at) as at from lookup_rows
+         )
+         select
+           (select pg_catalog.max(per_proposal.total) from (
+              select pg_catalog.count(*) as total from lookup_rows group by proposal_id
+            ) as per_proposal) as "mostLookupsPerProposal",
+           (select pg_catalog.min(proposal_row.created_at)
+              from app.autonomous_sourcing_target_proposals as proposal_row
+              where proposal_row.build_id = $1::uuid) <= (select at from first_lookup)
+             as "proposalsSavedBeforeFirstLookup",
+           (select run_row.completed_at
+              from app.ai_runs as run_row
+              join app.autonomous_sourcing_target_list_builds as build_row
+                on build_row.ai_run_id = run_row.id
+              where build_row.id = $1::uuid
+                and run_row.cost_micro_usd is not null) <= (select at from first_lookup)
+             as "runSettledBeforeFirstLookup"`,
+        [buildId],
+      );
+      await this.#client.query("rollback");
+      return Object.freeze({
+        aiRuns,
+        build,
+        job,
+        lookups,
+        lookupTiming,
+        outbox,
+        proposals,
+      });
+    } catch (error) {
+      await this.#client.query("rollback").catch(() => undefined);
+      throw error;
+    }
+  }
+
   async close(): Promise<void> {
     await this.#client.end();
   }
@@ -1265,6 +1668,15 @@ export async function runAutonomousSourcingTrialCli(
         return 1;
       }
       write(JSON.stringify(outcome.seeded, null, 2));
+      return 0;
+    }
+    if (command.command === "report-build") {
+      const outcome = await reportBuildTrial(dependencies, command.buildId);
+      if ("failure" in outcome) {
+        writeError(`${failureMessage} Cause: ${outcome.failure}.`);
+        return 1;
+      }
+      write(JSON.stringify(outcome.report, null, 2));
       return 0;
     }
     const outcome = await reportTrial(dependencies, command.cycleId);
