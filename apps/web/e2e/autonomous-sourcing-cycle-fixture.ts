@@ -2013,3 +2013,549 @@ export async function readAutonomousSourcingMemberCompanyEvidence(
     });
   });
 }
+
+export const targetListBuildJobType =
+  "build-autonomous-sourcing-target-list-v1";
+
+export type AutonomousSourcingTargetListBuildFixture = Readonly<{
+  /** Approved and named one company, never switched on and never run: a story switches it on. */
+  switchOn: () => Promise<AutonomousSourcingRole>;
+  /**
+   * On, with a finished cycle and one listed company the Role Brain names. The
+   * build the story drives recommends that company again, one other, and a name
+   * Exa cannot confirm.
+   */
+  merge: () => Promise<
+    Readonly<{
+      names: Readonly<{
+        added: string;
+        listed: string;
+        unconfirmed: string;
+      }>;
+      role: AutonomousSourcingRole;
+    }>
+  >;
+  /** On, with a finished cycle and one listed company, for two Members pressing Refresh. */
+  race: () => Promise<AutonomousSourcingRole>;
+  /** On, with no cycle and no company: its build fails and leaves the list empty. */
+  failed: () => Promise<AutonomousSourcingRole>;
+  /**
+   * On, with a finished cycle and four listed companies: a pinned one, one a
+   * Member removed, a plain one and a name the build adds.
+   */
+  kept: () => Promise<
+    Readonly<{
+      names: Readonly<{
+        added: string;
+        pinned: string;
+        plain: string;
+        removed: string;
+      }>;
+      role: AutonomousSourcingRole;
+    }>
+  >;
+  /** On, with a finished cycle and one listed company, for the viewport checks. */
+  view: () => Promise<Readonly<{ name: string; role: AutonomousSourcingRole }>>;
+}>;
+
+/**
+ * The Roles of the shared Company for the target list build stories. A Role is
+ * made only when its story asks for it, because the Roles page lists every Role
+ * and the other stories load it. A switched-on Role is written as the other
+ * fixtures write it, with no build: a story asks for the build through the
+ * product, and `driveTargetListBuild` plays the worker.
+ */
+export function createAutonomousSourcingTargetListBuildFixture(
+  memberId: string,
+): AutonomousSourcingTargetListBuildFixture {
+  const once = <T>(
+    make: (owner: Client, companyId: string) => Promise<T>,
+  ): (() => Promise<T>) => {
+    let made: Promise<T> | undefined;
+    return () =>
+      (made ??= withMigrator(async (owner) => {
+        sharedCompany ??= insertCompany(owner, memberId, true);
+        const company = await sharedCompany.catch((error: unknown) => {
+          sharedCompany = undefined;
+          throw error;
+        });
+        return make(owner, company.companyId);
+      }));
+  };
+  const finishedRole = (
+    owner: Client,
+    companyId: string,
+    label: string,
+    names: readonly string[],
+  ) =>
+    insertRoleWithListedTargets(
+      owner,
+      memberId,
+      companyId,
+      label,
+      names,
+      "completed",
+    );
+
+  return Object.freeze({
+    switchOn: once(async (owner, companyId) => {
+      const role = await insertRole(
+        owner,
+        memberId,
+        companyId,
+        "Build Switch On Role",
+        "active",
+        "approved",
+      );
+      await addTargetCompanies(owner, memberId, role.roleId, [
+        "Aurora Synthetic",
+      ]);
+      return role;
+    }),
+    merge: once(async (owner, companyId) => {
+      const names = Object.freeze({
+        added: "Basalt Synthetic",
+        listed: "Aurora Synthetic",
+        unconfirmed: "Cinder Phantom",
+      });
+      const role = await finishedRole(owner, companyId, "Build Merge Role", [
+        names.listed,
+      ]);
+      return Object.freeze({ names, role: role.created });
+    }),
+    race: once(async (owner, companyId) => {
+      const role = await finishedRole(owner, companyId, "Build Race Role", [
+        "Dune Synthetic",
+      ]);
+      return role.created;
+    }),
+    failed: once(async (owner, companyId) => {
+      const role = await insertRole(
+        owner,
+        memberId,
+        companyId,
+        "Build Failed Role",
+        "active",
+        "approved",
+      );
+      await switchOn(owner, memberId, role.roleId);
+      return role;
+    }),
+    kept: once(async (owner, companyId) => {
+      const names = Object.freeze({
+        added: "Garnet Synthetic",
+        pinned: "Ember Synthetic",
+        plain: "Flint Synthetic",
+        removed: "Hazel Synthetic",
+      });
+      const role = await finishedRole(owner, companyId, "Build Kept Role", [
+        names.pinned,
+        names.plain,
+      ]);
+      await owner.query(
+        `update app.autonomous_sourcing_target_companies
+            set pinned = true, pinned_at = pg_catalog.now()
+          where id = $1::uuid`,
+        [role.targetIds[0]],
+      );
+      await insertListedTarget(owner, role.created.roleId, role.versionId, {
+        excluded: true,
+        name: names.removed,
+        ordinal: 3,
+        status: "queued",
+      });
+      return Object.freeze({ names, role: role.created });
+    }),
+    view: once(async (owner, companyId) => {
+      const name = "Indigo Synthetic";
+      const role = await finishedRole(owner, companyId, "Build View Role", [
+        name,
+      ]);
+      return Object.freeze({ name, role: role.created });
+    }),
+  });
+}
+
+/** The name, domain and provider identity a listed company has, for a build that recommends it again. */
+export async function readListedCompanyIdentity(
+  roleId: string,
+  name: string,
+): Promise<
+  Readonly<{ domain: string; name: string; providerCompanyId: string }>
+> {
+  return withMigrator(async (owner) => {
+    const found = await owner.query<{
+      domain: string;
+      providerCompanyId: string;
+    }>(
+      `select domain, provider_company_id as "providerCompanyId"
+         from app.autonomous_sourcing_target_companies
+        where role_id = $1::uuid and name = $2::text`,
+      [roleId, name],
+    );
+    const identity = found.rows[0];
+    if (identity === undefined) throw new Error("The company is not listed");
+    return Object.freeze({ ...identity, name });
+  });
+}
+
+export type TargetListBuildAnswer = Readonly<{
+  recommended: readonly Readonly<{
+    /** What the agent proposed. */
+    domain: string;
+    name: string;
+    reason: string;
+    /** What Exa answers for it: the company, or null when it knows no such company. */
+    confirmed: Readonly<{
+      domain: string;
+      name: string;
+      providerCompanyId: string;
+    }> | null;
+  }>[];
+}>;
+
+/**
+ * Turns the target company prompt on for `operation` alone and puts the row back
+ * exactly as it was, even when the operation throws. Migration 20261121073846
+ * seeds it inactive, so a real build ends `prompt_unavailable` until a later
+ * migration activates it. Lifecycle timestamps are one-way for every login, so
+ * both writes run with triggers off as the owner, as `withPromptInactive` does.
+ */
+async function withTargetCompaniesPromptActive<T>(
+  operation: () => Promise<T>,
+): Promise<T> {
+  const asOwnerWithoutTriggers = <R>(write: (owner: Client) => Promise<R>) =>
+    withMigrator(async (owner) => {
+      await owner.query("reset role");
+      await owner.query("set local session_replication_role = replica");
+      await owner.query("set local role provena_migrator");
+      return write(owner);
+    });
+  const previous = await asOwnerWithoutTriggers(async (owner) => {
+    const found = await owner.query<{
+      activated_at: string | null;
+      id: string;
+      retired_at: string | null;
+    }>(
+      `select id, activated_at::text as activated_at, retired_at::text as retired_at
+         from app.ai_prompt_versions
+        where capability = 'autonomous_sourcing_target_companies'
+          and version_number = 1`,
+    );
+    const lifecycle = found.rows[0];
+    if (lifecycle === undefined) throw new Error("The prompt is not seeded");
+    await owner.query(
+      `update app.ai_prompt_versions
+          set activated_at = pg_catalog.now(), retired_at = null
+        where id = $1::uuid`,
+      [lifecycle.id],
+    );
+    return lifecycle;
+  });
+  try {
+    return await operation();
+  } finally {
+    await asOwnerWithoutTriggers(async (owner) => {
+      await owner.query(
+        `update app.ai_prompt_versions
+            set activated_at = $2::timestamptz, retired_at = $3::timestamptz
+          where id = $1::uuid`,
+        [previous.id, previous.activated_at, previous.retired_at],
+      );
+    });
+  }
+}
+
+async function claimActiveTargetListBuild(
+  roleId: string,
+): Promise<Readonly<{ buildId: string; claimToken: string }>> {
+  return withMigrator(async (owner) => {
+    const found = await owner.query<{ id: string }>(
+      `select id from app.autonomous_sourcing_target_list_builds
+        where role_id = $1::uuid
+          and status in ('queued', 'researching', 'confirming')`,
+      [roleId],
+    );
+    const buildId = found.rows[0]?.id;
+    if (buildId === undefined) throw new Error("The Role has no active build");
+    const claimed = await owner.query<{ claim_token: string; outcome: string }>(
+      `select outcome, claim_token
+         from private.claim_autonomous_sourcing_target_list_build($1::uuid)`,
+      [buildId],
+    );
+    if (claimed.rows[0]?.outcome !== "claimed") {
+      throw new Error(`The build was not claimed: ${claimed.rows[0]?.outcome}`);
+    }
+    return Object.freeze({
+      buildId,
+      claimToken: claimed.rows[0].claim_token,
+    });
+  });
+}
+
+/**
+ * What the worker does with a Role's active build, by its real doors, called as
+ * the migrator: it claims the build, begins the one agent call, records the
+ * synthetic proposals, confirms each recommended company with one lookup the way
+ * Exa would answer it, and completes the build. Nothing leaves the database: the
+ * answer and the lookups are the story's own. The doors are fenced by the claim
+ * they hand out, so a story cannot settle a build it did not claim.
+ */
+export async function driveTargetListBuild(
+  roleId: string,
+  answer: TargetListBuildAnswer,
+): Promise<void> {
+  const { buildId, claimToken } = await claimActiveTargetListBuild(roleId);
+  await withTargetCompaniesPromptActive(async () => {
+    const aiRunId = await withMigrator(async (owner) => {
+      const begun = await owner.query<{ ai_run_id: string; outcome: string }>(
+        `select outcome, ai_run_id
+           from private.begin_autonomous_sourcing_target_list_research(
+             $1::uuid, $2::uuid)`,
+        [buildId, claimToken],
+      );
+      if (begun.rows[0]?.outcome !== "admitted") {
+        throw new Error(
+          `The agent call was not begun: ${begun.rows[0]?.outcome}`,
+        );
+      }
+      return begun.rows[0].ai_run_id;
+    });
+    await withMigrator(async (owner) => {
+      const recorded = await owner.query<{ outcome: string }>(
+        `select outcome from private.record_autonomous_sourcing_target_list_proposals(
+           $1::uuid, $2::uuid, 'succeeded', $3::jsonb, null, 1200, 800, 20000,
+           'calculated')`,
+        [
+          buildId,
+          aiRunId,
+          JSON.stringify({
+            antiPatternExclusions: [],
+            clientAffiliates: [],
+            droppedAntiPatterns: [],
+            recommended: answer.recommended.map((entry) => ({
+              domain: entry.domain,
+              name: entry.name,
+              reason: entry.reason,
+            })),
+          }),
+        ],
+      );
+      if (recorded.rows[0]?.outcome !== "recorded") {
+        throw new Error(
+          `The proposals were not recorded: ${recorded.rows[0]?.outcome}`,
+        );
+      }
+    });
+    for (const entry of answer.recommended) {
+      await withMigrator(async (owner) => {
+        const proposal = await owner.query<{ id: string }>(
+          `select id from app.autonomous_sourcing_target_proposals
+            where build_id = $1::uuid and kind = 'recommended' and name = $2::text`,
+          [buildId, entry.name],
+        );
+        const proposalId = proposal.rows[0]?.id;
+        if (proposalId === undefined)
+          throw new Error("The proposal is missing");
+        const begun = await owner.query<{ lookup_id: string; outcome: string }>(
+          `select outcome, lookup_id
+             from private.begin_autonomous_sourcing_proposal_lookup(
+               $1::uuid, $2::uuid, $3::uuid, null)`,
+          [buildId, claimToken, proposalId],
+        );
+        if (begun.rows[0]?.outcome !== "admitted") {
+          throw new Error(
+            `The lookup was not begun: ${begun.rows[0]?.outcome}`,
+          );
+        }
+        const settled = await owner.query<{ outcome: string }>(
+          `select outcome from private.record_autonomous_sourcing_target_lookup(
+             $1::uuid, $2::text, $3::text, $4::text, $5::text, 7000, false, null)`,
+          [
+            begun.rows[0].lookup_id,
+            entry.confirmed === null ? "unresolved" : "resolved",
+            entry.confirmed?.providerCompanyId ?? null,
+            entry.confirmed?.name ?? null,
+            entry.confirmed?.domain ?? null,
+          ],
+        );
+        if (settled.rows[0]?.outcome !== "recorded") {
+          throw new Error(
+            `The lookup was not recorded: ${settled.rows[0]?.outcome}`,
+          );
+        }
+      });
+    }
+    await withMigrator(async (owner) => {
+      const completed = await owner.query<{ outcome: string }>(
+        `select outcome from private.complete_autonomous_sourcing_target_list_build(
+           $1::uuid, $2::uuid)`,
+        [buildId, claimToken],
+      );
+      if (completed.rows[0]?.outcome !== "completed") {
+        throw new Error(
+          `The build was not completed: ${completed.rows[0]?.outcome}`,
+        );
+      }
+    });
+  });
+}
+
+/** A worker that claims the Role's active build and ends it with `errorCode`, as it does when the agent cannot answer. */
+export async function driveFailedTargetListBuild(
+  roleId: string,
+  errorCode: string,
+): Promise<void> {
+  const { buildId, claimToken } = await claimActiveTargetListBuild(roleId);
+  await withMigrator(async (owner) => {
+    const failed = await owner.query<{ outcome: string }>(
+      `select outcome from private.fail_autonomous_sourcing_target_list_build(
+         $1::uuid, $2::uuid, $3::text)`,
+      [buildId, claimToken, errorCode],
+    );
+    if (failed.rows[0]?.outcome !== "failed") {
+      throw new Error(`The build was not failed: ${failed.rows[0]?.outcome}`);
+    }
+  });
+}
+
+export type AutonomousSourcingTargetListBuildEvidence = Readonly<{
+  auditActions: readonly string[];
+  builds: readonly Readonly<{
+    aiCostMicroUsd: number;
+    cycleStartOutcome: string | null;
+    errorCode: string | null;
+    openCycleOnFinish: boolean;
+    openedCycle: boolean;
+    status: string;
+    trigger: string;
+  }>[];
+  jobRuns: readonly Readonly<{
+    jobType: string;
+    status: string;
+    workloadLane: string;
+  }>[];
+  lookups: number;
+  outboxEvents: readonly Readonly<{
+    eventType: string;
+    payloadKeys: readonly string[];
+  }>[];
+  /** Each company of the Role by name: its flags and the groups of its sources. */
+  targets: readonly Readonly<{
+    groups: readonly string[];
+    name: string;
+    pinned: boolean;
+    removed: boolean;
+  }>[];
+}>;
+
+/** What the builds of a Role wrote, for a story to prove and for refusals to leave unchanged. */
+export async function readAutonomousSourcingTargetListBuildEvidence(
+  roleId: string,
+): Promise<AutonomousSourcingTargetListBuildEvidence> {
+  return withMigrator(async (owner) => {
+    const builds = await owner.query<{
+      aiCostMicroUsd: string;
+      cycleStartOutcome: string | null;
+      errorCode: string | null;
+      openCycleOnFinish: boolean;
+      openedCycle: boolean;
+      status: string;
+      trigger: string;
+    }>(
+      `select ai_cost_micro_usd::text as "aiCostMicroUsd",
+              cycle_start_outcome as "cycleStartOutcome", error_code as "errorCode",
+              open_cycle_on_finish as "openCycleOnFinish",
+              (opened_cycle_id is not null) as "openedCycle", status,
+              trigger_kind as trigger
+         from app.autonomous_sourcing_target_list_builds
+        where role_id = $1::uuid order by created_at, id`,
+      [roleId],
+    );
+    const jobRuns = await owner.query<{
+      jobType: string;
+      status: string;
+      workloadLane: string;
+    }>(
+      `select job_row.job_type as "jobType", job_row.status::text as status,
+              job_row.workload_lane as "workloadLane"
+         from app.job_runs as job_row
+         join app.autonomous_sourcing_target_list_builds as build_row
+           on build_row.job_run_id = job_row.id
+        where build_row.role_id = $1::uuid
+        order by build_row.created_at, build_row.id`,
+      [roleId],
+    );
+    const outbox = await owner.query<{
+      eventType: string;
+      payloadKeys: string[];
+    }>(
+      `select event_row.event_type as "eventType",
+              array(select key from pg_catalog.jsonb_object_keys(event_row.payload_json) as key
+                order by key) as "payloadKeys"
+         from app.outbox_events as event_row
+         join app.autonomous_sourcing_target_list_builds as build_row
+           on build_row.id = event_row.aggregate_id
+        where build_row.role_id = $1::uuid
+        order by build_row.created_at, build_row.id`,
+      [roleId],
+    );
+    const audit = await owner.query<{ action: string }>(
+      `select audit_row.action from app.audit_events as audit_row
+         join app.autonomous_sourcing_target_list_builds as build_row
+           on build_row.id = audit_row.resource_id
+        where build_row.role_id = $1::uuid
+          and audit_row.resource_type = 'autonomous_sourcing_target_list_build'
+        order by audit_row.occurred_at, audit_row.recorded_at`,
+      [roleId],
+    );
+    const lookups = await owner.query<{ count: string }>(
+      `select count(*)::text as count
+         from app.autonomous_sourcing_company_lookups where role_id = $1::uuid`,
+      [roleId],
+    );
+    const targets = await owner.query<{
+      groups: string[];
+      name: string;
+      pinned: boolean;
+      removed: boolean;
+    }>(
+      `select target_row.name, target_row.pinned,
+              (target_row.removed_at is not null) as removed,
+              array(select distinct source_row.source_group
+                      from app.autonomous_sourcing_target_company_sources as source_row
+                     where source_row.target_company_id = target_row.id
+                     order by source_row.source_group) as groups
+         from app.autonomous_sourcing_target_companies as target_row
+        where target_row.role_id = $1::uuid
+        order by target_row.name`,
+      [roleId],
+    );
+    return Object.freeze({
+      auditActions: Object.freeze(audit.rows.map((row) => row.action)),
+      builds: Object.freeze(
+        builds.rows.map((row) =>
+          Object.freeze({
+            ...row,
+            aiCostMicroUsd: Number(row.aiCostMicroUsd),
+          }),
+        ),
+      ),
+      jobRuns: Object.freeze(jobRuns.rows.map((row) => Object.freeze(row))),
+      lookups: Number(lookups.rows[0]?.count ?? "0"),
+      outboxEvents: Object.freeze(
+        outbox.rows.map((row) =>
+          Object.freeze({
+            ...row,
+            payloadKeys: Object.freeze(row.payloadKeys),
+          }),
+        ),
+      ),
+      targets: Object.freeze(
+        targets.rows.map((row) =>
+          Object.freeze({ ...row, groups: Object.freeze(row.groups) }),
+        ),
+      ),
+    });
+  });
+}

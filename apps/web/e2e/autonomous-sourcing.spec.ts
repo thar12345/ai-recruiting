@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test as authenticatedTest } from "./authenticated-test";
+import { readAutonomousSourcingTargetListBuildEvidence } from "./autonomous-sourcing-cycle-fixture";
 import {
   archiveRole,
   clearCompanyBrainVersion,
@@ -149,6 +150,17 @@ test.describe("autonomous sourcing under Beta", () => {
       lockVersion: 1,
       outboxEvents: 0,
     });
+    // Switching on also asks for the list build, keyed to the build and not the
+    // Role, so the Role's own outbox count above stays zero.
+    const queued = await readAutonomousSourcingTargetListBuildEvidence(roleId);
+    expect(queued.builds).toMatchObject([
+      { openCycleOnFinish: true, status: "queued", trigger: "switch_on" },
+    ]);
+    expect(queued.outboxEvents).toHaveLength(1);
+    expect(queued.jobRuns).toHaveLength(1);
+    expect(queued.auditActions).toEqual([
+      "autonomous_sourcing.target_list_build_requested",
+    ]);
 
     await toggle(page, reloaded);
     await expect(reloaded).not.toBeChecked();
@@ -164,6 +176,10 @@ test.describe("autonomous sourcing under Beta", () => {
       lockVersion: 2,
       outboxEvents: 0,
     });
+    // Switching off leaves the queued build for the worker to end.
+    expect(
+      (await readAutonomousSourcingTargetListBuildEvidence(roleId)).builds,
+    ).toHaveLength(1);
   });
 
   test("refuses to switch on a Role whose Role Brain lost its approval after the page loaded", async ({
