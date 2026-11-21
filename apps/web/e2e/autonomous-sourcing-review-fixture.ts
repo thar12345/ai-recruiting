@@ -301,7 +301,7 @@ async function insertJudgedPerson(
  * the given people judged by that cycle. Each person is judged the given number
  * of minutes ago, so the Role's order does not depend on the clock.
  */
-async function insertReviewRole(
+export async function insertReviewRole(
   owner: Client,
   memberId: string,
   company: Readonly<{ companyId: string }>,
