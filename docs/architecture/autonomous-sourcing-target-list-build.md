@@ -89,9 +89,9 @@ company does not waste the paid call:
   `normalizeCompanyWebsiteDomain`.
 - An entry whose name, reason or relation is unusable, or that is malformed, is dropped.
   Whitespace in a name or a reason is collapsed.
-- The first of a repeated company stands, by normalized name or by domain. The client's affiliates and the
-  anti-pattern exclusions take a place before the recommendations, so a company that is both excluded and
-  recommended stays excluded.
+- The first of a repeated company stands, by normalized name or by domain. Places are taken in a fixed order:
+  the client's affiliates, then the anti-pattern exclusions, then the recommendations. So a company that is both
+  excluded and recommended stays excluded, and the answer fails closed.
 - A list over its limit keeps its first entries. An anti-pattern that was not sent goes to `droppedAntiPatterns`.
 - The whole answer fails only when it is not an object with the three lists, or when any recommendation's
   reason mentions age or gender (`output_invalid`, `protected_attribute`).
