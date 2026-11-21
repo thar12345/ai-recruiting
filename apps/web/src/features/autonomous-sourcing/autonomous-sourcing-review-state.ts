@@ -27,6 +27,8 @@ export type AutonomousSourcingReviewCardView = Readonly<{
   headline: string | null;
   linkedinUrl: string | null;
   verdict: AutonomousSourcingReviewVerdict;
+  /** True for a person the judge turned away, drawn into the reviewer sample. */
+  rejectSample: boolean;
   /** One sentence, as the judge wrote it. */
   reason: string;
   mustHaves: readonly AutonomousSourcingReviewMustHaveView[];
@@ -48,6 +50,8 @@ export type AutonomousSourcingReviewDecidedView = Readonly<{
   /** ISO time. */
   decidedAt: string;
   decidedByName: string;
+  /** True when the decision was on a person the judge turned away. */
+  rejectSample: boolean;
   /** True for a rejection that can still be approved. */
   canApprove: boolean;
 }>;
@@ -59,6 +63,8 @@ export type AutonomousSourcingReviewView = Readonly<{
   waitingCount: number;
   strongCount: number;
   maybeCount: number;
+  /** Judge rejections drawn into the reviewer sample, among the waiting cards. */
+  rejectSampleCount: number;
   suppressedCount: number;
   inPipelineCount: number;
   truncated: boolean;

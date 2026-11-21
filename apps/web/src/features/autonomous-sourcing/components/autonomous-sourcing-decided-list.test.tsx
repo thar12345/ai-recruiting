@@ -56,6 +56,32 @@ describe("AutonomousSourcingDecidedList", () => {
     ).toBeInTheDocument();
   });
 
+  it("labels a decision on a person the judge turned away", () => {
+    renderWithIntl(
+      <AutonomousSourcingDecidedList
+        decided={[
+          decidedView({ rejectSample: true }),
+          decidedView({
+            decisionId: "00000000-0000-4000-8000-000000000402",
+            fullName: "Grace Hopper",
+            resultId: "00000000-0000-4000-8000-000000000303",
+          }),
+        ]}
+        onSubmit={vi.fn()}
+        pending={false}
+        roleId={roleId}
+      />,
+    );
+
+    const [sampled, queued] = screen.getAllByRole("listitem");
+    expect(
+      within(sampled!).getByText(copy.aiRejected, { exact: true }),
+    ).toBeInTheDocument();
+    expect(
+      within(queued!).queryByText(copy.aiRejected),
+    ).not.toBeInTheDocument();
+  });
+
   it("links an approval to the Role's Ready pool and offers no change of mind", () => {
     renderWithIntl(
       <AutonomousSourcingDecidedList

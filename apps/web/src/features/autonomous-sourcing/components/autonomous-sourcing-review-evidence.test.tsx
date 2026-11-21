@@ -36,6 +36,32 @@ describe("AutonomousSourcingReviewEvidence", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
+  it("labels a drawn judge rejection in words, with the reason it is shown", () => {
+    renderWithIntl(
+      <AutonomousSourcingReviewEvidence
+        card={cardView({ rejectSample: true, verdict: "no" })}
+      />,
+    );
+
+    const section = screen
+      .getByRole("heading", { name: copy.judgeVerdict })
+      .closest("section")!;
+    expect(
+      within(section).getByText(copy.aiRejected, { exact: true }),
+    ).toBeVisible();
+    expect(
+      within(section).getByText(copy.aiRejectedHint, { exact: true }),
+    ).toBeVisible();
+    expect(within(section).getByText(copy.verdict.no)).toBeInTheDocument();
+  });
+
+  it("does not label a person the judge queued as AI rejected", () => {
+    renderWithIntl(<AutonomousSourcingReviewEvidence card={cardView()} />);
+
+    expect(screen.queryByText(copy.aiRejected)).not.toBeInTheDocument();
+    expect(screen.queryByText(copy.aiRejectedHint)).not.toBeInTheDocument();
+  });
+
   it("reads every must-have with its reading and its quoted evidence", () => {
     renderWithIntl(<AutonomousSourcingReviewEvidence card={cardView()} />);
 

@@ -43,6 +43,7 @@ describe("toAutonomousSourcingReviewView", () => {
           },
         ],
         reason: "Meets the first must-have and the second is not stated.",
+        rejectSample: false,
         resultId,
         verdict: "strong",
       },
@@ -62,6 +63,7 @@ describe("toAutonomousSourcingReviewView", () => {
         summary: {
           inPipelineCount: 0,
           maybeCount: 1,
+          rejectSampleCount: 0,
           strongCount: 1,
           suppressedCount: 0,
           truncated: false,
@@ -74,6 +76,42 @@ describe("toAutonomousSourcingReviewView", () => {
     expect(view.cards.map((card) => card.verdict)).toEqual(["strong", "maybe"]);
   });
 
+  it("marks a drawn judge rejection and counts the drawn ones, after the strong card", () => {
+    const view = toAutonomousSourcingReviewView(
+      roleId,
+      applicationQueue({
+        cards: [
+          applicationCard({ resultId, verdict: "strong" }),
+          applicationCard({
+            rejectSample: true,
+            resultId: secondResultId,
+            verdict: "no",
+          }),
+        ],
+        decided: [applicationDecided({ rejectSample: true })],
+        summary: {
+          inPipelineCount: 0,
+          maybeCount: 0,
+          rejectSampleCount: 1,
+          strongCount: 1,
+          suppressedCount: 0,
+          truncated: false,
+          waitingCount: 2,
+        },
+      }),
+      now,
+    );
+
+    expect(view.cards.map((card) => [card.verdict, card.rejectSample])).toEqual(
+      [
+        ["strong", false],
+        ["no", true],
+      ],
+    );
+    expect(view.rejectSampleCount).toBe(1);
+    expect(view.decided[0]?.rejectSample).toBe(true);
+  });
+
   it("carries the counts and says which UTC day the durations are measured to", () => {
     const view = toAutonomousSourcingReviewView(
       roleId,
@@ -81,6 +119,7 @@ describe("toAutonomousSourcingReviewView", () => {
         summary: {
           inPipelineCount: 3,
           maybeCount: 4,
+          rejectSampleCount: 51,
           strongCount: 5,
           suppressedCount: 2,
           truncated: true,
@@ -94,6 +133,7 @@ describe("toAutonomousSourcingReviewView", () => {
       asOfUtc: "2026-11-20",
       inPipelineCount: 3,
       maybeCount: 4,
+      rejectSampleCount: 51,
       roleId,
       strongCount: 5,
       suppressedCount: 2,
@@ -132,6 +172,7 @@ describe("toAutonomousSourcingReviewView", () => {
         fullName: "Ada Byron",
         note: null,
         quickPicks: ["wrong_level"],
+        rejectSample: false,
         resultId: secondResultId,
       },
       {
@@ -143,6 +184,7 @@ describe("toAutonomousSourcingReviewView", () => {
         fullName: "Ada Byron",
         note: "Strong trajectory",
         quickPicks: ["great_fit"],
+        rejectSample: false,
         resultId,
       },
     ]);
@@ -157,6 +199,7 @@ describe("toAutonomousSourcingReviewView", () => {
         summary: {
           inPipelineCount: 0,
           maybeCount: 0,
+          rejectSampleCount: 0,
           strongCount: 0,
           suppressedCount: 0,
           truncated: false,

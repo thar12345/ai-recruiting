@@ -5656,6 +5656,7 @@
           "description": "People the judge found worth a look for this Role, strongest first. Approving puts a person in the Role's Ready pool. Nothing is sent.",
           "waiting": "{count, plural, one {# person is waiting for your decision.} other {# people are waiting for your decision.}}",
           "mix": "{strong, number, integer} strong, {maybe, number, integer} maybe.",
+          "rejectSamples": "{count, plural, one {# AI-rejected person is included as a check.} other {# AI-rejected people are included as a check.}}",
           "truncated": "Showing the first {count, number, integer}. The rest follow as you decide.",
           "suppressed": "{count, plural, one {# person on the do-not-contact list isn't shown.} other {# people on the do-not-contact list aren't shown.}}",
           "inPipeline": "{count, plural, one {# person already in the pipeline isn't shown.} other {# people already in the pipeline aren't shown.}}",
@@ -5665,6 +5666,8 @@
           },
           "cardLabel": "Next person to review",
           "judgeVerdict": "Judge's verdict",
+          "aiRejected": "AI rejected",
+          "aiRejectedHint": "The judge turned this person away. A few are shown each cycle so you can catch one it got wrong.",
           "verdict": {
             "strong": "Strong match",
             "maybe": "Maybe",

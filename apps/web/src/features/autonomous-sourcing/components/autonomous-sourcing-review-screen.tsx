@@ -86,6 +86,11 @@ export function AutonomousSourcingReviewScreen({
             {t("mix", { maybe: view.maybeCount, strong: view.strongCount })}
           </p>
         )}
+        {view.rejectSampleCount === 0 ? null : (
+          <p className="type-body text-muted-foreground">
+            {t("rejectSamples", { count: view.rejectSampleCount })}
+          </p>
+        )}
         {view.truncated ? (
           <p className="type-body text-muted-foreground">
             {t("truncated", { count: view.cards.length })}

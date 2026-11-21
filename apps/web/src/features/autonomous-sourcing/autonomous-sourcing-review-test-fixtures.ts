@@ -52,6 +52,7 @@ export function applicationCard(
       photoUrl: null,
     },
     reason: "Meets the first must-have and the second is not stated.",
+    rejectSample: false,
     resultId,
     search: {
       personaVersionId: "00000000-0000-4000-8000-000000000601",
@@ -76,6 +77,7 @@ export function applicationDecided(
     fullName: "Ada Byron",
     note: null,
     quickPicks: ["wrong_level"],
+    rejectSample: false,
     resultId: secondResultId,
     ...overrides,
   };
@@ -90,6 +92,7 @@ export function applicationQueue(
     summary: {
       inPipelineCount: 0,
       maybeCount: 0,
+      rejectSampleCount: 0,
       strongCount: 1,
       suppressedCount: 0,
       truncated: false,
@@ -123,6 +126,7 @@ export function cardView(
       },
     ],
     reason: "Meets the first must-have and the second is not stated.",
+    rejectSample: false,
     resultId,
     verdict: "strong",
     ...overrides,
@@ -141,6 +145,7 @@ export function decidedView(
     fullName: "Ada Byron",
     note: null,
     quickPicks: ["wrong_level"],
+    rejectSample: false,
     resultId: secondResultId,
     ...overrides,
   };
@@ -155,6 +160,7 @@ export function reviewView(
     decided: [],
     inPipelineCount: 0,
     maybeCount: 0,
+    rejectSampleCount: 0,
     roleId,
     strongCount: 1,
     suppressedCount: 0,

@@ -72,6 +72,9 @@ export function AutonomousSourcingDecidedList({
                   <Icon aria-hidden="true" />
                   {t(decisionKey)}
                 </Badge>
+                {entry.rejectSample ? (
+                  <Badge variant="outline">{t("aiRejected")}</Badge>
+                ) : null}
               </div>
               {entry.quickPicks.length === 0 ? null : (
                 <p className="type-body break-words">

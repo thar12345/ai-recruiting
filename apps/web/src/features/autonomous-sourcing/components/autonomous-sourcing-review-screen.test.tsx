@@ -94,6 +94,59 @@ describe("AutonomousSourcingReviewScreen", () => {
     expect(screen.queryByText("Maybe Person")).not.toBeInTheDocument();
   });
 
+  it("says how many AI-rejected people are included as a check, only when there are some", () => {
+    const { rerender } = renderWithIntl(
+      <AutonomousSourcingReviewScreen
+        view={reviewView({
+          cards: [
+            cardView(),
+            cardView({
+              fullName: "Judged Out",
+              rejectSample: true,
+              resultId: secondResultId,
+              verdict: "no",
+            }),
+          ],
+          rejectSampleCount: 2,
+          waitingCount: 3,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText("2 AI-rejected people are included as a check."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1 strong, 0 maybe.")).toBeInTheDocument();
+
+    rerender(
+      <AutonomousSourcingReviewScreen
+        view={reviewView({ rejectSampleCount: 1, waitingCount: 2 })}
+      />,
+    );
+    expect(
+      screen.getByText("1 AI-rejected person is included as a check."),
+    ).toBeInTheDocument();
+
+    rerender(<AutonomousSourcingReviewScreen view={reviewView()} />);
+    expect(screen.queryByText(/AI-rejected/u)).not.toBeInTheDocument();
+  });
+
+  it("labels the AI-rejected person at the front of the queue", () => {
+    renderWithIntl(
+      <AutonomousSourcingReviewScreen
+        view={reviewView({
+          cards: [cardView({ rejectSample: true, verdict: "no" })],
+          rejectSampleCount: 1,
+          strongCount: 0,
+          waitingCount: 1,
+        })}
+      />,
+    );
+
+    expect(screen.getByText(copy.aiRejected, { exact: true })).toBeVisible();
+    expect(screen.getByText(copy.aiRejectedHint)).toBeVisible();
+  });
+
   it("says who was left out and when the list was cut", () => {
     renderWithIntl(
       <AutonomousSourcingReviewScreen

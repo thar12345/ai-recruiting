@@ -38,7 +38,9 @@ const verdictBadge = {
  * What the judge said about the person: the verdict and its one-sentence reason,
  * a reading with its quoted evidence for every must-have, any warning sign it
  * found, and which company's search found them. Every reading and verdict is a
- * word as well as a colour and an icon.
+ * word as well as a colour and an icon. A person the judge turned away, drawn
+ * into the reviewer sample, says so in words beside the verdict and in a visible
+ * sentence, so the Member knows why a "no" is here.
  */
 export function AutonomousSourcingReviewEvidence({
   card,
@@ -49,11 +51,21 @@ export function AutonomousSourcingReviewEvidence({
     <div className="flex min-w-0 flex-col gap-4">
       <section className="flex min-w-0 flex-col gap-2">
         <h4 className="type-section-title">{t("judgeVerdict")}</h4>
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <Badge size="lg" variant={verdictBadge[card.verdict]}>
             {t(`verdict.${card.verdict}`)}
           </Badge>
+          {card.rejectSample ? (
+            <Badge size="lg" variant="outline">
+              {t("aiRejected")}
+            </Badge>
+          ) : null}
         </div>
+        {card.rejectSample ? (
+          <p className="type-body break-words text-muted-foreground">
+            {t("aiRejectedHint")}
+          </p>
+        ) : null}
         <p className="type-reading break-words">{card.reason}</p>
       </section>
 

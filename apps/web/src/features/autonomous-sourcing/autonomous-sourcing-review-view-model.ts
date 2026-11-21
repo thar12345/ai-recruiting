@@ -4,8 +4,8 @@ import type { AutonomousSourcingReviewView } from "./autonomous-sourcing-review-
 
 /**
  * Projects the queue into what the page draws. The database already orders the
- * cards, strong first and then the oldest judgement, so the order is kept as it
- * came. Dates become ISO text so the view can cross to a client component.
+ * cards, strong first, then maybe, then the drawn judge rejections, each by the
+ * oldest judgement, so the order is kept as it came. Dates become ISO text so the view can cross to a client component.
  */
 export function toAutonomousSourcingReviewView(
   roleId: string,
@@ -45,6 +45,7 @@ export function toAutonomousSourcingReviewView(
             ),
           ),
           reason: card.reason,
+          rejectSample: card.rejectSample,
           resultId: card.resultId,
           verdict: card.verdict,
         }),
@@ -61,12 +62,14 @@ export function toAutonomousSourcingReviewView(
           fullName: entry.fullName,
           note: entry.note,
           quickPicks: entry.quickPicks,
+          rejectSample: entry.rejectSample,
           resultId: entry.resultId,
         }),
       ),
     ),
     inPipelineCount: summary.inPipelineCount,
     maybeCount: summary.maybeCount,
+    rejectSampleCount: summary.rejectSampleCount,
     roleId,
     strongCount: summary.strongCount,
     suppressedCount: summary.suppressedCount,
