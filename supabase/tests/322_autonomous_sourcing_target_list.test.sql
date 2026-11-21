@@ -470,7 +470,7 @@ select is(pg_temp.try_src('mentioned', 'Named in the Role Brain', 1, 'target-1',
   ', ai_run_id', ', pg_catalog.gen_random_uuid()'),
   'autonomous_sourcing_target_company_sources_mentioned_check',
   'a mentioned source is never an AI recommendation');
-select is(pg_temp.try_src('member', 'Added by a Member', 1, null),
+select is(pg_temp.try_src('other', 'Added by someone', 1, null),
   'autonomous_sourcing_target_company_sources_group_check', 'an unknown group is refused');
 select is(pg_temp.try_src('market', '   ', 1, null),
   'autonomous_sourcing_target_company_sources_reason_check', 'a blank reason is refused');
@@ -499,8 +499,9 @@ select is(pg_temp.try_src('market', 'Named by the market again', 2, null),
 select is(pg_temp.q($q$select pg_catalog.string_agg(
     coalesce(private.autonomous_sourcing_target_group_rank(listed.source_group)::text, '-'),
     ',' order by listed.n)
-  from (values (1, 'mentioned'), (2, 'recommended'), (3, 'market'), (4, 'member')) as listed(n, source_group)$q$),
-  '1,2,3,-', 'the groups rank mentioned, recommended, market, and a group outside the list has no rank');
+  from (values (1, 'mentioned'), (2, 'member'), (3, 'recommended'), (4, 'market'), (5, 'other'))
+    as listed(n, source_group)$q$),
+  '1,2,3,4,-', 'the groups rank mentioned, member, recommended, market, and a group outside the list has no rank');
 
 select pg_temp.add_target(101, 35, 'Alpha', 'mentioned');
 select pg_temp.add_target(102, 35, 'Bravo', 'mentioned');

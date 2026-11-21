@@ -795,9 +795,18 @@ describe("schema compatibility", () => {
     // not_found, which the worker already treats as handled. The worker behaves the
     // same against the earlier schema, so its minimum and the ledger floor stay
     // put. The web minimum moves because the new web build needs the doors.
-    expect(MAX_SCHEMA_REVISION).toBe("20261120212413");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261120212413");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261120034822");
+    // The Member company check adds a web door the new web build calls, four worker
+    // doors the new confirmation function calls, helpers no runtime calls, a value
+    // on two closed group lists, and replaced bodies that keep every signature,
+    // result shape and outcome set (the record door and the month spend also count
+    // a lookup with no cycle, and the target list door lists a Role with no cycle).
+    // The one loosened column is the lookup's cycle, the one new check binds a
+    // column no deployed writer sets, and a member company exists only after the new
+    // web build writes one, so the ledger floor stays put. Both runtime minimums move
+    // because each runtime now calls a door that exists only from this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121004532");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121004532");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121004532");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
