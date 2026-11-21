@@ -1,4 +1,9 @@
-import { BuildingIcon, CircleAlertIcon, PowerOffIcon } from "lucide-react";
+import {
+  BuildingIcon,
+  CircleAlertIcon,
+  LoaderCircleIcon,
+  PowerOffIcon,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -29,6 +34,7 @@ import { AutonomousSourcingCompanyEdits } from "./autonomous-sourcing-company-ed
 import { AutonomousSourcingCompanyRowMenu } from "./autonomous-sourcing-company-row-menu";
 import { AutonomousSourcingCycleRefresher } from "./autonomous-sourcing-cycle-refresher";
 import { AutonomousSourcingExclusionSection } from "./autonomous-sourcing-exclusion-section";
+import { AutonomousSourcingTargetListBuildStatus } from "./autonomous-sourcing-target-list-build-status";
 
 function Status({
   company,
@@ -175,17 +181,27 @@ function Rows({
   );
 }
 
+const emptyCopy = {
+  buildFailed: "buildFailed",
+  building: "building",
+  none: "empty",
+  noCompanies: "noCompanies",
+  off: "engineOff",
+} as const satisfies Record<AutonomousSourcingCompaniesEmptyKey, string>;
+
 function EmptyState({
   emptyKey,
 }: Readonly<{ emptyKey: AutonomousSourcingCompaniesEmptyKey }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
-  const copy =
+  const copy = emptyCopy[emptyKey];
+  const Icon =
     emptyKey === "off"
-      ? "engineOff"
-      : emptyKey === "none"
-        ? "empty"
-        : "noCompanies";
-  const Icon = emptyKey === "off" ? PowerOffIcon : BuildingIcon;
+      ? PowerOffIcon
+      : emptyKey === "building"
+        ? LoaderCircleIcon
+        : emptyKey === "buildFailed"
+          ? CircleAlertIcon
+          : BuildingIcon;
   return (
     <Empty>
       <EmptyHeader>
@@ -204,7 +220,9 @@ function EmptyState({
  * planner takes them, each with a menu to pin, unpin, exclude, remove or restore
  * it, and below them the Role's exclusion list. A Member can add a company from
  * the dialog above the list; the page refreshes while a company a Member added is
- * still being checked, so the row and the dialog follow Exa's answer. Pinned,
+ * still being checked or the list is being built, so the row, the dialog and the
+ * build status follow the worker. The build status and its Refresh button sit
+ * above the list in every state. Pinned,
  * removed and excluded are words, group, reason and status are text, so no
  * meaning rests on colour. The Add company dialog and the exclusion list are drawn
  * in every state the page can be in, including no companies and the engine off. A
@@ -229,7 +247,10 @@ export function AutonomousSourcingCompanyList({
     );
   }
 
-  const { companies, emptyKey, enabled, exclusions, truncated } = state.view;
+  const { buildPanel, companies, emptyKey, enabled, exclusions, truncated } =
+    state.view;
+  const building =
+    buildPanel.status === "loaded" && buildPanel.build?.key === "running";
   const checking = companies.some(
     (company) =>
       company.addedByMember &&
@@ -240,7 +261,11 @@ export function AutonomousSourcingCompanyList({
 
   return (
     <AutonomousSourcingCompanyEdits roleId={roleId}>
-      <AutonomousSourcingCycleRefresher active={checking} />
+      <AutonomousSourcingCycleRefresher active={checking || building} />
+      <AutonomousSourcingTargetListBuildStatus
+        panel={buildPanel}
+        roleId={roleId}
+      />
       <div>
         <AutonomousSourcingAddCompanyDialog
           companies={companies}

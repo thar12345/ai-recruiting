@@ -1,5 +1,12 @@
-import type { AutonomousSourcingTargetStatusReason } from "@provena/application";
-import type { AutonomousSourcingTargetSourceGroup } from "@provena/domain";
+import type {
+  AutonomousSourcingTargetListRefreshBlocker,
+  AutonomousSourcingTargetStatusReason,
+} from "@provena/application";
+import type {
+  AutonomousSourcingTargetListBuildCycleStartOutcome,
+  AutonomousSourcingTargetListBuildErrorCode,
+  AutonomousSourcingTargetSourceGroup,
+} from "@provena/domain";
 
 import type {
   AutonomousSourcingCompanyExclusionView,
@@ -81,9 +88,61 @@ export type AutonomousSourcingAddedCompanyOutcomeKey =
   | "removed"
   | "excluded";
 
-/** Why the page has no companies to list. Autonomous sourcing being off wins. */
+/**
+ * How the Role's latest build of the list reads. A build that is queued,
+ * researching or confirming is `running`; one that ended is `built` or `failed`.
+ */
+export type AutonomousSourcingTargetListBuildKey =
+  "running" | "built" | "failed";
+
+/** What the latest build did with the names the agent proposed, as counts. */
+export type AutonomousSourcingTargetListBuildCountsView = Readonly<{
+  added: number;
+  /** Companies that were already listed, so only a reason was added. */
+  merged: number;
+  /** Names Exa did not confirm, or whose answer is unknown. */
+  notConfirmed: number;
+  /** Names the build ended before it could check. */
+  notChecked: number;
+  /** Companies the agent had excluded, which were not listed. */
+  excluded: number;
+}>;
+
+export type AutonomousSourcingTargetListBuildSummaryView = Readonly<{
+  key: AutonomousSourcingTargetListBuildKey;
+  /** When the build was asked for, as an ISO 8601 time. */
+  requestedAt: string;
+  /** When it ended, as an ISO 8601 time; null while it runs. */
+  completedAt: string | null;
+  /** Set for `failed` only. */
+  errorCode: AutonomousSourcingTargetListBuildErrorCode | null;
+  /** What the first cycle did when the build ended; null when it was not asked to. */
+  cycleStartOutcome: AutonomousSourcingTargetListBuildCycleStartOutcome | null;
+  counts: AutonomousSourcingTargetListBuildCountsView;
+}>;
+
+/**
+ * The build panel above the list. A failed read is `unavailable`, shown as an
+ * alert beside the list, never as a missing build and never as a hidden list.
+ */
+export type AutonomousSourcingTargetListBuildPanelView =
+  | Readonly<{ status: "unavailable" }>
+  | Readonly<{
+      status: "loaded";
+      /** Null when the Role has never had a build. */
+      build: AutonomousSourcingTargetListBuildSummaryView | null;
+      refresh: Readonly<{
+        allowed: boolean;
+        blocker: AutonomousSourcingTargetListRefreshBlocker | null;
+      }>;
+    }>;
+
+/**
+ * Why the page has no companies to list. Autonomous sourcing being off wins, then
+ * a build in progress, then a failed one.
+ */
 export type AutonomousSourcingCompaniesEmptyKey =
-  "off" | "none" | "noCompanies";
+  "off" | "building" | "buildFailed" | "none" | "noCompanies";
 
 /** What the Companies page shows. Serialisable, for client components. */
 export type AutonomousSourcingCompaniesView = Readonly<{
@@ -97,6 +156,8 @@ export type AutonomousSourcingCompaniesView = Readonly<{
   truncated: boolean;
   /** The Role's exclusion list, shown whether or not any company is listed. */
   exclusions: AutonomousSourcingExclusionSectionView;
+  /** The latest build of the list and the Refresh button's state. */
+  buildPanel: AutonomousSourcingTargetListBuildPanelView;
 }>;
 
 /** Unavailable is never drawn as an empty list: an honest empty list is a ready view with an empty key. */

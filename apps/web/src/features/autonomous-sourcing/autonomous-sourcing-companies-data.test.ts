@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
   loadAutonomousSourcingExclusions: vi.fn(),
   loadAutonomousSourcingTargetList: vi.fn(),
+  loadAutonomousSourcingTargetListBuild: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -34,6 +35,11 @@ const view = {
   enabled: true,
   pauseReason: null,
   truncated: false,
+};
+const noBuild = {
+  build: null,
+  outcome: "loaded",
+  refresh: { allowed: true, blocker: null },
 };
 const exclusionsView = {
   exclusions: [
@@ -66,7 +72,10 @@ describe("loadAutonomousSourcingCompaniesData", () => {
       close: mocks.close,
       loadAutonomousSourcingExclusions: mocks.loadAutonomousSourcingExclusions,
       loadAutonomousSourcingTargetList: mocks.loadAutonomousSourcingTargetList,
+      loadAutonomousSourcingTargetListBuild:
+        mocks.loadAutonomousSourcingTargetListBuild,
     });
+    mocks.loadAutonomousSourcingTargetListBuild.mockResolvedValue(noBuild);
     mocks.loadAutonomousSourcingExclusions.mockResolvedValue({
       outcome: "loaded",
       view: exclusionsView,
@@ -86,6 +95,11 @@ describe("loadAutonomousSourcingCompaniesData", () => {
     await expect(loadAutonomousSourcingCompaniesData(roleId)).resolves.toEqual({
       status: "ready",
       view: {
+        buildPanel: {
+          build: null,
+          refresh: { allowed: true, blocker: null },
+          status: "loaded",
+        },
         companies: [],
         cycleNumber: null,
         emptyKey: "none",
@@ -117,6 +131,12 @@ describe("loadAutonomousSourcingCompaniesData", () => {
     );
     expect(
       mocks.loadAutonomousSourcingExclusions,
+    ).toHaveBeenCalledExactlyOnceWith(
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+    );
+    expect(
+      mocks.loadAutonomousSourcingTargetListBuild,
     ).toHaveBeenCalledExactlyOnceWith(
       { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
       roleId,
@@ -221,6 +241,67 @@ describe("loadAutonomousSourcingCompaniesData", () => {
       status: "unavailable",
     });
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("shows the list with an unavailable build panel when only the build read failed", async () => {
+    mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingTargetListBuild.mockRejectedValue(
+      new Error("down"),
+    );
+
+    await expect(
+      loadAutonomousSourcingCompaniesData(roleId),
+    ).resolves.toMatchObject({
+      status: "ready",
+      view: { buildPanel: { status: "unavailable" }, emptyKey: "none" },
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("carries the running build into the view and names an empty list by it", async () => {
+    mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingTargetListBuild.mockResolvedValue({
+      build: {
+        aiCostMicroUsd: 0,
+        buildId: "00000000-0000-4000-8000-000000000501",
+        completedAt: null,
+        counts: {
+          added: 0,
+          confirmed: 0,
+          exclusionsAdded: 0,
+          exclusionsSkipped: 0,
+          merged: 0,
+          notChecked: 0,
+          notConfirmed: 0,
+          recommended: 0,
+          uncertain: 0,
+        },
+        cycleStartOutcome: null,
+        errorCode: null,
+        exaCostMicroUsd: 0,
+        requestedAt: new Date("2026-11-21T10:00:00Z"),
+        status: "researching",
+        triggerKind: "switch_on",
+      },
+      outcome: "loaded",
+      refresh: { allowed: true, blocker: null },
+    });
+
+    await expect(
+      loadAutonomousSourcingCompaniesData(roleId),
+    ).resolves.toMatchObject({
+      status: "ready",
+      view: {
+        buildPanel: { build: { key: "running" }, status: "loaded" },
+        emptyKey: "building",
+      },
+    });
   });
 
   it("reports a Role that does not exist as not found", async () => {

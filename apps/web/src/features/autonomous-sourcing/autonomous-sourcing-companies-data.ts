@@ -3,6 +3,8 @@ import "server-only";
 import {
   loadAutonomousSourcingExclusions,
   loadAutonomousSourcingTargetList,
+  loadAutonomousSourcingTargetListBuild,
+  type LoadAutonomousSourcingTargetListBuildPortResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -19,9 +21,11 @@ const roleIdSchema = z.uuid();
 
 /**
  * One Role's target companies in the planner's order, with the exclusions that
- * cover them and the whole exclusion list. Memoised for the request. A failed read
- * of either is `unavailable`, never an empty list, and a Role that does not exist,
- * or an id that is not a Role id, is `not_found`.
+ * cover them, the whole exclusion list and the latest build of the list. Memoised
+ * for the request. A failed read of the list or the exclusions is `unavailable`,
+ * never an empty list. A failed read of the build only is an alert in its panel
+ * beside the list: the list is never hidden because a status could not be read. A
+ * Role that does not exist, or an id that is not a Role id, is `not_found`.
  */
 export const loadAutonomousSourcingCompaniesData = cache(
   async (roleId: string): Promise<AutonomousSourcingCompaniesState> => {
@@ -39,6 +43,7 @@ export const loadAutonomousSourcingCompaniesData = cache(
     let exclusions: Awaited<
       ReturnType<typeof loadAutonomousSourcingExclusions>
     >;
+    let build: LoadAutonomousSourcingTargetListBuildPortResult | null = null;
     try {
       database = createDatabase(loadWebServerConfig().databaseUrl, {
         runtime: "web",
@@ -53,6 +58,15 @@ export const loadAutonomousSourcingCompaniesData = cache(
         memberActor,
         parsedRoleId.data,
       );
+      try {
+        build = await loadAutonomousSourcingTargetListBuild(
+          database,
+          memberActor,
+          parsedRoleId.data,
+        );
+      } catch {
+        build = null;
+      }
     } catch {
       return Object.freeze({ status: "unavailable" });
     } finally {
@@ -73,7 +87,11 @@ export const loadAutonomousSourcingCompaniesData = cache(
     }
     return Object.freeze({
       status: "ready",
-      view: toAutonomousSourcingCompaniesView(list.view, exclusions.view),
+      view: toAutonomousSourcingCompaniesView(
+        list.view,
+        exclusions.view,
+        build,
+      ),
     });
   },
 );

@@ -1,3 +1,5 @@
+import type { AutonomousSourcingTargetListRefreshBlocker } from "@provena/application";
+
 /**
  * Why an edit of a company was not stored: a request the menu could not have
  * made, the list changing under the Member (another Member edited the company,
@@ -66,3 +68,28 @@ export type AutonomousSourcingAddCompanyActionState =
 export const idleAutonomousSourcingAddCompanyActionState = Object.freeze({
   status: "idle",
 } as const satisfies AutonomousSourcingAddCompanyActionState);
+
+/**
+ * Why a Refresh was not accepted: a request the button could not have made, a Role
+ * that no longer exists, a key the Member already used for another request, the
+ * database being out of reach, or the reason the Role cannot build its list now.
+ */
+export type AutonomousSourcingRefreshErrorCode =
+  | "invalid"
+  | "not_found"
+  | "conflict"
+  | "unavailable"
+  | AutonomousSourcingTargetListRefreshBlocker;
+
+/**
+ * `running` is a build that was already in flight: the Member's press found it
+ * instead of starting a second one.
+ */
+export type AutonomousSourcingRefreshActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "error"; code: AutonomousSourcingRefreshErrorCode }>
+  | Readonly<{ status: "success"; running: boolean }>;
+
+export const idleAutonomousSourcingRefreshActionState = Object.freeze({
+  status: "idle",
+} as const satisfies AutonomousSourcingRefreshActionState);

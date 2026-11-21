@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
   removeAutonomousSourcingTarget: vi.fn(),
+  requestAutonomousSourcingTargetListBuild: vi.fn(),
   requireActiveMember: vi.fn(),
   restoreAutonomousSourcingTarget: vi.fn(),
   revalidatePath: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("@/lib/auth/require-member", () => ({
 import {
   addAutonomousSourcingCompanyAction,
   pinAutonomousSourcingCompanyAction,
+  refreshAutonomousSourcingTargetListAction,
   removeAutonomousSourcingCompanyAction,
   restoreAutonomousSourcingCompanyAction,
 } from "./autonomous-sourcing-company-actions";
@@ -641,6 +643,195 @@ describe("the add company action", () => {
     mocks.close.mockRejectedValueOnce(new Error("synthetic close failure"));
     await expect(
       addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+});
+
+describe("the refresh action", () => {
+  const refreshFields = {
+    idempotencyKey: "00000000-0000-4000-8000-000000000207",
+    roleId: fields.roleId,
+  };
+  const outbox = "00000000-0000-4000-8000-000000000402";
+  const requested = {
+    buildId: "00000000-0000-4000-8000-000000000501",
+    outboxEventId: outbox,
+    outcome: "requested",
+    wasReplayed: false,
+  };
+
+  function refreshForm(overrides: Readonly<Record<string, string>> = {}) {
+    const submitted = new FormData();
+    for (const [key, value] of Object.entries({
+      ...refreshFields,
+      ...overrides,
+    })) {
+      submitted.set(key, value);
+    }
+    return submitted;
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.requireActiveMember.mockResolvedValue(actor);
+    mocks.loadWebServerConfig.mockReturnValue({
+      databaseUrl: "postgresql://synthetic-only",
+    });
+    mocks.createDatabase.mockReturnValue({
+      close: mocks.close,
+      requestAutonomousSourcingTargetListBuild:
+        mocks.requestAutonomousSourcingTargetListBuild,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.redirect.mockImplementation((destination: string) => {
+      throw new Error(`REDIRECT:${destination}`);
+    });
+    mocks.requestAutonomousSourcingTargetListBuild.mockResolvedValue(requested);
+  });
+
+  it("sends the Role and the key with the authenticated Member pair, wakes the dispatcher and refreshes the page", async () => {
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
+    ).resolves.toEqual({ running: false, status: "success" });
+    expect(
+      mocks.requestAutonomousSourcingTargetListBuild,
+    ).toHaveBeenCalledExactlyOnceWith({
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+      idempotencyKey: refreshFields.idempotencyKey,
+      roleId: refreshFields.roleId,
+    });
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledExactlyOnceWith({
+      correlationId:
+        mocks.requestAutonomousSourcingTargetListBuild.mock.calls[0]![0]
+          .correlationId,
+      outboxEventId: outbox,
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith(path);
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports a build already running, and wakes nothing for it", async () => {
+    mocks.requestAutonomousSourcingTargetListBuild.mockResolvedValue({
+      ...requested,
+      outcome: "running",
+    });
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
+    ).resolves.toEqual({ running: true, status: "success" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).toHaveBeenCalledOnce();
+  });
+
+  it("reports a replay as success and wakes nothing again", async () => {
+    mocks.requestAutonomousSourcingTargetListBuild.mockResolvedValue({
+      ...requested,
+      outcome: "replayed",
+      wasReplayed: true,
+    });
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
+    ).resolves.toEqual({ running: false, status: "success" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["company_brain_missing", "company_brain_missing", true],
+    ["idempotency_conflict", "conflict", false],
+    ["invalid_request", "invalid", false],
+    ["monthly_cap_reached", "monthly_cap_reached", true],
+    ["not_enabled", "not_enabled", true],
+    ["paused", "paused", true],
+    ["role_brain_not_approved", "role_brain_not_approved", true],
+    ["role_inactive", "role_inactive", true],
+    ["role_not_found", "not_found", true],
+  ] as const)(
+    "maps the %s refusal to %s and refreshes only when the page was behind",
+    async (outcome, code, refreshes) => {
+      mocks.requestAutonomousSourcingTargetListBuild.mockResolvedValue({
+        buildId: null,
+        outboxEventId: null,
+        outcome,
+        wasReplayed: false,
+      });
+      await expect(
+        refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
+      ).resolves.toEqual({ code, status: "error" });
+      expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).toHaveBeenCalledTimes(refreshes ? 1 : 0);
+    },
+  );
+
+  it("refuses a form with a missing, repeated, extra or malformed field before any database call", async () => {
+    const repeated = refreshForm();
+    repeated.append("roleId", fields.roleId);
+    const extra = refreshForm();
+    extra.set("actorMemberId", actor.id);
+    const missing = new FormData();
+    missing.set("roleId", fields.roleId);
+    for (const submitted of [
+      repeated,
+      extra,
+      missing,
+      refreshForm({ roleId: "not-a-uuid" }),
+      refreshForm({ idempotencyKey: "not-a-uuid" }),
+    ]) {
+      await expect(
+        refreshAutonomousSourcingTargetListAction(idle, submitted),
+      ).resolves.toEqual({ code: "invalid", status: "error" });
+    }
+    expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("ignores framework fields", async () => {
+    const submitted = refreshForm();
+    submitted.set("$ACTION_ID_synthetic", "1");
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, submitted),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("preserves the authentication redirect before any database access", async () => {
+    mocks.requireActiveMember.mockRejectedValue(new Error("REDIRECT:/sign-in"));
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
+    ).rejects.toThrow("REDIRECT:/sign-in");
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("redirects a Member the database no longer knows, after closing the handle", async () => {
+    mocks.requestAutonomousSourcingTargetListBuild.mockResolvedValue({
+      buildId: null,
+      outboxEventId: null,
+      outcome: "actor_forbidden",
+      wasReplayed: false,
+    });
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
+    ).rejects.toThrow("REDIRECT:/not-authorized");
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports a command exception as unavailable and wakes nothing", async () => {
+    mocks.requestAutonomousSourcingTargetListBuild.mockRejectedValue(
+      new Error("down"),
+    );
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps confirmed truth when revalidation throws or close fails", async () => {
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("revalidation unavailable");
+    });
+    mocks.close.mockRejectedValueOnce(new Error("synthetic close failure"));
+    await expect(
+      refreshAutonomousSourcingTargetListAction(idle, refreshForm()),
     ).resolves.toMatchObject({ status: "success" });
   });
 });

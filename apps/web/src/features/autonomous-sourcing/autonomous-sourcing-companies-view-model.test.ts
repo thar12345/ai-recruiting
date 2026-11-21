@@ -1,13 +1,16 @@
 import type {
   AutonomousSourcingExclusion,
   AutonomousSourcingExclusionsView,
+  AutonomousSourcingTargetListBuildView,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
+  LoadAutonomousSourcingTargetListBuildPortResult,
 } from "@provena/application";
 import { describe, expect, it } from "vitest";
 
 import {
   addedCompanyOutcomeOf,
+  toAutonomousSourcingBuildPanelView,
   toAutonomousSourcingCompaniesView as projectCompaniesView,
 } from "./autonomous-sourcing-companies-view-model";
 
@@ -54,10 +57,55 @@ const noExclusions: AutonomousSourcingExclusionsView = {
   matches: [],
   truncated: false,
 };
+const noBuild: LoadAutonomousSourcingTargetListBuildPortResult = {
+  build: null,
+  outcome: "loaded",
+  refresh: { allowed: true, blocker: null },
+};
 const toAutonomousSourcingCompaniesView = (
   list: AutonomousSourcingTargetListView,
   exclusions: AutonomousSourcingExclusionsView = noExclusions,
-) => projectCompaniesView(list, exclusions);
+  build: LoadAutonomousSourcingTargetListBuildPortResult | null = noBuild,
+) => projectCompaniesView(list, exclusions, build);
+
+function build(
+  overrides: Partial<AutonomousSourcingTargetListBuildView> = {},
+): AutonomousSourcingTargetListBuildView {
+  return {
+    aiCostMicroUsd: 190_000,
+    buildId: id(70),
+    completedAt: new Date("2026-11-21T10:05:00Z"),
+    counts: {
+      added: 2,
+      confirmed: 3,
+      exclusionsAdded: 1,
+      exclusionsSkipped: 2,
+      merged: 1,
+      notChecked: 1,
+      notConfirmed: 2,
+      recommended: 7,
+      uncertain: 1,
+    },
+    cycleStartOutcome: "opened",
+    errorCode: null,
+    exaCostMicroUsd: 28_000,
+    requestedAt: new Date("2026-11-21T10:00:00Z"),
+    status: "completed",
+    triggerKind: "switch_on",
+    ...overrides,
+  };
+}
+const loadedBuild = (
+  value: AutonomousSourcingTargetListBuildView | null,
+  refresh: Extract<
+    LoadAutonomousSourcingTargetListBuildPortResult,
+    { outcome: "loaded" }
+  >["refresh"] = { allowed: true, blocker: null },
+): LoadAutonomousSourcingTargetListBuildPortResult => ({
+  build: value,
+  outcome: "loaded",
+  refresh,
+});
 
 function exclusion(
   overrides: Partial<AutonomousSourcingExclusion> = {},
@@ -133,6 +181,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
       listView([company()], { pauseReason: "queue_full" }),
     );
     expect(Object.keys(projected).sort()).toEqual([
+      "buildPanel",
       "companies",
       "cycleNumber",
       "emptyKey",
@@ -557,5 +606,138 @@ describe("a company a Member added", () => {
       ).companies[0]!;
       expect(addedCompanyOutcomeOf(covered)).toBe("excluded");
     });
+  });
+});
+
+describe("the build panel", () => {
+  it("reads a finished build as counts and ISO times, with uncertain names counted as not confirmed", () => {
+    const panel = toAutonomousSourcingBuildPanelView(loadedBuild(build()));
+    expect(panel).toEqual({
+      build: {
+        completedAt: "2026-11-21T10:05:00.000Z",
+        counts: {
+          added: 2,
+          excluded: 1,
+          merged: 1,
+          notChecked: 1,
+          notConfirmed: 3,
+        },
+        cycleStartOutcome: "opened",
+        errorCode: null,
+        key: "built",
+        requestedAt: "2026-11-21T10:00:00.000Z",
+      },
+      refresh: { allowed: true, blocker: null },
+      status: "loaded",
+    });
+  });
+
+  it("reads a queued, researching and confirming build as running, and a failed one with its code", () => {
+    for (const status of ["queued", "researching", "confirming"] as const) {
+      expect(
+        toAutonomousSourcingBuildPanelView(
+          loadedBuild(
+            build({ completedAt: null, cycleStartOutcome: null, status }),
+          ),
+        ),
+      ).toMatchObject({ build: { completedAt: null, key: "running" } });
+    }
+    expect(
+      toAutonomousSourcingBuildPanelView(
+        loadedBuild(
+          build({
+            cycleStartOutcome: "no_target_companies",
+            errorCode: "prompt_unavailable",
+            status: "failed",
+          }),
+        ),
+      ),
+    ).toMatchObject({
+      build: {
+        cycleStartOutcome: "no_target_companies",
+        errorCode: "prompt_unavailable",
+        key: "failed",
+      },
+    });
+  });
+
+  it("carries the Refresh state, and reads a Role with no build", () => {
+    expect(
+      toAutonomousSourcingBuildPanelView(
+        loadedBuild(null, { allowed: false, blocker: "monthly_cap_reached" }),
+      ),
+    ).toEqual({
+      build: null,
+      refresh: { allowed: false, blocker: "monthly_cap_reached" },
+      status: "loaded",
+    });
+  });
+
+  it("reads a failed read and a refusal as unavailable, never as no build", () => {
+    expect(toAutonomousSourcingBuildPanelView(null)).toEqual({
+      status: "unavailable",
+    });
+    for (const outcome of ["actor_forbidden", "role_not_found"] as const) {
+      expect(toAutonomousSourcingBuildPanelView({ outcome })).toEqual({
+        status: "unavailable",
+      });
+    }
+  });
+
+  it("names an empty list by the build: building, failed, or the cycle's own state", () => {
+    const empty = (
+      read: LoadAutonomousSourcingTargetListBuildPortResult | null,
+      overrides: Partial<AutonomousSourcingTargetListView> = {},
+    ) =>
+      toAutonomousSourcingCompaniesView(
+        listView([], overrides),
+        noExclusions,
+        read,
+      ).emptyKey;
+    expect(
+      empty(
+        loadedBuild(
+          build({
+            completedAt: null,
+            cycleStartOutcome: null,
+            status: "researching",
+          }),
+        ),
+      ),
+    ).toBe("building");
+    expect(
+      empty(
+        loadedBuild(build({ errorCode: "provider_timeout", status: "failed" })),
+      ),
+    ).toBe("buildFailed");
+    expect(empty(loadedBuild(build()), { cycleNumber: 1 })).toBe("noCompanies");
+    expect(empty(loadedBuild(null), { cycleNumber: null })).toBe("none");
+    expect(empty(null, { cycleNumber: null })).toBe("none");
+    // The switch wins over every build, and a list with companies has no empty key.
+    expect(
+      empty(
+        loadedBuild(
+          build({
+            completedAt: null,
+            cycleStartOutcome: null,
+            status: "queued",
+          }),
+        ),
+        { enabled: false },
+      ),
+    ).toBe("off");
+    expect(
+      toAutonomousSourcingCompaniesView(
+        listView([company()]),
+        noExclusions,
+        loadedBuild(
+          build({
+            completedAt: null,
+            cycleStartOutcome: null,
+            status: "queued",
+          }),
+        ),
+      ).emptyKey,
+    ).toBeNull();
   });
 });

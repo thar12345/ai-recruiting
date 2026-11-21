@@ -10,6 +10,7 @@ vi.mock(
   () => ({
     addAutonomousSourcingCompanyAction: vi.fn(),
     pinAutonomousSourcingCompanyAction: vi.fn(),
+    refreshAutonomousSourcingTargetListAction: vi.fn(),
     removeAutonomousSourcingCompanyAction: vi.fn(),
     restoreAutonomousSourcingCompanyAction: vi.fn(),
   }),
@@ -64,6 +65,11 @@ function ready(
   return {
     status: "ready",
     view: {
+      buildPanel: {
+        build: null,
+        refresh: { allowed: true, blocker: null },
+        status: "loaded",
+      },
       companies: [company()],
       cycleNumber: 2,
       emptyKey: null,
@@ -312,6 +318,8 @@ describe("AutonomousSourcingCompanyList", () => {
   it.each([
     ["none", copy.empty],
     ["off", copy.engineOff],
+    ["building", copy.building],
+    ["buildFailed", copy.buildFailed],
     ["noCompanies", copy.noCompanies],
   ] as const)("explains an empty list for %s", (emptyKey, text) => {
     renderWithIntl(
@@ -577,8 +585,38 @@ describe("AutonomousSourcingCompanyList", () => {
       <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
     );
 
-    const status = screen.getByRole("status");
-    expect(status).toBeEmptyDOMElement();
+    const empty = screen
+      .getAllByRole("status")
+      .filter((region) => region.childElementCount === 0);
+    expect(empty).toHaveLength(1);
+    expect(empty[0]).toBeEmptyDOMElement();
+  });
+
+  describe("the list build", () => {
+    it("shows the build status and an active Refresh button", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList roleId={roleId} state={full} />,
+      );
+
+      expect(
+        screen.getByRole("heading", { name: copy.build.heading }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: copy.refresh.button }),
+      ).toBeEnabled();
+    });
+
+    it("keeps the list when the build read failed and says so in an alert", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({ buildPanel: { status: "unavailable" } })}
+        />,
+      );
+
+      expect(screen.getByRole("alert")).toBeVisible();
+      expect(screen.getByRole("table")).toBeVisible();
+    });
   });
 
   describe("exclusions", () => {
@@ -706,6 +744,8 @@ describe("AutonomousSourcingCompanyList", () => {
     it.each([
       ["none", copy.empty],
       ["off", copy.engineOff],
+      ["building", copy.building],
+      ["buildFailed", copy.buildFailed],
       ["noCompanies", copy.noCompanies],
     ] as const)(
       "draws the Exclusions section when the list is empty for %s",

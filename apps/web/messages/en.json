@@ -5323,7 +5323,7 @@
           "cycle_active": "A cycle is already running for this Role.",
           "sourcing_search_active": "A sourcing search is running for this Role. A cycle can start when it finishes.",
           "monthly_cap_reached": "This Role has reached its monthly spending limit, so a cycle can't start.",
-          "no_target_companies": "The approved Role Brain names no target companies, so a cycle has nothing to look up."
+          "no_target_companies": "The list has no company yet: the approved Role Brain names none, and none has been recommended or added. Press Refresh on the Companies page, or add a company."
         },
         "errors": {
           "invalid": "That request couldn't be read. Reload the page and try again.",
@@ -5378,7 +5378,7 @@
           },
           "empty": {
             "title": "No companies yet",
-            "description": "Add a company, or start a cycle to build the list from the target companies in the approved Role Brain."
+            "description": "The list is built when a cycle starts, from the approved Role Brain and the agent's recommendations. You can add a company yourself now."
           },
           "engineOff": {
             "title": "Autonomous sourcing is off",
@@ -5386,7 +5386,7 @@
           },
           "noCompanies": {
             "title": "No companies planned",
-            "description": "The latest cycle listed no company. Check that the approved Role Brain names target companies."
+            "description": "The latest cycle listed no company. Press Refresh to have the agent recommend some, or add a company yourself."
           },
           "unavailable": {
             "title": "Companies unavailable",
@@ -5518,6 +5518,79 @@
               "reason": "Reason (optional)",
               "reasonHint": "Shown with the company on this page. Up to 500 characters.",
               "submit": "Exclude company"
+            }
+          },
+          "building": {
+            "title": "Building the list…",
+            "description": "The agent is proposing companies and Exa is confirming each one. This page updates when the build ends."
+          },
+          "buildFailed": {
+            "title": "The list is empty",
+            "description": "The build that recommends companies didn't finish, and no company is listed yet. Press Refresh to try again, or add a company yourself."
+          },
+          "build": {
+            "heading": "List build",
+            "none": "The list hasn't been built from recommendations yet.",
+            "running": "Building the list. Started {time}.",
+            "built": "Built {time}: {added, number, integer} added, {merged, number, integer} already listed, {notConfirmed, plural, one {# name} other {# names}} couldn't be confirmed, {excluded, plural, one {# company} other {# companies}} excluded.",
+            "notChecked": "{count, plural, one {# name wasn't checked before the build ended.} other {# names weren't checked before the build ended.}}",
+            "failed": "The last build failed ({reason}). The list below is unchanged.",
+            "unavailable": {
+              "title": "Build status unavailable",
+              "description": "The status of the list build couldn't be loaded. The list below is still shown. Reload the page, or try again in a moment."
+            },
+            "reasons": {
+              "not_enabled": "autonomous sourcing was switched off",
+              "role_inactive": "the Role isn't active",
+              "prompt_unavailable": "the recommendation step isn't switched on yet",
+              "monthly_cap_reached": "the Role reached its monthly spending limit",
+              "configuration_unavailable": "the recommendation step isn't set up",
+              "provider_authentication_failed": "the AI provider refused the engine's key",
+              "provider_credits_exhausted": "the AI provider has no credit left",
+              "provider_permission_denied": "the AI provider didn't allow the request",
+              "provider_rate_limited": "the AI provider asked it to slow down",
+              "provider_refused": "the AI provider declined the request",
+              "provider_timeout": "the AI provider took too long",
+              "provider_unavailable": "the AI provider isn't available",
+              "provider_unknown_failure": "the AI provider failed unexpectedly",
+              "provider_incomplete": "the AI provider's answer was cut off",
+              "search_missing": "the AI provider didn't search the web",
+              "output_invalid": "the answer wasn't in the expected shape",
+              "protected_attribute": "the answer mentioned a protected characteristic",
+              "research_interrupted": "it was interrupted and won't be repeated",
+              "workflow_retries_exhausted": "it didn't finish after several attempts"
+            },
+            "cycle": {
+              "opened": "The first cycle started from this list.",
+              "not_enabled": "The first cycle didn't start: autonomous sourcing is off.",
+              "paused": "The first cycle didn't start: autonomous sourcing paused itself for this Role.",
+              "role_inactive": "The first cycle didn't start: the Role isn't active.",
+              "role_brain_not_approved": "The first cycle didn't start: the Role Brain isn't approved and current.",
+              "company_brain_missing": "The first cycle didn't start: the client has no Company Brain yet.",
+              "cycle_active": "The first cycle didn't start: a cycle was already running.",
+              "sourcing_search_active": "The first cycle didn't start: a sourcing search is running for this Role.",
+              "monthly_cap_reached": "The first cycle didn't start: the Role reached its monthly spending limit.",
+              "no_target_companies": "The first cycle didn't start: the list has no company yet."
+            }
+          },
+          "refresh": {
+            "button": "Refresh",
+            "pending": "Refreshing…",
+            "requested": "Building the list…",
+            "running": "A build is already running. This page updates when it ends.",
+            "blockers": {
+              "not_enabled": "Autonomous sourcing is off for this Role, so the list can't be rebuilt.",
+              "paused": "Autonomous sourcing paused itself for this Role, so the list can't be rebuilt.",
+              "role_inactive": "This Role isn't active, so the list can't be rebuilt.",
+              "role_brain_not_approved": "The Role Brain isn't approved and current yet, so the list can't be rebuilt.",
+              "company_brain_missing": "The client has no Company Brain yet, so the list can't be rebuilt.",
+              "monthly_cap_reached": "This Role has reached its monthly spending limit, so the list can't be rebuilt."
+            },
+            "errors": {
+              "invalid": "That request couldn't be read. Reload the page and try again.",
+              "not_found": "This Role no longer exists.",
+              "conflict": "That request was already used for something else. Reload the page and try again.",
+              "unavailable": "The list couldn't be rebuilt. Try again in a moment."
             }
           }
         },

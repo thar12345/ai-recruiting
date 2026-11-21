@@ -1,7 +1,9 @@
 import type {
   AutonomousSourcingExclusionsView,
+  AutonomousSourcingTargetListBuildView,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
+  LoadAutonomousSourcingTargetListBuildPortResult,
 } from "@provena/application";
 
 import type {
@@ -10,6 +12,8 @@ import type {
   AutonomousSourcingCompaniesView,
   AutonomousSourcingCompanyStatusView,
   AutonomousSourcingListedCompanyView,
+  AutonomousSourcingTargetListBuildPanelView,
+  AutonomousSourcingTargetListBuildSummaryView,
 } from "./autonomous-sourcing-companies-state";
 import type { AutonomousSourcingCompanyExclusionView } from "./autonomous-sourcing-exclusions-state";
 import {
@@ -126,11 +130,63 @@ export function addedCompanyOutcomeOf(
   }
 }
 
+function buildSummaryOf(
+  build: AutonomousSourcingTargetListBuildView,
+): AutonomousSourcingTargetListBuildSummaryView {
+  return Object.freeze({
+    completedAt:
+      build.completedAt === null ? null : build.completedAt.toISOString(),
+    counts: Object.freeze({
+      added: build.counts.added,
+      excluded: build.counts.exclusionsAdded,
+      merged: build.counts.merged,
+      notChecked: build.counts.notChecked,
+      notConfirmed: build.counts.notConfirmed + build.counts.uncertain,
+    }),
+    cycleStartOutcome: build.cycleStartOutcome,
+    errorCode: build.errorCode,
+    key:
+      build.status === "completed"
+        ? "built"
+        : build.status === "failed"
+          ? "failed"
+          : "running",
+    requestedAt: build.requestedAt.toISOString(),
+  });
+}
+
+/**
+ * The build panel from the build read. A read that failed is `unavailable`, which
+ * the page draws as an alert beside the list. A Member who is not allowed to see
+ * the Role was already redirected by the list read, so a refusal here is read as
+ * unavailable too.
+ */
+export function toAutonomousSourcingBuildPanelView(
+  read: LoadAutonomousSourcingTargetListBuildPortResult | null,
+): AutonomousSourcingTargetListBuildPanelView {
+  if (read === null || read.outcome !== "loaded") {
+    return Object.freeze({ status: "unavailable" });
+  }
+  return Object.freeze({
+    build: read.build === null ? null : buildSummaryOf(read.build),
+    refresh: Object.freeze({
+      allowed: read.refresh.allowed,
+      blocker: read.refresh.blocker,
+    }),
+    status: "loaded",
+  });
+}
+
 function emptyKeyOf(
   view: AutonomousSourcingTargetListView,
+  buildPanel: AutonomousSourcingTargetListBuildPanelView,
 ): AutonomousSourcingCompaniesEmptyKey | null {
   if (view.companies.length > 0) return null;
   if (!view.enabled) return "off";
+  if (buildPanel.status === "loaded" && buildPanel.build !== null) {
+    if (buildPanel.build.key === "running") return "building";
+    if (buildPanel.build.key === "failed") return "buildFailed";
+  }
   return view.cycleNumber === null ? "none" : "noCompanies";
 }
 
@@ -143,16 +199,19 @@ function emptyKeyOf(
 export function toAutonomousSourcingCompaniesView(
   view: AutonomousSourcingTargetListView,
   exclusions: AutonomousSourcingExclusionsView,
+  buildRead: LoadAutonomousSourcingTargetListBuildPortResult | null,
 ): AutonomousSourcingCompaniesView {
   const excludedBy = exclusionsByCompany(exclusions);
+  const buildPanel = toAutonomousSourcingBuildPanelView(buildRead);
   return Object.freeze({
+    buildPanel,
     companies: Object.freeze(
       view.companies.map((company) =>
         toCompanyView(company, excludedBy.get(company.targetCompanyId) ?? null),
       ),
     ),
     cycleNumber: view.cycleNumber,
-    emptyKey: emptyKeyOf(view),
+    emptyKey: emptyKeyOf(view, buildPanel),
     enabled: view.enabled,
     exclusions: toAutonomousSourcingExclusionSectionView(exclusions),
     truncated: view.truncated,

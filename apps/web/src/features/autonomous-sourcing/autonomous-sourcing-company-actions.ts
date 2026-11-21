@@ -8,9 +8,11 @@ import {
   addAutonomousSourcingTargetCompany,
   providerCompanyDomainOf,
   removeAutonomousSourcingTarget,
+  requestAutonomousSourcingTargetListBuild,
   restoreAutonomousSourcingTarget,
   setAutonomousSourcingTargetPin,
   type AddAutonomousSourcingTargetCompanyResult,
+  type RequestAutonomousSourcingTargetListBuildResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { textMentionsProtectedAttribute } from "@provena/contracts";
@@ -29,6 +31,8 @@ import type {
   AutonomousSourcingCompanyActionErrorCode,
   AutonomousSourcingCompanyActionState,
   AutonomousSourcingCompanyEdit,
+  AutonomousSourcingRefreshActionState,
+  AutonomousSourcingRefreshErrorCode,
 } from "./autonomous-sourcing-company-action-state";
 
 const lockVersionSchema = z.string().regex(/^(0|[1-9]\d{0,17})$/u);
@@ -79,6 +83,31 @@ const addRefusals: Readonly<
   role_inactive: "role_inactive",
   role_not_found: "not_found",
   target_removed: "target_removed",
+});
+
+const refreshSchema = z
+  .object({ idempotencyKey: z.uuid(), roleId: z.uuid() })
+  .strict();
+const refreshKeys = new Set(["roleId", "idempotencyKey"]);
+
+/** Every refusal the build door can answer, mapped to what the button says. */
+const refreshRefusals: Readonly<
+  Partial<
+    Record<
+      RequestAutonomousSourcingTargetListBuildResult["outcome"],
+      AutonomousSourcingRefreshErrorCode
+    >
+  >
+> = Object.freeze({
+  company_brain_missing: "company_brain_missing",
+  idempotency_conflict: "conflict",
+  invalid_request: "invalid",
+  monthly_cap_reached: "monthly_cap_reached",
+  not_enabled: "not_enabled",
+  paused: "paused",
+  role_brain_not_approved: "role_brain_not_approved",
+  role_inactive: "role_inactive",
+  role_not_found: "not_found",
 });
 
 /** What the three doors share in an answer. */
@@ -329,6 +358,68 @@ export async function addAutonomousSourcingCompanyAction(
     code === "target_removed" ||
     code === "company_excluded"
   ) {
+    revalidateCompanies(fields.roleId);
+  }
+  return { code, status: "error" };
+}
+
+/**
+ * Asks for a new build of the Role's list: the agent proposes companies again, Exa
+ * confirms each, and the confirmed ones join the list. The keys are checked before
+ * anything else, so a client cannot add a field the command did not ask for. A
+ * press made while a build runs finds that build (`running`) and starts no second
+ * one. The build is committed with its event, so the dispatcher is woken after the
+ * response; its own sweep recovers a wake that does not arrive.
+ */
+export async function refreshAutonomousSourcingTargetListAction(
+  _state: AutonomousSourcingRefreshActionState,
+  formData: FormData,
+): Promise<AutonomousSourcingRefreshActionState> {
+  const fields = readForm(formData, refreshKeys, refreshSchema);
+  if (fields === null) return { code: "invalid", status: "error" };
+  // Outside the try block below: an unauthenticated caller is redirected by a
+  // thrown control-flow error that must not be swallowed.
+  const actor = await requireActiveMember();
+  const correlationId = randomUUID();
+  let database: Database | undefined;
+  let result: RequestAutonomousSourcingTargetListBuildResult;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    result = await requestAutonomousSourcingTargetListBuild(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      idempotencyKey: fields.idempotencyKey,
+      roleId: fields.roleId,
+    });
+  } catch {
+    return { code: "unavailable", status: "error" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+
+  if (result.outcome === "actor_forbidden") redirect("/not-authorized");
+  if (
+    result.outcome === "requested" ||
+    result.outcome === "running" ||
+    result.outcome === "replayed"
+  ) {
+    if (result.outcome === "requested" && result.outboxEventId !== null) {
+      scheduleCommittedOutboxWake({
+        correlationId,
+        outboxEventId: result.outboxEventId,
+      });
+    }
+    revalidateCompanies(fields.roleId);
+    return { running: result.outcome === "running", status: "success" };
+  }
+  const code = refreshRefusals[result.outcome];
+  if (code === undefined) return { code: "unavailable", status: "error" };
+  // A refusal the button was not showing means the page is behind, so it is
+  // refreshed; a request the button could not have made is not.
+  if (code !== "invalid" && code !== "conflict") {
     revalidateCompanies(fields.roleId);
   }
   return { code, status: "error" };
