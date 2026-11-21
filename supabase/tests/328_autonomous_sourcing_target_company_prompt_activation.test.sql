@@ -95,7 +95,7 @@ select is(
      and prompt_row.activated_at is not null
      and prompt_row.retired_at is null),
   array['a8000000-0000-4000-8000-000000000001'::uuid],
-  'exactly the reviewed version is what the build's research gate finds');
+  'exactly the reviewed version is what the build''s research gate finds');
 
 select ok(
   (select prompt_row.schema_hash = 'aac2c56ab8e281cb51a0e306145eb29cda7c1142688d3fdde6492494acd1d7b5'
@@ -201,7 +201,7 @@ select is(
   1, 'and the reviewed text is back');
 
 -- The rollback shape: v1 is retired and nothing replaces it, so no row is
--- active and the cycle's judge prompt pin reads unavailable. This runs inside the
+-- active and the build's research door reads prompt_unavailable. This runs inside the
 -- rolled-back test transaction.
 select lives_ok(
   $$update app.ai_prompt_versions set retired_at = pg_catalog.transaction_timestamp()
