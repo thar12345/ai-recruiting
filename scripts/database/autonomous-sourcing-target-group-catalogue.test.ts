@@ -5,11 +5,13 @@ import test from "node:test";
 import { autonomousSourcingTargetSourceGroups } from "@provena/domain";
 
 /**
- * PRO-639. The target source groups are written in the domain package, in the
- * order helper that the screen and the cycle planner share, and in the CHECKs of
- * the two tables that hold a group. Nothing generates one from the other, so this
- * test reads the newest migration that defines each literal and fails when it
- * differs from the domain tuple, in order. A new group extends all four together.
+ * PRO-639, PRO-642. The target source groups are written in the domain package,
+ * in the order helper that the screen and the cycle planner share, in the CHECKs
+ * of the two tables that hold a group, and in the stored persona's shape check.
+ * Nothing generates one from the other, so this test reads the newest migration
+ * that defines each literal and fails when it differs from the domain tuple. The
+ * order helper and the table checks must match in order; the persona check is
+ * only a set. A new group extends all five together.
  */
 
 const migrationsUrl = new URL("../../supabase/migrations/", import.meta.url);
@@ -39,7 +41,7 @@ function checkedGroups(sql: string, constraint: string): readonly string[] {
 
 test("the order helper ranks the groups in the domain's order", async () => {
   const sql = await newestMigrationContaining(
-    "create function private.autonomous_sourcing_target_group_rank(",
+    "function private.autonomous_sourcing_target_group_rank(",
     "$groups$",
   );
   const literal = /\$groups\$([a-z_,]+)\$groups\$/u.exec(sql);
@@ -72,5 +74,24 @@ test("the targets table accepts exactly the domain's groups, in order", async ()
       "autonomous_sourcing_target_companies_source_group_check",
     ),
     [...autonomousSourcingTargetSourceGroups],
+  );
+});
+
+test("the stored persona accepts exactly the domain's groups", async () => {
+  const sql = await newestMigrationContaining(
+    "autonomous_sourcing_persona_json_is_valid",
+    "not in ('mentioned'",
+  );
+  // A migration may quote the list it replaces before the one it writes, so the
+  // last list is the one that stays.
+  const lists = Array.from(
+    sql.matchAll(/not in \(((?:'[a-z_]+',?\s*)+)\) then/gu),
+    (match) =>
+      Array.from(match[1]!.matchAll(/'([a-z_]+)'/gu), (group) => group[1]!),
+  );
+  assert.ok(lists.length > 0, "the persona source group list is present");
+  assert.deepEqual(
+    [...lists[lists.length - 1]!].sort(),
+    [...autonomousSourcingTargetSourceGroups].sort(),
   );
 });
