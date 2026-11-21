@@ -323,7 +323,12 @@ export function buildAutonomousTargetCompanyRequest(
 // What the agent returned
 // ---------------------------------------------------------------------------
 
-/** An answer that passed every check, with each anti-pattern as its stable key. */
+/**
+ * An answer that passed every check, with each anti-pattern as its stable key.
+ * An anti-pattern entry whose reference was not one of the items sent is not an
+ * exclusion: it is listed in `droppedAntiPatterns` so the caller can record it as
+ * dropped, and the rest of the answer stands.
+ */
 export type AutonomousTargetCompanyAnswer = Readonly<{
   antiPatternExclusions: readonly Readonly<{
     antiPatternStableKey: string;
@@ -334,6 +339,10 @@ export type AutonomousTargetCompanyAnswer = Readonly<{
     domain: string | null;
     name: string;
     relation: AutonomousSourcingClientAffiliateRelation;
+  }>[];
+  droppedAntiPatterns: readonly Readonly<{
+    domain: string | null;
+    name: string;
   }>[];
   recommended: readonly Readonly<{
     domain: string | null;
@@ -365,16 +374,17 @@ export function resolveAutonomousTargetCompanyAnswer(
   const answer = parsed.data;
 
   // An anti-pattern the model was never shown, or one that was left out of the
-  // request, has no key to map to; guessing one would exclude on a made-up rule.
+  // request, has no key to map to; guessing one would exclude on a made-up rule,
+  // so the entry is dropped and the rest of the answer is kept.
   const exclusions: AutonomousTargetCompanyAnswer["antiPatternExclusions"][number][] =
+    [];
+  const dropped: AutonomousTargetCompanyAnswer["droppedAntiPatterns"][number][] =
     [];
   for (const entry of answer.antiPatternExclusions) {
     const stableKey = mapping.antiPatternKeys.get(entry.antiPatternRef);
     if (stableKey === undefined) {
-      return Object.freeze({
-        outcome: "invalid",
-        reason: "unknown_anti_pattern",
-      });
+      dropped.push(Object.freeze({ domain: entry.domain, name: entry.name }));
+      continue;
     }
     exclusions.push(
       Object.freeze({
@@ -400,6 +410,7 @@ export function resolveAutonomousTargetCompanyAnswer(
       clientAffiliates: Object.freeze(
         answer.clientAffiliates.map((entry) => Object.freeze({ ...entry })),
       ),
+      droppedAntiPatterns: Object.freeze(dropped),
       recommended: Object.freeze(
         answer.recommended.map((entry) => Object.freeze({ ...entry })),
       ),

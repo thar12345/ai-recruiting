@@ -190,7 +190,7 @@ describe("FakeAutonomousTargetCompanyAgent", () => {
     });
   });
 
-  it("returns an invalid, a protected and an unknown anti-pattern answer the resolver refuses", async () => {
+  it("returns an invalid and a protected answer the resolver refuses, and an unknown anti-pattern it drops", async () => {
     expect(await resolved("invalid")).toEqual({
       outcome: "invalid",
       reason: "output_invalid",
@@ -199,9 +199,12 @@ describe("FakeAutonomousTargetCompanyAgent", () => {
       outcome: "invalid",
       reason: "protected_attribute",
     });
-    expect(await resolved("unknown_anti_pattern")).toEqual({
-      outcome: "invalid",
-      reason: "unknown_anti_pattern",
+    expect(await resolved("unknown_anti_pattern")).toMatchObject({
+      answer: {
+        antiPatternExclusions: [],
+        droppedAntiPatterns: [{ name: "Jobhopper Staffing" }],
+      },
+      outcome: "resolved",
     });
   });
 

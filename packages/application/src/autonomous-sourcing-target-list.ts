@@ -8,10 +8,18 @@
  * each edit compares the lock version the page showed, so a second Member who
  * edited the same company is told the list changed. A Member can also add a company
  * by name and website; the engine confirms it in the background before it is ever
- * searched.
+ * searched. A Member can ask the engine to build the list again (Refresh); the
+ * build proposes companies with the target company agent, confirms each one with
+ * Exa and merges the confirmed ones, and the screen reads how the latest build went.
  */
 
-import type { AutonomousSourcingTargetSourceGroup } from "@provena/domain";
+import type {
+  AutonomousSourcingTargetListBuildCycleStartOutcome,
+  AutonomousSourcingTargetListBuildErrorCode,
+  AutonomousSourcingTargetListBuildStatus,
+  AutonomousSourcingTargetListBuildTriggerKind,
+  AutonomousSourcingTargetSourceGroup,
+} from "@provena/domain";
 
 import type {
   AutonomousSourcingActor,
@@ -175,6 +183,85 @@ export type AddAutonomousSourcingTargetCompanyResult = Readonly<{
   wasReplayed: boolean;
 }>;
 
+/** What a build did with the names the agent proposed, as counts only. */
+export type AutonomousSourcingTargetListBuildCounts = Readonly<{
+  recommended: number;
+  confirmed: number;
+  added: number;
+  merged: number;
+  notConfirmed: number;
+  uncertain: number;
+  notChecked: number;
+  exclusionsAdded: number;
+  exclusionsSkipped: number;
+}>;
+
+/** The Role's latest build. Holds no company name and no reason. */
+export type AutonomousSourcingTargetListBuildView = Readonly<{
+  buildId: string;
+  status: AutonomousSourcingTargetListBuildStatus;
+  triggerKind: AutonomousSourcingTargetListBuildTriggerKind;
+  errorCode: AutonomousSourcingTargetListBuildErrorCode | null;
+  /** Null while the build runs and for a build that was not asked to open a cycle. */
+  cycleStartOutcome: AutonomousSourcingTargetListBuildCycleStartOutcome | null;
+  requestedAt: Date;
+  completedAt: Date | null;
+  counts: AutonomousSourcingTargetListBuildCounts;
+  aiCostMicroUsd: number;
+  exaCostMicroUsd: number;
+}>;
+
+/** Why Refresh cannot start a build now. */
+export type AutonomousSourcingTargetListRefreshBlocker =
+  | "not_enabled"
+  | "paused"
+  | "role_inactive"
+  | "role_brain_not_approved"
+  | "company_brain_missing"
+  | "monthly_cap_reached";
+
+export type LoadAutonomousSourcingTargetListBuildPortResult =
+  | Readonly<{
+      outcome: "loaded";
+      /** Null when the Role has never had a build. */
+      build: AutonomousSourcingTargetListBuildView | null;
+      refresh: Readonly<{
+        allowed: boolean;
+        blocker: AutonomousSourcingTargetListRefreshBlocker | null;
+      }>;
+    }>
+  | Readonly<{ outcome: "actor_forbidden" }>
+  | Readonly<{ outcome: "role_not_found" }>;
+
+export type RequestAutonomousSourcingTargetListBuildCommand =
+  AutonomousSourcingActor &
+    Readonly<{
+      roleId: string;
+      idempotencyKey: string;
+      correlationId: string;
+    }>;
+
+export type RequestAutonomousSourcingTargetListBuildOutcome =
+  | "requested"
+  | "running"
+  | "replayed"
+  | "actor_forbidden"
+  | "invalid_request"
+  | "role_not_found"
+  | "idempotency_conflict"
+  | AutonomousSourcingTargetListRefreshBlocker;
+
+/**
+ * `buildId` and `outboxEventId` are set for `requested`, `running` and
+ * `replayed`: for `running` they are the build already in flight.
+ */
+export type RequestAutonomousSourcingTargetListBuildResult = Readonly<{
+  outcome: RequestAutonomousSourcingTargetListBuildOutcome;
+  buildId: string | null;
+  outboxEventId: string | null;
+  wasReplayed: boolean;
+}>;
+
 export interface AutonomousSourcingTargetListPort {
   loadAutonomousSourcingTargetList: (
     actor: AutonomousSourcingActor,
@@ -212,6 +299,22 @@ export interface AutonomousSourcingTargetListPort {
   addAutonomousSourcingTargetCompany: (
     command: AddAutonomousSourcingTargetCompanyCommand,
   ) => Promise<AddAutonomousSourcingTargetCompanyResult>;
+  /** The Role's latest build and whether Refresh is allowed now. Writes nothing. */
+  loadAutonomousSourcingTargetListBuild: (
+    actor: AutonomousSourcingActor,
+    roleId: string,
+  ) => Promise<LoadAutonomousSourcingTargetListBuildPortResult>;
+  /**
+   * Asks for a new build of the Role's list. Refused, with nothing written, when
+   * the engine is off or paused, the Role or its Brains are not ready, or the
+   * build's reserve would pass the monthly cap. A Role has one active build: a
+   * request made while one runs answers with it. An accepted request writes the
+   * build, its job run, the outbox event, an audit row and an idempotency record
+   * in one transaction.
+   */
+  requestAutonomousSourcingTargetListBuild: (
+    command: RequestAutonomousSourcingTargetListBuildCommand,
+  ) => Promise<RequestAutonomousSourcingTargetListBuildResult>;
 }
 
 export async function loadAutonomousSourcingTargetList(
@@ -263,4 +366,25 @@ export async function addAutonomousSourcingTargetCompany(
   command: AddAutonomousSourcingTargetCompanyCommand,
 ) {
   return port.addAutonomousSourcingTargetCompany(command);
+}
+
+export async function loadAutonomousSourcingTargetListBuild(
+  port: Pick<
+    AutonomousSourcingTargetListPort,
+    "loadAutonomousSourcingTargetListBuild"
+  >,
+  actor: AutonomousSourcingActor,
+  roleId: string,
+) {
+  return port.loadAutonomousSourcingTargetListBuild(actor, roleId);
+}
+
+export async function requestAutonomousSourcingTargetListBuild(
+  port: Pick<
+    AutonomousSourcingTargetListPort,
+    "requestAutonomousSourcingTargetListBuild"
+  >,
+  command: RequestAutonomousSourcingTargetListBuildCommand,
+) {
+  return port.requestAutonomousSourcingTargetListBuild(command);
 }

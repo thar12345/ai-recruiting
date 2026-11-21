@@ -251,6 +251,7 @@ describe("resolveAutonomousTargetCompanyAnswer", () => {
           },
         ],
         clientAffiliates: answer.clientAffiliates,
+        droppedAntiPatterns: [],
         recommended: answer.recommended,
       },
       outcome: "resolved",
@@ -274,20 +275,53 @@ describe("resolveAutonomousTargetCompanyAnswer", () => {
     }
   });
 
-  it("refuses an anti-pattern that was never sent or was left out of the request", () => {
+  it("drops an anti-pattern that was never sent or was left out of the request and keeps the rest", () => {
     for (const antiPatternRef of ["a9", "a3"]) {
-      expect(
-        resolveAutonomousTargetCompanyAnswer(
-          {
-            ...answer,
-            antiPatternExclusions: [
-              { antiPatternRef, domain: null, name: "Staffing Bureau" },
-            ],
-          },
-          mapping,
-        ),
-      ).toEqual({ outcome: "invalid", reason: "unknown_anti_pattern" });
+      const resolvedAnswer = resolveAutonomousTargetCompanyAnswer(
+        {
+          ...answer,
+          antiPatternExclusions: [
+            { antiPatternRef, domain: "bureau.test", name: "Staffing Bureau" },
+          ],
+        },
+        mapping,
+      );
+      expect(resolvedAnswer).toMatchObject({
+        answer: {
+          antiPatternExclusions: [],
+          droppedAntiPatterns: [
+            { domain: "bureau.test", name: "Staffing Bureau" },
+          ],
+        },
+        outcome: "resolved",
+      });
+      if (resolvedAnswer.outcome !== "resolved") throw new Error("unreachable");
+      expect(resolvedAnswer.answer.recommended).toHaveLength(
+        answer.recommended.length,
+      );
     }
+  });
+
+  it("keeps a known anti-pattern beside a dropped one", () => {
+    const resolvedAnswer = resolveAutonomousTargetCompanyAnswer(
+      {
+        ...answer,
+        antiPatternExclusions: [
+          { antiPatternRef: "a1", domain: null, name: "Known Bureau" },
+          { antiPatternRef: "a9", domain: null, name: "Unknown Bureau" },
+        ],
+      },
+      mapping,
+    );
+    expect(resolvedAnswer).toMatchObject({
+      answer: {
+        antiPatternExclusions: [
+          { antiPatternStableKey: expect.any(String), name: "Known Bureau" },
+        ],
+        droppedAntiPatterns: [{ name: "Unknown Bureau" }],
+      },
+      outcome: "resolved",
+    });
   });
 
   it("refuses a reason that mentions age or gender", () => {

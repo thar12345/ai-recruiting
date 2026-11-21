@@ -251,11 +251,12 @@ export const autonomousSourcingTargetCompanyAgentJsonSchema = Object.freeze({
 
 /**
  * Why an answer was not kept: the reasons the resolver names. None of them is
- * repaired, and none carries model text.
+ * repaired, and none carries model text. An anti-pattern reference the model was
+ * never shown is not one of them: that one entry is dropped and recorded, because
+ * one bad reference must not waste a paid call.
  */
 export const autonomousSourcingTargetCompanyInvalidReasons = Object.freeze([
   "output_invalid",
-  "unknown_anti_pattern",
   "protected_attribute",
 ] as const);
 

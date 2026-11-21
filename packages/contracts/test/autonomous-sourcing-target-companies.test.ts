@@ -294,7 +294,6 @@ describe("autonomousSourcingTargetCompanyProtectedAttributeFindings", () => {
   it("names the closed set of invalid reasons", () => {
     expect([...autonomousSourcingTargetCompanyInvalidReasons]).toEqual([
       "output_invalid",
-      "unknown_anti_pattern",
       "protected_attribute",
     ]);
   });
