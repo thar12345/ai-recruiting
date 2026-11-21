@@ -804,7 +804,11 @@ describe("schema compatibility", () => {
     // column no deployed writer sets, and a member company exists only after the new
     // web build writes one, so the ledger floor stays put. Both runtime minimums move
     // because each runtime now calls a door that exists only from this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121004532");
+    // The target company prompt migration changes data only: one prompt row
+    // seeded inactive that no build reads. No door, table, column, check or grant
+    // changes and no build reads anything new, so the ledger floor and both
+    // runtime minimums stay at the member company head and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121065835");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121004532");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121004532");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
