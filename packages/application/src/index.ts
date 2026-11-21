@@ -3325,6 +3325,24 @@ export {
   type SettleAutonomousSourcingJudgementBatchPortResult,
 } from "./autonomous-sourcing-judgement.ts";
 export {
+  autonomousTargetCompanyBrainSections,
+  autonomousTargetCompanyFailureCodes,
+  buildAutonomousTargetCompanyRequest,
+  resolveAutonomousTargetCompanyAnswer,
+  type AutonomousTargetCompanyAgentOutcome,
+  type AutonomousTargetCompanyAgentPort,
+  type AutonomousTargetCompanyAgentRequest,
+  type AutonomousTargetCompanyAnswer,
+  type AutonomousTargetCompanyBrainSection,
+  type AutonomousTargetCompanyContext,
+  type AutonomousTargetCompanyFailureCode,
+  type AutonomousTargetCompanyInput,
+  type AutonomousTargetCompanyMapping,
+  type AutonomousTargetCompanyMeasured,
+  type AutonomousTargetCompanyPrompt,
+  type ResolveAutonomousTargetCompanyAnswerResult,
+} from "./autonomous-sourcing-target-companies.ts";
+export {
   approveAutonomousSourcingResult,
   loadAutonomousSourcingResultProfile,
   loadAutonomousSourcingReviewQueue,
