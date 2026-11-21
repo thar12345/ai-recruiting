@@ -213,4 +213,5 @@ beside the list, never a hidden list. `refreshAutonomousSourcingTargetListAction
 ## Known gaps
 
 - A build runs the agent once. A Member's Refresh is the only retry after a provider failure.
+- An entry dropped while reading the answer (an unusable name, a repeated company, one past a limit) is counted in `answer_detail_json`, not stored. The proposals table keeps only the entries that stood, and the anti-patterns that were not sent.
 - A cycle that queues an `inputs_changed` build runs on the list it has. The next cycle reads the new list.
