@@ -193,8 +193,12 @@ test.describe("the target list build of a Role", () => {
       ),
     ).toBeVisible();
     await expect(says(page, companies.build.cycle.opened)).toBeVisible();
+    // One source shows its group and its reason as separate cells.
     await expect(rowOf(page, "Basalt Synthetic")).toContainText(
-      `${companies.groups.recommended}: Builds payment rails for marketplaces`,
+      companies.groups.recommended,
+    );
+    await expect(rowOf(page, "Basalt Synthetic")).toContainText(
+      "Builds payment rails for marketplaces",
     );
     const done = await readAutonomousSourcingTargetListBuildEvidence(
       target.roleId,
@@ -282,8 +286,12 @@ test.describe("the target list build of a Role", () => {
     await expect(merged).toContainText(
       `${companies.groups.recommended}: Recommended for payments depth`,
     );
+    // One source shows its group and its reason as separate cells.
     await expect(rowOf(page, names.added)).toContainText(
-      `${companies.groups.recommended}: Hires the same engineers`,
+      companies.groups.recommended,
+    );
+    await expect(rowOf(page, names.added)).toContainText(
+      "Hires the same engineers",
     );
     await expect(page.getByText(names.unconfirmed)).toHaveCount(0);
 
@@ -457,9 +465,11 @@ test.describe("the target list build of a Role", () => {
         exact: true,
       }),
     ).toBeVisible();
+    // One source shows its group and its reason as separate cells.
     await expect(rowOf(page, names.added)).toContainText(
-      `${companies.groups.recommended}: A new neighbour`,
+      companies.groups.recommended,
     );
+    await expect(rowOf(page, names.added)).toContainText("A new neighbour");
     const done = await readAutonomousSourcingTargetListBuildEvidence(
       target.roleId,
     );
