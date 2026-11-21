@@ -104,6 +104,13 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `monthly_role_cap_micro_usd` | `500000000` |
 | `profiles_per_company`       | `50`        |
 | `companies_per_cycle`        | `15`        |
+| `reject_sample_percent`      | `10`        |
+| `reject_sample_max`          | `10`        |
+
+The last two columns say how many of a cycle's judge rejections are drawn into the
+review queue. They were added with a default, which leaves the row immutable, so
+version 1 holds 10 and 10. A check keeps the share between 0 and 100 and the cap
+between 0 and 50. See [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper

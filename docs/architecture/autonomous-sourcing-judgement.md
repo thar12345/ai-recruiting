@@ -130,7 +130,9 @@ claim plans once through `private.plan_autonomous_sourcing_judgement_batches`.
    was paid. `answered` writes one judgement per row. Each judged row must cover
    every must-have of the pinned version and name only its anti-patterns, and the
    door refuses a row the table check would, as `invalid_request`. A judged result
-   becomes `queued` or `hidden`.
+   becomes `queued` or `hidden`. A `hidden` result stays unreviewable unless the
+   draw at the end of the cycle marks it `reject_sample`; see
+   [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 5. After the second attempt every member still waiting becomes `not_judged`.
    `judge_unavailable` charges nothing and keeps them waiting. The batch is
    `persisted` when none waits and otherwise offered again.

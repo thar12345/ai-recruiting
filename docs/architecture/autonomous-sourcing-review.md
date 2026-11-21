@@ -1,9 +1,11 @@
 # Autonomous sourcing review
 
 A Member reviews the Role's queue of judged results, strongest first, and approves
-or rejects each person. An approval opens a normal Ready pool candidacy marked as
-autonomously sourced. A rejection opens none and is never shown for the Role
-again. Neither sends anything. The judge that fills the queue is in
+or rejects each person. A few of the people the judge turned away are drawn into
+the queue when a cycle ends, so a person it got wrong can be found. They are cards
+like the others, labelled "AI rejected". An approval opens a normal Ready pool
+candidacy marked as autonomously sourced. A rejection opens none and is never
+shown for the Role again. Neither sends anything. The judge that fills the queue is in
 [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md) and the tables
 are in [autonomous-sourcing.md](autonomous-sourcing.md).
 
@@ -13,15 +15,19 @@ are in [autonomous-sourcing.md](autonomous-sourcing.md).
    navigation, and the Role's own address redirects to it. The page is
    `apps/web/src/app/(workspace)/beta/autonomous-sourcing/[roleId]/review/page.tsx`.
 2. The loader `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-review-data.ts`
-   calls `private.load_autonomous_sourcing_review_queue` through the application
+   calls `private.load_autonomous_sourcing_review_queue_v2` through the application
    port. A failed read is `unavailable` and never draws as an empty queue.
 3. The screen shows the person at the front of the queue: the saved profile, the
    judge's verdict and reason, a reading with its quoted evidence for every
-   must-have, any anti-pattern hit and the company whose search found them. The
-   next person takes the front once a decision is stored.
+   must-have, any anti-pattern hit and the company whose search found them. A
+   person drawn from the judge's rejections carries the label "AI rejected" beside
+   the verdict and a visible sentence that says why they are shown. The summary
+   adds how many such people are included. The next person takes the front once a
+   decision is stored.
 4. The profile comes from `apps/web/src/app/api/beta/autonomous-sourcing/[roleId]/profile/route.ts`
    when the card appears. The route reads `private.load_autonomous_sourcing_result_profile`
-   and answers `404` for a hidden, suppressed or redacted result.
+   and answers `404` for a hidden result that was not drawn, a suppressed one or a
+   redacted one.
 5. When the card appears the browser calls `private.record_autonomous_sourcing_result_shown`
    once. The database keeps the first time. The browser measures how long the card
    stays and sends it with the decision, clamped to one hour.
@@ -35,15 +41,15 @@ are in [autonomous-sourcing.md](autonomous-sourcing.md).
 
 ## Components
 
-| Layer       | File                                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Domain      | `packages/domain/src/autonomous-sourcing/review-reason.ts`                                                                  |
-| Application | `packages/application/src/autonomous-sourcing-review.ts`                                                                    |
-| Adapter     | `packages/database/src/autonomous-sourcing-review-repository.ts`, web runtime only                                          |
-| Migration   | `supabase/migrations/20261120060438_autonomous_sourcing_review.sql`                                                         |
-| Actions     | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-review-actions.ts`                                           |
-| Screen      | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-review-screen.tsx`                                |
-| Card        | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-review-card.tsx`, wrapping `CandidateProfileCard` |
+| Layer       | File                                                                                                                                            |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain      | `packages/domain/src/autonomous-sourcing/review-reason.ts`                                                                                      |
+| Application | `packages/application/src/autonomous-sourcing-review.ts`                                                                                        |
+| Adapter     | `packages/database/src/autonomous-sourcing-review-repository.ts`, web runtime only                                                              |
+| Migration   | `supabase/migrations/20261120060438_autonomous_sourcing_review.sql`, `supabase/migrations/20261121174920_autonomous_sourcing_reject_sample.sql` |
+| Actions     | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-review-actions.ts`                                                               |
+| Screen      | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-review-screen.tsx`                                                    |
+| Card        | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-review-card.tsx`, wrapping `CandidateProfileCard`                     |
 
 The repository reads every result with exact keys and closed sets. An unknown
 outcome or a row shape the door cannot produce throws the adapter's error, a link
@@ -52,11 +58,11 @@ is refused before any query.
 
 ## Data
 
-| Table                                      | What review adds                                                                                                                           |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app.autonomous_sourcing_results`          | `shown_at`, the first time a Member had the card in front of them, and the statuses `approved` and `rejected`.                             |
-| `app.autonomous_sourcing_review_decisions` | `judgement_id`, the judgement the Member saw, and `dwell_ms`, 0 to 3,600,000. An approval carries `candidacy_id` and a rejection does not. |
-| `app.candidacies`                          | `origin`, `sourcing` by default and `autonomous_sourcing` for a candidacy the approve door opened.                                         |
+| Table                                      | What review adds                                                                                                                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_results`          | `shown_at`, the first time a Member had the card in front of them, and the statuses `approved` and `rejected`. `reject_sample` marks a judge rejection drawn into the sample.         |
+| `app.autonomous_sourcing_review_decisions` | `judgement_id`, the judgement the Member saw, and `dwell_ms`, 0 to 3,600,000. An approval carries `candidacy_id` and a rejection does not. `reject_sample` is copied from the result. |
+| `app.candidacies`                          | `origin`, `sourcing` by default and `autonomous_sourcing` for a candidacy the approve door opened.                                                                                    |
 
 Constraints that carry the design:
 
@@ -77,31 +83,67 @@ Constraints that carry the design:
   the literals with the domain lists.
 - `autonomous_sourcing_results_shown_check` allows `shown_at` only on a result the
   judge has answered.
+- `autonomous_sourcing_results_reject_sample_check` allows `reject_sample` only on
+  a `hidden`, `approved` or `rejected` result.
 
-A result moves `queued` to `approved` or `rejected`. A rejected result moves to
-`approved` by a new decision. An approved result never moves. A decision is never
-updated or deleted.
+A result moves `queued` to `approved` or `rejected`. A drawn judge rejection moves
+`hidden` to `approved` or `rejected` the same way, and keeps `reject_sample`. A
+rejected result moves to `approved` by a new decision. An approved result never
+moves. A decision is never updated or deleted.
+
+## The reject sample
+
+When a cycle ends, `private.finalize_autonomous_sourcing_cycle` and
+`private.dead_letter_autonomous_sourcing_cycle` call
+`private.draw_autonomous_sourcing_reject_sample` in the transaction that ends the
+cycle. No function or schedule is added. The draw takes the results the cycle
+judged `no` that are still `hidden` and not drawn, counts them as `n`, and marks
+the first `least(max, ceil(percent / 100 * n))` in the order of the md5 of the
+cycle id and the result id. `percent` and `max` are
+`reject_sample_percent` and `reject_sample_max` of the policy version the cycle
+pinned, 10 and 10 for version 1. One `no` in a cycle is drawn at 10 percent, and
+no more than ten are drawn from any cycle. A result judged in an earlier cycle is
+in that cycle's pool only.
+
+`n` is the judge's count. Suppression, the pipeline, a redacted profile and an
+excluded company are applied when the queue is read, so a drawn person who is
+left out is counted in the summary like any other. The draw marks the result and
+leaves its status `hidden`, so it holds no retention and writes nothing to
+`app.sourcing_label_samples`. `app.autonomous_sourcing_cycles.reject_sample_drawn_at`
+is set in the same call and makes the draw once-only: a replayed finalize, a
+dead-letter after a finalize and a second call of the helper draw nothing. One
+`autonomous_sourcing.reject_sample_drawn` audit row holds the Role, the cycle
+number, the pool size and the sample size and no person data. A cycle that failed
+before it judged anyone is not drawn by a live path. The migration drew every cycle
+that had ended before it.
 
 ## Doors and authority
 
-| Door                                              | Caller        | Purpose                                                                           |
-| ------------------------------------------------- | ------------- | --------------------------------------------------------------------------------- |
-| `private.load_autonomous_sourcing_review_queue`   | `provena_web` | Up to 50 queued cards, the summary and the last 20 current decisions.             |
-| `private.load_autonomous_sourcing_result_profile` | `provena_web` | The saved profile of a queued or decided result.                                  |
-| `private.record_autonomous_sourcing_result_shown` | `provena_web` | Sets `shown_at` once. Writes no audit row and no idempotency record.              |
-| `private.approve_autonomous_sourcing_result`      | `provena_web` | Opens the candidacy and approves it in one transaction.                           |
-| `private.reject_autonomous_sourcing_result`       | `provena_web` | Stores a rejection. Opens no candidacy.                                           |
-| `private.autonomous_sourcing_review_picks_valid`  | none          | The quick picks of each side. Called by the decision table's check and the doors. |
-| `private.autonomous_sourcing_result_reviewable`   | none          | True for a `queued` result. Every review door asks it.                            |
+| Door                                               | Caller        | Purpose                                                                                                    |
+| -------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_review_queue_v2` | `provena_web` | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions. |
+| `private.load_autonomous_sourcing_review_queue`    | `provena_web` | The first read: the same without any drawn result, kept for a build that does not read the label.          |
+| `private.load_autonomous_sourcing_result_profile`  | `provena_web` | The saved profile of a queued, drawn or decided result.                                                    |
+| `private.record_autonomous_sourcing_result_shown`  | `provena_web` | Sets `shown_at` once. Writes no audit row and no idempotency record.                                       |
+| `private.approve_autonomous_sourcing_result`       | `provena_web` | Opens the candidacy and approves it in one transaction.                                                    |
+| `private.reject_autonomous_sourcing_result`        | `provena_web` | Stores a rejection. Opens no candidacy.                                                                    |
+| `private.autonomous_sourcing_review_picks_valid`   | none          | The quick picks of each side. Called by the decision table's check and the doors.                          |
+| `private.autonomous_sourcing_result_reviewable`    | none          | True for a `queued` result, or a `hidden` one that was drawn. Every review door asks it.                   |
+| `private.draw_autonomous_sourcing_reject_sample`   | none          | Draws one ended cycle's sample. Called by the two doors that end a cycle.                                  |
 
 Every door checks the active `(member, auth user)` pair first and refuses by
 outcome. No application login holds a privilege on any table.
 
 ## Queue
 
-The queue is read live and never snapshotted. It lists `queued` results with a
-judged judgement and a profile snapshot that is not redacted. Strong results come
-first, then the oldest judgement, then the result id. A person who is on the
+The queue is read live and never snapshotted. It lists `queued` results, and
+`hidden` ones that were drawn into the reject sample, with a judged judgement and a
+profile snapshot that is not redacted. Strong results come first, then maybe, then
+the drawn judge rejections, each by the oldest judgement and then the result id.
+Each card carries `rejectSample`, true only on a drawn result, whose verdict is
+`no`, and the summary adds `rejectSampleCount`. The strong, maybe and drawn counts
+add up to `waitingCount`. A hidden result that was not drawn is never listed. The
+first queue read lists no drawn result and keeps its keys. A person who is on the
 company's do-not-contact list now, or who already has a candidacy for the Role, is
 left out and counted in the summary as `suppressedCount` or `inPipelineCount`.
 An undecided result of a company an active Role exclusion covers is left out and
@@ -126,8 +168,10 @@ exclusion brings the cards back. See [autonomous-sourcing-exclusions.md](autonom
 5. Re-read the idempotency record, the current decision and the latest judged
    judgement. The current decision is the one no other decision supersedes.
 6. Refuse with `already_approved`, `state_conflict` for a stale expected decision,
-   or `not_reviewable`. A result whose company an active Role exclusion covers is
-   `not_reviewable`, for a first approval and a re-approval alike.
+   or `not_reviewable`. A first approval needs a reviewable result: `queued`, or
+   `hidden` and drawn. A `hidden` result that was not drawn is `not_reviewable`
+   before any candidacy is written. A result whose company an active Role exclusion
+   covers is `not_reviewable`, for a first approval and a re-approval alike.
 7. Refuse with `suppressed` when `private.find_person_suppression` answers, and
    with `already_in_pipeline` when a candidacy exists for the Role and person. A
    refusal removes the subjects it created and stores no idempotency record.
@@ -147,8 +191,11 @@ or review action.
 
 `private.reject_autonomous_sourcing_result` takes the same steps without the
 subject locks. It needs a pick or a note, refuses a result that already has a
-decision as `already_decided`, and writes one `autonomous_sourcing.result_rejected`
-audit row without the note.
+decision as `already_decided`, refuses a result that is not reviewable, a hidden
+one that was not drawn included, as `not_reviewable`, and writes one
+`autonomous_sourcing.result_rejected` audit row without the note. Both doors copy
+the result's `reject_sample` onto the decision, so a decision on a drawn judge
+rejection stays marked, and a changed mind keeps the mark.
 
 ## Publish
 
@@ -198,6 +245,12 @@ search". The tag is words in an outline badge, so colour never carries it.
 - The card shows the company's source group and no market signals.
 - Approval does not check whether the person was contacted for another Role. Publish
   keeps its own exclusions.
+- The approve door does not check `profile_redacted_at`, for a queued or a drawn
+  result alike. The queue and the profile read leave a redacted profile out, and a
+  crafted approval of one would succeed.
+- Nothing redacts the profile snapshot or the judgement quotes of an unreviewed
+  judge rejection after 30 days. A drawn rejection holds no retention, and the
+  filtered snapshot job leaves every snapshot an autonomous result references.
 - An approval cannot be undone from this page.
 - Slack submission cards, the chat pack panel and the agent tools do not read
   `origin`, so they show no tag.
