@@ -933,6 +933,25 @@ export {
   type AutonomousSourcingTargetSourceGroup,
 } from "./autonomous-sourcing/target-list.ts";
 export {
+  autonomousSourcingTargetListBuildActiveStatuses,
+  autonomousSourcingTargetListBuildCycleStartOutcomes,
+  autonomousSourcingTargetListBuildErrorCodes,
+  autonomousSourcingTargetListBuildStatuses,
+  autonomousSourcingTargetListBuildTriggerKinds,
+  autonomousSourcingTargetProposalConfirmationStatuses,
+  autonomousSourcingTargetProposalDropCodes,
+  autonomousSourcingTargetProposalKinds,
+  autonomousSourcingTargetProposalMergeOutcomes,
+  type AutonomousSourcingTargetListBuildCycleStartOutcome,
+  type AutonomousSourcingTargetListBuildErrorCode,
+  type AutonomousSourcingTargetListBuildStatus,
+  type AutonomousSourcingTargetListBuildTriggerKind,
+  type AutonomousSourcingTargetProposalConfirmationStatus,
+  type AutonomousSourcingTargetProposalDropCode,
+  type AutonomousSourcingTargetProposalKind,
+  type AutonomousSourcingTargetProposalMergeOutcome,
+} from "./autonomous-sourcing/target-list-build.ts";
+export {
   autonomousSourcingExclusionKinds,
   autonomousSourcingExclusionLegalSuffixes,
   autonomousSourcingExclusionMinimumKeyLength,

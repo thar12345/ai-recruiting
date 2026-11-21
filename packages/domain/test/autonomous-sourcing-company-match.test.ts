@@ -246,4 +246,40 @@ describe("matchConfirmedCompany", () => {
       ),
     ).toBeNull();
   });
+
+  it("holds a recommended company to the Member rule", () => {
+    const candidates = [candidate("Stripe, Inc.", "stripe.com")];
+    expect(
+      matchConfirmedCompany(
+        { domain: "stripe.com", kind: "recommended", name: "Payments Co" },
+        candidates,
+      ),
+    ).toBe(0);
+    expect(
+      matchConfirmedCompany(
+        { domain: null, kind: "recommended", name: "Stripe" },
+        candidates,
+      ),
+    ).toBe(0);
+    // A misspelled or invented name finds no company, never the nearest one.
+    expect(
+      matchConfirmedCompany(
+        { domain: null, kind: "recommended", name: "Strype" },
+        candidates,
+      ),
+    ).toBeNull();
+    expect(
+      matchConfirmedCompany(
+        { domain: null, kind: "recommended", name: "Stripe Labs" },
+        candidates,
+      ),
+    ).toBeNull();
+    // A website the provider knows and the agent got wrong is not a match by name.
+    expect(
+      matchConfirmedCompany(
+        { domain: "stripe.io", kind: "recommended", name: "Stripe" },
+        candidates,
+      ),
+    ).toBeNull();
+  });
 });

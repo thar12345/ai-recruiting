@@ -189,12 +189,15 @@ export function matchMemberAddedCompany(
 /** A company the engine confirms with the provider before it is searched. */
 export type AutonomousSourcingCompanyToConfirm =
   | Readonly<{ kind: "mentioned"; sourceText: string }>
-  | Readonly<{ kind: "member"; name: string; domain: string | null }>;
+  | Readonly<{ kind: "member"; name: string; domain: string | null }>
+  | Readonly<{ kind: "recommended"; name: string; domain: string | null }>;
 
 /**
  * The one confirmation rule of the engine: a Role Brain company is confirmed by
- * the words of its item, a Member's by its name and website. The index of the
- * confirmed candidate, or null.
+ * the words of its item, and a company a Member typed or the target company agent
+ * recommended by its name and website. A recommended company is held to the
+ * Member rule on purpose: a name the agent invented or misspelled must find no
+ * company, never the nearest one. The index of the confirmed candidate, or null.
  */
 export function matchConfirmedCompany(
   company: AutonomousSourcingCompanyToConfirm,
