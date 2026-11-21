@@ -4,26 +4,39 @@ import type {
   AddAutonomousSourcingTargetCompanyResult,
   AutonomousSourcingActor,
   AutonomousSourcingPauseReason,
+  AutonomousSourcingTargetListBuildCounts,
+  AutonomousSourcingTargetListBuildView,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListLastSearch,
   AutonomousSourcingTargetListPort,
   AutonomousSourcingTargetListSearchStatus,
+  AutonomousSourcingTargetListRefreshBlocker,
   AutonomousSourcingTargetListSource,
   AutonomousSourcingTargetListView,
   AutonomousSourcingTargetStatus,
   AutonomousSourcingTargetStatusReason,
+  LoadAutonomousSourcingTargetListBuildPortResult,
   LoadAutonomousSourcingTargetListPortResult,
   RemoveAutonomousSourcingTargetCommand,
   RemoveAutonomousSourcingTargetOutcome,
   RemoveAutonomousSourcingTargetResult,
   RestoreAutonomousSourcingTargetCommand,
   RestoreAutonomousSourcingTargetOutcome,
+  RequestAutonomousSourcingTargetListBuildCommand,
+  RequestAutonomousSourcingTargetListBuildOutcome,
+  RequestAutonomousSourcingTargetListBuildResult,
   RestoreAutonomousSourcingTargetResult,
   SetAutonomousSourcingTargetPinCommand,
   SetAutonomousSourcingTargetPinOutcome,
   SetAutonomousSourcingTargetPinResult,
 } from "@provena/application";
-import { autonomousSourcingTargetSourceGroups } from "@provena/domain";
+import {
+  autonomousSourcingTargetListBuildCycleStartOutcomes,
+  autonomousSourcingTargetListBuildErrorCodes,
+  autonomousSourcingTargetListBuildStatuses,
+  autonomousSourcingTargetListBuildTriggerKinds,
+  autonomousSourcingTargetSourceGroups,
+} from "@provena/domain";
 
 import {
   normalizeUuidInput,
@@ -32,6 +45,7 @@ import {
   readMember,
   readNonEmptyString,
   readNullableInteger,
+  readNullableTimestampText,
   readNullableMember,
   readNullableString,
   readRecord,
@@ -479,7 +493,187 @@ function readAddRow(value: unknown): AddAutonomousSourcingTargetCompanyResult {
   });
 }
 
-/** The web doors: read one Role's target list, and pin, remove, restore or add a company. */
+// ---------------------------------------------------------------------------
+// The build: its read, and the request for a new one
+// ---------------------------------------------------------------------------
+
+const buildReadKeys = ["outcome", "buildJson", "refreshJson"] as const;
+const buildKeys = [
+  "buildId",
+  "status",
+  "triggerKind",
+  "errorCode",
+  "cycleStartOutcome",
+  "requestedAt",
+  "completedAt",
+  "counts",
+  "aiCostMicroUsd",
+  "exaCostMicroUsd",
+] as const;
+const buildCountKeys = [
+  "recommended",
+  "confirmed",
+  "added",
+  "merged",
+  "notConfirmed",
+  "uncertain",
+  "notChecked",
+  "exclusionsAdded",
+  "exclusionsSkipped",
+] as const;
+const refreshKeys = ["allowed", "blocker"] as const;
+const refreshBlockers = [
+  "not_enabled",
+  "paused",
+  "role_inactive",
+  "role_brain_not_approved",
+  "company_brain_missing",
+  "monthly_cap_reached",
+] as const satisfies readonly AutonomousSourcingTargetListRefreshBlocker[];
+const maximumBuildCount = 1_000;
+const maximumBuildCostMicroUsd = 1_000_000_000_000;
+
+function readBuildCounts(
+  value: unknown,
+): AutonomousSourcingTargetListBuildCounts {
+  const record = readRecord(value, buildCountKeys);
+  return Object.freeze({
+    added: readInteger(record.added, 0, maximumBuildCount),
+    confirmed: readInteger(record.confirmed, 0, maximumBuildCount),
+    exclusionsAdded: readInteger(record.exclusionsAdded, 0, maximumBuildCount),
+    exclusionsSkipped: readInteger(
+      record.exclusionsSkipped,
+      0,
+      maximumBuildCount,
+    ),
+    merged: readInteger(record.merged, 0, maximumBuildCount),
+    notChecked: readInteger(record.notChecked, 0, maximumBuildCount),
+    notConfirmed: readInteger(record.notConfirmed, 0, maximumBuildCount),
+    recommended: readInteger(record.recommended, 0, maximumBuildCount),
+    uncertain: readInteger(record.uncertain, 0, maximumBuildCount),
+  });
+}
+
+function readBuildView(value: unknown): AutonomousSourcingTargetListBuildView {
+  const record = readRecord(value, buildKeys);
+  const status = readMember(
+    record.status,
+    autonomousSourcingTargetListBuildStatuses,
+  );
+  const errorCode = readNullableMember(
+    record.errorCode,
+    autonomousSourcingTargetListBuildErrorCodes,
+  );
+  const cycleStartOutcome = readNullableMember(
+    record.cycleStartOutcome,
+    autonomousSourcingTargetListBuildCycleStartOutcomes,
+  );
+  const completedAt = readNullableTimestampText(record.completedAt);
+  const ended = status === "completed" || status === "failed";
+  // A build ends exactly when it has an end time, an error code belongs to a
+  // failed build, and the first cycle's outcome only to an ended one.
+  if (
+    ended !== (completedAt !== null) ||
+    (errorCode !== null && status !== "failed") ||
+    (cycleStartOutcome !== null && !ended)
+  ) {
+    fail();
+  }
+  return Object.freeze({
+    aiCostMicroUsd: readInteger(
+      record.aiCostMicroUsd,
+      0,
+      maximumBuildCostMicroUsd,
+    ),
+    buildId: readUuid(record.buildId),
+    completedAt: completedAt === null ? null : new Date(completedAt),
+    counts: readBuildCounts(record.counts),
+    cycleStartOutcome,
+    errorCode,
+    exaCostMicroUsd: readInteger(
+      record.exaCostMicroUsd,
+      0,
+      maximumBuildCostMicroUsd,
+    ),
+    requestedAt: new Date(readTimestampText(record.requestedAt)),
+    status,
+    triggerKind: readMember(
+      record.triggerKind,
+      autonomousSourcingTargetListBuildTriggerKinds,
+    ),
+  });
+}
+
+function readBuildRead(
+  value: unknown,
+): LoadAutonomousSourcingTargetListBuildPortResult {
+  const row = readSingleRow(value, buildReadKeys);
+  if (row.outcome === "actor_forbidden" || row.outcome === "role_not_found") {
+    if (row.buildJson !== null || row.refreshJson !== null) fail();
+    return Object.freeze({ outcome: row.outcome });
+  }
+  if (row.outcome !== "loaded") fail();
+  const refresh = readRecord(row.refreshJson, refreshKeys);
+  const allowed = readBoolean(refresh.allowed);
+  const blocker = readNullableMember(refresh.blocker, refreshBlockers);
+  // Refresh is allowed exactly when nothing blocks it.
+  if (allowed !== (blocker === null)) fail();
+  return Object.freeze({
+    build: row.buildJson === null ? null : readBuildView(row.buildJson),
+    outcome: "loaded" as const,
+    refresh: Object.freeze({ allowed, blocker }),
+  });
+}
+
+const requestKeys = [
+  "outcome",
+  "buildId",
+  "outboxEventId",
+  "wasReplayed",
+] as const;
+const requestOutcomes = [
+  "requested",
+  "running",
+  "replayed",
+  "actor_forbidden",
+  "invalid_request",
+  "role_not_found",
+  "idempotency_conflict",
+  ...refreshBlockers,
+] as const satisfies readonly RequestAutonomousSourcingTargetListBuildOutcome[];
+
+function readRequestRow(
+  value: unknown,
+): RequestAutonomousSourcingTargetListBuildResult {
+  const row = readSingleRow(value, requestKeys);
+  const outcome = readMember(row.outcome, requestOutcomes);
+  const wasReplayed = readBoolean(row.wasReplayed);
+  if (wasReplayed !== (outcome === "replayed")) fail();
+  if (
+    outcome === "requested" ||
+    outcome === "running" ||
+    outcome === "replayed"
+  ) {
+    return Object.freeze({
+      buildId: readUuid(row.buildId),
+      outboxEventId: readUuid(row.outboxEventId),
+      outcome,
+      wasReplayed,
+    });
+  }
+  if (row.buildId !== null || row.outboxEventId !== null) fail();
+  return Object.freeze({
+    buildId: null,
+    outboxEventId: null,
+    outcome,
+    wasReplayed,
+  });
+}
+
+/**
+ * The web doors: read one Role's target list and its latest build, and pin,
+ * remove, restore or add a company, or ask for a new build.
+ */
 export function createAutonomousSourcingTargetListRepository(
   execute: AutonomousSourcingTargetListQueryExecutor,
   createError: TriageErrorFactory,
@@ -671,6 +865,61 @@ export function createAutonomousSourcingTargetListRepository(
             ${correlationId}::pg_catalog.uuid) as added
         `;
         return readAddRow(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async loadAutonomousSourcingTargetListBuild(
+      actor: AutonomousSourcingActor,
+      roleId: string,
+    ): Promise<LoadAutonomousSourcingTargetListBuildPortResult> {
+      try {
+        const memberId = normalizeUuidInput(actor.actorMemberId);
+        const authUserId = normalizeUuidInput(actor.actorAuthUserId);
+        const role = normalizeUuidInput(roleId);
+        if (memberId === null || authUserId === null || role === null) {
+          throw new Error();
+        }
+        const rows = await execute`
+          select loaded.outcome, loaded.build_json as "buildJson",
+            loaded.refresh_json as "refreshJson"
+          from private.load_autonomous_sourcing_target_list_build(
+            ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
+            ${role}::pg_catalog.uuid) as loaded
+        `;
+        return readBuildRead(rows);
+      } catch {
+        throw createError();
+      }
+    },
+    async requestAutonomousSourcingTargetListBuild(
+      command: RequestAutonomousSourcingTargetListBuildCommand,
+    ): Promise<RequestAutonomousSourcingTargetListBuildResult> {
+      try {
+        const memberId = normalizeUuidInput(command.actorMemberId);
+        const authUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const idempotencyKey = normalizeUuidInput(command.idempotencyKey);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          memberId === null ||
+          authUserId === null ||
+          roleId === null ||
+          idempotencyKey === null ||
+          correlationId === null
+        ) {
+          throw new Error();
+        }
+        const rows = await execute`
+          select requested.outcome, requested.build_id as "buildId",
+            requested.outbox_event_id as "outboxEventId",
+            requested.was_replayed as "wasReplayed"
+          from private.request_autonomous_sourcing_target_list_build(
+            ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid, ${idempotencyKey}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid) as requested
+        `;
+        return readRequestRow(rows);
       } catch {
         throw createError();
       }

@@ -1089,6 +1089,317 @@ describe("autonomous sourcing add company", () => {
   });
 });
 
+describe("autonomous sourcing target list build", () => {
+  const counts = {
+    added: 2,
+    confirmed: 3,
+    exclusionsAdded: 1,
+    exclusionsSkipped: 2,
+    merged: 1,
+    notChecked: 1,
+    notConfirmed: 2,
+    recommended: 7,
+    uncertain: 1,
+  };
+  const build = (change: Record<string, unknown> = {}) => ({
+    aiCostMicroUsd: 190_000,
+    buildId: "99999999-9999-4999-8999-999999999999",
+    completedAt: "2026-11-21T10:05:00.123456+00:00",
+    counts,
+    cycleStartOutcome: "opened",
+    errorCode: null,
+    exaCostMicroUsd: 28_000,
+    requestedAt: "2026-11-21T10:00:00+00:00",
+    status: "completed",
+    triggerKind: "switch_on",
+    ...change,
+  });
+  const loaded = (
+    buildJson: unknown,
+    refreshJson: unknown = { allowed: true, blocker: null },
+  ) => [{ buildJson, outcome: "loaded", refreshJson }];
+
+  it("reads the latest build and whether Refresh is allowed", async () => {
+    const execute = vi
+      .fn<AutonomousSourcingTargetListQueryExecutor>()
+      .mockResolvedValue(loaded(build()));
+    const port = createAutonomousSourcingTargetListRepository(execute, error);
+    expect(
+      await port.loadAutonomousSourcingTargetListBuild(
+        actor,
+        ids.role.toUpperCase(),
+      ),
+    ).toEqual({
+      build: {
+        aiCostMicroUsd: 190_000,
+        buildId: "99999999-9999-4999-8999-999999999999",
+        completedAt: new Date("2026-11-21T10:05:00.123456+00:00"),
+        counts,
+        cycleStartOutcome: "opened",
+        errorCode: null,
+        exaCostMicroUsd: 28_000,
+        requestedAt: new Date("2026-11-21T10:00:00+00:00"),
+        status: "completed",
+        triggerKind: "switch_on",
+      },
+      outcome: "loaded",
+      refresh: { allowed: true, blocker: null },
+    });
+    const [strings, ...values] = execute.mock.calls[0]!;
+    expect(strings.join("?")).toContain(
+      "from private.load_autonomous_sourcing_target_list_build(",
+    );
+    expect(values).toEqual([ids.member, ids.user, ids.role]);
+  });
+
+  it("reads a running build, a failed one, and a Role with no build", async () => {
+    const read = async (rows: unknown) =>
+      createAutonomousSourcingTargetListRepository(
+        vi
+          .fn<AutonomousSourcingTargetListQueryExecutor>()
+          .mockResolvedValue(rows),
+        error,
+      ).loadAutonomousSourcingTargetListBuild(actor, ids.role);
+    expect(
+      await read(
+        loaded(
+          build({
+            completedAt: null,
+            cycleStartOutcome: null,
+            status: "researching",
+          }),
+        ),
+      ),
+    ).toMatchObject({ build: { completedAt: null, status: "researching" } });
+    expect(
+      await read(
+        loaded(
+          build({
+            cycleStartOutcome: "no_target_companies",
+            errorCode: "prompt_unavailable",
+            status: "failed",
+          }),
+        ),
+      ),
+    ).toMatchObject({
+      build: {
+        cycleStartOutcome: "no_target_companies",
+        errorCode: "prompt_unavailable",
+      },
+    });
+    expect(
+      await read(loaded(null, { allowed: false, blocker: "role_inactive" })),
+    ).toEqual({
+      build: null,
+      outcome: "loaded",
+      refresh: { allowed: false, blocker: "role_inactive" },
+    });
+  });
+
+  it("reads the two refusals, and refuses what the door does not write", async () => {
+    for (const outcome of ["actor_forbidden", "role_not_found"] as const) {
+      const execute = vi
+        .fn<AutonomousSourcingTargetListQueryExecutor>()
+        .mockResolvedValue([{ buildJson: null, outcome, refreshJson: null }]);
+      expect(
+        await createAutonomousSourcingTargetListRepository(
+          execute,
+          error,
+        ).loadAutonomousSourcingTargetListBuild(actor, ids.role),
+      ).toEqual({ outcome });
+    }
+    for (const rows of [
+      [{ buildJson: build(), outcome: "actor_forbidden", refreshJson: null }],
+      [{ buildJson: null, outcome: "elsewhere", refreshJson: null }],
+      loaded({ ...build(), extra: 1 }),
+      loaded(build({ status: "elsewhere" })),
+      loaded(build({ errorCode: "elsewhere", status: "failed" })),
+      loaded(build({ errorCode: "output_invalid" })),
+      loaded(build({ completedAt: null })),
+      loaded(
+        build({
+          cycleStartOutcome: "opened",
+          completedAt: null,
+          status: "queued",
+        }),
+      ),
+      loaded(build({ counts: { ...counts, added: -1 } })),
+      loaded(build({ counts: { ...counts, extra: 1 } })),
+      loaded(build({ aiCostMicroUsd: 1.5 })),
+      loaded(build({ requestedAt: "not a time" })),
+      loaded(build(), { allowed: true, blocker: "role_inactive" }),
+      loaded(build(), { allowed: false, blocker: null }),
+      loaded(build(), { allowed: false, blocker: "elsewhere" }),
+    ]) {
+      const execute = vi
+        .fn<AutonomousSourcingTargetListQueryExecutor>()
+        .mockResolvedValue(rows);
+      await expect(
+        createAutonomousSourcingTargetListRepository(
+          execute,
+          error,
+        ).loadAutonomousSourcingTargetListBuild(actor, ids.role),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  const command = {
+    ...actor,
+    correlationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    idempotencyKey: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    roleId: ids.role,
+  };
+  const requestRow = (change: Record<string, unknown> = {}) => [
+    {
+      buildId: "99999999-9999-4999-8999-999999999999",
+      outboxEventId: "12121212-1212-4121-8121-121212121212",
+      outcome: "requested",
+      wasReplayed: false,
+      ...change,
+    },
+  ];
+
+  it("asks for a build with the normalized ids", async () => {
+    const execute = vi
+      .fn<AutonomousSourcingTargetListQueryExecutor>()
+      .mockResolvedValue(requestRow());
+    const port = createAutonomousSourcingTargetListRepository(execute, error);
+    expect(
+      await port.requestAutonomousSourcingTargetListBuild({
+        ...command,
+        roleId: ids.role.toUpperCase(),
+      }),
+    ).toEqual({
+      buildId: "99999999-9999-4999-8999-999999999999",
+      outboxEventId: "12121212-1212-4121-8121-121212121212",
+      outcome: "requested",
+      wasReplayed: false,
+    });
+    const [strings, ...values] = execute.mock.calls[0]!;
+    expect(strings.join("?")).toContain(
+      "from private.request_autonomous_sourcing_target_list_build(",
+    );
+    expect(values).toEqual([
+      ids.member,
+      ids.user,
+      ids.role,
+      command.idempotencyKey,
+      command.correlationId,
+    ]);
+  });
+
+  it("reads the running build, a replay and every refusal", async () => {
+    const read = async (rows: unknown) =>
+      createAutonomousSourcingTargetListRepository(
+        vi
+          .fn<AutonomousSourcingTargetListQueryExecutor>()
+          .mockResolvedValue(rows),
+        error,
+      ).requestAutonomousSourcingTargetListBuild(command);
+    expect(await read(requestRow({ outcome: "running" }))).toMatchObject({
+      outcome: "running",
+      wasReplayed: false,
+    });
+    expect(
+      await read(requestRow({ outcome: "replayed", wasReplayed: true })),
+    ).toMatchObject({ outcome: "replayed", wasReplayed: true });
+    for (const outcome of [
+      "actor_forbidden",
+      "invalid_request",
+      "role_not_found",
+      "idempotency_conflict",
+      "not_enabled",
+      "paused",
+      "role_inactive",
+      "role_brain_not_approved",
+      "company_brain_missing",
+      "monthly_cap_reached",
+    ] as const) {
+      expect(
+        await read(requestRow({ buildId: null, outboxEventId: null, outcome })),
+      ).toEqual({
+        buildId: null,
+        outboxEventId: null,
+        outcome,
+        wasReplayed: false,
+      });
+    }
+  });
+
+  it("refuses a half-filled answer, an unknown outcome and a replay flag that disagrees", async () => {
+    for (const rows of [
+      requestRow({ outcome: "elsewhere" }),
+      requestRow({ buildId: null }),
+      requestRow({ outboxEventId: null }),
+      requestRow({ outcome: "role_inactive" }),
+      requestRow({ outcome: "replayed" }),
+      requestRow({ wasReplayed: true }),
+      [{ ...requestRow()[0], extra: 1 }],
+    ]) {
+      await expect(
+        createAutonomousSourcingTargetListRepository(
+          vi
+            .fn<AutonomousSourcingTargetListQueryExecutor>()
+            .mockResolvedValue(rows),
+          error,
+        ).requestAutonomousSourcingTargetListBuild(command),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
+  it("sends no query for a malformed id", async () => {
+    for (const change of [
+      { roleId: "nope" },
+      { idempotencyKey: "nope" },
+      { correlationId: "nope" },
+      { actorMemberId: "nope" },
+    ]) {
+      const execute = vi.fn<AutonomousSourcingTargetListQueryExecutor>();
+      await expect(
+        createAutonomousSourcingTargetListRepository(
+          execute,
+          error,
+        ).requestAutonomousSourcingTargetListBuild({ ...command, ...change }),
+      ).rejects.toThrow("database unavailable");
+      expect(execute).not.toHaveBeenCalled();
+    }
+    const execute = vi.fn<AutonomousSourcingTargetListQueryExecutor>();
+    await expect(
+      createAutonomousSourcingTargetListRepository(
+        execute,
+        error,
+      ).loadAutonomousSourcingTargetListBuild(actor, "nope"),
+    ).rejects.toThrow("database unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("keeps the read and the request to the web runtime", async () => {
+    const url = "postgresql://synthetic:synthetic@127.0.0.1:1/synthetic";
+    for (const runtime of [
+      "worker",
+      "worker-readiness",
+      "web-readiness",
+    ] as const) {
+      const database = createDatabase(url, { runtime });
+      await expect(
+        database.loadAutonomousSourcingTargetListBuild(actor, ids.role),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await expect(
+        database.requestAutonomousSourcingTargetListBuild(command),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await database.close();
+    }
+    const web = createDatabase(url, { runtime: "web" });
+    await web.close();
+    await expect(
+      web.requestAutonomousSourcingTargetListBuild(command),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+    await expect(
+      web.loadAutonomousSourcingTargetListBuild(actor, ids.role),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+  });
+});
+
 describe("autonomous sourcing target list runtime guards", () => {
   beforeEach(() => {
     prisma.query.mockReset();
