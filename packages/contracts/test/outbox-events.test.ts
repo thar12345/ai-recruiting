@@ -4,6 +4,7 @@ import {
   a2OutboxEventNames,
   a3CompanyBrainOutboxEventNames,
   autonomousSourcingCycleRequestedEventName,
+  autonomousSourcingTargetCompanyConfirmRequestedEventName,
   genericOutboxEventNames,
   interestedReplyNotifyRequestedEventName,
   messageDraftGenerateRequestedEventName,
@@ -41,6 +42,7 @@ describe("outbox event registry", () => {
   it("registers the events checked slices produce or consume, and Triage's pinned names", () => {
     expect(outboxEventNames).toEqual([
       "provena/autonomous-sourcing-cycle.requested.v1",
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/company-brain.generate.requested.v1",
       "provena/enrollment.resume.requested.v1",
@@ -148,6 +150,63 @@ describe("outbox event registry", () => {
     expect(
       validateOutboxEvent(
         autonomousSourcingCycleRequestedEventName,
+        2,
+        payload,
+      ),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a Member company check through the generic interactive lane on identifiers alone", () => {
+    const payload = envelope({
+      companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b",
+      roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26",
+    });
+    expect(autonomousSourcingTargetCompanyConfirmRequestedEventName).toBe(
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingTargetCompanyConfirmRequestedEventName,
+        1,
+        payload,
+      ),
+    ).toMatchObject({ ok: true, value: { lane: "interactive" } });
+    expect(genericOutboxEventNames).toContain(
+      autonomousSourcingTargetCompanyConfirmRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      autonomousSourcingTargetCompanyConfirmRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      autonomousSourcingTargetCompanyConfirmRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: null },
+      { ...payload, roleId: null },
+      { ...payload, outboxEventId: null },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      // The name and website a Member typed are reloaded in the claim; a strict
+      // envelope is what keeps them out.
+      { ...payload, name: "Stripe" },
+      { ...payload, website: "stripe.com" },
+      { ...payload, targetCompanyId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+    ]) {
+      expect(
+        validateOutboxEvent(
+          autonomousSourcingTargetCompanyConfirmRequestedEventName,
+          1,
+          invalid,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(
+        autonomousSourcingTargetCompanyConfirmRequestedEventName,
         2,
         payload,
       ),
@@ -471,6 +530,7 @@ describe("outbox event registry", () => {
     ]);
     expect(genericOutboxEventNames).toEqual([
       "provena/autonomous-sourcing-cycle.requested.v1",
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1",
       "provena/campaign-copy.draft.requested.v1",
       "provena/enrollment.resume.requested.v1",
       "provena/enrollment.stop.requested.v1",
@@ -522,6 +582,7 @@ describe("outbox event registry", () => {
     // were registered outside the union and only this shape notices.
     const everyName = {
       "provena/autonomous-sourcing-cycle.requested.v1": true,
+      "provena/autonomous-sourcing-target-company.confirm.requested.v1": true,
       "provena/campaign-copy.draft.requested.v1": true,
       "provena/company-brain.generate.requested.v1": true,
       "provena/enrollment.resume.requested.v1": true,

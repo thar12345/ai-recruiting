@@ -409,6 +409,30 @@ export type AutonomousSourcingCycleRequestedEnvelope = z.infer<
   typeof autonomousSourcingCycleRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingTargetCompanyConfirmRequestedEventName =
+  "provena/autonomous-sourcing-target-company.confirm.requested.v1" as const;
+
+/**
+ * `private.add_autonomous_sourcing_target_company` is the producer for this
+ * event. `recordId` is the `app.job_runs.id` of the company check; the company
+ * name and website a Member typed stay off this envelope and are reloaded from
+ * the target company row in the claim.
+ */
+export const autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope = z.infer<
+  typeof autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -614,6 +638,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingCycleRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingTargetCompanyConfirmRequestedEventName]: Object.freeze({
+    lane: "interactive",
+    schema: autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/campaign-copy.draft.requested.v1": Object.freeze({

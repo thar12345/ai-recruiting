@@ -274,6 +274,28 @@ describe("stored persona", () => {
     ).toBe(true);
   });
 
+  it("accepts the source group of every company the engine lists, and no other", () => {
+    for (const sourceGroup of [
+      "mentioned",
+      "member",
+      "recommended",
+      "market",
+    ]) {
+      expect(
+        autonomousSourcingStoredPersonaSchema.safeParse({
+          ...storedPersona,
+          sourceGroup,
+        }).success,
+      ).toBe(true);
+    }
+    expect(
+      autonomousSourcingStoredPersonaSchema.safeParse({
+        ...storedPersona,
+        sourceGroup: "other",
+      }).success,
+    ).toBe(false);
+  });
+
   it("refuses an unknown or missing key and a wrong schema version", () => {
     expect(
       autonomousSourcingStoredPersonaSchema.safeParse({
