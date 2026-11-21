@@ -72,6 +72,9 @@ Constraints that carry the design:
   lets a decision be superseded once.
 - The supersedes, judgement and candidacy foreign keys carry `result_id`, or
   `role_id` and `person_id`, so a decision stays inside one result and one person.
+- `autonomous_sourcing_review_decisions_id_role_key` makes `(id, role_id)` unique, so a
+  learnings line, example or watermark can cite only a decision of its own Role. See
+  [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
 - `autonomous_sourcing_review_decisions_candidacy_check` makes a decision
   approved exactly when it has a candidacy.
 - `autonomous_sourcing_review_decisions_picks_check` calls

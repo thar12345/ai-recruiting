@@ -1,0 +1,226 @@
+# Autonomous sourcing learnings
+
+A Role keeps a short numbered list of learnings: lessons the engine holds for the
+Role, each written by the learning agent or by a Member. A Member reads the list
+on the Role's Learnings page and saves it again with a line added, changed or
+deleted. Every save writes one immutable version and moves one pointer. The judge
+does not read the list; see Known gaps.
+
+## Flow
+
+1. `/beta/autonomous-sourcing/[roleId]/learnings` is the fourth page of a Role.
+   The page is `apps/web/src/app/(workspace)/beta/autonomous-sourcing/[roleId]/learnings/page.tsx`.
+   It calls `requireMember()` and renders the screen from
+   `loadAutonomousSourcingLearningsData`.
+2. The loader calls `private.load_autonomous_sourcing_learnings`. A failed read is
+   `unavailable` and never draws as an empty list. A Role with no learnings is a
+   ready view with no lines.
+3. A Member adds a line in the form, changes one in place, or deletes one after a
+   confirmation. Each of the three sends the whole list as it would be, the version
+   and lock version the page shows, and a new idempotency key, to
+   `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts`.
+4. The action re-checks the active Member and calls `editAutonomousSourcingLearnings`.
+   The command normalizes every line, refuses a blank, an over-long or a repeated
+   line, and screens every line for protected attributes. A refused list never
+   reaches the database.
+5. `private.edit_autonomous_sourcing_learnings` stores the version, or answers
+   `stale`, `unchanged` or another outcome and stores nothing. A stored save, and a
+   stale one, refresh the page. A stale save leaves the text the Member typed in the
+   form.
+6. The edit does not read the engine's switch or the Role Brain's approval. A Member
+   can edit while the engine is off or the Role Brain is not approved.
+
+## Components
+
+| Layer       | File                                                                                            |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| Domain      | `packages/domain/src/autonomous-sourcing/learnings.ts`                                          |
+| Screen      | `packages/contracts/src/autonomous-sourcing-protected-attribute.ts`                             |
+| Application | `packages/application/src/autonomous-sourcing-learnings.ts`                                     |
+| Adapter     | `packages/database/src/autonomous-sourcing-learnings-repository.ts`                             |
+| Client      | `packages/database/src/client.ts`, web runtime only                                             |
+| Migration   | `supabase/migrations/20261121201241_autonomous_sourcing_learnings.sql`                          |
+| Web loader  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-learnings-data.ts`               |
+| Web action  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts`             |
+| Web screen  | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learnings-screen.tsx` |
+| Web edits   | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learning-edits.tsx`   |
+| Web line    | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learning-line.tsx`    |
+
+The repository reads every door result with exact keys and closed sets. A cited
+decision carries no person, candidacy or link, and the reader refuses a result that
+does. Identifiers that are not UUIDs and a malformed list are refused before any
+query.
+
+## Data
+
+All tables are in `app`, are reached only through doors, have row-level security
+with the `backup_select` policy, and are `exported` in
+`infrastructure/backups/production-classification.json`. Every child key carries the
+Role, so a row stays inside one Role. The line text is Member-typed or agent-written
+free text and can name people.
+
+| Table                                             | Purpose                                                                                                         |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_learnings`               | One pointer row per Role: `current_version_id` and `lock_version`. Created by the first version. Holds no text. |
+| `app.autonomous_sourcing_learning_versions`       | One immutable version. Its source is `agent` or `human_edit`. Holds no text.                                    |
+| `app.autonomous_sourcing_learning_lines`          | The numbered lines of a version, with origin, stable key, the line it was edited from and its author.           |
+| `app.autonomous_sourcing_learning_line_decisions` | The review decisions a line cites.                                                                              |
+| `app.autonomous_sourcing_learning_examples`       | Decisions a version keeps as examples for the judge: `reject`, `approval` or `overrule`.                        |
+| `app.autonomous_sourcing_learning_dismissals`     | A line a Member deleted, with the version that deleted it. Holds ids and the stable key, not the text.          |
+
+The five version tables carry `private.reject_immutable_product_row`, which raises
+`55000` on update or delete. Only the pointer is updated.
+
+Constraints that carry the design:
+
+- A version of source `agent` needs an AI run, an approved Role Brain version and no
+  Member. A version of source `human_edit` needs a Member and no run.
+- A version's decision watermark is a pair: `decisions_through_id` and
+  `decisions_through_at` are both set or both null. A Member edit copies both from
+  its parent.
+- A line is 1 to 300 characters and stored trimmed. A version holds at most 50
+  lines and a line sits at position 0 to 49. A line's stable key is unique in its
+  version.
+- A line's origin is `agent` exactly when it has no author. A line a Member changes
+  becomes `human` and keeps the stable key.
+- The pointer has a version exactly when its lock version is above 0.
+- `app.autonomous_sourcing_review_decisions` has a unique `(id, role_id)` key, so a
+  citation, an example or a watermark can name only a decision of its own Role.
+- `app.autonomous_sourcing_cycles` and `app.autonomous_sourcing_judgements` name the
+  learnings version they read through `(learnings_version_id, role_id)`. Both
+  columns are null in every row, because nothing writes them.
+- Every constraint, index and function name is under 60 characters, so no name is cut
+  at 63.
+
+## Limits
+
+`app.autonomous_sourcing_policy_versions` holds `learning_lines_max` and
+`learning_examples_max`. They were added with defaults, which leaves the immutable
+row unchanged, so version 1 holds 15 and 10. A check keeps lines between 1 and 50
+and examples between 0 and 50. The edit door reads the current policy and refuses a
+longer list as `too_many_lines`. The read door returns the same limits and the
+screen disables Add at the limit. A version written under an earlier limit is read
+whole.
+
+`scripts/database/autonomous-sourcing-learnings-catalogue.test.ts` keeps the SQL
+vocabulary, line length, ceilings and defaults equal to
+`packages/domain/src/autonomous-sourcing/learnings.ts`.
+
+## Edit door
+
+`private.edit_autonomous_sourcing_learnings` takes the active Member pair, the Role,
+the expected version and lock version, the whole list, an idempotency key and a
+correlation id. Each entry of the list is exactly `{sourceLineId, text}`: the line of
+the current version it comes from, or null for a new line, and its trimmed text.
+
+1. Check the active Member pair, shared with `for share`.
+2. Validate the shape: an array of at most 50 entries, each with exactly the two
+   keys, a UUID or null, and a trimmed text of 1 to 300 characters. No source line and
+   no lower-cased text repeats.
+3. Read the current policy. A longer list is `too_many_lines`.
+4. Check the Role exists.
+5. Lock the pointer row. A Role with no pointer and an empty list is `unchanged`, and
+   a first save inserts the pointer. Two first saves meet on that insert, and the
+   second finds the first's version.
+6. Under that lock, a request that already finished answers `replayed`, and the same
+   key with another list is `idempotency_conflict`.
+7. A version or lock version that differs from the expected pair is `stale`. Nothing is
+   written.
+8. Every source line must belong to the current version of this Role. Otherwise the
+   answer is `invalid_request`.
+9. A list equal to the current one, in order and text, is `unchanged`.
+10. Write the version, then each line: unchanged text keeps the source's origin,
+    stable key, author and citations; changed text becomes `human` with the Member as
+    author, the same stable key and the source as `edited_from_line_id`, and keeps the
+    citations; a new line is `human` with the stable key `human:<line id>`. Copy the
+    parent's examples. Record a dismissal for each parent line no new line names. Move
+    the pointer and add one to its lock version.
+11. Write one audit row `autonomous_sourcing.learnings_edited` and one idempotency
+    record with scope `autonomous_sourcing.learnings:<role id>`.
+
+Closed outcomes: `edited`, `replayed`, `unchanged`, `stale`, `too_many_lines`,
+`invalid_request`, `role_not_found`, `idempotency_conflict` and `actor_forbidden`.
+The audit row holds the Role, version, parent version and counts of lines, added,
+edited and deleted lines, never a line's text.
+
+## Read door
+
+`private.load_autonomous_sourcing_learnings` answers `loaded`, `actor_forbidden` or
+`role_not_found`. Its view comes from `private.autonomous_sourcing_learnings_json`,
+a helper with no runtime grant. A Role with no pointer reads as nulls, lock version 0
+and empty lists. Every join carries the Role.
+
+| Part     | Keys                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| Version  | `versionId`, `versionNumber`, `lockVersion`, `source`, `createdAt`, `createdByName`, `limits`, `lines`, `examples`. |
+| Line     | `lineId`, `stableKey`, `ordinal`, `text`, `originKind`, `editedFromLineId`, `createdByName`, `decisions`.           |
+| Decision | `decisionId`, `decision`, `quickPicks`, `note`, `decidedAt`, `judgeVerdict`, `superseded`.                          |
+| Example  | `decisionId`, `kind`, `ordinal`.                                                                                    |
+
+A decision is `superseded` when a later decision names it in `supersedes_decision_id`.
+
+## Protected-attribute screen
+
+`autonomousSourcingProtectedAttributeCategory` in
+`packages/contracts/src/autonomous-sourcing-protected-attribute.ts` names the first
+protected category a line mentions, or null. It runs the existing age and gender check
+in `packages/contracts/src/sourcing-checklist.ts` first, unchanged, and then word lists
+for race and ethnicity, religion, disability, sexual orientation, pregnancy and
+marital or family status. The category tuple is in
+`packages/domain/src/autonomous-sourcing/learnings.ts`.
+
+- Nationality and language are never matched, so a line can ask for a language or a
+  place.
+- The screen leans to refusing and has no allow-list. A real requirement that shares a
+  word, such as `Disability insurance claims experience`, is refused. The vectors file
+  `packages/contracts/test/autonomous-sourcing-protected-attribute.vectors.json`
+  records these refusals.
+- The command screens every line of a list, including a line the Member did not touch.
+  A refusal names each line and its category and stores nothing.
+- The database cannot run the screen. The edit door trusts the command.
+
+## Web mapping
+
+The action accepts exactly `roleId`, `expectedVersionId`, `expectedLockVersion`,
+`lines` and `idempotencyKey`, each once. `lines` is JSON, parsed with a strict schema.
+
+| Outcome                                               | Result                                                    |
+| ----------------------------------------------------- | --------------------------------------------------------- |
+| `edited`, `replayed`                                  | `saved`, and the page refreshes.                          |
+| `unchanged`                                           | `unchanged`, and the page refreshes.                      |
+| a protected attribute, a blank, long or repeated line | An error with the position of each line in the list sent. |
+| `too_many_lines`                                      | An error with the limit.                                  |
+| `stale`                                               | `stale`, and the page refreshes.                          |
+| `idempotency_conflict`, `invalid_request`             | `conflict`, `invalid`.                                    |
+| `role_not_found`                                      | `not_found`.                                              |
+| `actor_forbidden`                                     | Redirect to `/not-authorized`.                            |
+| an unknown outcome, a thrown error                    | `unavailable`, never success.                             |
+
+The screen names a refused line by the number the Member sees it under, not by its
+place in the list sent. Lines are found by stable key, so an open form and its draft
+survive the page refreshing to a newer version. One status region says what the last
+save did. A cited decision shows what was decided, the reasons, the judge's verdict, the
+Member's note, the date and whether it was changed later.
+
+## Doors and authority
+
+| Door                                         | Caller        | Purpose                                                       |
+| -------------------------------------------- | ------------- | ------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_learnings` | `provena_web` | A Role's learnings, limits and the decisions each line cites. |
+| `private.edit_autonomous_sourcing_learnings` | `provena_web` | Save the whole list as the next version.                      |
+| `private.autonomous_sourcing_learnings_json` | none          | The one view both web doors build.                            |
+
+Both doors check the active Member pair first. No outbox event and no background
+function is involved.
+
+## Known gaps
+
+- No code writes an `agent` version, a citation or an example. The tables and checks
+  accept them, and the judge input in `packages/application/src/autonomous-sourcing-judgement.ts`
+  sends empty `learnings` and `examples` lists.
+- No cycle or judgement writes `learnings_version_id`.
+- The persona, Role Brain item and judge reason screens use the age and gender check
+  only.
+- A line the learning agent writes is not screened by the wider screen anywhere.
+- A deleted agent line is recorded as a dismissal, and nothing reads the dismissals.
+- The screen shows only the current version. No page lists earlier versions.
