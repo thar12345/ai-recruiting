@@ -739,6 +739,15 @@ const autonomousActivations = [
     seedFile: "20261120034822_autonomous_sourcing_judgement.sql",
     suite: "321_autonomous_sourcing_judgement_prompt_activation.test.sql",
   },
+  {
+    capability: "autonomous_sourcing_target_companies",
+    effort: "medium",
+    file: "20261121141532_activate_autonomous_sourcing_target_company_prompt.sql",
+    model: "gpt-6-sol",
+    revision: "20261121141532",
+    seedFile: "20261121065835_autonomous_sourcing_target_company_prompt.sql",
+    suite: "328_autonomous_sourcing_target_company_prompt_activation.test.sql",
+  },
 ] as const;
 
 for (const activation of autonomousActivations) {
@@ -869,8 +878,26 @@ for (const activation of autonomousActivations) {
   });
 }
 
-test("the persona prompt is activated before the judgement prompt", () => {
-  const [persona, judgement] = autonomousActivations;
+test("the autonomous sourcing prompts are activated in the order their stages run", () => {
+  const [persona, judgement, targetCompanies] = autonomousActivations;
   assert.ok(persona.revision < judgement.revision);
-  assert.ok(judgement.revision <= MAX_SCHEMA_REVISION);
+  assert.ok(judgement.revision < targetCompanies.revision);
+  assert.ok(targetCompanies.revision <= MAX_SCHEMA_REVISION);
+});
+
+test("the target companies activation follows the migration that adds the build's research door", () => {
+  const targetCompanies = autonomousActivations[2];
+  const buildMigration =
+    "20261121073846_autonomous_sourcing_target_list_builds.sql";
+  assert.ok(buildMigration < targetCompanies.file);
+  assert.match(
+    readFileSync(
+      new URL(
+        `../../supabase/migrations/${targetCompanies.file}`,
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+    /private\.begin_autonomous_sourcing_target_list_research\(uuid,uuid\)/u,
+  );
 });
