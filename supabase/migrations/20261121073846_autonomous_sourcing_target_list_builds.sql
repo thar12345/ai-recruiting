@@ -109,6 +109,9 @@ create table app.autonomous_sourcing_target_list_builds (
   started_at timestamptz,
   completed_at timestamptz,
   updated_at timestamptz not null default pg_catalog.transaction_timestamp(),
+  active_role_id uuid generated always as (
+    case when status in ('queued', 'researching', 'confirming') then role_id end
+  ) stored,
   constraint autonomous_sourcing_target_list_builds_pkey primary key (id),
   constraint autonomous_sourcing_target_list_builds_id_role_key unique (id, role_id),
   constraint autonomous_sourcing_target_list_builds_role_fkey
@@ -187,8 +190,9 @@ comment on column app.autonomous_sourcing_target_list_builds.job_run_id is
   'PRO-644. The build-autonomous-sourcing-target-list-v1 job run that holds the worker lease, the retry count and the output counts. One job run per build.';
 
 create unique index autonomous_sourcing_target_list_builds_one_active_key
-  on app.autonomous_sourcing_target_list_builds (role_id)
-  where status in ('queued', 'researching', 'confirming');
+  on app.autonomous_sourcing_target_list_builds (active_role_id);
+comment on column app.autonomous_sourcing_target_list_builds.active_role_id is
+  'PRO-644. The Role while the build is queued, researching or confirming, else null. Its unique index is the one-active-build-per-Role rule; a stored generated column rather than a partial index on role_id, because a unique index on a column that two composite foreign keys name reads to Prisma as total and infers those relations one-to-one, which is false (PRO-92).';
 create index autonomous_sourcing_target_list_builds_role_idx
   on app.autonomous_sourcing_target_list_builds (role_id, created_at desc);
 

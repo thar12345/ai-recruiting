@@ -53,7 +53,8 @@ proposal, cost and outcome, and a background function does the work.
 
 A build is `queued`, `researching`, `confirming`, `completed` or `failed`.
 `autonomous_sourcing_target_list_builds_one_active_key` allows one active build per
-Role. The trigger kinds, statuses, error codes and proposal kinds are literals in
+Role. It is a unique index on the generated column `active_role_id`, which holds the Role
+while the build is active and is null otherwise. The trigger kinds, statuses, error codes and proposal kinds are literals in
 SQL checks and tuples in the domain. `scripts/database/autonomous-sourcing-target-list-build-catalogue.test.ts`
 fails when they differ.
 
