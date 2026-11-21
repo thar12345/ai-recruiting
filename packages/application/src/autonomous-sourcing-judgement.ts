@@ -23,13 +23,20 @@ import {
   autonomousSourcingJudgeOutputSchema,
   autonomousSourcingJudgementProtectedAttributeFindings,
   autonomousSourcingJudgementLimits,
+  autonomousSourcingTextMentionsProtectedAttribute,
   textMentionsProtectedAttribute,
   type AutonomousSourcingJudgementInvalidReason,
 } from "@provena/contracts";
 import {
   autonomousProfileTexts,
+  autonomousSourcingLearningExamplesCeiling,
+  autonomousSourcingLearningLinesCeiling,
   boundAutonomousVerdict,
+  redactPersonalData,
   type AiRunCost,
+  type AutonomousSourcingLearningExampleKind,
+  type AutonomousSourcingReviewDecision,
+  type AutonomousSourcingReviewReasonCode,
   type AutonomousSourcingStoredAntiPatternHit,
   type AutonomousSourcingStoredReading,
   type AutonomousSourcingVerdict,
@@ -59,10 +66,25 @@ export type AutonomousSourcingJudgeBrainItem = Readonly<{
 }>;
 
 /**
+ * A decision a Member made that the Role's learnings keep as an example: what
+ * was decided, what the judge had said and the Member's quick picks. It carries
+ * no note, no profile and no name, so the judge learns from the pattern and not
+ * from a person.
+ */
+export type AutonomousSourcingJudgeExample = Readonly<{
+  kind: AutonomousSourcingLearningExampleKind;
+  outcome: AutonomousSourcingReviewDecision;
+  judgeVerdict: AutonomousSourcingVerdict | null;
+  quickPicks: readonly AutonomousSourcingReviewReasonCode[];
+}>;
+
+/**
  * What the judge is given. Nothing else, so the adapter cannot leak what it was
  * never given: no salary, selling point, target company, person, result or Role
- * Brain identifier. The learnings and examples slots stay empty until a later
- * phase fills them.
+ * Brain identifier. The learnings are the lines of the learnings version the
+ * cycle pinned, each screened for protected attributes and masked for personal
+ * data, and the examples are decisions without a note or a profile; both are
+ * empty for a Role that has no learnings.
  */
 export type AutonomousSourcingJudgeInput = Readonly<{
   roleBrain: Readonly<{
@@ -73,8 +95,8 @@ export type AutonomousSourcingJudgeInput = Readonly<{
     seniority: readonly string[];
     locationRule: readonly string[];
   }>;
-  learnings: readonly never[];
-  examples: readonly never[];
+  learnings: readonly string[];
+  examples: readonly AutonomousSourcingJudgeExample[];
   profiles: readonly Readonly<{
     /** `p1`, `p2` and so on within the batch. */
     ref: string;
@@ -218,6 +240,12 @@ export type BeginAutonomousSourcingJudgementBatchPortResult =
       reasoningEffort: string | null;
       projectionVersion: number;
       roleBrain: AutonomousSourcingJudgementBrain;
+      /** The learnings version the cycle pinned; null when the Role had none. */
+      learningsVersionId: string | null;
+      /** That version's lines in order, as stored. */
+      learnings: readonly string[];
+      /** That version's examples, without a note or a profile. */
+      examples: readonly AutonomousSourcingJudgeExample[];
       rows: readonly AutonomousSourcingJudgementRow[];
     }>
   | Readonly<{
@@ -360,6 +388,8 @@ type JudgeMapping = Readonly<{
   antiPatternKeys: ReadonlyMap<string, string>;
   /** Every must-have of the pinned version, sent or not. */
   allMustHaveKeys: readonly string[];
+  /** Learning lines left out of the request: screened, blank or over the cap. */
+  learningsDropped: number;
   profiles: ReadonlyMap<
     string,
     Readonly<{ resultId: string; texts: readonly string[] }>
@@ -370,7 +400,10 @@ type JudgeMapping = Readonly<{
  * The request for one attempt and the map back from its short ids. At most twenty
  * items of each list are sent (the door already cuts them), a must-have or
  * anti-pattern that mentions age or gender is left out and so reads `cant_tell`
- * or is never found, and the learnings and examples stay empty.
+ * or is never found. A learning line is sent only when it passes the screen a
+ * Role's learnings pass, fail closed, after personal data is masked in it, so a
+ * line that mentions a protected category never reaches the model even if it was
+ * stored before a screen widened.
  */
 export function buildAutonomousJudgeRequest(
   begun: Extract<
@@ -401,6 +434,25 @@ export function buildAutonomousJudgeRequest(
   const texts = (items: readonly Readonly<{ text: string }>[]) =>
     withoutProtectedText(items).map((item) => item.text);
 
+  const learnings = begun.learnings
+    .filter(
+      (line) =>
+        line.trim() !== "" &&
+        !autonomousSourcingTextMentionsProtectedAttribute(line),
+    )
+    .slice(0, autonomousSourcingLearningLinesCeiling)
+    .map((line) => redactPersonalData(line));
+  const examples = begun.examples
+    .slice(0, autonomousSourcingLearningExamplesCeiling)
+    .map((example) =>
+      Object.freeze({
+        judgeVerdict: example.judgeVerdict,
+        kind: example.kind,
+        outcome: example.outcome,
+        quickPicks: Object.freeze([...example.quickPicks]),
+      }),
+    );
+
   const profiles = new Map<
     string,
     Readonly<{ resultId: string; texts: readonly string[] }>
@@ -422,13 +474,14 @@ export function buildAutonomousJudgeRequest(
     mapping: Object.freeze({
       allMustHaveKeys: Object.freeze([...brain.mustHaveKeys]),
       antiPatternKeys,
+      learningsDropped: begun.learnings.length - learnings.length,
       mustHaveKeys,
       profiles,
     }),
     request: Object.freeze({
       input: Object.freeze({
-        examples: Object.freeze([]) as readonly never[],
-        learnings: Object.freeze([]) as readonly never[],
+        examples: Object.freeze(examples),
+        learnings: Object.freeze(learnings),
         profiles: Object.freeze(sent),
         roleBrain: Object.freeze({
           antiPatterns: Object.freeze(antiPatterns),

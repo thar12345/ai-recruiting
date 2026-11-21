@@ -6,6 +6,7 @@ import {
   resolveAutonomousJudgeAnswer,
   runAutonomousSourcingJudgementStep,
   toAutonomousJudgeProfile,
+  type AutonomousSourcingJudgeExample,
   type AutonomousSourcingJudgementBrain,
   type AutonomousSourcingJudgementRow,
   type AutonomousSourcingJudgementSettleRow,
@@ -166,6 +167,8 @@ type Options = Readonly<{
   batches?: readonly AutonomousSourcingPendingJudgementBatch[];
   rowsPerBatch?: number;
   brain?: AutonomousSourcingJudgementBrain;
+  learnings?: readonly string[];
+  examples?: readonly AutonomousSourcingJudgeExample[];
   begin?: (
     batchId: string,
   ) =>
@@ -221,7 +224,10 @@ function setup(options: Options = {}) {
           aiRunId: id(7000 + current.attempts),
           attemptNumber: current.attempts,
           batchClaimToken: id(6000),
+          examples: options.examples ?? [],
           jsonSchema: { type: "object" },
+          learnings: options.learnings ?? [],
+          learningsVersionId: options.learnings === undefined ? null : id(8500),
           model: "gpt-6-sol",
           outcome: "admitted" as const,
           projectionVersion: 1,
@@ -405,7 +411,7 @@ describe("runAutonomousSourcingJudgementStep", () => {
     ]);
   });
 
-  it("maps must-haves and anti-patterns to short ids and leaves the empty slots empty", async () => {
+  it("maps must-haves and anti-patterns to short ids and sends empty learnings and examples for a Role without any", async () => {
     const { dependencies, requests } = setup();
     await run(dependencies);
     const input = requests[0]!.input;
@@ -424,6 +430,94 @@ describe("runAutonomousSourcingJudgementStep", () => {
       promptTemplate: "template",
       reasoningEffort: "medium",
     });
+  });
+
+  it("sends the pinned learnings and examples, masked, screened and without a note or a profile", async () => {
+    const { dependencies, requests } = setup({
+      examples: [
+        {
+          judgeVerdict: "no",
+          kind: "overrule",
+          outcome: "approved",
+          quickPicks: ["great_fit"],
+        },
+        {
+          judgeVerdict: null,
+          kind: "reject",
+          outcome: "rejected",
+          quickPicks: ["wrong_level", "location"],
+        },
+      ],
+      learnings: [
+        "Agency backgrounds are usually rejected as the wrong company type.",
+        "Candidates on maternity cover rarely fit a short contract.",
+        "Mail jane@example.test before approving a founder.",
+        "   ",
+        "Founders from seed-stage payments companies are approved.",
+      ],
+    });
+    await run(dependencies);
+    const input = requests[0]!.input;
+    expect(input.learnings).toEqual([
+      "Agency backgrounds are usually rejected as the wrong company type.",
+      "Mail [redacted] before approving a founder.",
+      "Founders from seed-stage payments companies are approved.",
+    ]);
+    expect(input.examples).toEqual([
+      {
+        judgeVerdict: "no",
+        kind: "overrule",
+        outcome: "approved",
+        quickPicks: ["great_fit"],
+      },
+      {
+        judgeVerdict: null,
+        kind: "reject",
+        outcome: "rejected",
+        quickPicks: ["wrong_level", "location"],
+      },
+    ]);
+    for (const example of input.examples) {
+      expect(Object.keys(example).sort()).toEqual([
+        "judgeVerdict",
+        "kind",
+        "outcome",
+        "quickPicks",
+      ]);
+    }
+    expect(JSON.stringify(input)).not.toContain("maternity");
+  });
+
+  it("counts the learning lines it left out in the mapping, and caps what it sends", () => {
+    const begun = {
+      aiRunId: id(7001),
+      attemptNumber: 1,
+      batchClaimToken: id(6000),
+      examples: Array.from({ length: 60 }, () => ({
+        judgeVerdict: null,
+        kind: "reject" as const,
+        outcome: "rejected" as const,
+        quickPicks: [],
+      })),
+      jsonSchema: {},
+      learnings: [
+        "A religious fit matters here.",
+        ...Array.from({ length: 55 }, (_unused, n) => `Pattern number ${n}.`),
+      ],
+      learningsVersionId: id(8500),
+      model: "gpt-6-sol",
+      outcome: "admitted" as const,
+      projectionVersion: 1,
+      promptTemplate: "template",
+      promptVersionId: id(8000),
+      reasoningEffort: "medium",
+      roleBrain: brain,
+      rows: [row(1)],
+    };
+    const { mapping, request } = buildAutonomousJudgeRequest(begun);
+    expect(request.input.learnings).toHaveLength(50);
+    expect(request.input.examples).toHaveLength(50);
+    expect(mapping.learningsDropped).toBe(6);
   });
 
   it("drops a Role Brain item that mentions age or gender and reads its must-have as cant_tell", async () => {
@@ -765,7 +859,10 @@ describe("resolveAutonomousJudgeAnswer", () => {
     aiRunId: id(7001),
     attemptNumber: 1,
     batchClaimToken: id(6000),
+    examples: [],
     jsonSchema: {},
+    learnings: [],
+    learningsVersionId: null,
     model: "gpt-6-sol",
     outcome: "admitted" as const,
     projectionVersion: 1,
@@ -810,6 +907,26 @@ describe("resolveAutonomousJudgeAnswer", () => {
     ).toMatchObject({ invalidReason: "protected_attribute" });
     expect(
       one(answer(request, { reason: "Ten years of payments experience." })),
+    ).toMatchObject({ status: "judged" });
+  });
+
+  it("reads a reason that mentions any protected category as invalid, and not nationality or language", () => {
+    for (const reason of [
+      "A devout Christian with a payments background.",
+      "On maternity cover until spring.",
+      "Married with two children, so unlikely to relocate.",
+    ]) {
+      expect(one(answer(request, { reason }))).toMatchObject({
+        invalidReason: "protected_attribute",
+      });
+    }
+    expect(
+      one(
+        answer(request, {
+          reason:
+            "Fluent in German and based in Berlin with a Brazilian passport.",
+        }),
+      ),
     ).toMatchObject({ status: "judged" });
   });
 

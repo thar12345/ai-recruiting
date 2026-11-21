@@ -3395,6 +3395,7 @@ export {
   runAutonomousSourcingJudgementStep,
   toAutonomousJudgeProfile,
   type AutonomousSourcingJudgeBrainItem,
+  type AutonomousSourcingJudgeExample,
   type AutonomousSourcingJudgeInput,
   type AutonomousSourcingJudgementBatchStatus,
   type AutonomousSourcingJudgementBrain,
