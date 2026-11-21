@@ -5,8 +5,8 @@ import { expectNoAccessibilityViolations } from "./accessibility";
 import { test as authenticatedTest } from "./authenticated-test";
 import {
   createAutonomousSourcingTargetListBuildFixture,
-  driveFailedTargetListBuild,
   driveTargetListBuild,
+  driveUnavailableTargetListBuild,
   readAutonomousSourcingCycleEvidence,
   readAutonomousSourcingTargetListBuildEvidence,
   readListedCompanyIdentity,
@@ -364,7 +364,7 @@ test.describe("the target list build of a Role", () => {
       page.getByText(companies.building.description, { exact: true }),
     ).toBeVisible();
 
-    await driveFailedTargetListBuild(target.roleId, "prompt_unavailable");
+    await driveUnavailableTargetListBuild(target.roleId);
     await page.reload();
     await waitForLandmark(
       page.getByRole("heading", { level: 1, name: target.roleTitle }),

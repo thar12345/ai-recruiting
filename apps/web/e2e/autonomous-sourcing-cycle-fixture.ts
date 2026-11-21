@@ -30,6 +30,7 @@ let sharedCompany:
 
 const policyVersionId = "a5000000-0000-4000-8000-000000000001";
 export const personaPromptId = "a6000000-0000-4000-8000-000000000001";
+export const targetCompaniesPromptId = "a8000000-0000-4000-8000-000000000001";
 
 export type AutonomousSourcingCycleFixture = Readonly<{
   /** On, with three target companies and nothing else in the way. */
@@ -2214,58 +2215,6 @@ export type TargetListBuildAnswer = Readonly<{
   }>[];
 }>;
 
-/**
- * Turns the target company prompt on for `operation` alone and puts the row back
- * exactly as it was, even when the operation throws. Migration 20261121073846
- * seeds it inactive, so a real build ends `prompt_unavailable` until a later
- * migration activates it. Lifecycle timestamps are one-way for every login, so
- * both writes run with triggers off as the owner, as `withPromptInactive` does.
- */
-async function withTargetCompaniesPromptActive<T>(
-  operation: () => Promise<T>,
-): Promise<T> {
-  const asOwnerWithoutTriggers = <R>(write: (owner: Client) => Promise<R>) =>
-    withMigrator(async (owner) => {
-      await owner.query("reset role");
-      await owner.query("set local session_replication_role = replica");
-      await owner.query("set local role provena_migrator");
-      return write(owner);
-    });
-  const previous = await asOwnerWithoutTriggers(async (owner) => {
-    const found = await owner.query<{
-      activated_at: string | null;
-      id: string;
-      retired_at: string | null;
-    }>(
-      `select id, activated_at::text as activated_at, retired_at::text as retired_at
-         from app.ai_prompt_versions
-        where capability = 'autonomous_sourcing_target_companies'
-          and version_number = 1`,
-    );
-    const lifecycle = found.rows[0];
-    if (lifecycle === undefined) throw new Error("The prompt is not seeded");
-    await owner.query(
-      `update app.ai_prompt_versions
-          set activated_at = pg_catalog.now(), retired_at = null
-        where id = $1::uuid`,
-      [lifecycle.id],
-    );
-    return lifecycle;
-  });
-  try {
-    return await operation();
-  } finally {
-    await asOwnerWithoutTriggers(async (owner) => {
-      await owner.query(
-        `update app.ai_prompt_versions
-            set activated_at = $2::timestamptz, retired_at = $3::timestamptz
-          where id = $1::uuid`,
-        [previous.id, previous.activated_at, previous.retired_at],
-      );
-    });
-  }
-}
-
 async function claimActiveTargetListBuild(
   roleId: string,
 ): Promise<Readonly<{ buildId: string; claimToken: string }>> {
@@ -2306,116 +2255,128 @@ export async function driveTargetListBuild(
   answer: TargetListBuildAnswer,
 ): Promise<void> {
   const { buildId, claimToken } = await claimActiveTargetListBuild(roleId);
-  await withTargetCompaniesPromptActive(async () => {
-    const aiRunId = await withMigrator(async (owner) => {
-      const begun = await owner.query<{ ai_run_id: string; outcome: string }>(
-        `select outcome, ai_run_id
+  const aiRunId = await withMigrator(async (owner) => {
+    const begun = await owner.query<{ ai_run_id: string; outcome: string }>(
+      `select outcome, ai_run_id
+         from private.begin_autonomous_sourcing_target_list_research(
+           $1::uuid, $2::uuid)`,
+      [buildId, claimToken],
+    );
+    if (begun.rows[0]?.outcome !== "admitted") {
+      throw new Error(
+        `The agent call was not begun: ${begun.rows[0]?.outcome}`,
+      );
+    }
+    return begun.rows[0].ai_run_id;
+  });
+  await withMigrator(async (owner) => {
+    const recorded = await owner.query<{ outcome: string }>(
+      `select outcome from private.record_autonomous_sourcing_target_list_proposals(
+         $1::uuid, $2::uuid, 'succeeded', $3::jsonb, null, 1200, 800, 20000,
+         'calculated')`,
+      [
+        buildId,
+        aiRunId,
+        JSON.stringify({
+          antiPatternExclusions: [],
+          clientAffiliates: [],
+          droppedAntiPatterns: [],
+          recommended: answer.recommended.map((entry) => ({
+            domain: entry.domain,
+            name: entry.name,
+            reason: entry.reason,
+          })),
+        }),
+      ],
+    );
+    if (recorded.rows[0]?.outcome !== "recorded") {
+      throw new Error(
+        `The proposals were not recorded: ${recorded.rows[0]?.outcome}`,
+      );
+    }
+  });
+  for (const entry of answer.recommended) {
+    await withMigrator(async (owner) => {
+      const proposal = await owner.query<{ id: string }>(
+        `select id from app.autonomous_sourcing_target_proposals
+          where build_id = $1::uuid and kind = 'recommended' and name = $2::text`,
+        [buildId, entry.name],
+      );
+      const proposalId = proposal.rows[0]?.id;
+      if (proposalId === undefined) throw new Error("The proposal is missing");
+      const begun = await owner.query<{ lookup_id: string; outcome: string }>(
+        `select outcome, lookup_id
+           from private.begin_autonomous_sourcing_proposal_lookup(
+             $1::uuid, $2::uuid, $3::uuid, null)`,
+        [buildId, claimToken, proposalId],
+      );
+      if (begun.rows[0]?.outcome !== "admitted") {
+        throw new Error(`The lookup was not begun: ${begun.rows[0]?.outcome}`);
+      }
+      const settled = await owner.query<{ outcome: string }>(
+        `select outcome from private.record_autonomous_sourcing_target_lookup(
+           $1::uuid, $2::text, $3::text, $4::text, $5::text, 7000, false, null)`,
+        [
+          begun.rows[0].lookup_id,
+          entry.confirmed === null ? "unresolved" : "resolved",
+          entry.confirmed?.providerCompanyId ?? null,
+          entry.confirmed?.name ?? null,
+          entry.confirmed?.domain ?? null,
+        ],
+      );
+      if (settled.rows[0]?.outcome !== "recorded") {
+        throw new Error(
+          `The lookup was not recorded: ${settled.rows[0]?.outcome}`,
+        );
+      }
+    });
+  }
+  await withMigrator(async (owner) => {
+    const completed = await owner.query<{ outcome: string }>(
+      `select outcome from private.complete_autonomous_sourcing_target_list_build(
+         $1::uuid, $2::uuid)`,
+      [buildId, claimToken],
+    );
+    if (completed.rows[0]?.outcome !== "completed") {
+      throw new Error(
+        `The build was not completed: ${completed.rows[0]?.outcome}`,
+      );
+    }
+  });
+}
+
+/**
+ * A worker that claims the Role's active build while the target company prompt
+ * is switched off for this call alone. The real research door answers
+ * `prompt_unavailable` before any run exists, and the worker ends the build
+ * with that code, as the build function does.
+ */
+export async function driveUnavailableTargetListBuild(
+  roleId: string,
+): Promise<void> {
+  const { buildId, claimToken } = await claimActiveTargetListBuild(roleId);
+  await withPromptInactive(targetCompaniesPromptId, async () => {
+    await withMigrator(async (owner) => {
+      const begun = await owner.query<{ outcome: string }>(
+        `select outcome
            from private.begin_autonomous_sourcing_target_list_research(
              $1::uuid, $2::uuid)`,
         [buildId, claimToken],
       );
-      if (begun.rows[0]?.outcome !== "admitted") {
+      if (begun.rows[0]?.outcome !== "prompt_unavailable") {
         throw new Error(
-          `The agent call was not begun: ${begun.rows[0]?.outcome}`,
+          `The research door did not refuse: ${begun.rows[0]?.outcome}`,
         );
       }
-      return begun.rows[0].ai_run_id;
-    });
-    await withMigrator(async (owner) => {
-      const recorded = await owner.query<{ outcome: string }>(
-        `select outcome from private.record_autonomous_sourcing_target_list_proposals(
-           $1::uuid, $2::uuid, 'succeeded', $3::jsonb, null, 1200, 800, 20000,
-           'calculated')`,
-        [
-          buildId,
-          aiRunId,
-          JSON.stringify({
-            antiPatternExclusions: [],
-            clientAffiliates: [],
-            droppedAntiPatterns: [],
-            recommended: answer.recommended.map((entry) => ({
-              domain: entry.domain,
-              name: entry.name,
-              reason: entry.reason,
-            })),
-          }),
-        ],
-      );
-      if (recorded.rows[0]?.outcome !== "recorded") {
-        throw new Error(
-          `The proposals were not recorded: ${recorded.rows[0]?.outcome}`,
-        );
-      }
-    });
-    for (const entry of answer.recommended) {
-      await withMigrator(async (owner) => {
-        const proposal = await owner.query<{ id: string }>(
-          `select id from app.autonomous_sourcing_target_proposals
-            where build_id = $1::uuid and kind = 'recommended' and name = $2::text`,
-          [buildId, entry.name],
-        );
-        const proposalId = proposal.rows[0]?.id;
-        if (proposalId === undefined)
-          throw new Error("The proposal is missing");
-        const begun = await owner.query<{ lookup_id: string; outcome: string }>(
-          `select outcome, lookup_id
-             from private.begin_autonomous_sourcing_proposal_lookup(
-               $1::uuid, $2::uuid, $3::uuid, null)`,
-          [buildId, claimToken, proposalId],
-        );
-        if (begun.rows[0]?.outcome !== "admitted") {
-          throw new Error(
-            `The lookup was not begun: ${begun.rows[0]?.outcome}`,
-          );
-        }
-        const settled = await owner.query<{ outcome: string }>(
-          `select outcome from private.record_autonomous_sourcing_target_lookup(
-             $1::uuid, $2::text, $3::text, $4::text, $5::text, 7000, false, null)`,
-          [
-            begun.rows[0].lookup_id,
-            entry.confirmed === null ? "unresolved" : "resolved",
-            entry.confirmed?.providerCompanyId ?? null,
-            entry.confirmed?.name ?? null,
-            entry.confirmed?.domain ?? null,
-          ],
-        );
-        if (settled.rows[0]?.outcome !== "recorded") {
-          throw new Error(
-            `The lookup was not recorded: ${settled.rows[0]?.outcome}`,
-          );
-        }
-      });
-    }
-    await withMigrator(async (owner) => {
-      const completed = await owner.query<{ outcome: string }>(
-        `select outcome from private.complete_autonomous_sourcing_target_list_build(
-           $1::uuid, $2::uuid)`,
+      const failed = await owner.query<{ outcome: string }>(
+        `select outcome from private.fail_autonomous_sourcing_target_list_build(
+           $1::uuid, $2::uuid, 'prompt_unavailable')`,
         [buildId, claimToken],
       );
-      if (completed.rows[0]?.outcome !== "completed") {
-        throw new Error(
-          `The build was not completed: ${completed.rows[0]?.outcome}`,
-        );
+      if (failed.rows[0]?.outcome !== "failed") {
+        throw new Error(`The build was not failed: ${failed.rows[0]?.outcome}`);
       }
     });
-  });
-}
-
-/** A worker that claims the Role's active build and ends it with `errorCode`, as it does when the agent cannot answer. */
-export async function driveFailedTargetListBuild(
-  roleId: string,
-  errorCode: string,
-): Promise<void> {
-  const { buildId, claimToken } = await claimActiveTargetListBuild(roleId);
-  await withMigrator(async (owner) => {
-    const failed = await owner.query<{ outcome: string }>(
-      `select outcome from private.fail_autonomous_sourcing_target_list_build(
-         $1::uuid, $2::uuid, $3::text)`,
-      [buildId, claimToken, errorCode],
-    );
-    if (failed.rows[0]?.outcome !== "failed") {
-      throw new Error(`The build was not failed: ${failed.rows[0]?.outcome}`);
-    }
   });
 }
 
