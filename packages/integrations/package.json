@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./agent-chat/ai-sdk": "./src/agent-chat/ai-sdk-agent-model.ts",
+    "./autonomous-sourcing/openai-learning-agent": "./src/autonomous-sourcing/openai-learning-agent.ts",
     "./autonomous-sourcing/openai-persona-agent": "./src/autonomous-sourcing/openai-persona-agent.ts",
     "./autonomous-sourcing/openai-profile-judge": "./src/autonomous-sourcing/openai-profile-judge.ts",
     "./autonomous-sourcing/openai-target-company-agent": "./src/autonomous-sourcing/openai-target-company-agent.ts",

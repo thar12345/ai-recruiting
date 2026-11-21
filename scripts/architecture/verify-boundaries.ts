@@ -118,6 +118,11 @@ async function main() {
       integrationsManifest.exports,
     true,
   );
+  assert.equal(
+    "./autonomous-sourcing/openai-learning-agent" in
+      integrationsManifest.exports,
+    true,
+  );
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({
@@ -515,6 +520,19 @@ async function main() {
         ruleId: "no-restricted-syntax",
         source:
           'void import("@provena/integrations/autonomous-sourcing/openai-target-company-agent");',
+      },
+      {
+        allowed: false,
+        name: "learning agent outside the worker",
+        source:
+          'import "@provena/integrations/autonomous-sourcing/openai-learning-agent";',
+      },
+      {
+        allowed: false,
+        name: "dynamic learning agent outside the worker",
+        ruleId: "no-restricted-syntax",
+        source:
+          'void import("@provena/integrations/autonomous-sourcing/openai-learning-agent");',
       },
       {
         allowed: false,
