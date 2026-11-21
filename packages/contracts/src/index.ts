@@ -852,6 +852,10 @@ export {
   type AutonomousSourcingJudgementProtectedAttributeFinding,
 } from "./autonomous-sourcing-judgement.ts";
 export {
+  autonomousSourcingProtectedAttributeCategory,
+  autonomousSourcingTextMentionsProtectedAttribute,
+} from "./autonomous-sourcing-protected-attribute.ts";
+export {
   autonomousSourcingClientAffiliateRelations,
   autonomousSourcingTargetCompanyAgentJsonSchema,
   autonomousSourcingTargetCompanyAnswerIssueLimit,
