@@ -40,16 +40,17 @@ proposal, cost and outcome, and a background function does the work.
 | Worker adapter | `packages/database/src/autonomous-sourcing-target-list-build-repository.ts`                             |
 | Web adapter    | `packages/database/src/autonomous-sourcing-target-list-repository.ts`                                   |
 | Migration      | `supabase/migrations/20261121073846_autonomous_sourcing_target_list_builds.sql`                         |
+| Migration      | `supabase/migrations/20261121160531_autonomous_sourcing_target_list_answer_detail.sql`                  |
 | Workflow       | `apps/workflows/src/inngest/build-autonomous-sourcing-target-list.ts`                                   |
 | Web action     | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-company-actions.ts`                      |
 | Web panel      | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-target-list-build-status.tsx` |
 
 ## Data
 
-| Table                                        | Purpose                                                                                                                         |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `app.autonomous_sourcing_target_list_builds` | One build: trigger, pinned input versions, prompt and AI run, job run, status, error code, cost, and the first cycle it opened. |
-| `app.autonomous_sourcing_target_proposals`   | Every name the agent gave, by kind, with its confirmation status, merge outcome and the code that says why it was dropped.      |
+| Table                                        | Purpose                                                                                                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.autonomous_sourcing_target_list_builds` | One build: trigger, pinned input versions, prompt and AI run, job run, status, error code, cost, what became of the answer, and the first cycle it opened. |
+| `app.autonomous_sourcing_target_proposals`   | Every name the agent gave, by kind, with its confirmation status, merge outcome and the code that says why it was dropped.                                 |
 
 A build is `queued`, `researching`, `confirming`, `completed` or `failed`.
 `autonomous_sourcing_target_list_builds_one_active_key` allows one active build per
@@ -80,8 +81,32 @@ The input is the pinned Role Brain and Company Brain text and the job descriptio
 personal data and cut on a word boundary. Salary, selling points and the names of the
 client's people never leave the database. The answer has four lists: `recommended`,
 `clientAffiliates`, `antiPatternExclusions` and `droppedAntiPatterns`.
-`private.autonomous_sourcing_target_list_answer_is_valid` and `resolveAutonomousTargetCompanyAnswer`
-both validate it, and neither repairs it.
+
+`resolveAutonomousTargetCompanyAnswer` reads the model's reply entry by entry, so one unusable
+company does not waste the paid call:
+
+- An unusable domain becomes null and the name is kept. A domain is normalized with
+  `normalizeCompanyWebsiteDomain`.
+- An entry whose name, reason or relation is unusable, or that is malformed, is dropped.
+  Whitespace in a name or a reason is collapsed.
+- The first of a repeated company stands, by normalized name or by domain. The client's affiliates and the
+  anti-pattern exclusions take a place before the recommendations, so a company that is both excluded and
+  recommended stays excluded.
+- A list over its limit keeps its first entries. An anti-pattern that was not sent goes to `droppedAntiPatterns`.
+- The whole answer fails only when it is not an object with the three lists, or when any recommendation's
+  reason mentions age or gender (`output_invalid`, `protected_attribute`).
+
+`private.autonomous_sourcing_target_list_answer_is_valid` checks what the resolver produces. The two share a
+vector file, `supabase/tests/fixtures/autonomous-sourcing-target-company-answers.json`, so the door accepts
+every answer the resolver makes.
+
+What became of the answer is written to `answer_detail_json` by
+`private.note_autonomous_sourcing_target_list_answer` once the run has settled, and is logged by the research step. It
+holds counts and paths only: entries received and kept per list, the count dropped for each closed reason
+(`domain_cleared`, `entry_malformed`, `name_unusable`, `over_limit`, `reason_unusable`, `relation_invalid`,
+`repeated_company`, `anti_pattern_ref_unknown`), and up to twenty issues, each a code and a path such as
+`recommended.3.domain`. A reply that was not JSON, or whose refusal items could not be read, is an issue
+with the code `output_not_json` or `refusal_unreadable`. No company name, reason or domain is stored there.
 
 The agent's run is written `processing` with a unique key before the call. A run a
 crash left behind is failed as interrupted and charged the reserve, and it is never sent again.
@@ -148,6 +173,7 @@ A cycle that finds stale inputs queues an `inputs_changed` build and runs on the
 | `private.claim_autonomous_sourcing_target_list_build`      | `provena_worker` | Take the 660 second lease and settle what a lapsed claim left. Outcomes `claimed`, `busy`, `stale`, `not_found`. |
 | `private.begin_autonomous_sourcing_target_list_research`   | `provena_worker` | Check the gates and write the processing run.                                                                    |
 | `private.record_autonomous_sourcing_target_list_proposals` | `provena_worker` | Record the answer, its cost and the proposals, and write the agent's exclusions.                                 |
+| `private.note_autonomous_sourcing_target_list_answer`      | `provena_worker` | Write what became of the answer, as counts and paths, once the run has settled. The first write wins.            |
 | `private.begin_autonomous_sourcing_proposal_lookup`        | `provena_worker` | Write the dispatching lookup after the gates.                                                                    |
 | `private.record_autonomous_sourcing_target_lookup`         | `provena_worker` | Record a lookup. Shared with the cycle.                                                                          |
 | `private.queue_autonomous_sourcing_target_list_build`      | none             | The single writer of a build event.                                                                              |

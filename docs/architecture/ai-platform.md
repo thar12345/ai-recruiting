@@ -448,9 +448,10 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   reads the active row, so when none is active a build ends `prompt_unavailable`
   before any paid call. Retirement is one-way, so that is also where a rollback
   ends. The answer is validated by
-  `resolveAutonomousTargetCompanyAnswer`: it refuses a company on two lists, an
-  anti-pattern id that was not sent and a reason that mentions age or gender, and
-  never repairs an answer. The build is in
+  `resolveAutonomousTargetCompanyAnswer`, entry by entry: it drops an unusable entry,
+  keeps the first of a company that repeats, drops an anti-pattern id that was not
+  sent, counts every drop by closed reason, and fails the whole answer only when
+  it is not the three lists or a reason mentions age or gender. The build is in
   [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
