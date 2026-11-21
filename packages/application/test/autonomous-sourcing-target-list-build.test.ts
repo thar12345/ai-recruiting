@@ -129,6 +129,9 @@ function researchDoors(
       cycleStartOutcome: null,
       outcome: "failed" as const,
     })),
+    noteAutonomousSourcingTargetListAnswer: vi.fn<
+      Port["noteAutonomousSourcingTargetListAnswer"]
+    >(async () => ({ outcome: "recorded" as const })),
     recordAutonomousSourcingTargetListProposals: vi.fn<
       Port["recordAutonomousSourcingTargetListProposals"]
     >(async () => ({
@@ -413,6 +416,151 @@ describe("runAutonomousSourcingTargetListResearchStep", () => {
       );
       expect(result).toMatchObject({ errorCode: outcome, outcome: "failed" });
     }
+  });
+
+  it("writes what became of the answer once the call is recorded, as counts and paths only", async () => {
+    const doors = researchDoors();
+    const result = await runAutonomousSourcingTargetListResearchStep(
+      {
+        agent: agentReturning(
+          succeeded({
+            ...goodOutput,
+            recommended: [
+              ...goodOutput.recommended,
+              { domain: "https://Quartz.test/jobs", name: "Mica", reason: "x" },
+              { domain: null, name: "   ", reason: "A reason." },
+              { domain: null, name: canaryName, reason: "Repeats the first." },
+            ],
+          }),
+        ),
+        clock,
+        doors,
+      },
+      { buildId },
+    );
+    expect(doors.noteAutonomousSourcingTargetListAnswer).toHaveBeenCalledTimes(
+      1,
+    );
+    const noted =
+      doors.noteAutonomousSourcingTargetListAnswer.mock.calls[0]![0];
+    expect(noted).toMatchObject({ aiRunId, buildId });
+    expect(noted.detail).toMatchObject({
+      drops: {
+        anti_pattern_ref_unknown: 1,
+        domain_cleared: 0,
+        name_unusable: 1,
+        repeated_company: 2,
+      },
+      kept: { antiPatternExclusions: 1, clientAffiliates: 1, recommended: 1 },
+      reason: null,
+      received: {
+        antiPatternExclusions: 2,
+        clientAffiliates: 1,
+        recommended: 4,
+      },
+      result: "kept",
+      schemaVersion: 1,
+    });
+    // The record is final before the diagnostic, and the result and the note
+    // carry no model text.
+    expect(
+      doors.recordAutonomousSourcingTargetListProposals.mock
+        .invocationCallOrder[0],
+    ).toBeLessThan(
+      doors.noteAutonomousSourcingTargetListAnswer.mock.invocationCallOrder[0]!,
+    );
+    expect(result.answerDetail).toEqual(noted.detail);
+    const text = JSON.stringify([noted, result]);
+    for (const secret of [canaryName, canaryReason, "Mica", "Quartz"]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("writes which rule failed for a rejected answer, and why an adapter's reply was unreadable", async () => {
+    const rejected = researchDoors();
+    await runAutonomousSourcingTargetListResearchStep(
+      {
+        agent: agentReturning(succeeded({ recommended: [], nonsense: true })),
+        clock,
+        doors: rejected,
+      },
+      { buildId },
+    );
+    expect(
+      rejected.noteAutonomousSourcingTargetListAnswer.mock.calls[0]![0].detail,
+    ).toMatchObject({
+      issues: expect.arrayContaining([
+        { code: "invalid_type", path: "clientAffiliates" },
+      ]),
+      kept: null,
+      reason: "output_invalid",
+      result: "invalid",
+    });
+
+    for (const invalidKind of [
+      "output_not_json",
+      "refusal_unreadable",
+    ] as const) {
+      const doors = researchDoors();
+      await runAutonomousSourcingTargetListResearchStep(
+        {
+          agent: agentReturning({
+            errorCode: "target_company_output_invalid",
+            invalidKind,
+            outcome: "failed",
+            retryable: false,
+            usage,
+          }),
+          clock,
+          doors,
+        },
+        { buildId },
+      );
+      expect(
+        doors.noteAutonomousSourcingTargetListAnswer.mock.calls[0]![0].detail,
+      ).toMatchObject({
+        issues: [{ code: invalidKind, path: "$" }],
+        reason: "output_invalid",
+        result: "invalid",
+      });
+    }
+  });
+
+  it("writes no detail for a provider failure, and a throwing note never repeats the call", async () => {
+    const failed = researchDoors();
+    await runAutonomousSourcingTargetListResearchStep(
+      {
+        agent: agentReturning({
+          errorCode: "provider_refused",
+          outcome: "failed",
+          retryable: false,
+          usage,
+        }),
+        clock,
+        doors: failed,
+      },
+      { buildId },
+    );
+    expect(
+      failed.noteAutonomousSourcingTargetListAnswer,
+    ).not.toHaveBeenCalled();
+
+    const throwing = researchDoors({
+      noteAutonomousSourcingTargetListAnswer: vi.fn(async () => {
+        throw new Error("write failed");
+      }),
+    });
+    const agent = agentReturning(succeeded(goodOutput));
+    await expect(
+      runAutonomousSourcingTargetListResearchStep(
+        { agent, clock, doors: throwing },
+        { buildId },
+      ),
+    ).rejects.toThrow("write failed");
+    expect(agent.recommend).toHaveBeenCalledTimes(1);
+    expect(
+      throwing.recordAutonomousSourcingTargetListProposals,
+    ).toHaveBeenCalledTimes(1);
   });
 
   it("records an adapter that reports its own output as invalid", async () => {

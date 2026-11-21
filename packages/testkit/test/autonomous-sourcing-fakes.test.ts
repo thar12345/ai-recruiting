@@ -191,11 +191,11 @@ describe("FakeAutonomousTargetCompanyAgent", () => {
   });
 
   it("returns an invalid and a protected answer the resolver refuses, and an unknown anti-pattern it drops", async () => {
-    expect(await resolved("invalid")).toEqual({
+    expect(await resolved("invalid")).toMatchObject({
       outcome: "invalid",
       reason: "output_invalid",
     });
-    expect(await resolved("protected")).toEqual({
+    expect(await resolved("protected")).toMatchObject({
       outcome: "invalid",
       reason: "protected_attribute",
     });

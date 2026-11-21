@@ -3284,6 +3284,8 @@ export {
   type DeadLetterAutonomousSourcingTargetListBuildPortResult,
   type FailAutonomousSourcingTargetListBuildPortResult,
   type RecordAutonomousSourcingTargetListProposalsCommand,
+  type NoteAutonomousSourcingTargetListAnswerCommand,
+  type NoteAutonomousSourcingTargetListAnswerPortResult,
   type RecordAutonomousSourcingTargetListProposalsPortResult,
   type ReleaseAutonomousSourcingTargetListBuildPortResult,
 } from "./autonomous-sourcing-target-list-build.ts";
@@ -3366,6 +3368,7 @@ export {
 export {
   autonomousTargetCompanyBrainSections,
   autonomousTargetCompanyFailureCodes,
+  autonomousTargetCompanyInvalidKinds,
   buildAutonomousTargetCompanyRequest,
   resolveAutonomousTargetCompanyAnswer,
   type AutonomousTargetCompanyAgentOutcome,
@@ -3376,6 +3379,7 @@ export {
   type AutonomousTargetCompanyContext,
   type AutonomousTargetCompanyFailureCode,
   type AutonomousTargetCompanyInput,
+  type AutonomousTargetCompanyInvalidKind,
   type AutonomousTargetCompanyMapping,
   type AutonomousTargetCompanyMeasured,
   type AutonomousTargetCompanyPrompt,

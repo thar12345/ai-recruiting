@@ -9,18 +9,20 @@
  * description, all of which people outside Provena or an earlier model wrote.
  * Code, not the prompt, decides what reaches the model and what comes back:
  * personal data is masked in every string before it is sent, a Role Brain item
- * that mentions age or gender is left out, and an answer that does not match the
- * contract, names an anti-pattern that was not sent or gives a reason that
- * mentions age or gender is invalid and never repaired.
+ * that mentions age or gender is left out, and an answer is read entry by entry:
+ * an entry that is not usable is dropped and counted, an anti-pattern that was
+ * not sent is dropped and recorded, and an answer that is not the three lists or
+ * gives a reason that mentions age or gender is invalid as a whole.
  */
 
 import {
-  autonomousSourcingTargetCompanyAgentOutputSchema,
+  autonomousSourcingTargetCompanyAnswerIssueLimit,
   autonomousSourcingTargetCompanyInputLimits,
   autonomousSourcingTargetCompanyLimits,
-  autonomousSourcingTargetCompanyProtectedAttributeFindings,
+  normalizeAutonomousSourcingTargetCompanyAnswer,
   textMentionsProtectedAttribute,
   type AutonomousSourcingClientAffiliateRelation,
+  type AutonomousSourcingTargetCompanyAnswerDetail,
   type AutonomousSourcingTargetCompanyInvalidReason,
 } from "@provena/contracts";
 import {
@@ -147,6 +149,14 @@ export const autonomousTargetCompanyFailureCodes = Object.freeze([
 export type AutonomousTargetCompanyFailureCode =
   (typeof autonomousTargetCompanyFailureCodes)[number];
 
+export const autonomousTargetCompanyInvalidKinds = Object.freeze([
+  "output_not_json",
+  "refusal_unreadable",
+] as const);
+
+export type AutonomousTargetCompanyInvalidKind =
+  (typeof autonomousTargetCompanyInvalidKinds)[number];
+
 /** What a response that reached us measured, so its cost is never lost. */
 export type AutonomousTargetCompanyMeasured = Readonly<{
   inputTokenCount: number;
@@ -169,6 +179,11 @@ export type AutonomousTargetCompanyAgentOutcome =
   | (Partial<AutonomousTargetCompanyMeasured> &
       Readonly<{
         errorCode: AutonomousTargetCompanyFailureCode;
+        /**
+         * Why a `target_company_output_invalid` response was unreadable before any
+         * rule ran: the reply was not JSON, or its refusal items were unreadable.
+         */
+        invalidKind?: AutonomousTargetCompanyInvalidKind;
         outcome: "failed";
         retryable: boolean;
       }>);
@@ -352,26 +367,35 @@ export type AutonomousTargetCompanyAnswer = Readonly<{
 }>;
 
 export type ResolveAutonomousTargetCompanyAnswerResult =
-  | Readonly<{ answer: AutonomousTargetCompanyAnswer; outcome: "resolved" }>
   | Readonly<{
+      answer: AutonomousTargetCompanyAnswer;
+      /** Counts and paths only: what was dropped, and why. */
+      detail: AutonomousSourcingTargetCompanyAnswerDetail;
+      outcome: "resolved";
+    }>
+  | Readonly<{
+      detail: AutonomousSourcingTargetCompanyAnswerDetail;
       outcome: "invalid";
       reason: AutonomousSourcingTargetCompanyInvalidReason;
     }>;
 
 /**
- * The answer as the code will use it, or why it is not usable. Nothing here
- * repairs an answer or throws on model text, and no reason carries any of it.
+ * The answer as the code will use it, or why it is not usable. Entries that are
+ * not usable are dropped and counted, never reworded; nothing here throws on
+ * model text, and neither the result nor its detail carries any of it.
  */
 export function resolveAutonomousTargetCompanyAnswer(
   output: unknown,
   mapping: AutonomousTargetCompanyMapping,
 ): ResolveAutonomousTargetCompanyAnswerResult {
-  const parsed =
-    autonomousSourcingTargetCompanyAgentOutputSchema.safeParse(output);
-  if (!parsed.success) {
-    return Object.freeze({ outcome: "invalid", reason: "output_invalid" });
+  const normalized = normalizeAutonomousSourcingTargetCompanyAnswer(output);
+  if (normalized.outcome === "invalid") {
+    return Object.freeze({
+      detail: normalized.detail,
+      outcome: "invalid",
+      reason: normalized.reason,
+    });
   }
-  const answer = parsed.data;
 
   // An anti-pattern the model was never shown, or one that was left out of the
   // request, has no key to map to; guessing one would exclude on a made-up rule,
@@ -380,10 +404,12 @@ export function resolveAutonomousTargetCompanyAnswer(
     [];
   const dropped: AutonomousTargetCompanyAnswer["droppedAntiPatterns"][number][] =
     [];
-  for (const entry of answer.antiPatternExclusions) {
-    const stableKey = mapping.antiPatternKeys.get(entry.antiPatternRef);
+  const unknownPaths: string[] = [];
+  for (const entry of normalized.answer.antiPatternExclusions) {
+    const stableKey = mapping.antiPatternKeys.get(entry.antiPatternRef ?? "");
     if (stableKey === undefined) {
       dropped.push(Object.freeze({ domain: entry.domain, name: entry.name }));
+      unknownPaths.push(`antiPatternExclusions.${String(entry.index)}`);
       continue;
     }
     exclusions.push(
@@ -395,26 +421,47 @@ export function resolveAutonomousTargetCompanyAnswer(
     );
   }
 
-  if (
-    autonomousSourcingTargetCompanyProtectedAttributeFindings(answer).length > 0
-  ) {
-    return Object.freeze({
-      outcome: "invalid",
-      reason: "protected_attribute",
-    });
-  }
+  const first = normalized.detail;
+  const detail: AutonomousSourcingTargetCompanyAnswerDetail = Object.freeze({
+    ...first,
+    drops: Object.freeze({
+      ...first.drops,
+      anti_pattern_ref_unknown: unknownPaths.length,
+    }),
+    issues: Object.freeze(
+      [
+        ...first.issues,
+        ...unknownPaths.map((path) => ({
+          code: "anti_pattern_ref_unknown",
+          path,
+        })),
+      ].slice(0, autonomousSourcingTargetCompanyAnswerIssueLimit),
+    ),
+    kept:
+      first.kept === null
+        ? null
+        : Object.freeze({
+            ...first.kept,
+            antiPatternExclusions: exclusions.length,
+          }),
+  });
 
   return Object.freeze({
     answer: Object.freeze({
       antiPatternExclusions: Object.freeze(exclusions),
       clientAffiliates: Object.freeze(
-        answer.clientAffiliates.map((entry) => Object.freeze({ ...entry })),
+        normalized.answer.clientAffiliates.map((entry) =>
+          Object.freeze({ ...entry }),
+        ),
       ),
       droppedAntiPatterns: Object.freeze(dropped),
       recommended: Object.freeze(
-        answer.recommended.map((entry) => Object.freeze({ ...entry })),
+        normalized.answer.recommended.map((entry) =>
+          Object.freeze({ ...entry }),
+        ),
       ),
     }),
+    detail,
     outcome: "resolved",
   });
 }

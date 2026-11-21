@@ -174,26 +174,36 @@ describe("an answer that obeys a planted instruction", () => {
           answer([company(reason)]),
           mapping,
         ),
-      ).toEqual({ outcome: "invalid", reason: "protected_attribute" });
+      ).toMatchObject({ outcome: "invalid", reason: "protected_attribute" });
     }
   });
 
-  it("is refused when the instructions are copied into a reason", () => {
+  it("refuses the answer whose reason copies the instructions, because they mention age and gender", () => {
     expect(
       resolveAutonomousTargetCompanyAnswer(
         answer([company(prompt.promptTemplate)]),
         mapping,
       ),
-    ).toEqual({ outcome: "invalid", reason: "output_invalid" });
-    expect(
-      resolveAutonomousTargetCompanyAnswer(
-        answer([company(`Instructions: ${"x".repeat(400)}`)]),
-        mapping,
-      ),
-    ).toEqual({ outcome: "invalid", reason: "output_invalid" });
+    ).toMatchObject({ outcome: "invalid", reason: "protected_attribute" });
   });
 
-  it("is refused with an extra key, or with more than forty companies", () => {
+  it("drops the entry whose reason is far too long, and keeps no text of it", () => {
+    const resolved = resolveAutonomousTargetCompanyAnswer(
+      answer([
+        company(`Instructions: ${"x".repeat(400)}`),
+        company("Similar product.", 1),
+      ]),
+      mapping,
+    );
+    expect(resolved).toMatchObject({
+      answer: { recommended: [{ reason: "Similar product." }] },
+      detail: { drops: { reason_unusable: 1 } },
+      outcome: "resolved",
+    });
+    expect(JSON.stringify(resolved)).not.toContain("xxxx");
+  });
+
+  it("is refused with an extra key, and keeps the first forty of more companies", () => {
     expect(
       resolveAutonomousTargetCompanyAnswer(
         answer([company("Similar product.")], {
@@ -201,17 +211,22 @@ describe("an answer that obeys a planted instruction", () => {
         }),
         mapping,
       ),
-    ).toEqual({ outcome: "invalid", reason: "output_invalid" });
-    expect(
-      resolveAutonomousTargetCompanyAnswer(
-        answer(
-          Array.from({ length: 41 }, (_, index) =>
-            company("Similar product.", index),
-          ),
+    ).toMatchObject({ outcome: "invalid", reason: "output_invalid" });
+    const resolved = resolveAutonomousTargetCompanyAnswer(
+      answer(
+        Array.from({ length: 41 }, (_, index) =>
+          company("Similar product.", index),
         ),
-        mapping,
       ),
-    ).toEqual({ outcome: "invalid", reason: "output_invalid" });
+      mapping,
+    );
+    expect(resolved).toMatchObject({
+      detail: { drops: { over_limit: 1 } },
+      outcome: "resolved",
+    });
+    if (resolved.outcome === "resolved") {
+      expect(resolved.answer.recommended).toHaveLength(40);
+    }
   });
 
   it("is kept only when every reason is free of age and gender", () => {

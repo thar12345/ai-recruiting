@@ -17,7 +17,11 @@
  * identifiers, codes and counts only, and nothing here logs a name.
  */
 
-import { autonomousSourcingTargetListBuildRequestedEnvelopeSchema } from "@provena/contracts";
+import {
+  autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
+  emptyAutonomousSourcingTargetCompanyDrops,
+  type AutonomousSourcingTargetCompanyAnswerDetail,
+} from "@provena/contracts";
 import type {
   AiRunCost,
   AutonomousSourcingTargetListBuildCycleStartOutcome,
@@ -156,6 +160,20 @@ export type RecordAutonomousSourcingTargetListProposalsPortResult =
       outcome: "replayed" | "stale" | "invalid_request" | "not_found";
     }>;
 
+/**
+ * What became of the agent's answer, in counts and paths only. Not fenced by the
+ * claim: it is written once per call, after the call was settled.
+ */
+export type NoteAutonomousSourcingTargetListAnswerCommand = Readonly<{
+  aiRunId: string;
+  buildId: string;
+  detail: AutonomousSourcingTargetCompanyAnswerDetail;
+}>;
+
+export type NoteAutonomousSourcingTargetListAnswerPortResult = Readonly<{
+  outcome: "recorded" | "replayed" | "invalid_request" | "not_found";
+}>;
+
 export type BeginAutonomousSourcingProposalLookupCommand = Readonly<{
   buildId: string;
   claimToken: string;
@@ -231,6 +249,10 @@ export interface AutonomousSourcingTargetListBuildWorkerPort {
   recordAutonomousSourcingTargetListProposals: (
     command: RecordAutonomousSourcingTargetListProposalsCommand,
   ) => Promise<RecordAutonomousSourcingTargetListProposalsPortResult>;
+  /** Diagnostic only: a failed write never changes what the build did. */
+  noteAutonomousSourcingTargetListAnswer: (
+    command: NoteAutonomousSourcingTargetListAnswerCommand,
+  ) => Promise<NoteAutonomousSourcingTargetListAnswerPortResult>;
   beginAutonomousSourcingProposalLookup: (
     command: BeginAutonomousSourcingProposalLookupCommand,
   ) => Promise<BeginAutonomousSourcingProposalLookupPortResult>;
@@ -266,6 +288,7 @@ export type AutonomousSourcingTargetListResearchStepDependencies = Readonly<{
     | "beginAutonomousSourcingTargetListResearch"
     | "claimAutonomousSourcingTargetListBuild"
     | "failAutonomousSourcingTargetListBuild"
+    | "noteAutonomousSourcingTargetListAnswer"
     | "recordAutonomousSourcingTargetListProposals"
     | "releaseAutonomousSourcingTargetListBuild"
   >;
@@ -286,6 +309,8 @@ export type AutonomousSourcingTargetListResearchStepResult = Readonly<{
   recommended: number;
   exclusionsAdded: number;
   exclusionsSkipped: number;
+  /** What became of the answer, in counts and paths; null when no answer was read. */
+  answerDetail: AutonomousSourcingTargetCompanyAnswerDetail | null;
   /** When a busy lease ends. */
   retryAt: string | null;
 }>;
@@ -298,6 +323,7 @@ function researchResult(
 ): AutonomousSourcingTargetListResearchStepResult {
   return Object.freeze({
     agentCalled: false,
+    answerDetail: null,
     errorCode: null,
     exclusionsAdded: 0,
     exclusionsSkipped: 0,
@@ -324,7 +350,23 @@ type SettledResearch = Pick<
   | "inputTokenCount"
   | "outcome"
   | "outputTokenCount"
->;
+> &
+  Readonly<{ detail: AutonomousSourcingTargetCompanyAnswerDetail | null }>;
+
+/** An answer that could not be read before any rule ran. */
+function unreadableAnswer(
+  code: string,
+): AutonomousSourcingTargetCompanyAnswerDetail {
+  return Object.freeze({
+    drops: Object.freeze(emptyAutonomousSourcingTargetCompanyDrops()),
+    issues: Object.freeze([{ code, path: "$" }]),
+    kept: null,
+    reason: "output_invalid",
+    received: null,
+    result: "invalid",
+    schemaVersion: 1,
+  });
+}
 
 /**
  * What to record for one agent outcome. A call is priced from the usage it
@@ -351,6 +393,7 @@ function judgeResearch(
         ...tokens,
         answer: null,
         cost,
+        detail: unreadableAnswer(agentOutcome.invalidKind ?? "output_invalid"),
         errorCode: null,
         outcome: "output_invalid",
       };
@@ -359,6 +402,7 @@ function judgeResearch(
       ...tokens,
       answer: null,
       cost,
+      detail: null,
       errorCode:
         code === "target_company_search_missing" ? "search_missing" : code,
       outcome: agentUnavailableCodes.has(code)
@@ -375,6 +419,7 @@ function judgeResearch(
       ...tokens,
       answer: null,
       cost,
+      detail: resolved.detail,
       errorCode: null,
       outcome: resolved.reason,
     };
@@ -383,6 +428,7 @@ function judgeResearch(
     ...tokens,
     answer: resolved.answer,
     cost,
+    detail: resolved.detail,
     errorCode: null,
     outcome: "succeeded",
   };
@@ -489,8 +535,9 @@ export async function runAutonomousSourcingTargetListResearchStep(
     begun.prompt.model,
     clock,
   );
+  const { detail, ...settled } = judged;
   const recorded = await doors.recordAutonomousSourcingTargetListProposals({
-    ...judged,
+    ...settled,
     aiRunId: begun.aiRunId,
     buildId: command.buildId,
   });
@@ -503,10 +550,22 @@ export async function runAutonomousSourcingTargetListResearchStep(
     throw new Error("autonomous_sourcing_target_list_record_refused");
   }
 
+  // The record is final, so what became of the answer is written now. A throw
+  // here propagates: the next claim finds the research settled and never calls
+  // the agent again, so only the diagnostic is lost.
+  if (detail !== null) {
+    await doors.noteAutonomousSourcingTargetListAnswer({
+      aiRunId: begun.aiRunId,
+      buildId: command.buildId,
+      detail,
+    });
+  }
+
   if (judged.outcome !== "succeeded") {
     // The door ended the build with the failure.
     return researchResult("failed", {
       agentCalled: true,
+      answerDetail: detail,
       errorCode:
         judged.outcome === "output_invalid" ||
         judged.outcome === "protected_attribute"
@@ -516,6 +575,7 @@ export async function runAutonomousSourcingTargetListResearchStep(
   }
   return release({
     agentCalled: true,
+    answerDetail: detail,
     exclusionsAdded:
       recorded.outcome === "recorded" ? recorded.exclusionsAdded : 0,
     exclusionsSkipped:

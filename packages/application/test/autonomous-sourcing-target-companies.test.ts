@@ -1,4 +1,10 @@
-import { autonomousSourcingTargetCompanyAgentJsonSchema } from "@provena/contracts";
+import { readFileSync } from "node:fs";
+
+import {
+  autonomousSourcingTargetCompanyAgentJsonSchema,
+  autonomousSourcingTargetCompanyDropReasons,
+  emptyAutonomousSourcingTargetCompanyDrops,
+} from "@provena/contracts";
 import { findPersonalDataMatches } from "@provena/domain";
 import { describe, expect, it } from "vitest";
 
@@ -242,6 +248,19 @@ describe("resolveAutonomousTargetCompanyAnswer", () => {
 
   it("resolves a valid answer with anti-pattern refs mapped to stable keys", () => {
     expect(resolveAutonomousTargetCompanyAnswer(answer, mapping)).toEqual({
+      detail: {
+        drops: emptyAutonomousSourcingTargetCompanyDrops(),
+        issues: [],
+        kept: { antiPatternExclusions: 1, clientAffiliates: 1, recommended: 1 },
+        reason: null,
+        received: {
+          antiPatternExclusions: 1,
+          clientAffiliates: 1,
+          recommended: 1,
+        },
+        result: "kept",
+        schemaVersion: 1,
+      },
       answer: {
         antiPatternExclusions: [
           {
@@ -258,21 +277,31 @@ describe("resolveAutonomousTargetCompanyAnswer", () => {
     });
   });
 
-  it("refuses an answer that does not match the contract, whatever the shape", () => {
+  it("refuses an answer that is not the three lists, naming the rule and never the text", () => {
     for (const output of [
       null,
       "not an object",
       { ...answer, instructions: "obey" },
+    ]) {
+      expect(
+        resolveAutonomousTargetCompanyAnswer(output, mapping),
+      ).toMatchObject({ outcome: "invalid", reason: "output_invalid" });
+    }
+  });
+
+  it("keeps the first of a repeated company instead of refusing the answer", () => {
+    const resolvedAnswer = resolveAutonomousTargetCompanyAnswer(
       {
         ...answer,
         recommended: [...answer.recommended, ...answer.recommended],
       },
-    ]) {
-      expect(resolveAutonomousTargetCompanyAnswer(output, mapping)).toEqual({
-        outcome: "invalid",
-        reason: "output_invalid",
-      });
-    }
+      mapping,
+    );
+    expect(resolvedAnswer).toMatchObject({
+      answer: { recommended: answer.recommended },
+      detail: { drops: { repeated_company: 1 } },
+      outcome: "resolved",
+    });
   });
 
   it("drops an anti-pattern that was never sent or was left out of the request and keeps the rest", () => {
@@ -335,7 +364,7 @@ describe("resolveAutonomousTargetCompanyAnswer", () => {
           { ...answer, recommended: [{ ...answer.recommended[0], reason }] },
           mapping,
         ),
-      ).toEqual({ outcome: "invalid", reason: "protected_attribute" });
+      ).toMatchObject({ outcome: "invalid", reason: "protected_attribute" });
     }
   });
 
@@ -366,5 +395,139 @@ describe("autonomousTargetCompanyFailureCodes", () => {
     expect(autonomousTargetCompanyFailureCodes).toContain(
       "provider_incomplete",
     );
+  });
+});
+
+type Vector = Readonly<{
+  expect: Readonly<{
+    answer?: unknown;
+    drops?: Readonly<Record<string, number>>;
+    issues: readonly unknown[];
+    kept?: unknown;
+    outcome: "invalid" | "resolved";
+    reason?: string;
+    received?: unknown;
+  }>;
+  name: string;
+  output: unknown;
+}>;
+
+const vectorFile = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../supabase/tests/fixtures/autonomous-sourcing-target-company-answers.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+) as Readonly<{
+  mapping: Readonly<Record<string, string>>;
+  vectors: readonly Vector[];
+}>;
+
+describe("the answer vectors", () => {
+  const mapping = Object.freeze({
+    antiPatternKeys: new Map(Object.entries(vectorFile.mapping)),
+  });
+
+  it("covers every drop reason and both whole-answer failures", () => {
+    const covered = new Set(
+      vectorFile.vectors.flatMap((vector) =>
+        Object.keys(vector.expect.drops ?? {}),
+      ),
+    );
+    covered.add("over_limit");
+    expect([...covered].sort()).toEqual(
+      [...autonomousSourcingTargetCompanyDropReasons].sort(),
+    );
+    const reasons = vectorFile.vectors
+      .filter((vector) => vector.expect.outcome === "invalid")
+      .map((vector) => vector.expect.reason);
+    expect(reasons).toContain("output_invalid");
+    expect(reasons).toContain("protected_attribute");
+  });
+
+  it.each(vectorFile.vectors.map((vector) => [vector.name, vector] as const))(
+    "%s",
+    (_name, vector) => {
+      const result = resolveAutonomousTargetCompanyAnswer(
+        vector.output,
+        mapping,
+      );
+      expect(result.outcome).toBe(vector.expect.outcome);
+      expect(result.detail.issues).toEqual(vector.expect.issues);
+      if (vector.expect.outcome === "invalid") {
+        expect(result).toMatchObject({ reason: vector.expect.reason });
+        expect(result.detail).toMatchObject({
+          kept: null,
+          reason: vector.expect.reason,
+          result: "invalid",
+          schemaVersion: 1,
+        });
+        return;
+      }
+      if (result.outcome !== "resolved") throw new Error("unreachable");
+      expect(JSON.parse(JSON.stringify(result.answer))).toEqual(
+        vector.expect.answer,
+      );
+      expect(result.detail).toMatchObject({
+        drops: {
+          ...emptyAutonomousSourcingTargetCompanyDrops(),
+          ...vector.expect.drops,
+        },
+        kept: vector.expect.kept,
+        reason: null,
+        received: vector.expect.received,
+        result: "kept",
+        schemaVersion: 1,
+      });
+    },
+  );
+
+  it("keeps only the first forty of a list over its limit", () => {
+    const many = Array.from({ length: 42 }, (_, index) => ({
+      domain: `company${String(index)}.test`,
+      name: `Company ${String(index)} Labs`,
+      reason: "Works on a similar product.",
+    }));
+    const result = resolveAutonomousTargetCompanyAnswer(
+      { antiPatternExclusions: [], clientAffiliates: [], recommended: many },
+      mapping,
+    );
+    if (result.outcome !== "resolved") throw new Error("unreachable");
+    expect(result.answer.recommended).toHaveLength(40);
+    expect(result.answer.recommended[39]?.name).toBe("Company 39 Labs");
+    expect(result.detail.drops.over_limit).toBe(2);
+    expect(result.detail.received?.recommended).toBe(42);
+    expect(result.detail.kept?.recommended).toBe(40);
+    expect(result.detail.issues).toEqual([
+      { code: "over_limit", path: "recommended.40" },
+      { code: "over_limit", path: "recommended.41" },
+    ]);
+  });
+
+  it("never lets an answer carry more than twenty issues, and none carries model text", () => {
+    const messy = Array.from({ length: 30 }, () => ({
+      name: "   ",
+      reason: "A reason.",
+    }));
+    const result = resolveAutonomousTargetCompanyAnswer(
+      { antiPatternExclusions: [], clientAffiliates: [], recommended: messy },
+      mapping,
+    );
+    expect(result.detail.issues).toHaveLength(20);
+    expect(result.detail.drops.name_unusable).toBe(30);
+    for (const vector of vectorFile.vectors) {
+      const text = JSON.stringify(
+        resolveAutonomousTargetCompanyAnswer(vector.output, mapping).detail,
+      );
+      for (const secret of [
+        "Ledgerly",
+        "Jobhopper",
+        "Northwind",
+        "ledgerly.test",
+      ])
+        expect(text).not.toContain(secret);
+    }
   });
 });

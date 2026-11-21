@@ -6,6 +6,7 @@ import type {
   AutonomousTargetCompanyAgentRequest,
   AutonomousTargetCompanyFailureCode,
   AutonomousTargetCompanyInput,
+  AutonomousTargetCompanyInvalidKind,
   AutonomousTargetCompanyMeasured,
 } from "@provena/application";
 import OpenAI from "openai";
@@ -95,10 +96,12 @@ function failure(
   errorCode: AutonomousTargetCompanyFailureCode,
   retryable: boolean,
   measured?: AutonomousTargetCompanyMeasured,
+  invalidKind?: AutonomousTargetCompanyInvalidKind,
 ): AutonomousTargetCompanyAgentOutcome {
   return Object.freeze({
     ...(measured ?? {}),
     errorCode,
+    ...(invalidKind === undefined ? {} : { invalidKind }),
     outcome: "failed",
     retryable,
   });
@@ -245,7 +248,12 @@ export function createOpenAIAutonomousTargetCompanyAgentFromSender(
       const measured = measure(response);
       const refused = hasRefusal(response);
       if (refused === null) {
-        return failure("target_company_output_invalid", false, measured);
+        return failure(
+          "target_company_output_invalid",
+          false,
+          measured,
+          "refusal_unreadable",
+        );
       }
       if (refused) {
         return failure("provider_refused", false, measured);
@@ -270,7 +278,12 @@ export function createOpenAIAutonomousTargetCompanyAgentFromSender(
       try {
         output = JSON.parse(response.output_text);
       } catch {
-        return failure("target_company_output_invalid", false, measured);
+        return failure(
+          "target_company_output_invalid",
+          false,
+          measured,
+          "output_not_json",
+        );
       }
       return Object.freeze({ ...measured, outcome: "succeeded", output });
     },

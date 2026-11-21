@@ -283,6 +283,7 @@ describe("OpenAI autonomous target company agent adapter", () => {
     await expect(recommend(sender)).resolves.toMatchObject({
       errorCode: "target_company_output_invalid",
       inputTokenCount: 12_000,
+      invalidKind: "refusal_unreadable",
       outcome: "failed",
       outputTokenCount: 3_000,
       retryable: false,
@@ -299,6 +300,7 @@ describe("OpenAI autonomous target company agent adapter", () => {
     await expect(recommend(sender)).resolves.toEqual({
       ...measured,
       errorCode: "target_company_output_invalid",
+      invalidKind: "output_not_json",
       outcome: "failed",
       retryable: false,
     });
