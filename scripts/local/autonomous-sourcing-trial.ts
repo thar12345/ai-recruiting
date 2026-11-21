@@ -879,6 +879,66 @@ function sameKeys(
   );
 }
 
+const issueCodePattern = /^[a-z_]{1,40}$/u;
+const issuePathPattern =
+  /^(?:\$|[A-Za-z]{1,40}(?:\.[0-9]{1,4})?(?:\.[A-Za-z]{1,40})?)$/u;
+
+function listCounts(value: unknown) {
+  if (value === null || value === undefined) return null;
+  const record = readRecordValue(value);
+  return Object.freeze({
+    antiPatternExclusions: integer(record.antiPatternExclusions),
+    clientAffiliates: integer(record.clientAffiliates),
+    recommended: integer(record.recommended),
+  });
+}
+
+function readRecordValue(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new Error("invalid_report_value");
+  return value as Record<string, unknown>;
+}
+
+/**
+ * What became of the agent's answer, copied key by key: counts, closed codes and
+ * paths of list names, indexes and field names. A code or a path that is not that
+ * shape is refused, so no text of the answer can reach the output.
+ */
+function projectAnswerDetail(value: unknown) {
+  if (value === null || value === undefined) return null;
+  const record = readRecordValue(value);
+  const drops = readRecordValue(record.drops);
+  if (!Array.isArray(record.issues)) throw new Error("invalid_report_value");
+  return Object.freeze({
+    drops: Object.freeze(
+      Object.fromEntries(
+        Object.entries(drops)
+          .filter(([, count]) => integer(count) > 0)
+          .map(([reason, count]) => {
+            if (!issueCodePattern.test(reason))
+              throw new Error("invalid_report_value");
+            return [reason, integer(count)] as const;
+          })
+          .sort(([left], [right]) => left.localeCompare(right)),
+      ),
+    ),
+    issues: Object.freeze(
+      record.issues.map((issue: unknown) => {
+        const entry = readRecordValue(issue);
+        const code = text(entry.code);
+        const path = text(entry.path);
+        if (!issueCodePattern.test(code) || !issuePathPattern.test(path))
+          throw new Error("invalid_report_value");
+        return Object.freeze({ code, path });
+      }),
+    ),
+    invalidReason: optionalText(record.reason),
+    kept: listCounts(record.kept),
+    received: listCounts(record.received),
+    result: text(record.result),
+  });
+}
+
 function optionalFlag(value: unknown): boolean | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "boolean") throw new Error("invalid_report_value");
@@ -918,6 +978,7 @@ export function projectBuildReport(buildId: string, raw: RawBuildReport) {
   const costBeforeLookups = optionalFlag(timing.runSettledBeforeFirstLookup);
   const buildMicroUsd = aiCostMicroUsd + lookupsMicroUsd;
   return Object.freeze({
+    answer: projectAnswerDetail(buildRow.answerDetail),
     aiRuns: Object.freeze({
       calls: aiCalls,
       costMicroUsd: aiRunsMicroUsd,
@@ -1430,6 +1491,7 @@ export class PgTrialDatabase implements TrialDatabase {
            build_row.ai_run_id::text as "aiRunId",
            build_row.prompt_version_id::text as "promptVersionId",
            build_row.job_run_id::text as "jobRunId",
+           build_row.answer_detail_json as "answerDetail",
            private.autonomous_sourcing_month_spend_micro_usd(build_row.role_id)
              as "roleMonthSpendMicroUsd",
            coalesce(setting_row.monthly_cap_micro_usd,

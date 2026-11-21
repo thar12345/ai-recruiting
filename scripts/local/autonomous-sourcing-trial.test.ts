@@ -597,6 +597,22 @@ function rawBuildReport(
     ],
     build: {
       aiCostMicroUsd: "180000",
+      answerDetail: {
+        drops: { domain_cleared: 2, name_unusable: 0, repeated_company: 1 },
+        issues: [
+          { code: "domain_cleared", path: "recommended.3.domain" },
+          { code: "repeated_company", path: "recommended.7" },
+        ],
+        kept: { antiPatternExclusions: 1, clientAffiliates: 1, recommended: 8 },
+        reason: null,
+        received: {
+          antiPatternExclusions: 1,
+          clientAffiliates: 1,
+          recommended: 9,
+        },
+        result: "kept",
+        schemaVersion: 1,
+      },
       aiRunId: "00000000-0000-4000-8000-000000064402",
       companiesPerCycle: 2,
       cycleStartOutcome: "opened",
@@ -677,6 +693,7 @@ test("the build report projects an exact key set and no company text", () => {
   const report = projectBuildReport(buildId, rawBuildReport());
   assert.deepEqual(Object.keys(report).sort(), [
     "aiRuns",
+    "answer",
     "build",
     "checks",
     "job",
@@ -832,6 +849,51 @@ test("every acceptance check holds for a clean build and fails for a broken one"
     },
     "buildCostEqualsAgentRunCost",
   );
+});
+
+test("the build report carries the answer's detail as counts, codes and paths only", () => {
+  const { answer } = projectBuildReport(buildId, rawBuildReport());
+  assert.deepEqual(answer, {
+    drops: { domain_cleared: 2, repeated_company: 1 },
+    issues: [
+      { code: "domain_cleared", path: "recommended.3.domain" },
+      { code: "repeated_company", path: "recommended.7" },
+    ],
+    invalidReason: null,
+    kept: { antiPatternExclusions: 1, clientAffiliates: 1, recommended: 8 },
+    received: { antiPatternExclusions: 1, clientAffiliates: 1, recommended: 9 },
+    result: "kept",
+  });
+  const withoutDetail = rawBuildReport();
+  assert.equal(
+    projectBuildReport(buildId, {
+      ...withoutDetail,
+      build: { ...withoutDetail.build, answerDetail: null },
+    }).answer,
+    null,
+  );
+  // A code or a path that could carry text is refused, never printed.
+  for (const issue of [
+    { code: "Acme Payments", path: "recommended.0" },
+    { code: "domain_cleared", path: "Acme Payments" },
+    { code: "domain_cleared", path: "recommended.0.domain.extra" },
+  ])
+    assert.throws(() =>
+      projectBuildReport(buildId, {
+        ...withoutDetail,
+        build: {
+          ...withoutDetail.build,
+          answerDetail: {
+            drops: {},
+            issues: [issue],
+            kept: null,
+            reason: "output_invalid",
+            received: null,
+            result: "invalid",
+          },
+        },
+      }),
+    );
 });
 
 test("a build with no lookup yet has no ordering to judge, and a missing build is refused", () => {
