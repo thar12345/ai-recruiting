@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  addAutonomousSourcingTargetCompany: vi.fn(),
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadWebServerConfig: vi.fn(),
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   requireActiveMember: vi.fn(),
   restoreAutonomousSourcingTarget: vi.fn(),
   revalidatePath: vi.fn(),
+  scheduleCommittedOutboxWake: vi.fn(),
   setAutonomousSourcingTargetPin: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
@@ -20,11 +22,15 @@ vi.mock("@provena/config/web-server", () => ({
 vi.mock("@provena/database", () => ({ createDatabase: mocks.createDatabase }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
+vi.mock("@/server/a2-outbox-wake", () => ({
+  scheduleCommittedOutboxWake: mocks.scheduleCommittedOutboxWake,
+}));
 vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
 import {
+  addAutonomousSourcingCompanyAction,
   pinAutonomousSourcingCompanyAction,
   removeAutonomousSourcingCompanyAction,
   restoreAutonomousSourcingCompanyAction,
@@ -385,5 +391,256 @@ describe("what only some edits say", () => {
       pinAutonomousSourcingCompanyAction(idle, submitted),
     ).resolves.toEqual({ code: "invalid", status: "error" });
     expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+});
+
+describe("the add company action", () => {
+  const addFields = {
+    idempotencyKey: "00000000-0000-4000-8000-000000000207",
+    name: "Stripe",
+    roleId: fields.roleId,
+    website: "https://www.stripe.com/payments",
+  };
+  const target = "00000000-0000-4000-8000-000000000302";
+  const outbox = "00000000-0000-4000-8000-000000000402";
+  const requested = {
+    existingTargetCompanyId: null,
+    jobRunId: "00000000-0000-4000-8000-000000000401",
+    outboxEventId: outbox,
+    outcome: "requested",
+    targetCompanyId: target,
+    wasReplayed: false,
+  };
+
+  function addForm(overrides: Readonly<Record<string, string>> = {}) {
+    const submitted = new FormData();
+    for (const [key, value] of Object.entries({ ...addFields, ...overrides })) {
+      submitted.set(key, value);
+    }
+    return submitted;
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.requireActiveMember.mockResolvedValue(actor);
+    mocks.loadWebServerConfig.mockReturnValue({
+      databaseUrl: "postgresql://synthetic-only",
+    });
+    mocks.createDatabase.mockReturnValue({
+      addAutonomousSourcingTargetCompany:
+        mocks.addAutonomousSourcingTargetCompany,
+      close: mocks.close,
+    });
+    mocks.close.mockResolvedValue(undefined);
+    mocks.redirect.mockImplementation((destination: string) => {
+      throw new Error(`REDIRECT:${destination}`);
+    });
+    mocks.addAutonomousSourcingTargetCompany.mockResolvedValue(requested);
+  });
+
+  it("sends the name and the bare website with the authenticated Member pair, and wakes the dispatcher", async () => {
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).resolves.toEqual({
+      status: "success",
+      targetCompanyId: target,
+      wasReplayed: false,
+    });
+
+    expect(mocks.requireActiveMember).toHaveBeenCalledOnce();
+    expect(
+      mocks.addAutonomousSourcingTargetCompany,
+    ).toHaveBeenCalledExactlyOnceWith({
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId: expect.stringMatching(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+      ),
+      domain: "stripe.com",
+      idempotencyKey: addFields.idempotencyKey,
+      name: "Stripe",
+      roleId: addFields.roleId,
+    });
+    expect(mocks.scheduleCommittedOutboxWake).toHaveBeenCalledExactlyOnceWith({
+      correlationId: expect.any(String),
+      outboxEventId: outbox,
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith(path);
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("trims the name and sends no website when none was typed", async () => {
+    await addAutonomousSourcingCompanyAction(
+      idle,
+      addForm({ name: "  Stripe Payments  ", website: "   " }),
+    );
+    expect(mocks.addAutonomousSourcingTargetCompany).toHaveBeenCalledWith(
+      expect.objectContaining({ domain: null, name: "Stripe Payments" }),
+    );
+  });
+
+  it("reports a replay as success and wakes nothing again", async () => {
+    mocks.addAutonomousSourcingTargetCompany.mockResolvedValueOnce({
+      ...requested,
+      outcome: "replayed",
+      wasReplayed: true,
+    });
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).resolves.toEqual({
+      status: "success",
+      targetCompanyId: target,
+      wasReplayed: true,
+    });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a name of one character", { name: "X" }, "name_invalid"],
+    ["a name with no letter or digit", { name: " , . " }, "name_invalid"],
+    ["a blank name", { name: "   " }, "name_invalid"],
+    ["a protected characteristic", { name: "Female founders" }, "name_refused"],
+    [
+      "a website that is not a host",
+      { website: "not a host" },
+      "website_invalid",
+    ],
+    [
+      "a job board as the website",
+      { website: "https://www.linkedin.com/company/stripe" },
+      "website_invalid",
+    ],
+    ["an address", { website: "127.0.0.1" }, "website_invalid"],
+  ])("refuses %s before any database call", async (_name, change, code) => {
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm(change)),
+    ).resolves.toEqual({ code, status: "error" });
+    expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { roleId: "invalid" },
+    { idempotencyKey: "invalid" },
+    { name: "a".repeat(301) },
+    { name: "a".repeat(1_300) },
+    { website: "a".repeat(4_200) },
+  ])(
+    "rejects invalid form values %# without opening a database",
+    async (change) => {
+      await expect(
+        addAutonomousSourcingCompanyAction(idle, addForm(change)),
+      ).resolves.toEqual({ code: "invalid", status: "error" });
+      expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+      expect(mocks.createDatabase).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["duplicate", "missing", "actor", "extra", "domain"])(
+    "rejects a %s field attack",
+    async (kind) => {
+      const submitted = addForm();
+      if (kind === "duplicate") submitted.append("name", "Other");
+      if (kind === "missing") submitted.delete("website");
+      if (kind === "actor") submitted.set("actorMemberId", actor.id);
+      if (kind === "extra") submitted.set("excluded", "true");
+      if (kind === "domain") submitted.set("domain", "evil.example");
+
+      await expect(
+        addAutonomousSourcingCompanyAction(idle, submitted),
+      ).resolves.toEqual({ code: "invalid", status: "error" });
+      expect(mocks.addAutonomousSourcingTargetCompany).not.toHaveBeenCalled();
+      expect(mocks.requireActiveMember).not.toHaveBeenCalled();
+    },
+  );
+
+  it("ignores framework fields", async () => {
+    const submitted = addForm();
+    submitted.set("$ACTION_ID_abc", "");
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, submitted),
+    ).resolves.toMatchObject({ status: "success" });
+  });
+
+  it("preserves the authentication redirect before any database access", async () => {
+    mocks.requireActiveMember.mockRejectedValueOnce(new Error("AUTH_REDIRECT"));
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).rejects.toThrow("AUTH_REDIRECT");
+    expect(mocks.createDatabase).not.toHaveBeenCalled();
+  });
+
+  it("redirects a Member the database no longer knows, after closing the handle", async () => {
+    mocks.addAutonomousSourcingTargetCompany.mockResolvedValueOnce({
+      existingTargetCompanyId: null,
+      jobRunId: null,
+      outboxEventId: null,
+      outcome: "actor_forbidden",
+      targetCompanyId: null,
+      wasReplayed: false,
+    });
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).rejects.toThrow("REDIRECT:/not-authorized");
+    expect(mocks.close).toHaveBeenCalledOnce();
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["already_listed", "already_listed", true],
+    ["target_removed", "target_removed", true],
+    ["company_excluded", "company_excluded", true],
+    ["monthly_cap_reached", "monthly_cap_reached", false],
+    ["role_inactive", "role_inactive", false],
+    ["role_not_found", "not_found", false],
+    ["idempotency_conflict", "conflict", false],
+    ["invalid_request", "invalid", false],
+    ["an_outcome_nobody_mapped", "unavailable", false],
+  ])("maps %s to %s", async (outcome, code, refreshesPage) => {
+    mocks.addAutonomousSourcingTargetCompany.mockResolvedValueOnce({
+      existingTargetCompanyId: null,
+      jobRunId: null,
+      outboxEventId: null,
+      outcome,
+      targetCompanyId: null,
+      wasReplayed: false,
+    });
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).resolves.toEqual({ code, status: "error" });
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(refreshesPage ? 1 : 0);
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports an accepted request that names no company as unavailable", async () => {
+    mocks.addAutonomousSourcingTargetCompany.mockResolvedValueOnce({
+      ...requested,
+      targetCompanyId: null,
+    });
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+  });
+
+  it("reports a command exception as unavailable and wakes nothing", async () => {
+    mocks.addAutonomousSourcingTargetCompany.mockRejectedValueOnce(
+      new Error("synthetic lost response"),
+    );
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).resolves.toEqual({ code: "unavailable", status: "error" });
+    expect(mocks.scheduleCommittedOutboxWake).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps confirmed truth when revalidation throws or close fails", async () => {
+    mocks.revalidatePath.mockImplementationOnce(() => {
+      throw new Error("revalidation unavailable");
+    });
+    mocks.close.mockRejectedValueOnce(new Error("synthetic close failure"));
+    await expect(
+      addAutonomousSourcingCompanyAction(idle, addForm()),
+    ).resolves.toMatchObject({ status: "success" });
   });
 });

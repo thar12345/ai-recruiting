@@ -5,19 +5,27 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import {
+  addAutonomousSourcingTargetCompany,
+  providerCompanyDomainOf,
   removeAutonomousSourcingTarget,
   restoreAutonomousSourcingTarget,
   setAutonomousSourcingTargetPin,
+  type AddAutonomousSourcingTargetCompanyResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
+import { textMentionsProtectedAttribute } from "@provena/contracts";
 import { createDatabase, type Database } from "@provena/database";
+import { companyNameKey } from "@provena/domain";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { requireActiveMember } from "@/lib/auth/require-member";
+import { scheduleCommittedOutboxWake } from "@/server/a2-outbox-wake";
 
 import type {
+  AutonomousSourcingAddCompanyActionState,
+  AutonomousSourcingAddCompanyErrorCode,
   AutonomousSourcingCompanyActionErrorCode,
   AutonomousSourcingCompanyActionState,
   AutonomousSourcingCompanyEdit,
@@ -41,6 +49,37 @@ const editKeys = new Set([
   "idempotencyKey",
 ]);
 const pinKeys = new Set([...editKeys, "pinned"]);
+
+const maximumNameLength = 300;
+const maximumWebsiteLength = 2_048;
+const addSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    name: z.string().max(maximumNameLength * 4),
+    roleId: z.uuid(),
+    website: z.string().max(maximumWebsiteLength * 2),
+  })
+  .strict();
+const addKeys = new Set(["roleId", "name", "website", "idempotencyKey"]);
+
+/** Every refusal the add door can answer, mapped to what the dialog says. */
+const addRefusals: Readonly<
+  Partial<
+    Record<
+      AddAutonomousSourcingTargetCompanyResult["outcome"],
+      AutonomousSourcingAddCompanyErrorCode
+    >
+  >
+> = Object.freeze({
+  already_listed: "already_listed",
+  company_excluded: "company_excluded",
+  idempotency_conflict: "conflict",
+  invalid_request: "invalid",
+  monthly_cap_reached: "monthly_cap_reached",
+  role_inactive: "role_inactive",
+  role_not_found: "not_found",
+  target_removed: "target_removed",
+});
 
 /** What the three doors share in an answer. */
 type EditAnswer = Readonly<{
@@ -205,4 +244,92 @@ export async function restoreAutonomousSourcingCompanyAction(
       targetCompanyId: fields.targetCompanyId,
     }),
   );
+}
+
+/**
+ * Adds a company by name and an optional website. Everything the form can get
+ * wrong is refused here, before any database call: a name with nothing to match, a
+ * name that mentions a protected characteristic, and a website that is not a
+ * company's own (a job board or a social site would never be the host Exa reports).
+ * The check itself is background work the database queues with the company, and the
+ * dispatcher is woken once it is committed.
+ */
+export async function addAutonomousSourcingCompanyAction(
+  _state: AutonomousSourcingAddCompanyActionState,
+  formData: FormData,
+): Promise<AutonomousSourcingAddCompanyActionState> {
+  const fields = readForm(formData, addKeys, addSchema);
+  if (fields === null) return { code: "invalid", status: "error" };
+  const name = fields.name.trim();
+  if (name.length > maximumNameLength) {
+    return { code: "invalid", status: "error" };
+  }
+  if (textMentionsProtectedAttribute(name)) {
+    return { code: "name_refused", status: "error" };
+  }
+  if (companyNameKey(name).length < 2) {
+    return { code: "name_invalid", status: "error" };
+  }
+  const website = fields.website.trim();
+  const domain = website === "" ? null : providerCompanyDomainOf(website);
+  if (website !== "" && domain === null) {
+    return { code: "website_invalid", status: "error" };
+  }
+  // Outside the try block below: an unauthenticated caller is redirected by a
+  // thrown control-flow error that must not be swallowed.
+  const actor = await requireActiveMember();
+  const correlationId = randomUUID();
+  let database: Database | undefined;
+  let result: AddAutonomousSourcingTargetCompanyResult;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    result = await addAutonomousSourcingTargetCompany(database, {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+      correlationId,
+      domain,
+      idempotencyKey: fields.idempotencyKey,
+      name,
+      roleId: fields.roleId,
+    });
+  } catch {
+    return { code: "unavailable", status: "error" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+
+  if (result.outcome === "actor_forbidden") redirect("/not-authorized");
+  if (result.outcome === "requested" || result.outcome === "replayed") {
+    if (result.targetCompanyId === null) {
+      return { code: "unavailable", status: "error" };
+    }
+    // The company is committed, so the dispatcher is woken after the response; its
+    // own sweep recovers a wake that does not arrive.
+    if (result.outcome === "requested" && result.outboxEventId !== null) {
+      scheduleCommittedOutboxWake({
+        correlationId,
+        outboxEventId: result.outboxEventId,
+      });
+    }
+    revalidateCompanies(fields.roleId);
+    return {
+      status: "success",
+      targetCompanyId: result.targetCompanyId,
+      wasReplayed: result.wasReplayed,
+    };
+  }
+  const code = addRefusals[result.outcome];
+  if (code === undefined) return { code: "unavailable", status: "error" };
+  // A company the page did not show as listed, removed or excluded means the page
+  // is behind, so it is refreshed; a request the form could not have caused is not.
+  if (
+    code === "already_listed" ||
+    code === "target_removed" ||
+    code === "company_excluded"
+  ) {
+    revalidateCompanies(fields.roleId);
+  }
+  return { code, status: "error" };
 }

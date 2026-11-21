@@ -5,6 +5,7 @@ import type {
 } from "@provena/application";
 
 import type {
+  AutonomousSourcingAddedCompanyOutcomeKey,
   AutonomousSourcingCompaniesEmptyKey,
   AutonomousSourcingCompaniesView,
   AutonomousSourcingCompanyStatusView,
@@ -72,6 +73,7 @@ function toCompanyView(
   excludedBy: AutonomousSourcingCompanyExclusionView | null,
 ): AutonomousSourcingListedCompanyView {
   return Object.freeze({
+    addedByMember: company.sources.some((source) => source.group === "member"),
     domain: company.domain,
     excludedBy,
     lockVersion: company.lockVersion,
@@ -87,6 +89,41 @@ function toCompanyView(
     status: statusOf(company, excludedBy),
     targetCompanyId: company.targetCompanyId,
   });
+}
+
+/**
+ * What became of a company a Member added, as the dialog words it. A company the
+ * list does not hold yet is still pending. A company a Member removed or an
+ * exclusion covers is said so, whatever its check found, because neither will be
+ * searched.
+ */
+export function addedCompanyOutcomeOf(
+  company: AutonomousSourcingListedCompanyView | undefined,
+): AutonomousSourcingAddedCompanyOutcomeKey {
+  if (company === undefined) return "pending";
+  if (company.removed) return "removed";
+  if (company.excludedBy !== null) return "excluded";
+  switch (company.status.key) {
+    case "awaitingLookup":
+      return "pending";
+    case "notIdentified":
+      switch (company.status.reason) {
+        case "no_match":
+          return "notFound";
+        case "lookup_interrupted":
+          return "uncertain";
+        case "lookup_ambiguous":
+          return "ambiguous";
+        case "query_refused":
+          return "refused";
+        case "duplicate_company":
+          return "duplicate";
+        default:
+          return "couldntCheck";
+      }
+    default:
+      return "confirmed";
+  }
 }
 
 function emptyKeyOf(

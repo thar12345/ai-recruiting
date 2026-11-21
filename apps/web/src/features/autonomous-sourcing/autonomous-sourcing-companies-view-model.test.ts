@@ -6,7 +6,10 @@ import type {
 } from "@provena/application";
 import { describe, expect, it } from "vitest";
 
-import { toAutonomousSourcingCompaniesView as projectCompaniesView } from "./autonomous-sourcing-companies-view-model";
+import {
+  addedCompanyOutcomeOf,
+  toAutonomousSourcingCompaniesView as projectCompaniesView,
+} from "./autonomous-sourcing-companies-view-model";
 
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -455,6 +458,104 @@ describe("toAutonomousSourcingCompaniesView", () => {
       );
       expect(projected.emptyKey).toBe("off");
       expect(projected.exclusions.exclusions).toHaveLength(1);
+    });
+  });
+});
+
+describe("a company a Member added", () => {
+  const member = (overrides: Partial<AutonomousSourcingTargetListCompany>) =>
+    company({
+      identified: false,
+      sources: [
+        {
+          group: "member",
+          lastSeenAt: seen,
+          reason: "Stripe Payments (stripe.example.test)",
+        },
+      ],
+      status: "pending_lookup",
+      ...overrides,
+    });
+  const view = (value: AutonomousSourcingTargetListCompany) =>
+    toAutonomousSourcingCompaniesView(listView([value], { cycleNumber: null }))
+      .companies[0]!;
+
+  it("is marked as added by a Member, and no other company is", () => {
+    expect(view(member({})).addedByMember).toBe(true);
+    expect(view(company()).addedByMember).toBe(false);
+    expect(
+      view(
+        company({
+          sources: [
+            { group: "market", lastSeenAt: seen, reason: "Hiring in London" },
+          ],
+        }),
+      ).addedByMember,
+    ).toBe(false);
+  });
+
+  it("reads as waiting while its check is pending", () => {
+    expect(view(member({})).status).toMatchObject({ key: "awaitingLookup" });
+  });
+
+  it("lists a Role with no cycle that holds only Member companies, with no empty state", () => {
+    const projected = toAutonomousSourcingCompaniesView(
+      listView([member({})], { cycleNumber: null }),
+    );
+    expect(projected.emptyKey).toBeNull();
+    expect(projected.cycleNumber).toBeNull();
+    expect(projected.companies).toHaveLength(1);
+  });
+
+  describe("addedCompanyOutcomeOf", () => {
+    const outcome = (value: AutonomousSourcingTargetListCompany) =>
+      addedCompanyOutcomeOf(view(value));
+
+    it("is pending before the list holds the company and while its check runs", () => {
+      expect(addedCompanyOutcomeOf(undefined)).toBe("pending");
+      expect(outcome(member({}))).toBe("pending");
+    });
+
+    it.each([
+      ["no_match", "notFound"],
+      ["lookup_interrupted", "uncertain"],
+      ["lookup_ambiguous", "ambiguous"],
+      ["lookup_failed", "couldntCheck"],
+      ["query_refused", "refused"],
+      ["duplicate_company", "duplicate"],
+    ] as const)("says %s as %s", (statusReason, expected) => {
+      expect(
+        outcome(
+          member({
+            status:
+              statusReason === "duplicate_company" ? "dropped" : "not_found",
+            statusReason,
+          }),
+        ),
+      ).toBe(expected);
+    });
+
+    it("is confirmed once the company can be searched, whatever its search did", () => {
+      for (const status of ["queued", "searching", "exhausted"] as const) {
+        expect(outcome(member({ identified: true, status }))).toBe("confirmed");
+      }
+    });
+
+    it("says a company a Member removed or an exclusion covers is neither, whatever its check found", () => {
+      expect(
+        outcome(member({ excluded: true, identified: true, status: "queued" })),
+      ).toBe("removed");
+      const covered = toAutonomousSourcingCompaniesView(
+        listView([member({ identified: true, status: "queued" })], {
+          cycleNumber: null,
+        }),
+        {
+          exclusions: [exclusion({ displayName: "Stripe Payments" })],
+          matches: [{ exclusionId: id(50), targetCompanyId: id(1) }],
+          truncated: false,
+        },
+      ).companies[0]!;
+      expect(addedCompanyOutcomeOf(covered)).toBe("excluded");
     });
   });
 });

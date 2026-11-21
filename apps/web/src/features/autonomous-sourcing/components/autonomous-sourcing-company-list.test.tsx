@@ -1,9 +1,14 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: navigation.refresh }),
+}));
 vi.mock(
   "@/features/autonomous-sourcing/autonomous-sourcing-company-actions",
   () => ({
+    addAutonomousSourcingCompanyAction: vi.fn(),
     pinAutonomousSourcingCompanyAction: vi.fn(),
     removeAutonomousSourcingCompanyAction: vi.fn(),
     restoreAutonomousSourcingCompanyAction: vi.fn(),
@@ -39,6 +44,7 @@ function company(
   overrides: Partial<AutonomousSourcingListedCompanyView> = {},
 ): AutonomousSourcingListedCompanyView {
   return {
+    addedByMember: false,
     domain: "aurora.example.test",
     excludedBy: null,
     lockVersion: 0,
@@ -323,6 +329,197 @@ describe("AutonomousSourcingCompanyList", () => {
     expect(screen.getByText(text.title)).toBeVisible();
     expect(screen.getByText(text.description)).toBeVisible();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  describe("a company a Member added", () => {
+    const added = (overrides: Partial<AutonomousSourcingListedCompanyView>) =>
+      company({
+        addedByMember: true,
+        name: "Stripe Payments",
+        sources: [
+          { group: "member", reason: "Stripe Payments (stripe.example.test)" },
+        ],
+        ...overrides,
+      });
+
+    it("is marked with the words Added by a Member and the way it was added", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({
+            companies: [
+              added({ status: { ...noStatus, key: "awaitingLookup" } }),
+            ],
+          })}
+        />,
+      );
+
+      const row = rowsOf()[0]!;
+      expect(
+        within(row).getByText(copy.groups.member, { exact: true }),
+      ).toBeVisible();
+      expect(
+        within(row).getByText(
+          "Added as Stripe Payments (stripe.example.test)",
+          { exact: true },
+        ),
+      ).toBeVisible();
+    });
+
+    it("says it is being checked with Exa, and not that a cycle looks it up", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({
+            companies: [
+              added({ status: { ...noStatus, key: "awaitingLookup" } }),
+            ],
+          })}
+        />,
+      );
+
+      const row = rowsOf()[0]!;
+      expect(within(row).getByText(copy.status.checking)).toBeVisible();
+      expect(within(row).queryByText(copy.status.awaitingLookup)).toBeNull();
+    });
+
+    it.each(
+      Object.keys(copy.memberReasons) as (keyof typeof copy.memberReasons)[],
+    )("words the not identified reason %s for the check", (reason) => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({
+            companies: [
+              added({
+                status: {
+                  ...noStatus,
+                  key: "notIdentified",
+                  reason: reason === "unknown" ? null : reason,
+                },
+              }),
+            ],
+          })}
+        />,
+      );
+
+      expect(
+        within(rowsOf()[0]!).getByText(
+          `Not identified. It won't be searched. ${copy.memberReasons[reason]}`,
+        ),
+      ).toBeVisible();
+    });
+
+    it("reads a confirmed company like any other company that has not been searched", () => {
+      renderWithIntl(
+        <AutonomousSourcingCompanyList
+          roleId={roleId}
+          state={ready({
+            companies: [added({ status: { ...noStatus, key: "notSearched" } })],
+          })}
+        />,
+      );
+
+      expect(
+        within(rowsOf()[0]!).getByText(copy.status.notSearched),
+      ).toBeVisible();
+    });
+
+    it("keeps the page refreshing only while a check is pending", async () => {
+      vi.useFakeTimers();
+      try {
+        const refreshes = async () => {
+          navigation.refresh.mockReset();
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(5_000);
+          });
+          return navigation.refresh.mock.calls.length;
+        };
+        const pending = renderWithIntl(
+          <AutonomousSourcingCompanyList
+            roleId={roleId}
+            state={ready({
+              companies: [
+                added({ status: { ...noStatus, key: "awaitingLookup" } }),
+              ],
+            })}
+          />,
+        );
+        expect(await refreshes()).toBe(1);
+        pending.unmount();
+
+        // A Role Brain company still waiting for its lookup is the cycle's work.
+        const mentioned = renderWithIntl(
+          <AutonomousSourcingCompanyList
+            roleId={roleId}
+            state={ready({
+              companies: [
+                company({ status: { ...noStatus, key: "awaitingLookup" } }),
+              ],
+            })}
+          />,
+        );
+        expect(await refreshes()).toBe(0);
+        mentioned.unmount();
+
+        const settled = renderWithIntl(
+          <AutonomousSourcingCompanyList
+            roleId={roleId}
+            state={ready({
+              companies: [
+                added({
+                  status: {
+                    ...noStatus,
+                    key: "notIdentified",
+                    reason: "no_match",
+                  },
+                }),
+              ],
+            })}
+          />,
+        );
+        expect(await refreshes()).toBe(0);
+        settled.unmount();
+
+        // A pending company that was removed since is not checked.
+        renderWithIntl(
+          <AutonomousSourcingCompanyList
+            roleId={roleId}
+            state={ready({
+              companies: [
+                added({
+                  removed: true,
+                  status: { ...noStatus, key: "removed" },
+                }),
+              ],
+            })}
+          />,
+        );
+        expect(await refreshes()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it("offers the Add company dialog in every state the page is ready in", () => {
+    for (const state of [
+      full,
+      ready({
+        companies: [],
+        cycleNumber: null,
+        emptyKey: "none",
+      }),
+      ready({ companies: [], emptyKey: "off", enabled: false }),
+    ]) {
+      const view = renderWithIntl(
+        <AutonomousSourcingCompanyList roleId={roleId} state={state} />,
+      );
+      expect(
+        screen.getByRole("button", { name: copy.add.trigger }),
+      ).toBeVisible();
+      view.unmount();
+    }
   });
 
   it("shows an unavailable alert and never an empty list or a table when the read failed", () => {

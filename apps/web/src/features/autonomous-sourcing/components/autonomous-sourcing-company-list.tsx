@@ -24,8 +24,10 @@ import type {
   AutonomousSourcingListedCompanyView,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-companies-state";
 
+import { AutonomousSourcingAddCompanyDialog } from "./autonomous-sourcing-add-company-dialog";
 import { AutonomousSourcingCompanyEdits } from "./autonomous-sourcing-company-edits";
 import { AutonomousSourcingCompanyRowMenu } from "./autonomous-sourcing-company-row-menu";
+import { AutonomousSourcingCycleRefresher } from "./autonomous-sourcing-cycle-refresher";
 import { AutonomousSourcingExclusionSection } from "./autonomous-sourcing-exclusion-section";
 
 function Status({
@@ -45,8 +47,16 @@ function Status({
   switch (status.key) {
     case "notIdentified":
       return t("status.notIdentified", {
-        reason: t(`reasons.${status.reason ?? "unknown"}`),
+        reason: t(
+          company.addedByMember
+            ? `memberReasons.${status.reason ?? "unknown"}`
+            : `reasons.${status.reason ?? "unknown"}`,
+        ),
       });
+    case "awaitingLookup":
+      return t(
+        company.addedByMember ? "status.checking" : "status.awaitingLookup",
+      );
     case "searching":
     case "searchFailed":
       return t(`status.${status.key}`, { cycle: status.cycleNumber ?? 0 });
@@ -98,7 +108,9 @@ function Reasons({
                 group: t(`groups.${source.group}`),
                 reason: source.reason,
               })
-            : source.reason}
+            : source.group === "member"
+              ? t("memberReason", { reason: source.reason })
+              : source.reason}
         </li>
       ))}
     </ul>
@@ -192,10 +204,13 @@ function EmptyState({
 /**
  * Every company the engine plans to search for the Role, in the order the cycle
  * planner takes them, each with a menu to pin, unpin, exclude, remove or restore
- * it, and below them the Role's exclusion list. Pinned, removed and excluded are
- * words, group, reason and status are text, so no meaning rests on colour. The
- * exclusion list is drawn in every state the page can be in, including no
- * companies and the engine off. A failed read is an alert, never an empty list.
+ * it, and below them the Role's exclusion list. A Member can add a company from
+ * the dialog above the list; the page refreshes while a company a Member added is
+ * still being checked, so the row and the dialog follow Exa's answer. Pinned,
+ * removed and excluded are words, group, reason and status are text, so no
+ * meaning rests on colour. The Add company dialog and the exclusion list are drawn
+ * in every state the page can be in, including no companies and the engine off. A
+ * failed read is an alert, never an empty list.
  */
 export function AutonomousSourcingCompanyList({
   roleId,
@@ -217,9 +232,23 @@ export function AutonomousSourcingCompanyList({
   }
 
   const { companies, emptyKey, enabled, exclusions, truncated } = state.view;
+  const checking = companies.some(
+    (company) =>
+      company.addedByMember &&
+      !company.removed &&
+      company.excludedBy === null &&
+      company.status.key === "awaitingLookup",
+  );
 
   return (
     <AutonomousSourcingCompanyEdits roleId={roleId}>
+      <AutonomousSourcingCycleRefresher active={checking} />
+      <div>
+        <AutonomousSourcingAddCompanyDialog
+          companies={companies}
+          roleId={roleId}
+        />
+      </div>
       {emptyKey !== null ? (
         <EmptyState emptyKey={emptyKey} />
       ) : (

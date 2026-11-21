@@ -51,6 +51,7 @@ function company(
   overrides: Partial<AutonomousSourcingListedCompanyView> = {},
 ): AutonomousSourcingListedCompanyView {
   return {
+    addedByMember: false,
     domain: "aurora.example.test",
     excludedBy: null,
     lockVersion: 4,

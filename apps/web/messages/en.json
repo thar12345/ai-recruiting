@@ -5360,11 +5360,14 @@
           "truncated": "Showing the first {count, number, integer} companies. More exist than this list shows.",
           "groups": {
             "mentioned": "From the Role Brain",
+            "member": "Added by a Member",
             "recommended": "Recommended",
             "market": "From the market"
           },
+          "memberReason": "Added as {reason}",
           "status": {
             "removed": "Removed. It won't be looked up, planned or searched.",
+            "checking": "Checking with Exa. It can't be searched until it's confirmed.",
             "notIdentified": "Not identified. It won't be searched. {reason}",
             "awaitingLookup": "Waiting to be looked up. The next cycle looks it up.",
             "notSearched": "Not searched yet.",
@@ -5375,7 +5378,7 @@
           },
           "empty": {
             "title": "No companies yet",
-            "description": "Start a cycle to build the list from the target companies in the approved Role Brain."
+            "description": "Add a company, or start a cycle to build the list from the target companies in the approved Role Brain."
           },
           "engineOff": {
             "title": "Autonomous sourcing is off",
@@ -5397,6 +5400,54 @@
             "query_refused": "The text mentions a protected characteristic, so it wasn't looked up.",
             "duplicate_company": "Another company in this list is the same company.",
             "unknown": "No reason was recorded."
+          },
+          "memberReasons": {
+            "no_match": "Exa doesn't recognise this company.",
+            "lookup_failed": "The check couldn't finish. Add the company again to retry.",
+            "lookup_ambiguous": "Exa's answer couldn't be confirmed, so the check won't be repeated.",
+            "lookup_interrupted": "The check was interrupted, so it won't be repeated.",
+            "query_refused": "The name mentions a protected characteristic, so it wasn't checked.",
+            "duplicate_company": "It's the same company as another one on this list.",
+            "unknown": "No reason was recorded."
+          },
+          "add": {
+            "trigger": "Add company",
+            "title": "Add a company",
+            "description": "Add a company by name and, if you know it, its website. Exa checks it in the background, and the engine searches it only once Exa confirms it.",
+            "name": "Company name",
+            "website": "Website (optional)",
+            "websitePlaceholder": "example.com",
+            "websiteHint": "A website makes the check exact. Without one, Exa must find a company with the same name.",
+            "submit": "Add company",
+            "another": "Add another company",
+            "done": "Done",
+            "status": {
+              "pending": "Checking {company} with Exa… It can't be searched until it's confirmed.",
+              "confirmed": "Confirmed as {company} ({domain}). It will be searched in the next cycle.",
+              "confirmedNoWebsite": "Confirmed as {company}. It will be searched in the next cycle.",
+              "notFound": "Exa doesn't recognise {company}. It won't be searched.",
+              "uncertain": "The check was interrupted, so it won't be repeated. {company} won't be searched.",
+              "ambiguous": "Exa's answer about {company} couldn't be confirmed, so it won't be repeated. It won't be searched.",
+              "couldntCheck": "{company} couldn't be checked. Add it again to retry.",
+              "refused": "{company} wasn't checked, because the name mentions a protected characteristic.",
+              "duplicate": "{company} is the same company as another one on this list, so it was dropped.",
+              "removed": "{company} was removed from this Role.",
+              "excluded": "{company} is excluded from this Role, so it won't be searched."
+            },
+            "errors": {
+              "invalid": "That company couldn't be read. Reload the page and try again.",
+              "name_invalid": "Enter a company name with at least two letters or digits.",
+              "name_refused": "That name mentions a protected characteristic, so it can't be checked.",
+              "website_invalid": "Enter the company's own website, such as example.com. Job boards and social sites aren't accepted.",
+              "already_listed": "That company is already on this Role's list.",
+              "target_removed": "A Member removed that company. Restore it from its row menu instead.",
+              "company_excluded": "That company is excluded from this Role. Stop excluding it first to add it.",
+              "monthly_cap_reached": "This Role has reached its monthly spend cap, so the company can't be checked.",
+              "role_inactive": "This Role isn't active, so companies can't be added.",
+              "not_found": "This Role no longer exists.",
+              "conflict": "That request was already used for a different company. Close this dialog and try again.",
+              "unavailable": "The company couldn't be added. Try again in a moment."
+            }
           },
           "menu": {
             "label": "Actions for {company}",
@@ -5488,6 +5539,7 @@
           },
           "sourceGroups": {
             "mentioned": "From the Role Brain",
+            "member": "Added by a Member",
             "recommended": "Recommended",
             "market": "From the market"
           },
@@ -5558,6 +5610,7 @@
           "foundBy": "Found by searching {company} ({group}).",
           "groups": {
             "mentioned": "named in the Role Brain",
+            "member": "added by a Member",
             "recommended": "recommended for this Role",
             "market": "from the market"
           },

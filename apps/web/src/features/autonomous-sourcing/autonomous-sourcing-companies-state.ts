@@ -56,8 +56,30 @@ export type AutonomousSourcingListedCompanyView = Readonly<{
   excludedBy: AutonomousSourcingCompanyExclusionView | null;
   /** Best group first; empty only for a company no group has recorded. */
   sources: readonly AutonomousSourcingCompanySourceView[];
+  /**
+   * A Member added it by name and website, so its status words the Exa check that
+   * confirms it instead of the lookup a Role Brain item gets.
+   */
+  addedByMember: boolean;
   status: AutonomousSourcingCompanyStatusView;
 }>;
+
+/**
+ * What became of a company a Member added, in the words the dialog says, from the
+ * row the refreshed list holds for it. `pending` is also the answer before the
+ * list has the row.
+ */
+export type AutonomousSourcingAddedCompanyOutcomeKey =
+  | "pending"
+  | "confirmed"
+  | "notFound"
+  | "uncertain"
+  | "ambiguous"
+  | "couldntCheck"
+  | "refused"
+  | "duplicate"
+  | "removed"
+  | "excluded";
 
 /** Why the page has no companies to list. Autonomous sourcing being off wins. */
 export type AutonomousSourcingCompaniesEmptyKey =

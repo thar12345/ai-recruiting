@@ -27,3 +27,42 @@ export type AutonomousSourcingCompanyActionState =
 export const idleAutonomousSourcingCompanyActionState = Object.freeze({
   status: "idle",
 } as const satisfies AutonomousSourcingCompanyActionState);
+
+/**
+ * Why a company was not added: a request the form could not have made, a name with
+ * nothing in it to confirm or one that mentions a protected characteristic, a
+ * website that is not a company's own, a company that is already listed, was
+ * removed or is excluded, a Role that cannot take another lookup (it is not active
+ * or has reached its monthly cap), a Role that no longer exists, a key the Member
+ * already used for another company, or the database being out of reach.
+ */
+export type AutonomousSourcingAddCompanyErrorCode =
+  | "invalid"
+  | "name_invalid"
+  | "name_refused"
+  | "website_invalid"
+  | "already_listed"
+  | "target_removed"
+  | "company_excluded"
+  | "monthly_cap_reached"
+  | "role_inactive"
+  | "not_found"
+  | "conflict"
+  | "unavailable";
+
+/**
+ * `targetCompanyId` is the company the request wrote, pending, which the dialog
+ * follows in the refreshed list until its check settles.
+ */
+export type AutonomousSourcingAddCompanyActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "error"; code: AutonomousSourcingAddCompanyErrorCode }>
+  | Readonly<{
+      status: "success";
+      targetCompanyId: string;
+      wasReplayed: boolean;
+    }>;
+
+export const idleAutonomousSourcingAddCompanyActionState = Object.freeze({
+  status: "idle",
+} as const satisfies AutonomousSourcingAddCompanyActionState);
