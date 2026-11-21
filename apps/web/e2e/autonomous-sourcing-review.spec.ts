@@ -360,6 +360,179 @@ test.describe("reviewing the autonomous sourcing queue", () => {
     expect(evidence.outboxEvents).toBe(0);
   });
 
+  test("lists an AI-rejected person after the strong and maybe ones and approves them into the Ready pool", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.sampleRole);
+    const [strong, maybe, sample, hidden] = fixture.sampleRole.people;
+    if (
+      strong === undefined ||
+      maybe === undefined ||
+      sample === undefined ||
+      hidden === undefined
+    ) {
+      throw new Error("The fixture holds four people");
+    }
+
+    // Three wait: the strong and the maybe person and the one the judge turned
+    // away and the draw picked. The judged-no person it did not pick is never listed.
+    await expect(
+      region.getByText("3 people are waiting for your decision.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      region.getByText("1 strong, 1 maybe.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      region.getByText("1 AI-rejected person is included as a check.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(region.getByText(hidden.fullName)).toHaveCount(0);
+    await expect(
+      region.getByRole("heading", { level: 3, name: strong.fullName }),
+    ).toBeVisible();
+    await expect(
+      region.getByText(review.aiRejected, { exact: true }),
+    ).toHaveCount(0);
+
+    await expectHydrated(button(region, decision.reject));
+    for (const person of [strong, maybe]) {
+      await expect(
+        region.getByRole("heading", { level: 3, name: person.fullName }),
+      ).toBeVisible();
+      await button(region, decision.reject).click();
+      await button(region, decision.picks.wrong_level).click();
+      await button(region, decision.confirmReject).click();
+      await expect(region.getByRole("status")).toContainText(
+        `${person.fullName} was rejected.`,
+      );
+    }
+
+    // The AI-rejected person comes last, labelled in words with the reason it is here.
+    const card = region.getByRole("article");
+    await expect(
+      region.getByRole("heading", { level: 3, name: sample.fullName }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(review.aiRejected, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(review.aiRejectedHint, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(review.verdict.no, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      card.getByText(
+        "Leads engineers, but the profile shows no payment systems work.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(
+      region.getByText("1 person is waiting for your decision.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+
+    await expectHydrated(button(region, decision.approve));
+    await button(region, decision.approve).click();
+    await button(region, decision.confirmApprove).click();
+    await expect(region.getByRole("status")).toContainText(
+      approved(sample.fullName),
+    );
+    await expect(
+      region.getByRole("heading", { name: review.empty.title }),
+    ).toBeVisible();
+    const decided = region.getByRole("list", { name: review.decided.title });
+    await expect(
+      decided
+        .getByRole("listitem")
+        .filter({ hasText: sample.fullName })
+        .getByText(review.aiRejected, { exact: true }),
+    ).toBeVisible();
+
+    const evidence = await readAutonomousSourcingReviewEvidence(
+      fixture.sampleRole.roleId,
+    );
+    expect(evidence.candidacies).toEqual([
+      {
+        approveEventSource: "autonomous_sourcing_review_decision",
+        fullName: sample.fullName,
+        openEventSource: "autonomous_sourcing_result",
+        origin: "autonomous_sourcing",
+        state: "cpl_approved",
+      },
+    ]);
+    expect(evidence.drawn).toEqual({
+      decisions: [
+        { fullName: sample.fullName, judgeVerdict: "no", kind: "approved" },
+      ],
+      results: [{ fullName: sample.fullName, status: "approved" }],
+    });
+    // The one the draw did not pick stays hidden and was never decided.
+    expect(
+      evidence.resultStatuses.find((row) => row.fullName === hidden.fullName),
+    ).toEqual({ fullName: hidden.fullName, status: "hidden" });
+    expect(
+      evidence.decisions.map((entry) => [entry.fullName, entry.kind]),
+    ).not.toContainEqual([hidden.fullName, expect.anything()]);
+    expect(evidence.outboxEvents).toBe(0);
+    expect(evidence.campaigns).toBe(0);
+    expect(evidence.campaignMemberships).toBe(0);
+    expect(evidence.reviewActions).toBe(0);
+  });
+
+  test("rejects an AI-rejected person with a reason", async ({
+    fixture,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const region = await openReview(page, fixture.sampleRejectRole);
+    const [sample] = fixture.sampleRejectRole.people;
+    if (sample === undefined) throw new Error("The fixture holds one person");
+    await expect(
+      region.getByRole("heading", { level: 3, name: sample.fullName }),
+    ).toBeVisible();
+    await expect(
+      region.getByText(review.aiRejected, { exact: true }),
+    ).toBeVisible();
+    await expectHydrated(button(region, decision.reject));
+
+    await button(region, decision.reject).click();
+    await expect(button(region, decision.confirmReject)).toBeDisabled();
+    await region.getByRole("textbox").fill("The judge was right");
+    await button(region, decision.confirmReject).click();
+
+    await expect(region.getByRole("status")).toContainText(
+      `${sample.fullName} was rejected.`,
+    );
+    const decided = region.getByRole("list", { name: review.decided.title });
+    const entry = decided
+      .getByRole("listitem")
+      .filter({ hasText: sample.fullName });
+    await expect(
+      entry.getByText(review.aiRejected, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      entry.getByText("Note: The judge was right", { exact: true }),
+    ).toBeVisible();
+
+    const evidence = await readAutonomousSourcingReviewEvidence(
+      fixture.sampleRejectRole.roleId,
+    );
+    expect(evidence.drawn).toEqual({
+      decisions: [
+        { fullName: sample.fullName, judgeVerdict: "no", kind: "rejected" },
+      ],
+      results: [{ fullName: sample.fullName, status: "rejected" }],
+    });
+    expect(evidence.candidacies).toEqual([]);
+  });
+
   test("says nothing is waiting for a Role with no judged person", async ({
     fixture,
     page,
@@ -421,6 +594,43 @@ test.describe("reviewing the autonomous sourcing queue", () => {
       page,
       testInfo,
     });
+  });
+
+  test("fits a phone with no accessibility violations with an AI-rejected person in front", async ({
+    fixture,
+    page,
+  }, testInfo) => {
+    const [sample] = fixture.samplePhoneRole.people;
+    if (sample === undefined) throw new Error("The fixture holds one person");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+      const region = await openReview(page, fixture.samplePhoneRole);
+      await expect(
+        region.getByRole("heading", { level: 3, name: sample.fullName }),
+      ).toBeVisible();
+      await expect(
+        region.getByText(review.aiRejected, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        region.getByText(review.aiRejectedHint, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        region.getByRole("heading", { name: "Recent experience" }),
+      ).toBeVisible();
+      await expectHydrated(button(region, decision.reject));
+
+      await expectNoOverflow(page);
+      await expectNoAccessibilityViolations({
+        attachmentName: `autonomous-sourcing-review-ai-rejected-${width}`,
+        page,
+        testInfo,
+      });
+      await attachScreenshot(
+        page,
+        testInfo,
+        `autonomous-sourcing-review-ai-rejected-${width}`,
+      );
+    }
   });
 
   test("fits a phone with no accessibility violations once the queue is decided", async ({

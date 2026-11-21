@@ -31,7 +31,7 @@ let sharedCompany:
 
 const judgePromptVersionId = "a7000000-0000-4000-8000-000000000001";
 
-export type AutonomousSourcingReviewVerdict = "strong" | "maybe";
+export type AutonomousSourcingReviewVerdict = "strong" | "maybe" | "no";
 
 export type AutonomousSourcingReviewPerson = Readonly<{
   fullName: string;
@@ -60,12 +60,31 @@ export type AutonomousSourcingReviewFixture = Readonly<{
   phoneRole: AutonomousSourcingReviewRole;
   /** One strong person, hidden and brought back by excluding and un-excluding the company. */
   excludeRole: AutonomousSourcingReviewRole;
+  /**
+   * A strong, a maybe and an AI-rejected person drawn into the reject sample, and a
+   * judged-no person that was not drawn. A story decides the first two and then
+   * approves the AI-rejected one.
+   */
+  sampleRole: AutonomousSourcingReviewRole;
+  /** One AI-rejected person, rejected by a story with a reason. */
+  sampleRejectRole: AutonomousSourcingReviewRole;
+  /** One AI-rejected person for the phone-width stories. */
+  samplePhoneRole: AutonomousSourcingReviewRole;
   /** No judged result at all. */
   emptyRole: AutonomousSourcingReviewRole;
 }>;
 
 export type AutonomousSourcingReviewEvidence = Readonly<{
   auditActions: readonly string[];
+  /** What the draw marked and what the decide doors copied from it. */
+  drawn: Readonly<{
+    decisions: readonly Readonly<{
+      fullName: string;
+      judgeVerdict: string;
+      kind: string;
+    }>[];
+    results: readonly Readonly<{ fullName: string; status: string }>[];
+  }>;
   candidacies: readonly Readonly<{
     approveEventSource: string | null;
     fullName: string;
@@ -102,6 +121,8 @@ async function insertJudgedPerson(
     searchId: string;
     targetCompanyId: string;
     verdict: AutonomousSourcingReviewVerdict;
+    /** A judged-no person is drawn into the reject sample unless this says otherwise. */
+    drawn?: boolean;
   }>,
 ): Promise<AutonomousSourcingReviewPerson> {
   const personId = randomUUID();
@@ -200,20 +221,35 @@ async function insertJudgedPerson(
             stableKey: "must_have:2",
           },
         ]
-      : [
-          {
-            evidence: "Led card payment systems.",
-            modelReading: "met",
-            reading: "met",
-            stableKey: "must_have:1",
-          },
-          {
-            evidence: null,
-            modelReading: "cant_tell",
-            reading: "cant_tell",
-            stableKey: "must_have:2",
-          },
-        ];
+      : input.verdict === "maybe"
+        ? [
+            {
+              evidence: "Led card payment systems.",
+              modelReading: "met",
+              reading: "met",
+              stableKey: "must_have:1",
+            },
+            {
+              evidence: null,
+              modelReading: "cant_tell",
+              reading: "cant_tell",
+              stableKey: "must_have:2",
+            },
+          ]
+        : [
+            {
+              evidence: "Managed a team of engineers.",
+              modelReading: "not_met",
+              reading: "not_met",
+              stableKey: "must_have:1",
+            },
+            {
+              evidence: null,
+              modelReading: "cant_tell",
+              reading: "cant_tell",
+              stableKey: "must_have:2",
+            },
+          ];
   await owner.query(
     `insert into app.autonomous_sourcing_judgements (
        role_id, result_id, cycle_id, batch_id, attempt, status, verdict, model_verdict,
@@ -231,16 +267,26 @@ async function insertJudgedPerson(
       JSON.stringify(readings),
       input.verdict === "strong"
         ? "Runs payment systems and leads engineers, as the Role asks."
-        : "Runs payment systems, but the profile does not say who they led.",
+        : input.verdict === "maybe"
+          ? "Runs payment systems, but the profile does not say who they led."
+          : "Leads engineers, but the profile shows no payment systems work.",
       judgePromptVersionId,
       input.roleBrainVersionId,
       snapshotId,
       input.judgedMinutesAgo,
     ],
   );
+  // The judge's answer decides the status: strong and maybe wait in the queue, and a
+  // no is hidden, until the end of the cycle draws it into the reject sample.
   await owner.query(
-    `update app.autonomous_sourcing_results set status = 'queued' where id = $1::uuid`,
-    [resultId],
+    `update app.autonomous_sourcing_results
+        set status = $2::text, reject_sample = $3::boolean
+      where id = $1::uuid`,
+    [
+      resultId,
+      input.verdict === "no" ? "hidden" : "queued",
+      input.verdict === "no" && (input.drawn ?? true),
+    ],
   );
   return Object.freeze({
     fullName: input.fullName,
@@ -261,6 +307,7 @@ async function insertReviewRole(
   company: Readonly<{ companyId: string }>,
   label: string,
   people: readonly Readonly<{
+    drawn?: boolean;
     judgedMinutesAgo: number;
     name: string;
     verdict: AutonomousSourcingReviewVerdict;
@@ -342,6 +389,7 @@ async function insertReviewRole(
         searchId,
         targetCompanyId: targetId,
         verdict: person.verdict,
+        ...(person.drawn === undefined ? {} : { drawn: person.drawn }),
       }),
     );
   }
@@ -353,7 +401,7 @@ async function insertReviewRole(
 }
 
 /**
- * Six Roles of one Company, each in the state one story needs. The people carry
+ * The Roles of one Company, each in the state one story needs. The people carry
  * a suffix that is new per call, so a story finds its own people on a page and
  * in the tables however many have run before it.
  */
@@ -371,7 +419,13 @@ export async function createAutonomousSourcingReviewFixture(
       first: string,
       verdict: AutonomousSourcingReviewVerdict,
       judgedMinutesAgo: number,
-    ) => ({ judgedMinutesAgo, name: `${first} ${suffix}`, verdict });
+      drawn?: boolean,
+    ) => ({
+      ...(drawn === undefined ? {} : { drawn }),
+      judgedMinutesAgo,
+      name: `${first} ${suffix}`,
+      verdict,
+    });
     const orderRole = await insertReviewRole(
       owner,
       memberId,
@@ -420,6 +474,32 @@ export async function createAutonomousSourcingReviewFixture(
       "Review Exclude Role",
       [person("Exclude Ellis", "strong", 10)],
     );
+    const sampleRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Sample Role",
+      [
+        person("Sample Sterling", "strong", 30),
+        person("Sample Marlow", "maybe", 40),
+        person("Sample Quinn", "no", 50),
+        person("Sample Hale", "no", 60, false),
+      ],
+    );
+    const sampleRejectRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Sample Reject Role",
+      [person("Sample Rhys", "no", 10)],
+    );
+    const samplePhoneRole = await insertReviewRole(
+      owner,
+      memberId,
+      company,
+      "Review Sample Phone Role",
+      [person("Sample Pia", "no", 10)],
+    );
     const emptyRole = await insertReviewRole(
       owner,
       memberId,
@@ -435,6 +515,9 @@ export async function createAutonomousSourcingReviewFixture(
       orderRole,
       phoneRole,
       rejectRole,
+      sampleRejectRole,
+      samplePhoneRole,
+      sampleRole,
     });
   });
 }
@@ -518,6 +601,30 @@ export async function readAutonomousSourcingReviewEvidence(
            where candidacy_row.role_id = $1::uuid)::text as "reviewActions"`,
       [roleId],
     );
+    const drawnResults = await owner.query<{
+      fullName: string;
+      status: string;
+    }>(
+      `select person_row.full_name as "fullName", result_row.status
+         from app.autonomous_sourcing_results as result_row
+         join app.people as person_row on person_row.id = result_row.person_id
+        where result_row.role_id = $1::uuid and result_row.reject_sample
+        order by person_row.full_name`,
+      [roleId],
+    );
+    const drawnDecisions = await owner.query<{
+      fullName: string;
+      judgeVerdict: string;
+      kind: string;
+    }>(
+      `select person_row.full_name as "fullName", decision_row.decision as kind,
+         decision_row.judge_verdict as "judgeVerdict"
+       from app.autonomous_sourcing_review_decisions as decision_row
+       join app.people as person_row on person_row.id = decision_row.person_id
+       where decision_row.role_id = $1::uuid and decision_row.reject_sample
+       order by decision_row.decided_at, decision_row.id`,
+      [roleId],
+    );
     const audit = await owner.query<{ action: string }>(
       `select audit_row.action from app.audit_events as audit_row
         where audit_row.resource_type = 'autonomous_sourcing_result'
@@ -538,6 +645,14 @@ export async function readAutonomousSourcingReviewEvidence(
           Object.freeze({ ...row, quickPicks: Object.freeze(row.quickPicks) }),
         ),
       ),
+      drawn: Object.freeze({
+        decisions: Object.freeze(
+          drawnDecisions.rows.map((row) => Object.freeze(row)),
+        ),
+        results: Object.freeze(
+          drawnResults.rows.map((row) => Object.freeze(row)),
+        ),
+      }),
       feedbackEvents: Number(count?.feedbackEvents ?? "0"),
       outboxEvents: Number(count?.outboxEvents ?? "0"),
       resultStatuses: Object.freeze(
