@@ -47,11 +47,9 @@ function Status({
   switch (status.key) {
     case "notIdentified":
       return t("status.notIdentified", {
-        reason: t(
-          company.addedByMember
-            ? `memberReasons.${status.reason ?? "unknown"}`
-            : `reasons.${status.reason ?? "unknown"}`,
-        ),
+        reason: company.addedByMember
+          ? t(`memberReasons.${status.reason ?? "unknown"}`)
+          : t(`reasons.${status.reason ?? "unknown"}`),
       });
     case "awaitingLookup":
       return t(
