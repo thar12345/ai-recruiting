@@ -994,6 +994,26 @@ export {
   type AutonomousSourcingReviewReasonResult,
 } from "./autonomous-sourcing/review-reason.ts";
 export {
+  autonomousSourcingLearningExampleKinds,
+  autonomousSourcingLearningExamplesCeiling,
+  autonomousSourcingLearningExamplesDefault,
+  autonomousSourcingLearningLineMaxLength,
+  autonomousSourcingLearningLinesCeiling,
+  autonomousSourcingLearningLinesDefault,
+  autonomousSourcingLearningOriginKinds,
+  autonomousSourcingLearningSources,
+  autonomousSourcingProtectedAttributeCategories,
+  normalizeAutonomousSourcingLearningLine,
+  summarizeAutonomousSourcingLearningEdit,
+  validateAutonomousSourcingLearningLines,
+  type AutonomousSourcingLearningEditCounts,
+  type AutonomousSourcingLearningExampleKind,
+  type AutonomousSourcingLearningLinesResult,
+  type AutonomousSourcingLearningOriginKind,
+  type AutonomousSourcingLearningSource,
+  type AutonomousSourcingProtectedAttributeCategory,
+} from "./autonomous-sourcing/learnings.ts";
+export {
   candidacyOrigins,
   isCandidacyOrigin,
   type CandidacyOrigin,
