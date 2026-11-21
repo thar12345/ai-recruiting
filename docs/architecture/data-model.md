@@ -575,6 +575,9 @@ Protection layers:
 3. Retention doors: `private.redact_expired_webhook_payloads`,
    `redact_sending_outbound_evidence`, `redact_expired_filtered_profile_snapshots`
    (which skips a snapshot an autonomous sourcing result references),
+   `redact_expired_autonomous_reject_profiles` (which blanks the profile, the
+   judgement quotes and the reason of an unreviewed autonomous judge rejection 30
+   days after its judgement),
    `redact_expired_agent_transcripts`. The last one runs 12 months after a tool
    call that touched personal data finishes, or starts when it never finished.
    It replaces `input_json`, `result_json` and `model_result_json` with

@@ -115,21 +115,71 @@ dead-letter after a finalize and a second call of the helper draw nothing. One
 `autonomous_sourcing.reject_sample_drawn` audit row holds the Role, the cycle
 number, the pool size and the sample size and no person data. A cycle that failed
 before it judged anyone is not drawn by a live path. The migration drew every cycle
-that had ended before it.
+that had ended before it. A drawn rejection nobody decides is redacted after 30 days
+like any other, and is released from the sample when it is; see
+[Redacting an unreviewed rejection](#redacting-an-unreviewed-rejection).
+
+## Redacting an unreviewed rejection
+
+The existing hourly step of `redact-filtered-profile-snapshots-v1` calls a second
+door, `private.redact_expired_autonomous_reject_profiles`, after the filtered
+snapshot door, in its own window of at most 40 batches of 250 and 20 seconds. No
+function is added. The door is granted to `provena_worker` only.
+
+A profile snapshot is due when every autonomous result that references it is
+`hidden` and its newest judged judgement is 30 days old or older, to the instant,
+and nothing else holds it: no candidate evaluation, candidacy or person highlight,
+no calibration sample still retained, and no sourcing result that is not a filtered
+one 30 days old. The helper `private.autonomous_sourcing_expired_reject_snapshots`
+answers that, oldest judgement first. Results the Member decided are `approved` or
+`rejected`, and queued results are `queued`, so neither is ever due. A drawn
+rejection has no exemption: it stays `hidden` until it is decided, so it is due
+like an undrawn one.
+
+For each due snapshot the door does four things in one transaction.
+
+1. Replaces `profile_json` with the content-free marker and sets
+   `profile_redacted_at`, as the filtered snapshot door does. The snapshot's header
+   columns stay.
+2. Replaces the evidence quote of every reading and hit of the result's judgements
+   and the `reason` with `[redacted]`, because the table's checks require a reason
+   on a judged row and a quote on a met or not met reading. A reading with no quote
+   keeps none. The readings and the verdict stay.
+3. Releases a drawn result from the sample by setting `reject_sample` to false.
+   The one place the marker is unset is a redacted result nobody decided. The
+   draw's audit row still counts it.
+4. Writes one `autonomous_sourcing.reject_profiles_redacted` audit row with the
+   snapshot, result and released counts when it blanked anything.
+
+The door never waits. It takes the snapshot rows, then every result row that
+references them, with `for update skip locked`, reads what is due again under those
+locks, and keeps only the snapshots whose every result it holds. A Member's approval
+or rejection that holds a result row, and a search that reads the snapshot `for
+share` while it stores a result, make the door leave the snapshot for the next hour.
+
+An approval that started waiting on the result row while the door held it finds the
+result `hidden` and no longer drawn after the door commits, so it answers
+`not_reviewable` and opens no candidacy. That is why the door releases the sample:
+the approve door does not check `profile_redacted_at`, and the release is what keeps
+a blanked profile out of the Ready pool. The race is proven by
+`scripts/local/verify-autonomous-reject-redaction-concurrency.ts`, and the door by
+pgTAP file `supabase/tests/331_autonomous_reject_redaction.test.sql`.
 
 ## Doors and authority
 
-| Door                                               | Caller        | Purpose                                                                                                    |
-| -------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------- |
-| `private.load_autonomous_sourcing_review_queue_v2` | `provena_web` | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions. |
-| `private.load_autonomous_sourcing_review_queue`    | `provena_web` | The first read: the same without any drawn result, kept for a build that does not read the label.          |
-| `private.load_autonomous_sourcing_result_profile`  | `provena_web` | The saved profile of a queued, drawn or decided result.                                                    |
-| `private.record_autonomous_sourcing_result_shown`  | `provena_web` | Sets `shown_at` once. Writes no audit row and no idempotency record.                                       |
-| `private.approve_autonomous_sourcing_result`       | `provena_web` | Opens the candidacy and approves it in one transaction.                                                    |
-| `private.reject_autonomous_sourcing_result`        | `provena_web` | Stores a rejection. Opens no candidacy.                                                                    |
-| `private.autonomous_sourcing_review_picks_valid`   | none          | The quick picks of each side. Called by the decision table's check and the doors.                          |
-| `private.autonomous_sourcing_result_reviewable`    | none          | True for a `queued` result, or a `hidden` one that was drawn. Every review door asks it.                   |
-| `private.draw_autonomous_sourcing_reject_sample`   | none          | Draws one ended cycle's sample. Called by the two doors that end a cycle.                                  |
+| Door                                                   | Caller           | Purpose                                                                                                    |
+| ------------------------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_review_queue_v2`     | `provena_web`    | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions. |
+| `private.load_autonomous_sourcing_review_queue`        | `provena_web`    | The first read: the same without any drawn result, kept for a build that does not read the label.          |
+| `private.load_autonomous_sourcing_result_profile`      | `provena_web`    | The saved profile of a queued, drawn or decided result.                                                    |
+| `private.record_autonomous_sourcing_result_shown`      | `provena_web`    | Sets `shown_at` once. Writes no audit row and no idempotency record.                                       |
+| `private.approve_autonomous_sourcing_result`           | `provena_web`    | Opens the candidacy and approves it in one transaction.                                                    |
+| `private.reject_autonomous_sourcing_result`            | `provena_web`    | Stores a rejection. Opens no candidacy.                                                                    |
+| `private.autonomous_sourcing_review_picks_valid`       | none             | The quick picks of each side. Called by the decision table's check and the doors.                          |
+| `private.autonomous_sourcing_result_reviewable`        | none             | True for a `queued` result, or a `hidden` one that was drawn. Every review door asks it.                   |
+| `private.draw_autonomous_sourcing_reject_sample`       | none             | Draws one ended cycle's sample. Called by the two doors that end a cycle.                                  |
+| `private.redact_expired_autonomous_reject_profiles`    | `provena_worker` | Blanks the profile and quotes of an unreviewed judge rejection after 30 days.                              |
+| `private.autonomous_sourcing_expired_reject_snapshots` | none             | The snapshots due for that door. Read before and after it holds the rows.                                  |
 
 Every door checks the active `(member, auth user)` pair first and refuses by
 outcome. No application login holds a privilege on any table.
@@ -248,9 +298,10 @@ search". The tag is words in an outline badge, so colour never carries it.
 - The approve door does not check `profile_redacted_at`, for a queued or a drawn
   result alike. The queue and the profile read leave a redacted profile out, and a
   crafted approval of one would succeed.
-- Nothing redacts the profile snapshot or the judgement quotes of an unreviewed
-  judge rejection after 30 days. A drawn rejection holds no retention, and the
-  filtered snapshot job leaves every snapshot an autonomous result references.
+- The redaction clock starts at the judgement, not at the draw.
+- The profile snapshot is blanked as the filtered snapshot door blanks it: the
+  person's name, headline, title and company stay on the snapshot row and on the
+  person.
 - An approval cannot be undone from this page.
 - Slack submission cards, the chat pack panel and the agent tools do not read
   `origin`, so they show no tag.
