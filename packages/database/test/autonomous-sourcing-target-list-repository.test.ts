@@ -184,6 +184,40 @@ describe("autonomous sourcing target list read", () => {
     });
   });
 
+  it("reads a Role with no cycle that lists the companies a Member added", async () => {
+    const added = {
+      ...second,
+      lastSearch: null,
+      position: 1,
+      sources: [
+        {
+          group: "member",
+          lastSeenAt: "2026-11-21T10:00:00+00:00",
+          reason: "Stripe (stripe.com)",
+        },
+      ],
+      status: "pending_lookup",
+      statusReason: null,
+      identified: false,
+    };
+    const { port } = repository([
+      {
+        ...loaded,
+        companiesJson: [added],
+        listJson: { cycleNumber: null, enabled: false, pauseReason: null },
+      },
+    ]);
+    expect(await read(port)).toMatchObject({
+      outcome: "loaded",
+      view: {
+        companies: [
+          { sources: [{ group: "member" }], status: "pending_lookup" },
+        ],
+        cycleNumber: null,
+      },
+    });
+  });
+
   it("reads a lock version as a number and refuses a string or a negative one", async () => {
     const { port } = repository([loaded]);
     const result = await read(port);
@@ -301,7 +335,7 @@ describe("autonomous sourcing target list read", () => {
     ["a pinned flag that is not a boolean", { ...first, pinned: "yes" }],
     [
       "an unknown source group",
-      { ...first, sources: [{ ...first.sources[0], group: "member" }] },
+      { ...first, sources: [{ ...first.sources[0], group: "other" }] },
     ],
     [
       "a source with an extra key",
@@ -380,6 +414,44 @@ describe("autonomous sourcing target list read", () => {
     [
       "companies without a cycle",
       { listJson: { ...listJson, cycleNumber: null } },
+    ],
+    [
+      "a Role Brain company without a cycle",
+      {
+        companiesJson: [
+          {
+            ...second,
+            lastSearch: null,
+            sources: [
+              {
+                group: "mentioned",
+                lastSeenAt: "2026-11-21T10:00:00+00:00",
+                reason: "Aurora Pay",
+              },
+            ],
+          },
+        ],
+        listJson: { ...listJson, cycleNumber: null },
+      },
+    ],
+    [
+      "a search without a cycle",
+      {
+        companiesJson: [
+          {
+            ...second,
+            lastSearch: searched,
+            sources: [
+              {
+                group: "member",
+                lastSeenAt: "2026-11-21T10:00:00+00:00",
+                reason: "Aurora Pay",
+              },
+            ],
+          },
+        ],
+        listJson: { ...listJson, cycleNumber: null },
+      },
     ],
     [
       "positions that skip",
@@ -807,6 +879,216 @@ describe("autonomous sourcing target edits", () => {
   });
 });
 
+const addIds = {
+  existing: "12121212-1212-4212-8212-121212121212",
+  job: "34343434-3434-4434-8434-343434343434",
+  outbox: "56565656-5656-4656-8656-565656565656",
+  target: "78787878-7878-4878-8878-787878787878",
+};
+const addCommand = {
+  ...actor,
+  correlationId: editIds.correlation,
+  domain: "stripe.example.test",
+  idempotencyKey: editIds.key,
+  name: "Stripe",
+  roleId: ids.role,
+};
+const addRow = (change: Record<string, unknown>) => ({
+  existingTargetCompanyId: null,
+  jobRunId: addIds.job,
+  outboxEventId: addIds.outbox,
+  outcome: "requested",
+  targetCompanyId: addIds.target,
+  wasReplayed: false,
+  ...change,
+});
+const bareRow = (outcome: string, change: Record<string, unknown> = {}) => ({
+  existingTargetCompanyId: null,
+  jobRunId: null,
+  outboxEventId: null,
+  outcome,
+  targetCompanyId: null,
+  wasReplayed: false,
+  ...change,
+});
+
+describe("autonomous sourcing add company", () => {
+  it("adds a company by name and website and reads the company, its job and its event", async () => {
+    const { execute, port } = repository([addRow({})]);
+    expect(await port.addAutonomousSourcingTargetCompany(addCommand)).toEqual({
+      existingTargetCompanyId: null,
+      jobRunId: addIds.job,
+      outboxEventId: addIds.outbox,
+      outcome: "requested",
+      targetCompanyId: addIds.target,
+      wasReplayed: false,
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = execute.mock.calls[0]!;
+    expect(strings.join("?")).toContain(
+      "from private.add_autonomous_sourcing_target_company(",
+    );
+    expect(values).toEqual([
+      ids.member,
+      ids.user,
+      ids.role,
+      "Stripe",
+      "stripe.example.test",
+      editIds.key,
+      editIds.correlation,
+    ]);
+  });
+
+  it("sends no website as null and lowercases identifiers", async () => {
+    const { execute, port } = repository([addRow({})]);
+    await port.addAutonomousSourcingTargetCompany({
+      ...addCommand,
+      actorMemberId: ids.member.toUpperCase(),
+      domain: null,
+      roleId: ids.role.toUpperCase(),
+    });
+    const [, ...values] = execute.mock.calls[0]!;
+    expect(values[0]).toBe(ids.member);
+    expect(values[2]).toBe(ids.role);
+    expect(values[4]).toBeNull();
+  });
+
+  it("reads a replay with the first attempt's company", async () => {
+    const { port } = repository([
+      addRow({ outcome: "replayed", wasReplayed: true }),
+    ]);
+    expect(
+      await port.addAutonomousSourcingTargetCompany(addCommand),
+    ).toMatchObject({
+      outcome: "replayed",
+      targetCompanyId: addIds.target,
+      wasReplayed: true,
+    });
+  });
+
+  it.each(["already_listed", "target_removed"])(
+    "reads %s with the listed company it found",
+    async (outcome) => {
+      const { port } = repository([
+        bareRow(outcome, { existingTargetCompanyId: addIds.existing }),
+      ]);
+      expect(await port.addAutonomousSourcingTargetCompany(addCommand)).toEqual(
+        {
+          existingTargetCompanyId: addIds.existing,
+          jobRunId: null,
+          outboxEventId: null,
+          outcome,
+          targetCompanyId: null,
+          wasReplayed: false,
+        },
+      );
+    },
+  );
+
+  it.each([
+    "actor_forbidden",
+    "invalid_request",
+    "role_not_found",
+    "role_inactive",
+    "company_excluded",
+    "monthly_cap_reached",
+    "idempotency_conflict",
+  ])("reads %s as a refusal that carries nothing", async (outcome) => {
+    const { port } = repository([bareRow(outcome)]);
+    expect(
+      await port.addAutonomousSourcingTargetCompany(addCommand),
+    ).toMatchObject({
+      existingTargetCompanyId: null,
+      jobRunId: null,
+      outboxEventId: null,
+      outcome,
+      targetCompanyId: null,
+    });
+  });
+
+  it.each([
+    ["an unknown outcome", addRow({ outcome: "made_up" })],
+    ["a requested company with no job", addRow({ jobRunId: null })],
+    ["a requested company with no event", addRow({ outboxEventId: null })],
+    ["a requested company with no company", addRow({ targetCompanyId: null })],
+    [
+      "a requested company that also names a listed one",
+      addRow({ existingTargetCompanyId: addIds.existing }),
+    ],
+    ["a requested company marked as replayed", addRow({ wasReplayed: true })],
+    ["a replay not marked as replayed", addRow({ outcome: "replayed" })],
+    [
+      "a refusal that carries a company",
+      bareRow("role_inactive", { targetCompanyId: addIds.target }),
+    ],
+    [
+      "a refusal that carries a job",
+      bareRow("role_inactive", { jobRunId: addIds.job }),
+    ],
+    [
+      "a refusal that carries an event",
+      bareRow("role_inactive", { outboxEventId: addIds.outbox }),
+    ],
+    [
+      "a refusal that names a listed company",
+      bareRow("monthly_cap_reached", {
+        existingTargetCompanyId: addIds.existing,
+      }),
+    ],
+    ["an already listed refusal that names none", bareRow("already_listed")],
+    ["a removed refusal that names none", bareRow("target_removed")],
+    ["a company that is not an identifier", addRow({ targetCompanyId: "x" })],
+    ["a row with an extra key", { ...addRow({}), extra: 1 }],
+  ])("refuses %s", async (_name, row) => {
+    const { port } = repository([row]);
+    await expect(
+      port.addAutonomousSourcingTargetCompany(addCommand),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("refuses no row and more than one row", async () => {
+    await expect(
+      repository([]).port.addAutonomousSourcingTargetCompany(addCommand),
+    ).rejects.toThrow("database unavailable");
+    await expect(
+      repository([
+        addRow({}),
+        addRow({}),
+      ]).port.addAutonomousSourcingTargetCompany(addCommand),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it.each([
+    ["a malformed member", { actorMemberId: "x" }],
+    ["a malformed user", { actorAuthUserId: "x" }],
+    ["a malformed Role", { roleId: "x" }],
+    ["a malformed key", { idempotencyKey: "x" }],
+    ["a malformed correlation", { correlationId: "x" }],
+    ["a blank name", { name: "   " }],
+    ["a name over 1,000 characters", { name: "a".repeat(1_001) }],
+    ["a blank website", { domain: "" }],
+    ["a website over 253 characters", { domain: "a".repeat(254) }],
+  ])("sends no query for %s", async (_name, change) => {
+    const { execute, port } = repository([addRow({})]);
+    await expect(
+      port.addAutonomousSourcingTargetCompany({ ...addCommand, ...change }),
+    ).rejects.toThrow("database unavailable");
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("answers an unavailable database with the caller's error, whatever it said", async () => {
+    const execute = vi
+      .fn<AutonomousSourcingTargetListQueryExecutor>()
+      .mockRejectedValue(
+        new Error("password authentication failed for synthetic"),
+      );
+    const port = createAutonomousSourcingTargetListRepository(execute, error);
+    await expect(
+      port.addAutonomousSourcingTargetCompany(addCommand),
+    ).rejects.toThrow("database unavailable");
+  });
+});
+
 describe("autonomous sourcing target list runtime guards", () => {
   beforeEach(() => {
     prisma.query.mockReset();
@@ -856,6 +1138,26 @@ describe("autonomous sourcing target list runtime guards", () => {
       ).rejects.toBeInstanceOf(RuntimeDatabaseError);
       await database.close();
     }
+    expect(prisma.query).not.toHaveBeenCalled();
+  });
+
+  it("keeps adding a company to the web runtime", async () => {
+    for (const runtime of [
+      "worker",
+      "worker-readiness",
+      "web-readiness",
+    ] as const) {
+      const database = createDatabase(url, { runtime });
+      await expect(
+        database.addAutonomousSourcingTargetCompany(addCommand),
+      ).rejects.toBeInstanceOf(RuntimeDatabaseError);
+      await database.close();
+    }
+    const web = createDatabase(url, { runtime: "web" });
+    await web.close();
+    await expect(
+      web.addAutonomousSourcingTargetCompany(addCommand),
+    ).rejects.toBeInstanceOf(RuntimeDatabaseError);
     expect(prisma.query).not.toHaveBeenCalled();
   });
 

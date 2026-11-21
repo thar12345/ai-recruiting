@@ -1,4 +1,7 @@
 import type {
+  AddAutonomousSourcingTargetCompanyCommand,
+  AddAutonomousSourcingTargetCompanyOutcome,
+  AddAutonomousSourcingTargetCompanyResult,
   AutonomousSourcingActor,
   AutonomousSourcingPauseReason,
   AutonomousSourcingTargetListCompany,
@@ -225,8 +228,18 @@ function readView(
   if (companies.some((company, index) => company.position !== index + 1)) {
     fail();
   }
-  // The list belongs to a cycle, so it is empty without one.
-  if (cycleNumber === null && companies.length > 0) fail();
+  // Without a cycle no Role Brain company was ever read and no search ever ran, so
+  // the list holds only the companies a Member added.
+  if (
+    cycleNumber === null &&
+    companies.some(
+      (company) =>
+        company.lastSearch !== null ||
+        company.sources.some((source) => source.group === "mentioned"),
+    )
+  ) {
+    fail();
+  }
   const truncated = readBoolean(row.truncated);
   if (truncated && companies.length !== maximumCompanies) fail();
   return Object.freeze({
@@ -393,7 +406,80 @@ function readEditIdentifiers(
   };
 }
 
-/** The web doors: read one Role's target list, and pin, remove or restore a company. */
+const addKeys = [
+  "outcome",
+  "targetCompanyId",
+  "jobRunId",
+  "outboxEventId",
+  "existingTargetCompanyId",
+  "wasReplayed",
+] as const;
+const addOutcomes = [
+  "requested",
+  "replayed",
+  "actor_forbidden",
+  "invalid_request",
+  "role_not_found",
+  "role_inactive",
+  "company_excluded",
+  "target_removed",
+  "already_listed",
+  "monthly_cap_reached",
+  "idempotency_conflict",
+] as const satisfies readonly AddAutonomousSourcingTargetCompanyOutcome[];
+const maximumCompanyNameLength = 1_000;
+const maximumDomainLength = 253;
+
+/**
+ * Reads the add door's row strictly: an accepted request or its replay carries the
+ * company, its job and its event and no other company; a refusal that found a
+ * listed company carries only that one; every other refusal carries nothing.
+ */
+function readAddRow(value: unknown): AddAutonomousSourcingTargetCompanyResult {
+  const row = readSingleRow(value, addKeys);
+  const outcome = readMember(row.outcome, addOutcomes);
+  const wasReplayed = readBoolean(row.wasReplayed);
+  if (wasReplayed !== (outcome === "replayed")) fail();
+  if (outcome === "requested" || outcome === "replayed") {
+    if (row.existingTargetCompanyId !== null) fail();
+    return Object.freeze({
+      existingTargetCompanyId: null,
+      jobRunId: readUuid(row.jobRunId),
+      outboxEventId: readUuid(row.outboxEventId),
+      outcome,
+      targetCompanyId: readUuid(row.targetCompanyId),
+      wasReplayed,
+    });
+  }
+  if (
+    row.targetCompanyId !== null ||
+    row.jobRunId !== null ||
+    row.outboxEventId !== null
+  ) {
+    fail();
+  }
+  if (outcome === "already_listed" || outcome === "target_removed") {
+    return Object.freeze({
+      existingTargetCompanyId: readUuid(row.existingTargetCompanyId),
+      jobRunId: null,
+      outboxEventId: null,
+      outcome,
+      targetCompanyId: null,
+      wasReplayed,
+    });
+  }
+  if (row.existingTargetCompanyId !== null) fail();
+  return Object.freeze({
+    existingTargetCompanyId: null,
+    jobRunId: null,
+    outboxEventId: null,
+    outcome,
+    targetCompanyId: null,
+    wasReplayed,
+  });
+}
+
+/** The web doors: read one Role's target list, and pin, remove, restore or add a company. */
 export function createAutonomousSourcingTargetListRepository(
   execute: AutonomousSourcingTargetListQueryExecutor,
   createError: TriageErrorFactory,
@@ -542,6 +628,49 @@ export function createAutonomousSourcingTargetListRepository(
           throw new Error();
         }
         return result;
+      } catch {
+        throw createError();
+      }
+    },
+    async addAutonomousSourcingTargetCompany(
+      command: AddAutonomousSourcingTargetCompanyCommand,
+    ): Promise<AddAutonomousSourcingTargetCompanyResult> {
+      try {
+        const memberId = normalizeUuidInput(command.actorMemberId);
+        const authUserId = normalizeUuidInput(command.actorAuthUserId);
+        const roleId = normalizeUuidInput(command.roleId);
+        const idempotencyKey = normalizeUuidInput(command.idempotencyKey);
+        const correlationId = normalizeUuidInput(command.correlationId);
+        if (
+          memberId === null ||
+          authUserId === null ||
+          roleId === null ||
+          idempotencyKey === null ||
+          correlationId === null ||
+          typeof command.name !== "string" ||
+          command.name.trim() === "" ||
+          command.name.length > maximumCompanyNameLength ||
+          (command.domain !== null &&
+            (typeof command.domain !== "string" ||
+              command.domain === "" ||
+              command.domain.length > maximumDomainLength))
+        ) {
+          throw new Error();
+        }
+        const rows = await execute`
+          select added.outcome, added.target_company_id as "targetCompanyId",
+            added.job_run_id as "jobRunId",
+            added.outbox_event_id as "outboxEventId",
+            added.existing_target_company_id as "existingTargetCompanyId",
+            added.was_replayed as "wasReplayed"
+          from private.add_autonomous_sourcing_target_company(
+            ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
+            ${roleId}::pg_catalog.uuid, ${command.name}::pg_catalog.text,
+            ${command.domain}::pg_catalog.text,
+            ${idempotencyKey}::pg_catalog.uuid,
+            ${correlationId}::pg_catalog.uuid) as added
+        `;
+        return readAddRow(rows);
       } catch {
         throw createError();
       }

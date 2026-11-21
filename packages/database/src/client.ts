@@ -99,6 +99,7 @@ import type {
   AutonomousSourcingSearchesPort,
   AutonomousSourcingExclusionPort,
   AutonomousSourcingTargetListPort,
+  AutonomousSourcingTargetConfirmationWorkerPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -236,6 +237,7 @@ import {
   createAutonomousSourcingSearchesRepository,
 } from "./autonomous-sourcing-persona-repository.ts";
 import { createAutonomousSourcingExclusionRepository } from "./autonomous-sourcing-exclusion-repository.ts";
+import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./autonomous-sourcing-target-confirmation-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
@@ -482,6 +484,7 @@ export interface Database
     AutonomousSourcingReviewPort,
     AutonomousSourcingSearchesPort,
     AutonomousSourcingTargetListPort,
+    AutonomousSourcingTargetConfirmationWorkerPort,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
@@ -1032,6 +1035,11 @@ export function createDatabase(
   );
   const autonomousSourcingTargetList =
     createAutonomousSourcingTargetListRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingTargetConfirmation =
+    createAutonomousSourcingTargetConfirmationWorkerRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -4354,6 +4362,64 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingTargetList.restoreAutonomousSourcingTarget(
+        ...arguments_,
+      );
+    },
+    addAutonomousSourcingTargetCompany: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListPort["addAutonomousSourcingTargetCompany"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingTargetList.addAutonomousSourcingTargetCompany(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["claimAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.claimAutonomousSourcingTargetConfirmation(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["beginAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.beginAutonomousSourcingTargetConfirmation(
+        ...arguments_,
+      );
+    },
+    settleAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["settleAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.settleAutonomousSourcingTargetConfirmation(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousSourcingTargetConfirmation: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetConfirmationWorkerPort["deadLetterAutonomousSourcingTargetConfirmation"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetConfirmation.deadLetterAutonomousSourcingTargetConfirmation(
         ...arguments_,
       );
     },

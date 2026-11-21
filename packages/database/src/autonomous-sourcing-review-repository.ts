@@ -22,6 +22,7 @@ import {
 import {
   autonomousSourcingReviewDwellMaxMs,
   autonomousSourcingReviewReasonCodes,
+  autonomousSourcingTargetSourceGroups,
   type AutonomousSourcingReviewReasonCode,
 } from "@provena/domain";
 
@@ -67,7 +68,6 @@ const maximumPicks = 6;
 
 const verdicts = ["strong", "maybe", "no"] as const;
 const readings = ["met", "not_met", "cant_tell"] as const;
-const sourceGroups = ["mentioned", "recommended", "market"] as const;
 const decisions = ["approved", "rejected"] as const;
 
 const queueKeys = [
@@ -281,7 +281,10 @@ function readCard(value: unknown): AutonomousSourcingReviewCard {
     company: Object.freeze({
       domain,
       name: readText(company.name),
-      sourceGroup: readMember(company.sourceGroup, sourceGroups),
+      sourceGroup: readMember(
+        company.sourceGroup,
+        autonomousSourcingTargetSourceGroups,
+      ),
       targetCompanyId: readUuid(company.targetCompanyId),
     }),
     cycleNumber: readInteger(record.cycleNumber, 1),
