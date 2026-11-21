@@ -327,6 +327,10 @@ test.describe("adding a company to a Role", () => {
       await expect(dialogSays(page, sentence)).toBeVisible();
       // The Member's words stay, so the dialog can be corrected.
       await expect(nameField(page)).toHaveValue(name);
+      // The dialog ignores Escape while the add is still pending.
+      await expect(
+        dialogOf(page).getByRole("button", { exact: true, name: add.submit }),
+      ).toBeEnabled();
       await page.keyboard.press("Escape");
       await expect(dialogOf(page)).toHaveCount(0);
     };
@@ -375,7 +379,7 @@ test.describe("adding a company to a Role", () => {
     await openCompanies(page, fixture.noCycleRole);
     await expect(rows(page)).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: companies.empty.title }),
+      page.getByText(companies.empty.title, { exact: true }),
     ).toBeVisible();
 
     await addByKeyboard(page, typed);
@@ -383,7 +387,7 @@ test.describe("adding a company to a Role", () => {
     await closeByKeyboard(page);
 
     await expect(
-      page.getByRole("heading", { name: companies.empty.title }),
+      page.getByText(companies.empty.title, { exact: true }),
     ).toHaveCount(0);
     await expectOrder(page, [typed]);
     const row = rowOf(page, typed);
