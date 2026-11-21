@@ -64,17 +64,17 @@ ends after the judging. The switch, the engine tables and the policy row are in
 request door and `private.load_autonomous_sourcing_role` both call it, so the
 button and the command agree. The door refuses with the code and writes nothing.
 
-| Order | Code                      | Condition                                                                                            |
-| ----- | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 1     | `not_enabled`             | No settings row, or `enabled` is false.                                                              |
-| 2     | `paused`                  | `pause_reason` is set.                                                                               |
-| 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                    |
-| 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                           |
-| 5     | `company_brain_missing`   | The Company Brain has no current version.                                                            |
-| 6     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                  |
-| 7     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`. |
-| 8     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                    |
-| 9     | `no_target_companies`     | The approved version has no non-blank `target_company` item.                                         |
+| Order | Code                      | Condition                                                                                                            |
+| ----- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1     | `not_enabled`             | No settings row, or `enabled` is false.                                                                              |
+| 2     | `paused`                  | `pause_reason` is set.                                                                                               |
+| 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                                    |
+| 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                                           |
+| 5     | `company_brain_missing`   | The Company Brain has no current version.                                                                            |
+| 6     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                                  |
+| 7     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`.                 |
+| 8     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                                    |
+| 9     | `no_target_companies`     | The approved version has no non-blank `target_company` item and no recommended company is `queued` and not excluded. |
 
 The request door adds `actor_forbidden`, `invalid_request`, `role_not_found`,
 `idempotency_conflict`, `replayed` and `requested`. It locks the Company, the
@@ -135,6 +135,9 @@ sets `started_at` and builds the targets. It reads only the pinned version's
   an exclusion covers and writes no lookup row, so an exclusion made after the claim
   still stops the paid call. The worker treats `not_found` as handled. See
   [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).
+- When no build has read the pinned Role Brain version, the Company Brain's current version
+  and the Role's current job description, the claim queues an `inputs_changed` build. The cycle
+  runs on the list it has. See [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
 - The claim then calls `private.record_autonomous_sourcing_mentioned_sources`,
   which rebuilds the same item list and upserts one `mentioned` source per target
   the version lists. The reason is the item text, the ordinal is the place in the
@@ -163,8 +166,9 @@ version, and every company of another group. With no cycle the list is empty.
 - The page words each status in text: removed, not identified (with the reason),
   awaiting lookup, not searched, searching, searched with a profile count, or the
   last search did not finish. A `not_sent` search reads as not searched.
-- The empty states are no cycle yet, autonomous sourcing off, and a cycle that
-  listed nothing. With the switch off and a list, a note shows above the table. A
+- The empty states are no cycle yet, autonomous sourcing off, a build in progress, a failed
+  build with nothing listed, and a cycle that listed nothing. The Companies page also shows the
+  latest build and Refresh; see [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md). With the switch off and a list, a note shows above the table. A
   failed read is an alert and never an empty list, and a Role that does not exist
   or an id that is not a UUID is the not-found page.
 - `private.load_autonomous_sourcing_role` still returns `targets_json`, so a build
@@ -270,10 +274,12 @@ outputs carry ids, counts and codes. A company's text is reloaded inside the cla
   first returned company the text names.
 - An interrupted or ambiguous lookup is never retried, and a company the provider
   could not identify is not looked up again unless its item text changes.
-- Nothing excludes the client's own company or the Role Brain's anti-pattern
-  companies from the list.
+- The list excludes the client's own company at switch-on. A build excludes the client's
+  affiliates and the Role Brain's anti-pattern companies, but only when it runs.
 - A cycle's spend counts toward the month it was created in, and a lookup counts
-  only once recorded or while it is `dispatching`.
+  only once recorded or while it is `dispatching`. A target list build's agent cost counts
+  toward the month it was created in, before any cycle exists.
 - A cycle ends after the judging. No review queue reads the `queued` and `hidden`
   results yet.
-- A cycle starts only from the button. Switching a Role on opens none.
+- A cycle starts from the button, or from the build that ends after a switch-on. A Role the
+  engine is switched on for with no build ended has no cycle.
