@@ -5335,7 +5335,8 @@
           "label": "Pages for this Role",
           "review": "Review",
           "companies": "Companies",
-          "searches": "Searches"
+          "searches": "Searches",
+          "learnings": "Learnings"
         },
         "companies": {
           "description": "Every company the engine plans to search for this Role, in the order it takes them.",
@@ -5754,6 +5755,78 @@
             "not_reviewable": "This person isn't waiting for review any more.",
             "suppressed": "This person is on the do-not-contact list, so they can't be approved.",
             "already_in_pipeline": "This person is already in the pipeline for this Role."
+          }
+        },
+        "learnings": {
+          "title": "Learnings",
+          "description": "Short lessons the engine keeps for this Role. You can add, change or delete them, and every save is kept as a new version.",
+          "version": "{origin, select, agent {Version {version, number, integer}, written by the agent on {date, date, medium}.} other {Version {version, number, integer}, saved by {name} on {date, date, medium}.}}",
+          "count": "{count, number, integer} of {limit, number, integer} learnings",
+          "listLabel": "Learnings for this Role",
+          "empty": {
+            "title": "No learnings yet",
+            "description": "Add the first lesson for this Role below. Write what to look for or avoid in a candidate, in a sentence."
+          },
+          "origin": {
+            "agent": "Written by the agent",
+            "human": "Written by a person",
+            "edited": "Edited by a person"
+          },
+          "decisions": {
+            "toggle": "{count, plural, one {Based on # decision} other {Based on # decisions}}",
+            "listLabel": "Decisions behind this learning",
+            "approved": "Approved",
+            "rejected": "Rejected",
+            "noReason": "No reason given",
+            "reasons": "Reasons: {reasons}",
+            "judge": "The judge said: {verdict}",
+            "note": "Your note: {note}",
+            "decided": "Decided {date, date, medium}",
+            "superseded": "Changed later"
+          },
+          "add": {
+            "heading": "Add a learning",
+            "label": "New learning",
+            "hint": "One lesson in a sentence, at most {max, number, integer} characters. Describe the experience or skill, not the person.",
+            "submit": "Add learning",
+            "full": "A Role can have at most {limit, number, integer} learnings. Delete one before adding another."
+          },
+          "edit": {
+            "action": "Edit",
+            "actionLabel": "Edit learning {line, number, integer}",
+            "textLabel": "Learning {line, number, integer}",
+            "save": "Save",
+            "saveLabel": "Save learning {line, number, integer}"
+          },
+          "delete": {
+            "action": "Delete",
+            "actionLabel": "Delete learning {line, number, integer}",
+            "title": "Delete learning {line, number, integer}?",
+            "description": "This removes it from the list. It stays in the earlier versions.",
+            "confirm": "Delete learning"
+          },
+          "saved": "Your changes are saved.",
+          "unchanged": "Nothing changed, so nothing was saved.",
+          "categories": {
+            "age_or_gender": "age or gender",
+            "race_or_ethnicity": "race or ethnicity",
+            "religion": "religion",
+            "disability": "disability",
+            "sexual_orientation": "sexual orientation",
+            "pregnancy": "pregnancy",
+            "marital_or_family_status": "marital or family status"
+          },
+          "errors": {
+            "invalid": "That change could not be saved. Reload the page and try again.",
+            "stale": "These learnings changed while you were editing. Reload to see the latest list, then make your change again.",
+            "conflict": "That change was already sent with different text. Reload the page and try again.",
+            "notFound": "This Role could not be found.",
+            "unavailable": "The learnings could not be saved right now. Try again in a moment.",
+            "tooManyLines": "A Role can have at most {limit, number, integer} learnings. Delete one before adding another.",
+            "protectedAttribute": "Line {line, number, integer} mentions {category}, which is a protected attribute. Describe the experience or skill instead.",
+            "emptyLine": "Line {line, number, integer} is empty. Write something or delete it.",
+            "lineTooLong": "Line {line, number, integer} is too long. Keep each learning under {max, number, integer} characters.",
+            "duplicateLine": "Line {line, number, integer} says the same as line {first, number, integer}. Keep only one."
           }
         }
       }

@@ -17,7 +17,7 @@ describe("AutonomousSourcingRoleNav", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}/companies`;
   });
 
-  it("lists Review first, then Companies and Searches", () => {
+  it("lists Review first, then Companies, Searches and Learnings", () => {
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
     expect(
@@ -28,6 +28,7 @@ describe("AutonomousSourcingRoleNav", () => {
       [copy.review, `/beta/autonomous-sourcing/${roleId}/review`],
       [copy.companies, `/beta/autonomous-sourcing/${roleId}/companies`],
       [copy.searches, `/beta/autonomous-sourcing/${roleId}/searches`],
+      [copy.learnings, `/beta/autonomous-sourcing/${roleId}/learnings`],
     ]);
   });
 
@@ -39,7 +40,7 @@ describe("AutonomousSourcingRoleNav", () => {
       "aria-current",
       "page",
     );
-    for (const name of [copy.companies, copy.searches]) {
+    for (const name of [copy.companies, copy.searches, copy.learnings]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",
       );
@@ -79,11 +80,33 @@ describe("AutonomousSourcingRoleNav", () => {
     ).not.toHaveAttribute("aria-current");
   });
 
+  it("marks Learnings current on its own page", () => {
+    mocks.pathname = `/beta/autonomous-sourcing/${roleId}/learnings`;
+    renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
+
+    const learnings = screen.getByRole("link", { name: copy.learnings });
+    expect(learnings).toHaveAttribute("aria-current", "page");
+    expect(learnings).toHaveAttribute(
+      "href",
+      `/beta/autonomous-sourcing/${roleId}/learnings`,
+    );
+    for (const name of [copy.review, copy.companies, copy.searches]) {
+      expect(screen.getByRole("link", { name })).not.toHaveAttribute(
+        "aria-current",
+      );
+    }
+  });
+
   it("does not mark a link current on another page", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}`;
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
-    for (const name of [copy.review, copy.companies, copy.searches]) {
+    for (const name of [
+      copy.review,
+      copy.companies,
+      copy.searches,
+      copy.learnings,
+    ]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",
       );

@@ -8,9 +8,9 @@ import { useTranslations } from "next-intl";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const pages = ["review", "companies", "searches"] as const;
+const pages = ["review", "companies", "searches", "learnings"] as const;
 
-/** The pages of one Role's autonomous sourcing: its review queue, its companies and their searches. */
+/** The pages of one Role's autonomous sourcing: its review queue, its companies, their searches and its learnings. */
 export function AutonomousSourcingRoleNav({
   roleId,
 }: Readonly<{ roleId: string }>) {
