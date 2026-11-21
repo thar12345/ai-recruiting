@@ -150,6 +150,9 @@ function database(overrides: Partial<Store> = {}): Store {
     failAutonomousSourcingTargetListBuild: vi
       .fn<Store["failAutonomousSourcingTargetListBuild"]>()
       .mockResolvedValue({ cycleStartOutcome: "opened", outcome: "failed" }),
+    noteAutonomousSourcingTargetListAnswer: vi
+      .fn<Store["noteAutonomousSourcingTargetListAnswer"]>()
+      .mockResolvedValue({ outcome: "recorded" }),
     recordAutonomousSourcingTargetListProposals: vi
       .fn<Store["recordAutonomousSourcingTargetListProposals"]>()
       .mockResolvedValue({
@@ -328,6 +331,7 @@ describe("build autonomous sourcing target list workflow", () => {
           name: secretCompany,
           reason: `${secretCompany} is a strong source of talent.`,
         },
+        { domain: null, name: secretCompany, reason: "A repeat of the first." },
       ],
     };
     const agent = new FakeAutonomousTargetCompanyAgent();
@@ -360,6 +364,16 @@ describe("build autonomous sourcing target list workflow", () => {
       "autonomous_sourcing_proposal_confirmation_step",
       "autonomous_sourcing_target_list_build_completed",
     ]);
+
+    // The research step says what became of the answer in counts and paths only.
+    expect(logged[0]?.fields).toMatchObject({
+      answer_drops: { repeated_company: 1 },
+      answer_issues: [{ code: "repeated_company", path: "recommended.1" }],
+      answer_kept: { recommended: 1 },
+      answer_received: { recommended: 2 },
+      answer_result: "kept",
+    });
+    expect(db.noteAutonomousSourcingTargetListAnswer).toHaveBeenCalledTimes(1);
   });
 
   it("ends the build at its begin refusal without calling the agent or confirming anything", async () => {

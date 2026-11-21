@@ -119,6 +119,11 @@ export function createBuildAutonomousSourcingTargetList(
         workflowsLogger.info(
           {
             agent_called: result.agentCalled,
+            answer_drops: result.answerDetail?.drops ?? null,
+            answer_issues: result.answerDetail?.issues ?? null,
+            answer_kept: result.answerDetail?.kept ?? null,
+            answer_received: result.answerDetail?.received ?? null,
+            answer_result: result.answerDetail?.result ?? null,
             build_id: buildId,
             error_code: result.errorCode,
             exclusions_added: result.exclusionsAdded,
