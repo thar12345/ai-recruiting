@@ -269,6 +269,13 @@ model autonomous_sourcing_target_companies {
   autonomous_sourcing_exclusions autonomous_sourcing_exclusions?
 
   @@schema("app")
+}
+
+model autonomous_sourcing_learning_versions {
+  autonomous_sourcing_cycles    autonomous_sourcing_cycles?
+  autonomous_sourcing_learnings autonomous_sourcing_learnings?
+
+  @@schema("app")
 }`;
 
 function schema(...blocks: readonly string[]): string {
@@ -371,6 +378,10 @@ test("normalizes every reviewed many-side relation including historical sourcing
   );
   assert.match(
     sanitized,
+    /model autonomous_sourcing_learning_versions \{\n\s+autonomous_sourcing_cycles\s+autonomous_sourcing_cycles\[\]\n\s+autonomous_sourcing_learnings\s+autonomous_sourcing_learnings\[\]/u,
+  );
+  assert.match(
+    sanitized,
     /model sourcing_run_results \{\n\s+id\s+String\s+@id/u,
   );
   assert.match(
@@ -381,7 +392,7 @@ test("normalizes every reviewed many-side relation including historical sourcing
   assert.match(sanitized, /unrelated_evaluations\s+candidate_evaluations\?/u);
   assert.equal(
     Array.from(sanitized.matchAll(/^\s+\w+\s+\w+\[\]\s*$/gmu)).length,
-    30,
+    32,
   );
   const checked = sanitized.replace(`${protectedRevision}\n\n`, "");
   assert.doesNotThrow(() => verify(checked, sanitized, sanitized));

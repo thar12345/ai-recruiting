@@ -143,6 +143,21 @@ const inferredManyRelationCorrections = Object.freeze([
     "autonomous_sourcing_exclusions",
     "autonomous_sourcing_exclusions",
   ],
+  // The Role id is the learnings pointer's key and carries the one-open-cycle
+  // key on cycles, and it is part of the composite foreign key to a learnings
+  // version in both, so Prisma infers a 1:1 inverse it cannot validate. A version
+  // is the current one of at most one Role's pointer and can be read by many
+  // cycles, so both keep the many side.
+  [
+    "autonomous_sourcing_learning_versions",
+    "autonomous_sourcing_learnings",
+    "autonomous_sourcing_learnings",
+  ],
+  [
+    "autonomous_sourcing_learning_versions",
+    "autonomous_sourcing_cycles",
+    "autonomous_sourcing_cycles",
+  ],
 ] as const);
 
 interface TopLevelBlock {
