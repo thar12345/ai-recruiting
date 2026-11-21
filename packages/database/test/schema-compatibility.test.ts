@@ -850,9 +850,18 @@ describe("schema compatibility", () => {
     // inactive that no build reads. No door, table, column, check or grant changes
     // and no build reads anything new, so the ledger floor and both runtime
     // minimums stay and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121232126");
+    // The learning runs add two tables, three defaulted columns on the immutable
+    // policy row that no deployed door lists or returns, one check on a job type no
+    // deployed build writes, bodies replaced or patched with every signature, result
+    // shape and outcome kept (a deployed build's cycles and judgements take the
+    // learnings version the database stamps and an old judge door still writes
+    // null), and eight worker doors. No deployed build calls a door that is new and
+    // nothing is dropped or tightened for one, so the ledger floor and the web
+    // minimum stay put. The new worker calls the doors, so only its minimum moves to
+    // this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121232130");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121201241");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121181806");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121232130");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

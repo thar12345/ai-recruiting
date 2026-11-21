@@ -86,6 +86,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_learning_run_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_runs",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_learning_versions",
       "disposition": "exported"
     },
