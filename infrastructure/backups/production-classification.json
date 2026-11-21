@@ -70,6 +70,30 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_learning_dismissals",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_examples",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_line_decisions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_lines",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learning_versions",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_learnings",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_persona_versions",
       "disposition": "exported"
     },

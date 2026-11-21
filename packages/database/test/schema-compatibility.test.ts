@@ -839,8 +839,15 @@ describe("schema compatibility", () => {
     // worker never calls the door and no web build reads what it writes, so the
     // ledger floor and the web minimum stay put. The new worker calls the door, so
     // only its minimum moves to this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121181806");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121174920");
+    // The learnings add six tables, two defaulted columns on the immutable policy
+    // row that no deployed door lists or returns, a unique key that holds because
+    // ids are already unique, two foreign keys on columns every deployed writer
+    // leaves null, and two web doors. A deployed worker never calls the doors and
+    // no deployed build reads the new tables, so the ledger floor and the worker
+    // minimum stay put. The new web build calls the doors, so only its minimum
+    // moves to this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121201241");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121201241");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121181806");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
