@@ -102,6 +102,36 @@ async function closeByKeyboard(page: Page) {
   await expect(dialogOf(page)).toHaveCount(0);
 }
 
+/**
+ * Waits until the document's head has stopped changing. An add's answer
+ * re-renders the page, and a re-render swaps the title node a moment after the
+ * answer shows, so a scan that starts on the answer can find no title.
+ */
+async function expectHeadSettled(page: Page) {
+  await expect(page).toHaveTitle(/\S/u);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const quietMs = 300;
+        let timer = setTimeout(done, quietMs);
+        const observer = new MutationObserver(() => {
+          clearTimeout(timer);
+          timer = setTimeout(done, quietMs);
+        });
+        function done() {
+          observer.disconnect();
+          resolve();
+        }
+        observer.observe(document.head, {
+          characterData: true,
+          childList: true,
+          subtree: true,
+        });
+      }),
+  );
+  await expect(page).toHaveTitle(/\S/u);
+}
+
 async function expectOrder(page: Page, names: readonly string[]) {
   await expect(rows(page)).toHaveCount(names.length);
   for (const [index, name] of names.entries()) {
@@ -442,14 +472,13 @@ test.describe("adding a company to a Role", () => {
       await expect(
         dialogSays(page, `Checking ${typed} with Exa…`),
       ).toBeVisible();
-      // The dialog says it is checking before the page has refreshed. Every
-      // refresh swaps the document's title node, so the scan waits for the
-      // refreshed row; the next refresh is then a full interval away. The
-      // modal hides the list from the accessibility tree, so the row is found
-      // by its element.
+      // The dialog says it is checking before the page has refreshed. The modal
+      // hides the list from the accessibility tree, so the refreshed row is
+      // found by its element.
       await expect(page.locator("tr").filter({ hasText: typed })).toBeAttached(
         refreshed,
       );
+      await expectHeadSettled(page);
       await expectNoOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `autonomous-sourcing-add-company-pending-${width}`,
@@ -482,6 +511,7 @@ test.describe("adding a company to a Role", () => {
     await nameField(page).fill(fixture.phoneName);
     await nameField(page).press("Enter");
     await expect(dialogSays(page, add.errors.already_listed)).toBeVisible();
+    await expectHeadSettled(page);
 
     await expectNoOverflow(page);
     await expectNoAccessibilityViolations({
