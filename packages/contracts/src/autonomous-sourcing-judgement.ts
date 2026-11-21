@@ -4,7 +4,7 @@ import {
 } from "@provena/domain";
 import { z } from "zod";
 
-import { textMentionsProtectedAttribute } from "./sourcing-checklist.ts";
+import { autonomousSourcingTextMentionsProtectedAttribute } from "./autonomous-sourcing-protected-attribute.ts";
 
 /**
  * PRO-635. What the autonomous sourcing judge is allowed to return for one batch
@@ -212,16 +212,21 @@ export type AutonomousSourcingJudgementProtectedAttributeFinding = Readonly<{
 }>;
 
 /**
- * The one place the engine decides that a judge's reason states or asks for an
- * age, a generation or a gender. A later widening of the screen changes this
- * function and nothing else. Today it is the chat sourcing screen: age and
- * gender only, leaning to refusing, and "10 years" is not an age. Evidence is not
- * screened: it is an excerpt of a profile that was scrubbed before it was stored.
+ * The one place the engine decides that a judge's reason states or asks for a
+ * protected attribute. It is the screen a Role's learnings pass: age and gender
+ * through the chat sourcing check, then race and ethnicity, religion, disability,
+ * sexual orientation, pregnancy and marital or family status. Nationality and
+ * language are not on it. Like the age and gender check it leans to refusing, so
+ * a reason that shares a word with a category ("maternity cover") is refused and
+ * the person is left unjudged. Evidence is not screened: it is an excerpt of a
+ * profile that was scrubbed before it was stored.
  */
 export function autonomousSourcingJudgementProtectedAttributeFindings(
   reason: string,
 ): readonly AutonomousSourcingJudgementProtectedAttributeFinding[] {
   return Object.freeze(
-    textMentionsProtectedAttribute(reason) ? [{ path: "reason" as const }] : [],
+    autonomousSourcingTextMentionsProtectedAttribute(reason)
+      ? [{ path: "reason" as const }]
+      : [],
   );
 }

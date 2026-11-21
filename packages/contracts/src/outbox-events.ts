@@ -458,6 +458,32 @@ export type AutonomousSourcingTargetListBuildRequestedEnvelope = z.infer<
   typeof autonomousSourcingTargetListBuildRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingLearningsUpdateRequestedEventName =
+  "provena/autonomous-sourcing-learnings.update.requested.v1" as const;
+
+/**
+ * `private.enqueue_due_autonomous_sourcing_learning_runs` is the producer for
+ * this event, for a Role whose Members decided enough new results, or whose last
+ * ended cycle is decided enough. `recordId` is the
+ * `app.autonomous_sourcing_learning_runs.id`; the decisions, notes, learnings and
+ * Role Brain text stay off this envelope and are reloaded from the pinned run in
+ * the claim.
+ */
+export const autonomousSourcingLearningsUpdateRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
+  typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -663,6 +689,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingCycleRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: autonomousSourcingCycleRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingLearningsUpdateRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [autonomousSourcingTargetCompanyConfirmRequestedEventName]: Object.freeze({

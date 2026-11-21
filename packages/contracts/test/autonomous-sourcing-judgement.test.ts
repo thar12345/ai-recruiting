@@ -255,11 +255,38 @@ describe("autonomousSourcingJudgementProtectedAttributeFindings", () => {
     ).toHaveLength(1);
   });
 
+  it("flags a reason that mentions any other protected category", () => {
+    for (const reason of [
+      "Strong fit, a devout Christian engineer.",
+      "Hispanic candidate with a payments background.",
+      "A disability might slow the onboarding.",
+      "Openly gay and a good communicator.",
+      "On maternity cover, so a short tenure.",
+      "Married with two children, will not relocate.",
+    ]) {
+      expect(
+        autonomousSourcingJudgementProtectedAttributeFindings(reason),
+      ).toEqual([{ path: "reason" }]);
+    }
+  });
+
   it("does not flag years of experience", () => {
     expect(
       autonomousSourcingJudgementProtectedAttributeFindings(
         "Ten years of payments experience, 10 years at one employer.",
       ),
     ).toHaveLength(0);
+  });
+
+  it("does not flag nationality or language", () => {
+    for (const reason of [
+      "Fluent in German and French, based in Berlin.",
+      "A Brazilian national with the right to work in Portugal.",
+      "Native Spanish speaker who has run payments in Mexico.",
+    ]) {
+      expect(
+        autonomousSourcingJudgementProtectedAttributeFindings(reason),
+      ).toHaveLength(0);
+    }
   });
 });

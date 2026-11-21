@@ -64,6 +64,9 @@ export {
   autonomousSourcingCycleRequestedEnvelopeSchema,
   autonomousSourcingCycleRequestedEventName,
   type AutonomousSourcingCycleRequestedEnvelope,
+  autonomousSourcingLearningsUpdateRequestedEnvelopeSchema,
+  autonomousSourcingLearningsUpdateRequestedEventName,
+  type AutonomousSourcingLearningsUpdateRequestedEnvelope,
   autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
   autonomousSourcingTargetCompanyConfirmRequestedEventName,
   type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope,
@@ -851,6 +854,14 @@ export {
   type AutonomousSourcingJudgementInvalidReason,
   type AutonomousSourcingJudgementProtectedAttributeFinding,
 } from "./autonomous-sourcing-judgement.ts";
+export {
+  autonomousSourcingLearningAgentJsonSchema,
+  autonomousSourcingLearningAgentLimits,
+  autonomousSourcingLearningAgentOutputSchema,
+  autonomousSourcingLearningDecisionRefPattern,
+  autonomousSourcingLearningLineRefPattern,
+  type AutonomousSourcingLearningAgentOutput,
+} from "./autonomous-sourcing-learning-agent.ts";
 export {
   autonomousSourcingProtectedAttributeCategory,
   autonomousSourcingTextMentionsProtectedAttribute,
