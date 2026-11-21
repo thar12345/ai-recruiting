@@ -113,6 +113,11 @@ async function main() {
   assert.equal("./exa" in integrationsManifest.exports, true);
   assert.equal("./exa/contract" in integrationsManifest.exports, true);
   assert.equal("./agent-chat/ai-sdk" in integrationsManifest.exports, true);
+  assert.equal(
+    "./autonomous-sourcing/openai-target-company-agent" in
+      integrationsManifest.exports,
+    true,
+  );
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({
@@ -497,6 +502,19 @@ async function main() {
         name: "dynamic provider execution",
         ruleId: "no-restricted-syntax",
         source: 'void import("@provena/integrations/slack/execution");',
+      },
+      {
+        allowed: false,
+        name: "target company agent outside the worker",
+        source:
+          'import "@provena/integrations/autonomous-sourcing/openai-target-company-agent";',
+      },
+      {
+        allowed: false,
+        name: "dynamic target company agent outside the worker",
+        ruleId: "no-restricted-syntax",
+        source:
+          'void import("@provena/integrations/autonomous-sourcing/openai-target-company-agent");',
       },
       {
         allowed: false,
