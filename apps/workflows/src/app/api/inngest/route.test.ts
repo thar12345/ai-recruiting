@@ -73,6 +73,10 @@ vi.mock("@provena/database", () => ({
     finalizeAutonomousSourcingCycle: vi.fn(),
     failAutonomousSourcingCycle: vi.fn(),
     deadLetterAutonomousSourcingCycle: vi.fn(),
+    claimAutonomousSourcingTargetConfirmation: vi.fn(),
+    beginAutonomousSourcingTargetConfirmation: vi.fn(),
+    settleAutonomousSourcingTargetConfirmation: vi.fn(),
+    deadLetterAutonomousSourcingTargetConfirmation: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),
@@ -259,6 +263,22 @@ vi.mock(
   },
 );
 
+vi.mock(
+  "../../../inngest/confirm-autonomous-sourcing-target-company",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/confirm-autonomous-sourcing-target-company")
+      >();
+    return {
+      ...actual,
+      createConfirmAutonomousSourcingTargetCompany: vi.fn(
+        actual.createConfirmAutonomousSourcingTargetCompany,
+      ),
+    };
+  },
+);
+
 vi.mock("../../../inngest/send-triage-reply", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../inngest/send-triage-reply")>();
@@ -286,6 +306,7 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
 import { createRespondSourcingChat } from "../../../inngest/respond-sourcing-chat";
@@ -311,7 +332,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 68,
+      function_count: 70,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -610,6 +631,41 @@ describe("Inngest serve route", () => {
     );
   });
 
+  it("gives the Member company check the same company lookup as the cycle, and the doors it calls", async () => {
+    const lookup = {
+      lookup: vi.fn(),
+      provider: "exa" as const,
+    } as unknown as ReturnType<typeof createExaSourcingPorts>["companyLookup"];
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: {
+        provider: "exa",
+        search: vi.fn(),
+      } as unknown as ReturnType<typeof createExaSourcingPorts>["peopleSearch"],
+    });
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    const [, database, companyLookup] = vi.mocked(
+      createConfirmAutonomousSourcingTargetCompany,
+    ).mock.lastCall!;
+    expect(companyLookup).toBe(lookup);
+    expect(database).toEqual(
+      expect.objectContaining({
+        admitExaCompanyLookup: expect.anything(),
+        beginAutonomousSourcingTargetConfirmation: expect.anything(),
+        claimAutonomousSourcingTargetConfirmation: expect.anything(),
+        deadLetterAutonomousSourcingTargetConfirmation: expect.anything(),
+        recordExaCompanyLookupCooldown: expect.anything(),
+        settleAutonomousSourcingTargetConfirmation: expect.anything(),
+      }),
+    );
+  });
+
   it("registers exactly the function ids the deploy workflows assert", async () => {
     // The SDK derives the failure handlers' ids itself, so the expected set is
     // read from the registration the handler serves rather than assumed.
@@ -644,6 +700,11 @@ describe("Inngest serve route", () => {
         ["provena-workflows-check-slack-channels-v1", 2],
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
+        ["provena-workflows-confirm-autonomous-sourcing-target-company-v1", 1],
+        [
+          "provena-workflows-confirm-autonomous-sourcing-target-company-v1-failure",
+          1,
+        ],
         ["provena-workflows-connect-client-mailboxes-v1", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
