@@ -2,7 +2,7 @@
 -- switch: no application login reaches a table directly, every refusal returns
 -- an outcome and writes nothing, and a repeat of a request changes nothing.
 begin;
-select plan(102);
+select plan(103);
 
 select ok(exists (select 1 from app.schema_revisions as revision
   where revision.revision = '20261119165636'
@@ -441,9 +441,13 @@ set local role provena_migrator;
 select is((select pg_catalog.count(*)::integer from app.audit_events
   where action in ('autonomous_sourcing.enabled', 'autonomous_sourcing.disabled')),
   6, 'six real changes wrote six audit rows');
-select is((select pg_catalog.count(*)::integer from app.outbox_events),
+select is((select pg_catalog.count(*)::integer from app.outbox_events
+  where event_type <> 'provena/autonomous-sourcing-target-list.build.requested.v1'),
   (select baseline.outbox_count::integer from baseline),
-  'the switch wrote no outbox row');
+  'the switch wrote no outbox row of its own');
+select is((select pg_catalog.count(*)::integer from app.outbox_events
+  where event_type = 'provena/autonomous-sourcing-target-list.build.requested.v1'),
+  3, 'each of the three switches on asked for a build');
 set local role provena_web;
 
 select is((select item.value ->> 'enabled' || ':' || (item.value ->> 'lockVersion') || ':'

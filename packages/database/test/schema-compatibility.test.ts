@@ -808,9 +808,16 @@ describe("schema compatibility", () => {
     // seeded inactive that no build reads. No door, table, column, check or grant
     // changes and no build reads anything new, so the ledger floor and both
     // runtime minimums stay at the member company head and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121065835");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121004532");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121004532");
+    // The target list build migration adds two web doors and eight worker doors and
+    // the new web and worker builds call them, so both runtime minimums move to it;
+    // an older web build would show no build and an older worker would never claim
+    // the build event. Replaced bodies keep every signature, result shape and outcome
+    // set, the one loosened column is the lookup's target (every row a deployed build
+    // writes still has one), the new checks bind columns no deployed writer sets, and
+    // no stored value becomes unreadable, so the ledger floor stays put.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121073846");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121073846");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121073846");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
