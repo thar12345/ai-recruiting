@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 
 import { PlusIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -60,7 +60,7 @@ export function AutonomousSourcingAddCompanyDialog({
   const fieldId = useId();
   const statusId = useId();
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const [name, setName] = useState("");
   const [website, setWebsite] = useState("");
   const [tracked, setTracked] = useState<Tracked | null>(null);
@@ -83,7 +83,7 @@ export function AutonomousSourcingAddCompanyDialog({
     setError(null);
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     const intentId = `${name}|${website}`;
@@ -94,29 +94,31 @@ export function AutonomousSourcingAddCompanyDialog({
     formData.set("name", name);
     formData.set("website", website);
     formData.set("idempotencyKey", key);
-    startTransition(async () => {
-      let state: AutonomousSourcingAddCompanyActionState;
-      try {
-        state = await addAutonomousSourcingCompanyAction(
-          idleAutonomousSourcingAddCompanyActionState,
-          formData,
-        );
-      } catch {
-        state = { code: "unavailable", status: "error" };
-      }
-      if (state.status === "idle") return;
-      if (state.status === "success" || state.code !== "unavailable") {
-        keys.current.delete(intentId);
-      }
-      if (state.status === "error") {
-        setError(state.code);
-        return;
-      }
-      setError(null);
-      setTracked({
-        targetCompanyId: state.targetCompanyId,
-        typedName: name.trim(),
-      });
+    setPending(true);
+    let state: AutonomousSourcingAddCompanyActionState;
+    try {
+      state = await addAutonomousSourcingCompanyAction(
+        idleAutonomousSourcingAddCompanyActionState,
+        formData,
+      );
+    } catch {
+      state = { code: "unavailable", status: "error" };
+    }
+    // The answer and the end of the request commit together, so the dialog can
+    // be closed the moment it shows the answer.
+    setPending(false);
+    if (state.status === "idle") return;
+    if (state.status === "success" || state.code !== "unavailable") {
+      keys.current.delete(intentId);
+    }
+    if (state.status === "error") {
+      setError(state.code);
+      return;
+    }
+    setError(null);
+    setTracked({
+      targetCompanyId: state.targetCompanyId,
+      typedName: name.trim(),
     });
   }
 
