@@ -12,7 +12,10 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * worker doors and the lookup, and two Members excluding one name. It also proves
  * the races of a Member adding a company: two Members adding one name, a removal
  * against the check's begin door, and the check's begin door against a second claim of
- * the same job. Every block is proven with pg_blocking_pids, never with a sleep.
+ * the same job. It proves the races of a target list build: two Refresh requests for
+ * one Role, a switch-on against the end of a running build, a Member's removal
+ * against the merge, and a dead-letter against the record of a lookup. Every block is
+ * proven with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -1036,6 +1039,402 @@ async function claimDuringBegin(
   assert.equal(lookups.rows[0]?.lookups, 1);
 }
 
+type BuildRole = Readonly<{ roleId: string; version: string }>;
+
+/**
+ * A Role with an approved Role Brain naming one company, and the engine switched
+ * on, written directly. No build, cycle or list exists for it yet.
+ */
+async function createBuildRole(
+  owner: Client,
+  world: World,
+  label: string,
+  enabled = true,
+): Promise<BuildRole> {
+  const roleId = randomUUID();
+  const brain = randomUUID();
+  const version = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.roles(id,company_id,title,status,time_zone,activated_at,created_by_member_id)
+     values($1::uuid,$2::uuid,$3,'active','UTC',pg_catalog.now(),$4::uuid)`,
+    [roleId, world.company, `Target list build ${label}`, world.first.member],
+  );
+  await owner.query(
+    "insert into app.role_brains(id,role_id) values($1::uuid,$2::uuid)",
+    [brain, roleId],
+  );
+  await owner.query(
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    [version, brain, `build-${label}`, world.first.member],
+  );
+  await owner.query(
+    `insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,ordinal,origin_kind,created_by_member_id)
+     values($1::uuid,'target-1','target_company','Synthetic One',0,'human_authored',$2::uuid)`,
+    [version, world.first.member],
+  );
+  await owner.query(
+    "update app.role_brains set current_version_id=$1::uuid,latest_approved_version_id=$1::uuid where id=$2::uuid",
+    [version, brain],
+  );
+  if (enabled) {
+    await owner.query(
+      `insert into app.autonomous_sourcing_settings(role_id,enabled,enabled_changed_by_member_id,enabled_changed_at)
+       values($1::uuid,true,$2::uuid,pg_catalog.now())`,
+      [roleId, world.first.member],
+    );
+  }
+  await owner.query("commit");
+  return { roleId, version };
+}
+
+const requestBuildSql =
+  "select outcome, build_id from private.request_autonomous_sourcing_target_list_build($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid)";
+const setSwitchSql =
+  "select outcome from private.set_autonomous_sourcing($1::uuid,$2::uuid,$3::uuid,$4::boolean,$5::bigint,$6::uuid,$7::uuid)";
+const claimBuildSql =
+  "select outcome, claim_token from private.claim_autonomous_sourcing_target_list_build($1::uuid)";
+const completeBuildSql =
+  "select outcome, cycle_start_outcome from private.complete_autonomous_sourcing_target_list_build($1::uuid,$2::uuid)";
+const deadLetterBuildSql =
+  "select outcome from private.dead_letter_autonomous_sourcing_target_list_build($1::uuid)";
+const recordLookupSql =
+  "select outcome from private.record_autonomous_sourcing_target_lookup($1::uuid,'resolved','exa-lane-resolved','Lane Company',null,7000,false,null)";
+
+function buildArguments(person: Person, roleId: string) {
+  return [person.member, person.auth, roleId, randomUUID(), randomUUID()];
+}
+
+/**
+ * A running build the way production leaves one after its research: asked for
+ * through the door, claimed, and moved to confirming with a settled AI run that
+ * answered. The prompt row is never touched, so the local database keeps the
+ * state it was seeded in. The claim is still held.
+ */
+async function createConfirmingBuild(
+  owner: Client,
+  world: World,
+  role: BuildRole,
+  label: string,
+) {
+  const requested = await as<{ outcome: string; build_id: string }>(
+    owner,
+    "provena_web",
+    requestBuildSql,
+    buildArguments(world.first, role.roleId),
+  );
+  assert.equal(requested.rows[0]?.outcome, "requested");
+  const buildId = requested.rows[0]?.build_id;
+  assert.ok(buildId);
+  const claimed = await as<{ outcome: string; claim_token: string }>(
+    owner,
+    "provena_worker",
+    claimBuildSql,
+    [buildId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const aiRunId = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.ai_runs(id,capability,prompt_version_id,provider,model,status,idempotency_key,input_manifest_json,started_at,completed_at)
+     values($1::uuid,'autonomous_sourcing_target_companies','a8000000-0000-4000-8000-000000000001','openai','gpt-6-sol','succeeded',$2,'{}'::jsonb,pg_catalog.now(),pg_catalog.now())`,
+    [aiRunId, `lane-${label}-${buildId}`],
+  );
+  await owner.query(
+    `update app.autonomous_sourcing_target_list_builds
+        set status='confirming', ai_run_id=$2::uuid,
+            prompt_version_id='a8000000-0000-4000-8000-000000000001'
+      where id=$1::uuid`,
+    [buildId, aiRunId],
+  );
+  await owner.query("commit");
+  return { aiRunId, buildId, claimToken: claimed.rows[0]!.claim_token };
+}
+
+/**
+ * Two Members press Refresh for one Role at the same moment. The first holds the
+ * Role while it writes its build; the second waits behind it, then is told that
+ * build is running, and the Role has one build, one job run and one event.
+ */
+async function twoRefreshes(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const role = await createBuildRole(owner, world, "two-refreshes");
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const requested = await first.query(
+    requestBuildSql,
+    buildArguments(world.first, role.roleId),
+  );
+  assert.equal(requested.rows[0]?.outcome, "requested");
+
+  await second.query("begin");
+  await second.query("set local role provena_web");
+  const waiting = second.query(
+    requestBuildSql,
+    buildArguments(world.second, role.roleId),
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const running = await waiting;
+  await second.query("commit");
+  assert.equal(running.rows[0]?.outcome, "running");
+  assert.equal(running.rows[0]?.build_id, requested.rows[0]?.build_id);
+  const written = await as<{ builds: number; events: number }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.count(*) from app.autonomous_sourcing_target_list_builds where role_id=$1::uuid)::integer as builds,
+            (select pg_catalog.count(*) from app.outbox_events where event_type='provena/autonomous-sourcing-target-list.build.requested.v1' and payload_json ->> 'roleId'=$1::text)::integer as events`,
+    [role.roleId],
+  );
+  assert.deepEqual(written.rows[0], { builds: 1, events: 1 });
+}
+
+/**
+ * A Member switches the engine on while the Role's running build is about to end.
+ * The switch holds the Role and tells the running build to open the first cycle;
+ * the build's completion waits behind it, then reads that and opens exactly one
+ * cycle.
+ */
+async function switchOnBeforeCompletion(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const role = await createBuildRole(owner, world, "switch-completion");
+  const build = await createConfirmingBuild(owner, world, role, "switch");
+  const off = await as<{ outcome: string }>(
+    owner,
+    "provena_web",
+    setSwitchSql,
+    [
+      world.first.member,
+      world.first.auth,
+      role.roleId,
+      false,
+      0,
+      randomUUID(),
+      randomUUID(),
+    ],
+  );
+  assert.equal(off.rows[0]?.outcome, "disabled");
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const on = await first.query(setSwitchSql, [
+    world.first.member,
+    world.first.auth,
+    role.roleId,
+    true,
+    1,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  assert.equal(on.rows[0]?.outcome, "enabled");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(completeBuildSql, [
+    build.buildId,
+    build.claimToken,
+  ]);
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const completed = await waiting;
+  await second.query("commit");
+  assert.equal(completed.rows[0]?.outcome, "completed");
+  assert.equal(completed.rows[0]?.cycle_start_outcome, "opened");
+  const cycles = await as<{ cycles: number; trigger: string }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as cycles, pg_catalog.min(trigger) as trigger from app.autonomous_sourcing_cycles where role_id=$1::uuid",
+    [role.roleId],
+  );
+  assert.deepEqual(cycles.rows[0], { cycles: 1, trigger: "switch_on" });
+}
+
+/**
+ * A Member removes a company a build is about to merge a confirmed proposal into.
+ * The merge waits behind the removal, then leaves the company removed: it adds no
+ * source, writes no flag, and drops the proposal as target_removed.
+ */
+async function removeBeforeMerge(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const role = await createBuildRole(owner, world, "remove-merge");
+  const build = await createConfirmingBuild(owner, world, role, "merge");
+  const targetId = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.autonomous_sourcing_target_companies(id,role_id,provider,provider_company_id,name,source_group,status)
+     values($1::uuid,$2::uuid,'exa','exa-lane-holder','Lane Holder','recommended','queued')`,
+    [targetId, role.roleId],
+  );
+  await owner.query(
+    `insert into app.autonomous_sourcing_target_proposals(role_id,build_id,kind,ordinal,name,reason,confirmation_status,provider_company_id,canonical_name)
+     values($1::uuid,$2::uuid,'recommended',1,'Lane Holder','Holds the id.','confirmed','exa-lane-holder','Lane Holder')`,
+    [role.roleId, build.buildId],
+  );
+  await owner.query("commit");
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const removed = await first.query(removeSql, [
+    world.first.member,
+    world.first.auth,
+    role.roleId,
+    targetId,
+    0,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  assert.equal(removed.rows[0]?.outcome, "removed");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(completeBuildSql, [
+    build.buildId,
+    build.claimToken,
+  ]);
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const completed = await waiting;
+  await second.query("commit");
+  assert.equal(completed.rows[0]?.outcome, "completed");
+  const state = await as<{
+    lock: number;
+    pinned: boolean;
+    proposal: string;
+    removed: boolean;
+    sources: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select target_row.lock_version::integer as lock, target_row.pinned, target_row.excluded as removed,
+            (select proposal_row.drop_code from app.autonomous_sourcing_target_proposals as proposal_row where proposal_row.build_id=$2::uuid) as proposal,
+            (select pg_catalog.count(*) from app.autonomous_sourcing_target_company_sources as source_row where source_row.target_company_id=target_row.id)::integer as sources
+       from app.autonomous_sourcing_target_companies as target_row where target_row.id=$1::uuid`,
+    [targetId, build.buildId],
+  );
+  assert.deepEqual(state.rows[0], {
+    lock: 1,
+    pinned: false,
+    proposal: "target_removed",
+    removed: true,
+    sources: 0,
+  });
+}
+
+/**
+ * A build's retries are exhausted while a worker is about to record the answer of
+ * a lookup that crashed with it. The dead-letter holds the build and settles the
+ * dispatching lookup as interrupted; the record waits behind it, then finds the
+ * lookup settled and changes nothing, so one of them settled it and the proposal
+ * has a single lookup row.
+ */
+async function deadLetterBeforeRecord(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const role = await createBuildRole(owner, world, "dead-letter-record");
+  const build = await createConfirmingBuild(owner, world, role, "record");
+  const proposalId = randomUUID();
+  const lookupId = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.autonomous_sourcing_target_proposals(id,role_id,build_id,kind,ordinal,name,reason,confirmation_status)
+     values($1::uuid,$2::uuid,$3::uuid,'recommended',1,'Lane Company','Pending.','pending')`,
+    [proposalId, role.roleId, build.buildId],
+  );
+  await owner.query(
+    `insert into app.autonomous_sourcing_company_lookups(id,role_id,proposal_id,query_text,status)
+     values($1::uuid,$2::uuid,$3::uuid,'Lane Company','dispatching')`,
+    [lookupId, role.roleId, proposalId],
+  );
+  await owner.query(
+    "update app.job_runs set lease_expires_at=pg_catalog.transaction_timestamp() - interval '1 second' where id=(select job_run_id from app.autonomous_sourcing_target_list_builds where id=$1::uuid)",
+    [build.buildId],
+  );
+  await owner.query("commit");
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const deadLettered = await first.query(deadLetterBuildSql, [build.buildId]);
+  assert.equal(deadLettered.rows[0]?.outcome, "dead_lettered");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(recordLookupSql, [lookupId]);
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const recorded = await waiting;
+  await second.query("commit");
+  assert.equal(recorded.rows[0]?.outcome, "unchanged");
+  const state = await as<{
+    build: string;
+    lookup: string;
+    lookups: number;
+    proposal: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select (select build_row.status || ':' || build_row.error_code from app.autonomous_sourcing_target_list_builds as build_row where build_row.id=$1::uuid) as build,
+            (select lookup_row.status from app.autonomous_sourcing_company_lookups as lookup_row where lookup_row.id=$2::uuid) as lookup,
+            (select pg_catalog.count(*) from app.autonomous_sourcing_company_lookups as lookup_row where lookup_row.proposal_id=$3::uuid)::integer as lookups,
+            (select proposal_row.confirmation_status || ':' || proposal_row.drop_code from app.autonomous_sourcing_target_proposals as proposal_row where proposal_row.id=$3::uuid) as proposal`,
+    [build.buildId, lookupId, proposalId],
+  );
+  assert.deepEqual(state.rows[0], {
+    build: "failed:workflow_retries_exhausted",
+    lookup: "interrupted",
+    lookups: 1,
+    proposal: "uncertain:lookup_interrupted",
+  });
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -1061,6 +1460,10 @@ async function main() {
     await twoAdds(owner, first, second, world);
     await removeBeforeConfirmation(owner, first, second, world);
     await claimDuringBegin(owner, first, second, world);
+    await twoRefreshes(owner, first, second, world);
+    await switchOnBeforeCompletion(owner, first, second, world);
+    await removeBeforeMerge(owner, first, second, world);
+    await deadLetterBeforeRecord(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
