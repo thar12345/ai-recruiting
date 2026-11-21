@@ -6,7 +6,9 @@
  * also reads, so this read never sorts and the screen cannot disagree with the
  * plan. A Member can pin a company to the top, unpin it, remove it and restore it;
  * each edit compares the lock version the page showed, so a second Member who
- * edited the same company is told the list changed.
+ * edited the same company is told the list changed. A Member can also add a company
+ * by name and website; the engine confirms it in the background before it is ever
+ * searched.
  */
 
 import type { AutonomousSourcingTargetSourceGroup } from "@provena/domain";
@@ -134,6 +136,45 @@ export type RestoreAutonomousSourcingTargetResult =
   AutonomousSourcingTargetEditState &
     Readonly<{ outcome: RestoreAutonomousSourcingTargetOutcome }>;
 
+export type AddAutonomousSourcingTargetCompanyCommand =
+  AutonomousSourcingActor &
+    Readonly<{
+      roleId: string;
+      /** The company's name as the Member typed it, 2 to 300 characters of text. */
+      name: string;
+      /** The bare host of the company's website, or null when the Member gave none. */
+      domain: string | null;
+      idempotencyKey: string;
+      correlationId: string;
+    }>;
+
+export type AddAutonomousSourcingTargetCompanyOutcome =
+  | "requested"
+  | "replayed"
+  | "actor_forbidden"
+  | "invalid_request"
+  | "role_not_found"
+  | "role_inactive"
+  | "company_excluded"
+  | "target_removed"
+  | "already_listed"
+  | "monthly_cap_reached"
+  | "idempotency_conflict";
+
+/**
+ * `targetCompanyId`, `jobRunId` and `outboxEventId` are set for `requested` and
+ * `replayed`; `existingTargetCompanyId` names the listed company that
+ * `already_listed` and `target_removed` found. Every other field is null.
+ */
+export type AddAutonomousSourcingTargetCompanyResult = Readonly<{
+  outcome: AddAutonomousSourcingTargetCompanyOutcome;
+  targetCompanyId: string | null;
+  jobRunId: string | null;
+  outboxEventId: string | null;
+  existingTargetCompanyId: string | null;
+  wasReplayed: boolean;
+}>;
+
 export interface AutonomousSourcingTargetListPort {
   loadAutonomousSourcingTargetList: (
     actor: AutonomousSourcingActor,
@@ -160,6 +201,17 @@ export interface AutonomousSourcingTargetListPort {
   restoreAutonomousSourcingTarget: (
     command: RestoreAutonomousSourcingTargetCommand,
   ) => Promise<RestoreAutonomousSourcingTargetResult>;
+  /**
+   * Adds a company by name and an optional website. It is written as pending, with
+   * the background check that confirms it with Exa, in one transaction, and it is
+   * not searched until the check confirms it. Refused, with nothing written, when
+   * the Role or its Company is inactive, an exclusion covers the company, it is
+   * already listed or a Member removed it, or one more lookup would pass the
+   * Role's monthly cap.
+   */
+  addAutonomousSourcingTargetCompany: (
+    command: AddAutonomousSourcingTargetCompanyCommand,
+  ) => Promise<AddAutonomousSourcingTargetCompanyResult>;
 }
 
 export async function loadAutonomousSourcingTargetList(
@@ -201,4 +253,14 @@ export async function restoreAutonomousSourcingTarget(
   command: RestoreAutonomousSourcingTargetCommand,
 ) {
   return port.restoreAutonomousSourcingTarget(command);
+}
+
+export async function addAutonomousSourcingTargetCompany(
+  port: Pick<
+    AutonomousSourcingTargetListPort,
+    "addAutonomousSourcingTargetCompany"
+  >,
+  command: AddAutonomousSourcingTargetCompanyCommand,
+) {
+  return port.addAutonomousSourcingTargetCompany(command);
 }

@@ -8,7 +8,10 @@
  * approval that names the rejection it replaces. Nothing here sends anything.
  */
 
-import type { AutonomousSourcingReviewReasonCode } from "@provena/domain";
+import type {
+  AutonomousSourcingReviewReasonCode,
+  AutonomousSourcingTargetSourceGroup,
+} from "@provena/domain";
 
 import type { AutonomousSourcingActor } from "./autonomous-sourcing.ts";
 import type { CandidateReviewProfile } from "./candidate-review.ts";
@@ -18,7 +21,7 @@ export type AutonomousSourcingReviewVerdict = "strong" | "maybe" | "no";
 export type AutonomousSourcingReviewReading = "met" | "not_met" | "cant_tell";
 
 export type AutonomousSourcingReviewSourceGroup =
-  "mentioned" | "recommended" | "market";
+  AutonomousSourcingTargetSourceGroup;
 
 export type AutonomousSourcingReviewDecision = "approved" | "rejected";
 

@@ -2,29 +2,25 @@
  * PRO-632. One autonomous sourcing cycle, as far as its target list: the web side
  * asks for a cycle and reads the Role's page, and the worker side turns the
  * target companies of the Role's approved Role Brain into an identified list.
- * Each company is looked up once in Exa. The provider has no idempotency key, so
- * the order around the one paid call is fixed: persist the intent (the begin
- * door), call, persist what it cost and returned (the record door). A crash
- * between the two leaves the intent behind, and the next claim settles it as
- * interrupted instead of sending the company again.
+ * Each company is looked up once in Exa, through the one confirmation step a
+ * Member's added company shares (`confirmAutonomousSourcingTargetCompany`). The
+ * provider has no idempotency key, so the order around the one paid call is
+ * fixed: persist the intent (the begin door), call, persist what it cost and
+ * returned (the record door). A crash between the two leaves the intent behind,
+ * and the next claim settles it as interrupted instead of sending the company
+ * again.
  */
 
-import {
-  autonomousSourcingCycleRequestedEnvelopeSchema,
-  isCanonicalWireLiteral,
-  sourcingProviderCompanyIdMaximumLength,
-  textMentionsProtectedAttribute,
-} from "@provena/contracts";
-import { matchMentionedCompany } from "@provena/domain";
+import { autonomousSourcingCycleRequestedEnvelopeSchema } from "@provena/contracts";
 
-import { providerCompanyDomainOf } from "./agent-company-lookup.ts";
+import {
+  confirmAutonomousSourcingTargetCompany,
+  type AutonomousSourcingLookupRecordedOutcome,
+  type AutonomousSourcingProviderRefusalCode,
+} from "./autonomous-sourcing-company-confirmation.ts";
 import type { AutonomousSourcingActor } from "./autonomous-sourcing.ts";
-import { exaCompanyLookupPriceMicroUsd } from "./sourcing-company-facts-exa.ts";
 import type { SourcingChatExaAdmission } from "./sourcing-chat-tools.ts";
-import type {
-  SourcingCompanyLookupCompany,
-  SourcingCompanyLookupPort,
-} from "./sourcing-company-lookup-port.ts";
+import type { SourcingCompanyLookupPort } from "./sourcing-company-lookup-port.ts";
 import type { SourcingRunSearchErrorCode } from "./sourcing-run-search-port.ts";
 
 // ---------------------------------------------------------------------------
@@ -118,7 +114,7 @@ export type AutonomousSourcingCycleSummary = Readonly<{
 }>;
 
 export type AutonomousSourcingSpend = Readonly<{
-  /** What the Role's cycles cost this UTC month. */
+  /** What the Role's cycles and Member company checks cost this UTC month. */
   monthSpendMicroUsd: number;
   monthlyCapMicroUsd: number;
   cycleCapMicroUsd: number;
@@ -259,9 +255,6 @@ export type BeginAutonomousSourcingTargetLookupPortResult =
         | AutonomousSourcingLookupStopOutcome;
     }>;
 
-export type AutonomousSourcingLookupRecordedOutcome =
-  "resolved" | "unresolved" | "failed" | "ambiguous" | "not_sent";
-
 export type RecordAutonomousSourcingTargetLookupCommand = Readonly<{
   lookupId: string;
   outcome: AutonomousSourcingLookupRecordedOutcome;
@@ -300,9 +293,7 @@ export type FinalizeAutonomousSourcingCyclePortResult =
 
 /** Provider refusals of the engine itself, which no later lookup can fix. */
 export type AutonomousSourcingCycleFailureCode =
-  | "provider_authentication_failed"
-  | "provider_credits_exhausted"
-  | "provider_not_entitled";
+  AutonomousSourcingProviderRefusalCode;
 
 export type FailAutonomousSourcingCyclePortResult = Readonly<{
   outcome: "failed" | "stale" | "invalid_request";
@@ -391,21 +382,9 @@ export type AutonomousSourcingTargetStepResult = Readonly<{
   retryAt: string | null;
 }>;
 
-const lookupResultCount = 5;
-/** The provider's own deadline for one lookup. */
-const lookupDeadlineMilliseconds = 30_000;
 /** A step that cannot finish another lookup and its settlement stops here. */
 const yieldMarginMilliseconds = 35_000;
 const defaultBudgetMilliseconds = 200_000;
-const maximumGateAttempts = 5;
-const maximumGateWaitMilliseconds = 2_000;
-const defaultCooldownMilliseconds = 5_000;
-const maximumCooldownMilliseconds = 3_600_000;
-const maximumCostMicroUsd = 1_000_000_000;
-
-function defaultSleep(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
-}
 
 function stepResult(
   outcome: AutonomousSourcingTargetStepResult["outcome"],
@@ -422,93 +401,6 @@ function stepResult(
     ...fields,
     outcome,
   });
-}
-
-/** Waits for the shared gate for a few short intervals, or says it could not. */
-async function admitThroughGate(
-  dependencies: AutonomousSourcingTargetStepDependencies,
-  now: () => Date,
-  latestWaitEnd: Date,
-): Promise<
-  | Readonly<{ outcome: "admitted"; admissionId: string }>
-  | Readonly<{ outcome: "busy" }>
-  | Readonly<{ outcome: "unavailable" }>
-> {
-  const sleep = dependencies.sleep ?? defaultSleep;
-  for (let attempt = 1; ; attempt += 1) {
-    const admission = await dependencies.admission.admitExaCompanyLookup();
-    if (admission.outcome === "admitted") return admission;
-    if (admission.outcome === "unavailable") {
-      return Object.freeze({ outcome: "unavailable" as const });
-    }
-    if (
-      attempt >= maximumGateAttempts ||
-      admission.retryAfterMs > maximumGateWaitMilliseconds ||
-      now().getTime() + admission.retryAfterMs > latestWaitEnd.getTime()
-    ) {
-      return Object.freeze({ outcome: "busy" as const });
-    }
-    await sleep(admission.retryAfterMs);
-  }
-}
-
-/** The cost to record: the provider's, else the standard price when it may have charged. */
-function chargedCost(
-  reported: number | null,
-  mayHaveCharged: boolean,
-): Readonly<{ costMicroUsd: number; costReported: boolean }> {
-  if (reported !== null && Number.isFinite(reported) && reported >= 0) {
-    return Object.freeze({
-      costMicroUsd: Math.min(Math.round(reported), maximumCostMicroUsd),
-      costReported: true,
-    });
-  }
-  return Object.freeze({
-    costMicroUsd: mayHaveCharged ? exaCompanyLookupPriceMicroUsd : 0,
-    costReported: false,
-  });
-}
-
-type LookupCandidate = Readonly<{
-  providerCompanyId: string;
-  name: string;
-  domain: string | null;
-}>;
-
-/** Only rows with a usable provider id and name can become a target. */
-function lookupCandidates(
-  rows: readonly SourcingCompanyLookupCompany[],
-): readonly LookupCandidate[] {
-  const candidates: LookupCandidate[] = [];
-  for (const row of rows) {
-    if (
-      row.providerCompanyId !== null &&
-      row.providerCompanyId.length > 0 &&
-      row.providerCompanyId.length <= sourcingProviderCompanyIdMaximumLength &&
-      row.name !== null &&
-      isCanonicalWireLiteral(row.name)
-    ) {
-      candidates.push({
-        domain: providerCompanyDomainOf(row.website),
-        name: row.name,
-        providerCompanyId: row.providerCompanyId,
-      });
-    }
-  }
-  return candidates;
-}
-
-const authenticationFailureCodes: ReadonlySet<SourcingRunSearchErrorCode> =
-  new Set([
-    "provider_authentication_failed",
-    "provider_credits_exhausted",
-    "provider_not_entitled",
-  ]);
-
-function isCycleFailureCode(
-  code: SourcingRunSearchErrorCode,
-): code is AutonomousSourcingCycleFailureCode {
-  return authenticationFailureCodes.has(code);
 }
 
 /**
@@ -549,152 +441,73 @@ export async function runAutonomousSourcingTargetStep(
       break;
     }
 
-    // Age and gender are checked in code and never sent to the provider.
-    if (textMentionsProtectedAttribute(pending.queryText)) {
-      const skipped = await doors.beginAutonomousSourcingTargetLookup({
-        claimToken: claim.claimToken,
-        cycleId: command.cycleId,
-        skipReason: "query_refused",
-        targetCompanyId: pending.targetCompanyId,
-      });
+    const confirmed = await confirmAutonomousSourcingTargetCompany(
+      dependencies,
+      {
+        begin: async (skipReason) => {
+          const begun = await doors.beginAutonomousSourcingTargetLookup({
+            claimToken: claim.claimToken,
+            cycleId: command.cycleId,
+            skipReason,
+            targetCompanyId: pending.targetCompanyId,
+          });
+          return begun.outcome === "admitted"
+            ? { admitted: true as const, lookupId: begun.lookupId }
+            : { admitted: false as const, refusal: begun };
+        },
+        company: { kind: "mentioned", sourceText: pending.queryText },
+        correlationId: command.correlationId,
+        latestWaitEnd: new Date(startedAt + budget - yieldMarginMilliseconds),
+        queryText: pending.queryText,
+      },
+    );
+
+    if (confirmed.kind === "query_refused") {
+      const skipped = confirmed.refusal;
       if (skipped.outcome === "stale") return stepResult("stale");
       handled += 1;
       if (skipped.outcome === "skipped") unresolved += 1;
       continue;
     }
-
-    const admission = await admitThroughGate(
-      dependencies,
-      now,
-      new Date(startedAt + budget - yieldMarginMilliseconds),
-    );
-    if (admission.outcome === "busy") {
+    if (confirmed.kind === "gate_busy") {
       yielded = true;
       break;
     }
-    if (admission.outcome === "unavailable") {
+    if (confirmed.kind === "gate_unavailable") {
       stopReason = "provider_unavailable";
       break;
     }
-
-    const begun = await doors.beginAutonomousSourcingTargetLookup({
-      claimToken: claim.claimToken,
-      cycleId: command.cycleId,
-      skipReason: null,
-      targetCompanyId: pending.targetCompanyId,
-    });
-    if (begun.outcome === "stale" || begun.outcome === "invalid_request") {
-      return stepResult("stale");
-    }
-    if (
-      begun.outcome === "not_enabled" ||
-      begun.outcome === "role_inactive" ||
-      begun.outcome === "cycle_cap_reached" ||
-      begun.outcome === "monthly_cap_reached"
-    ) {
-      stopReason = begun.outcome;
-      break;
-    }
-    if (begun.outcome !== "admitted") {
+    if (confirmed.kind === "not_begun") {
+      const begun = confirmed.refusal;
+      if (begun.outcome === "stale" || begun.outcome === "invalid_request") {
+        return stepResult("stale");
+      }
+      if (
+        begun.outcome === "not_enabled" ||
+        begun.outcome === "role_inactive" ||
+        begun.outcome === "cycle_cap_reached" ||
+        begun.outcome === "monthly_cap_reached"
+      ) {
+        stopReason = begun.outcome;
+        break;
+      }
       handled += 1;
       continue;
     }
 
-    const outcome = await dependencies.lookup.lookup(
-      { numResults: lookupResultCount, query: pending.queryText },
-      {
-        correlationId: command.correlationId,
-        deadline: new Date(now().getTime() + lookupDeadlineMilliseconds),
-      },
-    );
     lookupsSent += 1;
     handled += 1;
+    if (confirmed.record.outcome === "resolved") resolved += 1;
+    else if (confirmed.record.outcome !== "not_sent") unresolved += 1;
+    const failureCode: AutonomousSourcingCycleFailureCode | null =
+      confirmed.providerRefusal;
+    if (confirmed.rateLimited) stopReason = "provider_rate_limited";
+    else if (confirmed.providerUnavailable) stopReason = "provider_unavailable";
 
-    let record: RecordAutonomousSourcingTargetLookupCommand;
-    let failureCode: AutonomousSourcingCycleFailureCode | null = null;
-    if (outcome.outcome === "accepted") {
-      const cost = chargedCost(outcome.metadata.costMicroUsd, true);
-      const candidates = lookupCandidates(outcome.value);
-      const matched = matchMentionedCompany(pending.queryText, candidates);
-      const company = matched === null ? undefined : candidates[matched];
-      if (company === undefined) {
-        unresolved += 1;
-        record = {
-          ...cost,
-          domain: null,
-          errorCode: null,
-          lookupId: begun.lookupId,
-          name: null,
-          outcome: "unresolved",
-          providerCompanyId: null,
-        };
-      } else {
-        resolved += 1;
-        record = {
-          ...cost,
-          domain: company.domain,
-          errorCode: null,
-          lookupId: begun.lookupId,
-          name: company.name,
-          outcome: "resolved",
-          providerCompanyId: company.providerCompanyId,
-        };
-      }
-    } else if (outcome.outcome === "ambiguous") {
-      unresolved += 1;
-      record = {
-        ...chargedCost(outcome.metadata.costMicroUsd, true),
-        domain: null,
-        errorCode: outcome.errorCode,
-        lookupId: begun.lookupId,
-        name: null,
-        outcome: "ambiguous",
-        providerCompanyId: null,
-      };
-    } else {
-      const code = outcome.errorCode;
-      const neverSent =
-        !outcome.dispatched ||
-        outcome.retryable ||
-        code === "provider_rate_limited" ||
-        code === "provider_not_configured" ||
-        isCycleFailureCode(code);
-      if (!neverSent) unresolved += 1;
-      record = {
-        ...chargedCost(outcome.metadata.costMicroUsd, false),
-        domain: null,
-        errorCode: code,
-        lookupId: begun.lookupId,
-        name: null,
-        outcome: neverSent ? "not_sent" : "failed",
-        providerCompanyId: null,
-      };
-      if (code === "provider_rate_limited") {
-        await dependencies.admission.recordExaCompanyLookupCooldown({
-          admissionId: admission.admissionId,
-          retryAfterMs: Math.min(
-            Math.max(
-              0,
-              Math.round(
-                outcome.metadata.retryAfterMs ?? defaultCooldownMilliseconds,
-              ),
-            ),
-            maximumCooldownMilliseconds,
-          ),
-        });
-        stopReason = "provider_rate_limited";
-      } else if (isCycleFailureCode(code)) {
-        failureCode = code;
-      } else if (
-        code === "provider_not_configured" ||
-        code === "provider_unavailable" ||
-        code === "provider_timeout"
-      ) {
-        stopReason = "provider_unavailable";
-      }
-    }
-
-    const recorded = await doors.recordAutonomousSourcingTargetLookup(record);
+    const recorded = await doors.recordAutonomousSourcingTargetLookup({
+      ...confirmed.record,
+      lookupId: confirmed.lookupId,
+    });
     if (
       recorded.outcome === "invalid_request" ||
       recorded.outcome === "not_found"
