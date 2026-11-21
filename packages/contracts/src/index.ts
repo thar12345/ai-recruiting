@@ -848,3 +848,17 @@ export {
   type AutonomousSourcingJudgementInvalidReason,
   type AutonomousSourcingJudgementProtectedAttributeFinding,
 } from "./autonomous-sourcing-judgement.ts";
+export {
+  autonomousSourcingClientAffiliateRelations,
+  autonomousSourcingTargetCompanyAgentJsonSchema,
+  autonomousSourcingTargetCompanyAgentOutputSchema,
+  autonomousSourcingTargetCompanyAntiPatternRefPattern,
+  autonomousSourcingTargetCompanyInputLimits,
+  autonomousSourcingTargetCompanyInvalidReasons,
+  autonomousSourcingTargetCompanyLimits,
+  autonomousSourcingTargetCompanyProtectedAttributeFindings,
+  type AutonomousSourcingClientAffiliateRelation,
+  type AutonomousSourcingTargetCompanyAgentOutput,
+  type AutonomousSourcingTargetCompanyInvalidReason,
+  type AutonomousSourcingTargetCompanyProtectedAttributeFinding,
+} from "./autonomous-sourcing-target-companies.ts";
