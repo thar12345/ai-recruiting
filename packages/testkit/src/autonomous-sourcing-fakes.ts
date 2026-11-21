@@ -1,4 +1,7 @@
 import type {
+  AutonomousTargetCompanyAgentOutcome,
+  AutonomousTargetCompanyAgentPort,
+  AutonomousTargetCompanyAgentRequest,
   AutonomousSourcingPersonaAgentOutcome,
   AutonomousSourcingPersonaAgentPort,
   AutonomousSourcingPersonaRequest,
@@ -215,6 +218,158 @@ export class FakeAutonomousSourcingProfileJudge implements AutonomousSourcingPro
         });
       case "throws":
         throw new Error("synthetic judge failure");
+    }
+  };
+}
+
+/**
+ * A target company answer the schema accepts, written for synthetic companies.
+ * The anti-pattern list is empty: the fake adds one only for an anti-pattern the
+ * request actually carried, as a real answer can name no other.
+ */
+export const syntheticTargetCompanyAgentOutput = Object.freeze({
+  antiPatternExclusions: Object.freeze([]) as readonly never[],
+  clientAffiliates: Object.freeze([
+    Object.freeze({
+      domain: "northwind-group.test",
+      name: "Northwind Group",
+      relation: "parent" as const,
+    }),
+  ]),
+  recommended: Object.freeze([
+    Object.freeze({
+      domain: "ledgerly.test",
+      name: "Ledgerly",
+      reason: "Runs card payments for marketplaces at a similar stage.",
+    }),
+    Object.freeze({
+      domain: null,
+      name: "Paybridge Labs",
+      reason: "Builds payment infrastructure for subscription businesses.",
+    }),
+  ]),
+});
+
+const targetCompanyMeasured = Object.freeze({
+  inputTokenCount: 12_000,
+  outputTokenCount: 3_000,
+  providerResponseId: "resp_synthetic_target_companies",
+  usage: syntheticModelUsage(12_000, 3_000, 3),
+  webSearchCallCount: 3,
+});
+
+export type AutonomousTargetCompanyAgentFakeScenario =
+  /** A valid answer on every call. */
+  | "success"
+  /** Well-formed JSON the contract rejects, on every call. */
+  | "invalid"
+  /** A valid answer whose reason asks for a protected attribute, on every call. */
+  | "protected"
+  /** A valid answer excluding a company for an anti-pattern that was never sent. */
+  | "unknown_anti_pattern"
+  /** The provider refuses every call. */
+  | "refused"
+  /** The provider answers without a completed web search, on every call. */
+  | "search_missing"
+  /** The agent is not configured. */
+  | "unavailable"
+  /** The provider rate-limits every call. */
+  | "rate_limited"
+  /** The adapter throws instead of returning an outcome. */
+  | "throws";
+
+/**
+ * Deterministic fake used only through explicit test composition. Like the real
+ * adapter it sees the request alone: it excludes a company only for an
+ * anti-pattern id the request carried.
+ */
+export class FakeAutonomousTargetCompanyAgent implements AutonomousTargetCompanyAgentPort {
+  readonly requests: AutonomousTargetCompanyAgentRequest[] = [];
+  #scenario: AutonomousTargetCompanyAgentFakeScenario;
+
+  constructor(scenario: AutonomousTargetCompanyAgentFakeScenario = "success") {
+    this.#scenario = scenario;
+  }
+
+  setScenario(scenario: AutonomousTargetCompanyAgentFakeScenario): void {
+    this.#scenario = scenario;
+  }
+
+  recommend: AutonomousTargetCompanyAgentPort["recommend"] = async (
+    request,
+  ) => {
+    this.requests.push(request);
+    const scenario = this.#scenario;
+    const succeeded = (output: unknown): AutonomousTargetCompanyAgentOutcome =>
+      Object.freeze({
+        ...targetCompanyMeasured,
+        outcome: "succeeded" as const,
+        output,
+      });
+    const failed = (
+      errorCode: Extract<
+        AutonomousTargetCompanyAgentOutcome,
+        { outcome: "failed" }
+      >["errorCode"],
+      retryable: boolean,
+      measured = false,
+    ): AutonomousTargetCompanyAgentOutcome =>
+      Object.freeze({
+        ...(measured ? targetCompanyMeasured : {}),
+        errorCode,
+        outcome: "failed" as const,
+        retryable,
+      });
+    const firstAntiPattern = request.input.roleBrain.antiPatterns[0];
+    switch (scenario) {
+      case "success":
+        return succeeded({
+          ...syntheticTargetCompanyAgentOutput,
+          antiPatternExclusions:
+            firstAntiPattern === undefined
+              ? []
+              : [
+                  {
+                    antiPatternRef: firstAntiPattern.id,
+                    domain: "jobhopper.test",
+                    name: "Jobhopper Staffing",
+                  },
+                ],
+        });
+      case "invalid":
+        return succeeded({ recommended: [] });
+      case "protected":
+        return succeeded({
+          ...syntheticTargetCompanyAgentOutput,
+          recommended: [
+            {
+              domain: "ledgerly.test",
+              name: "Ledgerly",
+              reason: "Hires young women engineers.",
+            },
+          ],
+        });
+      case "unknown_anti_pattern":
+        return succeeded({
+          ...syntheticTargetCompanyAgentOutput,
+          antiPatternExclusions: [
+            {
+              antiPatternRef: "a99",
+              domain: "jobhopper.test",
+              name: "Jobhopper Staffing",
+            },
+          ],
+        });
+      case "refused":
+        return failed("provider_refused", false, true);
+      case "search_missing":
+        return failed("target_company_search_missing", false, true);
+      case "unavailable":
+        return failed("configuration_unavailable", false);
+      case "rate_limited":
+        return failed("provider_rate_limited", true);
+      case "throws":
+        throw new Error("synthetic target company agent failure");
     }
   };
 }

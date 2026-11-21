@@ -1,9 +1,15 @@
+import {
+  buildAutonomousTargetCompanyRequest,
+  resolveAutonomousTargetCompanyAnswer,
+} from "@provena/application";
 import { autonomousSourcingJudgeOutputSchema } from "@provena/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
   FakeAutonomousSourcingProfileJudge,
+  FakeAutonomousTargetCompanyAgent,
   type AutonomousSourcingProfileJudgeFakeScenario,
+  type AutonomousTargetCompanyAgentFakeScenario,
 } from "../src/index.ts";
 
 const request = {
@@ -114,5 +120,124 @@ describe("FakeAutonomousSourcingProfileJudge", () => {
     const judge = new FakeAutonomousSourcingProfileJudge("success");
     judge.setScenario("unavailable");
     expect(await judge.judge(request)).toMatchObject({ outcome: "failed" });
+  });
+});
+
+const targetCompanyBuilt = buildAutonomousTargetCompanyRequest(
+  {
+    jsonSchema: {},
+    model: "gpt-6-sol",
+    promptTemplate: "template",
+    reasoningEffort: "medium",
+  },
+  {
+    client: { domain: null, name: "Acme Payments" },
+    companyBrain: [],
+    jobDescription: null,
+    roleBrain: {
+      antiPatterns: [{ stableKey: "key-hopper", text: "Hops jobs every year" }],
+      locationRule: [],
+      mustHaves: [],
+      niceToHaves: [],
+      seniority: [],
+      targetBackgrounds: [],
+      targetCompanies: [],
+    },
+    roleTitle: "Staff Engineer",
+  },
+);
+
+async function resolved(scenario: AutonomousTargetCompanyAgentFakeScenario) {
+  const outcome = await new FakeAutonomousTargetCompanyAgent(
+    scenario,
+  ).recommend(targetCompanyBuilt.request);
+  if (outcome.outcome !== "succeeded") throw new Error(outcome.errorCode);
+  return resolveAutonomousTargetCompanyAnswer(
+    outcome.output,
+    targetCompanyBuilt.mapping,
+  );
+}
+
+describe("FakeAutonomousTargetCompanyAgent", () => {
+  it("answers with companies that resolve, excluding only an anti-pattern it was sent", async () => {
+    const result = await resolved("success");
+    expect(result.outcome).toBe("resolved");
+    if (result.outcome === "resolved") {
+      expect(result.answer.recommended).toHaveLength(2);
+      expect(result.answer.antiPatternExclusions).toEqual([
+        {
+          antiPatternStableKey: "key-hopper",
+          domain: "jobhopper.test",
+          name: "Jobhopper Staffing",
+        },
+      ]);
+    }
+    const bare = await new FakeAutonomousTargetCompanyAgent(
+      "success",
+    ).recommend({
+      ...targetCompanyBuilt.request,
+      input: {
+        ...targetCompanyBuilt.request.input,
+        roleBrain: {
+          ...targetCompanyBuilt.request.input.roleBrain,
+          antiPatterns: [],
+        },
+      },
+    });
+    expect(bare).toMatchObject({
+      output: { antiPatternExclusions: [] },
+      outcome: "succeeded",
+    });
+  });
+
+  it("returns an invalid, a protected and an unknown anti-pattern answer the resolver refuses", async () => {
+    expect(await resolved("invalid")).toEqual({
+      outcome: "invalid",
+      reason: "output_invalid",
+    });
+    expect(await resolved("protected")).toEqual({
+      outcome: "invalid",
+      reason: "protected_attribute",
+    });
+    expect(await resolved("unknown_anti_pattern")).toEqual({
+      outcome: "invalid",
+      reason: "unknown_anti_pattern",
+    });
+  });
+
+  it("fails the way a refusal, a missing search, a missing key and a rate limit do", async () => {
+    const outcome = (scenario: AutonomousTargetCompanyAgentFakeScenario) =>
+      new FakeAutonomousTargetCompanyAgent(scenario).recommend(
+        targetCompanyBuilt.request,
+      );
+    expect(await outcome("refused")).toMatchObject({
+      errorCode: "provider_refused",
+      usage: { webSearchCalls: 3 },
+    });
+    expect(await outcome("search_missing")).toMatchObject({
+      errorCode: "target_company_search_missing",
+    });
+    expect(await outcome("unavailable")).toEqual({
+      errorCode: "configuration_unavailable",
+      outcome: "failed",
+      retryable: false,
+    });
+    expect(await outcome("rate_limited")).toMatchObject({
+      errorCode: "provider_rate_limited",
+      retryable: true,
+    });
+    await expect(outcome("throws")).rejects.toThrow(
+      "synthetic target company agent failure",
+    );
+  });
+
+  it("records every request and can change scenario between calls", async () => {
+    const agent = new FakeAutonomousTargetCompanyAgent("success");
+    await agent.recommend(targetCompanyBuilt.request);
+    agent.setScenario("unavailable");
+    expect(await agent.recommend(targetCompanyBuilt.request)).toMatchObject({
+      outcome: "failed",
+    });
+    expect(agent.requests).toHaveLength(2);
   });
 });

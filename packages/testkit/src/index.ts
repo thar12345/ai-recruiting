@@ -233,7 +233,10 @@ export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
 export {
   FakeAutonomousSourcingPersonaAgent,
   FakeAutonomousSourcingProfileJudge,
+  FakeAutonomousTargetCompanyAgent,
   syntheticPersonaAgentOutput,
+  syntheticTargetCompanyAgentOutput,
   type AutonomousSourcingPersonaAgentFakeScenario,
   type AutonomousSourcingProfileJudgeFakeScenario,
+  type AutonomousTargetCompanyAgentFakeScenario,
 } from "./autonomous-sourcing-fakes.ts";
