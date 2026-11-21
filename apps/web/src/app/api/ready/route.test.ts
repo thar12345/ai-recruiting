@@ -827,6 +827,8 @@ function databaseHandle(
     loadAutonomousSourcingExclusions: vi.fn(),
     addAutonomousSourcingExclusion: vi.fn(),
     liftAutonomousSourcingExclusion: vi.fn(),
+    loadAutonomousSourcingLearnings: vi.fn(),
+    editAutonomousSourcingLearnings: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),
