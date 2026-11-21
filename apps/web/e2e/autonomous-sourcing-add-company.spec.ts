@@ -442,6 +442,14 @@ test.describe("adding a company to a Role", () => {
       await expect(
         dialogSays(page, `Checking ${typed} with Exa…`),
       ).toBeVisible();
+      // The dialog says it is checking before the page has refreshed. Every
+      // refresh swaps the document's title node, so the scan waits for the
+      // refreshed row; the next refresh is then a full interval away. The
+      // modal hides the list from the accessibility tree, so the row is found
+      // by its element.
+      await expect(page.locator("tr").filter({ hasText: typed })).toBeAttached(
+        refreshed,
+      );
       await expectNoOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `autonomous-sourcing-add-company-pending-${width}`,
