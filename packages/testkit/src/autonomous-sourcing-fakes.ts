@@ -1,4 +1,7 @@
 import type {
+  AutonomousSourcingLearningAgentOutcome,
+  AutonomousSourcingLearningAgentPort,
+  AutonomousSourcingLearningAgentRequest,
   AutonomousTargetCompanyAgentOutcome,
   AutonomousTargetCompanyAgentPort,
   AutonomousTargetCompanyAgentRequest,
@@ -372,4 +375,169 @@ export class FakeAutonomousTargetCompanyAgent implements AutonomousTargetCompany
         throw new Error("synthetic target company agent failure");
     }
   };
+}
+
+const learningMeasured = Object.freeze({
+  inputTokenCount: 20_000,
+  outputTokenCount: 3_000,
+  usage: syntheticModelUsage(20_000, 3_000, 0),
+});
+
+export type AutonomousSourcingLearningAgentFakeScenario =
+  /** A valid answer on every call. */
+  | "success"
+  /** Well-formed JSON the contract rejects, on every call. */
+  | "invalid"
+  /** Invalid on the first call and valid after. */
+  | "invalid_once"
+  /** A line that cites two decisions, and one that cites a decision never sent. */
+  | "weak"
+  /** A line that cites decisions that disagree. */
+  | "mixed"
+  /** A valid answer whose line mentions a protected attribute. */
+  | "protected"
+  /** The provider refuses every call. */
+  | "refused"
+  /** The agent is not configured. */
+  | "unavailable"
+  /** The provider rate-limits every call. */
+  | "rate_limited"
+  /** The adapter throws instead of returning an outcome. */
+  | "throws";
+
+/**
+ * Deterministic fake used only through explicit test composition. Like the real
+ * adapter it sees the request alone: it cites only the refs the request carried,
+ * a line for each outcome that has three decisions, and one example for each
+ * kind of decision it was shown.
+ */
+export class FakeAutonomousSourcingLearningAgent implements AutonomousSourcingLearningAgentPort {
+  readonly requests: AutonomousSourcingLearningAgentRequest[] = [];
+  #scenario: AutonomousSourcingLearningAgentFakeScenario;
+
+  constructor(
+    scenario: AutonomousSourcingLearningAgentFakeScenario = "success",
+  ) {
+    this.#scenario = scenario;
+  }
+
+  setScenario(scenario: AutonomousSourcingLearningAgentFakeScenario): void {
+    this.#scenario = scenario;
+  }
+
+  draftLearnings: AutonomousSourcingLearningAgentPort["draftLearnings"] =
+    async (request) => {
+      this.requests.push(request);
+      const scenario = this.#scenario;
+      const succeeded = (
+        output: unknown,
+      ): AutonomousSourcingLearningAgentOutcome =>
+        Object.freeze({
+          ...learningMeasured,
+          outcome: "succeeded" as const,
+          output,
+        });
+      const failed = (
+        errorCode: Extract<
+          AutonomousSourcingLearningAgentOutcome,
+          { outcome: "failed" }
+        >["errorCode"],
+        retryable: boolean,
+      ): AutonomousSourcingLearningAgentOutcome =>
+        Object.freeze({ errorCode, outcome: "failed" as const, retryable });
+
+      const { decisions, limits } = request.input;
+      const refsOf = (outcome: "approved" | "rejected") =>
+        decisions
+          .filter((decision) => decision.outcome === outcome)
+          .map((decision) => decision.ref);
+      const answer = (lineText: (outcome: string) => string) => {
+        const lines = (["rejected", "approved"] as const)
+          .map((outcome) => ({
+            basedOnLineRef: null,
+            decisionRefs: refsOf(outcome).slice(0, 3),
+            text: lineText(outcome),
+          }))
+          .filter((line) => line.decisionRefs.length === 3)
+          .slice(0, limits.maxLines);
+        const firstOfKind = new Map<string, string>();
+        for (const decision of decisions) {
+          if (!firstOfKind.has(decision.kind)) {
+            firstOfKind.set(decision.kind, decision.ref);
+          }
+        }
+        return {
+          examples: [...firstOfKind.values()]
+            .slice(0, limits.maxExamples)
+            .map((decisionRef) => ({ decisionRef })),
+          lines,
+        };
+      };
+      const plain = (outcome: string) =>
+        outcome === "rejected"
+          ? "Candidates from agencies keep being rejected as the wrong company type."
+          : "Candidates who led a payments team keep being approved.";
+
+      switch (scenario) {
+        case "success":
+          return succeeded(answer(plain));
+        case "invalid":
+          return succeeded({ lines: [] });
+        case "invalid_once":
+          return succeeded(
+            this.requests.length === 1 ? { lines: [] } : answer(plain),
+          );
+        case "weak":
+          return succeeded({
+            examples: [],
+            lines: [
+              {
+                basedOnLineRef: null,
+                decisionRefs: refsOf("rejected").slice(0, 2),
+                text: "Two rejections are not a pattern.",
+              },
+              {
+                basedOnLineRef: null,
+                decisionRefs: ["d998", "d999", "d997"],
+                text: "Decisions that were never sent.",
+              },
+            ],
+          });
+        case "mixed":
+          return succeeded({
+            examples: [],
+            lines: [
+              {
+                basedOnLineRef: null,
+                decisionRefs: [
+                  ...refsOf("rejected").slice(0, 2),
+                  ...refsOf("approved").slice(0, 1),
+                ],
+                text: "Some are approved and some are rejected.",
+              },
+            ],
+          });
+        case "protected":
+          return succeeded(
+            answer((outcome) =>
+              outcome === "rejected"
+                ? "Older candidates keep being rejected."
+                : plain(outcome),
+            ),
+          );
+        case "refused":
+          return Object.freeze({
+            ...learningMeasured,
+            errorCode: "provider_refused" as const,
+            outcome: "failed" as const,
+            retryable: false,
+          });
+        case "unavailable":
+          return failed("configuration_unavailable", false);
+        case "rate_limited":
+          return failed("provider_rate_limited", true);
+        case "throws":
+          throw new Error("synthetic learning agent failure");
+      }
+    };
 }

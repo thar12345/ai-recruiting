@@ -1,13 +1,18 @@
 import {
+  buildAutonomousSourcingLearningRequest,
   buildAutonomousTargetCompanyRequest,
+  resolveAutonomousSourcingLearningAnswer,
   resolveAutonomousTargetCompanyAnswer,
+  type AutonomousSourcingLearningContext,
 } from "@provena/application";
 import { autonomousSourcingJudgeOutputSchema } from "@provena/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
+  FakeAutonomousSourcingLearningAgent,
   FakeAutonomousSourcingProfileJudge,
   FakeAutonomousTargetCompanyAgent,
+  type AutonomousSourcingLearningAgentFakeScenario,
   type AutonomousSourcingProfileJudgeFakeScenario,
   type AutonomousTargetCompanyAgentFakeScenario,
 } from "../src/index.ts";
@@ -239,6 +244,157 @@ describe("FakeAutonomousTargetCompanyAgent", () => {
     await agent.recommend(targetCompanyBuilt.request);
     agent.setScenario("unavailable");
     expect(await agent.recommend(targetCompanyBuilt.request)).toMatchObject({
+      outcome: "failed",
+    });
+    expect(agent.requests).toHaveLength(2);
+  });
+});
+
+const learningContext: AutonomousSourcingLearningContext = {
+  decisions: [
+    { decision: "rejected", judgeVerdict: "no", kind: "reject" },
+    { decision: "rejected", judgeVerdict: "no", kind: "reject" },
+    { decision: "rejected", judgeVerdict: "no", kind: "reject" },
+    { decision: "approved", judgeVerdict: "strong", kind: "approval" },
+    { decision: "approved", judgeVerdict: "maybe", kind: "approval" },
+    { decision: "approved", judgeVerdict: "strong", kind: "approval" },
+    { decision: "approved", judgeVerdict: "no", kind: "overrule" },
+  ].map((entry, index) => ({
+    ...entry,
+    note: null,
+    number: index + 1,
+    quickPicks: [],
+    targetCompany: null,
+  })) as AutonomousSourcingLearningContext["decisions"],
+  dismissedLines: [],
+  limits: { examples: 10, humanLines: 0, lines: 15 },
+  lines: [],
+  roleBrain: {
+    antiPatterns: [],
+    locationRule: [],
+    mustHaves: [],
+    niceToHaves: [],
+    seniority: [],
+    targetBackgrounds: [],
+  },
+};
+const learningBuilt = buildAutonomousSourcingLearningRequest(
+  {
+    jsonSchema: {},
+    model: "gpt-6-sol",
+    promptTemplate: "template",
+    reasoningEffort: "medium",
+  },
+  learningContext,
+);
+
+async function learningResolved(
+  scenario: AutonomousSourcingLearningAgentFakeScenario,
+) {
+  const outcome = await new FakeAutonomousSourcingLearningAgent(
+    scenario,
+  ).draftLearnings(learningBuilt.request);
+  if (outcome.outcome !== "succeeded") throw new Error(outcome.errorCode);
+  return resolveAutonomousSourcingLearningAnswer(
+    outcome.output,
+    learningBuilt.mapping,
+  );
+}
+
+describe("FakeAutonomousSourcingLearningAgent", () => {
+  it("answers with a line for each outcome that has three decisions and an example of every kind", async () => {
+    const result = await learningResolved("success");
+    expect(result.outcome).toBe("resolved");
+    if (result.outcome === "resolved") {
+      expect(result.answer.lines).toHaveLength(2);
+      expect(result.answer.lines.map((line) => line.decisions)).toEqual([
+        [1, 2, 3],
+        [4, 5, 6],
+      ]);
+      expect(result.answer.examples).toEqual([1, 4, 7]);
+      expect(result.counts.examplesFilled).toBe(0);
+    }
+  });
+
+  it("cites only the refs the request carried, and writes no line without three", async () => {
+    const outcome = await new FakeAutonomousSourcingLearningAgent(
+      "success",
+    ).draftLearnings({
+      ...learningBuilt.request,
+      input: {
+        ...learningBuilt.request.input,
+        decisions: learningBuilt.request.input.decisions.slice(0, 2),
+      },
+    });
+    expect(outcome).toMatchObject({
+      output: { lines: [] },
+      outcome: "succeeded",
+    });
+  });
+
+  it("returns an invalid answer the resolver refuses, once or on every call", async () => {
+    expect(await learningResolved("invalid")).toEqual({ outcome: "invalid" });
+    const agent = new FakeAutonomousSourcingLearningAgent("invalid_once");
+    const first = await agent.draftLearnings(learningBuilt.request);
+    const second = await agent.draftLearnings(learningBuilt.request);
+    expect(
+      first.outcome === "succeeded" &&
+        resolveAutonomousSourcingLearningAnswer(
+          first.output,
+          learningBuilt.mapping,
+        ),
+    ).toEqual({ outcome: "invalid" });
+    expect(
+      second.outcome === "succeeded" &&
+        resolveAutonomousSourcingLearningAnswer(
+          second.output,
+          learningBuilt.mapping,
+        ),
+    ).toMatchObject({ outcome: "resolved" });
+  });
+
+  it("returns answers whose lines the resolver drops and counts", async () => {
+    expect(await learningResolved("weak")).toMatchObject({
+      answer: { lines: [] },
+      counts: { droppedUncited: 2 },
+    });
+    expect(await learningResolved("mixed")).toMatchObject({
+      answer: { lines: [] },
+      counts: { droppedMixedOutcome: 1 },
+    });
+    expect(await learningResolved("protected")).toMatchObject({
+      counts: { droppedProtected: 1 },
+    });
+  });
+
+  it("fails the way a refusal, a missing key and a rate limit do", async () => {
+    expect(
+      await new FakeAutonomousSourcingLearningAgent("refused").draftLearnings(
+        learningBuilt.request,
+      ),
+    ).toMatchObject({ errorCode: "provider_refused", retryable: false });
+    expect(
+      await new FakeAutonomousSourcingLearningAgent(
+        "unavailable",
+      ).draftLearnings(learningBuilt.request),
+    ).toMatchObject({ errorCode: "configuration_unavailable" });
+    expect(
+      await new FakeAutonomousSourcingLearningAgent(
+        "rate_limited",
+      ).draftLearnings(learningBuilt.request),
+    ).toMatchObject({ errorCode: "provider_rate_limited", retryable: true });
+    await expect(
+      new FakeAutonomousSourcingLearningAgent("throws").draftLearnings(
+        learningBuilt.request,
+      ),
+    ).rejects.toThrow("synthetic learning agent failure");
+  });
+
+  it("records every request and can change scenario between calls", async () => {
+    const agent = new FakeAutonomousSourcingLearningAgent("success");
+    await agent.draftLearnings(learningBuilt.request);
+    agent.setScenario("unavailable");
+    expect(await agent.draftLearnings(learningBuilt.request)).toMatchObject({
       outcome: "failed",
     });
     expect(agent.requests).toHaveLength(2);
