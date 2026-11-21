@@ -1632,103 +1632,137 @@ export type AutonomousSourcingAddCompanyFixture = Readonly<{
    * On, with a finished cycle and two queued companies named by the Role Brain.
    * A story adds a company, then settles its check as confirmed.
    */
-  confirmRole: AutonomousSourcingRole;
-  confirmNames: readonly [string, string];
+  confirm: () => Promise<
+    Readonly<{ names: readonly [string, string]; role: AutonomousSourcingRole }>
+  >;
   /** On, with a finished cycle and one queued company, for a check that finds nothing. */
-  notFoundRole: AutonomousSourcingRole;
+  notFound: () => Promise<AutonomousSourcingRole>;
   /** On, with a finished cycle and one queued company, for a check a crash interrupted. */
-  uncertainRole: AutonomousSourcingRole;
+  uncertain: () => Promise<AutonomousSourcingRole>;
   /**
    * On, with a finished cycle: one queued company, one a Member removed and one
    * an exclusion covers, so each refusal has a company to name.
    */
-  refusalRole: AutonomousSourcingRole;
-  refusalNames: Readonly<{
-    excluded: string;
-    listed: string;
-    removed: string;
-  }>;
+  refusal: () => Promise<
+    Readonly<{
+      names: Readonly<{ excluded: string; listed: string; removed: string }>;
+      role: AutonomousSourcingRole;
+    }>
+  >;
   /** On and never run: it has no cycle. */
-  noCycleRole: AutonomousSourcingRole;
+  noCycle: () => Promise<AutonomousSourcingRole>;
   /** On, with a finished cycle and one queued company, for a phone. */
-  phoneRole: AutonomousSourcingRole;
-  phoneName: string;
+  phone: () => Promise<
+    Readonly<{ name: string; role: AutonomousSourcingRole }>
+  >;
 }>;
 
 /**
- * Six Roles of the shared Company for the Add company stories. Each story adds to
+ * The Roles of the shared Company for the Add company stories. Each story adds to
  * its own Role, because an added company changes the list the next story would
- * read. The Roles are on and have the rows the worker would leave; the worker's
- * own doors are driven by `driveMemberConfirmation`, and their pgTAP file proves
- * them.
+ * read, and a Role is made only when its story asks for it, because the Roles page
+ * lists every Role and the other stories load it. The Roles are on and have the
+ * rows the worker would leave; the worker's own doors are driven by
+ * `driveMemberConfirmation`, and their pgTAP file proves them.
  */
-export async function createAutonomousSourcingAddCompanyFixture(
+export function createAutonomousSourcingAddCompanyFixture(
   memberId: string,
-): Promise<AutonomousSourcingAddCompanyFixture> {
-  return withMigrator(async (owner) => {
-    sharedCompany ??= insertCompany(owner, memberId, true);
-    const company = await sharedCompany.catch((error: unknown) => {
-      sharedCompany = undefined;
-      throw error;
-    });
-    const newRole = (label: string, names: readonly string[]) =>
-      insertRoleWithListedTargets(
-        owner,
-        memberId,
-        company.companyId,
-        label,
-        names,
-        "completed",
-      );
-
-    const confirmNames = ["Opal Synthetic", "Pewter Synthetic"] as const;
-    const confirm = await newRole("Add Confirm Role", confirmNames);
-    const notFound = await newRole("Add Not Found Role", ["Quartz Synthetic"]);
-    const uncertain = await newRole("Add Uncertain Role", ["Russet Synthetic"]);
-    const phoneName = "Sable Synthetic";
-    const phone = await newRole("Add Phone Role", [phoneName]);
-
-    const refusalNames = Object.freeze({
-      excluded: "Teal Excluded Synthetic",
-      listed: "Umber Synthetic",
-      removed: "Vermilion Synthetic",
-    });
-    const refusal = await newRole("Add Refusal Role", [refusalNames.listed]);
-    await insertListedTarget(owner, refusal.created.roleId, refusal.versionId, {
-      excluded: true,
-      name: refusalNames.removed,
-      ordinal: 2,
-      status: "queued",
-    });
-    await owner.query(
-      `insert into app.autonomous_sourcing_exclusions (
-         role_id, kind, origin, display_name, name_key, created_by_member_id
-       ) values ($1::uuid, 'member_added', 'member', $2::text,
-         private.autonomous_sourcing_company_name_key($2::text), $3::uuid)`,
-      [refusal.created.roleId, refusalNames.excluded, memberId],
-    );
-
-    const noCycle = await insertRole(
+): AutonomousSourcingAddCompanyFixture {
+  const once = <T>(
+    make: (owner: Client, companyId: string) => Promise<T>,
+  ): (() => Promise<T>) => {
+    let made: Promise<T> | undefined;
+    return () =>
+      (made ??= withMigrator(async (owner) => {
+        sharedCompany ??= insertCompany(owner, memberId, true);
+        const company = await sharedCompany.catch((error: unknown) => {
+          sharedCompany = undefined;
+          throw error;
+        });
+        return make(owner, company.companyId);
+      }));
+  };
+  const finishedRole = (
+    owner: Client,
+    companyId: string,
+    label: string,
+    names: readonly string[],
+  ) =>
+    insertRoleWithListedTargets(
       owner,
       memberId,
-      company.companyId,
-      "Add No Cycle Role",
-      "active",
-      "approved",
+      companyId,
+      label,
+      names,
+      "completed",
     );
-    await switchOn(owner, memberId, noCycle.roleId);
 
-    return Object.freeze({
-      confirmNames,
-      confirmRole: confirm.created,
-      noCycleRole: noCycle,
-      notFoundRole: notFound.created,
-      phoneName,
-      phoneRole: phone.created,
-      refusalNames,
-      refusalRole: refusal.created,
-      uncertainRole: uncertain.created,
-    });
+  return Object.freeze({
+    confirm: once(async (owner, companyId) => {
+      const names = ["Opal Synthetic", "Pewter Synthetic"] as const;
+      const role = await finishedRole(
+        owner,
+        companyId,
+        "Add Confirm Role",
+        names,
+      );
+      return Object.freeze({ names, role: role.created });
+    }),
+    notFound: once(async (owner, companyId) => {
+      const role = await finishedRole(owner, companyId, "Add Not Found Role", [
+        "Quartz Synthetic",
+      ]);
+      return role.created;
+    }),
+    uncertain: once(async (owner, companyId) => {
+      const role = await finishedRole(owner, companyId, "Add Uncertain Role", [
+        "Russet Synthetic",
+      ]);
+      return role.created;
+    }),
+    phone: once(async (owner, companyId) => {
+      const name = "Sable Synthetic";
+      const role = await finishedRole(owner, companyId, "Add Phone Role", [
+        name,
+      ]);
+      return Object.freeze({ name, role: role.created });
+    }),
+    refusal: once(async (owner, companyId) => {
+      const names = Object.freeze({
+        excluded: "Teal Excluded Synthetic",
+        listed: "Umber Synthetic",
+        removed: "Vermilion Synthetic",
+      });
+      const role = await finishedRole(owner, companyId, "Add Refusal Role", [
+        names.listed,
+      ]);
+      await insertListedTarget(owner, role.created.roleId, role.versionId, {
+        excluded: true,
+        name: names.removed,
+        ordinal: 2,
+        status: "queued",
+      });
+      await owner.query(
+        `insert into app.autonomous_sourcing_exclusions (
+           role_id, kind, origin, display_name, name_key, created_by_member_id
+         ) values ($1::uuid, 'member_added', 'member', $2::text,
+           private.autonomous_sourcing_company_name_key($2::text), $3::uuid)`,
+        [role.created.roleId, names.excluded, memberId],
+      );
+      return Object.freeze({ names, role: role.created });
+    }),
+    noCycle: once(async (owner, companyId) => {
+      const role = await insertRole(
+        owner,
+        memberId,
+        companyId,
+        "Add No Cycle Role",
+        "active",
+        "approved",
+      );
+      await switchOn(owner, memberId, role.roleId);
+      return role;
+    }),
   });
 }
 

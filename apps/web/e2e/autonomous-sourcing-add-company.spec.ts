@@ -30,9 +30,7 @@ const test = authenticatedTest.extend<{
 }>({
   fixture: async ({ syntheticSession }, provide) => {
     await provide(
-      await createAutonomousSourcingAddCompanyFixture(
-        syntheticSession.ids.memberId,
-      ),
+      createAutonomousSourcingAddCompanyFixture(syntheticSession.ids.memberId),
     );
   },
 });
@@ -168,8 +166,9 @@ test.describe("adding a company to a Role", () => {
     const website = "zircon-added.example.test";
     const canonical = `${typed}, Inc.`;
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openCompanies(page, fixture.confirmRole);
-    await expectOrder(page, fixture.confirmNames);
+    const confirm = await fixture.confirm();
+    await openCompanies(page, confirm.role);
+    await expectOrder(page, confirm.names);
 
     await addByKeyboard(page, typed, `https://www.${website}/about`);
 
@@ -184,7 +183,7 @@ test.describe("adding a company to a Role", () => {
     // The company is written pending, with its job and its event, and nothing has
     // been sent to Exa: it waits for the worker.
     const pending = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.confirmRole.roleId,
+      confirm.role.roleId,
     );
     expect(pending.companies).toEqual([
       expect.objectContaining({
@@ -226,7 +225,7 @@ test.describe("adding a company to a Role", () => {
 
     await closeByKeyboard(page);
     await expect(addButton(page)).toBeFocused();
-    await expectOrder(page, [...fixture.confirmNames, canonical]);
+    await expectOrder(page, [...confirm.names, canonical]);
     const row = rowOf(page, canonical);
     await expect(
       row.getByText(companies.groups.member, { exact: true }),
@@ -237,7 +236,7 @@ test.describe("adding a company to a Role", () => {
     await expect(row.getByText(companies.status.notSearched)).toBeVisible();
 
     const settled = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.confirmRole.roleId,
+      confirm.role.roleId,
     );
     expect(settled.companies).toEqual([
       expect.objectContaining({
@@ -262,12 +261,13 @@ test.describe("adding a company to a Role", () => {
   }) => {
     const typed = "Nonesuch Synthetic";
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openCompanies(page, fixture.notFoundRole);
+    const notFoundRole = await fixture.notFound();
+    await openCompanies(page, notFoundRole);
 
     await addByKeyboard(page, typed);
     await expect(dialogSays(page, `Checking ${typed} with Exa…`)).toBeVisible();
     const pending = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.notFoundRole.roleId,
+      notFoundRole.roleId,
     );
     await driveMemberConfirmation(pending.companies[0]!.id, {
       kind: "unresolved",
@@ -286,7 +286,7 @@ test.describe("adding a company to a Role", () => {
     ).toBeVisible();
 
     const evidence = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.notFoundRole.roleId,
+      notFoundRole.roleId,
     );
     expect(evidence.companies).toEqual([
       expect.objectContaining({
@@ -305,12 +305,13 @@ test.describe("adding a company to a Role", () => {
   }) => {
     const typed = "Ambiguous Synthetic";
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openCompanies(page, fixture.uncertainRole);
+    const uncertainRole = await fixture.uncertain();
+    await openCompanies(page, uncertainRole);
 
     await addByKeyboard(page, typed, "ambiguous.example.test");
     await expect(dialogSays(page, `Checking ${typed} with Exa…`)).toBeVisible();
     const pending = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.uncertainRole.roleId,
+      uncertainRole.roleId,
     );
     await driveMemberConfirmation(pending.companies[0]!.id, {
       kind: "interrupted",
@@ -324,7 +325,7 @@ test.describe("adding a company to a Role", () => {
     ).toBeVisible(refreshed);
 
     const evidence = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.uncertainRole.roleId,
+      uncertainRole.roleId,
     );
     expect(evidence.companies).toEqual([
       expect.objectContaining({
@@ -343,9 +344,10 @@ test.describe("adding a company to a Role", () => {
     fixture,
     page,
   }) => {
-    const { excluded, listed, removed } = fixture.refusalNames;
+    const refusal = await fixture.refusal();
+    const { excluded, listed, removed } = refusal.names;
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openCompanies(page, fixture.refusalRole);
+    await openCompanies(page, refusal.role);
 
     const refuse = async (name: string, sentence: string, website?: string) => {
       await addButton(page).focus();
@@ -382,13 +384,13 @@ test.describe("adding a company to a Role", () => {
         `update app.autonomous_sourcing_settings
             set monthly_cap_micro_usd = 1
           where role_id = $1::uuid`,
-        [fixture.refusalRole.roleId],
+        [refusal.role.roleId],
       );
     });
     await refuse("Wheat Synthetic", add.errors.monthly_cap_reached);
 
     const evidence = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.refusalRole.roleId,
+      refusal.role.roleId,
     );
     expect(evidence).toEqual({
       auditActions: [],
@@ -406,7 +408,8 @@ test.describe("adding a company to a Role", () => {
   }) => {
     const typed = "Quincunx Synthetic";
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openCompanies(page, fixture.noCycleRole);
+    const noCycleRole = await fixture.noCycle();
+    await openCompanies(page, noCycleRole);
     await expect(rows(page)).toHaveCount(0);
     await expect(
       page.getByText(companies.empty.title, { exact: true }),
@@ -427,7 +430,7 @@ test.describe("adding a company to a Role", () => {
     await expect(row.getByText(companies.status.checking)).toBeVisible();
     // The page follows the check on its own, with no cycle to wait for.
     const pending = await readAutonomousSourcingMemberCompanyEvidence(
-      fixture.noCycleRole.roleId,
+      noCycleRole.roleId,
     );
     await driveMemberConfirmation(pending.companies[0]!.id, {
       kind: "unresolved",
@@ -447,7 +450,8 @@ test.describe("adding a company to a Role", () => {
     }, testInfo) => {
       const typed = `Marl Synthetic ${width}`;
       await page.setViewportSize({ width, height: 700 });
-      await openCompanies(page, fixture.phoneRole);
+      const phone = await fixture.phone();
+      await openCompanies(page, phone.role);
       await expectNoOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `autonomous-sourcing-add-company-closed-${width}`,
@@ -505,10 +509,11 @@ test.describe("adding a company to a Role", () => {
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await openCompanies(page, fixture.phoneRole);
+    const phone = await fixture.phone();
+    await openCompanies(page, phone.role);
     await addButton(page).click();
     await expect(dialogOf(page)).toBeVisible();
-    await nameField(page).fill(fixture.phoneName);
+    await nameField(page).fill(phone.name);
     await nameField(page).press("Enter");
     await expect(dialogSays(page, add.errors.already_listed)).toBeVisible();
     await expectHeadSettled(page);
