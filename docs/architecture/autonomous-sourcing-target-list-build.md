@@ -71,9 +71,10 @@ target.
 ## Agent call
 
 The capability is `autonomous_sourcing_target_companies`. The prompt row is seeded
-inactive, so `private.begin_autonomous_sourcing_target_list_research` answers
-`prompt_unavailable` and the build ends `failed` before any paid call.
-Activation is a later reviewed change. See [ai-platform.md](ai-platform.md).
+inactive and activated by its own data-only migration, which re-checks the model,
+effort and both digests. `private.begin_autonomous_sourcing_target_list_research`
+reads the active row and, when none is active, answers `prompt_unavailable`, so the
+build ends `failed` before any paid call. See [ai-platform.md](ai-platform.md).
 
 The input is the pinned Role Brain and Company Brain text and the job description, each masked for
 personal data and cut on a word boundary. Salary, selling points and the names of the
@@ -185,6 +186,5 @@ beside the list, never a hidden list. `refreshAutonomousSourcingTargetListAction
 
 ## Known gaps
 
-- The prompt row is inactive, so a real build ends `prompt_unavailable`. No migration activates it.
 - A build runs the agent once. A Member's Refresh is the only retry after a provider failure.
 - A cycle that queues an `inputs_changed` build runs on the list it has. The next cycle reads the new list.

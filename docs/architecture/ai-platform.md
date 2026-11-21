@@ -24,7 +24,7 @@ effort. See each adapter for its limits.
 | `reply_classification`                 | `triage/openai-reply-classifier.ts`                   | `runReplyClassification` in `triage/classification.ts`                                                                        | `triage-classification.ts`                             | `classify-reply-v1` (`triage-classification.run.requested.v1`)                                    | `TRIAGE_CLASSIFIER_ENABLED=1` and key.                 |
 | `autonomous_sourcing_persona`          | `autonomous-sourcing/openai-persona-agent.ts`         | `runAutonomousSourcingPersonaStep` in `autonomous-sourcing-persona.ts`                                                        | `autonomous-sourcing-persona.ts`                       | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`)                     | Key and an active row. Activated by migration.         |
 | `autonomous_sourcing_judgement`        | `autonomous-sourcing/openai-profile-judge.ts`         | `runAutonomousSourcingJudgementStep` in `autonomous-sourcing-judgement.ts`                                                    | `autonomous-sourcing-judgement.ts`                     | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`)                     | Key and an active row. Activated by migration.         |
-| `autonomous_sourcing_target_companies` | `autonomous-sourcing/openai-target-company-agent.ts`  | `buildAutonomousTargetCompanyRequest` and `resolveAutonomousTargetCompanyAnswer` in `autonomous-sourcing-target-companies.ts` | `autonomous-sourcing-target-companies.ts`              | `build-autonomous-sourcing-target-list-v1` (`autonomous-sourcing-target-list.build.requested.v1`) | Key and an active row. Seeded inactive.                |
+| `autonomous_sourcing_target_companies` | `autonomous-sourcing/openai-target-company-agent.ts`  | `buildAutonomousTargetCompanyRequest` and `resolveAutonomousTargetCompanyAnswer` in `autonomous-sourcing-target-companies.ts` | `autonomous-sourcing-target-companies.ts`              | `build-autonomous-sourcing-target-list-v1` (`autonomous-sourcing-target-list.build.requested.v1`) | Key and an active row. Activated by migration.         |
 | `triage_submission_note`               | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                                                                                     | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`)                               | Same as classifier.                                    |
 | `triage_reply_draft`                   | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                                                                                             | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                                                       | Same as classifier. Prompt row can be seeded inactive. |
 
@@ -443,9 +443,11 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   data classified with the profile snapshot.
 - `autonomous_sourcing_target_companies` has one version, on `gpt-6-sol` at
   medium effort, seeded inactive by a data-only migration that computes both
-  digests in SQL. `private.begin_autonomous_sourcing_target_list_research` reads the
-  active row, so with no active row a build ends `prompt_unavailable` before any
-  paid call. No migration activates it yet. The answer is validated by
+  digests in SQL and activated by a later migration that re-checks the model,
+  effort and both digests first. `private.begin_autonomous_sourcing_target_list_research`
+  reads the active row, so when none is active a build ends `prompt_unavailable`
+  before any paid call. Retirement is one-way, so that is also where a rollback
+  ends. The answer is validated by
   `resolveAutonomousTargetCompanyAnswer`: it refuses a company on two lists, an
   anti-pattern id that was not sent and a reason that mentions age or gender, and
   never repairs an answer. The build is in
