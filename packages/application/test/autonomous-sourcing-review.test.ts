@@ -8,6 +8,7 @@ import {
   rejectAutonomousSourcingResult,
   type ApproveAutonomousSourcingResultCommand,
   type AutonomousSourcingReviewPort,
+  type AutonomousSourcingReviewQueue,
   type RejectAutonomousSourcingResultCommand,
 } from "../src/index.ts";
 
@@ -32,6 +33,67 @@ describe("autonomous sourcing review", () => {
       actor,
       id(3),
     );
+  });
+
+  it("hands a queue with a drawn judge rejection back as the port read it", async () => {
+    const queue: AutonomousSourcingReviewQueue = {
+      cards: [
+        {
+          antiPatterns: [],
+          company: {
+            domain: null,
+            name: "Aurora Pay",
+            sourceGroup: "mentioned",
+            targetCompanyId: id(5),
+          },
+          cycleNumber: 1,
+          judgedAt: new Date("2026-11-20T06:00:00Z"),
+          mustHaves: [],
+          person: {
+            currentCompanyName: null,
+            currentTitle: null,
+            fullName: "Synthetic Person",
+            headline: null,
+            linkedinUrl: null,
+            location: null,
+            photoUrl: null,
+          },
+          reason: "The profile does not show the required experience.",
+          rejectSample: true,
+          resultId: id(4),
+          search: { personaVersionId: id(6), searchId: id(7) },
+          shownAt: null,
+          verdict: "no",
+        },
+      ],
+      decided: [],
+      summary: {
+        inPipelineCount: 0,
+        maybeCount: 0,
+        rejectSampleCount: 1,
+        strongCount: 0,
+        suppressedCount: 0,
+        truncated: false,
+        waitingCount: 1,
+      },
+    };
+    const result = { outcome: "loaded", queue } as const;
+    const port = {
+      loadAutonomousSourcingReviewQueue: vi.fn().mockResolvedValue(result),
+    } satisfies Pick<
+      AutonomousSourcingReviewPort,
+      "loadAutonomousSourcingReviewQueue"
+    >;
+
+    const loaded = await loadAutonomousSourcingReviewQueue(port, actor, id(3));
+
+    expect(loaded).toBe(result);
+    expect(loaded).toMatchObject({
+      queue: {
+        cards: [{ rejectSample: true, verdict: "no" }],
+        summary: { rejectSampleCount: 1 },
+      },
+    });
   });
 
   it("reads a result's profile through the port", async () => {

@@ -43,6 +43,7 @@ const error = () => new Error("database unavailable");
 const summary = {
   inPipelineCount: 1,
   maybeCount: 0,
+  rejectSampleCount: 0,
   strongCount: 1,
   suppressedCount: 2,
   truncated: false,
@@ -88,6 +89,7 @@ const card = {
     photoUrl: "https://images.example.test/zed.jpg",
   },
   reason: "Meets the first must-have and the second is not stated.",
+  rejectSample: false,
   resultId: ids.result,
   search: { personaVersionId: ids.persona, searchId: ids.search },
   shownAt: null,
@@ -103,7 +105,19 @@ const decidedRejection = {
   fullName: "Ada Byron",
   note: null,
   quickPicks: ["wrong_level"],
+  rejectSample: false,
   resultId: ids.resultTwo,
+};
+/** A person the judge turned away, drawn into the reviewer sample. */
+const drawnCard = {
+  ...card,
+  antiPatterns: [],
+  judgedAt: "2026-11-20T06:30:00.123456+00:00",
+  mustHaves: [card.mustHaves[0]],
+  reason: "The profile does not show payment experience.",
+  rejectSample: true,
+  resultId: ids.resultTwo,
+  verdict: "no",
 };
 const loaded = {
   cardsJson: [card],
@@ -154,8 +168,32 @@ describe("autonomous sourcing review queue read", () => {
       ids.role,
     ]);
     expect(execute.mock.calls[0]?.[0].join("?")).toContain(
-      "private.load_autonomous_sourcing_review_queue(",
+      "private.load_autonomous_sourcing_review_queue_v2(",
     );
+  });
+
+  it("reads a drawn judge rejection after the strong card and counts it", async () => {
+    const { port } = repository([
+      {
+        ...loaded,
+        cardsJson: [card, drawnCard],
+        decidedJson: [{ ...decidedRejection, rejectSample: true }],
+        summaryJson: { ...summary, rejectSampleCount: 1, waitingCount: 2 },
+      },
+    ]);
+    const result = await port.loadAutonomousSourcingReviewQueue(
+      actor,
+      ids.role,
+    );
+    if (result.outcome !== "loaded") throw new Error("expected loaded");
+    expect(
+      result.queue.cards.map((entry) => [entry.verdict, entry.rejectSample]),
+    ).toEqual([
+      ["strong", false],
+      ["no", true],
+    ]);
+    expect(result.queue.summary.rejectSampleCount).toBe(1);
+    expect(result.queue.decided[0]?.rejectSample).toBe(true);
   });
 
   it("reads a link or an image that is not https as absent", async () => {
@@ -328,6 +366,79 @@ describe("autonomous sourcing review queue read", () => {
         {
           ...loaded,
           summaryJson: { ...summary, waitingCount: 3, strongCount: 3 },
+        },
+      ],
+    ],
+    [
+      "a row in the shape of the first queue read",
+      [
+        {
+          ...loaded,
+          cardsJson: [{ ...card, rejectSample: undefined }],
+          decidedJson: [{ ...decidedRejection, rejectSample: undefined }],
+          summaryJson: { ...summary, rejectSampleCount: undefined },
+        },
+      ],
+    ],
+    [
+      "a summary without the drawn count",
+      [
+        {
+          ...loaded,
+          summaryJson: {
+            inPipelineCount: 1,
+            maybeCount: 0,
+            strongCount: 1,
+            suppressedCount: 2,
+            truncated: false,
+            waitingCount: 1,
+          },
+        },
+      ],
+    ],
+    [
+      "a card that is drawn with a verdict other than no",
+      [{ ...loaded, cardsJson: [{ ...card, rejectSample: true }] }],
+    ],
+    [
+      "a no card that is not drawn",
+      [
+        {
+          ...loaded,
+          cardsJson: [{ ...card, verdict: "no" }],
+        },
+      ],
+    ],
+    [
+      "a drawn card before a strong one",
+      [
+        {
+          ...loaded,
+          cardsJson: [drawnCard, { ...card, resultId: ids.result }],
+          summaryJson: { ...summary, rejectSampleCount: 1, waitingCount: 2 },
+        },
+      ],
+    ],
+    [
+      "a drawn count that does not make up the waiting cards",
+      [
+        {
+          ...loaded,
+          cardsJson: [card, drawnCard],
+          summaryJson: { ...summary, rejectSampleCount: 0, waitingCount: 2 },
+        },
+      ],
+    ],
+    [
+      "a drawn count above the waiting cards",
+      [{ ...loaded, summaryJson: { ...summary, rejectSampleCount: 1 } }],
+    ],
+    [
+      "a decision with a drawn flag that is not a boolean",
+      [
+        {
+          ...loaded,
+          decidedJson: [{ ...decidedRejection, rejectSample: "yes" }],
         },
       ],
     ],

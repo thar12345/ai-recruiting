@@ -80,6 +80,7 @@ const summaryKeys = [
   "waitingCount",
   "strongCount",
   "maybeCount",
+  "rejectSampleCount",
   "suppressedCount",
   "inPipelineCount",
   "truncated",
@@ -90,6 +91,7 @@ const cardKeys = [
   "judgedAt",
   "shownAt",
   "verdict",
+  "rejectSample",
   "reason",
   "person",
   "mustHaves",
@@ -125,6 +127,7 @@ const decidedKeys = [
   "decidedByName",
   "fullName",
   "candidacyId",
+  "rejectSample",
   "canApprove",
 ] as const;
 const profileKeys = ["outcome", "profileSchemaVersion", "profileJson"] as const;
@@ -207,12 +210,19 @@ function readSummary(value: unknown): AutonomousSourcingReviewSummary {
   const summary = Object.freeze({
     inPipelineCount: readCount(record.inPipelineCount),
     maybeCount: readCount(record.maybeCount),
+    rejectSampleCount: readCount(record.rejectSampleCount),
     strongCount: readCount(record.strongCount),
     suppressedCount: readCount(record.suppressedCount),
     truncated: readBoolean(record.truncated),
     waitingCount: readCount(record.waitingCount),
   });
-  if (summary.strongCount + summary.maybeCount > summary.waitingCount) fail();
+  // Every waiting card is strong, maybe or a drawn judge rejection.
+  if (
+    summary.strongCount + summary.maybeCount + summary.rejectSampleCount !==
+    summary.waitingCount
+  ) {
+    fail();
+  }
   if (summary.truncated !== summary.waitingCount > maximumCards) fail();
   return summary;
 }
@@ -276,6 +286,10 @@ function readCard(value: unknown): AutonomousSourcingReviewCard {
   const search = readRecord(record.search, searchKeys);
   const domain = readNullableString(company.domain);
   if (domain === "") fail();
+  const verdict = readMember(record.verdict, verdicts);
+  const rejectSample = readBoolean(record.rejectSample);
+  // Only a person the judge turned away is drawn into the sample.
+  if (rejectSample !== (verdict === "no")) fail();
   return Object.freeze({
     antiPatterns: readKeyed(record.antiPatterns, readAntiPattern),
     company: Object.freeze({
@@ -292,6 +306,7 @@ function readCard(value: unknown): AutonomousSourcingReviewCard {
     mustHaves: readKeyed(record.mustHaves, readMustHave),
     person: readPerson(record.person),
     reason: readText(record.reason, 300),
+    rejectSample,
     resultId: readUuid(record.resultId),
     search: Object.freeze({
       personaVersionId: readUuid(search.personaVersionId),
@@ -301,7 +316,7 @@ function readCard(value: unknown): AutonomousSourcingReviewCard {
       record.shownAt === null
         ? null
         : new Date(readTimestampText(record.shownAt)),
-    verdict: readMember(record.verdict, verdicts),
+    verdict,
   });
 }
 
@@ -337,6 +352,7 @@ function readDecided(value: unknown): AutonomousSourcingReviewDecided {
     fullName: readText(record.fullName),
     note,
     quickPicks: readPicks(record.quickPicks),
+    rejectSample: readBoolean(record.rejectSample),
     resultId: readUuid(record.resultId),
   });
 }
@@ -349,6 +365,14 @@ function readQueue(
     fail();
   const cards = row.cardsJson.map(readCard);
   if (new Set(cards.map((card) => card.resultId)).size !== cards.length) fail();
+  // The drawn judge rejections follow every strong and maybe card.
+  const firstDrawn = cards.findIndex((card) => card.rejectSample);
+  if (
+    firstDrawn !== -1 &&
+    cards.slice(firstDrawn).some((card) => !card.rejectSample)
+  ) {
+    fail();
+  }
   // The list holds every waiting card up to its limit.
   if (cards.length !== Math.min(summary.waitingCount, maximumCards)) fail();
   if (
@@ -464,7 +488,7 @@ export function createAutonomousSourcingReviewRepository(
         const rows = await execute`
           select loaded.outcome, loaded.summary_json as "summaryJson",
             loaded.cards_json as "cardsJson", loaded.decided_json as "decidedJson"
-          from private.load_autonomous_sourcing_review_queue(
+          from private.load_autonomous_sourcing_review_queue_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

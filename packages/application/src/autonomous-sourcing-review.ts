@@ -5,7 +5,10 @@
  * opens a normal Ready pool candidacy marked as autonomously sourced after the
  * do-not-contact list and the pipeline are checked at the moment of the decision;
  * a rejection opens none. A decision is never edited, so a changed mind is a new
- * approval that names the rejection it replaces. Nothing here sends anything.
+ * approval that names the rejection it replaces. A few of the people the judge
+ * turned away are drawn into the queue when a cycle ends, so a person it got wrong
+ * can be found; they are cards like the others, marked as drawn. Nothing here
+ * sends anything.
  */
 
 import type {
@@ -61,6 +64,11 @@ export type AutonomousSourcingReviewCard = Readonly<{
   /** Null until a Member first had the card in front of them. */
   shownAt: Date | null;
   verdict: AutonomousSourcingReviewVerdict;
+  /**
+   * True for a person the judge turned away, drawn into the reviewer sample when
+   * the cycle ended. The verdict of such a card is `no`, and only such a card has it.
+   */
+  rejectSample: boolean;
   /** One sentence, as the judge wrote it. */
   reason: string;
   person: AutonomousSourcingReviewPerson;
@@ -81,6 +89,8 @@ export type AutonomousSourcingReviewSummary = Readonly<{
   waitingCount: number;
   strongCount: number;
   maybeCount: number;
+  /** Drawn judge rejections among the waiting cards, listed after the others. */
+  rejectSampleCount: number;
   /** Queued people left out because they are on the do-not-contact list now. */
   suppressedCount: number;
   /** Queued people left out because they are in the pipeline already. */
@@ -100,6 +110,8 @@ export type AutonomousSourcingReviewDecided = Readonly<{
   fullName: string;
   /** The candidacy an approval opened. */
   candidacyId: string | null;
+  /** True when the decision was on a person the judge turned away. */
+  rejectSample: boolean;
   /** True for a rejection that can still be approved. */
   canApprove: boolean;
 }>;
@@ -207,9 +219,10 @@ export type RejectAutonomousSourcingResultResult = Readonly<{
 
 export interface AutonomousSourcingReviewPort {
   /**
-   * The Role's queued results, strong first, with the people left out and counted
-   * when they are suppressed or in the pipeline now, and the last twenty current
-   * decisions. Read live; writes nothing.
+   * The Role's waiting results, strong first, then maybe, then the judge
+   * rejections drawn into the reviewer sample, with the people left out and
+   * counted when they are suppressed or in the pipeline now, and the last twenty
+   * current decisions. Read live; writes nothing.
    */
   loadAutonomousSourcingReviewQueue: (
     actor: AutonomousSourcingActor,
@@ -228,7 +241,7 @@ export interface AutonomousSourcingReviewPort {
     resultId: string,
   ) => Promise<RecordAutonomousSourcingResultShownPortResult>;
   /**
-   * Approves a queued result, or a rejected one the command names, into the
+   * Approves a waiting result, or a rejected one the command names, into the
    * Ready pool in one transaction. Refused, with nothing written, when the person
    * is on the do-not-contact list or in the pipeline at that moment. It sends
    * nothing and writes no campaign, membership or outbox row.
@@ -236,7 +249,7 @@ export interface AutonomousSourcingReviewPort {
   approveAutonomousSourcingResult: (
     command: ApproveAutonomousSourcingResultCommand,
   ) => Promise<ApproveAutonomousSourcingResultResult>;
-  /** Rejects a queued result. Needs a quick pick or a note; opens no candidacy. */
+  /** Rejects a waiting result. Needs a quick pick or a note; opens no candidacy. */
   rejectAutonomousSourcingResult: (
     command: RejectAutonomousSourcingResultCommand,
   ) => Promise<RejectAutonomousSourcingResultResult>;
