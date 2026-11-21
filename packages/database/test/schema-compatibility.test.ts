@@ -825,8 +825,17 @@ describe("schema compatibility", () => {
     // never calls the door and a deployed web build never reads the column, so the
     // ledger floor and the web minimum stay put. The new worker calls the door, so
     // only its minimum moves to this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121160531");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121073846");
+    // The reject sample adds a web read the new web build calls, two defaulted
+    // columns on the immutable policy row, a nullable cycle column, three checks
+    // that hold over every existing row (no deployed writer sets the marker), and
+    // replaced bodies that keep every signature, result shape and outcome set:
+    // the review queue keeps its keys and lists no drawn result, and the cycle
+    // end doors also draw the sample. The only dropped function is a helper no
+    // runtime calls. A deployed worker behaves the same against the earlier
+    // schema, so its minimum and the ledger floor stay put. The web minimum moves
+    // because the new web build needs the read.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121174920");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121174920");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121160531");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });

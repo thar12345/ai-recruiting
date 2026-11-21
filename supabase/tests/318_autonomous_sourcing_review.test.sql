@@ -14,7 +14,7 @@ insert into review_doors (signature, runtime_role) values
   ('private.approve_autonomous_sourcing_result(uuid, uuid, uuid, uuid, uuid, text[], text, integer, uuid, uuid)', 'provena_web'),
   ('private.reject_autonomous_sourcing_result(uuid, uuid, uuid, uuid, text[], text, integer, uuid, uuid)', 'provena_web'),
   ('private.autonomous_sourcing_review_picks_valid(text, text[])', null),
-  ('private.autonomous_sourcing_result_reviewable(text)', null);
+  ('private.autonomous_sourcing_result_reviewable(text, boolean)', null);
 grant select on review_doors to public;
 
 select has_function('private', 'load_autonomous_sourcing_review_queue',
@@ -32,7 +32,7 @@ select has_function('private', 'reject_autonomous_sourcing_result',
 select has_function('private', 'autonomous_sourcing_review_picks_valid',
   array['text', 'text[]'], 'the quick pick helper exists');
 select has_function('private', 'autonomous_sourcing_result_reviewable',
-  array['text'], 'the reviewable helper exists');
+  array['text', 'boolean'], 'the reviewable helper exists');
 
 select is((select pg_catalog.count(*)::integer
   from review_doors as door
@@ -521,10 +521,10 @@ select is(pg_temp.picks('rejected', $$array[['location'], ['other']]$$), 'false'
   'a two-dimensional list is refused');
 select is(pg_temp.picks('rejected', 'null::text[]'), 'false', 'no list at all is refused');
 select is(pg_temp.picks('skipped', 'array[]::text[]'), 'false', 'a decision other than the two is refused');
-select is(pg_temp.q($q$select private.autonomous_sourcing_result_reviewable('queued')::text
-  || private.autonomous_sourcing_result_reviewable('hidden')::text
-  || private.autonomous_sourcing_result_reviewable('approved')::text$q$), 'truefalsefalse',
-  'only a queued result is reviewable');
+select is(pg_temp.q($q$select private.autonomous_sourcing_result_reviewable('queued', false)::text
+  || private.autonomous_sourcing_result_reviewable('hidden', false)::text
+  || private.autonomous_sourcing_result_reviewable('approved', false)::text$q$), 'truefalsefalse',
+  'only a queued result is reviewable when it was not drawn into the reject sample');
 
 -- ---------------------------------------------------------------------------
 -- The tables: each new rule holds in the table itself
