@@ -352,9 +352,7 @@ describe("build autonomous sourcing target list workflow", () => {
     assertNoPersonalData("target list build result", result.result);
     assertNoPersonalData("target list build log records", logged);
     // Every step's own output, from the engine's step list, is clean too.
-    for (const step of result.ctx.steps
-      ? Object.values(result.ctx.steps)
-      : []) {
+    for (const step of await Promise.all(Object.values(result.state))) {
       expect(JSON.stringify(step)).not.toContain(secretCompany);
     }
     expect(logged.map((entry) => entry.message)).toEqual([
@@ -481,7 +479,7 @@ describe("build autonomous sourcing target list workflow", () => {
     const busy = {
       admitExaCompanyLookup: vi
         .fn<Store["admitExaCompanyLookup"]>()
-        .mockResolvedValue({ outcome: "busy", retryAfterMs: 9_999_999 }),
+        .mockResolvedValue({ outcome: "waiting", retryAfterMs: 9_999_999 }),
     };
     db = database(busy);
 
