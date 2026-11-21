@@ -179,6 +179,17 @@ begin
 end
 $autonomous_sourcing_target_companies_prompt_v1$;$block$);
 grant select on seed_block to public;
+
+-- Migration 20261121141532 activates v1 (suite 328). This suite proves the seed
+-- as it left the row, so it returns v1 to its seeded lifecycle inside its own
+-- rolled-back transaction, as suite 315 does for the persona prompt.
+set local role provena_migrator;
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null
+where id = 'a8000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+reset role;
+
 create temporary table prompt_original on commit drop as
   select prompt_template, model_default, capability, activated_at, retired_at
   from app.ai_prompt_versions where id = 'a8000000-0000-4000-8000-000000000001';

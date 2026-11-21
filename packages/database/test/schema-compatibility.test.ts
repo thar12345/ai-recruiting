@@ -815,7 +815,12 @@ describe("schema compatibility", () => {
     // set, the one loosened column is the lookup's target (every row a deployed build
     // writes still has one), the new checks bind columns no deployed writer sets, and
     // no stored value becomes unreadable, so the ledger floor stays put.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121073846");
+    // Activating the reviewed target company prompt changes data only: one
+    // lifecycle timestamp on a row an earlier migration seeded inactive. Both
+    // runtimes already read that row through doors the build head added, and
+    // neither reads anything new, so the ledger floor and both runtime minimums
+    // stay at the build head and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121141532");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121073846");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121073846");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
