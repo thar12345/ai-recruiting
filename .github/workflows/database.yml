@@ -134,6 +134,9 @@ jobs:
       - name: Verify autonomous reject redaction concurrency
         run: pnpm test:autonomous-reject-redaction-concurrency
 
+      - name: Verify autonomous sourcing learnings concurrency
+        run: pnpm test:autonomous-sourcing-learnings-concurrency
+
       - name: Reset after disposable Candidate Review concurrency
         run: pnpm local:setup
 
