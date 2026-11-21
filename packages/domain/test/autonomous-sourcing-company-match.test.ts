@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  matchConfirmedCompany,
+  matchMemberAddedCompany,
   matchMentionedCompany,
   normalizeCompanyMatchText,
   type MentionedCompanyCandidate,
@@ -119,5 +121,129 @@ describe("matchMentionedCompany", () => {
   it("keeps a name that is only legal words so it cannot be emptied", () => {
     expect(matchMentionedCompany("Group", [candidate("Group Inc")])).toBe(0);
     expect(matchMentionedCompany("Inc", [candidate("Inc")])).toBe(0);
+  });
+});
+
+describe("matchMemberAddedCompany", () => {
+  const stripe = { domain: "stripe.com", name: "Stripe" };
+
+  it("takes the first candidate whose website is the requested one", () => {
+    expect(
+      matchMemberAddedCompany(stripe, [
+        candidate("Stripe Labs", "stripelabs.example", "exa-1"),
+        candidate("Something Else", "stripe.com", "exa-2"),
+        candidate("Stripe, Inc.", "stripe.com", "exa-3"),
+      ]),
+    ).toBe(1);
+  });
+
+  it("compares websites as bare hosts", () => {
+    expect(
+      matchMemberAddedCompany({ domain: "stripe.com", name: "Anything" }, [
+        candidate("Stripe", "WWW.Stripe.com"),
+      ]),
+    ).toBe(0);
+  });
+
+  it("confirms a name read in both directions when a website is missing", () => {
+    expect(
+      matchMemberAddedCompany({ domain: null, name: "Stripe" }, [
+        candidate("Stripe, Inc.", "stripe.com"),
+      ]),
+    ).toBe(0);
+    expect(
+      matchMemberAddedCompany(stripe, [candidate("Stripe, Inc.", null)]),
+    ).toBe(0);
+  });
+
+  it("never confirms a longer or a shorter name", () => {
+    expect(
+      matchMemberAddedCompany({ domain: null, name: "Stripe" }, [
+        candidate("Stripe Labs"),
+      ]),
+    ).toBeNull();
+    expect(
+      matchMemberAddedCompany({ domain: null, name: "Google DeepMind" }, [
+        candidate("Google"),
+      ]),
+    ).toBeNull();
+  });
+
+  it("does not confirm a name when both websites are known and differ", () => {
+    expect(
+      matchMemberAddedCompany(stripe, [
+        candidate("Stripe, Inc.", "stripe.example"),
+      ]),
+    ).toBeNull();
+  });
+
+  it("does not choose between two candidates with the same name", () => {
+    expect(
+      matchMemberAddedCompany({ domain: null, name: "Stripe" }, [
+        candidate("Stripe", null, "exa-1"),
+        candidate("Stripe Inc", "stripe.example", "exa-2"),
+      ]),
+    ).toBeNull();
+  });
+
+  it("lets the website decide before an ambiguous name does", () => {
+    expect(
+      matchMemberAddedCompany(stripe, [
+        candidate("Stripe", null, "exa-1"),
+        candidate("Stripe", "stripe.com", "exa-2"),
+      ]),
+    ).toBe(1);
+  });
+
+  it("never matches a name shorter than two characters", () => {
+    expect(
+      matchMemberAddedCompany({ domain: null, name: "X" }, [candidate("X")]),
+    ).toBeNull();
+  });
+
+  it("matches nothing from an empty or unnamed answer", () => {
+    expect(matchMemberAddedCompany(stripe, [])).toBeNull();
+    expect(
+      matchMemberAddedCompany({ domain: null, name: "Stripe" }, [
+        candidate(null, null),
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe("matchConfirmedCompany", () => {
+  it("reads a Role Brain company by the words of its item", () => {
+    const candidates = [candidate("Stripe, Inc.", "stripe.com")];
+    expect(
+      matchConfirmedCompany(
+        { kind: "mentioned", sourceText: "Stripe, payments infrastructure" },
+        candidates,
+      ),
+    ).toBe(
+      matchMentionedCompany("Stripe, payments infrastructure", candidates),
+    );
+    expect(
+      matchConfirmedCompany(
+        { kind: "mentioned", sourceText: "Adyen" },
+        candidates,
+      ),
+    ).toBeNull();
+  });
+
+  it("reads a Member's company by its name and website", () => {
+    const candidates = [candidate("Stripe, Inc.", "stripe.com")];
+    expect(
+      matchConfirmedCompany(
+        { domain: "stripe.com", kind: "member", name: "Payments Co" },
+        candidates,
+      ),
+    ).toBe(0);
+    // An item rule would accept this; a Member's request never does.
+    expect(
+      matchConfirmedCompany(
+        { domain: null, kind: "member", name: "Stripe Labs" },
+        candidates,
+      ),
+    ).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ describe("autonomous sourcing target source groups", () => {
   it("lists the groups in rank order", () => {
     expect([...autonomousSourcingTargetSourceGroups]).toEqual([
       "mentioned",
+      "member",
       "recommended",
       "market",
     ]);

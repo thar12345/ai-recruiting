@@ -1,10 +1,17 @@
+import { employerNameMatches } from "./employer-name-match.ts";
+import { normalizeCompanyWebsiteDomain } from "./company-website-domain.ts";
+
 /**
- * Which company a provider returned for a Role Brain target company item. The item
- * is free text a Member or the Role Brain generator wrote ("Stripe, payments
- * infrastructure"), so the provider's best matches are checked against the words
- * in it: a company counts only when its name, or its domain, is written in the
- * item. A provider result the item does not mention is a guess the engine never
- * searches.
+ * Which company a provider returned for a company the engine must confirm before
+ * it searches it. Exa has no exact company lookup, only a search by meaning, so
+ * confirming is a code rule over the provider's best matches and nothing else.
+ *
+ * A Role Brain target company item is free text a Member or the Role Brain
+ * generator wrote ("Stripe, payments infrastructure"), so a match is checked
+ * against the words in it: a company counts only when its name, or its domain, is
+ * written in the item. A company a Member added names itself, so its website, or
+ * its name read in both directions, decides. A provider result neither accepts is
+ * a guess the engine never searches.
  */
 
 /** Words a company name may end in that a Member leaves out when writing it. */
@@ -132,4 +139,68 @@ export function matchMentionedCompany(
     }
   }
   return null;
+}
+
+function sameDomain(left: string | null, right: string | null): boolean {
+  if (left === null || right === null) return false;
+  const leftDomain = normalizeCompanyWebsiteDomain(left);
+  return (
+    leftDomain !== null && leftDomain === normalizeCompanyWebsiteDomain(right)
+  );
+}
+
+/**
+ * The index of the candidate that is the company a Member added by name and
+ * optional website, or null. In order:
+ * 1. the first candidate, in the order the provider returned them, whose website
+ *    is the requested one (the provider's own aggregator and shortener hosts are
+ *    already read as no website);
+ * 2. otherwise the only candidate whose name matches in both directions, equal
+ *    word for word once legal words are dropped ("Stripe" and "Stripe, Inc.", never
+ *    "Stripe Labs"), and for which at least one side has no website to compare.
+ *    Two such candidates are ambiguous and match nothing;
+ * 3. otherwise null.
+ * A name shorter than two characters never matches, and a candidate with a known
+ * website that differs from a known requested one never matches by name.
+ */
+export function matchMemberAddedCompany(
+  requested: Readonly<{ name: string; domain: string | null }>,
+  candidates: readonly MentionedCompanyCandidate[],
+): number | null {
+  for (const [index, candidate] of candidates.entries()) {
+    if (sameDomain(candidate.domain, requested.domain)) return index;
+  }
+  let found: number | null = null;
+  for (const [index, candidate] of candidates.entries()) {
+    if (
+      candidate.name === null ||
+      !employerNameMatches(candidate.name, requested.name) ||
+      !employerNameMatches(requested.name, candidate.name)
+    ) {
+      continue;
+    }
+    if (candidate.domain !== null && requested.domain !== null) continue;
+    if (found !== null) return null;
+    found = index;
+  }
+  return found;
+}
+
+/** A company the engine confirms with the provider before it is searched. */
+export type AutonomousSourcingCompanyToConfirm =
+  | Readonly<{ kind: "mentioned"; sourceText: string }>
+  | Readonly<{ kind: "member"; name: string; domain: string | null }>;
+
+/**
+ * The one confirmation rule of the engine: a Role Brain company is confirmed by
+ * the words of its item, a Member's by its name and website. The index of the
+ * confirmed candidate, or null.
+ */
+export function matchConfirmedCompany(
+  company: AutonomousSourcingCompanyToConfirm,
+  candidates: readonly MentionedCompanyCandidate[],
+): number | null {
+  return company.kind === "mentioned"
+    ? matchMentionedCompany(company.sourceText, candidates)
+    : matchMemberAddedCompany(company, candidates);
 }

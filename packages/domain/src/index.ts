@@ -906,8 +906,11 @@ export {
 export { resolveCandidateNames } from "./candidate-names.ts";
 export { employerNameMatches } from "./employer-name-match.ts";
 export {
+  matchConfirmedCompany,
+  matchMemberAddedCompany,
   matchMentionedCompany,
   normalizeCompanyMatchText,
+  type AutonomousSourcingCompanyToConfirm,
   type MentionedCompanyCandidate,
 } from "./autonomous-sourcing-company-match.ts";
 export {
