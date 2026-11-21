@@ -1626,3 +1626,356 @@ export async function readAutonomousSourcingExclusionEvidence(
     });
   });
 }
+
+export type AutonomousSourcingAddCompanyFixture = Readonly<{
+  /**
+   * On, with a finished cycle and two queued companies named by the Role Brain.
+   * A story adds a company, then settles its check as confirmed.
+   */
+  confirmRole: AutonomousSourcingRole;
+  confirmNames: readonly [string, string];
+  /** On, with a finished cycle and one queued company, for a check that finds nothing. */
+  notFoundRole: AutonomousSourcingRole;
+  /** On, with a finished cycle and one queued company, for a check a crash interrupted. */
+  uncertainRole: AutonomousSourcingRole;
+  /**
+   * On, with a finished cycle: one queued company, one a Member removed and one
+   * an exclusion covers, so each refusal has a company to name.
+   */
+  refusalRole: AutonomousSourcingRole;
+  refusalNames: Readonly<{
+    excluded: string;
+    listed: string;
+    removed: string;
+  }>;
+  /** On and never run: it has no cycle. */
+  noCycleRole: AutonomousSourcingRole;
+  /** On, with a finished cycle and one queued company, for a phone. */
+  phoneRole: AutonomousSourcingRole;
+  phoneName: string;
+}>;
+
+/**
+ * Six Roles of the shared Company for the Add company stories. Each story adds to
+ * its own Role, because an added company changes the list the next story would
+ * read. The Roles are on and have the rows the worker would leave; the worker's
+ * own doors are driven by `driveMemberConfirmation`, and their pgTAP file proves
+ * them.
+ */
+export async function createAutonomousSourcingAddCompanyFixture(
+  memberId: string,
+): Promise<AutonomousSourcingAddCompanyFixture> {
+  return withMigrator(async (owner) => {
+    sharedCompany ??= insertCompany(owner, memberId, true);
+    const company = await sharedCompany.catch((error: unknown) => {
+      sharedCompany = undefined;
+      throw error;
+    });
+    const newRole = (label: string, names: readonly string[]) =>
+      insertRoleWithListedTargets(
+        owner,
+        memberId,
+        company.companyId,
+        label,
+        names,
+        "completed",
+      );
+
+    const confirmNames = ["Opal Synthetic", "Pewter Synthetic"] as const;
+    const confirm = await newRole("Add Confirm Role", confirmNames);
+    const notFound = await newRole("Add Not Found Role", ["Quartz Synthetic"]);
+    const uncertain = await newRole("Add Uncertain Role", ["Russet Synthetic"]);
+    const phoneName = "Sable Synthetic";
+    const phone = await newRole("Add Phone Role", [phoneName]);
+
+    const refusalNames = Object.freeze({
+      excluded: "Teal Excluded Synthetic",
+      listed: "Umber Synthetic",
+      removed: "Vermilion Synthetic",
+    });
+    const refusal = await newRole("Add Refusal Role", [refusalNames.listed]);
+    await insertListedTarget(owner, refusal.created.roleId, refusal.versionId, {
+      excluded: true,
+      name: refusalNames.removed,
+      ordinal: 2,
+      status: "queued",
+    });
+    await owner.query(
+      `insert into app.autonomous_sourcing_exclusions (
+         role_id, kind, origin, display_name, name_key, created_by_member_id
+       ) values ($1::uuid, 'member_added', 'member', $2::text,
+         private.autonomous_sourcing_company_name_key($2::text), $3::uuid)`,
+      [refusal.created.roleId, refusalNames.excluded, memberId],
+    );
+
+    const noCycle = await insertRole(
+      owner,
+      memberId,
+      company.companyId,
+      "Add No Cycle Role",
+      "active",
+      "approved",
+    );
+    await switchOn(owner, memberId, noCycle.roleId);
+
+    return Object.freeze({
+      confirmNames,
+      confirmRole: confirm.created,
+      noCycleRole: noCycle,
+      notFoundRole: notFound.created,
+      phoneName,
+      phoneRole: phone.created,
+      refusalNames,
+      refusalRole: refusal.created,
+      uncertainRole: uncertain.created,
+    });
+  });
+}
+
+/**
+ * What the worker does with a Member's company check, by its real doors, called as
+ * the migrator: it claims the job, begins the one lookup, and settles it. `resolved`
+ * and `unresolved` are the provider's answer; `interrupted` is a worker that
+ * crashed after it began, whose lease lapsed, so the next claim settles the lookup
+ * as interrupted and the job ends uncertain. The doors are fenced by the claim
+ * they hand out, so a story cannot settle a job it did not claim.
+ */
+export async function driveMemberConfirmation(
+  targetCompanyId: string,
+  answer:
+    | Readonly<{ kind: "resolved"; name: string; domain: string }>
+    | Readonly<{ kind: "unresolved" }>
+    | Readonly<{ kind: "interrupted" }>,
+): Promise<void> {
+  const jobRunId = await withMigrator(async (owner) => {
+    const found = await owner.query<{ id: string }>(
+      `select id from app.job_runs
+        where subject_id = $1::uuid
+          and job_type = 'confirm-autonomous-sourcing-target-company-v1'`,
+      [targetCompanyId],
+    );
+    const id = found.rows[0]?.id;
+    if (id === undefined) throw new Error("The company has no check job");
+    return id;
+  });
+
+  const claim = async (owner: Client) => {
+    const claimed = await owner.query<{ outcome: string; claim_token: string }>(
+      `select outcome, claim_token
+         from private.claim_autonomous_sourcing_target_confirmation($1::uuid)`,
+      [jobRunId],
+    );
+    if (claimed.rows[0]?.outcome !== "claimed") {
+      throw new Error(`The check was not claimed: ${claimed.rows[0]?.outcome}`);
+    }
+    return claimed.rows[0].claim_token;
+  };
+  const begin = async (owner: Client, claimToken: string) => {
+    const begun = await owner.query<{ outcome: string; lookup_id: string }>(
+      `select outcome, lookup_id
+         from private.begin_autonomous_sourcing_target_confirmation(
+           $1::uuid, $2::uuid, null)`,
+      [jobRunId, claimToken],
+    );
+    if (begun.rows[0]?.outcome !== "admitted") {
+      throw new Error(`The lookup was not begun: ${begun.rows[0]?.outcome}`);
+    }
+    return begun.rows[0].lookup_id;
+  };
+  const settle = async (
+    owner: Client,
+    claimToken: string,
+    lookupId: string | null,
+    outcome: string | null,
+    values: Readonly<{
+      domain: string | null;
+      name: string | null;
+      providerCompanyId: string | null;
+      resultCode: string;
+    }>,
+  ) => {
+    const settled = await owner.query<{ outcome: string }>(
+      `select outcome from private.settle_autonomous_sourcing_target_confirmation(
+         $1::uuid, $2::uuid, $3::uuid, $4::text, $5::text, $6::text, $7::text,
+         $8::bigint, $9::boolean, null, $10::text, false)`,
+      [
+        jobRunId,
+        claimToken,
+        lookupId,
+        outcome,
+        values.providerCompanyId,
+        values.name,
+        values.domain,
+        lookupId === null ? null : 7_000,
+        lookupId === null ? null : false,
+        values.resultCode,
+      ],
+    );
+    if (settled.rows[0]?.outcome !== "settled") {
+      throw new Error(`The check was not settled: ${settled.rows[0]?.outcome}`);
+    }
+  };
+
+  if (answer.kind === "interrupted") {
+    await withMigrator(async (owner) => {
+      await begin(owner, await claim(owner));
+    });
+    await withMigrator(async (owner) => {
+      await owner.query(
+        `update app.job_runs
+            set lease_expires_at = pg_catalog.now() - interval '1 second'
+          where id = $1::uuid`,
+        [jobRunId],
+      );
+    });
+    await withMigrator(async (owner) => {
+      await settle(owner, await claim(owner), null, null, {
+        domain: null,
+        name: null,
+        providerCompanyId: null,
+        resultCode: "uncertain",
+      });
+    });
+    return;
+  }
+  await withMigrator(async (owner) => {
+    const claimToken = await claim(owner);
+    const lookupId = await begin(owner, claimToken);
+    await (answer.kind === "resolved"
+      ? settle(owner, claimToken, lookupId, "resolved", {
+          domain: answer.domain,
+          name: answer.name,
+          providerCompanyId: `exa-${targetCompanyId.slice(0, 8)}`,
+          resultCode: "confirmed",
+        })
+      : settle(owner, claimToken, lookupId, "unresolved", {
+          domain: null,
+          name: null,
+          providerCompanyId: null,
+          resultCode: "not_confirmed",
+        }));
+  });
+}
+
+export type AutonomousSourcingMemberCompanyEvidence = Readonly<{
+  /** Each company a Member added to the Role, oldest first. */
+  companies: readonly Readonly<{
+    domain: string | null;
+    id: string;
+    name: string;
+    sourceReason: string | null;
+    status: string;
+    statusReason: string | null;
+  }>[];
+  /** The check jobs of those companies. */
+  jobs: readonly Readonly<{
+    errorCode: string | null;
+    lane: string;
+    status: string;
+    type: string;
+  }>[];
+  /** The keys of the outbox events that asked for those checks, sorted. */
+  eventKeys: readonly (readonly string[])[];
+  /** What the Role's lookups did, with whether each belongs to a cycle. */
+  lookups: readonly Readonly<{
+    costMicroUsd: number | null;
+    hasCycle: boolean;
+    status: string;
+  }>[];
+  /** The audit actions the Member company writes left for the Role, sorted. */
+  auditActions: readonly string[];
+  /** The idempotency records the adds of the Role left. */
+  idempotencyRecords: number;
+}>;
+
+/** What adding a company to a Role wrote, for a story to prove and refusals to leave unchanged. */
+export async function readAutonomousSourcingMemberCompanyEvidence(
+  roleId: string,
+): Promise<AutonomousSourcingMemberCompanyEvidence> {
+  return withMigrator(async (owner) => {
+    const companies = await owner.query<{
+      domain: string | null;
+      id: string;
+      name: string;
+      sourceReason: string | null;
+      status: string;
+      statusReason: string | null;
+    }>(
+      `select target_row.id, target_row.name, target_row.domain, target_row.status,
+              target_row.status_reason as "statusReason",
+              source_row.reason as "sourceReason"
+         from app.autonomous_sourcing_target_companies as target_row
+         left join app.autonomous_sourcing_target_company_sources as source_row
+           on source_row.target_company_id = target_row.id
+          and source_row.source_group = 'member'
+        where target_row.role_id = $1::uuid and target_row.source_group = 'member'
+        order by target_row.created_at, target_row.id`,
+      [roleId],
+    );
+    const jobs = await owner.query<{
+      errorCode: string | null;
+      lane: string;
+      status: string;
+      type: string;
+    }>(
+      `select job_row.job_type as type, job_row.workload_lane as lane,
+              job_row.status::text as status, job_row.error_code as "errorCode"
+         from app.job_runs as job_row
+        where job_row.job_type = 'confirm-autonomous-sourcing-target-company-v1'
+          and job_row.input_json ->> 'roleId' = $1::text
+        order by job_row.created_at, job_row.id`,
+      [roleId],
+    );
+    const events = await owner.query<{ keys: string[] }>(
+      `select array(select key_name from pg_catalog.jsonb_object_keys(
+                outbox_row.payload_json) as key_name order by key_name) as keys
+         from app.outbox_events as outbox_row
+        where outbox_row.event_type =
+              'provena/autonomous-sourcing-target-company.confirm.requested.v1'
+          and outbox_row.payload_json ->> 'roleId' = $1::text
+        order by outbox_row.created_at, outbox_row.id`,
+      [roleId],
+    );
+    const lookups = await owner.query<{
+      cost: string | null;
+      hasCycle: boolean;
+      status: string;
+    }>(
+      `select lookup_row.status, lookup_row.cost_micro_usd::text as cost,
+              (lookup_row.cycle_id is not null) as "hasCycle"
+         from app.autonomous_sourcing_company_lookups as lookup_row
+        where lookup_row.role_id = $1::uuid
+        order by lookup_row.created_at, lookup_row.id`,
+      [roleId],
+    );
+    const audit = await owner.query<{ action: string }>(
+      `select audit_row.action
+         from app.audit_events as audit_row
+        where audit_row.action like 'autonomous_sourcing.target_company_%'
+          and audit_row.after_json ->> 'roleId' = $1::text
+        order by audit_row.action, audit_row.occurred_at`,
+      [roleId],
+    );
+    const idempotency = await owner.query<{ count: string }>(
+      `select count(*)::text as count
+         from app.idempotency_records
+        where scope = 'autonomous_sourcing.target_list:' || $1::text
+          and resource_type = 'autonomous_sourcing_target_company'`,
+      [roleId],
+    );
+    return Object.freeze({
+      auditActions: Object.freeze(audit.rows.map((row) => row.action)),
+      companies: Object.freeze(companies.rows),
+      eventKeys: Object.freeze(events.rows.map((row) => row.keys)),
+      idempotencyRecords: Number(idempotency.rows[0]?.count ?? "0"),
+      jobs: Object.freeze(jobs.rows),
+      lookups: Object.freeze(
+        lookups.rows.map((row) => ({
+          costMicroUsd: row.cost === null ? null : Number(row.cost),
+          hasCycle: row.hasCycle,
+          status: row.status,
+        })),
+      ),
+    });
+  });
+}
