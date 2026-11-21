@@ -2257,6 +2257,16 @@ export function createDatabase(
       }
       return sourcingRun.redactExpiredFilteredProfileSnapshots(...arguments_);
     },
+    redactExpiredAutonomousRejectProfiles: async (
+      ...arguments_: Parameters<
+        SourcingProfileRedactionStore["redactExpiredAutonomousRejectProfiles"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return sourcingRun.redactExpiredAutonomousRejectProfiles(...arguments_);
+    },
     drawSourcingLabelSamples: async (
       ...arguments_: Parameters<
         SourcingLabelSampleStore["drawSourcingLabelSamples"]
