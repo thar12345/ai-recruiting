@@ -846,7 +846,11 @@ describe("schema compatibility", () => {
     // no deployed build reads the new tables, so the ledger floor and the worker
     // minimum stay put. The new web build calls the doors, so only its minimum
     // moves to this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121201241");
+    // The learning agent prompt migration changes data only: one prompt row seeded
+    // inactive that no build reads. No door, table, column, check or grant changes
+    // and no build reads anything new, so the ledger floor and both runtime
+    // minimums stay and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121232126");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121201241");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121181806");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

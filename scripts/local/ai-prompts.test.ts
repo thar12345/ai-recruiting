@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { modelPriceAt } from "@provena/domain";
 import { autonomousSourcingJudgeJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-judgement.js";
+import { autonomousSourcingLearningAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-learning-agent.js";
 import { autonomousSourcingPersonaAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-persona.js";
 import { autonomousSourcingTargetCompanyAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-target-companies.js";
 import {
@@ -43,7 +44,7 @@ test("every reviewed pin runs on a model the shared price table prices", () => {
 });
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 7);
+  assert.equal(reviewedLocalPrompts.length, 8);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -301,6 +302,113 @@ test("the target companies pgTAP suite runs the migration's seed block unchanged
 test("the target companies pin plans as an inactive row to activate and touches no other capability", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "autonomous_sourcing_target_companies",
+  )!;
+  const stored = {
+    ...reviewed,
+    lifecycle: "inactive" as const,
+    schemaJsonHash: reviewed.schemaHash,
+    template: "Reviewed template stays inside the repository boundary",
+  };
+  assert.deepEqual(planReviewedPromptLifecycle([stored], [reviewed]), [
+    {
+      action: "activate",
+      capability: reviewed.capability,
+      promptId: reviewed.id,
+      retirePromptIds: [],
+    },
+  ]);
+});
+
+const learningSeedFile =
+  "20261121232126_autonomous_sourcing_learning_prompt.sql";
+const learningSeedTag = "$autonomous_sourcing_learning_prompt_v1$";
+
+test("the autonomous sourcing learning prompt is pinned to the reviewed inactive seed", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "autonomous_sourcing_learning",
+  )!;
+  assert.equal(reviewed.id, "a9000000-0000-4000-8000-000000000001");
+  assert.equal(reviewed.version, 1);
+  assert.equal(reviewed.provider, "openai");
+  assert.equal(reviewed.model, "gpt-6-sol");
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${learningSeedFile}`, import.meta.url),
+    "utf8",
+  );
+  const block = migration
+    .split(`do ${learningSeedTag}`)[1]
+    ?.split(`${learningSeedTag};`)[0];
+  assert.ok(block);
+  const template = block.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), reviewed.templateHash);
+  // The stored schema is the contracts schema the adapter sends and the code
+  // validates against, and the lifecycle command compares its jsonb text hash.
+  assert.deepEqual(
+    JSON.parse(schema),
+    JSON.parse(JSON.stringify(autonomousSourcingLearningAgentJsonSchema)),
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(block, /model_default is distinct from 'gpt-6-sol'/u);
+  assert.match(block, /reasoning_effort is distinct from 'medium'/u);
+  // Seeded inactive: the insert names no activation column, and nothing in the
+  // migration activates or retires the row.
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+  assert.match(block, /existing\.activated_at is not null/u);
+  assert.doesNotMatch(
+    block.slice(block.indexOf("insert into app.ai_prompt_versions")),
+    /activated_at\s*\)/u,
+  );
+  // The template says what the code enforces, and bars the protected attributes.
+  assert.match(template, /untrusted quoted data/u);
+  assert.match(template, /at least three decisions with the same outcome/u);
+  assert.match(template, /at most 300 characters/u);
+  assert.match(
+    template,
+    /Never mention age, generation, gender, ethnicity, religion, disability, sexual orientation, pregnancy or family status/u,
+  );
+  assert.match(template, /Return only the JSON object the schema describes\./u);
+  // The ledger floor stays: the change is data only and the seed is inactive.
+  assert.match(
+    migration,
+    new RegExp(
+      `values \\('20261121232126', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      "u",
+    ),
+  );
+  assert.ok(learningSeedFile.slice(0, 14) <= MAX_SCHEMA_REVISION);
+  assert.doesNotMatch(
+    migration.replace(/^--.*$/gmu, ""),
+    /create (?:or replace )?function|grant |alter table|create table/iu,
+  );
+});
+
+test("the learning pgTAP suite runs the migration's seed block unchanged", () => {
+  const read = (directory: string, file: string) =>
+    readFileSync(
+      new URL(`../../supabase/${directory}/${file}`, import.meta.url),
+      "utf8",
+    );
+  const migration = read("migrations", learningSeedFile);
+  const start = migration.indexOf(`do ${learningSeedTag}`);
+  const end =
+    migration.indexOf(`${learningSeedTag};`, start) +
+    learningSeedTag.length +
+    1;
+  assert.ok(start > 0 && end > start);
+  // The suite's refusal cases run this exact text, so a changed migration
+  // cannot leave them proving an older block.
+  assert.ok(
+    read("tests", "333_autonomous_sourcing_learning_prompt.test.sql").includes(
+      `insert into seed_block values ($block$${migration.slice(start, end)}$block$);`,
+    ),
+  );
+});
+
+test("the learning pin plans as an inactive row to activate and touches no other capability", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "autonomous_sourcing_learning",
   )!;
   const stored = {
     ...reviewed,
