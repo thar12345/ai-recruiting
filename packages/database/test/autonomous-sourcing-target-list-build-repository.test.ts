@@ -612,6 +612,57 @@ describe("release, complete, fail and dead letter", () => {
     ).rejects.toThrow("database unavailable");
   });
 
+  it("notes the answer's detail as one json document and reads a closed outcome", async () => {
+    const detail = {
+      drops: { name_unusable: 1 },
+      issues: [{ code: "name_unusable", path: "recommended.0" }],
+      kept: null,
+      reason: "output_invalid",
+      received: null,
+      result: "invalid",
+      schemaVersion: 1,
+    } as never;
+    const { execute, port } = repository([{ outcome: "recorded" }]);
+    expect(
+      await port.noteAutonomousSourcingTargetListAnswer({
+        aiRunId: ids.aiRun,
+        buildId: ids.build,
+        detail,
+      }),
+    ).toEqual({ outcome: "recorded" });
+    const values = execute.mock.calls[0]!.slice(1);
+    expect(values).toEqual([ids.build, ids.aiRun, JSON.stringify(detail)]);
+    for (const outcome of ["replayed", "invalid_request", "not_found"]) {
+      expect(
+        await repository([
+          { outcome },
+        ]).port.noteAutonomousSourcingTargetListAnswer({
+          aiRunId: ids.aiRun,
+          buildId: ids.build,
+          detail,
+        }),
+      ).toEqual({ outcome });
+    }
+    await expect(
+      repository([
+        { outcome: "elsewhere" },
+      ]).port.noteAutonomousSourcingTargetListAnswer({
+        aiRunId: ids.aiRun,
+        buildId: ids.build,
+        detail,
+      }),
+    ).rejects.toThrow("database unavailable");
+    const refused = repository([{ outcome: "recorded" }]);
+    await expect(
+      refused.port.noteAutonomousSourcingTargetListAnswer({
+        aiRunId: "nope",
+        buildId: ids.build,
+        detail,
+      }),
+    ).rejects.toThrow("database unavailable");
+    expect(refused.execute).not.toHaveBeenCalled();
+  });
+
   it("completes a build and reads the counts and the cycle's outcome", async () => {
     const { execute, port } = repository([
       {
@@ -783,6 +834,12 @@ describe("runtime guards", () => {
           proposalId: ids.proposal,
           skipReason: null,
         }),
+      () =>
+        database.noteAutonomousSourcingTargetListAnswer({
+          aiRunId: ids.aiRun,
+          buildId: ids.build,
+          detail: {} as never,
+        }),
       () => database.releaseAutonomousSourcingTargetListBuild(command),
       () => database.completeAutonomousSourcingTargetListBuild(command),
       () =>
@@ -796,7 +853,7 @@ describe("runtime guards", () => {
     }
   }
 
-  it("keeps the eight doors to the worker runtime", async () => {
+  it("keeps the nine doors to the worker runtime", async () => {
     for (const runtime of [
       "web",
       "worker-readiness",

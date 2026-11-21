@@ -4487,6 +4487,18 @@ export function createDatabase(
         ...arguments_,
       );
     },
+    noteAutonomousSourcingTargetListAnswer: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingTargetListBuildWorkerPort["noteAutonomousSourcingTargetListAnswer"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingTargetListBuild.noteAutonomousSourcingTargetListAnswer(
+        ...arguments_,
+      );
+    },
     beginAutonomousSourcingProposalLookup: async (
       ...arguments_: Parameters<
         AutonomousSourcingTargetListBuildWorkerPort["beginAutonomousSourcingProposalLookup"]

@@ -816,6 +816,7 @@ function databaseHandle(
     requestAutonomousSourcingTargetListBuild: vi.fn(),
     claimAutonomousSourcingTargetListBuild: vi.fn(),
     beginAutonomousSourcingTargetListResearch: vi.fn(),
+    noteAutonomousSourcingTargetListAnswer: vi.fn(),
     recordAutonomousSourcingTargetListProposals: vi.fn(),
     beginAutonomousSourcingProposalLookup: vi.fn(),
     releaseAutonomousSourcingTargetListBuild: vi.fn(),

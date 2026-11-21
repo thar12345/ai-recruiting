@@ -820,9 +820,14 @@ describe("schema compatibility", () => {
     // runtimes already read that row through doors the build head added, and
     // neither reads anything new, so the ledger floor and both runtime minimums
     // stay at the build head and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121141532");
+    // The answer detail migration adds one worker door and one helper no runtime
+    // calls, and one nullable column no deployed reader selects. A deployed worker
+    // never calls the door and a deployed web build never reads the column, so the
+    // ledger floor and the web minimum stay put. The new worker calls the door, so
+    // only its minimum moves to this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261121160531");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121073846");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121073846");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121160531");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

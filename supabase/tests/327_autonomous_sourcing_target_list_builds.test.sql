@@ -7,7 +7,7 @@
 -- end the build by merging and opening the Role's first cycle. Every acceptance
 -- criterion of the ticket is one of the stories below.
 begin;
-select plan(263);
+select plan(275);
 
 create temporary table bd_doors (signature text primary key, runtime_role text) on commit drop;
 insert into bd_doors (signature, runtime_role) values
@@ -22,6 +22,8 @@ insert into bd_doors (signature, runtime_role) values
   ('private.fail_autonomous_sourcing_target_list_build(uuid, uuid, text)', 'provena_worker'),
   ('private.dead_letter_autonomous_sourcing_target_list_build(uuid)', 'provena_worker'),
   ('private.record_autonomous_sourcing_target_lookup(uuid, text, text, text, text, bigint, boolean, text)', 'provena_worker'),
+  ('private.note_autonomous_sourcing_target_list_answer(uuid, uuid, jsonb)', 'provena_worker'),
+  ('private.autonomous_sourcing_target_list_answer_detail_is_valid(jsonb)', null),
   ('private.set_autonomous_sourcing(uuid, uuid, uuid, boolean, bigint, uuid, uuid)', 'provena_web'),
   ('private.autonomous_sourcing_whole_words(text, integer)', null),
   ('private.autonomous_sourcing_build_reserve_micro_usd()', null),
@@ -456,6 +458,18 @@ begin
     || coalesce(result.exclusions_skipped::text, '-');
 end
 $function$;
+create function pg_temp.note(p_build uuid, p_detail jsonb, p_run uuid default null)
+returns text language plpgsql as $function$
+declare caller text := current_user; result record;
+begin
+  set local role provena_worker;
+  select * into result from private.note_autonomous_sourcing_target_list_answer(
+    p_build, coalesce(p_run, (select ai_run_id from bd_runs where build_id = p_build)),
+    p_detail);
+  execute pg_catalog.format('set local role %I', caller);
+  return result.outcome;
+end
+$function$;
 create function pg_temp.bpl(p_build uuid, p_proposal uuid, p_skip text default null)
 returns text language plpgsql as $function$
 declare caller text := current_user; result record;
@@ -751,6 +765,19 @@ select is(pg_temp.q($q$select private.autonomous_sourcing_whole_words(
 select is(pg_temp.q($q$select private.autonomous_sourcing_whole_words(
   pg_catalog.repeat('x', 1300), 1256)$q$), pg_catalog.repeat('x', 1256), 'a text with no word break is cut at the limit');
 
+-- What became of the answer is written once the call has settled, never before.
+create temporary table bd_note (label text primary key, value text) on commit drop;
+grant all on bd_note to public;
+insert into bd_note values ('detail', '{"schemaVersion": 1, "result": "kept", "reason": null,
+  "received": {"recommended": 7, "clientAffiliates": 1, "antiPatternExclusions": 2},
+  "kept": {"recommended": 7, "clientAffiliates": 1, "antiPatternExclusions": 1},
+  "drops": {"anti_pattern_ref_unknown": 1, "domain_cleared": 0, "entry_malformed": 0,
+    "name_unusable": 0, "over_limit": 0, "reason_unusable": 0, "relation_invalid": 0,
+    "repeated_company": 0},
+  "issues": [{"code": "anti_pattern_ref_unknown", "path": "antiPatternExclusions.1"}]}');
+select is(pg_temp.note(pg_temp.bld(8), (select value::jsonb from bd_note where label = 'detail')),
+  'invalid_request', 'the detail of a call that is still processing is refused');
+
 -- The proposals and their cost are saved before any Exa call.
 select is(pg_temp.count_of(pg_catalog.format($q$select pg_catalog.count(*)::text
   from app.autonomous_sourcing_company_lookups where role_id = %L$q$, pg_temp.tid(800))), 0,
@@ -794,6 +821,42 @@ select is(pg_temp.count_of(pg_catalog.format($q$select pg_catalog.count(*)::text
   'each one has an audit row of identifiers');
 select is(pg_temp.rec(pg_temp.bld(8), 'succeeded', pg_temp.answer()), 'replayed:-:-:-',
   'a second record of the same call is a replay');
+insert into bd_note values ('before', (select build_row.lock_version::text || ':'
+    || build_row.updated_at::text || ':' || build_row.status || ':'
+    || build_row.ai_cost_micro_usd::text
+  from app.autonomous_sourcing_target_list_builds as build_row
+  where build_row.id = pg_temp.bld(8)));
+select is(pg_temp.note(pg_temp.bld(8), (select value::jsonb from bd_note where label = 'detail')),
+  'recorded', 'once the call settled, what became of its answer is recorded');
+select is(pg_temp.q(pg_catalog.format($q$select (build_row.answer_detail_json
+    = (select value::jsonb from bd_note where label = 'detail'))::text
+  from app.autonomous_sourcing_target_list_builds as build_row where build_row.id = %L$q$,
+  pg_temp.bld(8))), 'true', 'and it is stored as it was sent');
+select is(pg_temp.note(pg_temp.bld(8), '{"schemaVersion": 1}'::jsonb), 'invalid_request',
+  'a second note that is not a detail is refused');
+select is(pg_temp.note(pg_temp.bld(8), replace((select value from bd_note where label = 'detail'),
+  '"over_limit": 0', '"over_limit": 3')::jsonb), 'replayed', 'a second detail is a replay');
+select is(pg_temp.q(pg_catalog.format($q$select (build_row.answer_detail_json #>> '{drops,over_limit}')
+  from app.autonomous_sourcing_target_list_builds as build_row where build_row.id = %L$q$,
+  pg_temp.bld(8))), '0', 'and the first write wins');
+select is(pg_temp.note(pg_temp.bld(8), (select value::jsonb from bd_note where label = 'detail'),
+  pg_catalog.gen_random_uuid()), 'not_found', 'a run that is not the build''s is not found');
+select is(pg_temp.note(pg_catalog.gen_random_uuid(),
+  (select value::jsonb from bd_note where label = 'detail'), pg_catalog.gen_random_uuid()),
+  'not_found', 'neither is a build that does not exist');
+select is(pg_temp.note(pg_temp.bld(8), replace((select value from bd_note where label = 'detail'),
+  'antiPatternExclusions.1', 'anti pattern exclusions 1')::jsonb), 'invalid_request',
+  'an issue path that is not made of list names, indexes and field names is refused');
+select is(pg_temp.note(pg_temp.bld(8), ((select value::jsonb from bd_note where label = 'detail')
+  || '{"company": "Acme Payments"}'::jsonb)), 'invalid_request',
+  'a detail with a key of its own is refused, so no text can travel in one');
+select is(pg_temp.note(pg_temp.bld(8), null), 'invalid_request', 'and so is no detail');
+select is(pg_temp.q(pg_catalog.format($q$select build_row.lock_version::text || ':'
+    || build_row.updated_at::text || ':' || build_row.status || ':'
+    || build_row.ai_cost_micro_usd::text
+  from app.autonomous_sourcing_target_list_builds as build_row where build_row.id = %L$q$,
+  pg_temp.bld(8))), (select value from bd_note where label = 'before'),
+  'writing the detail changes no other column of the build');
 select is(pg_temp.rel(pg_temp.bld(8)), 'released', 'the claim is released');
 select is(pg_temp.claim(pg_temp.bld(8)), 'claimed:settled:confirming:7',
   'the next claim finds research settled and the seven names to confirm');

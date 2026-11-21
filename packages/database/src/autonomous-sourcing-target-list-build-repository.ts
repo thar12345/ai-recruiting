@@ -12,6 +12,8 @@ import {
   type CompleteAutonomousSourcingTargetListBuildPortResult,
   type DeadLetterAutonomousSourcingTargetListBuildPortResult,
   type FailAutonomousSourcingTargetListBuildPortResult,
+  type NoteAutonomousSourcingTargetListAnswerCommand,
+  type NoteAutonomousSourcingTargetListAnswerPortResult,
   type RecordAutonomousSourcingTargetListProposalsCommand,
   type RecordAutonomousSourcingTargetListProposalsPortResult,
   type ReleaseAutonomousSourcingTargetListBuildPortResult,
@@ -411,6 +413,20 @@ function readBeginLookup(
   return Object.freeze({ outcome });
 }
 
+function readNote(
+  value: unknown,
+): NoteAutonomousSourcingTargetListAnswerPortResult {
+  const row = readSingleRow(value, ["outcome"]);
+  return Object.freeze({
+    outcome: readMember(row.outcome, [
+      "recorded",
+      "replayed",
+      "invalid_request",
+      "not_found",
+    ] as const),
+  });
+}
+
 function readRelease(
   value: unknown,
 ): ReleaseAutonomousSourcingTargetListBuildPortResult {
@@ -643,6 +659,20 @@ export function createAutonomousSourcingTargetListBuildWorkerRepository(
             ${operands.costStatus}::pg_catalog.text) as recorded
         `;
         return readRecordResult(rows);
+      }),
+    noteAutonomousSourcingTargetListAnswer: (
+      command: NoteAutonomousSourcingTargetListAnswerCommand,
+    ) =>
+      run(async () => {
+        const buildId = requireUuid(command.buildId);
+        const aiRunId = requireUuid(command.aiRunId);
+        const rows = await execute`
+          select noted.outcome
+          from private.note_autonomous_sourcing_target_list_answer(
+            ${buildId}::pg_catalog.uuid, ${aiRunId}::pg_catalog.uuid,
+            ${JSON.stringify(command.detail)}::pg_catalog.jsonb) as noted
+        `;
+        return readNote(rows);
       }),
     beginAutonomousSourcingProposalLookup: (
       command: BeginAutonomousSourcingProposalLookupCommand,
