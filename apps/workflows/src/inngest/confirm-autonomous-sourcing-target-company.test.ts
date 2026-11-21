@@ -458,8 +458,10 @@ describe("confirm autonomous sourcing target company workflow", () => {
         fn as unknown as { opts: { onFailure: FailureHandler } }
       ).opts.onFailure;
       const steps: string[] = [];
-      const sleepUntil = vi.fn(async (id: string, _date: Date) => {
+      const wakeTimes: Date[] = [];
+      const sleepUntil = vi.fn(async (id: string, date: Date) => {
         steps.push(id);
+        wakeTimes.push(date);
       });
       return {
         run: () =>
@@ -475,6 +477,7 @@ describe("confirm autonomous sourcing target company workflow", () => {
           }),
         sleepUntil,
         steps,
+        wakeTimes,
       };
     }
 
@@ -509,9 +512,7 @@ describe("confirm autonomous sourcing target company workflow", () => {
         "wait-for-autonomous-sourcing-target-confirmation-lease",
         "dead-letter-autonomous-sourcing-target-confirmation-after-lease-1",
       ]);
-      expect(handler.sleepUntil.mock.calls[0]![1]).toEqual(
-        new Date("2026-11-21T12:11:01.000Z"),
-      );
+      expect(handler.wakeTimes).toEqual([new Date("2026-11-21T12:11:01.000Z")]);
     });
 
     it("touches no job when the envelope no longer parses", async () => {
