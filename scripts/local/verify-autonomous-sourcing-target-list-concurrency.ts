@@ -9,8 +9,10 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * Role exclusion list: two Members editing one company from the same page, a
  * removal and a worker marking the company's search dispatched in either order, a
  * removal and the search stage planning its searches, an exclusion against the same
- * worker doors and the lookup, and two Members excluding one name. Every block is
- * proven with pg_blocking_pids, never with a sleep.
+ * worker doors and the lookup, and two Members excluding one name. It also proves
+ * the races of a Member adding a company: two Members adding one name, a removal
+ * against the check's begin door, and the check's begin door against a second claim of
+ * the same job. Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -833,6 +835,207 @@ async function twoExclusions(
   assert.equal(rows.rows[0]?.rows, 1);
 }
 
+const addCompanySql =
+  "select outcome, target_company_id, job_run_id, existing_target_company_id from private.add_autonomous_sourcing_target_company($1::uuid,$2::uuid,$3::uuid,$4::text,null,$5::uuid,$6::uuid)";
+const claimConfirmationSql =
+  "select outcome, claim_token from private.claim_autonomous_sourcing_target_confirmation($1::uuid)";
+const beginConfirmationSql =
+  "select outcome, lookup_id from private.begin_autonomous_sourcing_target_confirmation($1::uuid,$2::uuid,null)";
+
+/** A Member adds a company through the door and the worker claims its check. */
+async function addCompany(
+  owner: Client,
+  person: Person,
+  cycle: Cycle,
+  name: string,
+) {
+  const added = await as<{
+    outcome: string;
+    target_company_id: string;
+    job_run_id: string;
+  }>(owner, "provena_web", addCompanySql, addArguments(person, cycle, name));
+  assert.equal(added.rows[0]?.outcome, "requested");
+  const claimed = await as<{ outcome: string; claim_token: string }>(
+    owner,
+    "provena_worker",
+    claimConfirmationSql,
+    [added.rows[0]?.job_run_id],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  return {
+    claimToken: claimed.rows[0]!.claim_token,
+    jobRunId: added.rows[0]!.job_run_id,
+    targetId: added.rows[0]!.target_company_id,
+  };
+}
+
+/**
+ * Two Members add the same name from the same page. The Role lock serializes them:
+ * the second waits behind the first, then is told the company is already listed and
+ * names the first's company, and one Member company exists.
+ */
+async function twoAdds(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(owner, world, "two-adds");
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const added = await first.query(
+    addCompanySql,
+    addArguments(world.first, cycle, "Partner Analytics"),
+  );
+  assert.equal(added.rows[0]?.outcome, "requested");
+
+  await second.query("begin");
+  await second.query("set local role provena_web");
+  const waiting = second.query(
+    addCompanySql,
+    addArguments(world.second, cycle, "partner analytics"),
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const repeated = await waiting;
+  await second.query("commit");
+  assert.equal(repeated.rows[0]?.outcome, "already_listed");
+  assert.equal(
+    repeated.rows[0]?.existing_target_company_id,
+    added.rows[0]?.target_company_id,
+  );
+  const rows = await as<{ rows: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as rows from app.autonomous_sourcing_target_companies where role_id=$1::uuid and source_group='member'",
+    [cycle.roleId],
+  );
+  assert.equal(rows.rows[0]?.rows, 1);
+}
+
+/**
+ * A Member removes the company while the worker is about to begin its check's
+ * lookup, the first thing paid for: the begin waits behind the removal, then is
+ * refused, and no lookup row is written.
+ */
+async function removeBeforeConfirmation(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(
+    owner,
+    world,
+    "remove-confirmation",
+    "lookups",
+  );
+  const company = await addCompany(
+    owner,
+    world.first,
+    cycle,
+    "Removed Analytics",
+  );
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const removed = await first.query(
+    removeSql,
+    editArguments(world.first, cycle, company.targetId, 0),
+  );
+  assert.equal(removed.rows[0]?.outcome, "removed");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{ outcome: string; lookup_id: string | null }>(
+    beginConfirmationSql,
+    [company.jobRunId, company.claimToken],
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const begun = await waiting;
+  await second.query("commit");
+  assert.equal(begun.rows[0]?.outcome, "target_removed");
+  assert.equal(begun.rows[0]?.lookup_id, null);
+  const lookups = await as<{ lookups: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as lookups from app.autonomous_sourcing_company_lookups where target_company_id=$1::uuid",
+    [company.targetId],
+  );
+  assert.equal(lookups.rows[0]?.lookups, 0);
+}
+
+/**
+ * The begin door holds the job run while it writes the lookup that fences the paid
+ * call; a second claim of the same job waits behind it, then finds the lease live
+ * and is told it is busy, so one job never has two workers.
+ */
+async function claimDuringBegin(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const cycle = await createCycle(owner, world, "claim-begin", "lookups");
+  const company = await addCompany(
+    owner,
+    world.first,
+    cycle,
+    "Fenced Analytics",
+  );
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const begun = await first.query(beginConfirmationSql, [
+    company.jobRunId,
+    company.claimToken,
+  ]);
+  assert.equal(begun.rows[0]?.outcome, "admitted");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{ outcome: string; claim_token: string | null }>(
+    claimConfirmationSql,
+    [company.jobRunId],
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const claimed = await waiting;
+  await second.query("commit");
+  assert.equal(claimed.rows[0]?.outcome, "busy");
+  assert.equal(claimed.rows[0]?.claim_token, null);
+  const lookups = await as<{ lookups: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as lookups from app.autonomous_sourcing_company_lookups where target_company_id=$1::uuid",
+    [company.targetId],
+  );
+  assert.equal(lookups.rows[0]?.lookups, 1);
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -855,6 +1058,9 @@ async function main() {
     await excludeBeforePlanning(owner, first, second, world);
     await excludeBeforeLookup(owner, first, second, world);
     await twoExclusions(owner, first, second, world);
+    await twoAdds(owner, first, second, world);
+    await removeBeforeConfirmation(owner, first, second, world);
+    await claimDuringBegin(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
