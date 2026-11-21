@@ -85,10 +85,11 @@ lease is live, and otherwise settles what a lapsed lease left in flight. The fir
 claim plans once and sets `personas_planned_at`.
 
 - Targets are `queued`, not removed, not covered by an active Role exclusion, and
-  either not `mentioned` or pinned to the cycle's Role Brain version. They keep the order of
+  either not `mentioned` or pinned to the cycle's Role Brain version, so a confirmed company a
+  Member added is planned and one still pending or not found is not. They keep the order of
   `private.autonomous_sourcing_target_order`, the order the Companies page shows:
-  pinned companies first by when they were pinned, then by group, place in the
-  group and id, with removed and excluded companies last. The first
+  pinned companies first by when they were pinned, then by group (`mentioned`, `member`,
+  `recommended`, `market`), place in the group and id, with removed and excluded companies last. The first
   `companies_per_cycle` of the pinned policy are planned, so a removed or excluded
   company is never planned and uses no slot. An exclusion made later settles the
   company's `pending` persona as `not_reached`; see

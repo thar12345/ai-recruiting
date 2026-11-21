@@ -56,6 +56,7 @@ ends after the judging. The switch, the engine tables and the policy row are in
 | Cycle panel     | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-cycle-panel.tsx`                                                                                                                                 |
 | Company list    | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-company-list.tsx`                                                                                                                                |
 | Exa lookup port | `packages/application/src/sourcing-company-lookup-port.ts`, composed in `apps/workflows/src/lib/exa-sourcing-search.ts`                                                                                                    |
+| Shared step     | `packages/application/src/autonomous-sourcing-company-confirmation.ts`, also run for a Member's added company                                                                                                              |
 
 ## Start blockers
 
@@ -89,7 +90,7 @@ request cannot race a switch-off. A unique violation on
 | `app.autonomous_sourcing_cycles`                 | `role_brain_version_id`, `job_run_id` (unique), `stop_reason`, set only on a `completed` cycle, and `personas_planned_at`.                                                                                                                                      |
 | `app.autonomous_sourcing_target_companies`       | `source_text`, `source_key`, `mentioned_in_role_brain_version_id` and `status_reason`. A mentioned company has all three source columns, and no other group has any. `pinned_at`, `removed_at` and the Member who made each, set only by the target edit doors. |
 | `app.autonomous_sourcing_target_company_sources` | One row per target company and group that lists it: `source_group`, the `reason` shown, the `ordinal` within the group and `last_seen_at`. A mentioned row points at its Role Brain item and no other group does.                                               |
-| `app.autonomous_sourcing_company_lookups`        | One row per intent to look a company up. Status `dispatching`, `resolved`, `unresolved`, `failed`, `ambiguous`, `interrupted` or `not_sent`. Carries cost and a closed code.                                                                                    |
+| `app.autonomous_sourcing_company_lookups`        | One row per intent to look a company up. Status `dispatching`, `resolved`, `unresolved`, `failed`, `ambiguous`, `interrupted` or `not_sent`. Carries cost and a closed code. `cycle_id` is null for a Member company's check.                                   |
 | `app.job_runs`                                   | `job_runs_autonomous_sourcing_cycle_shape_check`: bulk lane, subject `autonomous_sourcing_cycle`, one attempt, an outbox event, a claim token exactly while `processing`.                                                                                       |
 
 `status_reason` is `no_match`, `lookup_failed`, `lookup_ambiguous`,
@@ -172,7 +173,9 @@ version, and every company of another group. With no cycle the list is empty.
 ## Lookup fence
 
 `runAutonomousSourcingTargetStep` in `packages/application/src/autonomous-sourcing-cycle.ts`
-handles each company in this order.
+handles each company through `confirmAutonomousSourcingTargetCompany`, the step a Member's
+added company shares ([autonomous-sourcing-member-companies.md](autonomous-sourcing-member-companies.md)),
+in this order.
 
 1. Text that mentions age or gender (`textMentionsProtectedAttribute`) is never
    sent. The begin door marks the company `not_found` with `query_refused`.
@@ -225,7 +228,8 @@ entitlement calls `private.fail_autonomous_sourcing_cycle`, which fails the cycl
   `autonomous_sourcing_settings.monthly_cap_micro_usd`, else the policy's
   `monthly_role_cap_micro_usd`.
 - `private.autonomous_sourcing_month_spend_micro_usd` sums the Role's cycle costs
-  by `created_at` in the current UTC month.
+  by `created_at` in the current UTC month, and the cost of the lookups that belong
+  to no cycle (a Member's company checks).
 
 ## Ending a cycle
 
