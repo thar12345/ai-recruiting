@@ -433,6 +433,31 @@ export type AutonomousSourcingTargetCompanyConfirmRequestedEnvelope = z.infer<
   typeof autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema
 >;
 
+export const autonomousSourcingTargetListBuildRequestedEventName =
+  "provena/autonomous-sourcing-target-list.build.requested.v1" as const;
+
+/**
+ * `private.queue_autonomous_sourcing_target_list_build` is the producer for this
+ * event, for a switch-on, a Refresh and a change of the Role's inputs. `recordId`
+ * is the `app.autonomous_sourcing_target_list_builds.id`; the Role Brain, the
+ * Company Brain, the job description and every company name stay off this
+ * envelope and are reloaded from the pinned build row in the claim.
+ */
+export const autonomousSourcingTargetListBuildRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.uuid(),
+      outboxEventId: z.uuid(),
+      roleId: z.uuid(),
+    })
+    .strict();
+
+export type AutonomousSourcingTargetListBuildRequestedEnvelope = z.infer<
+  typeof autonomousSourcingTargetListBuildRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -643,6 +668,11 @@ const outboxEventRegistrySource = {
   [autonomousSourcingTargetCompanyConfirmRequestedEventName]: Object.freeze({
     lane: "interactive",
     schema: autonomousSourcingTargetCompanyConfirmRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [autonomousSourcingTargetListBuildRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: autonomousSourcingTargetListBuildRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   "provena/campaign-copy.draft.requested.v1": Object.freeze({
