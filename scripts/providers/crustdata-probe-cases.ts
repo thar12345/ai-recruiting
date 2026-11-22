@@ -168,19 +168,23 @@ const identifyBody = (...matches: ReturnType<typeof candidate>[]) => [
 const freeIdentify = (...matches: ReturnType<typeof candidate>[]) =>
   jsonWire(identifyBody(...matches), 200, { "x-credits-used": "0" });
 const historyDates = ["2020-01-06", "2020-01-13", "2020-01-27", "2025-01-06"];
+// The documented shape: matched_on is a string, and with fields ["headcount"]
+// company_data holds the id and headcount but no basic_info.
 const enrichBody = (
   dates: readonly string[] = historyDates,
   id = companyId,
+  matchedOn: unknown = String(id),
 ) => [
   {
-    matched_on: id,
+    matched_on: matchedOn,
     match_type: "crustdata_company_id",
     matches: [
       {
+        confidence_score: 1,
         company_data: {
-          basic_info: { name: companyName },
           crustdata_company_id: id,
           headcount: {
+            source: companyName,
             timeseries: dates.map((date, index) => ({
               date,
               employee_count: 10 + index,
@@ -191,11 +195,18 @@ const enrichBody = (
     ],
   },
 ];
-const paidEnrich = (credits = "2", dates?: readonly string[], id?: number) =>
-  jsonWire(enrichBody(dates, id), 200, {
+const paidEnrich = (
+  credits = "2",
+  dates?: readonly string[],
+  id?: number,
+  matchedOn?: unknown,
+) =>
+  jsonWire(enrichBody(dates, id, matchedOn), 200, {
     "x-credits-used": credits,
     "x-request-id": requestId,
   });
+const byteLength = (value: unknown) =>
+  new TextEncoder().encode(JSON.stringify(value)).byteLength;
 function assertNoCompanyLeak(result: unknown) {
   const text = JSON.stringify(result);
   for (const secret of [
@@ -207,6 +218,7 @@ function assertNoCompanyLeak(result: unknown) {
     key,
     requestId,
     ...industryNames,
+    "Private Key Canary",
   ])
     assert.equal(text.includes(secret), false);
 }
@@ -546,6 +558,17 @@ async function runSyntheticCases() {
         httpStatus: 200,
         creditsUsedMilli: 2000,
         envelopeAccepted: true,
+        diagnostics: {
+          contentTypeJson: true,
+          responseBytes: byteLength(enrichBody()),
+          byteLimitExceeded: false,
+          topLevelKind: "array",
+          entryCount: 1,
+          matchedOnKind: "string",
+          matchCount: 1,
+          companyDataKeys: ["crustdata_company_id", "headcount"],
+          timeseriesPresent: true,
+        },
         pointCount: 4,
         firstObservedOn: "2020-01-06",
         lastObservedOn: "2025-01-06",
@@ -895,6 +918,201 @@ async function runSyntheticCases() {
     assert.equal(result.report.companyHistory?.domainGiven, true);
     assert.equal(h.calls.length, 0);
     assertNoCompanyLeak(result);
+  }
+  // Company history diagnostics: every 2xx path reports what the answer looked
+  // like, as counts, kinds and field names only.
+  {
+    const diagnosed = (
+      contentTypeJson: boolean,
+      responseBytes: number | null,
+      shape: Record<string, unknown> = {},
+    ) => ({
+      contentTypeJson,
+      responseBytes,
+      byteLimitExceeded: false,
+      topLevelKind: "unreadable",
+      entryCount: null,
+      matchedOnKind: null,
+      matchCount: null,
+      companyDataKeys: [],
+      timeseriesPresent: false,
+      ...shape,
+    });
+    const rejectedEntry = (matchedOn?: unknown) => ({
+      ...(matchedOn === undefined ? {} : { matched_on: matchedOn }),
+      matches: [{ company_data: { crustdata_company_id: companyId } }],
+    });
+    const gapBody = [
+      {
+        matched_on: "900101",
+        matches: [
+          {
+            company_data: {
+              crustdata_company_id: companyId,
+              "Private Key Canary": 1,
+              ["k".repeat(65)]: 1,
+              headcount: { total: 1 },
+            },
+          },
+        ],
+      },
+    ];
+    const overrunChunk = new Uint8Array(1024 * 1024);
+    const overrun = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let index = 0; index < 4; index += 1)
+          controller.enqueue(overrunChunk);
+        controller.enqueue(new Uint8Array(1));
+        controller.close();
+      },
+    });
+    for (const [reply, code, diagnostics] of [
+      [
+        paidEnrich("2", undefined, undefined, 900101),
+        "company_history_observed_no_repeat",
+        diagnosed(true, byteLength(enrichBody(undefined, companyId, 900101)), {
+          topLevelKind: "array",
+          entryCount: 1,
+          matchedOnKind: "number",
+          matchCount: 1,
+          companyDataKeys: ["crustdata_company_id", "headcount"],
+          timeseriesPresent: true,
+        }),
+      ],
+      [
+        jsonWire({}, 200, { "x-credits-used": "2" }),
+        "possible_spend_no_repeat",
+        diagnosed(true, 2, { topLevelKind: "object" }),
+      ],
+      [
+        jsonWire("text", 200, { "x-credits-used": "2" }),
+        "possible_spend_no_repeat",
+        diagnosed(true, 6, { topLevelKind: "other" }),
+      ],
+      [
+        jsonWire([], 200, { "x-credits-used": "2" }),
+        "possible_spend_no_repeat",
+        diagnosed(true, 2, { topLevelKind: "array", entryCount: 0 }),
+      ],
+      [
+        jsonWire([rejectedEntry("900999")], 200, { "x-credits-used": "2" }),
+        "possible_spend_no_repeat",
+        diagnosed(true, byteLength([rejectedEntry("900999")]), {
+          topLevelKind: "array",
+          entryCount: 1,
+          matchedOnKind: "string",
+          matchCount: 1,
+          companyDataKeys: ["crustdata_company_id"],
+        }),
+      ],
+      [
+        jsonWire([rejectedEntry({ nested: 1 })], 200, {
+          "x-credits-used": "2",
+        }),
+        "possible_spend_no_repeat",
+        diagnosed(true, byteLength([rejectedEntry({ nested: 1 })]), {
+          topLevelKind: "array",
+          entryCount: 1,
+          matchedOnKind: "other",
+          matchCount: 1,
+          companyDataKeys: ["crustdata_company_id"],
+        }),
+      ],
+      [
+        jsonWire([rejectedEntry(), rejectedEntry("900101")], 200, {
+          "x-credits-used": "2",
+        }),
+        "possible_spend_no_repeat",
+        diagnosed(
+          true,
+          byteLength([rejectedEntry(), rejectedEntry("900101")]),
+          {
+            topLevelKind: "array",
+            entryCount: 2,
+            matchedOnKind: "absent",
+            matchCount: 1,
+            companyDataKeys: ["crustdata_company_id"],
+          },
+        ),
+      ],
+      [
+        jsonWire(gapBody, 200, { "x-credits-used": "2" }),
+        "company_history_observed_with_gaps_no_repeat",
+        diagnosed(true, byteLength(gapBody), {
+          topLevelKind: "array",
+          entryCount: 1,
+          matchedOnKind: "string",
+          matchCount: 1,
+          companyDataKeys: ["crustdata_company_id", "headcount"],
+          timeseriesPresent: false,
+        }),
+      ],
+      [
+        new Response("not json", {
+          status: 200,
+          headers: { "x-credits-used": "2" },
+        }),
+        "possible_spend_no_repeat",
+        diagnosed(false, null),
+      ],
+      [
+        new Response("{", {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-credits-used": "2",
+          },
+        }),
+        "possible_spend_no_repeat",
+        diagnosed(true, 1),
+      ],
+      [
+        new Response(overrun, {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-credits-used": "2",
+          },
+        }),
+        "possible_spend_no_repeat",
+        diagnosed(true, 4 * 1024 * 1024 + 1, { byteLimitExceeded: true }),
+      ],
+    ] as const) {
+      const h = harness([
+        jsonWire(companyPermission()),
+        freeIdentify(candidate(companyId, 1)),
+        reply,
+      ]);
+      const result = await runCrustDataProbe(companyRequest, h.dependencies);
+      assert.equal(result.report.code, code);
+      const observed = result.report.companyHistory?.enrich?.diagnostics;
+      // The accepted-with-gaps case has no credit header, so its size is the
+      // body's own: compare everything but that one number there.
+      assert.deepEqual(
+        diagnostics.responseBytes === null && observed?.contentTypeJson === true
+          ? { ...observed, responseBytes: null }
+          : observed,
+        diagnostics,
+      );
+      assert.equal(typeof observed?.contentTypeJson, "boolean");
+      assertNoCompanyLeak(result);
+    }
+  }
+  // Diagnostics stay null when no 2xx answer was read.
+  for (const reply of [
+    jsonWire({}, 404),
+    jsonWire({}, 503),
+    Object.assign(new Error("private transport canary"), {
+      name: "TimeoutError",
+    }),
+  ]) {
+    const h = harness([
+      jsonWire(companyPermission()),
+      freeIdentify(candidate(companyId, 1)),
+      reply,
+    ]);
+    const result = await runCrustDataProbe(companyRequest, h.dependencies);
+    assert.equal(result.report.companyHistory?.enrich?.diagnostics, null);
   }
 }
 void runSyntheticCases();

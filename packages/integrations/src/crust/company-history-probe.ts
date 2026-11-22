@@ -75,6 +75,29 @@ export type CrustCompanyHistoryIdentifyOutcome = Readonly<{
   industryCount: number | null;
 }>;
 
+/**
+ * What a 2xx enrich answer looked like, as booleans, counts and schema field
+ * names only. It exists so a refused envelope can be explained without keeping
+ * the body: no value, name, domain or id from the answer is in it.
+ */
+export type CrustCompanyHistoryResponseDiagnostics = Readonly<{
+  contentTypeJson: boolean;
+  /** Bytes read before the body ended or the limit tripped; null when no
+   * read was attempted. */
+  responseBytes: number | null;
+  byteLimitExceeded: boolean;
+  topLevelKind: "array" | "object" | "other" | "unreadable";
+  entryCount: number | null;
+  /** The first entry's `matched_on`; null when there is no first entry. */
+  matchedOnKind: "string" | "number" | "other" | "absent" | null;
+  /** The first entry's `matches` length. */
+  matchCount: number | null;
+  /** Sorted top-level keys of the first match's `company_data`, at most 30,
+   * each lowercase snake case of at most 64 characters. */
+  companyDataKeys: readonly string[];
+  timeseriesPresent: boolean;
+}>;
+
 export type CrustCompanyHistoryFetchOutcome = Readonly<{
   outcome: "accepted" | "failed" | "ambiguous";
   errorCode:
@@ -84,6 +107,8 @@ export type CrustCompanyHistoryFetchOutcome = Readonly<{
   httpStatus: number | null;
   creditsUsedMilli: number | null;
   envelopeAccepted: boolean;
+  /** Null unless a 2xx answer was received. */
+  diagnostics: CrustCompanyHistoryResponseDiagnostics | null;
   points: readonly CompanyEnrichHeadcountPoint[];
 }>;
 
@@ -140,6 +165,65 @@ function isJson(response: Response): boolean {
   );
 }
 
+const companyDataKeyLimit = 30;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function diagnoseBody(
+  base: Pick<
+    CrustCompanyHistoryResponseDiagnostics,
+    "contentTypeJson" | "responseBytes" | "byteLimitExceeded"
+  >,
+  body: unknown,
+): CrustCompanyHistoryResponseDiagnostics {
+  const entries = Array.isArray(body) ? body : null;
+  const first = asRecord(entries?.[0]);
+  const matches = first === null ? undefined : first.matches;
+  const matchedOn = first === null ? undefined : first.matched_on;
+  const companyData = asRecord(
+    asRecord(Array.isArray(matches) ? matches[0] : null)?.company_data,
+  );
+  return Object.freeze({
+    ...base,
+    topLevelKind:
+      entries !== null ? "array" : asRecord(body) !== null ? "object" : "other",
+    entryCount: entries?.length ?? null,
+    matchedOnKind:
+      first === null
+        ? null
+        : matchedOn === undefined
+          ? "absent"
+          : typeof matchedOn === "string"
+            ? "string"
+            : typeof matchedOn === "number"
+              ? "number"
+              : "other",
+    matchCount: Array.isArray(matches) ? matches.length : null,
+    companyDataKeys: Object.freeze(
+      Object.keys(companyData ?? {})
+        .filter((key) => key.length <= 64 && /^[a-z0-9_]+$/u.test(key))
+        .sort()
+        .slice(0, companyDataKeyLimit),
+    ),
+    timeseriesPresent: Array.isArray(
+      asRecord(companyData?.headcount)?.timeseries,
+    ),
+  });
+}
+
+const unreadableBody = Object.freeze({
+  topLevelKind: "unreadable" as const,
+  entryCount: null,
+  matchedOnKind: null,
+  matchCount: null,
+  companyDataKeys: Object.freeze([]),
+  timeseriesPresent: false,
+});
+
 const unavailableProbe: CrustCompanyHistoryProbePort = Object.freeze({
   readEndpointAccess: async () => ({
     outcome: "failed" as const,
@@ -165,6 +249,7 @@ const unavailableProbe: CrustCompanyHistoryProbePort = Object.freeze({
     httpStatus: null,
     creditsUsedMilli: null,
     envelopeAccepted: false,
+    diagnostics: null,
     points: [],
   }),
 });
@@ -332,6 +417,7 @@ export function createCrustCompanyHistoryProbe(
         httpStatus: null,
         creditsUsedMilli: null,
         envelopeAccepted: false,
+        diagnostics: null,
         points: [],
       });
       if (!Number.isSafeInteger(providerCompanyId) || providerCompanyId <= 0)
@@ -345,6 +431,7 @@ export function createCrustCompanyHistoryProbe(
           : 0;
       let httpStatus: number | null = null;
       let creditsUsedMilli: number | null = null;
+      let diagnostics: CrustCompanyHistoryResponseDiagnostics | null = null;
       const ambiguous = (
         errorCode: ProfessionalSearchErrorCode,
       ): CrustCompanyHistoryFetchOutcome => ({
@@ -354,6 +441,7 @@ export function createCrustCompanyHistoryProbe(
         httpStatus,
         creditsUsedMilli,
         envelopeAccepted: false,
+        diagnostics,
         points: [],
       });
       try {
@@ -406,17 +494,59 @@ export function createCrustCompanyHistoryProbe(
             httpStatus,
             creditsUsedMilli,
             envelopeAccepted: false,
+            diagnostics: null,
             points: [],
           };
         }
         if (!isJson(response)) {
           void response.body?.cancel().catch(() => undefined);
+          diagnostics = Object.freeze({
+            contentTypeJson: false,
+            responseBytes: null,
+            byteLimitExceeded: false,
+            ...unreadableBody,
+          });
           return ambiguous("provider_response_malformed");
         }
-        const body = await Promise.race([
-          readJson(response, scope.controller.signal, historyResponseByteLimit),
-          scope.timeout,
-        ]);
+        // Counted on the way through, so an overrun still reports its size.
+        let bytesRead = 0;
+        const counted = new Response(
+          response.body?.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+              transform(chunk, controller) {
+                bytesRead += chunk.byteLength;
+                controller.enqueue(chunk);
+              },
+            }),
+          ) ?? null,
+        );
+        let body: unknown;
+        try {
+          body = await Promise.race([
+            readJson(
+              counted,
+              scope.controller.signal,
+              historyResponseByteLimit,
+            ),
+            scope.timeout,
+          ]);
+        } catch (error) {
+          diagnostics = Object.freeze({
+            contentTypeJson: true,
+            responseBytes: bytesRead,
+            byteLimitExceeded: error instanceof BodySizeLimitError,
+            ...unreadableBody,
+          });
+          throw error;
+        }
+        diagnostics = diagnoseBody(
+          {
+            contentTypeJson: true,
+            responseBytes: bytesRead,
+            byteLimitExceeded: false,
+          },
+          body,
+        );
         const projected = Array.isArray(body)
           ? projectCompanyEnrichObservations(body, [providerCompanyId])
           : null;
@@ -430,6 +560,7 @@ export function createCrustCompanyHistoryProbe(
           httpStatus,
           creditsUsedMilli,
           envelopeAccepted: true,
+          diagnostics,
           points: observation.history,
         };
       } catch (error) {

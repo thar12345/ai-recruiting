@@ -93,6 +93,7 @@ export {
   type CrustCompanyHistoryIdentifyOutcome,
   type CrustCompanyHistoryProbeOptions,
   type CrustCompanyHistoryProbePort,
+  type CrustCompanyHistoryResponseDiagnostics,
 } from "./company-history-probe.ts";
 export {
   createCrustCompanyIdentify,

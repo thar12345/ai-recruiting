@@ -143,12 +143,58 @@ describe("createCrustCompanyHistoryProbe", () => {
       httpStatus: 200,
       creditsUsedMilli: 2000,
       envelopeAccepted: true,
+      diagnostics: {
+        contentTypeJson: true,
+        responseBytes: new TextEncoder().encode(JSON.stringify(firstEntry()))
+          .byteLength,
+        byteLimitExceeded: false,
+        topLevelKind: "array",
+        entryCount: 1,
+        matchedOnKind: "string",
+        matchCount: 1,
+        companyDataKeys: [
+          "basic_info",
+          "crustdata_company_id",
+          "funding",
+          "headcount",
+        ],
+        timeseriesPresent: true,
+      },
       points: [
         { headcount: 9, observedOn: "2021-09-27" },
         { headcount: 60, observedOn: "2023-01-02" },
         { headcount: 180, observedOn: "2026-09-08" },
       ],
     });
+  });
+
+  it("lists at most thirty well-formed company_data field names and nothing else", async () => {
+    const companyData: Record<string, unknown> = {
+      "Private Key Canary": 1,
+      "has space": 1,
+      ["k".repeat(65)]: 1,
+      crustdata_company_id: 900_101,
+    };
+    for (let index = 0; index < 40; index += 1)
+      companyData[`field_${String(index).padStart(2, "0")}`] = index;
+    const outcome = await createCrustCompanyHistoryProbe({
+      apiKey: "synthetic-key",
+      fetchApi: (async () =>
+        json(
+          [{ matched_on: "900101", matches: [{ company_data: companyData }] }],
+          { "x-credits-used": "2" },
+        )) as unknown as typeof fetch,
+    }).fetchHistory(900_101, context());
+    expect(outcome.outcome).toBe("accepted");
+    expect(outcome.diagnostics?.companyDataKeys).toEqual([
+      "crustdata_company_id",
+      ...Array.from(
+        { length: 29 },
+        (_, index) => `field_${String(index).padStart(2, "0")}`,
+      ),
+    ]);
+    expect(outcome.diagnostics?.timeseriesPresent).toBe(false);
+    expect(JSON.stringify(outcome.diagnostics)).not.toContain("Canary");
   });
 
   it("keeps failed, ambiguous and unavailable answers apart", async () => {

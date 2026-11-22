@@ -157,7 +157,7 @@ type CompanyHistoryObservation = {
   enrich:
     | (Pick<
         CrustCompanyHistoryFetchOutcome,
-        "httpStatus" | "creditsUsedMilli" | "envelopeAccepted"
+        "httpStatus" | "creditsUsedMilli" | "envelopeAccepted" | "diagnostics"
       > &
         HeadcountHistorySummary)
     | null;
@@ -387,6 +387,7 @@ export async function runCrustDataProbe(
       httpStatus: fetched.httpStatus,
       creditsUsedMilli: fetched.creditsUsedMilli,
       envelopeAccepted: fetched.envelopeAccepted,
+      diagnostics: fetched.diagnostics,
       ...summarizeHeadcountHistory(fetched.points),
     };
     if (
