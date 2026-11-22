@@ -217,15 +217,18 @@ export function parseCrustCompanyIdentifyResponse(
 }
 
 /**
- * What the manual company-history probe may learn about a named candidate
- * without seeing its name: the projection above drops `industries`, so this is
- * the only place its presence and size are observable.
+ * What a caller may learn about a named candidate beyond the chat projection
+ * above, which drops `industries`: the manual company-history probe reads only
+ * their count, and the market headcount backfill stores the names. A candidate
+ * never carries its own name.
  */
 export type CrustCompanyIdentifyCandidateShape = Readonly<{
   companyId: number;
   confidence: number;
   /** `basic_info.primary_domain` as reported, for an in-process comparison. */
   domain: string | null;
+  /** `basic_info.industries` as reported, untrimmed; null when absent. */
+  industries: readonly string[] | null;
   industryCount: number | null;
 }>;
 
@@ -243,6 +246,7 @@ function candidateShapes(
               companyId: match.company_data.crustdata_company_id,
               confidence: match.confidence_score,
               domain: match.company_data.basic_info.primary_domain ?? null,
+              industries: match.company_data.basic_info.industries ?? null,
               industryCount:
                 match.company_data.basic_info.industries?.length ?? null,
             },
