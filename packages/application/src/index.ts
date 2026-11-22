@@ -3346,6 +3346,28 @@ export {
   type ReleaseAutonomousSourcingTargetListBuildPortResult,
 } from "./autonomous-sourcing-target-list-build.ts";
 export {
+  decideMarketCompanyIdentity,
+  deadLetterMarketHeadcountBackfill,
+  marketHeadcountIdentifyConfidenceFloor,
+  runMarketHeadcountBackfillStep,
+  selectStorableHeadcountPoints,
+  type AdmitMarketBackfillFetchPortResult,
+  type ClaimMarketHeadcountBackfillPortResult,
+  type MarketCompanyIdentityDecision,
+  type MarketHeadcountBackfillStepCounts,
+  type MarketHeadcountBackfillStepDependencies,
+  type MarketHeadcountBackfillStepResult,
+  type MarketHeadcountBackfillWorkerPort,
+  type MarketHeadcountCallContext,
+  type MarketHeadcountFetchOutcome,
+  type MarketHeadcountHistoryPort,
+  type MarketHeadcountIdentifyCandidate,
+  type MarketHeadcountIdentifyOutcome,
+  type MarketHeadcountPoint,
+  type RecordMarketCompanyIdentityCommand,
+  type SettleMarketHeadcountFetchCommand,
+} from "./market-headcount-backfill.ts";
+export {
   addAutonomousSourcingExclusion,
   liftAutonomousSourcingExclusion,
   loadAutonomousSourcingExclusions,

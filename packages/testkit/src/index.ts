@@ -116,6 +116,12 @@ export {
   FakeSourcingResolve,
 } from "./sourcing-resolve-fakes.ts";
 export {
+  FakeMarketHeadcountHistory,
+  unscriptedMarketHeadcountFetch,
+  unscriptedMarketHeadcountIdentify,
+  type MarketHeadcountHistoryFakeScenario,
+} from "./market-headcount-history-fake.ts";
+export {
   FakeSourcingPeoplePreview,
   sourcingPeoplePreviewFakeRow,
   type SourcingPeoplePreviewFakeScenario,
