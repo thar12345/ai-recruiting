@@ -867,7 +867,11 @@ describe("schema compatibility", () => {
     // begin doors are unchanged and nothing is dropped or tightened, so the ledger
     // floor stays put. The new web build reads the second Companies door and the new
     // worker calls the second begin doors, so both minimums move to this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122023718");
+    // The feedback prompts change data only: two prompt rows seeded inactive that no
+    // build reads. No door, table, column, check or grant changes and no build reads
+    // anything new, so the ledger floor and both runtime minimums stay and only the
+    // head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122031757");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122023718");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122023718");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

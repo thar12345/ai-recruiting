@@ -142,7 +142,8 @@ select is(
   (select pg_catalog.array_agg(pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
       prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex') order by prompt_row.capability)
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability in ('autonomous_sourcing_persona', 'autonomous_sourcing_judgement')),
+   where prompt_row.capability in ('autonomous_sourcing_persona', 'autonomous_sourcing_judgement')
+     and prompt_row.version_number = 1),
   array['41d2884414384274a164db957afce0257ebfa096178dcb71057fde75005a58be',
         'f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca'],
   'and their templates are unchanged');
@@ -179,14 +180,14 @@ update app.ai_prompt_versions set activated_at = null where id = 'a8000000-0000-
 insert into app.ai_prompt_versions (id, capability, version_number, provider,
   model_default, prompt_template, output_schema_json, schema_hash,
   reasoning_effort, activated_at)
-select 'a8000000-0000-4000-8000-000000000002', capability, 2, provider, model_default, prompt_template,
+select 'a8000000-0000-4000-8000-000000000f03', capability, 3, provider, model_default, prompt_template,
   output_schema_json, schema_hash, reasoning_effort,
   pg_catalog.transaction_timestamp()
 from app.ai_prompt_versions where id = 'a8000000-0000-4000-8000-000000000001';
 select throws_ok($q$select pg_temp.run_activation()$q$,
   '23514', 'Another autonomous sourcing target companies prompt is already active.',
   'a second active version is refused');
-delete from app.ai_prompt_versions where id = 'a8000000-0000-4000-8000-000000000002';
+delete from app.ai_prompt_versions where id = 'a8000000-0000-4000-8000-000000000f03';
 update app.ai_prompt_versions
 set activated_at = (select activated_at from prompt_original)
 where id = 'a8000000-0000-4000-8000-000000000001';

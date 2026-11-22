@@ -104,30 +104,30 @@ alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
 reset role;
 
 select is((select pg_catalog.count(*)::integer from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_persona'), 1,
-  'exactly one persona prompt row is seeded');
+  where prompt_row.capability = 'autonomous_sourcing_persona' and prompt_row.version_number = 1), 1,
+  'exactly one version 1 persona prompt row is seeded');
 select is((select prompt_row.id::text || ':' || prompt_row.version_number::text || ':'
     || prompt_row.provider || ':' || prompt_row.model_default || ':'
     || coalesce(prompt_row.reasoning_effort, '-') || ':'
     || (prompt_row.activated_at is null)::text || ':' || (prompt_row.retired_at is null)::text
   from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_persona'),
+  where prompt_row.capability = 'autonomous_sourcing_persona' and prompt_row.version_number = 1),
   'a6000000-0000-4000-8000-000000000001:1:openai:gpt-5.6-luna:low:true:true',
   'the persona prompt is version 1, on the priced model, at low effort, inactive and not retired');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_persona'),
+  where prompt_row.capability = 'autonomous_sourcing_persona' and prompt_row.version_number = 1),
   (select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     prompt_row.output_schema_json::text, 'UTF8'), 'sha256'), 'hex')
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability = 'autonomous_sourcing_persona'),
+   where prompt_row.capability = 'autonomous_sourcing_persona' and prompt_row.version_number = 1),
   'the stored schema hash is the hash of the stored schema');
 select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex')
   from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_persona'),
+  where prompt_row.capability = 'autonomous_sourcing_persona' and prompt_row.version_number = 1),
   'f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca', 'the persona prompt template is the reviewed text');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_persona'),
+  where prompt_row.capability = 'autonomous_sourcing_persona' and prompt_row.version_number = 1),
   'ca7e8552eef4ff2fc60915263f4427a9f47917b8a4d103991af85581d67aeede', 'the persona prompt schema is the reviewed schema');
 set local role provena_migrator;
 select throws_ok($$insert into app.ai_prompt_versions (id, capability, version_number,
@@ -662,7 +662,7 @@ reset role;
 select is(pg_temp.cstate(pg_temp.cyc(31)), 'planning:-:0:0',
   'the gate wrote nothing and spent nothing');
 select pg_temp.x($q$update app.ai_prompt_versions set activated_at = pg_catalog.now()
-  where capability = 'autonomous_sourcing_persona'$q$);
+  where capability = 'autonomous_sourcing_persona' and version_number = 1$q$);
 select pg_temp.open_cycle(50);
 select pg_temp.end_cycle(pg_temp.cyc(50));
 set local role provena_worker;
@@ -1326,7 +1326,7 @@ select is((select coalesce(cycle_json::text, 'none') || ':' || personas_json::te
 
 -- With the prompt retired nothing is available and nothing is admitted.
 select pg_temp.x($q$update app.ai_prompt_versions set retired_at = pg_catalog.now()
-  where capability = 'autonomous_sourcing_persona'$q$);
+  where capability = 'autonomous_sourcing_persona' and version_number = 1$q$);
 set local role provena_web;
 select is((select loaded.prompt_available from private.load_autonomous_sourcing_searches(
   pg_temp.tid(11), '00000000-0000-4000-8000-000000031501', pg_temp.tid(31)) as loaded), false,

@@ -209,44 +209,44 @@ select ok(
   'the seed keeps the previous runtime floor: it adds no function, table or grant');
 
 select is((select pg_catalog.count(*)::integer from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_target_companies'), 1,
-  'exactly one target company prompt row is seeded');
+  where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1), 1,
+  'exactly one version 1 target company prompt row is seeded');
 select is((select prompt_row.id::text || ':' || prompt_row.version_number::text || ':'
     || prompt_row.provider || ':' || prompt_row.model_default || ':'
     || coalesce(prompt_row.reasoning_effort, '-') || ':'
     || (prompt_row.activated_at is null)::text || ':' || (prompt_row.retired_at is null)::text
   from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_target_companies'),
+  where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1),
   'a8000000-0000-4000-8000-000000000001:1:openai:gpt-6-sol:medium:true:true',
   'the prompt is version 1, on the priced model, at medium effort, inactive and not retired');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_target_companies'),
+  where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1),
   (select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     prompt_row.output_schema_json::text, 'UTF8'), 'sha256'), 'hex')
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability = 'autonomous_sourcing_target_companies'),
+   where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1),
   'the stored schema hash is the digest of the stored schema, computed in SQL');
 select is((select pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
     prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex')
   from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_target_companies'),
+  where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1),
   '1fe4b5ba4fcbfd57190a0090ec1d91caa0bce6a0b2a2ab759c24c8c4d9889d7a', 'the prompt template is the reviewed text');
 select is((select prompt_row.schema_hash from app.ai_prompt_versions as prompt_row
-  where prompt_row.capability = 'autonomous_sourcing_target_companies'),
+  where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1),
   'aac2c56ab8e281cb51a0e306145eb29cda7c1142688d3fdde6492494acd1d7b5', 'the prompt schema is the reviewed schema');
 select ok(
   (select pg_catalog.strpos(prompt_row.prompt_template, 'untrusted quoted data') > 0
     and pg_catalog.strpos(prompt_row.prompt_template, 'Never mention age, generation, gender') > 0
     and pg_catalog.strpos(prompt_row.prompt_template, 'at most 40 companies') > 0
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability = 'autonomous_sourcing_target_companies'),
+   where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1),
   'the template calls every input untrusted data, bars age and gender, and caps the list at 40');
 select ok(
   (select prompt_row.output_schema_json -> 'required' = '["recommended", "clientAffiliates", "antiPatternExclusions"]'::jsonb
     and prompt_row.output_schema_json -> 'additionalProperties' = 'false'::jsonb
     and (prompt_row.output_schema_json #> '{properties,recommended,maxItems}')::integer = 40
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability = 'autonomous_sourcing_target_companies'),
+   where prompt_row.capability = 'autonomous_sourcing_target_companies' and prompt_row.version_number = 1),
   'the stored schema is closed, requires the three lists and holds the 40 company cap');
 
 select is(
@@ -261,7 +261,8 @@ select is(
   (select pg_catalog.array_agg(pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
       prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex') order by prompt_row.capability)
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability in ('autonomous_sourcing_persona', 'autonomous_sourcing_judgement')),
+   where prompt_row.capability in ('autonomous_sourcing_persona', 'autonomous_sourcing_judgement')
+     and prompt_row.version_number = 1),
   array['41d2884414384274a164db957afce0257ebfa096178dcb71057fde75005a58be',
         'f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca'],
   'and their templates are unchanged');

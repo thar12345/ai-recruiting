@@ -207,7 +207,8 @@ select is(
   (select pg_catalog.array_agg(pg_catalog.encode(extensions.digest(pg_catalog.convert_to(
       prompt_row.prompt_template, 'UTF8'), 'sha256'), 'hex') order by prompt_row.capability)
    from app.ai_prompt_versions as prompt_row
-   where prompt_row.capability in ('autonomous_sourcing_persona', 'autonomous_sourcing_judgement')),
+   where prompt_row.capability in ('autonomous_sourcing_persona', 'autonomous_sourcing_judgement')
+     and prompt_row.version_number = 1),
   array['41d2884414384274a164db957afce0257ebfa096178dcb71057fde75005a58be',
         'f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca'],
   'and their templates are unchanged');

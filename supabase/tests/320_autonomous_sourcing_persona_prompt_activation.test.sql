@@ -158,14 +158,14 @@ update app.ai_prompt_versions set activated_at = null where id = 'a6000000-0000-
 insert into app.ai_prompt_versions (id, capability, version_number, provider,
   model_default, prompt_template, output_schema_json, schema_hash,
   reasoning_effort, activated_at)
-select 'a6000000-0000-4000-8000-000000000002', capability, 2, provider, model_default, prompt_template,
+select 'a6000000-0000-4000-8000-000000000f03', capability, 3, provider, model_default, prompt_template,
   output_schema_json, schema_hash, reasoning_effort,
   pg_catalog.transaction_timestamp()
 from app.ai_prompt_versions where id = 'a6000000-0000-4000-8000-000000000001';
 select throws_ok($q$select pg_temp.run_activation()$q$,
   '23514', 'Another autonomous sourcing persona prompt is already active.',
   'a second active version is refused');
-delete from app.ai_prompt_versions where id = 'a6000000-0000-4000-8000-000000000002';
+delete from app.ai_prompt_versions where id = 'a6000000-0000-4000-8000-000000000f03';
 update app.ai_prompt_versions
 set activated_at = (select activated_at from prompt_original)
 where id = 'a6000000-0000-4000-8000-000000000001';
