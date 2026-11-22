@@ -31,6 +31,20 @@ async function trackingMigration(): Promise<string> {
   return readFile(new URL(name, migrationsUrl), "utf8");
 }
 
+/**
+ * The migration that widened the backfill status. The tracking migration's own check keeps the
+ * four values it was created with, and this one replaces it, so the domain tuple is tied to the
+ * replacement.
+ */
+async function headcountBackfillMigration(): Promise<string> {
+  const name = (await readdir(migrationsUrl))
+    .filter((entry) => entry.endsWith("_market_headcount_backfill.sql"))
+    .sort()
+    .at(-1);
+  assert.ok(name, "the market headcount backfill migration exists");
+  return readFile(new URL(name, migrationsUrl), "utf8");
+}
+
 /** The body of one function the migration creates, up to its closing `$function$`. */
 function functionBody(sql: string, name: string): string {
   const start = sql.indexOf(`create function private.${name}(`);
@@ -89,15 +103,23 @@ test("a market company enters for exactly the domain's three reasons", async () 
   );
 });
 
-test("a market company is tracked or dormant, and its backfill is one of four", async () => {
+test("a market company is tracked or dormant, and its backfill is one of five", async () => {
   const table = tableBody(await trackingMigration(), "market_companies");
   assert.deepEqual(
     wordsAfter(table, "market_companies_tracking_status_check"),
     [...marketCompanyTrackingStatuses],
   );
   assert.deepEqual(
-    wordsAfter(table, "market_companies_backfill_status_check"),
+    wordsAfter(
+      await headcountBackfillMigration(),
+      "add constraint market_companies_backfill_status_check",
+    ),
     [...marketCompanyBackfillStatuses],
+  );
+  assert.deepEqual(
+    wordsAfter(table, "market_companies_backfill_status_check"),
+    ["pending", "completed", "not_found", "failed"],
+    "the tracking migration created the check with four values",
   );
 });
 

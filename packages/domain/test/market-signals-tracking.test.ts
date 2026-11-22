@@ -28,6 +28,7 @@ describe("market company tracking vocabulary", () => {
       "completed",
       "not_found",
       "failed",
+      "uncertain",
     ]);
   });
 

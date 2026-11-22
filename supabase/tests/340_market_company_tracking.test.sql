@@ -599,8 +599,8 @@ select is((select pg_catalog.string_agg(attribute_row.attname || ':'
     on default_row.adrelid = attribute_row.attrelid and default_row.adnum = attribute_row.attnum
   where attribute_row.attrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
     and attribute_row.attname like 'market_%' and attribute_row.attnotnull),
-  'market_backfill_reserve_credits:smallint:2,market_credit_price_micro_usd:bigint:300000,market_daily_cap_micro_usd:bigint:50000000,market_dormant_after_days:smallint:90,market_lookup_reserve_micro_usd:bigint:7000,market_news_reserve_micro_usd:bigint:500000,market_top_companies:smallint:50',
-  'the seven market numbers are not null columns with their defaults');
+  'market_backfill_daily_limit_micro_usd:bigint:40000000,market_backfill_reserve_credits:smallint:2,market_credit_price_micro_usd:bigint:300000,market_daily_cap_micro_usd:bigint:50000000,market_dormant_after_days:smallint:90,market_lookup_reserve_micro_usd:bigint:7000,market_news_reserve_micro_usd:bigint:500000,market_top_companies:smallint:50',
+  'the seven market numbers and the backfill''s daily limit are not null columns with their defaults');
 select is((select pg_catalog.count(*)::integer from app.autonomous_sourcing_policy_versions),
   1, 'the migration added no policy version');
 select is((select pg_catalog.jsonb_build_object(
@@ -707,8 +707,8 @@ select is((select pg_catalog.string_agg(cases.label || '=' || pg_temp.trap(pg_ca
   || 'q_lock=market_companies_lock_version_check,r_ok_dormant=ok,s_ok_score=ok',
   'each check of a market company refuses what it names and accepts what it allows');
 select is(pg_temp.trap($q$insert into app.market_companies (exa_company_id, name, entry_reason,
-    crust_company_id) values ('exa-a', 'A', 'role_target', 'crust-1'),
-    ('exa-b', 'B', 'role_target', 'crust-1')$q$), 'market_companies_crust_company_key',
+    crust_company_id, crust_match_confidence) values ('exa-a', 'A', 'role_target', 'crust-1', 0.9),
+    ('exa-b', 'B', 'role_target', 'crust-1', 0.9)$q$), 'market_companies_crust_company_key',
   'a Crustdata company id belongs to one market company');
 select is(pg_temp.trap($q$insert into app.market_companies (exa_company_id, name, entry_reason)
     values ('exa-a', 'A', 'role_target'), ('exa-a', 'B', 'peer')$q$),

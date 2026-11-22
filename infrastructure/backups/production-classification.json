@@ -418,6 +418,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_company_headcount_points",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_headcount_backfill_fetches",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_headcount_backfill_requests",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_refresh_runs",
       "disposition": "exported"
     },

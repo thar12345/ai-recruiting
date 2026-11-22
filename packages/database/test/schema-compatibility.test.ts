@@ -900,7 +900,16 @@ describe("schema compatibility", () => {
     // tables, so a deployed web or worker build that reaches them is served as before.
     // No build calls anything new yet, so the ledger floor and both runtime minimums
     // stay and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122154202");
+    // The market headcount backfill adds three tables, one defaulted column on the
+    // immutable policy row and four on the market table that no deployed door lists,
+    // returns or writes, a status check that only gains a value, a job shape check on a
+    // job type no deployed build creates, and thirteen functions nothing deployed calls.
+    // Nothing is dropped, renamed, re-signed or tightened for a deployed writer, and a
+    // deployed worker never claims the new event because its own registry lacks it, so
+    // the ledger floor stays. No web or worker code calls the new doors yet, so both
+    // runtime minimums stay too and only the head moves; the function that calls the
+    // worker doors raises the worker minimum when it ships.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122204847");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122093950");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

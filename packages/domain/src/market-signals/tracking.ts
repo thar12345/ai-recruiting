@@ -30,12 +30,17 @@ export const marketCompanyTrackingStatuses = Object.freeze([
 export type MarketCompanyTrackingStatus =
   (typeof marketCompanyTrackingStatuses)[number];
 
-/** Where the one-time Crustdata backfill of a company stands. */
+/**
+ * Where the one-time Crustdata backfill of a company stands. `uncertain` is a company
+ * whose paid call may have been sent and whose answer is unknown, and it is never paid
+ * for again.
+ */
 export const marketCompanyBackfillStatuses = Object.freeze([
   "pending",
   "completed",
   "not_found",
   "failed",
+  "uncertain",
 ] as const);
 export type MarketCompanyBackfillStatus =
   (typeof marketCompanyBackfillStatuses)[number];
