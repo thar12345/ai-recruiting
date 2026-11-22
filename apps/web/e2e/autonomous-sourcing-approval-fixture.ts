@@ -78,18 +78,31 @@ async function insertDecidedCompany(
     versionId: input.roleBrainVersionId,
     versionNumber: 1,
   });
+  const total = input.decisions.approved + input.decisions.rejected;
   const searchId = randomUUID();
   await owner.query(
     `insert into app.autonomous_sourcing_searches (
-       id, role_id, cycle_id, target_company_id, persona_version_id
-     ) values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid)`,
-    [searchId, input.roleId, input.cycleId, targetId, personaId],
+       id, role_id, cycle_id, target_company_id, persona_version_id, status,
+       profiles_found, query_text, dispatched_at, settled_at, cost_reported,
+       returned_count, drop_counts_json
+     ) values ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'persisted', $6::int,
+       'Staff Engineer at ' || $7::text, pg_catalog.now(), pg_catalog.now(), true,
+       $6::int,
+       '{"quarantined":0,"employer":0,"title":0,"location":0,"experience":0,"tenure":0,"suppressed":0,"pipeline":0,"duplicate":0,"identityConflict":0,"redactedProfile":0}'::jsonb)`,
+    [
+      searchId,
+      input.roleId,
+      input.cycleId,
+      targetId,
+      personaId,
+      total,
+      input.name,
+    ],
   );
   const companyId = await owner.query<{ companyId: string }>(
     `select company_id as "companyId" from app.roles where id = $1::uuid`,
     [input.roleId],
   );
-  const total = input.decisions.approved + input.decisions.rejected;
   for (let index = 0; index < total; index += 1) {
     const approved = index < input.decisions.approved;
     const person = await insertJudgedPerson(owner, {

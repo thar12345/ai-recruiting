@@ -343,7 +343,12 @@ approvalTest.describe("the approval of each company", () => {
         );
         await expect(row(names.untried)).toContainText(approvalCopy.none);
         await expect(row(names.liked)).toContainText(
-          companies.status.notSearched,
+          companies.status.searched
+            .replace("{cycle, number, integer}", "1")
+            .replace(
+              "{profiles, plural, =0 {no profiles found} one {# profile found} other {# profiles found}}",
+              "8 profiles found",
+            ),
         );
 
         // The dropped company says why, with its own count, and how to bring it back.
@@ -406,7 +411,12 @@ approvalTest.describe("the approval of each company", () => {
         );
         await expect(row(names.dropped)).not.toContainText("Dropped");
         await expect(row(names.dropped)).toContainText(
-          companies.status.notSearched,
+          companies.status.searched
+            .replace("{cycle, number, integer}", "1")
+            .replace(
+              "{profiles, plural, =0 {no profiles found} one {# profile found} other {# profiles found}}",
+              "12 profiles found",
+            ),
         );
         await expect(rows(page).first().getByRole("cell").nth(1)).toContainText(
           names.pinnedBelowBar,
