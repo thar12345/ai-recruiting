@@ -159,6 +159,8 @@ export type RequestAutonomousSourcingCycleOutcome =
   | "invalid_request"
   | "role_not_found"
   | "idempotency_conflict"
+  | "too_few_decisions"
+  | "waiting_for_learning"
   | AutonomousSourcingStartBlocker;
 
 export type RequestAutonomousSourcingCycleResult = Readonly<{
@@ -168,6 +170,14 @@ export type RequestAutonomousSourcingCycleResult = Readonly<{
   cycleNumber: number | null;
   outboxEventId: string | null;
   wasReplayed: boolean;
+  /**
+   * The current decisions made since the Role's newest cycle began, when the
+   * request got far enough to count them; null before the first cycle since the
+   * switch, and for a repeat of a finished request.
+   */
+  decisionsSinceCycle: number | null;
+  /** The decisions a Member needs to start a cycle sooner. Null when the request never read it. */
+  decisionBatchMin: number | null;
 }>;
 
 export interface AutonomousSourcingCyclePort {
@@ -178,9 +188,11 @@ export interface AutonomousSourcingCyclePort {
   /**
    * Starts one manual cycle for a Role. Refused, with nothing written, when the
    * switch is off or paused, the Role or its Role Brain is not ready, a cycle or
-   * a search run is active, the monthly cap would be passed, or the Role Brain
-   * names no target company. An accepted request writes the cycle, its job run,
-   * the outbox event, an audit row and an idempotency record in one transaction.
+   * a search run is active, the monthly cap would be passed, the Role Brain
+   * names no target company, fewer decisions were made since the last cycle than
+   * a batch (not before the first cycle since the switch), or a learning run is
+   * in flight. An accepted request writes the cycle, its job run, the outbox
+   * event, an audit row and an idempotency record in one transaction.
    */
   requestAutonomousSourcingCycle: (
     command: RequestAutonomousSourcingCycleCommand,

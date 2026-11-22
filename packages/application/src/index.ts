@@ -3115,6 +3115,24 @@ export {
   type RecordAgentCompanyLookupCostOutcome,
 } from "./agent-company-lookup.ts";
 export {
+  advanceAutonomousSourcing,
+  autonomousSourcingAdvanceSweepLimit,
+  loadAutonomousSourcingAdvance,
+  resumeAutonomousSourcing,
+  type AdvanceAutonomousSourcingFailure,
+  type AdvanceAutonomousSourcingResult,
+  type AdvanceAutonomousSourcingRolePortResult,
+  type AutonomousSourcingAdvancePort,
+  type AutonomousSourcingAdvanceState,
+  type AutonomousSourcingAdvanceView,
+  type AutonomousSourcingAdvanceWorkerPort,
+  type AutonomousSourcingRunNowBlocker,
+  type LoadAutonomousSourcingAdvancePortResult,
+  type ResumeAutonomousSourcingCommand,
+  type ResumeAutonomousSourcingOutcome,
+  type ResumeAutonomousSourcingResult,
+} from "./autonomous-sourcing-advance.ts";
+export {
   loadAutonomousSourcingHome,
   setAutonomousSourcing,
   type AutonomousSourcingActor,

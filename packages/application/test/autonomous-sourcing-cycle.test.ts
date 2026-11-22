@@ -927,6 +927,8 @@ describe("autonomous sourcing cycle commands", () => {
     const answer = {
       cycleId,
       cycleNumber: 1,
+      decisionBatchMin: 10,
+      decisionsSinceCycle: 12,
       outboxEventId: id(6),
       outcome: "requested" as const,
       wasReplayed: false,
