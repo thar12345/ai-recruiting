@@ -3,33 +3,43 @@ import { randomUUID } from "node:crypto";
 import { cron, type Inngest } from "inngest";
 
 import {
+  advanceAutonomousSourcing,
   enqueueDueAutonomousSourcingLearningRuns,
+  type AutonomousSourcingAdvanceWorkerPort,
   type AutonomousSourcingLearningRunWorkerPort,
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
 
 /**
- * PRO-647. The autonomous sourcing cron: every five minutes it queues one learning
- * run for each Role that is due, at most a batch. The enqueue door decides what is
- * due from PostgreSQL and queues nothing while the learning prompt is not active,
- * so a deployment that ships the prompt inactive spends nothing.
+ * The autonomous sourcing cron: every five minutes it queues one learning run for
+ * each Role that is due (PRO-647), then visits every switched-on Role (PRO-649):
+ * a Role is paused for the first reason that holds, has a pause cleared when its
+ * cause is gone, waits, or has its next cycle opened. The doors decide everything
+ * from PostgreSQL. The learning step queues nothing while the learning prompt is not
+ * active, and the advance step opens a cycle only for a Role that is switched on and
+ * ready, so a deployment spends nothing for a Role no Member switched on.
  *
- * Concurrency 1 keeps one sweeper at a time and the door's `skip locked` is the
- * second guard; retries 2 cover a crash of a step that only writes durable intent.
- * A replayed tick queues nothing twice, because a Role with a run in flight is not
- * due. The step returns a count: no Role id, decision or line is in a step or a
- * log.
- *
- * PRO-649 adds its own step after this one and widens the `Pick` of the database
- * port it takes; the function id stays.
+ * Concurrency 1 keeps one sweeper at a time. Each Role's visit is its own door call
+ * and its own transaction, and a visit never waits for a Role a Member holds: it
+ * answers busy and the next tick visits it again. Retries 2 cover a crash of a step
+ * that only writes durable intent; a replayed tick queues and opens nothing twice,
+ * because a Role with a run in flight is not due and a Role with a cycle open waits.
+ * The learning step comes first, so a run it queues is seen by the advance step in
+ * the same tick, and the Role's next cycle waits for it. Each step returns counts: no
+ * Role id, decision or line is in a step result. A visit that throws is counted and
+ * logged by Role id and error class only.
  */
 export function createAdvanceAutonomousSourcing(
   inngest: Inngest,
   database: Pick<
     AutonomousSourcingLearningRunWorkerPort,
     "enqueueDueAutonomousSourcingLearningRuns"
-  >,
+  > &
+    Pick<
+      AutonomousSourcingAdvanceWorkerPort,
+      "advanceAutonomousSourcingRole" | "listAutonomousSourcingRolesToAdvance"
+    >,
 ) {
   return inngest.createFunction(
     {
@@ -39,8 +49,8 @@ export function createAdvanceAutonomousSourcing(
       retries: 2,
       triggers: [cron("*/5 * * * *")],
     },
-    async ({ step }) =>
-      step.run("enqueue-due-learning-runs", async () => {
+    async ({ step }) => {
+      const enqueued = await step.run("enqueue-due-learning-runs", async () => {
         const result = await enqueueDueAutonomousSourcingLearningRuns(
           database,
           { correlationId: randomUUID() },
@@ -50,6 +60,42 @@ export function createAdvanceAutonomousSourcing(
           "autonomous_sourcing_learning_runs_enqueued",
         );
         return { enqueued_count: result.enqueuedCount };
-      }),
+      });
+      const advanced = await step.run(
+        "advance-autonomous-sourcing",
+        async () => {
+          const result = await advanceAutonomousSourcing(database, {
+            correlationId: randomUUID(),
+            onFailure: (failure) =>
+              workflowsLogger.error(
+                { error_name: failure.errorName, role_id: failure.roleId },
+                "autonomous_sourcing_advance_role_failed",
+              ),
+          });
+          workflowsLogger.info(
+            {
+              busy: result.busy,
+              cleared: result.cleared,
+              failed: result.failed,
+              paused: result.paused,
+              roles: result.roles,
+              started: result.started,
+              waiting: result.waiting,
+            },
+            "autonomous_sourcing_advanced",
+          );
+          return {
+            busy: result.busy,
+            cleared: result.cleared,
+            failed: result.failed,
+            paused: result.paused,
+            roles: result.roles,
+            started: result.started,
+            waiting: result.waiting,
+          };
+        },
+      );
+      return { ...enqueued, ...advanced };
+    },
   );
 }
