@@ -1,0 +1,414 @@
+{
+  "schemaVersion": 1,
+  "decidedEnough": [
+    {
+      "name": "79 of 100 is below 80 percent",
+      "waiting": 21,
+      "decided": 79,
+      "percent": 80,
+      "expected": false
+    },
+    {
+      "name": "80 of 100 is exactly 80 percent",
+      "waiting": 20,
+      "decided": 80,
+      "percent": 80,
+      "expected": true
+    },
+    {
+      "name": "81 of 100 is above",
+      "waiting": 19,
+      "decided": 81,
+      "percent": 80,
+      "expected": true
+    },
+    {
+      "name": "an empty cycle is decided",
+      "waiting": 0,
+      "decided": 0,
+      "percent": 80,
+      "expected": true
+    },
+    {
+      "name": "everything still waiting is not decided",
+      "waiting": 5,
+      "decided": 0,
+      "percent": 80,
+      "expected": false
+    },
+    {
+      "name": "everything decided is decided",
+      "waiting": 0,
+      "decided": 7,
+      "percent": 80,
+      "expected": true
+    },
+    {
+      "name": "3 of 4 is 75 percent",
+      "waiting": 1,
+      "decided": 3,
+      "percent": 80,
+      "expected": false
+    },
+    {
+      "name": "4 of 5 is exactly 80 percent",
+      "waiting": 1,
+      "decided": 4,
+      "percent": 80,
+      "expected": true
+    },
+    {
+      "name": "159 of 200 is just under 80 percent",
+      "waiting": 41,
+      "decided": 159,
+      "percent": 80,
+      "expected": false
+    },
+    {
+      "name": "160 of 200 is exactly 80 percent",
+      "waiting": 40,
+      "decided": 160,
+      "percent": 80,
+      "expected": true
+    },
+    {
+      "name": "1 of 3 clears a policy of 33 percent",
+      "waiting": 2,
+      "decided": 1,
+      "percent": 33,
+      "expected": true
+    },
+    {
+      "name": "1 of 4 misses a policy of 33 percent",
+      "waiting": 3,
+      "decided": 1,
+      "percent": 33,
+      "expected": false
+    },
+    {
+      "name": "a policy of 100 needs all of them",
+      "waiting": 1,
+      "decided": 9,
+      "percent": 100,
+      "expected": false
+    },
+    {
+      "name": "a policy of 100 passes when none waits",
+      "waiting": 0,
+      "decided": 9,
+      "percent": 100,
+      "expected": true
+    },
+    {
+      "name": "a policy of 1 passes on one decision in a hundred",
+      "waiting": 99,
+      "decided": 1,
+      "percent": 1,
+      "expected": true
+    }
+  ],
+  "lowApproval": [
+    {
+      "name": "0 of 10 is low",
+      "queuedCount": 20,
+      "decided": 10,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "0 of 9 is too few decisions",
+      "queuedCount": 20,
+      "decided": 9,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "1 of 10 is 10 percent and kept",
+      "queuedCount": 20,
+      "decided": 10,
+      "approved": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "1 of 20 is exactly 5 percent and kept",
+      "queuedCount": 20,
+      "decided": 20,
+      "approved": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "1 of 21 is just under 5 percent",
+      "queuedCount": 20,
+      "decided": 21,
+      "approved": 1,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "2 of 40 is exactly 5 percent and kept",
+      "queuedCount": 40,
+      "decided": 40,
+      "approved": 2,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "2 of 41 is just under 5 percent",
+      "queuedCount": 41,
+      "decided": 41,
+      "approved": 2,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "a cycle that queued nothing is low",
+      "queuedCount": 0,
+      "decided": 0,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "a cycle that queued nothing is low whatever was decided",
+      "queuedCount": 0,
+      "decided": 12,
+      "approved": 12,
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "a policy of 0 percent never counts a cycle with results",
+      "queuedCount": 20,
+      "decided": 100,
+      "approved": 0,
+      "minDecisions": 10,
+      "maxApprovalPercent": 0,
+      "expected": false
+    },
+    {
+      "name": "a policy of 100 percent counts any cycle with enough decisions short of all approved",
+      "queuedCount": 20,
+      "decided": 10,
+      "approved": 9,
+      "minDecisions": 10,
+      "maxApprovalPercent": 100,
+      "expected": true
+    },
+    {
+      "name": "a policy of 100 percent keeps an all approved cycle",
+      "queuedCount": 20,
+      "decided": 10,
+      "approved": 10,
+      "minDecisions": 10,
+      "maxApprovalPercent": 100,
+      "expected": false
+    },
+    {
+      "name": "a minimum of 1 counts one rejection",
+      "queuedCount": 20,
+      "decided": 1,
+      "approved": 0,
+      "minDecisions": 1,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "a minimum of 1 keeps one approval",
+      "queuedCount": 20,
+      "decided": 1,
+      "approved": 1,
+      "minDecisions": 1,
+      "maxApprovalPercent": 5,
+      "expected": false
+    }
+  ],
+  "lowApprovalPause": [
+    {
+      "name": "two low cycles pause",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "one low cycle does not",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "no cycle does not",
+      "cycles": [],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "a low newest cycle after a kept one does not",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 3
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "a kept newest cycle after a low one does not",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 3
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "two cycles of 0 of 9 do not",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 9,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 9,
+          "approved": 0
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    },
+    {
+      "name": "an empty cycle then a 0 of 10 cycle pauses",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 0,
+          "decided": 0,
+          "approved": 0
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "two empty cycles pause",
+      "cycles": [
+        {
+          "queuedCount": 0,
+          "decided": 0,
+          "approved": 0
+        },
+        {
+          "queuedCount": 0,
+          "decided": 0,
+          "approved": 0
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "only the two newest are read",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 9
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": true
+    },
+    {
+      "name": "a third low cycle behind a kept one does not matter",
+      "cycles": [
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 5
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        },
+        {
+          "queuedCount": 20,
+          "decided": 10,
+          "approved": 0
+        }
+      ],
+      "minDecisions": 10,
+      "maxApprovalPercent": 5,
+      "expected": false
+    }
+  ]
+}
