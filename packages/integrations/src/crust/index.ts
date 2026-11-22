@@ -131,6 +131,11 @@ export {
   type CrustCompanyEnrichResult,
 } from "./company-enrich.ts";
 export {
+  createCrustMarketHeadcountHistory,
+  unavailableMarketHeadcountHistory,
+  type CrustMarketHeadcountHistoryOptions,
+} from "./market-headcount-history.ts";
+export {
   createCrustSearchAutocomplete,
   crustCompanySearchAutocompleteUrl,
   crustExploreValuesRequestSchema,
