@@ -1123,6 +1123,26 @@ export {
   type AutonomousSourcingRoleBrainSuggestionStatus,
 } from "./autonomous-sourcing/role-brain-suggestions.ts";
 export {
+  marketCompanyBackfillStatuses,
+  marketCompanyEntryReasons,
+  marketCompanyTrackingPassOutcomes,
+  marketCompanyTrackingStatuses,
+  marketCompanyTrackOutcomes,
+  marketRefreshReservationStatuses,
+  marketRefreshReserveOutcomes,
+  marketRefreshSettleOutcomes,
+  marketRefreshSpendPurposes,
+  type MarketCompanyBackfillStatus,
+  type MarketCompanyEntryReason,
+  type MarketCompanyTrackingPassOutcome,
+  type MarketCompanyTrackingStatus,
+  type MarketCompanyTrackOutcome,
+  type MarketRefreshReservationStatus,
+  type MarketRefreshReserveOutcome,
+  type MarketRefreshSettleOutcome,
+  type MarketRefreshSpendPurpose,
+} from "./market-signals/tracking.ts";
+export {
   candidacyOrigins,
   isCandidacyOrigin,
   type CandidacyOrigin,
