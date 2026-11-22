@@ -108,6 +108,7 @@ import type {
   AutonomousSourcingTargetListPort,
   AutonomousSourcingTargetListBuildWorkerPort,
   AutonomousSourcingTargetConfirmationWorkerPort,
+  MarketHeadcountBackfillWorkerPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -258,6 +259,7 @@ import {
 import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./autonomous-sourcing-target-confirmation-repository.ts";
 import { createAutonomousSourcingLearningRunWorkerRepository } from "./autonomous-sourcing-learning-run-repository.ts";
 import { createAutonomousSourcingTargetListBuildWorkerRepository } from "./autonomous-sourcing-target-list-build-repository.ts";
+import { createMarketHeadcountBackfillWorkerRepository } from "./market-headcount-backfill-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
@@ -509,6 +511,7 @@ export interface Database
     AutonomousSourcingTargetListPort,
     AutonomousSourcingTargetListBuildWorkerPort,
     AutonomousSourcingTargetConfirmationWorkerPort,
+    MarketHeadcountBackfillWorkerPort,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
@@ -1089,6 +1092,10 @@ export function createDatabase(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
+  const marketHeadcountBackfill = createMarketHeadcountBackfillWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
   const autonomousSourcingLearningRun =
     createAutonomousSourcingLearningRunWorkerRepository(
       executeMemberAccessQuery,
@@ -4686,6 +4693,96 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingTargetListBuild.deadLetterAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    claimMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["claimMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.claimMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    admitMarketBackfillFetch: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["admitMarketBackfillFetch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.admitMarketBackfillFetch(...arguments_);
+    },
+    recordMarketCompanyIdentity: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["recordMarketCompanyIdentity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.recordMarketCompanyIdentity(...arguments_);
+    },
+    settleMarketHeadcountFetch: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["settleMarketHeadcountFetch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.settleMarketHeadcountFetch(...arguments_);
+    },
+    releaseMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["releaseMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.releaseMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    completeMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["completeMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.completeMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    deadLetterMarketHeadcountBackfill: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["deadLetterMarketHeadcountBackfill"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.deadLetterMarketHeadcountBackfill(
+        ...arguments_,
+      );
+    },
+    queueMarketHeadcountBackfillRuns: async (
+      ...arguments_: Parameters<
+        MarketHeadcountBackfillWorkerPort["queueMarketHeadcountBackfillRuns"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketHeadcountBackfill.queueMarketHeadcountBackfillRuns(
         ...arguments_,
       );
     },

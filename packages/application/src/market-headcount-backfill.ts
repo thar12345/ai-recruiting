@@ -204,7 +204,7 @@ export type SettleMarketHeadcountFetchCommand = Readonly<{
       }>
   );
 
-export type MarketHeadcountBackfillWorkerPort = Readonly<{
+export interface MarketHeadcountBackfillWorkerPort {
   claimMarketHeadcountBackfill: (
     command: Readonly<{
       jobId: string;
@@ -255,7 +255,7 @@ export type MarketHeadcountBackfillWorkerPort = Readonly<{
       automaticCompanyCount: number | null;
     }>
   >;
-}>;
+}
 
 // ---------------------------------------------------------------------------
 // The identify decision
