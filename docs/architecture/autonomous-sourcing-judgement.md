@@ -60,10 +60,14 @@ onward and anti-patterns as `a1` onward, never a result, person or Role Brain
 identifier. A Role Brain item that mentions age or gender is left out, so its
 must-have reads `cant_tell`. At most 20 items of each list are sent, and
 salary, selling points and target companies never are. The `learnings` and
-`examples` slots are empty lists. The learnings tables in
-[autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md) exist, and a
-judgement's `learnings_version_id` is a foreign key to a version of its Role, always
-null. Everything travels under one
+`examples` slots hold the Role's pinned learnings: the version's lines, and examples that carry a kind,
+an outcome, the judge's verdict and the quick picks, but no note and no profile.
+The builder drops a line that fails the protected-attribute screen and throws on a
+malformed payload. The begin door is `private.begin_autonomous_sourcing_judgement_batch_v2`,
+which wraps the first door and records `learningsVersionId` in the AI run manifest.
+The settle door writes it to each judgement's `learnings_version_id`, null when the
+Role had no version. See [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
+Everything travels under one
 `untrustedRequest` key and the prompt says it is quoted data.
 
 The begin door reads the Role Brain from the cycle's pinned version, never the
@@ -177,6 +181,5 @@ it has the profile snapshot's classification.
 - An unpriced call or a reserve underestimate can overshoot a cap by one batch.
 - At most 20 must-haves are sent, and the rest read `cant_tell`.
 - No employer description is sent.
-- The reason screen covers age and gender only.
 - Suppression is not rechecked at judging.
 - An interrupted attempt is charged the reserve, not its cost.

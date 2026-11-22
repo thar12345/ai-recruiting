@@ -25,6 +25,7 @@ effort. See each adapter for its limits.
 | `autonomous_sourcing_persona`          | `autonomous-sourcing/openai-persona-agent.ts`         | `runAutonomousSourcingPersonaStep` in `autonomous-sourcing-persona.ts`                                                        | `autonomous-sourcing-persona.ts`                       | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`)                     | Key and an active row. Activated by migration.         |
 | `autonomous_sourcing_judgement`        | `autonomous-sourcing/openai-profile-judge.ts`         | `runAutonomousSourcingJudgementStep` in `autonomous-sourcing-judgement.ts`                                                    | `autonomous-sourcing-judgement.ts`                     | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`)                     | Key and an active row. Activated by migration.         |
 | `autonomous_sourcing_target_companies` | `autonomous-sourcing/openai-target-company-agent.ts`  | `buildAutonomousTargetCompanyRequest` and `resolveAutonomousTargetCompanyAnswer` in `autonomous-sourcing-target-companies.ts` | `autonomous-sourcing-target-companies.ts`              | `build-autonomous-sourcing-target-list-v1` (`autonomous-sourcing-target-list.build.requested.v1`) | Key and an active row. Activated by migration.         |
+| `autonomous_sourcing_learning`         | `autonomous-sourcing/openai-learning-agent.ts`        | `runAutonomousSourcingLearningAttemptStep` in `autonomous-sourcing-learning-run.ts`                                           | `autonomous-sourcing-learning-agent.ts`                | `update-autonomous-sourcing-learnings-v1` (`autonomous-sourcing-learnings.update.requested.v1`)   | Key and an active row. Seeded inactive.                |
 | `triage_submission_note`               | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                                                                                     | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`)                               | Same as classifier.                                    |
 | `triage_reply_draft`                   | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                                                                                             | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                                                       | Same as classifier. Prompt row can be seeded inactive. |
 
@@ -344,7 +345,14 @@ What reaches the model:
   recent turns, the new message, the Member's answers by their words and wrapped
   tool results. A stored analysis turn sent only earlier message turns, the turn
   kind and the stored sample counts, and its stored message is a fixed sentence.
-- Judgement: criterion text and identity-stripped profiles by opaque ref.
+- Judgement: criterion text and identity-stripped profiles by opaque ref, plus the
+  Role's learnings lines and note-free examples when its cycle pinned a version.
+  `buildAutonomousJudgeRequest` sends only lines that pass the protected-attribute
+  screen.
+- Learning agent: the approved Role Brain items, the base version's lines, the lines
+  Members deleted and a snapshot of the Role's newest current decisions with their
+  outcomes, quick picks, notes and target company names, by short ref. Every string
+  is masked and cut first. No profile, person name or judge reason is sent.
 - Target company agent: the Role title, the client's name and domain, up to
   twenty items of each Role Brain list, up to forty Company Brain items from
   seven sections (not `founders_and_team` or `selling_point`) and the job
@@ -453,6 +461,12 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   sent, counts every drop by closed reason, and fails the whole answer only when
   it is not the three lists or a reason mentions age or gender. The build is in
   [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
+- `autonomous_sourcing_learning` has one version, on `gpt-6-sol` at medium effort,
+  seeded inactive by a data-only migration and never activated by one. The enqueue
+  door queues no run and `private.begin_autonomous_sourcing_learning_attempt` ends a
+  run `prompt_unavailable` while no row is active. The answer is resolved by
+  `resolveAutonomousSourcingLearningAnswer`, and the complete door checks it again.
+  The agent is in [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.

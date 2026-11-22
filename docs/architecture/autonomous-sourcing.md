@@ -78,10 +78,12 @@ stay inside one Role.
 | `app.autonomous_sourcing_learning_line_decisions` | The review decisions a line cites. Both keys carry `role_id`.                                                                                                                                                                                                                                                               | none                                                                                       |
 | `app.autonomous_sourcing_learning_examples`       | The decisions a version keeps as examples for the judge.                                                                                                                                                                                                                                                                    | `reject`, `approval` or `overrule` kind                                                    |
 | `app.autonomous_sourcing_learning_dismissals`     | A line a Member deleted, with the version that deleted it and its stable key.                                                                                                                                                                                                                                               | none                                                                                       |
+| `app.autonomous_sourcing_learning_runs`           | One run of the learning agent for a Role, with its pins, attempts, cost and counts. See [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).                                                                                                                                                     | `queued`, `drafting`, `completed`, `superseded`, `failed`                                  |
+| `app.autonomous_sourcing_learning_run_decisions`  | The decisions a run sent to the agent, as ids and codes. Immutable.                                                                                                                                                                                                                                                         | none                                                                                       |
 | `app.autonomous_sourcing_review_decisions`        | Approve or reject with quick picks, a note, the judgement shown and the dwell time. Append-only; one original per result and superseded at most once.                                                                                                                                                                       | `approved`, `rejected`                                                                     |
 
-The persona, policy and review decision tables, and the five learnings version
-tables, carry the generic immutability trigger `private.reject_immutable_product_row`. It raises `55000` on update or
+The persona, policy and review decision tables, the five learnings version
+tables and the learning run decisions table carry the generic immutability trigger `private.reject_immutable_product_row`. It raises `55000` on update or
 delete.
 
 Constraints that carry the design:
@@ -93,8 +95,8 @@ Constraints that carry the design:
 - A rejected decision needs a quick pick or a note. Quick picks must come from a
   closed list.
 - `learnings_version_id` on cycles and judgements is a foreign key to a learnings
-  version of the same Role, through `(learnings_version_id, role_id)`. No writer sets
-  it, so every value is null.
+  version of the same Role, through `(learnings_version_id, role_id)`. The cycle doors
+  write the version in force and the judge settle door writes the one it read.
 - On a target company `pinned` is true exactly when `pinned_at` is set, `excluded`
   is true exactly when `removed_at` is set, the two `*_by_member_id` columns are
   set only with their flag, and a removed company is never pinned. Only the target
@@ -115,6 +117,9 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `reject_sample_max`          | `10`        |
 | `learning_lines_max`         | `15`        |
 | `learning_examples_max`      | `10`        |
+| `decision_batch_min`         | `10`        |
+| `cycle_decided_percent`      | `80`        |
+| `learning_decisions_max`     | `150`       |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -123,6 +128,9 @@ between 0 and 50. See [autonomous-sourcing-review.md](autonomous-sourcing-review
 `learning_lines_max` and `learning_examples_max` were added the same way and size a
 Role's learnings list and its examples. A check keeps lines between 1 and 50 and
 examples between 0 and 50. See [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
+`decision_batch_min`, `cycle_decided_percent` and `learning_decisions_max` were added the
+same way. They set when a learning run is due and how many decisions it reads. See
+[autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper
@@ -162,7 +170,8 @@ The Role page and cycle doors are in
 are in [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md), the
 search doors in [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md)
 the judge doors in [autonomous-sourcing-judgement.md](autonomous-sourcing-judgement.md)
-and the learnings doors in [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
+the learnings doors in [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md)
+and the learning run doors in [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
 
 No application login holds a privilege on any of these tables. Row-level
 security is on, and the only policy is `backup_select` for `provena_backup`.
@@ -297,7 +306,7 @@ described in [autonomous-sourcing-target-list-build.md](autonomous-sourcing-targ
 
 ## Known gaps
 
-- The cycle worker and the target list build worker read the switch, and nothing else does.
+- The cycle worker, the target list build worker and the learning run doors read the switch, and nothing else does.
 - `autonomous_sourcing_settings.pause_reason` and `monthly_cap_micro_usd` have no
   writer, and the page does not show a pause.
 - No door adds a policy version. A version added after the seed would not be

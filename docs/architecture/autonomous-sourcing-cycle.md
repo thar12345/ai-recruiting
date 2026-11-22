@@ -26,9 +26,10 @@ ends after the judging. The switch, the engine tables and the policy row are in
 3. One transaction writes the outbox event, the job run, the `queued` cycle, one
    `autonomous_sourcing.cycle_requested` audit row and a 24 hour idempotency
    record. The cycle pins the current policy version and the Role Brain's
-   `latest_approved_version_id`. Its `learnings_version_id` is a foreign key to a
-   learnings version of the Role and is left null; see
-   [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
+   `latest_approved_version_id`, and its `learnings_version_id` is the Role's current
+   learnings version, null when there is none. The target list build's cycle door
+   pins it the same way; see
+   [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
 4. `dispatch-outbox-v1` publishes `provena/autonomous-sourcing-cycle.requested.v1`.
    `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts` runs
    `check-persona-prompt`, `pin-judgement-prompt`, up to four

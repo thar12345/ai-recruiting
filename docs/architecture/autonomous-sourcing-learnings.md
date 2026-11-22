@@ -3,8 +3,10 @@
 A Role keeps a short numbered list of learnings: lessons the engine holds for the
 Role, each written by the learning agent or by a Member. A Member reads the list
 on the Role's Learnings page and saves it again with a line added, changed or
-deleted. Every save writes one immutable version and moves one pointer. The judge
-does not read the list; see Known gaps.
+deleted. Every save writes one immutable version and moves one pointer. The learning
+agent writes versions from the Role's decisions, described in
+[autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md). A cycle
+pins the current version and the judge reads it.
 
 ## Flow
 
@@ -87,8 +89,9 @@ Constraints that carry the design:
 - `app.autonomous_sourcing_review_decisions` has a unique `(id, role_id)` key, so a
   citation, an example or a watermark can name only a decision of its own Role.
 - `app.autonomous_sourcing_cycles` and `app.autonomous_sourcing_judgements` name the
-  learnings version they read through `(learnings_version_id, role_id)`. Both
-  columns are null in every row, because nothing writes them.
+  learnings version they read through `(learnings_version_id, role_id)`. The cycle
+  doors write the version in force and the judge settle door writes the one it read,
+  and both are null for a Role with no version.
 - Every constraint, index and function name is under 60 characters, so no name is cut
   at 63.
 
@@ -215,12 +218,8 @@ function is involved.
 
 ## Known gaps
 
-- No code writes an `agent` version, a citation or an example. The tables and checks
-  accept them, and the judge input in `packages/application/src/autonomous-sourcing-judgement.ts`
-  sends empty `learnings` and `examples` lists.
-- No cycle or judgement writes `learnings_version_id`.
 - The persona, Role Brain item and judge reason screens use the age and gender check
   only.
-- A line the learning agent writes is not screened by the wider screen anywhere.
-- A deleted agent line is recorded as a dismissal, and nothing reads the dismissals.
+- A deleted agent line is recorded as a dismissal. Only the learning agent reads
+  them, the newest 30, and the screen does not show them.
 - The screen shows only the current version. No page lists earlier versions.
