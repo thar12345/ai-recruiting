@@ -12,7 +12,10 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * insert, and the second finds the first's version. The same save sent twice waits
  * and then replays the first answer. PRO-647 adds the learning agent's side: a
  * Member's save against the agent's completion in both orders, two cron ticks that
- * meet on one Role, and a completion against a dead letter.
+ * meet on one Role, and a completion against a dead letter. PRO-650 adds the Role
+ * Brain suggestions: a Member's resolution against the sweep in both orders, two
+ * resolutions of one suggestion, two sweeps that meet on one Role, and the sweep and
+ * the cron's visit, which skip each other's locks instead of waiting for them.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -525,11 +528,13 @@ const rejectSql = `select outcome, decision_id::text as "decisionId"
     $1::uuid, $2::uuid, $3::uuid, $4::uuid, array['wrong_level']::text[], null, 4200, $5::uuid, $6::uuid)`;
 
 /**
- * A Role the way production holds one once its Members have decided ten results:
- * an approved Role Brain, an enabled switch, a cycle up to its judge stage and ten
- * rejections of results the judge answered maybe.
+ * A Role with an approved Role Brain, an enabled switch and a cycle up to its judge
+ * stage, which is where results are judged and decided. Nothing is decided yet.
  */
-async function createDecidedRole(owner: Client, world: World): Promise<string> {
+async function createCycleRole(
+  owner: Client,
+  world: World,
+): Promise<Readonly<{ approved: string; cycleId: string; roleId: string }>> {
   const member = world.memberA;
   const roleId = randomUUID();
   const brain = randomUUID();
@@ -629,6 +634,17 @@ async function createDecidedRole(owner: Client, world: World): Promise<string> {
        searches_planned_at=pg_catalog.now(), status='searching' where id='${cycleId}';`,
   );
 
+  return { approved, cycleId, roleId };
+}
+
+/**
+ * A Role the way production holds one once its Members have decided ten results:
+ * an approved Role Brain, an enabled switch, a cycle up to its judge stage and ten
+ * rejections of results the judge answered maybe.
+ */
+async function createDecidedRole(owner: Client, world: World): Promise<string> {
+  const member = world.memberA;
+  const { approved, cycleId, roleId } = await createCycleRole(owner, world);
   for (let index = 0; index < 10; index += 1) {
     const person = randomUUID();
     const snapshot = randomUUID();
@@ -1149,6 +1165,572 @@ async function completionAgainstDeadLetter(
   }
 }
 
+// ---------------------------------------------------------------------------
+// PRO-650: Role Brain suggestions
+// ---------------------------------------------------------------------------
+
+const sweepSql = `select role_id::text as "roleId", raised_count as "raisedCount",
+    evidence_added_count as "evidenceAdded", out_of_date_count as "outOfDate"
+  from private.raise_autonomous_sourcing_role_brain_suggestions(100, $1::uuid)`;
+
+type Swept = Readonly<{
+  roleId: string;
+  raisedCount: number;
+  evidenceAdded: number;
+  outOfDate: number;
+}>;
+
+const resolveSuggestionSql = `select outcome, status, lock_version::text as "lockVersion",
+    was_replayed as "wasReplayed"
+  from private.resolve_autonomous_sourcing_role_brain_suggestion(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text, $6::int8, $7::uuid, $8::uuid)`;
+
+type Resolved = Readonly<{
+  outcome: string;
+  status: string | null;
+  lockVersion: string | null;
+  wasReplayed: boolean;
+}>;
+
+const visitSql = `select outcome from private.advance_autonomous_sourcing_role($1::uuid, $2::uuid)`;
+
+/** What one sweep answered for one Role: raised, evidence added and out of date, or none. */
+function sweptFor(rows: readonly Swept[], roleId: string): string {
+  const mine = rows.filter((row) => row.roleId === roleId);
+  assert.ok(mine.length <= 1);
+  const row = mine[0];
+  return row === undefined
+    ? "none"
+    : `${row.raisedCount}:${row.evidenceAdded}:${row.outOfDate}`;
+}
+
+async function sweep(owner: Client): Promise<readonly Swept[]> {
+  const result = await as<Swept>(owner, "provena_worker", sweepSql, [
+    randomUUID(),
+  ]);
+  return result.rows;
+}
+
+/**
+ * Sweeps until nothing is due, so every Role the lane has made so far has been looked
+ * at and the next Role made is the only one that is.
+ */
+async function drainSweeps(owner: Client) {
+  for (let round = 0; round < 50; round += 1) {
+    if ((await sweep(owner)).length === 0) return;
+  }
+  throw new Error("The sweep never ran out of Roles.");
+}
+
+/** A person the judge turned away, drawn into the sample, and a Member's approval of them. */
+async function addSampledApproval(
+  owner: Client,
+  world: World,
+  role: Readonly<{ approved: string; cycleId: string; roleId: string }>,
+  label: string,
+) {
+  const member = world.memberA;
+  const person = randomUUID();
+  const snapshot = randomUUID();
+  const result = randomUUID();
+  const batch = randomUUID();
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.people(id,full_name) values('${person}','Synthetic Sample ${label}');
+     insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,content_checksum,observed_at)
+       values('${snapshot}','${person}',5,'Synthetic Sample ${label}',
+         '{"schemaVersion":5,"profileText":"Led card payment systems."}'::jsonb,'lane-${snapshot}',pg_catalog.now());
+     insert into app.autonomous_sourcing_results(id,role_id,person_id,profile_snapshot_id,first_cycle_id,search_id,target_company_id,status)
+       select '${result}',search_row.role_id,'${person}','${snapshot}',search_row.cycle_id,search_row.id,search_row.target_company_id,'awaiting_judgement'
+       from app.autonomous_sourcing_searches as search_row where search_row.cycle_id='${role.cycleId}';
+     insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,attempt_count,settled_at)
+       select '${batch}','${role.roleId}','${role.cycleId}',coalesce(max(batch_row.batch_index),-1)+1,'persisted',array['${result}']::uuid[],1,pg_catalog.now()
+       from app.autonomous_sourcing_judgement_batches as batch_row where batch_row.cycle_id='${role.cycleId}';
+     insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version)
+       select '${role.roleId}','${result}','${role.cycleId}','${batch}',1,'judged','no','no',
+         '[{"stableKey":"must_have:1","modelReading":"not_met","reading":"not_met","evidence":"Led card payment systems."},{"stableKey":"must_have:2","modelReading":"cant_tell","reading":"cant_tell","evidence":null}]'::jsonb,
+         '[]'::jsonb,'The profile shows no payment systems work.',
+         (select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement'),
+         '${role.approved}','${snapshot}',1;
+     update app.autonomous_sourcing_results set status='hidden', reject_sample=true where id='${result}';`,
+  );
+  const approved = await as<{ outcome: string }>(
+    owner,
+    "provena_web",
+    `select outcome from private.approve_autonomous_sourcing_result(
+       $1::uuid,$2::uuid,$3::uuid,$4::uuid,null::uuid,array[]::text[],null,4200,$5::uuid,$6::uuid)`,
+    [member.id, member.auth, role.roleId, result, randomUUID(), randomUUID()],
+  );
+  assert.equal(approved.rows[0]?.outcome, "approved");
+}
+
+/** A Role with `count` sampled approvals the sweep has not yet read. */
+async function createSampledRole(owner: Client, world: World, count: number) {
+  const role = await createCycleRole(owner, world);
+  for (let index = 0; index < count; index += 1) {
+    await addSampledApproval(owner, world, role, `${index}`);
+  }
+  return role;
+}
+
+/** A Role with an open suggestion for its first must-have, raised by the sweep. */
+async function createSuggestedRole(owner: Client, world: World) {
+  const role = await createSampledRole(owner, world, 5);
+  let raised = "none";
+  for (let round = 0; round < 50 && raised === "none"; round += 1) {
+    const rows = await sweep(owner);
+    raised = sweptFor(rows, role.roleId);
+    if (rows.length === 0) break;
+  }
+  assert.equal(raised, "1:0:0");
+  const found = await as<{ id: string }>(
+    owner,
+    "provena_migrator",
+    `select id::text from app.autonomous_sourcing_role_brain_suggestions
+      where role_id=$1::uuid and status='open'`,
+    [role.roleId],
+  );
+  assert.equal(found.rows.length, 1);
+  const suggestionId = found.rows[0]?.id;
+  assert.ok(suggestionId);
+  return { ...role, suggestionId };
+}
+
+/** A newer Role Brain version is approved, as an edit and an approval would leave it. */
+async function approveNewBrainVersion(
+  owner: Client,
+  world: World,
+  roleId: string,
+) {
+  const version = randomUUID();
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,parent_version_id,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+       select '${version}',brain_row.id,2,brain_row.current_version_id,'human_edit',1,'lane-${version}','{}'::jsonb,'${world.memberA.id}'
+       from app.role_brains as brain_row where brain_row.role_id='${roleId}';
+     update app.role_brains set current_version_id='${version}', latest_approved_version_id='${version}'
+       where role_id='${roleId}';`,
+  );
+}
+
+type SuggestionState = Readonly<{
+  rows: readonly string[];
+  audits: Readonly<Record<string, number>>;
+  records: number;
+}>;
+
+async function suggestionState(
+  owner: Client,
+  roleId: string,
+): Promise<SuggestionState> {
+  const rows = await as<{ row: string }>(
+    owner,
+    "provena_migrator",
+    `select suggestion_row.kind||'/'||suggestion_row.subject_key||'/'||suggestion_row.status||'/'||suggestion_row.lock_version::text||'/'
+         ||(select pg_catalog.count(*) from app.autonomous_sourcing_role_brain_suggestion_evidence as evidence_row
+             where evidence_row.suggestion_id=suggestion_row.id)::text as row
+       from app.autonomous_sourcing_role_brain_suggestions as suggestion_row
+      where suggestion_row.role_id=$1::uuid
+      order by suggestion_row.kind, suggestion_row.subject_key, suggestion_row.status`,
+    [roleId],
+  );
+  const audits = await as<{ action: string; actor: string; n: string }>(
+    owner,
+    "provena_migrator",
+    `select action, actor_kind::text as actor, pg_catalog.count(*)::text as n
+       from app.audit_events
+      where action like 'autonomous_sourcing.role_brain_suggestion_%'
+        and after_json->>'roleId'=$1::text
+      group by action, actor_kind order by action, actor_kind`,
+    [roleId],
+  );
+  const records = await as<{ n: string }>(
+    owner,
+    "provena_migrator",
+    `select pg_catalog.count(*)::text as n from app.idempotency_records
+      where scope like 'autonomous_sourcing.role_brain_suggestion:%'
+        and resource_id in (select id from app.autonomous_sourcing_role_brain_suggestions where role_id=$1::uuid)`,
+    [roleId],
+  );
+  return {
+    audits: Object.fromEntries(
+      audits.rows.map((row) => [
+        `${row.action.replace("autonomous_sourcing.role_brain_suggestion_", "")}:${row.actor}`,
+        Number(row.n),
+      ]),
+    ),
+    records: Number(records.rows[0]?.n ?? 0),
+    rows: rows.rows.map((row) => row.row),
+  };
+}
+
+function resolveValues(
+  world: World,
+  roleId: string,
+  suggestionId: string,
+  resolution: "dismissed" | "done",
+  lock: number,
+  key: string = randomUUID(),
+) {
+  return [
+    world.memberA.id,
+    world.memberA.auth,
+    roleId,
+    suggestionId,
+    resolution,
+    lock,
+    key,
+    randomUUID(),
+  ];
+}
+
+/** A sweep held open in its own transaction, answering every Role it looked at. */
+async function holdSweep(connection: Client): Promise<readonly Swept[]> {
+  await connection.query("begin");
+  await connection.query("set local role provena_worker");
+  const held = await connection.query<Swept>(sweepSql, [randomUUID()]);
+  return held.rows;
+}
+
+async function resolveAgainstSweep(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // The Member's resolution holds the suggestion first. The approved Role Brain has
+  // moved on, so the door closes it as out of date. The sweep meets the same row and
+  // skips it, without waiting, and leaves the Role to be looked at again.
+  {
+    const { roleId, suggestionId } = await createSuggestedRole(owner, world);
+    await approveNewBrainVersion(owner, world, roleId);
+    const held = await holdAs<Resolved>(
+      first,
+      "provena_web",
+      resolveSuggestionSql,
+      resolveValues(world, roleId, suggestionId, "done", 0),
+    );
+    assert.deepEqual(
+      [held.outcome, held.status, held.lockVersion],
+      ["out_of_date", "out_of_date", "1"],
+    );
+    const meanwhile = await as<Swept>(second, "provena_worker", sweepSql, [
+      randomUUID(),
+    ]);
+    assert.equal(sweptFor(meanwhile.rows, roleId), "0:0:0");
+    await first.query("commit");
+    const closed = await suggestionState(owner, roleId);
+    assert.deepEqual(closed.rows, [
+      "approved_missing_must_have/must_have:1/out_of_date/1/5",
+    ]);
+    assert.deepEqual(closed.audits, {
+      "raised:system": 1,
+      "out_of_date:member": 1,
+    });
+    // The Role is still due, because the sweep had to skip its suggestion; the next
+    // sweep finds nothing left to close and writes no second audit row.
+    assert.equal(sweptFor(await sweep(owner), roleId), "0:0:0");
+    assert.deepEqual((await suggestionState(owner, roleId)).audits, {
+      "raised:system": 1,
+      "out_of_date:member": 1,
+    });
+    assert.equal(sweptFor(await sweep(owner), roleId), "none");
+    await disableRole(owner, roleId, world.memberA);
+  }
+
+  // The sweep holds the suggestion first and closes it as out of date. The Member's
+  // resolution waits on the row, then finds it closed.
+  {
+    const { roleId, suggestionId } = await createSuggestedRole(owner, world);
+    await approveNewBrainVersion(owner, world, roleId);
+    const held = await holdSweep(first);
+    assert.equal(sweptFor(held, roleId), "0:0:1");
+    let contender: Awaited<ReturnType<typeof startBlockedAs<Resolved>>>;
+    try {
+      contender = await startBlockedAs<Resolved>(
+        owner,
+        second,
+        "provena_web",
+        resolveSuggestionSql,
+        resolveValues(world, roleId, suggestionId, "done", 0),
+      );
+    } catch (error) {
+      await first.query("rollback");
+      throw error;
+    }
+    await first.query("commit");
+    const late = await contender.pending;
+    await second.query("commit");
+    assert.deepEqual(
+      [late.rows[0]?.outcome, late.rows[0]?.status, late.rows[0]?.lockVersion],
+      ["already_resolved", "out_of_date", "1"],
+    );
+    const closed = await suggestionState(owner, roleId);
+    assert.deepEqual(closed.rows, [
+      "approved_missing_must_have/must_have:1/out_of_date/1/5",
+    ]);
+    assert.deepEqual(closed.audits, {
+      "raised:system": 1,
+      "out_of_date:system": 1,
+    });
+    assert.equal(closed.records, 0);
+    await disableRole(owner, roleId, world.memberA);
+  }
+
+  // The sweep holds the suggestion first and adds a sixth decision to it. The Member's
+  // dismissal waits on the row and then closes it with all six.
+  {
+    const role = await createSuggestedRole(owner, world);
+    await addSampledApproval(owner, world, role, "sixth");
+    const held = await holdSweep(first);
+    assert.equal(sweptFor(held, role.roleId), "0:1:0");
+    let contender: Awaited<ReturnType<typeof startBlockedAs<Resolved>>>;
+    try {
+      contender = await startBlockedAs<Resolved>(
+        owner,
+        second,
+        "provena_web",
+        resolveSuggestionSql,
+        resolveValues(world, role.roleId, role.suggestionId, "dismissed", 0),
+      );
+    } catch (error) {
+      await first.query("rollback");
+      throw error;
+    }
+    await first.query("commit");
+    const late = await contender.pending;
+    await second.query("commit");
+    assert.deepEqual(
+      [late.rows[0]?.outcome, late.rows[0]?.status, late.rows[0]?.lockVersion],
+      ["resolved", "dismissed", "1"],
+    );
+    const closed = await suggestionState(owner, role.roleId);
+    assert.deepEqual(closed.rows, [
+      "approved_missing_must_have/must_have:1/dismissed/1/6",
+    ]);
+    assert.deepEqual(closed.audits, {
+      "raised:system": 1,
+      "resolved:member": 1,
+    });
+    await disableRole(owner, role.roleId, world.memberA);
+  }
+
+  // The Member's dismissal holds the suggestion first while the sweep has a sixth
+  // decision to add: the sweep skips it, adds nothing and leaves the Role due.
+  {
+    const role = await createSuggestedRole(owner, world);
+    await addSampledApproval(owner, world, role, "sixth");
+    const held = await holdAs<Resolved>(
+      first,
+      "provena_web",
+      resolveSuggestionSql,
+      resolveValues(world, role.roleId, role.suggestionId, "dismissed", 0),
+    );
+    assert.equal(held.outcome, "resolved");
+    const meanwhile = await as<Swept>(second, "provena_worker", sweepSql, [
+      randomUUID(),
+    ]);
+    assert.equal(sweptFor(meanwhile.rows, role.roleId), "0:0:0");
+    await first.query("commit");
+    assert.deepEqual((await suggestionState(owner, role.roleId)).rows, [
+      "approved_missing_must_have/must_have:1/dismissed/1/5",
+    ]);
+    // The sixth decision stays uncited, so it counts toward a later suggestion.
+    assert.equal(sweptFor(await sweep(owner), role.roleId), "0:0:0");
+    await disableRole(owner, role.roleId, world.memberA);
+  }
+}
+
+async function twoResolves(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // Two Members close the same suggestion differently: the second waits for the first
+  // and finds it closed, with what the first made it.
+  {
+    const { roleId, suggestionId } = await createSuggestedRole(owner, world);
+    const winner = await holdAs<Resolved>(
+      first,
+      "provena_web",
+      resolveSuggestionSql,
+      resolveValues(world, roleId, suggestionId, "dismissed", 0),
+    );
+    assert.deepEqual(
+      [winner.outcome, winner.status, winner.lockVersion],
+      ["resolved", "dismissed", "1"],
+    );
+    let contender: Awaited<ReturnType<typeof startBlockedAs<Resolved>>>;
+    try {
+      contender = await startBlockedAs<Resolved>(
+        owner,
+        second,
+        "provena_web",
+        resolveSuggestionSql,
+        resolveValues(world, roleId, suggestionId, "done", 0),
+      );
+    } catch (error) {
+      await first.query("rollback");
+      throw error;
+    }
+    await first.query("commit");
+    const loser = await contender.pending;
+    await second.query("commit");
+    assert.deepEqual(
+      [
+        loser.rows[0]?.outcome,
+        loser.rows[0]?.status,
+        loser.rows[0]?.lockVersion,
+        loser.rows[0]?.wasReplayed,
+      ],
+      ["already_resolved", "dismissed", "1", false],
+    );
+    const after = await suggestionState(owner, roleId);
+    assert.deepEqual(after.rows, [
+      "approved_missing_must_have/must_have:1/dismissed/1/5",
+    ]);
+    assert.deepEqual(after.audits, {
+      "raised:system": 1,
+      "resolved:member": 1,
+    });
+    assert.equal(after.records, 1);
+    await disableRole(owner, roleId, world.memberA);
+  }
+
+  // The same request sent twice: the second waits and replays the first's answer.
+  {
+    const { roleId, suggestionId } = await createSuggestedRole(owner, world);
+    const key = randomUUID();
+    const winner = await holdAs<Resolved>(
+      first,
+      "provena_web",
+      resolveSuggestionSql,
+      resolveValues(world, roleId, suggestionId, "done", 0, key),
+    );
+    assert.equal(winner.outcome, "resolved");
+    let contender: Awaited<ReturnType<typeof startBlockedAs<Resolved>>>;
+    try {
+      contender = await startBlockedAs<Resolved>(
+        owner,
+        second,
+        "provena_web",
+        resolveSuggestionSql,
+        resolveValues(world, roleId, suggestionId, "done", 0, key),
+      );
+    } catch (error) {
+      await first.query("rollback");
+      throw error;
+    }
+    await first.query("commit");
+    const repeat = await contender.pending;
+    await second.query("commit");
+    assert.deepEqual(
+      [
+        repeat.rows[0]?.outcome,
+        repeat.rows[0]?.status,
+        repeat.rows[0]?.lockVersion,
+        repeat.rows[0]?.wasReplayed,
+      ],
+      ["replayed", "done", "1", true],
+    );
+    const after = await suggestionState(owner, roleId);
+    assert.deepEqual(after.rows, [
+      "approved_missing_must_have/must_have:1/done/1/5",
+    ]);
+    assert.deepEqual(after.audits, {
+      "raised:system": 1,
+      "resolved:member": 1,
+    });
+    assert.equal(after.records, 1);
+    await disableRole(owner, roleId, world.memberA);
+  }
+}
+
+async function twoSweeps(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // Every Role looked at so far is settled, so the Role made next is the only one due.
+  await drainSweeps(owner);
+  const role = await createSampledRole(owner, world, 5);
+  const held = await holdSweep(first);
+  assert.equal(sweptFor(held, role.roleId), "1:0:0");
+  // The second sweep meets the first's locks on the Role and goes past it without
+  // waiting for them, and so raises nothing for it.
+  const meanwhile = await as<Swept>(second, "provena_worker", sweepSql, [
+    randomUUID(),
+  ]);
+  assert.equal(sweptFor(meanwhile.rows, role.roleId), "none");
+  await first.query("commit");
+  const after = await suggestionState(owner, role.roleId);
+  assert.deepEqual(after.rows, [
+    "approved_missing_must_have/must_have:1/open/0/5",
+  ]);
+  assert.deepEqual(after.audits, { "raised:system": 1 });
+  // Nothing is due any more, so a third sweep neither adds nor repeats anything.
+  assert.equal(sweptFor(await sweep(owner), role.roleId), "none");
+  const settled = await suggestionState(owner, role.roleId);
+  assert.deepEqual(settled.rows, after.rows);
+  assert.deepEqual(settled.audits, after.audits);
+  await disableRole(owner, role.roleId, world.memberA);
+}
+
+async function sweepAgainstVisit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const role = await createSuggestedRole(owner, world);
+
+  // The cron's visit holds the Role's locks first. The sweep does not wait for them,
+  // so the visit is not held up by it, and the Role is looked at once the visit ends.
+  await addSampledApproval(owner, world, role, "after-visit");
+  const visited = await holdAs<{ outcome: string }>(
+    first,
+    "provena_worker",
+    visitSql,
+    [role.roleId, randomUUID()],
+  );
+  assert.equal(visited.outcome, "waiting");
+  const meanwhile = await as<Swept>(second, "provena_worker", sweepSql, [
+    randomUUID(),
+  ]);
+  assert.equal(sweptFor(meanwhile.rows, role.roleId), "none");
+  await first.query("commit");
+  assert.equal(sweptFor(await sweep(owner), role.roleId), "0:1:0");
+
+  // The sweep holds the Role's locks first. The visit does not wait for them either:
+  // it answers busy and the next tick visits the Role again.
+  await addSampledApproval(owner, world, role, "after-sweep");
+  const held = await holdSweep(first);
+  assert.equal(sweptFor(held, role.roleId), "0:1:0");
+  const busy = await as<{ outcome: string }>(
+    second,
+    "provena_worker",
+    visitSql,
+    [role.roleId, randomUUID()],
+  );
+  assert.equal(busy.rows[0]?.outcome, "busy");
+  await first.query("commit");
+  const after = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    visitSql,
+    [role.roleId, randomUUID()],
+  );
+  assert.equal(after.rows[0]?.outcome, "waiting");
+  assert.deepEqual((await suggestionState(owner, role.roleId)).rows, [
+    "approved_missing_must_have/must_have:1/open/0/7",
+  ]);
+  await disableRole(owner, role.roleId, world.memberA);
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingLearningsConcurrencyArguments(process.argv.slice(2))
@@ -1179,6 +1761,12 @@ async function main() {
     } finally {
       await setLearningPrompt(owner, false);
     }
+    // The Role Brain suggestions read decisions and judgements and no prompt, so
+    // they are proven with the learning prompt off, as it ships.
+    await resolveAgainstSweep(owner, first, second, world);
+    await twoResolves(owner, first, second, world);
+    await twoSweeps(owner, first, second, world);
+    await sweepAgainstVisit(owner, first, second, world);
     console.log("Autonomous sourcing learnings concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
