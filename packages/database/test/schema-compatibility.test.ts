@@ -871,9 +871,18 @@ describe("schema compatibility", () => {
     // build reads. No door, table, column, check or grant changes and no build reads
     // anything new, so the ledger floor and both runtime minimums stay and only the
     // head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122031757");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122023718");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122023718");
+    // The advance adds three defaulted columns on the immutable policy row and two
+    // nullable columns on the settings row that no deployed door lists or returns,
+    // one body patched to clear the two new columns that keeps its signature, result
+    // shape and outcomes, a share helper replaced with its signature and shape kept,
+    // and five new doors. The first request door is unchanged, so a deployed web
+    // build still starts a cycle, and nothing is dropped or tightened, so the ledger
+    // floor stays put. The new web build reads the advance door, requests a cycle
+    // through the second door and resumes, and the new worker calls the cron's two
+    // doors, so both minimums move to this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122060829");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122060829");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122060829");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
