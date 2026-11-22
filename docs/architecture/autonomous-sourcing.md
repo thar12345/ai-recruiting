@@ -138,6 +138,7 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `market_backfill_reserve_credits`         | `2`         |
 | `market_top_companies`                    | `50`        |
 | `market_dormant_after_days`               | `90`        |
+| `market_backfill_daily_limit_micro_usd`   | `40000000`  |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -166,7 +167,9 @@ The seven `market_` columns were added the same way. They set the market's daily
 one Exa lookup, one news call and one Crustdata backfill hold against it (the backfill is credits
 at the credit price), how many market companies a list shows, and how many quiet days make a
 company dormant. A check keeps each column inside its range. See
-[market-signals.md](market-signals.md).
+[market-signals.md](market-signals.md). `market_backfill_daily_limit_micro_usd` is the most the Crustdata
+headcount backfill may hold and spend in one UTC day, a share of the cap. A check keeps it positive, and the
+cap binds as well. See [market-headcount-backfill.md](market-headcount-backfill.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper

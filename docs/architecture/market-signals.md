@@ -5,8 +5,10 @@ company is tracked the moment Exa confirms it on such a Role's list and becomes 
 the policy's number of quiet days. A daily ledger caps what the market refresh may spend. The
 switch, the target list and the policy row are in [autonomous-sourcing.md](autonomous-sourcing.md).
 
-No code calls the spend doors or the dormancy pass. The tracking runs from existing doors. No
-Inngest function, repository, adapter or screen reads these tables.
+The tracking runs from existing doors. The headcount backfill doors call the spend doors, as described
+in [market-headcount-backfill.md](market-headcount-backfill.md). No TypeScript code, Inngest function,
+repository, adapter or screen calls any of them, and none reads these tables. No code calls the dormancy
+pass.
 
 ## Flow
 
@@ -48,9 +50,10 @@ fails when a literal in the migration differs from a list in the domain file.
   website carry the target table's checks, and a website is at most 253 characters.
 - The entry reason is `role_target`, `peer` or `news_event`. It is set on insert and never changed.
   Only `role_target` is written by any door.
-- `crust_company_id`, the industries, the headcount, the stage, the snapshot day, the backfill
-  status, the openness score and the miss count are columns no door writes. The backfill status
-  starts `pending`. An openness score and its day are set together.
+- The headcount backfill doors write `crust_company_id`, the industries, the backfill status, its reason
+  code, the match confidence and the settled time. The headcount, the stage, the snapshot day, the
+  openness score and the miss count are columns no door writes. The backfill status starts `pending`.
+  An openness score and its day are set together.
 - A dormant row always has a quiet day.
 - A run row names the policy version it was created under. A reservation names its run row and
   optionally a market company. Both foreign keys restrict deletion.
@@ -60,8 +63,9 @@ fails when a literal in the migration differs from a list in the domain file.
 ## Policy columns
 
 Seven columns on `app.autonomous_sourcing_policy_versions` carry the numbers. They were added with
-defaults, so version 1 holds them with no new row. See the table in
-[autonomous-sourcing.md](autonomous-sourcing.md).
+defaults, so version 1 holds them with no new row. An eighth,
+`market_backfill_daily_limit_micro_usd`, is the share of the day's cap the Crustdata backfill may hold
+and spend. See the table in [autonomous-sourcing.md](autonomous-sourcing.md).
 
 ## A Role points at a company
 
@@ -159,7 +163,9 @@ outbox event, because its actor is always the system.
 Market rows are the last locks a door takes, in ascending Exa company id order. The record door tracks
 one company. The merge tracks after its loop. The switch, the one-time fill and the pass track many
 and take them in order, so two callers that overlap cannot wait on each other. The run row is locked
-before a market row and before a reservation, by reserve, settle and the pass alike.
+before a market row and before a reservation, by reserve, settle and the pass alike. The headcount
+backfill doors take the Crustdata pacing gate before the run row, so a market row stays last. See
+[market-headcount-backfill.md](market-headcount-backfill.md).
 `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` proves each wait with
 `pg_blocking_pids`.
 
@@ -180,8 +186,8 @@ before a market row and before a reservation, by reserve, settle and the pass al
 
 ## Known gaps
 
-- No caller exists for the reserve, the settle or the pass, so no spend is made and no company is
-  judged quiet.
+- Only the headcount backfill doors call the reserve and the settle, and nothing calls those doors, so
+  no spend is made. No caller exists for the pass, so no company is judged quiet.
 - No score is written, so no company is live. Dormancy depends on Roles alone.
 - A run row that names a policy version added after the seed cannot be restored, because
   `app.autonomous_sourcing_policy_versions` is migration-recreated and a restore replays migrations

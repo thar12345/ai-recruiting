@@ -1,0 +1,176 @@
+# Market headcount backfill
+
+A market company's headcount history is fetched from Crustdata once. A release operator confirms one
+bulk request for the companies tracked so far, and a daily door queues an automatic request for the
+companies tracked after the first bulk request. The market companies, the spend ledger and the policy
+row are in [market-signals.md](market-signals.md).
+
+No function, repository, adapter or script calls these doors. The doors, the tables and the event name
+exist, and nothing enqueues the event until the operator door has a caller.
+
+## Flow
+
+1. The operator inspects. `private.prepare_market_headcount_backfill` counts the pending tracked companies,
+   prices them at the current policy and writes nothing.
+2. The operator confirms with the inspected count, a credit ceiling and a key. The door writes the
+   request, its job run, the `provena/market-headcount.backfill.requested.v1` event and an audit row in
+   one transaction.
+3. The worker claims the job with `private.claim_market_headcount_backfill`, which names the next
+   companies of the request's scope.
+4. For each company the worker asks `private.admit_market_backfill_fetch` for the free identify, calls
+   Crustdata, and records the answer with `private.record_market_company_identity`. A company with no
+   confident match ends `not_found` and is never paid for.
+5. For an identified company the worker asks the same door for the paid fetch. The door reserves the
+   price under the day's cap and writes the fetch as `dispatching` in one step.
+6. The worker calls Crustdata and settles with `private.settle_market_headcount_fetch`, which stores the
+   points, charges the cost and ends the company.
+7. The worker hands the job back with `private.release_market_headcount_backfill` between steps and ends
+   it with `private.complete_market_headcount_backfill`. The daily door, `private.queue_market_headcount_backfill_runs`,
+   continues a request that waited for the cap and queues the automatic request.
+
+## Components
+
+| Layer             | File                                                                  |
+| ----------------- | --------------------------------------------------------------------- |
+| Domain vocabulary | `packages/domain/src/market-signals/headcount-backfill.ts`            |
+| Event contract    | `packages/contracts/src/outbox-events.ts`                             |
+| Migration         | `supabase/migrations/20261122204847_market_headcount_backfill.sql`    |
+| Database tests    | `supabase/tests/341_market_headcount_backfill.test.sql`               |
+| Catalogue test    | `scripts/database/market-headcount-backfill-catalogue.test.ts`        |
+| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` |
+
+The domain file holds the closed lists only. The catalogue test fails when a literal in the migration
+differs from a list in the domain file.
+
+## Data
+
+| Table                                    | Purpose                                                                                                                  | Status                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `app.market_headcount_backfill_requests` | One request: its kind, the expected count, the credit ceiling, the credits committed and reported, and the run counters. | `queued`, `running`, `waiting_for_cap`, `completed`, `ceiling_reached`, `failed`        |
+| `app.market_headcount_backfill_fetches`  | One row per intent to pay for one company, written before the call, with its reservation.                                | `dispatching`, `completed`, `refused`, `failed`, `ambiguous`, `interrupted`, `not_sent` |
+| `app.market_company_headcount_points`    | One headcount a provider observed on a day, immutable, with its provider and its fetch.                                  | none                                                                                    |
+
+- A request is `bulk` when an operator confirms it and `automatic` when the daily door queues it. A bulk
+  request names its Member. An automatic one names none.
+- At most one request is active. `queued`, `running` and `waiting_for_cap` are active, and the unique index
+  `market_headcount_backfill_requests_one_active_key` refuses a second.
+- A fetch names its request, its job run, its company, its reservation and the Crustdata id it sent. The
+  credits it held are stored with it, so the request's committed credits are always the sum over its sent
+  fetches of the reported credits or, when none were reported, the credits held.
+- A fetch that was sent has a cost: the reported credits at the credit price rounded up, or the reserve when
+  none were reported. A refused or unsent fetch costs nothing and releases its reservation.
+- A point is unique per company, provider and day, and `provider` is `crust`. Update and delete raise
+  `55000`. Its fetch and company are one composite foreign key, so a point belongs to the company of its fetch.
+- `app.market_companies` gains `backfill_reason_code`, `crust_match_confidence` and `backfill_settled_at`,
+  and its backfill status gains `uncertain`. A company that was paid for or may have been has a Crustdata id.
+  An id and its confidence are set together, and the id is unique.
+- No application login holds a privilege on any table. Row-level security is on, and the only policy is
+  `backup_select` for `provena_backup`. All three tables are exported.
+
+## One paid fetch per company
+
+The provider has no idempotency key, so the fetch row is the fence.
+
+- `market_headcount_backfill_fetches_one_paid_key` allows one fetch per company whose status is not
+  `not_sent` or `refused`, ever.
+- A fetch left `dispatching` by a lapsed claimant becomes `interrupted` at the next claim, the end of the
+  request or the dead letter. It is charged the reserve with the cost not reported, and its company becomes
+  `uncertain` with `fetch_interrupted`.
+- An answer nobody could read settles `ambiguous`. It is charged the same and the company becomes `uncertain`
+  with `fetch_ambiguous`.
+- A company that is `completed`, `not_found`, `failed` or `uncertain` is not pending, so no request covers it.
+
+## Settling a fetch
+
+| Result      | Points | Reservation                        | Company     | Request counters                        |
+| ----------- | ------ | ---------------------------------- | ----------- | --------------------------------------- |
+| `completed` | stored | settled at the cost                | `completed` | fetched, committed and reported credits |
+| `refused`   | none   | released                           | `pending`   | refused, credits given back             |
+| `failed`    | none   | settled at the cost                | `failed`    | failed, committed and reported credits  |
+| `ambiguous` | none   | settled at the cost or the reserve | `uncertain` | uncertain                               |
+| `not_sent`  | none   | released                           | `pending`   | credits given back                      |
+
+A refused fetch with a retry-after also records a cooldown on `app.crust_token_rate_gate`. The points are
+checked whole before anything is written, so a bad answer is refused with `invalid_request` and no money is
+recorded against nothing.
+
+## Admission
+
+`private.admit_market_backfill_fetch` answers one of its closed outcomes. A refusal that is known without a
+write comes first and spends none of the account's Crustdata pacing: a stale claim, an unknown company, a
+company already paid for or out of scope, and the request's ceiling.
+
+1. The pacing gate admits the call at 30 a minute for the identify and 15 a minute for the paid fetch, or
+   answers `waiting` with the time.
+2. The day's run row is ensured and locked, and the company is locked and checked again.
+3. The request's ceiling is checked under the run row's policy version: committed credits plus the reserve
+   at most the ceiling. The answer is `ceiling_reached`.
+4. The backfill's own daily limit is checked: the day's backfill reservations, at their cost when settled and
+   their hold otherwise, plus this reserve at most `market_backfill_daily_limit_micro_usd` of the run row's
+   policy version. The answer is `daily_limit_reached`.
+5. `private.reserve_market_refresh_spend` holds the price under the day's cap, or answers `cap_reached`.
+6. The fetch is written as `dispatching`.
+
+Equal to the ceiling, the limit or the cap is admitted. `cap_reached` and `daily_limit_reached` write no
+reservation and no fetch, and the request waits for the next UTC day. The limit is checked on its own, so a
+policy version with a smaller cap need not repeat it: the reserve door refuses first.
+
+## Request scope
+
+`private.market_headcount_backfill_scope` is the one predicate, for a kind and an instant. A company is in
+scope when its backfill is pending, it is tracked, it was tracked no later than the instant, and it has no
+fetch that was sent.
+
+- A bulk request covers every such company.
+- An automatic request covers only companies tracked after the first bulk request ever created. It covers
+  none while there has been no bulk request.
+- The claim names the next ten companies after the one the caller last handled, in ascending Exa company id
+  order. A company that stays pending after a transient failure is reached again by a later bulk request.
+
+## Doors and authority
+
+| Function                                        | Runtime                    | Purpose                                                    |
+| ----------------------------------------------- | -------------------------- | ---------------------------------------------------------- |
+| `private.prepare_market_headcount_backfill`     | `provena_release_operator` | Inspect, or confirm a bulk request.                        |
+| `private.claim_market_headcount_backfill`       | worker                     | Lease the job, settle what a lapse left, list companies.   |
+| `private.admit_market_backfill_fetch`           | worker                     | Admit the identify or the paid fetch.                      |
+| `private.record_market_company_identity`        | worker                     | Record the identify answer of a company.                   |
+| `private.settle_market_headcount_fetch`         | worker                     | Settle a fetch with its points and cost.                   |
+| `private.release_market_headcount_backfill`     | worker                     | Hand the job back between steps.                           |
+| `private.complete_market_headcount_backfill`    | worker                     | End the job, completed, at the ceiling, waiting or failed. |
+| `private.dead_letter_market_headcount_backfill` | worker                     | End a request whose retries are exhausted.                 |
+| `private.queue_market_headcount_backfill_runs`  | worker                     | Continue a waiting request, queue the automatic one.       |
+| `private.market_headcount_backfill_scope`       | no role                    | The scope predicate.                                       |
+| `private.interrupt_market_headcount_fetches`    | no role                    | Settle what a lapsed claimant left in flight.              |
+| `private.market_headcount_claim_job`            | no role                    | The fence every worker door opens with.                    |
+| `private.finish_market_headcount_backfill`      | no role                    | End a request and its job run.                             |
+
+Every function is `security definer` with an empty search path. A worker door fences on the claim token
+and a live lease, and a stale claim answers `stale` and writes nothing. The operator door checks the active
+Member pair first, then validates, and records a refusal after the key on its idempotency row.
+
+## Locks
+
+Every worker door locks the request, then its job run. Where it needs the pacing gate it takes the gate next,
+then the day's run row, then the market company, then the fetch, and the reservation last. The gate comes
+ahead of the run row so a market row stays the last lock a door takes. The dormancy pass and the reserve
+and settle doors take the run row and then market rows and never the gate, so no circle of waits can form.
+The concurrency lane proves each wait with `pg_blocking_pids` and runs the admission against the dormancy
+pass in both orders.
+
+## Invariants
+
+- A company has at most one fetch that was sent.
+- A request's committed credits equal the sum over its fetches of the reported credits, or the credits held
+  when none were reported, and its reported credits never exceed its committed credits.
+- On a run row, the held amount is the sum of its `reserved` reservations and the cost the sum of its settled
+  costs. The backfill doors keep it through the reserve and settle doors.
+- A company that was not found has no fetch and no reservation.
+- Events carry identifiers only. No company name, industry or point leaves PostgreSQL in an event.
+
+## Known gaps
+
+- Nothing calls the worker doors or the operator door, so no company is identified and no fetch is made.
+- A company tracked before the first bulk request, or one that stayed pending after a transient failure, is
+  covered only by a later bulk request.
+- A company that is dormant while a request runs is not covered, because the scope reads tracked companies.
