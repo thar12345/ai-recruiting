@@ -3133,6 +3133,20 @@ export {
   type ResumeAutonomousSourcingResult,
 } from "./autonomous-sourcing-advance.ts";
 export {
+  isValidAutonomousSourcingMonthlyCapMicroUsd,
+  loadAutonomousSourcingActivity,
+  setAutonomousSourcingMonthlyCap,
+  type AutonomousSourcingActivityCycle,
+  type AutonomousSourcingActivityPort,
+  type AutonomousSourcingActivityView,
+  type AutonomousSourcingCycleSpend,
+  type AutonomousSourcingMonthPart,
+  type AutonomousSourcingOutsideCycleSpendRow,
+  type LoadAutonomousSourcingActivityPortResult,
+  type SetAutonomousSourcingMonthlyCapCommand,
+  type SetAutonomousSourcingMonthlyCapResult,
+} from "./autonomous-sourcing-activity.ts";
+export {
   autonomousSourcingRoleBrainSuggestionSweepBatch,
   loadAutonomousSourcingRoleBrainSuggestions,
   raiseAutonomousSourcingRoleBrainSuggestions,
