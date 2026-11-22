@@ -21,8 +21,11 @@ ends after the judging. The switch, the engine tables and the policy row are in
    `.../companies/page.tsx`, which reads `private.load_autonomous_sourcing_target_list`.
 2. The Start cycle button posts the Role id and a new idempotency key to
    `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-cycle-actions.ts`.
-   The action calls `private.request_autonomous_sourcing_cycle`, then
-   `scheduleCommittedOutboxWake` after the commit.
+   The button reads Run next cycle now once a cycle has run since the switch. The action
+   calls `private.request_autonomous_sourcing_cycle_v2`, which refuses with
+   `too_few_decisions` or `waiting_for_learning` before it reaches
+   `private.request_autonomous_sourcing_cycle`, then `scheduleCommittedOutboxWake` after the
+   commit. See [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md).
 3. One transaction writes the outbox event, the job run, the `queued` cycle, one
    `autonomous_sourcing.cycle_requested` audit row and a 24 hour idempotency
    record. The cycle pins the current policy version and the Role Brain's
@@ -291,5 +294,6 @@ outputs carry ids, counts and codes. A company's text is reloaded inside the cla
   toward the month it was created in, before any cycle exists.
 - A cycle ends after the judging. The review queue reads the `queued` results and the
   `hidden` ones the cycle's draw marked.
-- A cycle starts from the button, or from the build that ends after a switch-on. A Role the
-  engine is switched on for with no build ended has no cycle.
+- A cycle starts from the button, from the build that ends after a switch-on, or from the
+  cron's visit, which retries a first start the build could not make and starts each next
+  cycle. See [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md).

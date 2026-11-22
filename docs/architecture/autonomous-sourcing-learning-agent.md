@@ -10,9 +10,13 @@ accept the answer. The list and its Member edit door are in
 ## Flow
 
 1. `advance-autonomous-sourcing-v1` runs on a five-minute cron with concurrency 1.
-   Its one step, `enqueue-due-learning-runs`, calls
+   Its first step, `enqueue-due-learning-runs`, calls
    `private.enqueue_due_autonomous_sourcing_learning_runs` and returns a count. The
-   function is `apps/workflows/src/inngest/advance-autonomous-sourcing.ts`.
+   function is `apps/workflows/src/inngest/advance-autonomous-sourcing.ts`. Its second
+   step visits each switched-on Role to start the next cycle, see
+   [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md). A Role's next cycle
+   waits while a run it queued is queued or drafting, so the cycle reads what the run
+   learns. A failed or superseded run does not make it wait.
 2. The enqueue door writes one run, one job run, one audit row and one outbox event
    `provena/autonomous-sourcing-learnings.update.requested.v1` for each due Role. It
    queues nothing while no learning prompt version is active.
@@ -35,10 +39,10 @@ outputs, events and logs carry ids, codes and counts.
 
 The enqueue door picks a Role when either trigger holds. `trigger_kind` records which.
 
-| Trigger          | Rule                                                                                                                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `decision_batch` | At least `decision_batch_min` current decisions are past the learnings watermark, the pair `(decided_at, id)`. A superseded decision does not count.                               |
-| `cycle_decided`  | The Role's latest ended cycle is decided to at least `cycle_decided_percent`, and no completed or failed run carries that cycle. A superseded run does not count as having run it. |
+| Trigger          | Rule                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `decision_batch` | At least `decision_batch_min` current decisions are past the learnings watermark, the pair `(decided_at, id)`. A superseded decision does not count.                                                                                                                                                                                                 |
+| `cycle_decided`  | The Role's latest ended cycle is decided to at least `cycle_decided_percent`, and no completed or failed run carries that cycle. A superseded run does not count as having run it. Shown is what a Member can still decide plus the current decisions, from `private.autonomous_sourcing_cycle_decided_share`, the definition the start rule shares. |
 
 A Role is skipped when the switch is off, the Role or Company is inactive, the Role Brain
 has no approved version, a run is queued or drafting, a run failed in the last 6 hours,

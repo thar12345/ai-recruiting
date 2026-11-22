@@ -199,6 +199,7 @@ add up to `waitingCount`. A hidden result that was not drawn is never listed. Th
 first queue read lists no drawn result and keeps its keys. A person who is on the
 company's do-not-contact list now, or who already has a candidacy for the Role, is
 left out and counted in the summary as `suppressedCount` or `inPipelineCount`.
+`private.autonomous_sourcing_waiting_results` applies the same rule, the exclusion and redaction checks included, so the start rule counts exactly the results `waitingCount` counts, see [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md).
 An undecided result of a company an active Role exclusion covers is left out and
 not counted, and the summary keeps its keys. A decided card stays listed, but its
 `canApprove` is false while its company is excluded. Each card reads the Role Brain

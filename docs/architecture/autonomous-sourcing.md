@@ -59,7 +59,7 @@ stay inside one Role.
 | Table                                             | Purpose                                                                                                                                                                                                                                                                                                                                                                                                            | Status                                                                                     |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | `app.autonomous_sourcing_policy_versions`         | Tuning numbers, one immutable row per version. The current policy is the highest `version_number`.                                                                                                                                                                                                                                                                                                                 | none                                                                                       |
-| `app.autonomous_sourcing_settings`                | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`.                                                                                                                                                                                                                                                                                                             | `enabled`, plus a `pause_reason` that needs `enabled`                                      |
+| `app.autonomous_sourcing_settings`                | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`, the `pause_reason` with when it began, and the Resume mark `pause_override_reason` and `pause_override_cycle_number`. The cron's visit writes a pause, Resume lifts two of them, and a switch clears both. See [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md).                            | `enabled`, plus a `pause_reason` that needs `enabled`                                      |
 | `app.autonomous_sourcing_target_companies`        | Companies to search for a Role, by `source_group` mentioned, member, recommended or market. `rank` orders the lookup queue only, and a company the planner dropped for low approval has `status_reason` `low_approval`. A Member adds a company (`added_by_member_id`, group `member`), and pins (`pinned`, `pinned_at`, `pinned_by_member_id`) or removes (`excluded`, `removed_at`, `removed_by_member_id`) one. | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`               |
 | `app.autonomous_sourcing_target_company_sources`  | Why a company is listed: one row per company and group, with the reason shown, its place in the group and, for a mentioned row, the Role Brain item.                                                                                                                                                                                                                                                               | none                                                                                       |
 | `app.autonomous_sourcing_exclusions`              | Companies the engine never searches for a Role: the client's own and any a Member excludes. See [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).                                                                                                                                                                                                                                            | active, or lifted with `lifted_at`                                                         |
@@ -124,6 +124,9 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `company_drop_max_approval_percent` | `10`        |
 | `persona_rewrite_min_rejects`       | `3`         |
 | `persona_rewrite_share_percent`     | `50`        |
+| `pause_queue_undecided_max`         | `150`       |
+| `pause_low_approval_max_percent`    | `5`         |
+| `pause_low_approval_min_decisions`  | `10`        |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -141,6 +144,10 @@ that percent of them. `persona_rewrite_min_rejects` and `persona_rewrite_share_p
 say when one quick pick among a persona's rejects is a cluster worth a rewrite: at least
 that many rejects, with the pick on at least that percent of them. A check keeps each
 column inside its range. See [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md).
+`pause_queue_undecided_max`, `pause_low_approval_max_percent` and `pause_low_approval_min_decisions`
+say when a whole Role pauses: more waiting results than the first, or two cycles in a row
+with fewer approvals than the second after at least the third in decisions. They are not the
+per-company drop above. See [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper
@@ -155,24 +162,29 @@ points at the fixed seed id, so a restore still finds it.
 
 ## Doors and authority
 
-| Door                                                   | Caller        | Purpose                                                                    |
-| ------------------------------------------------------ | ------------- | -------------------------------------------------------------------------- |
-| `private.load_autonomous_sourcing_home`                | `provena_web` | The policy and up to 500 active Roles with switch and readiness.           |
-| `private.set_autonomous_sourcing`                      | `provena_web` | Switch a Role on or off, audited and idempotent.                           |
-| `private.current_autonomous_sourcing_policy`           | none          | Current policy row for doors that open a cycle.                            |
-| `private.load_autonomous_sourcing_target_list`         | `provena_web` | A Role's target companies in the planner's order, with sources.            |
-| `private.autonomous_sourcing_target_order`             | none          | The one order of a Role's companies: pins, group, then approval.           |
-| `private.record_autonomous_sourcing_mentioned_sources` | none          | Writes the mentioned source rows of one Role Brain version.                |
-| `private.set_autonomous_sourcing_target_pin`           | `provena_web` | Pin a company to the top of the list, or unpin it.                         |
-| `private.remove_autonomous_sourcing_target`            | `provena_web` | Remove a company and settle its planned searches as not sent.              |
-| `private.restore_autonomous_sourcing_target`           | `provena_web` | Bring a removed company back, unpinned.                                    |
-| `private.edit_autonomous_sourcing_target`              | none          | The one edit the three doors above call.                                   |
-| `private.load_autonomous_sourcing_exclusions`          | `provena_web` | A Role's active exclusions and which one covers each listed company.       |
-| `private.add_autonomous_sourcing_exclusion`            | `provena_web` | Exclude a listed company or a typed name.                                  |
-| `private.lift_autonomous_sourcing_exclusion`           | `provena_web` | Stop excluding a company.                                                  |
-| `private.add_autonomous_sourcing_target_company`       | `provena_web` | Add a company by name and website and queue its Exa check.                 |
-| `private.load_autonomous_sourcing_learnings`           | `provena_web` | A Role's learnings, the limits in force and the decisions each line cites. |
-| `private.edit_autonomous_sourcing_learnings`           | `provena_web` | Save a Role's whole list of learnings as its next version.                 |
+| Door                                                   | Caller           | Purpose                                                                    |
+| ------------------------------------------------------ | ---------------- | -------------------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_home`                | `provena_web`    | The policy and up to 500 active Roles with switch and readiness.           |
+| `private.set_autonomous_sourcing`                      | `provena_web`    | Switch a Role on or off, audited and idempotent.                           |
+| `private.current_autonomous_sourcing_policy`           | none             | Current policy row for doors that open a cycle.                            |
+| `private.load_autonomous_sourcing_target_list`         | `provena_web`    | A Role's target companies in the planner's order, with sources.            |
+| `private.autonomous_sourcing_target_order`             | none             | The one order of a Role's companies: pins, group, then approval.           |
+| `private.record_autonomous_sourcing_mentioned_sources` | none             | Writes the mentioned source rows of one Role Brain version.                |
+| `private.set_autonomous_sourcing_target_pin`           | `provena_web`    | Pin a company to the top of the list, or unpin it.                         |
+| `private.remove_autonomous_sourcing_target`            | `provena_web`    | Remove a company and settle its planned searches as not sent.              |
+| `private.restore_autonomous_sourcing_target`           | `provena_web`    | Bring a removed company back, unpinned.                                    |
+| `private.edit_autonomous_sourcing_target`              | none             | The one edit the three doors above call.                                   |
+| `private.load_autonomous_sourcing_exclusions`          | `provena_web`    | A Role's active exclusions and which one covers each listed company.       |
+| `private.add_autonomous_sourcing_exclusion`            | `provena_web`    | Exclude a listed company or a typed name.                                  |
+| `private.lift_autonomous_sourcing_exclusion`           | `provena_web`    | Stop excluding a company.                                                  |
+| `private.add_autonomous_sourcing_target_company`       | `provena_web`    | Add a company by name and website and queue its Exa check.                 |
+| `private.load_autonomous_sourcing_learnings`           | `provena_web`    | A Role's learnings, the limits in force and the decisions each line cites. |
+| `private.edit_autonomous_sourcing_learnings`           | `provena_web`    | Save a Role's whole list of learnings as its next version.                 |
+| `private.load_autonomous_sourcing_advance`             | `provena_web`    | What the engine is doing for a Role: its pause, queue and next start.      |
+| `private.resume_autonomous_sourcing`                   | `provena_web`    | Lift a queue_full or low_approval pause.                                   |
+| `private.request_autonomous_sourcing_cycle_v2`         | `provena_web`    | Run next cycle now, refused before a batch of decisions.                   |
+| `private.list_autonomous_sourcing_roles_to_advance`    | `provena_worker` | The switched-on Roles the cron visits.                                     |
+| `private.advance_autonomous_sourcing_role`             | `provena_worker` | One visit to one Role: pause, clear, wait or open a cycle.                 |
 
 The Role page and cycle doors are in
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md), and the review doors in
@@ -206,7 +218,7 @@ Any active Member may switch any Role. There is no per-Company Member scope.
    and no audit row. This check precedes the lock version compare, so a stale
    repeat is never a conflict.
 8. When the lock version differs, return `state_conflict`.
-9. Upsert the settings row, clear the pause and add one to `lock_version`. When
+9. Upsert the settings row, clear the pause and the Resume mark and add one to `lock_version`. When
    switching on, call `private.record_autonomous_sourcing_client_exclusion`, which
    writes or refreshes the Role's own Company as its exclusion with no provider
    call, and `private.queue_autonomous_sourcing_target_list_build`, which asks for
@@ -317,9 +329,8 @@ described in [autonomous-sourcing-target-list-build.md](autonomous-sourcing-targ
 
 ## Known gaps
 
-- The cycle worker, the target list build worker and the learning run doors read the switch, and nothing else does.
-- `autonomous_sourcing_settings.pause_reason` and `monthly_cap_micro_usd` have no
-  writer, and the page does not show a pause.
+- The cycle worker, the target list build worker, the learning run doors and the cron's visit read the switch, and nothing else does.
+- `autonomous_sourcing_settings.monthly_cap_micro_usd` has no writer.
 - No door adds a policy version. A version added after the seed would not be
   restored from a backup, because the table is `migration-recreated` and the
   restore replays migrations only.
