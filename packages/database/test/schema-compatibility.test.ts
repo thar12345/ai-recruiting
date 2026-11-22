@@ -886,8 +886,14 @@ describe("schema compatibility", () => {
     // tightened, so the ledger floor stays put. The new web build reads and resolves
     // through two of the doors and the new worker calls the sweep, so both minimums
     // move to this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122093950");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122093950");
+    // The activity adds four helpers and two web doors and touches no table, column,
+    // constraint or existing function, so nothing a deployed build calls changes and
+    // the ledger floor stays put. A deployed web build reads the effective cap through
+    // the unchanged Role door; only the new web build calls the two new doors, so the
+    // web minimum moves to this revision. The worker calls neither, so its minimum
+    // stays at the Role Brain suggestions.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122125555");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122093950");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
