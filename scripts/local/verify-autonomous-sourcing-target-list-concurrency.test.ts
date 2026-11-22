@@ -89,7 +89,7 @@ test("the lane races the market tables after the target list races, each proven 
       source.indexOf(`async function ${name}(`),
       source.indexOf(
         scenarios[index + 1] === undefined
-          ? "async function main()"
+          ? "async function backfillReset("
           : `async function ${scenarios[index + 1]}(`,
       ),
     );
@@ -100,5 +100,79 @@ test("the lane races the market tables after the target list races, each proven 
     assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
   }
   // Every wait names its holder: two companies' sessions, the pass, a reservation.
-  assert.equal(source.match(/await blockedBy\(owner,/gu)?.length, 6);
+  const market = source.slice(
+    source.indexOf("async function twoRolesConfirmOneCompany("),
+    source.indexOf("async function backfillReset("),
+  );
+  assert.equal(market.match(/await blockedBy\(owner,/gu)?.length, 6);
+});
+
+test("the lane races the headcount backfill after the market tables, each proven by who it waits for", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(source.indexOf("async function main()"));
+  const scenarios = [
+    "twoConfirmsWithOneKey",
+    "twoKeysWhileOneRequestIsActive",
+    "twoAdmissionsFromOneClaim",
+    "staleClaimAgainstFreshClaim",
+    "admissionAgainstTheDormancyPass",
+    "admissionAgainstAnotherPurposeAtTheCap",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the six backfill scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await reserveAgainstSettle(") < positions[0]!,
+    "after the last market scenario, whose run row they share",
+  );
+  assert.ok(
+    lane.indexOf("await backfillReset(owner)") <
+      lane.indexOf("await twoMembers("),
+    "and a run that failed in one of them is cleared before the lane starts",
+  );
+  for (const [index, name] of scenarios.entries()) {
+    const body = source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf(
+        scenarios[index + 1] === undefined
+          ? "async function main()"
+          : `async function ${scenarios[index + 1]}(`,
+      ),
+    );
+    assert.equal(
+      body.match(/await blockedBy\(owner,/gu)?.length,
+      1,
+      `${name} proves its one wait with pg_blocking_pids`,
+    );
+    assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
+  }
+  // The two doors that race a market row are proven in both orders.
+  const pass = source.slice(
+    source.indexOf("async function admissionAgainstTheDormancyPass("),
+    source.indexOf("async function seedCapEdge("),
+  );
+  assert.match(pass, /for \(const passFirst of \[true, false\]\)/u);
+  const edge = source.slice(
+    source.indexOf("async function admissionAgainstAnotherPurposeAtTheCap("),
+    source.indexOf("async function main()"),
+  );
+  assert.match(edge, /for \(const newsFirst of \[true, false\]\)/u);
+  // The answers are exact: the refusals that end the races.
+  assert.match(source, /outcome: "active_request_exists"/u);
+  assert.match(source, /outcome: "already_dispatched"/u);
+  assert.match(source, /outcome: "stale"/u);
+  assert.match(
+    edge,
+    /assert\.equal\(answered\.rows\[0\]\?\.outcome, "cap_reached"\)/u,
+  );
 });

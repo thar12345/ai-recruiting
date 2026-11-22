@@ -19,8 +19,12 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * races of the market tables: a company two Roles confirm at once, two merges that list
  * the same companies in opposite order, a dormant company two Roles confirm at once, the
  * dormancy pass against a confirmation, two reservations that pass the daily cap
- * together, and a reservation against a settle of the same day. Every block is proven
- * with pg_blocking_pids, never with a sleep.
+ * together, and a reservation against a settle of the same day. It proves the races of
+ * the headcount backfill: two confirmations with one key, two keys while one request is
+ * active, two admissions of one company from the same claim and from a stale and a fresh
+ * claim, an admission against the dormancy pass in both orders, and an admission against
+ * a reservation of another purpose at the edge of the day's cap, in both orders. Every
+ * block is proven with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -66,7 +70,11 @@ async function blocked(owner: Client, pid: number) {
   throw new Error("The contender did not block.");
 }
 
-type Role = "provena_migrator" | "provena_web" | "provena_worker";
+type Role =
+  | "provena_migrator"
+  | "provena_release_operator"
+  | "provena_web"
+  | "provena_worker";
 
 /** One statement in its own short transaction as the given role. */
 async function as<Row extends QueryResultRow = QueryResultRow>(
@@ -2274,6 +2282,613 @@ async function reserveAgainstSettle(
   }
 }
 
+// ---------------------------------------------------------------------------
+// The headcount backfill: the operator door, the admission of a paid fetch and the
+// doors that share its run row, market rows and request
+// ---------------------------------------------------------------------------
+
+const prepareBackfillSql =
+  "select outcome, company_count, request_id, job_id, outbox_event_id, replayed from private.prepare_market_headcount_backfill($1::uuid,$2::uuid,$3::integer,$4::integer,$5::uuid,$6::uuid,true)";
+const claimBackfillSql =
+  "select outcome, claim_token, batch_company_ids from private.claim_market_headcount_backfill($1::uuid,$2::uuid,null)";
+const identifyBackfillSql =
+  "select outcome from private.record_market_company_identity($1::uuid,$2::uuid,$3::uuid,'resolved','77001',array['Software'],0.9,null)";
+const admitBackfillSql =
+  "select outcome, fetch_id from private.admit_market_backfill_fetch($1::uuid,$2::uuid,$3::uuid,'company_enrich')";
+const reserveNewsSql =
+  "select outcome, reserved_micro_usd::integer as reserved from private.reserve_market_refresh_spend($1::text,'news_research',null)";
+const settleTodaySql = `select outcome from private.settle_market_company_tracking(${marketToday})`;
+
+/**
+ * Every backfill row of an earlier scenario or run, and today's run row, gone, and every
+ * pending tracked company parked, so that a request covers only the companies a scenario
+ * writes. The audit rows stay: they are immutable.
+ */
+async function backfillReset(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query("delete from app.market_headcount_backfill_fetches");
+  await owner.query(
+    `delete from app.market_refresh_spend_reservations
+      where run_id in (select id from app.market_refresh_runs where run_date=${marketToday})`,
+  );
+  await owner.query(
+    `delete from app.market_refresh_runs where run_date=${marketToday}`,
+  );
+  await owner.query(
+    "delete from app.job_runs where job_type='backfill-market-headcount-v1'",
+  );
+  await owner.query(
+    "delete from app.outbox_events where event_type='provena/market-headcount.backfill.requested.v1'",
+  );
+  await owner.query("delete from app.market_headcount_backfill_requests");
+  await owner.query(
+    "delete from app.idempotency_records where scope='market_headcount.backfill.request'",
+  );
+  await owner.query(
+    "delete from app.market_companies where exa_company_id like 'exa-lane-bf-%'",
+  );
+  await owner.query(
+    `update app.market_companies set tracking_status='dormant', quiet_since=date '2020-01-01'
+      where backfill_status='pending' and tracking_status='tracked'`,
+  );
+  await owner.query(
+    "insert into app.crust_token_rate_gate(singleton,next_allowed_at) values(true,'-infinity') on conflict (singleton) do update set next_allowed_at='-infinity', cooldown_until=null",
+  );
+  await owner.query("commit");
+}
+
+/** A pending tracked company tracked long before any request. */
+async function backfillCompany(owner: Client, label: string) {
+  const id = randomUUID();
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(id,exa_company_id,name,entry_reason,created_at,updated_at)
+     values($1::uuid,$2,$3,'role_target','2020-01-01','2020-01-01')`,
+    [
+      id,
+      `exa-lane-bf-${label}-${randomUUID().slice(0, 8)}`,
+      `Lane Backfill ${label}`,
+    ],
+  );
+  return id;
+}
+
+/** A request the operator confirmed for the pending companies, committed. */
+async function backfillRequest(
+  owner: Client,
+  world: World,
+  count: number,
+  ceiling = 10,
+) {
+  const confirmed = await as<{
+    job_id: string;
+    outbox_event_id: string;
+    outcome: string;
+    request_id: string;
+  }>(owner, "provena_release_operator", prepareBackfillSql, [
+    world.first.member,
+    world.first.auth,
+    count,
+    ceiling,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  assert.equal(confirmed.rows[0]?.outcome, "created");
+  return {
+    jobId: confirmed.rows[0]!.job_id,
+    outboxId: confirmed.rows[0]!.outbox_event_id,
+    requestId: confirmed.rows[0]!.request_id,
+  };
+}
+
+async function backfillClaim(owner: Client, jobId: string, outboxId: string) {
+  const claimed = await as<{ claim_token: string; outcome: string }>(
+    owner,
+    "provena_worker",
+    claimBackfillSql,
+    [jobId, outboxId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  return claimed.rows[0]!.claim_token;
+}
+
+/** One company, a request for it, a claim, and the company identified: ready for a paid fetch. */
+async function backfillRunning(owner: Client, world: World, label: string) {
+  await backfillReset(owner);
+  const companyId = await backfillCompany(owner, label);
+  const request = await backfillRequest(owner, world, 1);
+  const token = await backfillClaim(owner, request.jobId, request.outboxId);
+  const identified = await as<{ outcome: string }>(
+    owner,
+    "provena_worker",
+    identifyBackfillSql,
+    [request.jobId, token, companyId],
+  );
+  assert.equal(identified.rows[0]?.outcome, "resolved");
+  return { ...request, companyId, token };
+}
+
+async function backfillCounts(owner: Client) {
+  const counts = await as<{
+    audit: number;
+    fetches: number;
+    idempotency: number;
+    jobs: number;
+    outbox: number;
+    requests: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.count(*) from app.market_headcount_backfill_requests)::integer as requests,
+            (select pg_catalog.count(*) from app.market_headcount_backfill_fetches)::integer as fetches,
+            (select pg_catalog.count(*) from app.job_runs where job_type='backfill-market-headcount-v1')::integer as jobs,
+            (select pg_catalog.count(*) from app.outbox_events where event_type='provena/market-headcount.backfill.requested.v1')::integer as outbox,
+            (select pg_catalog.count(*) from app.audit_events as audit_row
+              where audit_row.action='market_headcount.backfill_requested'
+                and audit_row.resource_id in (select id from app.market_headcount_backfill_requests))::integer as audit,
+            (select pg_catalog.count(*) from app.idempotency_records
+              where scope='market_headcount.backfill.request')::integer as idempotency`,
+  );
+  return counts.rows[0];
+}
+
+/** What the backfill and the day hold, as exact numbers. */
+async function backfillLedger(owner: Client) {
+  const state = await as<{
+    admitted: number;
+    committed: number;
+    fetches: number;
+    reservations: number;
+    reserved: number;
+    status: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select run_row.admitted_count as admitted, run_row.reserved_micro_usd::integer as reserved,
+            (select pg_catalog.count(*) from app.market_refresh_spend_reservations
+              where run_id=run_row.id)::integer as reservations,
+            (select pg_catalog.count(*) from app.market_headcount_backfill_fetches)::integer as fetches,
+            coalesce((select request_row.committed_credits_milli::integer
+              from app.market_headcount_backfill_requests as request_row limit 1), 0) as committed,
+            coalesce((select fetch_row.status from app.market_headcount_backfill_fetches as fetch_row
+              limit 1), 'none') as status
+       from app.market_refresh_runs as run_row where run_row.run_date=${marketToday}`,
+  );
+  return state.rows[0];
+}
+
+/**
+ * Two confirmations with one key. The first writes the request and holds the key's record
+ * open; the second waits for that insert, not for any lock of its own, finds the record
+ * completed and answers replayed with the same request, job and event. One request, one job
+ * run, one event, one audit row and one record.
+ */
+async function twoConfirmsWithOneKey(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  await backfillReset(owner);
+  await backfillCompany(owner, "one-key");
+  const key = randomUUID();
+  const correlation = randomUUID();
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+  const values = [
+    world.first.member,
+    world.first.auth,
+    1,
+    10,
+    key,
+    correlation,
+  ];
+
+  await first.query("begin");
+  await first.query("set local role provena_release_operator");
+  const created = await first.query(prepareBackfillSql, values);
+  assert.equal(created.rows[0]?.outcome, "created");
+  assert.equal(created.rows[0]?.replayed, false);
+
+  await second.query("begin");
+  await second.query("set local role provena_release_operator");
+  const waiting = second.query(prepareBackfillSql, values);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const replayed = await waiting;
+  await second.query("commit");
+  assert.deepEqual(replayed.rows[0], {
+    company_count: 1,
+    job_id: created.rows[0]?.job_id,
+    outbox_event_id: created.rows[0]?.outbox_event_id,
+    outcome: "replayed",
+    replayed: true,
+    request_id: created.rows[0]?.request_id,
+  });
+  assert.deepEqual(await backfillCounts(owner), {
+    audit: 1,
+    fetches: 0,
+    idempotency: 1,
+    jobs: 1,
+    outbox: 1,
+    requests: 1,
+  });
+}
+
+/**
+ * Two keys while no request is active. The first writes its request and holds the one-active
+ * index entry open; the second passes the check for an active request, which cannot see the
+ * uncommitted row, and waits at the index. When the first commits the second's insert fails
+ * on the index and the door answers active_request_exists, recorded on its own key: one
+ * request, one job run, one event and one audit row, and two records, one completed and one
+ * failed.
+ */
+async function twoKeysWhileOneRequestIsActive(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  await backfillReset(owner);
+  await backfillCompany(owner, "two-keys");
+  const secondKey = randomUUID();
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_release_operator");
+  const created = await first.query(prepareBackfillSql, [
+    world.first.member,
+    world.first.auth,
+    1,
+    10,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  assert.equal(created.rows[0]?.outcome, "created");
+
+  await second.query("begin");
+  await second.query("set local role provena_release_operator");
+  const waiting = second.query(prepareBackfillSql, [
+    world.second.member,
+    world.second.auth,
+    1,
+    10,
+    secondKey,
+    randomUUID(),
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const refused = await waiting;
+  await second.query("commit");
+  assert.deepEqual(refused.rows[0], {
+    company_count: 1,
+    job_id: null,
+    outbox_event_id: null,
+    outcome: "active_request_exists",
+    replayed: false,
+    request_id: null,
+  });
+  assert.deepEqual(await backfillCounts(owner), {
+    audit: 1,
+    fetches: 0,
+    idempotency: 2,
+    jobs: 1,
+    outbox: 1,
+    requests: 1,
+  });
+  const record = await as<{ outcome: string; status: string }>(
+    owner,
+    "provena_migrator",
+    `select status, response_json ->> 'outcome' as outcome
+       from app.idempotency_records
+      where scope='market_headcount.backfill.request' and idempotency_key=$1`,
+    [secondKey],
+  );
+  assert.deepEqual(record.rows[0], {
+    outcome: "active_request_exists",
+    status: "failed",
+  });
+}
+
+/**
+ * Two admissions of one company from one claim. The first writes the fetch and the
+ * reservation and holds the request; the second waits for the request row, then finds the
+ * fetch and answers already_dispatched without a reservation: one fetch, one reservation
+ * of 600,000 and 2 credits committed.
+ */
+async function twoAdmissionsFromOneClaim(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const run = await backfillRunning(owner, world, "one-claim");
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+  const values = [run.jobId, run.token, run.companyId];
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const admitted = await first.query(admitBackfillSql, values);
+  assert.equal(admitted.rows[0]?.outcome, "admitted");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(admitBackfillSql, values);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const refused = await waiting;
+  await second.query("commit");
+  assert.deepEqual(refused.rows[0], {
+    fetch_id: null,
+    outcome: "already_dispatched",
+  });
+  assert.deepEqual(await backfillLedger(owner), {
+    admitted: 1,
+    committed: 2000,
+    fetches: 1,
+    reservations: 1,
+    reserved: 600000,
+    status: "dispatching",
+  });
+}
+
+/**
+ * Two admissions of one company, one from a claim that lapsed and one from the claim that
+ * replaced it. The fresh claim writes the fetch and holds the request; the stale claim
+ * waits for the request row, then is told it is stale: one fetch, one reservation.
+ */
+async function staleClaimAgainstFreshClaim(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const run = await backfillRunning(owner, world, "stale-claim");
+  await as(
+    owner,
+    "provena_migrator",
+    "update app.job_runs set lease_expires_at=pg_catalog.transaction_timestamp() - interval '1 second' where id=$1::uuid",
+    [run.jobId],
+  );
+  const freshToken = await backfillClaim(owner, run.jobId, run.outboxId);
+  assert.notEqual(freshToken, run.token);
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const admitted = await first.query(admitBackfillSql, [
+    run.jobId,
+    freshToken,
+    run.companyId,
+  ]);
+  assert.equal(admitted.rows[0]?.outcome, "admitted");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(admitBackfillSql, [
+    run.jobId,
+    run.token,
+    run.companyId,
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const refused = await waiting;
+  await second.query("commit");
+  assert.deepEqual(refused.rows[0], { fetch_id: null, outcome: "stale" });
+  assert.deepEqual(await backfillLedger(owner), {
+    admitted: 1,
+    committed: 2000,
+    fetches: 1,
+    reservations: 1,
+    reserved: 600000,
+    status: "dispatching",
+  });
+}
+
+/**
+ * An admission and the dormancy pass for today, in both orders. The admission takes the
+ * day's run row before the market company and the pass takes it before every market row,
+ * so whoever reaches the run row first makes the other wait there, and neither holds
+ * what the other needs: no deadlock, both commit. Pass first, the admission waits for the
+ * run row the pass created; admission first, the pass waits for the run row the admission
+ * created.
+ */
+async function admissionAgainstTheDormancyPass(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const passFirst of [true, false]) {
+    const run = await backfillRunning(
+      owner,
+      world,
+      `pass-${String(passFirst)}`,
+    );
+    const holder = first;
+    const waiter = second;
+    const holderPid = await backendPid(holder);
+    const waiterPid = await backendPid(waiter);
+
+    await holder.query("begin");
+    await holder.query(
+      `set local role ${passFirst ? "provena_migrator" : "provena_worker"}`,
+    );
+    const holding = passFirst
+      ? await holder.query(settleTodaySql)
+      : await holder.query(admitBackfillSql, [
+          run.jobId,
+          run.token,
+          run.companyId,
+        ]);
+    assert.equal(holding.rows[0]?.outcome, passFirst ? "settled" : "admitted");
+
+    await waiter.query("begin");
+    await waiter.query(
+      `set local role ${passFirst ? "provena_worker" : "provena_migrator"}`,
+    );
+    const waiting = passFirst
+      ? waiter.query(admitBackfillSql, [run.jobId, run.token, run.companyId])
+      : waiter.query(settleTodaySql);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await holder.query("commit");
+    } catch (error) {
+      await holder.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await waiter.query("commit");
+    assert.equal(answered.rows[0]?.outcome, passFirst ? "admitted" : "settled");
+    assert.deepEqual(await backfillLedger(owner), {
+      admitted: 1,
+      committed: 2000,
+      fetches: 1,
+      reservations: 1,
+      reserved: 600000,
+      status: "dispatching",
+    });
+    const company = await as<{
+      lock: number;
+      quiet: boolean;
+      status: string;
+      swept: boolean;
+    }>(
+      owner,
+      "provena_migrator",
+      `select tracking_status as status, lock_version::integer as lock,
+              quiet_since=${marketToday} as quiet,
+              (select tracking_settled_at is not null from app.market_refresh_runs
+                where run_date=${marketToday}) as swept
+         from app.market_companies where id=$1::uuid`,
+      [run.companyId],
+    );
+    assert.deepEqual(company.rows[0], {
+      lock: 2,
+      quiet: true,
+      status: "tracked",
+      swept: true,
+    });
+  }
+}
+
+/** Today's run row with $49 spent of a $50 cap, so one more call fits and no two do. */
+async function seedCapEdge(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.market_refresh_runs(run_date,policy_version_id,daily_cap_micro_usd,cost_micro_usd)
+     values(${marketToday},'a5000000-0000-4000-8000-000000000001',50000000,49000000)`,
+  );
+  await owner.query("commit");
+}
+
+/**
+ * An admission and a reservation of another purpose, at the edge of the day's cap, in both
+ * orders. Whoever reaches the run row first is admitted and holds it, the other waits for
+ * it, sees the first's reservation and answers cap_reached with nothing written: one
+ * reservation of the holder's own price, and the day short of the cap.
+ */
+async function admissionAgainstAnotherPurposeAtTheCap(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const newsFirst of [true, false]) {
+    const run = await backfillRunning(
+      owner,
+      world,
+      `edge-${String(newsFirst)}`,
+    );
+    await seedCapEdge(owner);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+    const admit = [run.jobId, run.token, run.companyId];
+    const news = [`lane-edge-news-${String(newsFirst)}`];
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = newsFirst
+      ? await first.query(reserveNewsSql, news)
+      : await first.query(admitBackfillSql, admit);
+    assert.equal(holding.rows[0]?.outcome, "admitted");
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = newsFirst
+      ? second.query(admitBackfillSql, admit)
+      : second.query(reserveNewsSql, news);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, "cap_reached");
+    const day = await as<{
+      cost: number;
+      reservations: number;
+      reserved: number;
+    }>(
+      owner,
+      "provena_migrator",
+      `select run_row.cost_micro_usd::integer as cost, run_row.reserved_micro_usd::integer as reserved,
+              (select pg_catalog.count(*) from app.market_refresh_spend_reservations
+                where run_id=run_row.id)::integer as reservations
+         from app.market_refresh_runs as run_row where run_row.run_date=${marketToday}`,
+    );
+    assert.deepEqual(day.rows[0], {
+      cost: 49000000,
+      reservations: 1,
+      reserved: newsFirst ? 500000 : 600000,
+    });
+    const backfill = await backfillCounts(owner);
+    assert.equal(backfill?.fetches, newsFirst ? 0 : 1);
+    const committed = await as<{ committed: number }>(
+      owner,
+      "provena_migrator",
+      "select committed_credits_milli::integer as committed from app.market_headcount_backfill_requests",
+    );
+    assert.equal(committed.rows[0]?.committed, newsFirst ? 0 : 2000);
+  }
+  await backfillReset(owner);
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -2286,6 +2901,8 @@ async function main() {
   const second = client("second");
   try {
     await Promise.all([owner.connect(), first.connect(), second.connect()]);
+    // A run that failed in a backfill scenario leaves fetches that hold today's reservations.
+    await backfillReset(owner);
     const world = await createWorld(owner);
     await twoMembers(owner, first, second, world);
     await dispatchFirst(owner, first, second, world);
@@ -2310,6 +2927,12 @@ async function main() {
     await passAgainstConfirmation(owner, first, second, world);
     await twoReservationsAtTheCap(owner, first, second);
     await reserveAgainstSettle(owner, first, second);
+    await twoConfirmsWithOneKey(owner, first, second, world);
+    await twoKeysWhileOneRequestIsActive(owner, first, second, world);
+    await twoAdmissionsFromOneClaim(owner, first, second, world);
+    await staleClaimAgainstFreshClaim(owner, first, second, world);
+    await admissionAgainstTheDormancyPass(owner, first, second, world);
+    await admissionAgainstAnotherPurposeAtTheCap(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
