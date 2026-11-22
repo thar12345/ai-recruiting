@@ -1085,6 +1085,25 @@ export {
   type AutonomousSourcingRunNowRefusal,
 } from "./autonomous-sourcing/cycle-triggers.ts";
 export {
+  addAutonomousSourcingCostParts,
+  autonomousSourcingCostPerApproved,
+  autonomousSourcingMonthlyCapBoundsUsd,
+  autonomousSourcingMonthlyCapOutcomes,
+  autonomousSourcingOutsideCycleSpendKinds,
+  autonomousSourcingSpendSources,
+  describeAutonomousSourcingCost,
+  emptyAutonomousSourcingCostPart,
+  parseAutonomousSourcingMonthlyCapUsd,
+  usdToMicroUsd,
+  type AutonomousSourcingCostDescription,
+  type AutonomousSourcingCostPart,
+  type AutonomousSourcingCostPerApproved,
+  type AutonomousSourcingMonthlyCapInput,
+  type AutonomousSourcingMonthlyCapOutcome,
+  type AutonomousSourcingOutsideCycleSpendKind,
+  type AutonomousSourcingSpendSource,
+} from "./autonomous-sourcing/spend.ts";
+export {
   autonomousSourcingRoleBrainSuggestionDefaults,
   autonomousSourcingRoleBrainSuggestionKinds,
   autonomousSourcingRoleBrainSuggestionRanges,
