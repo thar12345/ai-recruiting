@@ -144,14 +144,20 @@ const companyPermission = (identify = "enabled", enrich = "enabled") => ({
     { path: "/company/enrich", status: enrich, effective_rate_limit_rpm: 15 },
   ],
 });
-const candidate = (id: number, confidence: number) => ({
+const matchDomain = "match-domain-canary.example";
+const otherDomains = ["other-one-canary.example", "other-two-canary.example"];
+const candidate = (
+  id: number,
+  confidence: number,
+  domain: string | null = companyDomain,
+) => ({
   confidence_score: confidence,
   company_data: {
     crustdata_company_id: id,
     basic_info: {
       crustdata_company_id: id,
       name: `${companyName} ${id}`,
-      primary_domain: companyDomain,
+      primary_domain: domain,
       industries: industryNames,
     },
   },
@@ -162,15 +168,18 @@ const identifyBody = (...matches: ReturnType<typeof candidate>[]) => [
 const freeIdentify = (...matches: ReturnType<typeof candidate>[]) =>
   jsonWire(identifyBody(...matches), 200, { "x-credits-used": "0" });
 const historyDates = ["2020-01-06", "2020-01-13", "2020-01-27", "2025-01-06"];
-const enrichBody = (dates: readonly string[] = historyDates) => [
+const enrichBody = (
+  dates: readonly string[] = historyDates,
+  id = companyId,
+) => [
   {
-    matched_on: companyId,
+    matched_on: id,
     match_type: "crustdata_company_id",
     matches: [
       {
         company_data: {
           basic_info: { name: companyName },
-          crustdata_company_id: companyId,
+          crustdata_company_id: id,
           headcount: {
             timeseries: dates.map((date, index) => ({
               date,
@@ -182,8 +191,8 @@ const enrichBody = (dates: readonly string[] = historyDates) => [
     ],
   },
 ];
-const paidEnrich = (credits = "2", dates?: readonly string[]) =>
-  jsonWire(enrichBody(dates), 200, {
+const paidEnrich = (credits = "2", dates?: readonly string[], id?: number) =>
+  jsonWire(enrichBody(dates, id), 200, {
     "x-credits-used": credits,
     "x-request-id": requestId,
   });
@@ -192,6 +201,9 @@ function assertNoCompanyLeak(result: unknown) {
   for (const secret of [
     companyName,
     companyDomain,
+    matchDomain,
+    ...otherDomains,
+    "nomatch-canary",
     key,
     requestId,
     ...industryNames,
@@ -433,6 +445,7 @@ async function runSyntheticCases() {
     assert.equal(result.report.evidenceSource, "no_provider_observation");
     assert.equal(result.report.paidBoundStatus, "reviewed_request_bound");
     assert.deepEqual(result.report.companyHistory, {
+      domainGiven: false,
       endpointAccess: null,
       identify: null,
       enrich: null,
@@ -514,6 +527,7 @@ async function runSyntheticCases() {
       fields: ["headcount"],
     });
     assert.deepEqual(result.report.companyHistory, {
+      domainGiven: false,
       endpointAccess: {
         httpStatus: 200,
         identify: "granted",
@@ -524,6 +538,7 @@ async function runSyntheticCases() {
         creditsUsedMilli: 0,
         topConfidence: 1,
         candidatesAtOrAboveFloor: 1,
+        candidatesWithMatchingDomain: null,
         industriesPresent: true,
         industryCount: 2,
       },
@@ -558,6 +573,7 @@ async function runSyntheticCases() {
     assert.equal(result.exitCode, 2);
     assert.equal(result.report.code, "endpoint_not_granted");
     assert.deepEqual(result.report.companyHistory, {
+      domainGiven: false,
       endpointAccess: {
         httpStatus: 200,
         identify: access[0],
@@ -760,6 +776,124 @@ async function runSyntheticCases() {
       enrich.envelopeAccepted,
     );
     assert.equal(result.report.paidRepeatAuthorized, false);
+    assertNoCompanyLeak(result);
+  }
+  // Company history with --domain: one of several candidates at the floor
+  // carries the domain, so it resolves and prompts; the id sent is that one's.
+  {
+    const h = harness([
+      jsonWire(companyPermission()),
+      freeIdentify(
+        candidate(companyId, 1, otherDomains[0]),
+        candidate(900202, 0.95, otherDomains[1]),
+        candidate(
+          900303,
+          0.9,
+          `https://www.${matchDomain.toUpperCase()}/about`,
+        ),
+        candidate(900404, 0.85, null),
+        candidate(900505, 0.6, matchDomain),
+      ),
+      paidEnrich("2", undefined, 900303),
+    ]);
+    const result = await runCrustDataProbe(
+      { ...companyRequest, domain: matchDomain },
+      h.dependencies,
+    );
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.report.code, "company_history_observed_no_repeat");
+    assert.deepEqual(JSON.parse(h.calls[2]?.body ?? "null"), {
+      crustdata_company_ids: [900303],
+      fields: ["headcount"],
+    });
+    assert.deepEqual(h.confirmedPhases, ["company_history"]);
+    assert.equal(result.report.companyHistory?.domainGiven, true);
+    assert.deepEqual(result.report.companyHistory?.identify, {
+      httpStatus: 200,
+      creditsUsedMilli: 0,
+      topConfidence: 1,
+      candidatesAtOrAboveFloor: 4,
+      candidatesWithMatchingDomain: 1,
+      industriesPresent: true,
+      industryCount: 2,
+    });
+    assertNoCompanyLeak(result);
+  }
+  // With --domain, zero or two matches and a single candidate whose domain
+  // differs all stop before the prompt.
+  for (const [matches, atFloor, matching] of [
+    [
+      [
+        candidate(companyId, 1, otherDomains[0]),
+        candidate(900202, 0.95, otherDomains[1]),
+        candidate(900303, 0.9, null),
+      ],
+      3,
+      0,
+    ],
+    [
+      [
+        candidate(companyId, 1, matchDomain),
+        candidate(900202, 0.95, `http://${matchDomain}`),
+        candidate(900303, 0.9, otherDomains[1]),
+      ],
+      3,
+      2,
+    ],
+    [[candidate(companyId, 1, otherDomains[0])], 1, 0],
+  ] as const) {
+    const h = harness([
+      jsonWire(companyPermission()),
+      freeIdentify(...matches),
+    ]);
+    const result = await runCrustDataProbe(
+      { ...companyRequest, domain: matchDomain },
+      h.dependencies,
+    );
+    assert.equal(result.exitCode, 2);
+    assert.equal(result.report.code, "unresolved_no_paid_call");
+    assert.equal(result.report.companyHistory?.domainGiven, true);
+    assert.equal(
+      result.report.companyHistory?.identify?.candidatesAtOrAboveFloor,
+      atFloor,
+    );
+    assert.equal(
+      result.report.companyHistory?.identify?.candidatesWithMatchingDomain,
+      matching,
+    );
+    assert.equal(result.report.companyHistory?.enrich, null);
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.confirmations(), 0);
+    assertNoCompanyLeak(result);
+  }
+  // A malformed domain answers invalid_request before any request, even on a
+  // preview.
+  for (const domain of ["", "not a domain", "localhost", "192.168.0.1"]) {
+    for (const dryRun of [false, true]) {
+      const h = harness([]);
+      const result = await runCrustDataProbe(
+        { ...companyRequest, domain, ...(dryRun && { dryRun }) },
+        h.dependencies,
+      );
+      assert.equal(result.exitCode, 2);
+      assert.equal(result.report.code, "invalid_request");
+      assert.equal(result.report.companyHistory?.domainGiven, true);
+      assert.equal(h.calls.length, 0);
+      assert.equal(h.confirmations(), 0);
+      assertNoCompanyLeak(result);
+    }
+  }
+  // A well-formed domain on a preview makes no request and reports it only as given.
+  {
+    const h = harness([]);
+    const result = await runCrustDataProbe(
+      { ...companyRequest, domain: matchDomain, dryRun: true },
+      h.dependencies,
+    );
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.report.code, "company_history_preview_no_requests");
+    assert.equal(result.report.companyHistory?.domainGiven, true);
+    assert.equal(h.calls.length, 0);
     assertNoCompanyLeak(result);
   }
 }

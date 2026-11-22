@@ -1,4 +1,5 @@
 import type { ContactEnrichmentDiscoveryOutcome } from "@provena/application";
+import { normalizeCompanyWebsiteDomain } from "@provena/domain";
 import { prepareCrustContactEnrichmentRequest } from "@provena/integrations/outreach/crust/contract";
 import type {
   CrustContactProbeResult,
@@ -15,6 +16,8 @@ export type CrustProbeRequest = Readonly<{
   fixtureName?: string;
   /** Held in memory only: no report field repeats it. */
   companyName?: string;
+  /** Raw operator input; validated in the run so a typo answers invalid_request. */
+  domain?: string;
   dryRun?: boolean;
 }>;
 
@@ -75,7 +78,19 @@ function parseCompanyHistoryArguments(
 ): CrustProbeRequest | null {
   const dryRun = args.includes("--dry-run");
   const rest = args.filter((arg) => arg !== "--dry-run");
-  if (args.length - rest.length > 1 || rest.length !== 2) return null;
+  if (args.length - rest.length > 1) return null;
+  const domainIndex = rest.indexOf("--domain");
+  const rawDomain = domainIndex === -1 ? undefined : rest[domainIndex + 1];
+  if (domainIndex !== -1) {
+    if (
+      rawDomain === undefined ||
+      rawDomain.startsWith("--") ||
+      rest.indexOf("--domain", domainIndex + 1) !== -1
+    )
+      return null;
+    rest.splice(domainIndex, 2);
+  }
+  if (rest.length !== 2) return null;
   const [flag, rawName] = rest;
   const companyName = rawName?.trim();
   if (
@@ -85,7 +100,12 @@ function parseCompanyHistoryArguments(
     companyName.startsWith("--")
   )
     return null;
-  return { phase: "company_history", companyName, ...(dryRun && { dryRun }) };
+  return {
+    phase: "company_history",
+    companyName,
+    ...(rawDomain !== undefined && { domain: rawDomain }),
+    ...(dryRun && { dryRun }),
+  };
 }
 
 export function parseCrustProbeArguments(
@@ -117,6 +137,8 @@ type EndpointAccess = "granted" | "denied" | "unknown";
 
 /** Counts, dates and statuses only: no name, body, credential or request id. */
 type CompanyHistoryObservation = {
+  /** Whether a domain was given; the domain text itself is never reported. */
+  domainGiven: boolean;
   endpointAccess: Readonly<{
     httpStatus: number | null;
     identify: EndpointAccess | null;
@@ -128,6 +150,7 @@ type CompanyHistoryObservation = {
     | "creditsUsedMilli"
     | "topConfidence"
     | "candidatesAtOrAboveFloor"
+    | "candidatesWithMatchingDomain"
     | "industriesPresent"
     | "industryCount"
   > | null;
@@ -235,6 +258,7 @@ export async function runCrustDataProbe(
   let contact: CrustContactProbeResult | null = null;
   let fixtureWritten = false;
   const history: CompanyHistoryObservation = {
+    domainGiven: request.domain !== undefined,
     endpointAccess: null,
     identify: null,
     enrich: null,
@@ -278,6 +302,12 @@ export async function runCrustDataProbe(
   });
   if (request.phase === "preview") return finish("preview_no_requests", 0);
   if (request.phase === "company_history") {
+    const domain =
+      request.domain === undefined
+        ? null
+        : normalizeCompanyWebsiteDomain(request.domain);
+    if (request.domain !== undefined && domain === null)
+      return finish("invalid_request", 2);
     if (request.dryRun) return finish("company_history_preview_no_requests", 0);
     const bound = deps.companyHistoryBound;
     if (
@@ -331,12 +361,13 @@ export async function runCrustDataProbe(
       access.grants.enrich !== "granted"
     )
       return finish("endpoint_not_granted", 2);
-    const identified = await probe.identify(companyName, callContext());
+    const identified = await probe.identify(companyName, domain, callContext());
     history.identify = {
       httpStatus: identified.httpStatus,
       creditsUsedMilli: identified.creditsUsedMilli,
       topConfidence: identified.topConfidence,
       candidatesAtOrAboveFloor: identified.candidatesAtOrAboveFloor,
+      candidatesWithMatchingDomain: identified.candidatesWithMatchingDomain,
       industriesPresent: identified.industriesPresent,
       industryCount: identified.industryCount,
     };

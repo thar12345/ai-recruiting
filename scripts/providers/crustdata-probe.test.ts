@@ -155,6 +155,53 @@ test("operator argument schema rejects ambiguity, broad modes and path traversal
       companyName: "Acme",
       dryRun: true,
     });
+  assert.deepEqual(
+    parseCrustProbeArguments([
+      "--company-history",
+      "Acme",
+      "--domain",
+      "acme.example",
+    ]),
+    { phase: "company_history", companyName: "Acme", domain: "acme.example" },
+  );
+  for (const args of [
+    ["--domain", "acme.example", "--company-history", "Acme", "--dry-run"],
+    ["--company-history", "Acme", "--dry-run", "--domain", "acme.example"],
+    ["--dry-run", "--company-history", "Acme", "--domain", "acme.example"],
+  ])
+    assert.deepEqual(parseCrustProbeArguments(args), {
+      phase: "company_history",
+      companyName: "Acme",
+      domain: "acme.example",
+      dryRun: true,
+    });
+  assert.deepEqual(
+    parseCrustProbeArguments(["--company-history", "Acme", "--domain", ""]),
+    { phase: "company_history", companyName: "Acme", domain: "" },
+  );
+  for (const args of [
+    ["--company-history", "Acme", "--domain"],
+    ["--company-history", "Acme", "--domain", "--dry-run"],
+    ["--company-history", "Acme", "--domain", "--phase-a"],
+    [
+      "--company-history",
+      "Acme",
+      "--domain",
+      "a.example",
+      "--domain",
+      "b.example",
+    ],
+    ["--company-history", "--domain", "acme.example"],
+    ["--domain", "acme.example"],
+    ["--phase-a", "--domain", "acme.example"],
+    [
+      "--enrich",
+      "https://linkedin.com/in/synthetic",
+      "--domain",
+      "acme.example",
+    ],
+  ])
+    assert.equal(parseCrustProbeArguments(args), null);
   for (const args of [
     ["--company-history"],
     ["--company-history", ""],

@@ -5,7 +5,9 @@
  * Phase B is unavailable in this checked revision: its total price bound is unproved.
  * Company history (one free account read, one free identify, then one paid
  * /company/enrich for one company, headcount only, at most two credits):
- *   node --conditions=react-server --import tsx scripts/providers/crustdata-probe.ts --company-history "<public company>" [--dry-run]
+ *   node --conditions=react-server --import tsx scripts/providers/crustdata-probe.ts --company-history "<public company>" [--domain <domain>] [--dry-run]
+ * Several candidates can reach the 0.8 floor; --domain resolves only when exactly
+ * one of them reports that primary domain.
  * It needs an interactive terminal and the typed phrase APPROVE ONE PROBE, and
  * it never repeats a paid call: exit code 3 means do not run it again without
  * a new authorization. The report holds no company name, body, key or request id.

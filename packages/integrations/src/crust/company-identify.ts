@@ -224,6 +224,8 @@ export function parseCrustCompanyIdentifyResponse(
 export type CrustCompanyIdentifyCandidateShape = Readonly<{
   companyId: number;
   confidence: number;
+  /** `basic_info.primary_domain` as reported, for an in-process comparison. */
+  domain: string | null;
   industryCount: number | null;
 }>;
 
@@ -240,6 +242,7 @@ function candidateShapes(
             {
               companyId: match.company_data.crustdata_company_id,
               confidence: match.confidence_score,
+              domain: match.company_data.basic_info.primary_domain ?? null,
               industryCount:
                 match.company_data.basic_info.industries?.length ?? null,
             },

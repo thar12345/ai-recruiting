@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { ContactEnrichmentDiscoveryErrorCode } from "@provena/application";
+import { normalizeCompanyWebsiteDomain } from "@provena/domain";
 
 import {
   crustAccountHttpFailure,
@@ -64,7 +65,11 @@ export type CrustCompanyHistoryIdentifyOutcome = Readonly<{
   /** Best confidence over every named candidate, floor or not. */
   topConfidence: number | null;
   candidatesAtOrAboveFloor: number;
-  /** Set only when exactly one named candidate reaches the floor. */
+  /** Candidates at or above the floor whose domain equals the one given;
+   * null when no domain was given. */
+  candidatesWithMatchingDomain: number | null;
+  /** Set only when exactly one named candidate reaches the floor, or, with a
+   * domain, exactly one of them carries that domain. */
   resolvedCompanyId: number | null;
   industriesPresent: boolean | null;
   industryCount: number | null;
@@ -88,6 +93,8 @@ export interface CrustCompanyHistoryProbePort {
   ) => Promise<CrustCompanyHistoryEndpointAccessOutcome>;
   readonly identify: (
     name: string,
+    /** A domain already normalised by `normalizeCompanyWebsiteDomain`. */
+    domain: string | null,
     context: ProfessionalSearchCallContext,
   ) => Promise<CrustCompanyHistoryIdentifyOutcome>;
   readonly fetchHistory: (
@@ -146,6 +153,7 @@ const unavailableProbe: CrustCompanyHistoryProbePort = Object.freeze({
     creditsUsedMilli: null,
     topConfidence: null,
     candidatesAtOrAboveFloor: 0,
+    candidatesWithMatchingDomain: null,
     resolvedCompanyId: null,
     industriesPresent: null,
     industryCount: null,
@@ -253,7 +261,7 @@ export function createCrustCompanyHistoryProbe(
       }
     },
 
-    async identify(name, context) {
+    async identify(name, domain, context) {
       let httpStatus: number | null = null;
       let shapes: readonly CrustCompanyIdentifyCandidateShape[] = [];
       const identify = createCrustCompanyIdentify({
@@ -272,15 +280,30 @@ export function createCrustCompanyHistoryProbe(
       const atOrAboveFloor = shapes.filter(
         (shape) => shape.confidence >= crustCompanyIdentifyConfidenceFloor,
       );
-      const only = atOrAboveFloor.length === 1 ? atOrAboveFloor[0] : undefined;
-      const groundable =
-        result.outcome === "accepted" ? (result.value[0]?.matches ?? []) : [];
-      const resolved =
-        only !== undefined &&
-        groundable.length === 1 &&
-        groundable[0]?.companyId === only.companyId
-          ? only
-          : undefined;
+      const domainMatches =
+        domain === null
+          ? null
+          : atOrAboveFloor.filter(
+              (shape) => normalizeCompanyWebsiteDomain(shape.domain) === domain,
+            );
+      let resolved: CrustCompanyIdentifyCandidateShape | undefined;
+      if (domainMatches !== null) {
+        // The id comes from the matching candidate itself: the adapter's
+        // projection keeps only the top three by confidence, which can leave
+        // out the one whose domain matches.
+        resolved = domainMatches.length === 1 ? domainMatches[0] : undefined;
+      } else {
+        const only =
+          atOrAboveFloor.length === 1 ? atOrAboveFloor[0] : undefined;
+        const groundable =
+          result.outcome === "accepted" ? (result.value[0]?.matches ?? []) : [];
+        resolved =
+          only !== undefined &&
+          groundable.length === 1 &&
+          groundable[0]?.companyId === only.companyId
+            ? only
+            : undefined;
+      }
       return {
         outcome: result.outcome,
         errorCode: result.outcome === "accepted" ? null : result.errorCode,
@@ -291,6 +314,7 @@ export function createCrustCompanyHistoryProbe(
             ? null
             : Math.max(...shapes.map((shape) => shape.confidence)),
         candidatesAtOrAboveFloor: atOrAboveFloor.length,
+        candidatesWithMatchingDomain: domainMatches?.length ?? null,
         resolvedCompanyId: resolved?.companyId ?? null,
         industriesPresent:
           resolved === undefined ? null : resolved.industryCount !== null,

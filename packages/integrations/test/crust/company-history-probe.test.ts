@@ -81,8 +81,18 @@ describe("company identify candidate observation", () => {
     expect(JSON.stringify(watched)).not.toContain("industries");
     expect(observed).toEqual([
       expect.arrayContaining([
-        { companyId: 900_101, confidence: 1, industryCount: 1 },
-        { companyId: 900_202, confidence: 0.62, industryCount: 1 },
+        {
+          companyId: 900_101,
+          confidence: 1,
+          domain: "syntheticfintech.example",
+          industryCount: 1,
+        },
+        {
+          companyId: 900_202,
+          confidence: 0.62,
+          domain: null,
+          industryCount: 1,
+        },
       ]),
     ]);
   });
@@ -227,7 +237,7 @@ describe("createCrustCompanyHistoryProbe", () => {
         apiKey: "synthetic-key",
         fetchApi: (async () =>
           json(body, { "x-credits-used": "0" })) as unknown as typeof fetch,
-      }).identify("Synthetic Fintech Co", context());
+      }).identify("Synthetic Fintech Co", null, context());
     expect(await probe(oneIdentifyEntry())).toEqual({
       outcome: "accepted",
       errorCode: null,
@@ -235,9 +245,64 @@ describe("createCrustCompanyHistoryProbe", () => {
       creditsUsedMilli: 0,
       topConfidence: 1,
       candidatesAtOrAboveFloor: 1,
+      candidatesWithMatchingDomain: null,
       resolvedCompanyId: 900_101,
       industriesPresent: true,
       industryCount: 1,
+    });
+  });
+  it("resolves by domain even when the match ranks below the top three", async () => {
+    const candidate = (
+      id: number,
+      confidence: number,
+      domain: string | null,
+    ) => ({
+      confidence_score: confidence,
+      company_data: {
+        crustdata_company_id: id,
+        basic_info: {
+          crustdata_company_id: id,
+          name: `Synthetic Name ${id}`,
+          primary_domain: domain,
+          industries: ["Software"],
+        },
+      },
+    });
+    const body = [
+      {
+        matched_on: "Synthetic Name",
+        match_type: "name",
+        matches: [
+          candidate(1, 0.99, "one.example"),
+          candidate(2, 0.98, "two.example"),
+          candidate(3, 0.97, null),
+          candidate(4, 0.85, "https://www.Four.example/about"),
+          candidate(5, 0.5, "four.example"),
+        ],
+      },
+    ];
+    const identify = (domain: string | null) =>
+      createCrustCompanyHistoryProbe({
+        apiKey: "synthetic-key",
+        fetchApi: (async () =>
+          json(body, { "x-credits-used": "0" })) as unknown as typeof fetch,
+      }).identify("Synthetic Name", domain, context());
+    expect(await identify("four.example")).toMatchObject({
+      candidatesAtOrAboveFloor: 4,
+      candidatesWithMatchingDomain: 1,
+      resolvedCompanyId: 4,
+      industriesPresent: true,
+      industryCount: 1,
+    });
+    expect(await identify("nowhere.example")).toMatchObject({
+      candidatesAtOrAboveFloor: 4,
+      candidatesWithMatchingDomain: 0,
+      resolvedCompanyId: null,
+    });
+    expect(await identify(null)).toMatchObject({
+      candidatesAtOrAboveFloor: 4,
+      candidatesWithMatchingDomain: null,
+      resolvedCompanyId: null,
     });
   });
 });
