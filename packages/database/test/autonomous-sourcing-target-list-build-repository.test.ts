@@ -174,9 +174,11 @@ const text = (value: string) => ({ text: value });
 const beginRow = (change: Record<string, unknown> = {}) => ({
   aiRunId: ids.aiRun,
   contextJson: {
+    approvedCompanies: [],
     client: { domain: "acme.test", name: "Acme" },
     companyBrain: [{ section: "what_they_do", text: "Card acquiring." }],
     jobDescription: "Lead payments.",
+    learnings: [],
     roleBrain: {
       antiPatterns: [{ stableKey: "key-agency", text: "Agency-only" }],
       locationRule: [text("London")],
@@ -234,9 +236,36 @@ describe("begin research", () => {
     });
     const { text: query, values } = sql(execute);
     expect(query).toContain(
-      "from private.begin_autonomous_sourcing_target_list_research(",
+      "from private.begin_autonomous_sourcing_target_list_research_v2(",
     );
     expect(values).toEqual([ids.build, ids.claimToken]);
+  });
+
+  it("reads the approved companies and the learnings of a prompt that reads them", async () => {
+    const row = beginRow();
+    row.contextJson.approvedCompanies = [
+      { approvedCount: 3, domain: "liked.example.test", name: "Liked Pay" },
+      { approvedCount: 1, domain: null, name: "Quill Data" },
+    ] as never;
+    row.contextJson.learnings = [
+      "Prefer fintechs that hire from payments.",
+    ] as never;
+    const begun = await repository([
+      row,
+    ]).port.beginAutonomousSourcingTargetListResearch({
+      buildId: ids.build,
+      claimToken: ids.claimToken,
+    });
+    expect(begun).toMatchObject({
+      context: {
+        approvedCompanies: [
+          { approvedCount: 3, domain: "liked.example.test", name: "Liked Pay" },
+          { approvedCount: 1, domain: null, name: "Quill Data" },
+        ],
+        learnings: ["Prefer fintechs that hire from payments."],
+      },
+      outcome: "admitted",
+    });
   });
 
   it("reads a null job description and a null reasoning effort", async () => {
@@ -303,6 +332,45 @@ describe("begin research", () => {
       }),
       broken((r) => {
         r.contextJson.client.domain = "";
+      }),
+      broken((r) => {
+        const context = r.contextJson as Record<string, unknown>;
+        delete context.approvedCompanies;
+        delete context.learnings;
+      }),
+      broken((r) => {
+        r.contextJson.approvedCompanies = Array.from({ length: 21 }, () => ({
+          approvedCount: 1,
+          domain: null,
+          name: "Liked Pay",
+        })) as never;
+      }),
+      broken((r) => {
+        r.contextJson.approvedCompanies = [
+          { approvedCount: 0, domain: null, name: "Never Approved" },
+        ] as never;
+      }),
+      broken((r) => {
+        r.contextJson.approvedCompanies = [
+          { approvedCount: 1, domain: "", name: "Liked Pay" },
+        ] as never;
+      }),
+      broken((r) => {
+        r.contextJson.approvedCompanies = [
+          { approvedCount: 1, domain: null, name: "Liked Pay", note: "x" },
+        ] as never;
+      }),
+      broken((r) => {
+        r.contextJson.learnings = [7] as never;
+      }),
+      broken((r) => {
+        r.contextJson.learnings = ["x".repeat(301)] as never;
+      }),
+      broken((r) => {
+        r.contextJson.learnings = Array.from(
+          { length: 51 },
+          () => "A line.",
+        ) as never;
       }),
       broken((r) => {
         r.outputSchemaJson = [] as unknown as { type: string };

@@ -5,6 +5,8 @@ import type {
   AutonomousSourcingActor,
   AutonomousSourcingPauseReason,
   AutonomousSourcingTargetListBuildCounts,
+  AutonomousSourcingTargetListApproval,
+  AutonomousSourcingTargetListApprovalRule,
   AutonomousSourcingTargetListBuildView,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListLastSearch,
@@ -31,11 +33,13 @@ import type {
   SetAutonomousSourcingTargetPinResult,
 } from "@provena/application";
 import {
+  autonomousSourcingCompanyApprovalRanges,
   autonomousSourcingTargetListBuildCycleStartOutcomes,
   autonomousSourcingTargetListBuildErrorCodes,
   autonomousSourcingTargetListBuildStatuses,
   autonomousSourcingTargetListBuildTriggerKinds,
   autonomousSourcingTargetSourceGroups,
+  autonomousSourcingTargetStatusReasons,
 } from "@provena/domain";
 
 import {
@@ -87,14 +91,8 @@ const targetStatuses = [
   "exhausted",
   "dropped",
 ] as const satisfies readonly AutonomousSourcingTargetStatus[];
-const targetStatusReasons = [
-  "no_match",
-  "lookup_failed",
-  "lookup_ambiguous",
-  "lookup_interrupted",
-  "query_refused",
-  "duplicate_company",
-] as const satisfies readonly AutonomousSourcingTargetStatusReason[];
+const targetStatusReasons =
+  autonomousSourcingTargetStatusReasons satisfies readonly AutonomousSourcingTargetStatusReason[];
 const searchStatuses = [
   "planned",
   "dispatched",
@@ -117,7 +115,16 @@ const maximumReasonLength = 1_000;
 const maximumProfilesFound = 1_000_000;
 
 const rowKeys = ["outcome", "listJson", "companiesJson", "truncated"] as const;
-const listKeys = ["enabled", "pauseReason", "cycleNumber"] as const;
+const listKeys = [
+  "enabled",
+  "pauseReason",
+  "cycleNumber",
+  "approvalRule",
+] as const;
+const approvalRuleKeys = ["minDecisions", "maxApprovalPercent"] as const;
+const approvalKeys = ["decidedCount", "approvedCount"] as const;
+/** Decisions are counted per company, so a count is far under this bound. */
+const maximumDecisions = 1_000_000;
 const companyKeys = [
   "targetCompanyId",
   "position",
@@ -126,6 +133,7 @@ const companyKeys = [
   "identified",
   "status",
   "statusReason",
+  "approval",
   "excluded",
   "pinned",
   "lockVersion",
@@ -187,6 +195,32 @@ function readLastSearch(
   });
 }
 
+function readApproval(value: unknown): AutonomousSourcingTargetListApproval {
+  const record = readRecord(value, approvalKeys);
+  const decidedCount = readInteger(record.decidedCount, 0, maximumDecisions);
+  const approvedCount = readInteger(record.approvedCount, 0, decidedCount);
+  return Object.freeze({ approvedCount, decidedCount });
+}
+
+function readApprovalRule(
+  value: unknown,
+): AutonomousSourcingTargetListApprovalRule {
+  const record = readRecord(value, approvalRuleKeys);
+  const ranges = autonomousSourcingCompanyApprovalRanges;
+  return Object.freeze({
+    maxApprovalPercent: readInteger(
+      record.maxApprovalPercent,
+      ranges.maxApprovalPercent[0],
+      ranges.maxApprovalPercent[1],
+    ),
+    minDecisions: readInteger(
+      record.minDecisions,
+      ranges.minDecisions[0],
+      ranges.minDecisions[1],
+    ),
+  });
+}
+
 function readCompany(value: unknown): AutonomousSourcingTargetListCompany {
   const record = readRecord(value, companyKeys);
   const status = readMember(record.status, targetStatuses);
@@ -198,12 +232,15 @@ function readCompany(value: unknown): AutonomousSourcingTargetListCompany {
   if (statusReason !== null && status !== "not_found" && status !== "dropped") {
     fail();
   }
+  // Only the planner drops a company for low approval, and it never marks one not found.
+  if (statusReason === "low_approval" && status !== "dropped") fail();
   const identified = readBoolean(record.identified);
   // A company the provider did not identify is never queued or searched.
   if (!identified && identifiedStatuses.includes(status)) fail();
   const domain = readNullableString(record.domain);
   if (domain === "") fail();
   return Object.freeze({
+    approval: readApproval(record.approval),
     domain,
     excluded: readBoolean(record.excluded),
     identified,
@@ -257,6 +294,7 @@ function readView(
   const truncated = readBoolean(row.truncated);
   if (truncated && companies.length !== maximumCompanies) fail();
   return Object.freeze({
+    approvalRule: readApprovalRule(list.approvalRule),
     companies: Object.freeze(companies),
     cycleNumber,
     enabled,
@@ -694,7 +732,7 @@ export function createAutonomousSourcingTargetListRepository(
           select loaded.outcome, loaded.list_json as "listJson",
             loaded.companies_json as "companiesJson",
             loaded.truncated as "truncated"
-          from private.load_autonomous_sourcing_target_list(
+          from private.load_autonomous_sourcing_target_list_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${role}::pg_catalog.uuid) as loaded
         `;

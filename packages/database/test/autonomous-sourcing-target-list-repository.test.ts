@@ -37,6 +37,7 @@ const searched = {
   status: "persisted",
 };
 const first = {
+  approval: { approvedCount: 3, decidedCount: 8 },
   domain: "aurora.example.test",
   excluded: false,
   identified: true,
@@ -62,6 +63,7 @@ const first = {
   targetCompanyId: ids.target,
 };
 const second = {
+  approval: { approvedCount: 0, decidedCount: 0 },
   domain: null,
   excluded: false,
   identified: false,
@@ -81,7 +83,13 @@ const second = {
   statusReason: "no_match",
   targetCompanyId: ids.secondTarget,
 };
-const listJson = { cycleNumber: 2, enabled: true, pauseReason: null };
+const approvalRule = { maxApprovalPercent: 10, minDecisions: 10 };
+const listJson = {
+  approvalRule,
+  cycleNumber: 2,
+  enabled: true,
+  pauseReason: null,
+};
 const loaded = {
   companiesJson: [first, second],
   listJson,
@@ -139,6 +147,7 @@ describe("autonomous sourcing target list read", () => {
             ],
           },
         ],
+        approvalRule,
         cycleNumber: 2,
         enabled: true,
         pauseReason: null,
@@ -146,6 +155,9 @@ describe("autonomous sourcing target list read", () => {
       },
     });
     expect(execute).toHaveBeenCalledOnce();
+    expect(
+      (execute.mock.calls[0]?.[0] as readonly string[]).join(""),
+    ).toContain("from private.load_autonomous_sourcing_target_list_v2(");
     expect(execute.mock.calls[0]?.slice(1)).toEqual([
       ids.member,
       ids.user,
@@ -158,12 +170,13 @@ describe("autonomous sourcing target list read", () => {
       {
         ...loaded,
         companiesJson: [],
-        listJson: { cycleNumber: null, enabled: false, pauseReason: null },
+        listJson: { ...listJson, cycleNumber: null, enabled: false },
       },
     ]);
     expect(await read(empty.port)).toEqual({
       outcome: "loaded",
       view: {
+        approvalRule,
         companies: [],
         cycleNumber: null,
         enabled: false,
@@ -204,7 +217,7 @@ describe("autonomous sourcing target list read", () => {
       {
         ...loaded,
         companiesJson: [added],
-        listJson: { cycleNumber: null, enabled: false, pauseReason: null },
+        listJson: { ...listJson, cycleNumber: null, enabled: false },
       },
     ]);
     expect(await read(port)).toMatchObject({
@@ -216,6 +229,113 @@ describe("autonomous sourcing target list read", () => {
         cycleNumber: null,
       },
     });
+  });
+
+  it("reads a company the planner dropped for low approval with its counts", async () => {
+    const dropped = {
+      ...second,
+      approval: { approvedCount: 0, decidedCount: 10 },
+      identified: true,
+      position: 1,
+      status: "dropped",
+      statusReason: "low_approval",
+    };
+    const { port } = repository([{ ...loaded, companiesJson: [dropped] }]);
+    expect(await read(port)).toMatchObject({
+      outcome: "loaded",
+      view: {
+        companies: [
+          {
+            approval: { approvedCount: 0, decidedCount: 10 },
+            status: "dropped",
+            statusReason: "low_approval",
+          },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    [
+      "a company without an approval",
+      {
+        ...loaded,
+        companiesJson: [{ ...first, approval: undefined }],
+      },
+    ],
+    [
+      "an approval with an extra key",
+      {
+        ...loaded,
+        companiesJson: [
+          { ...first, approval: { ...first.approval, rate: 0.375 } },
+        ],
+      },
+    ],
+    [
+      "more approvals than decisions",
+      {
+        ...loaded,
+        companiesJson: [
+          { ...first, approval: { approvedCount: 9, decidedCount: 8 } },
+        ],
+      },
+    ],
+    [
+      "a negative decision count",
+      {
+        ...loaded,
+        companiesJson: [
+          { ...first, approval: { approvedCount: 0, decidedCount: -1 } },
+        ],
+      },
+    ],
+    [
+      "a low approval reason on a company that was not dropped",
+      {
+        ...loaded,
+        companiesJson: [
+          { ...second, status: "not_found", statusReason: "low_approval" },
+        ],
+      },
+    ],
+    [
+      "a list of the first door, without the approval rule",
+      {
+        ...loaded,
+        listJson: { cycleNumber: 2, enabled: true, pauseReason: null },
+      },
+    ],
+    [
+      "an approval rule with an extra key",
+      {
+        ...loaded,
+        listJson: { ...listJson, approvalRule: { ...approvalRule, extra: 1 } },
+      },
+    ],
+    [
+      "a drop bar over 100 percent",
+      {
+        ...loaded,
+        listJson: {
+          ...listJson,
+          approvalRule: { ...approvalRule, maxApprovalPercent: 101 },
+        },
+      },
+    ],
+    [
+      "a minimum of zero decisions",
+      {
+        ...loaded,
+        listJson: {
+          ...listJson,
+          approvalRule: { ...approvalRule, minDecisions: 0 },
+        },
+      },
+    ],
+  ])("refuses %s", async (_name, row) => {
+    const { port } = repository([row]);
+    await expect(read(port)).rejects.toThrow("database unavailable");
   });
 
   it("reads a lock version as a number and refuses a string or a negative one", async () => {

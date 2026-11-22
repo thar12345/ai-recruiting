@@ -465,6 +465,7 @@ const beginRow = {
   aiRunId: ids.aiRun,
   attemptNumber: 1,
   inputJson: {
+    feedback: { learnings: [], previousPersona: null, rejectClusters: [] },
     roleBrain: {
       locationRule: items,
       mustHave: [],
@@ -663,6 +664,32 @@ describe("autonomous sourcing persona begin", () => {
       ids.claimToken,
       ids.row,
     ]);
+    expect(
+      (execute.mock.calls[0]?.[0] as readonly string[]).join(""),
+    ).toContain("private.begin_autonomous_sourcing_persona_v2(");
+  });
+
+  it("reads the feedback of a prompt that reads it: the previous persona, the clusters and the learnings", async () => {
+    const feedback = {
+      learnings: ["Prefer people who ran an on-call rota."],
+      previousPersona: {
+        education: null,
+        employment: "current",
+        experienceYears: { max: null, min: 5 },
+        locations: ["London"],
+        minTenureMonths: 12,
+        titles: ["Staff Engineer"],
+      },
+      rejectClusters: [
+        { ofRejects: 4, reason: "job_hopper", rejects: 3 },
+        { ofRejects: 4, reason: "location", rejects: 2 },
+      ],
+    };
+    const { port } = workerRepository([
+      { ...beginRow, inputJson: { ...beginRow.inputJson, feedback } },
+    ]);
+    const begun = await port.beginAutonomousSourcingPersona(command);
+    expect(begun).toMatchObject({ input: { feedback }, outcome: "admitted" });
   });
 
   it("reads an attempt with no stored effort", async () => {
@@ -769,6 +796,171 @@ describe("autonomous sourcing persona begin", () => {
         targetJson: {
           ...beginRow.targetJson,
           providerCompanyId: "x".repeat(65),
+        },
+      },
+    ],
+    [
+      "an input of the first door, without feedback",
+      {
+        ...beginRow,
+        inputJson: {
+          roleBrain: beginRow.inputJson.roleBrain,
+          roleTitle: "Staff Engineer",
+          targetCompany: { domain: "stripe.com", name: "Stripe" },
+        },
+      },
+    ],
+    [
+      "feedback with an extra key",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: { ...beginRow.inputJson.feedback, notes: [] },
+        },
+      },
+    ],
+    [
+      "a reject note in the feedback",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: { ...beginRow.inputJson.feedback, rejectNotes: ["x"] },
+        },
+      },
+    ],
+    [
+      "a cluster for a pick a persona cannot act on",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            rejectClusters: [{ ofRejects: 3, reason: "other", rejects: 3 }],
+          },
+        },
+      },
+    ],
+    [
+      "a cluster with more rejects than all rejects",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            rejectClusters: [{ ofRejects: 2, reason: "location", rejects: 3 }],
+          },
+        },
+      },
+    ],
+    [
+      "the same cluster twice",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            rejectClusters: [
+              { ofRejects: 4, reason: "location", rejects: 3 },
+              { ofRejects: 4, reason: "location", rejects: 3 },
+            ],
+          },
+        },
+      },
+    ],
+    [
+      "a cluster with a note key",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            rejectClusters: [
+              { note: "x", ofRejects: 3, reason: "location", rejects: 3 },
+            ],
+          },
+        },
+      },
+    ],
+    [
+      "a learnings line that is not text",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: { ...beginRow.inputJson.feedback, learnings: [7] },
+        },
+      },
+    ],
+    [
+      "a learnings line over 300 characters",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            learnings: ["x".repeat(301)],
+          },
+        },
+      },
+    ],
+    [
+      "fifty-one learnings lines",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            learnings: Array.from({ length: 51 }, () => "A line."),
+          },
+        },
+      },
+    ],
+    [
+      "a previous persona with an extra key",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            previousPersona: {
+              education: null,
+              employment: "current",
+              experienceYears: { max: null, min: 5 },
+              locations: [],
+              minTenureMonths: 12,
+              rationale: "prose",
+              titles: ["Staff Engineer"],
+            },
+          },
+        },
+      },
+    ],
+    [
+      "a previous persona with no title",
+      {
+        ...beginRow,
+        inputJson: {
+          ...beginRow.inputJson,
+          feedback: {
+            ...beginRow.inputJson.feedback,
+            previousPersona: {
+              education: null,
+              employment: "current",
+              experienceYears: { max: null, min: 5 },
+              locations: [],
+              minTenureMonths: 12,
+              titles: [],
+            },
+          },
         },
       },
     ],

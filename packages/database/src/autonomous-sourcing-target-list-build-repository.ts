@@ -19,6 +19,8 @@ import {
   type ReleaseAutonomousSourcingTargetListBuildPortResult,
 } from "@provena/application";
 import {
+  autonomousSourcingLearningLineMaxLength,
+  autonomousSourcingLearningLinesCeiling,
   autonomousSourcingTargetListBuildCycleStartOutcomes,
   autonomousSourcingTargetListBuildErrorCodes,
 } from "@provena/domain";
@@ -148,6 +150,8 @@ const maximumJobDescriptionLength = 12_256;
 const maximumItemsPerSection = 20;
 const maximumCompanyBrainItems = 40;
 const maximumPendingProposals = 40;
+const maximumApprovedCompanies = 20;
+const maximumApprovals = 1_000_000;
 const maximumTokenCount = 2_000_000_000;
 const maximumCostMicroUsd = 1_000_000_000_000;
 const maximumCount = 1_000;
@@ -178,7 +182,10 @@ const contextKeys = [
   "roleBrain",
   "companyBrain",
   "jobDescription",
+  "approvedCompanies",
+  "learnings",
 ] as const;
+const approvedCompanyKeys = ["name", "domain", "approvedCount"] as const;
 const clientKeys = ["name", "domain"] as const;
 const roleBrainKeys = [
   "antiPatterns",
@@ -222,6 +229,47 @@ function readTexts(value: unknown): readonly Readonly<{ text: string }>[] {
   );
 }
 
+function readApprovedCompanies(
+  value: unknown,
+): AutonomousTargetCompanyContext["approvedCompanies"] {
+  if (!Array.isArray(value) || value.length > maximumApprovedCompanies) fail();
+  return Object.freeze(
+    value.map((item: unknown) => {
+      const entry = readRecord(item, approvedCompanyKeys);
+      const name = readNonEmptyString(entry.name);
+      const domain = readNullableString(entry.domain);
+      if (
+        name.length > maximumNameLength ||
+        (domain !== null &&
+          (domain === "" || domain.length > maximumDomainLength))
+      ) {
+        fail();
+      }
+      return Object.freeze({
+        approvedCount: readInteger(entry.approvedCount, 1, maximumApprovals),
+        domain,
+        name,
+      });
+    }),
+  );
+}
+
+function readLearnings(value: unknown): readonly string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > autonomousSourcingLearningLinesCeiling
+  ) {
+    fail();
+  }
+  return Object.freeze(
+    value.map((line: unknown) => {
+      const text = readNonEmptyString(line);
+      if (text.length > autonomousSourcingLearningLineMaxLength) fail();
+      return text;
+    }),
+  );
+}
+
 function readContext(value: unknown): AutonomousTargetCompanyContext {
   const record = readRecord(value, contextKeys);
   const client = readRecord(record.client, clientKeys);
@@ -245,6 +293,7 @@ function readContext(value: unknown): AutonomousTargetCompanyContext {
     fail();
   }
   return Object.freeze({
+    approvedCompanies: readApprovedCompanies(record.approvedCompanies),
     client: Object.freeze({
       domain,
       name: readNonEmptyString(client.name),
@@ -264,6 +313,7 @@ function readContext(value: unknown): AutonomousTargetCompanyContext {
       }),
     ),
     jobDescription,
+    learnings: readLearnings(record.learnings),
     roleBrain: Object.freeze({
       antiPatterns: Object.freeze(
         brain.antiPatterns.map((item: unknown) => {
@@ -632,7 +682,7 @@ export function createAutonomousSourcingTargetListBuildWorkerRepository(
             begun.output_schema_json as "outputSchemaJson",
             begun.reasoning_effort as "reasoningEffort",
             begun.context_json as "contextJson"
-          from private.begin_autonomous_sourcing_target_list_research(
+          from private.begin_autonomous_sourcing_target_list_research_v2(
             ${buildId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid) as begun
         `;
         return readBeginResearch(rows);

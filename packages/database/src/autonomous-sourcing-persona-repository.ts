@@ -6,6 +6,8 @@ import type {
   AutonomousSourcingPersonaBrainItem,
   AutonomousSourcingPersonaFailureCode,
   AutonomousSourcingPersonaInput,
+  AutonomousSourcingPersonaPrevious,
+  AutonomousSourcingPersonaRejectCluster,
   AutonomousSourcingPersonaRowStatus,
   AutonomousSourcingPersonaSkipReason,
   AutonomousSourcingPersonaWorkerPort,
@@ -24,8 +26,11 @@ import type {
   LoadAutonomousSourcingSearchesPortResult,
 } from "@provena/application";
 import {
+  autonomousSourcingLearningLineMaxLength,
+  autonomousSourcingLearningLinesCeiling,
   autonomousSourcingPersonaEmployments,
   autonomousSourcingPersonaLimits,
+  autonomousSourcingPersonaRewriteReasonCodes,
   autonomousSourcingPersonaSchemaVersion,
   autonomousSourcingPersonaSourceGroups,
   type AutonomousSourcingPersonaSourceGroup,
@@ -495,7 +500,30 @@ const beginRefusals = [
   "cycle_cap_reached",
   "monthly_cap_reached",
 ] as const;
-const inputKeys = ["roleTitle", "targetCompany", "roleBrain"] as const;
+const inputKeys = [
+  "roleTitle",
+  "targetCompany",
+  "roleBrain",
+  "feedback",
+] as const;
+const feedbackKeys = [
+  "previousPersona",
+  "rejectClusters",
+  "learnings",
+] as const;
+const previousPersonaKeys = [
+  "employment",
+  "titles",
+  "locations",
+  "experienceYears",
+  "minTenureMonths",
+  "education",
+] as const;
+const rejectClusterKeys = ["reason", "rejects", "ofRejects"] as const;
+/** A persona has one cluster for each quick pick it can act on, at most. */
+const maximumRejectClusters =
+  autonomousSourcingPersonaRewriteReasonCodes.length;
+const maximumRejects = 1_000_000;
 const companyInputKeys = ["name", "domain"] as const;
 const brainKeys = [
   "seniority",
@@ -601,6 +629,95 @@ function readItems(
   );
 }
 
+function readPreviousPersona(
+  value: unknown,
+): AutonomousSourcingPersonaPrevious | null {
+  if (value === null) return null;
+  const record = readRecord(value, previousPersonaKeys);
+  const years = readRecord(record.experienceYears, ["min", "max"]);
+  const min = readInteger(years.min, 0, limits.experienceYearsMaximum);
+  const max = readNullableInteger(
+    years.max,
+    min,
+    limits.experienceYearsMaximum,
+  );
+  const education = readNullableString(record.education);
+  if (education !== null) readLine(education, limits.educationLength);
+  return Object.freeze({
+    education,
+    employment: readMember(
+      record.employment,
+      autonomousSourcingPersonaEmployments,
+    ),
+    experienceYears: Object.freeze({ max, min }),
+    locations: readLines(
+      record.locations,
+      0,
+      limits.locationsMaximum,
+      limits.locationLength,
+    ),
+    minTenureMonths: readInteger(
+      record.minTenureMonths,
+      0,
+      limits.minTenureMonthsMaximum,
+    ),
+    titles: readLines(
+      record.titles,
+      limits.titlesMinimum,
+      limits.titlesMaximum,
+      limits.titleLength,
+    ),
+  });
+}
+
+function readRejectClusters(
+  value: unknown,
+): readonly AutonomousSourcingPersonaRejectCluster[] {
+  if (!Array.isArray(value) || value.length > maximumRejectClusters) fail();
+  const seen = new Set<string>();
+  return Object.freeze(
+    value.map((entry) => {
+      const record = readRecord(entry, rejectClusterKeys);
+      const reason = readMember(
+        record.reason,
+        autonomousSourcingPersonaRewriteReasonCodes,
+      );
+      const rejects = readInteger(record.rejects, 1, maximumRejects);
+      const ofRejects = readInteger(record.ofRejects, rejects, maximumRejects);
+      if (seen.has(reason)) fail();
+      seen.add(reason);
+      return Object.freeze({ ofRejects, reason, rejects });
+    }),
+  );
+}
+
+function readLearnings(value: unknown): readonly string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > autonomousSourcingLearningLinesCeiling
+  ) {
+    fail();
+  }
+  return Object.freeze(
+    value.map((entry) => {
+      const line = readNonEmptyString(entry);
+      if (line.length > autonomousSourcingLearningLineMaxLength) fail();
+      return line;
+    }),
+  );
+}
+
+function readFeedback(
+  value: unknown,
+): AutonomousSourcingPersonaInput["feedback"] {
+  const record = readRecord(value, feedbackKeys);
+  return Object.freeze({
+    learnings: readLearnings(record.learnings),
+    previousPersona: readPreviousPersona(record.previousPersona),
+    rejectClusters: readRejectClusters(record.rejectClusters),
+  });
+}
+
 function readInput(value: unknown): AutonomousSourcingPersonaInput {
   const record = readRecord(value, inputKeys);
   const company = readRecord(record.targetCompany, companyInputKeys);
@@ -608,6 +725,7 @@ function readInput(value: unknown): AutonomousSourcingPersonaInput {
   if (domain === "") fail();
   const brain = readRecord(record.roleBrain, brainKeys);
   return Object.freeze({
+    feedback: readFeedback(record.feedback),
     roleBrain: Object.freeze({
       locationRule: readItems(brain.locationRule),
       mustHave: readItems(brain.mustHave),
@@ -806,7 +924,7 @@ export function createAutonomousSourcingPersonaWorkerRepository(
             begun.output_schema_json as "outputSchemaJson",
             begun.reasoning_effort as "reasoningEffort",
             begun.input_json as "inputJson", begun.target_json as "targetJson"
-          from private.begin_autonomous_sourcing_persona(
+          from private.begin_autonomous_sourcing_persona_v2(
             ${cycleId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${cyclePersonaId}::pg_catalog.uuid) as begun
         `;
