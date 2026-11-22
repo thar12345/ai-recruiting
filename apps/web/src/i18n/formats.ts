@@ -47,5 +47,12 @@ export const formats = {
       style: "currency",
       currency: "USD",
     },
+    /** PRO-651. Dollar amounts of what a cycle cost, down to the micro-dollar the cap counts: "$0.007". */
+    usdMicro: {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+    },
   },
 } satisfies Formats;

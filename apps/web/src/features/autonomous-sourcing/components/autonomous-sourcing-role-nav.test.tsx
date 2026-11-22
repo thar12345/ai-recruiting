@@ -17,7 +17,7 @@ describe("AutonomousSourcingRoleNav", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}/companies`;
   });
 
-  it("lists Review first, then Companies, Searches and Learnings", () => {
+  it("lists Review first, then Companies, Searches, Learnings and Activity", () => {
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
 
     expect(
@@ -29,6 +29,7 @@ describe("AutonomousSourcingRoleNav", () => {
       [copy.companies, `/beta/autonomous-sourcing/${roleId}/companies`],
       [copy.searches, `/beta/autonomous-sourcing/${roleId}/searches`],
       [copy.learnings, `/beta/autonomous-sourcing/${roleId}/learnings`],
+      [copy.activity, `/beta/autonomous-sourcing/${roleId}/activity`],
     ]);
   });
 
@@ -40,7 +41,12 @@ describe("AutonomousSourcingRoleNav", () => {
       "aria-current",
       "page",
     );
-    for (const name of [copy.companies, copy.searches, copy.learnings]) {
+    for (const name of [
+      copy.companies,
+      copy.searches,
+      copy.learnings,
+      copy.activity,
+    ]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",
       );
@@ -97,6 +103,28 @@ describe("AutonomousSourcingRoleNav", () => {
     }
   });
 
+  it("marks Activity current on its own page", () => {
+    mocks.pathname = `/beta/autonomous-sourcing/${roleId}/activity`;
+    renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
+
+    const activity = screen.getByRole("link", { name: copy.activity });
+    expect(activity).toHaveAttribute("aria-current", "page");
+    expect(activity).toHaveAttribute(
+      "href",
+      `/beta/autonomous-sourcing/${roleId}/activity`,
+    );
+    for (const name of [
+      copy.review,
+      copy.companies,
+      copy.searches,
+      copy.learnings,
+    ]) {
+      expect(screen.getByRole("link", { name })).not.toHaveAttribute(
+        "aria-current",
+      );
+    }
+  });
+
   it("does not mark a link current on another page", () => {
     mocks.pathname = `/beta/autonomous-sourcing/${roleId}`;
     renderWithIntl(<AutonomousSourcingRoleNav roleId={roleId} />);
@@ -106,6 +134,7 @@ describe("AutonomousSourcingRoleNav", () => {
       copy.companies,
       copy.searches,
       copy.learnings,
+      copy.activity,
     ]) {
       expect(screen.getByRole("link", { name })).not.toHaveAttribute(
         "aria-current",

@@ -5373,7 +5373,8 @@
           "review": "Review",
           "companies": "Companies",
           "searches": "Searches",
-          "learnings": "Learnings"
+          "learnings": "Learnings",
+          "activity": "Activity"
         },
         "companies": {
           "description": "Every company the engine plans to search for this Role, in the order it takes them.",
@@ -5923,6 +5924,155 @@
               "notFound": "This suggestion or Role could not be found.",
               "unavailable": "The suggestion could not be saved right now. Try again in a moment."
             }
+          }
+        },
+        "activity": {
+          "title": "Activity",
+          "description": "What each cycle did and cost, and what this Role has spent this month.",
+          "loading": "Loading this Role's activity",
+          "unavailable": {
+            "title": "Activity isn't available right now",
+            "description": "The spend couldn't be read, so nothing is shown rather than a number that might be wrong. Try again in a moment."
+          },
+          "amount": {
+            "exact": "{amount, number, usdMicro}",
+            "partlyUnknown": "{known, number, usdMicro} known + {count, plural, one {# unknown cost} other {# unknown costs}}",
+            "unknown": "Unknown ({count, plural, one {# cost} other {# costs}})",
+            "counted": "Counted as {amount, number, usdMicro} against the cap",
+            "none": "{amount, number, usdMicro}"
+          },
+          "month": {
+            "heading": "This month",
+            "period": "{start, date, long} to {end, date, long} (UTC). Spend starts again on the first of the next month.",
+            "spent": "Spent",
+            "spentNote": "What the monthly cap counts. A cost that isn't known yet is counted at an estimate.",
+            "held": "Held for calls in progress",
+            "heldNote": "Calls already paid for whose cost isn't recorded yet are held against the cap at an estimate.",
+            "remaining": "Left under the cap",
+            "cap": "Cap",
+            "capOwn": "Set for this Role",
+            "capDefault": "The default for every Role",
+            "breakdownLabel": "Where this month's spend came from",
+            "source": "Source",
+            "items": "Items",
+            "sourceTotal": "Counted",
+            "sources": {
+              "cycles": "Cycles",
+              "target_list_builds": "Company list builds",
+              "company_checks": "Company checks",
+              "learning_runs": "Learning runs"
+            },
+            "pausedByCap": "This Role is paused because this month's spend is above its cap. It starts again on {date} (UTC), or when you raise the cap.",
+            "capReached": "This month's spend leaves no room for another lookup under the cap. The Role pauses itself when its current work ends, and starts again when you raise the cap or the month ends."
+          },
+          "cap": {
+            "heading": "Monthly cap",
+            "description": "The most this Role may spend in one UTC month. A Role that reaches it pauses itself until the month ends or the cap is raised. Anyone on the team can change it.",
+            "currentOwn": "Right now: {amount, number, usd}, set for this Role.",
+            "currentDefault": "Right now: {amount, number, usd}, the default for every Role.",
+            "label": "Monthly cap in dollars",
+            "hint": "Whole dollars from {min, number, usd} to {max, number, usd}.",
+            "save": "Save cap",
+            "saving": "Saving",
+            "useDefault": "Use the default",
+            "notSwitchedOn": "Switch autonomous sourcing on for this Role before setting its cap. The cap belongs to the switch.",
+            "validation": {
+              "empty": "Enter a whole number of dollars.",
+              "not_whole": "Use digits only, with no cents, symbol or comma.",
+              "out_of_range": "Use a cap from {min, number, usd} to {max, number, usd}."
+            },
+            "saved": "Cap saved.",
+            "savedDeferred": "Cap saved. This Role has already spent more than that this month, so it pauses itself when its current work ends.",
+            "paused": "Cap saved. This Role has already spent more than that this month, so it paused itself. It starts again on {date} (UTC), or when the cap is raised.",
+            "unpaused": "Cap saved. The Role is no longer paused by its cap.",
+            "unchanged": "That is already this Role's cap.",
+            "errors": {
+              "invalid": "That cap couldn't be read. Reload the page and try again.",
+              "not_found": "This Role no longer exists.",
+              "not_switched_on": "Autonomous sourcing has never been switched on for this Role, so it has no cap to change.",
+              "state_conflict": "The cap or the Role's state changed while you were looking at it. The page now shows the current cap.",
+              "unavailable": "The cap couldn't be saved. Try again in a moment."
+            }
+          },
+          "cycles": {
+            "heading": "Cycles",
+            "description": "Newest first. Each cost is what the monthly cap counted for that cycle.",
+            "label": "Cycles of this Role",
+            "empty": {
+              "title": "No cycles yet",
+              "description": "A cycle's counts and cost appear here once the engine runs one."
+            },
+            "truncated": "Showing the newest {count, number, integer} cycles.",
+            "cycle": "Cycle {number, number, integer}",
+            "started": "Started {date, date, medium}",
+            "origin": "{trigger} on {date, date, medium}",
+            "triggers": {
+              "switch_on": "Started by the switch",
+              "threshold": "Started by your decisions",
+              "manual": "Started by a Member"
+            },
+            "statuses": {
+              "queued": "Queued",
+              "planning": "Planning",
+              "searching": "Searching",
+              "judging": "Judging",
+              "reviewing": "In review",
+              "completed": "Completed",
+              "failed": "Failed"
+            },
+            "columns": {
+              "cycle": "Cycle",
+              "found": "Found",
+              "review": "Review",
+              "spend": "Cost"
+            },
+            "found": "{companies, plural, one {# company} other {# companies}} planned, {searches, plural, one {# search} other {# searches}}, {profiles, plural, one {# profile} other {# profiles}} found",
+            "judged": "{count, number, integer} judged",
+            "shown": "{shown, number, integer} shown to Members ({queued, number, integer} queued, {samples, number, integer} samples)",
+            "decisions": "{waiting, number, integer} waiting, {approved, number, integer} approved, {rejected, number, integer} rejected",
+            "search": "Search",
+            "agent": "AI",
+            "total": "Total",
+            "perApproved": "Per approved candidate",
+            "perApprovedValue": "{amount, number, usdMicro}",
+            "perApprovedEstimate": "About {amount, number, usdMicro}, because some costs are unknown",
+            "perApprovedNone": "No approvals yet",
+            "inFlight": "{count, plural, one {# call} other {# calls}} in progress, not counted yet"
+          },
+          "other": {
+            "heading": "Spend outside cycles",
+            "description": "This month's company list builds, company checks and learning runs. They count against the cap too.",
+            "label": "Spend outside cycles this month",
+            "empty": "Nothing was spent outside cycles this month.",
+            "truncated": "Showing the newest {count, number, integer} rows of this month.",
+            "columns": {
+              "kind": "What",
+              "when": "When",
+              "search": "Search",
+              "agent": "AI",
+              "total": "Total"
+            },
+            "kinds": {
+              "target_list_build": "Company list build",
+              "company_check": "Company check",
+              "learning_run": "Learning run"
+            },
+            "statuses": {
+              "queued": "Queued",
+              "researching": "Researching",
+              "confirming": "Confirming",
+              "completed": "Completed",
+              "failed": "Failed",
+              "dispatching": "In progress",
+              "resolved": "Company found",
+              "unresolved": "No company found",
+              "ambiguous": "Outcome unknown",
+              "interrupted": "Interrupted",
+              "not_sent": "Not sent",
+              "drafting": "In progress",
+              "superseded": "Replaced by an edit"
+            },
+            "notApplicable": "Not applicable"
           }
         }
       }
