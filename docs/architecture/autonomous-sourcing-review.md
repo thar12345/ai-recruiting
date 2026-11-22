@@ -287,6 +287,16 @@ Publish dialog. A candidacy of the default origin shows no tag. The origin wins 
 a search: the Found by cell of an autonomous candidacy never reads "Not from a
 search". The tag is words in an outline badge, so colour never carries it.
 
+## Approval stats
+
+A company's approval is read from its current decisions and is never stored.
+`private.autonomous_sourcing_company_approval_stats` counts, per target company, the
+decisions that have no superseding decision and are not `reject_sample`: approved, and
+decided. A drawn reject a Member confirms is a rejected decision that does not count,
+on either side, because the sample is not a draw of the company's results. The list's
+order, the drop and the persona's reject clusters all read these counts. See
+[autonomous-sourcing-personas.md](autonomous-sourcing-personas.md).
+
 ## Known gaps
 
 - An autonomous rejection opens no candidacy, so normal sourcing can still surface

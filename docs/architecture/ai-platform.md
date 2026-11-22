@@ -438,7 +438,11 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   and activated by a later migration that re-checks the model, effort and both
   digests first. The cycle job checks for an active row first and, when none is
   active, ends as `persona_prompt_unavailable` before any lookup or call.
-  Retirement is one-way, so that is also where a rollback ends. A missing key
+  Retirement is one-way, so that is also where a rollback ends. A version 2 is
+  seeded inactive. While the active row is version 2 or later, the cycle may add
+  the quick-pick codes of a company's rejects to the request and rewrite an agent
+  persona on them (see [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md)),
+  and the step sends the codes and counts only, never a reviewer's note. A missing key
   selects the twin that fails closed with `configuration_unavailable`, and the
   stage stops.
 - `autonomous_sourcing_judgement` has one version, on `gpt-6-sol` at medium
@@ -455,7 +459,9 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   effort and both digests first. `private.begin_autonomous_sourcing_target_list_research`
   reads the active row, so when none is active a build ends `prompt_unavailable`
   before any paid call. Retirement is one-way, so that is also where a rollback
-  ends. The answer is validated by
+  ends. A version 2 is seeded inactive too. While the active row is version 2 or
+  later, the build's request carries the companies Members approved and the
+  learnings in force, as codes, names and counts. The answer is validated by
   `resolveAutonomousTargetCompanyAnswer`, entry by entry: it drops an unusable entry,
   keeps the first of a company that repeats, drops an anti-pattern id that was not
   sent, counts every drop by closed reason, and fails the whole answer only when
@@ -475,6 +481,9 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
 
 ## Known gaps
 
+- Version 2 of the persona and the target companies prompts is seeded inactive.
+  Nothing activates them, so no agent reads approvals or learnings until a
+  reviewed rollout does.
 - No hosted OpenAI spend cap exists in code. Spend is recorded and readable per
   Member per day, never limited.
 - A failed call is recorded `unknown`, because the failure doors take no usage,

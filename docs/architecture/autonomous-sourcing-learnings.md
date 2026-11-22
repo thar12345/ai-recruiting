@@ -216,6 +216,13 @@ Member's note, the date and whether it was changed later.
 Both doors check the active Member pair first. No outbox event and no background
 function is involved.
 
+## Other readers
+
+While the active target companies prompt is version 2 or later, the target list
+build reads the learnings version in force and sends its lines to the agent. The
+build does not pin a version, and it does not write one. See
+[autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
+
 ## Known gaps
 
 - The persona, Role Brain item and judge reason screens use the age and gender check

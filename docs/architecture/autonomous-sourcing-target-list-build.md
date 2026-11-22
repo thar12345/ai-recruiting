@@ -41,6 +41,7 @@ proposal, cost and outcome, and a background function does the work.
 | Web adapter    | `packages/database/src/autonomous-sourcing-target-list-repository.ts`                                   |
 | Migration      | `supabase/migrations/20261121073846_autonomous_sourcing_target_list_builds.sql`                         |
 | Migration      | `supabase/migrations/20261121160531_autonomous_sourcing_target_list_answer_detail.sql`                  |
+| Migration      | `supabase/migrations/20261122023718_autonomous_sourcing_approval_learning.sql`                          |
 | Workflow       | `apps/workflows/src/inngest/build-autonomous-sourcing-target-list.ts`                                   |
 | Web action     | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-company-actions.ts`                      |
 | Web panel      | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-target-list-build-status.tsx` |
@@ -73,14 +74,25 @@ target.
 
 The capability is `autonomous_sourcing_target_companies`. The prompt row is seeded
 inactive and activated by its own data-only migration, which re-checks the model,
-effort and both digests. `private.begin_autonomous_sourcing_target_list_research`
-reads the active row and, when none is active, answers `prompt_unavailable`, so the
-build ends `failed` before any paid call. See [ai-platform.md](ai-platform.md).
+effort and both digests. `private.begin_autonomous_sourcing_target_list_research_v2`
+wraps `private.begin_autonomous_sourcing_target_list_research`, which reads the
+active row and, when none is active, answers `prompt_unavailable`, so the build ends
+`failed` before any paid call. See [ai-platform.md](ai-platform.md).
 
 The input is the pinned Role Brain and Company Brain text and the job description, each masked for
 personal data and cut on a word boundary. Salary, selling points and the names of the
-client's people never leave the database. The answer has four lists: `recommended`,
-`clientAffiliates`, `antiPatternExclusions` and `droppedAntiPatterns`.
+client's people never leave the database. The second door adds two keys while the
+active prompt is version 2 or later, and empty lists before: `approvedCompanies`, at
+most 20 companies with at least one current, non-sample approval, best received
+first, as a name, a domain and an approval count (a company a Member removed or an
+exclusion covers is not one), and `learnings`, the lines of the learnings version in
+force, as in [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
+Neither carries a reviewer's note. The AI run manifest then records
+`learningsVersionId` and `approvedTargetCompanyIds`. The request builder drops a
+learnings line that names any protected category and masks personal data in the
+rest, and the adapter sends the two keys only when they are not empty. The answer has
+four lists: `recommended`, `clientAffiliates`, `antiPatternExclusions` and
+`droppedAntiPatterns`.
 
 `resolveAutonomousTargetCompanyAnswer` reads the model's reply entry by entry, so one unusable
 company does not waste the paid call:
@@ -215,3 +227,4 @@ beside the list, never a hidden list. `refreshAutonomousSourcingTargetListAction
 - A build runs the agent once. A Member's Refresh is the only retry after a provider failure.
 - An entry dropped while reading the answer (an unusable name, a repeated company, one past a limit) is counted in `answer_detail_json`, not stored. The proposals table keeps only the entries that stood, and the anti-patterns that were not sent.
 - A cycle that queues an `inputs_changed` build runs on the list it has. The next cycle reads the new list.
+- New approvals do not queue a build. The companies a Member liked reach the agent on the next Refresh or `inputs_changed` build.

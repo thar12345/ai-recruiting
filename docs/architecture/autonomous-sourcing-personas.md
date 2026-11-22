@@ -26,18 +26,18 @@ Role page shows it in words. The cycle, its target list and its caps are in
 
 ## Components
 
-| Layer         | File                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------------------- |
-| Domain        | `packages/domain/src/autonomous-sourcing/persona.ts`                                              |
-| Contract      | `packages/contracts/src/autonomous-sourcing-persona.ts`                                           |
-| Application   | `packages/application/src/autonomous-sourcing-persona.ts`                                         |
-| Adapter       | `packages/database/src/autonomous-sourcing-persona-repository.ts`, web and worker separately      |
-| Agent adapter | `packages/integrations/src/autonomous-sourcing/openai-persona-agent.ts`, with an unavailable twin |
-| Fake          | `packages/testkit/src/autonomous-sourcing-fakes.ts`                                               |
-| Migration     | `supabase/migrations/20261119224220_autonomous_sourcing_personas.sql`                             |
-| Workflow      | `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts`                                     |
-| Web loader    | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-searches-data.ts`                  |
-| Web list      | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-persona-list.tsx`       |
+| Layer         | File                                                                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain        | `packages/domain/src/autonomous-sourcing/persona.ts`                                                                                                  |
+| Contract      | `packages/contracts/src/autonomous-sourcing-persona.ts`                                                                                               |
+| Application   | `packages/application/src/autonomous-sourcing-persona.ts`                                                                                             |
+| Adapter       | `packages/database/src/autonomous-sourcing-persona-repository.ts`, web and worker separately                                                          |
+| Agent adapter | `packages/integrations/src/autonomous-sourcing/openai-persona-agent.ts`, with an unavailable twin                                                     |
+| Fake          | `packages/testkit/src/autonomous-sourcing-fakes.ts`                                                                                                   |
+| Migration     | `supabase/migrations/20261119224220_autonomous_sourcing_personas.sql`, `supabase/migrations/20261122023718_autonomous_sourcing_approval_learning.sql` |
+| Workflow      | `apps/workflows/src/inngest/run-autonomous-sourcing-cycle.ts`                                                                                         |
+| Web loader    | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-searches-data.ts`                                                                      |
+| Web list      | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-persona-list.tsx`                                                           |
 
 ## The persona
 
@@ -94,16 +94,42 @@ claim plans once and sets `personas_planned_at`.
   company is never planned and uses no slot. An exclusion made later settles the
   company's `pending` persona as `not_reached`; see
   [autonomous-sourcing-exclusions.md](autonomous-sourcing-exclusions.md).
+- Before the plan, `private.apply_autonomous_sourcing_company_approval` drops
+  every `queued`, unpinned company that has at least `company_drop_min_decisions`
+  current, non-sample decisions of which fewer than
+  `company_drop_max_approval_percent` percent are approvals. The company becomes
+  `dropped` with the reason `low_approval`, its lock version moves, and one
+  `autonomous_sourcing.target_dropped` audit row holds ids and counts. It first puts
+  back to `queued` every `dropped` company with that reason that is now pinned or no
+  longer below the bar, with an `autonomous_sourcing.target_requeued` audit row. A
+  company is never put back and dropped in one call. The rule reads the policy
+  version the cycle pinned, and the claim holds the cycle's lock, which every pin,
+  removal and restore of the Role takes first: a pin made first exempts the
+  company, and a pin made after finds it dropped and is told `state_conflict` when
+  its page predates the drop. The counts come from
+  `private.autonomous_sourcing_company_approval_stats` and are described in
+  [autonomous-sourcing.md](autonomous-sourcing.md).
 - A company whose newest persona version was written against the cycle's Role
-  Brain version is `ready` with `persona_reused` and makes no call. Any other
-  company is `pending`.
+  Brain version is `ready` with `persona_reused` and makes no call, unless its
+  rejects cluster. Any other company is `pending`.
+- Rejects cluster when the active `autonomous_sourcing_persona` prompt is version 2
+  or later and the newest version is the agent's own (`origin = 'agent'`, so a
+  Member's version is never rewritten). `private.autonomous_sourcing_persona_reject_clusters`
+  counts the current, non-sample rejects of the results found with that version. A
+  `wrong_level`, `wrong_background`, `job_hopper` or `location` pick is a cluster
+  when there are at least `persona_rewrite_min_rejects` rejects and at least
+  `persona_rewrite_share_percent` percent carry it. Every reject is in the total,
+  with or without a pick. The company is `pending` with its codes in
+  `rewrite_reason_codes`, and the agent writes a new `agent` version beside the old
+  one, which stays.
 - The claim returns the `pending` companies with their attempt counts.
 
 ## Attempt fence
 
 An attempt is persisted before the call and settled after it.
 
-1. `private.begin_autonomous_sourcing_persona` checks the claim and lease
+1. `private.begin_autonomous_sourcing_persona_v2` wraps
+   `private.begin_autonomous_sourcing_persona`, which checks the claim and lease
    (`stale`), that the company is `pending` with an attempt left
    (`already_settled`), the switch (`not_enabled`), the Role (`role_inactive`), the
    active prompt (`prompt_unavailable`) and both caps (`cycle_cap_reached`,
@@ -116,7 +142,19 @@ An attempt is persisted before the call and settled after it.
    `must_have`, each cut at 1,000 characters. Salary, selling points,
    anti-patterns, nice-to-haves and other companies are never read. The input
    travels as quoted JSON under `untrustedRequest`. The company's provider id and
-   source group come back apart from it.
+   source group come back apart from it. The second door adds `feedback`: the
+   company's newest persona (titles, locations, experience, tenure, employment and
+   education, not the rationale), the clusters the plan recorded with their counts,
+   and the lines of the learnings version the cycle pinned, as in
+   [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md). It never
+   returns a reviewer's note. The feedback is empty while the active prompt is
+   version 1, and the AI run manifest then keeps its first keys. Otherwise the
+   manifest also records `learningsVersionId`, `previousPersonaVersionId` and
+   `rejectClusterCodes`. The application adds, for each cluster, the persona fields
+   its reason points at from `packages/domain/src/autonomous-sourcing/reason-clusters.ts`,
+   drops any learnings line that names a protected category, and withholds the
+   previous persona when a text in it names age or gender. The first door is
+   unchanged.
 3. One model call runs outside any transaction with a 30 second deadline.
 4. `private.complete_autonomous_sourcing_persona` settles the run. It is not
    fenced by the claim, because the call was paid.
@@ -183,7 +221,11 @@ reloaded from PostgreSQL and never carried by a step.
   "Old Street" is refused. A bound followed by a unit the screen excludes, such
   as "under 30 people", is not caught.
 - A persona is reused across prompt versions, because reuse compares only the
-  Role Brain version.
+  Role Brain version and the rewrite rule.
+- A rewrite that fails twice skips the company for the cycle with the existing
+  reasons and reuses nothing; the next cycle reads the same cluster and tries again.
+- No pick says whether a person was too senior or too junior, so `wrong_level` has
+  no direction and the agent reads it from the previous persona and the learnings.
 - An interrupted attempt is charged the reserve, not its cost.
 - No Member can edit a persona. `origin` allows `human_edit`, and no door writes
   one.
