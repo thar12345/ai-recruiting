@@ -4,13 +4,16 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test as authenticatedTest } from "./authenticated-test";
 import {
-  createAutonomousSourcingAdvanceFixture,
+  createAutonomousSourcingAdvanceRole,
   readAutonomousSourcingAdvanceEvidence,
   rejectWaitingResults,
-  type AutonomousSourcingAdvanceFixture,
+  type AutonomousSourcingAdvanceKind,
 } from "./autonomous-sourcing-advance-fixture";
 import { readAutonomousSourcingCycleEvidence } from "./autonomous-sourcing-cycle-fixture";
-import type { AutonomousSourcingRole } from "./autonomous-sourcing-fixture";
+import {
+  archiveRole,
+  type AutonomousSourcingRole,
+} from "./autonomous-sourcing-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
 
@@ -18,14 +21,22 @@ const role = englishMessages.Product.AutonomousSourcing.role;
 const listRoute = "/beta/autonomous-sourcing";
 
 const test = authenticatedTest.extend<{
-  fixture: AutonomousSourcingAdvanceFixture;
+  advanceRole: (
+    kind: AutonomousSourcingAdvanceKind,
+  ) => Promise<AutonomousSourcingRole>;
 }>({
-  fixture: async ({ syntheticSession }, provide) => {
-    await provide(
-      await createAutonomousSourcingAdvanceFixture(
+  advanceRole: async ({ syntheticSession }, provide) => {
+    const created: AutonomousSourcingRole[] = [];
+    await provide(async (kind) => {
+      const target = await createAutonomousSourcingAdvanceRole(
         syntheticSession.ids.memberId,
-      ),
-    );
+        kind,
+      );
+      created.push(target);
+      return target;
+    });
+    // An archived Role leaves the list the other stories open.
+    for (const target of created) await archiveRole(target.roleId);
   },
 });
 
@@ -69,11 +80,12 @@ async function expectFitsViewport(page: Page) {
 
 test.describe("the pause notice and the next cycle", () => {
   test("shows why the engine paused and resumes a queue-full pause", async ({
-    fixture,
+    advanceRole,
     page,
   }, testInfo) => {
+    const target = await advanceRole("queueFull");
     await page.setViewportSize({ width: 390, height: 800 });
-    await openRole(page, fixture.queueFullRole);
+    await openRole(page, target);
     const notice = banner(page);
     await expect(notice).toBeVisible();
     await expect(
@@ -101,13 +113,11 @@ test.describe("the pause notice and the next cycle", () => {
       page.getByRole("button", { name: role.runNow }),
     ).toBeDisabled();
 
-    await press(page, fixture.queueFullRole, resumeButton(page));
+    await press(page, target, resumeButton(page));
 
     await expect(page.getByText(role.pause.resumed)).toBeVisible();
     await expect(banner(page)).toHaveCount(0);
-    const evidence = await readAutonomousSourcingAdvanceEvidence(
-      fixture.queueFullRole.roleId,
-    );
+    const evidence = await readAutonomousSourcingAdvanceEvidence(target.roleId);
     expect(evidence).toEqual({
       auditActions: ["autonomous_sourcing.resumed"],
       idempotencyRecords: 1,
@@ -118,11 +128,12 @@ test.describe("the pause notice and the next cycle", () => {
   });
 
   test("a Role Brain pause offers no Resume and says how to clear it", async ({
-    fixture,
+    advanceRole,
     page,
   }, testInfo) => {
+    const target = await advanceRole("brain");
     await page.setViewportSize({ width: 320, height: 700 });
-    await openRole(page, fixture.brainRole);
+    await openRole(page, target);
 
     const notice = banner(page);
     await expect(notice).toBeVisible();
@@ -136,48 +147,40 @@ test.describe("the pause notice and the next cycle", () => {
       page,
       testInfo,
     });
-    const evidence = await readAutonomousSourcingAdvanceEvidence(
-      fixture.brainRole.roleId,
-    );
+    const evidence = await readAutonomousSourcingAdvanceEvidence(target.roleId);
     expect(evidence.pauseReason).toBe("role_brain_not_approved");
     expect(evidence.auditActions).toEqual([]);
   });
 
   test("Run next cycle now is refused before ten decisions and starts at ten", async ({
-    fixture,
+    advanceRole,
     page,
     syntheticSession,
   }) => {
-    await openRole(page, fixture.runNowRole);
+    const target = await advanceRole("runNow");
+    await openRole(page, target);
 
     await expect(runNowButton(page)).toBeDisabled();
     await expect(runNowButton(page)).toHaveAccessibleDescription(
       "Decide 1 more result to run the next cycle now. It also starts by itself once 80% of the last cycle's results are decided.",
     );
     expect(
-      (await readAutonomousSourcingCycleEvidence(fixture.runNowRole.roleId))
-        .cycles,
+      (await readAutonomousSourcingCycleEvidence(target.roleId)).cycles,
     ).toHaveLength(1);
 
-    await rejectWaitingResults(
-      fixture.runNowRole.roleId,
-      syntheticSession.ids.memberId,
-      1,
-    );
-    await openRole(page, fixture.runNowRole);
+    await rejectWaitingResults(target.roleId, syntheticSession.ids.memberId, 1);
+    await openRole(page, target);
     await expectHydrated(runNowButton(page));
     await expect(runNowButton(page)).toBeEnabled();
 
-    await press(page, fixture.runNowRole, runNowButton(page));
+    await press(page, target, runNowButton(page));
 
     await expect(
       page
         .getByRole("status")
         .getByText(role.cycle.queued.replace("{number, number, integer}", "2")),
     ).toBeVisible();
-    const evidence = await readAutonomousSourcingCycleEvidence(
-      fixture.runNowRole.roleId,
-    );
+    const evidence = await readAutonomousSourcingCycleEvidence(target.roleId);
     expect(
       evidence.cycles.map(({ cycleNumber, status, trigger }) => [
         cycleNumber,
@@ -195,11 +198,12 @@ test.describe("the pause notice and the next cycle", () => {
 
   for (const width of [320, 390, 1280]) {
     test(`says what the engine waits for at 79 percent decided at ${width}px with no accessibility violations`, async ({
-      fixture,
+      advanceRole,
       page,
     }, testInfo) => {
+      const target = await advanceRole("waiting");
       await page.setViewportSize({ width, height: 800 });
-      await openRole(page, fixture.waitingRole);
+      await openRole(page, target);
 
       await expect(
         page.getByText(
@@ -225,10 +229,11 @@ test.describe("the pause notice and the next cycle", () => {
     test.use({ colorScheme: "dark" });
 
     test("the pause notice has no accessibility violations", async ({
-      fixture,
+      advanceRole,
       page,
     }, testInfo) => {
-      await openRole(page, fixture.brainRole);
+      const target = await advanceRole("brain");
+      await openRole(page, target);
       await expect(banner(page)).toBeVisible();
 
       await expectNoAccessibilityViolations({

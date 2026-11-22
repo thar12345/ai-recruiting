@@ -27,16 +27,15 @@ let sharedCompany:
 
 const judgePromptVersionId = "a7000000-0000-4000-8000-000000000001";
 
-export type AutonomousSourcingAdvanceFixture = Readonly<{
+export type AutonomousSourcingAdvanceKind =
   /** Paused as queue_full by 151 results waiting, which a Member can resume. */
-  queueFullRole: AutonomousSourcingRole;
+  | "queueFull"
   /** Paused because its Role Brain is not approved, which only an approval clears. */
-  brainRole: AutonomousSourcingRole;
+  | "brain"
   /** An ended cycle and nine decisions since: one short of a batch. */
-  runNowRole: AutonomousSourcingRole;
+  | "runNow"
   /** An ended cycle of 100 results with 79 decided. */
-  waitingRole: AutonomousSourcingRole;
-}>;
+  | "waiting";
 
 export type AutonomousSourcingAdvanceEvidence = Readonly<{
   auditActions: readonly string[];
@@ -154,55 +153,47 @@ async function storePause(
   );
 }
 
-/** Four Roles of one Company, each in the state one story needs. */
-export async function createAutonomousSourcingAdvanceFixture(
+/**
+ * One Role of the shared Company in the state a story needs. A story creates only
+ * its own Role, because every active Role of every story shows on the one list the
+ * other autonomous sourcing stories open.
+ */
+export async function createAutonomousSourcingAdvanceRole(
   memberId: string,
-): Promise<AutonomousSourcingAdvanceFixture> {
+  kind: AutonomousSourcingAdvanceKind,
+): Promise<AutonomousSourcingRole> {
   return withMigrator(async (owner) => {
     sharedCompany ??= insertCompany(owner, memberId, true);
     const company = await sharedCompany.catch((error: unknown) => {
       sharedCompany = undefined;
       throw error;
     });
-    const ended = async (label: string, total: number, decided: number) => {
-      const created = await insertReviewRole(
+    if (kind === "brain") {
+      const brainRole = await insertRole(
         owner,
         memberId,
-        company,
-        label,
-        [],
+        company.companyId,
+        "Advance Brain Role",
+        "active",
+        "unapproved",
       );
-      await switchOn(owner, memberId, created.roleId);
-      await insertPeople(
-        owner,
-        memberId,
-        created.roleId,
-        label,
-        total,
-        decided,
-      );
-      return created;
-    };
-    const queueFullRole = await ended("Advance Queue Full Role", 151, 0);
-    await storePause(owner, queueFullRole.roleId, "queue_full");
-    const runNowRole = await ended("Advance Run Now Role", 12, 9);
-    const waitingRole = await ended("Advance Waiting Role", 100, 79);
-    const brainRole = await insertRole(
-      owner,
-      memberId,
-      company.companyId,
-      "Advance Brain Role",
-      "active",
-      "unapproved",
-    );
-    await switchOn(owner, memberId, brainRole.roleId);
-    await storePause(owner, brainRole.roleId, "role_brain_not_approved");
-    return Object.freeze({
-      brainRole,
-      queueFullRole,
-      runNowRole,
-      waitingRole,
-    });
+      await switchOn(owner, memberId, brainRole.roleId);
+      await storePause(owner, brainRole.roleId, "role_brain_not_approved");
+      return brainRole;
+    }
+    const shapes = {
+      queueFull: ["Advance Queue Full Role", 151, 0],
+      runNow: ["Advance Run Now Role", 12, 9],
+      waiting: ["Advance Waiting Role", 100, 79],
+    } as const;
+    const [label, total, decided] = shapes[kind];
+    const created = await insertReviewRole(owner, memberId, company, label, []);
+    await switchOn(owner, memberId, created.roleId);
+    await insertPeople(owner, memberId, created.roleId, label, total, decided);
+    if (kind === "queueFull") {
+      await storePause(owner, created.roleId, "queue_full");
+    }
+    return created;
   });
 }
 
