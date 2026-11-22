@@ -475,7 +475,7 @@ select is(pg_temp.q(pg_catalog.format($q$select
      from pg_catalog.jsonb_object_keys(audit_row.before_json) as key_name)
     from app.audit_events as audit_row where audit_row.resource_id = %L
     and audit_row.action = 'autonomous_sourcing.target_pinned'$q$, pg_temp.tgt(1, 3))),
-  'cancelledSearchIds,lockVersion,pinned,removed,roleId,targetCompanyId|lockVersion,pinned,removed',
+  'cancelledSearchIds,lockVersion,pinned,removed,requeued,roleId,targetCompanyId|lockVersion,pinned,removed',
   'the audit row holds identifiers and flags only, with no company text');
 select is(pg_temp.q(pg_catalog.format($q$select (pg_catalog.count(*) = 0)::text
     from app.audit_events as audit_row where audit_row.resource_id = %L

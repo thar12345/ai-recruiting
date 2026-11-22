@@ -248,8 +248,9 @@ that applies.
 A change adds one to `lock_version` and writes one `app.audit_events` row,
 `autonomous_sourcing.target_pinned`, `target_unpinned`, `target_removed` or
 `target_restored`, and one idempotency record. The audit row holds identifiers and
-flags only: the Role and company ids, `pinned`, `removed`, the lock versions and the
-ids of the searches a removal settled. A pin stores the time and the Member and
+flags only: the Role and company ids, `pinned`, `removed`, `requeued`, the lock versions
+and the ids of the searches a removal settled. A pin of a company the planner dropped for
+low approval queues it again and sets `requeued`. A pin stores the time and the Member and
 orders pins oldest first. A removal clears the pin, stores the time and the Member,
 and settles each `planned` search of the company under its row lock as `not_sent`
 with `target_removed` and no cost. A search that was `dispatched`, `persisted`,
