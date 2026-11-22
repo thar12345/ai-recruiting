@@ -303,7 +303,7 @@ test("exactly the pinned row of each prompt must be active", () => {
       targetCompanies,
       persona,
       judgement,
-      { ...targetCompanies, id: "a8000000-0000-4000-8000-000000000002" },
+      { ...targetCompanies, id: "a8000000-0000-4000-8000-000000000f03" },
     ]),
     ["autonomous_sourcing_target_companies_prompt_not_active"],
   );

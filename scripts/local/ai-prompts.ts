@@ -85,14 +85,14 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
     }),
     Object.freeze({
       capability: "autonomous_sourcing_persona",
-      id: "a6000000-0000-4000-8000-000000000001",
+      id: "a6000000-0000-4000-8000-000000000002",
       model: "gpt-5.6-luna",
       provider: "openai" as const,
       schemaHash:
         "ca7e8552eef4ff2fc60915263f4427a9f47917b8a4d103991af85581d67aeede",
       templateHash:
-        "f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca",
-      version: 1,
+        "20e9758ef4b1e97b5a3c56867e22c1ddfdd4d8d1f2ba764e1e4cfccca466f47a",
+      version: 2,
     }),
     Object.freeze({
       capability: "autonomous_sourcing_judgement",
@@ -107,14 +107,14 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
     }),
     Object.freeze({
       capability: "autonomous_sourcing_target_companies",
-      id: "a8000000-0000-4000-8000-000000000001",
+      id: "a8000000-0000-4000-8000-000000000002",
       model: "gpt-6-sol",
       provider: "openai" as const,
       schemaHash:
         "aac2c56ab8e281cb51a0e306145eb29cda7c1142688d3fdde6492494acd1d7b5",
       templateHash:
-        "1fe4b5ba4fcbfd57190a0090ec1d91caa0bce6a0b2a2ab759c24c8c4d9889d7a",
-      version: 1,
+        "2ff43e6cc18fd852243aa5a6b09f7fb2470f0b206de10a2c8cc6850bb7a8366c",
+      version: 2,
     }),
     Object.freeze({
       capability: "autonomous_sourcing_learning",

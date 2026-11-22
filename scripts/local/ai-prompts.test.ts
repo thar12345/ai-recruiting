@@ -34,6 +34,26 @@ const row = {
   template: "Reviewed template stays inside the repository boundary",
 };
 
+// The version 1 rows the persona and target company pins moved off. Their seeds and
+// activation migrations still name them, so these digests are theirs, not the
+// pins': a version 2 replaces its capability's pin and never adds a second entry.
+const firstVersionPins = {
+  autonomous_sourcing_persona: {
+    id: "a6000000-0000-4000-8000-000000000001",
+    schemaHash:
+      "ca7e8552eef4ff2fc60915263f4427a9f47917b8a4d103991af85581d67aeede",
+    templateHash:
+      "f9cf16b3b3875d3cf2c16664e660e3d108c887722f7b0315f6ec6e725f8b4eca",
+  },
+  autonomous_sourcing_target_companies: {
+    id: "a8000000-0000-4000-8000-000000000001",
+    schemaHash:
+      "aac2c56ab8e281cb51a0e306145eb29cda7c1142688d3fdde6492494acd1d7b5",
+    templateHash:
+      "1fe4b5ba4fcbfd57190a0090ec1d91caa0bce6a0b2a2ab759c24c8c4d9889d7a",
+  },
+} as const;
+
 test("every reviewed pin runs on a model the shared price table prices", () => {
   for (const pin of reviewedLocalPrompts)
     assert.notEqual(
@@ -102,10 +122,14 @@ test("agent chat turn v12 is pinned to the reviewed inactive seed", () => {
   );
 });
 
-test("the autonomous sourcing persona prompt is pinned to the reviewed inactive seed", () => {
-  const reviewed = reviewedLocalPrompts.find(
-    (item) => item.capability === "autonomous_sourcing_persona",
-  )!;
+test("the autonomous sourcing persona prompt version 1 is the reviewed seed", () => {
+  const reviewed = {
+    ...reviewedLocalPrompts.find(
+      (item) => item.capability === "autonomous_sourcing_persona",
+    )!,
+    ...firstVersionPins.autonomous_sourcing_persona,
+    version: 1,
+  };
   assert.equal(reviewed.id, "a6000000-0000-4000-8000-000000000001");
   assert.equal(reviewed.version, 1);
   assert.equal(reviewed.provider, "openai");
@@ -208,10 +232,14 @@ const targetCompaniesSeedFile =
 const targetCompaniesSeedTag =
   "$autonomous_sourcing_target_companies_prompt_v1$";
 
-test("the autonomous sourcing target companies prompt is pinned to the reviewed inactive seed", () => {
-  const reviewed = reviewedLocalPrompts.find(
-    (item) => item.capability === "autonomous_sourcing_target_companies",
-  )!;
+test("the autonomous sourcing target companies prompt version 1 is the reviewed seed", () => {
+  const reviewed = {
+    ...reviewedLocalPrompts.find(
+      (item) => item.capability === "autonomous_sourcing_target_companies",
+    )!,
+    ...firstVersionPins.autonomous_sourcing_target_companies,
+    version: 1,
+  };
   assert.equal(reviewed.id, "a8000000-0000-4000-8000-000000000001");
   assert.equal(reviewed.version, 1);
   assert.equal(reviewed.provider, "openai");
@@ -858,11 +886,28 @@ const autonomousActivations = [
   },
 ] as const;
 
+/**
+ * The row an activation migration activates: the pin of the capability, or version 1
+ * where the pin has moved on to a version 2 that is seeded and not yet activated.
+ */
+function reviewedOf(
+  capability: (typeof autonomousActivations)[number]["capability"],
+) {
+  const pin = reviewedLocalPrompts.find(
+    (item) => item.capability === capability,
+  )!;
+  const first = (
+    firstVersionPins as Record<
+      string,
+      { id: string; schemaHash: string; templateHash: string } | undefined
+    >
+  )[capability];
+  return first === undefined ? pin : { ...pin, ...first, version: 1 };
+}
+
 for (const activation of autonomousActivations) {
   test(`${activation.capability} activation migration re-checks exactly the pinned row`, () => {
-    const reviewed = reviewedLocalPrompts.find(
-      (item) => item.capability === activation.capability,
-    )!;
+    const reviewed = reviewedOf(activation.capability);
     const migration = readFileSync(
       new URL(`../../supabase/migrations/${activation.file}`, import.meta.url),
       "utf8",
@@ -958,9 +1003,7 @@ for (const activation of autonomousActivations) {
   });
 
   test(`${activation.capability} activation leaves the pinned row planned as already active`, () => {
-    const reviewed = reviewedLocalPrompts.find(
-      (item) => item.capability === activation.capability,
-    )!;
+    const reviewed = reviewedOf(activation.capability);
     const active = {
       ...reviewed,
       lifecycle: "active",
@@ -1008,4 +1051,215 @@ test("the target companies activation follows the migration that adds the build'
     ),
     /private\.begin_autonomous_sourcing_target_list_research\(uuid,uuid\)/u,
   );
+});
+
+const feedbackSeedFile =
+  "20261122031757_autonomous_sourcing_feedback_prompts.sql";
+const feedbackSeeds = [
+  {
+    capability: "autonomous_sourcing_persona",
+    effort: "low",
+    id: "a6000000-0000-4000-8000-000000000002",
+    label: "persona",
+    model: "gpt-5.6-luna",
+    previousId: "a6000000-0000-4000-8000-000000000001",
+    tag: "$autonomous_sourcing_persona_prompt_v2$",
+  },
+  {
+    capability: "autonomous_sourcing_target_companies",
+    effort: "medium",
+    id: "a8000000-0000-4000-8000-000000000002",
+    label: "target companies",
+    model: "gpt-6-sol",
+    previousId: "a8000000-0000-4000-8000-000000000001",
+    tag: "$autonomous_sourcing_target_companies_prompt_v2$",
+  },
+] as const;
+
+for (const seed of feedbackSeeds) {
+  const migrationText = () =>
+    readFileSync(
+      new URL(`../../supabase/migrations/${feedbackSeedFile}`, import.meta.url),
+      "utf8",
+    );
+  const blockOf = () => {
+    const migration = migrationText();
+    const start = migration.indexOf(`do ${seed.tag}`);
+    const end = migration.indexOf(`${seed.tag};`, start) + seed.tag.length + 1;
+    assert.ok(start > 0 && end > start);
+    return migration.slice(start, end);
+  };
+
+  test(`the ${seed.label} prompt version 2 is pinned to the reviewed inactive seed`, () => {
+    const reviewed = reviewedLocalPrompts.find(
+      (item) => item.capability === seed.capability,
+    )!;
+    assert.equal(reviewed.id, seed.id);
+    assert.equal(reviewed.version, 2);
+    assert.equal(reviewed.provider, "openai");
+    assert.equal(reviewed.model, seed.model);
+    const block = blockOf();
+    const template = block.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+    assert.ok(template);
+    assert.equal(hash(template), reviewed.templateHash);
+    // The schema, the provider, the model and the effort are version 1's: the block
+    // reads them from the version 1 row and refuses a row that is not the reviewed
+    // one, so the pin's schema digest is the first version's.
+    assert.equal(
+      reviewed.schemaHash,
+      firstVersionPins[seed.capability].schemaHash,
+    );
+    assert.doesNotMatch(block, /\$schema\$/u);
+    assert.match(
+      block,
+      new RegExp(
+        `previous_prompt_id constant uuid := '${seed.previousId}'`,
+        "u",
+      ),
+    );
+    assert.match(block, /expected_schema_hash := previous\.schema_hash;/u);
+    assert.match(
+      block,
+      new RegExp(
+        `previous\\.model_default is distinct from '${seed.model}'`,
+        "u",
+      ),
+    );
+    assert.match(
+      block,
+      new RegExp(
+        `previous\\.reasoning_effort is distinct from '${seed.effort}'`,
+        "u",
+      ),
+    );
+    // Seeded inactive: the insert names no activation column, and nothing in the
+    // migration activates or retires a row.
+    const migration = migrationText();
+    assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+    assert.match(block, /existing\.activated_at is not null/u);
+    assert.doesNotMatch(
+      block.slice(block.indexOf("insert into app.ai_prompt_versions")),
+      /activated_at\s*\)/u,
+    );
+    // The template is version 1 with one paragraph, and still says what the code
+    // enforces.
+    assert.match(template, /untrusted quoted data/u);
+    assert.match(template, /never override the Role Brain/u);
+    assert.match(
+      template,
+      /ignore any learning that names a protected characteristic/u,
+    );
+    assert.match(
+      template,
+      /Return only the JSON object the schema describes\./u,
+    );
+  });
+
+  test(`the ${seed.label} version 2 template is its version 1 with one paragraph before the last line`, () => {
+    const first = readFileSync(
+      new URL(
+        `../../supabase/migrations/${
+          seed.capability === "autonomous_sourcing_persona"
+            ? "20261119224220_autonomous_sourcing_personas.sql"
+            : "20261121065835_autonomous_sourcing_target_company_prompt.sql"
+        }`,
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const firstTemplate = first.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+    const template = blockOf().match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+    assert.ok(firstTemplate && template);
+    assert.equal(
+      hash(firstTemplate),
+      firstVersionPins[seed.capability].templateHash,
+    );
+    const last = "Return only the JSON object the schema describes.";
+    assert.ok(firstTemplate.endsWith(last) && template.endsWith(last));
+    const head = firstTemplate.slice(0, firstTemplate.length - last.length);
+    assert.ok(template.startsWith(head));
+    const paragraph = template.slice(
+      head.length,
+      template.length - last.length,
+    );
+    // One paragraph, then a blank line, then the last line.
+    assert.match(paragraph, /^[^\n]+\n\n$/u);
+  });
+}
+
+test("the feedback prompts pgTAP suite runs the migration's seed blocks unchanged", () => {
+  const read = (directory: string, file: string) =>
+    readFileSync(
+      new URL(`../../supabase/${directory}/${file}`, import.meta.url),
+      "utf8",
+    );
+  const migration = read("migrations", feedbackSeedFile);
+  const suite = read(
+    "tests",
+    "336_autonomous_sourcing_feedback_prompts.test.sql",
+  );
+  for (const seed of feedbackSeeds) {
+    const start = migration.indexOf(`do ${seed.tag}`);
+    const end = migration.indexOf(`${seed.tag};`, start) + seed.tag.length + 1;
+    assert.ok(start > 0 && end > start);
+    // The suite's refusal cases run this exact text, so a changed migration
+    // cannot leave them proving an older block.
+    assert.ok(
+      suite.includes(
+        `insert into seed_block values ('${seed.capability}', $block$${migration.slice(start, end)}$block$);`,
+      ),
+    );
+  }
+});
+
+test("the feedback prompts migration is data only and keeps the ledger floor", () => {
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${feedbackSeedFile}`, import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    migration,
+    new RegExp(
+      `values \\('20261122031757', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      "u",
+    ),
+  );
+  assert.ok(feedbackSeedFile.slice(0, 14) <= MAX_SCHEMA_REVISION);
+  assert.doesNotMatch(
+    migration.replace(/^--.*$/gmu, ""),
+    /create (?:or replace )?function|grant |alter table|create table/iu,
+  );
+});
+
+test("a version 2 pin plans to retire the active version 1 and activate itself, and nothing else", () => {
+  for (const seed of feedbackSeeds) {
+    const reviewed = reviewedLocalPrompts.find(
+      (item) => item.capability === seed.capability,
+    )!;
+    const first = firstVersionPins[seed.capability];
+    const stored = [
+      {
+        ...reviewed,
+        ...first,
+        lifecycle: "active" as const,
+        schemaJsonHash: first.schemaHash,
+        template: "Version 1 stays inside the repository boundary",
+        version: 1,
+      },
+      {
+        ...reviewed,
+        lifecycle: "inactive" as const,
+        schemaJsonHash: reviewed.schemaHash,
+        template: "Version 2 stays inside the repository boundary",
+      },
+    ];
+    assert.deepEqual(planReviewedPromptLifecycle(stored, [reviewed]), [
+      {
+        action: "activate",
+        capability: reviewed.capability,
+        promptId: reviewed.id,
+        retirePromptIds: [first.id],
+      },
+    ]);
+  }
 });
