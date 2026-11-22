@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 72 and
+      .data.functionCount == 75 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=72" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=75" && \
     jq --exit-status '
-      (.data | length) == 72 and
+      (.data | length) == 75 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -89,6 +89,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       ([.data[].id] | sort) == [
     "accept-reply-v1",
     "accept-reply-v1-failure",
+    "advance-autonomous-sourcing-v1",
     "build-autonomous-sourcing-target-list-v1",
     "build-autonomous-sourcing-target-list-v1-failure",
     "check-slack-channels-v1",
@@ -158,11 +159,14 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "send-triage-reply-v1-failure",
     "stop-enrollment-v1",
     "sync-slack-threads-v1",
+    "update-autonomous-sourcing-learnings-v1",
+    "update-autonomous-sourcing-learnings-v1-failure",
     "update-submission-card-v1"
       ] and
       ([.data[] | [.id, (.triggers | length)]] | sort) == [
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
+    ["advance-autonomous-sourcing-v1", 1],
     ["build-autonomous-sourcing-target-list-v1", 1],
     ["build-autonomous-sourcing-target-list-v1-failure", 1],
     ["check-slack-channels-v1", 2],
@@ -232,6 +236,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["send-triage-reply-v1-failure", 1],
     ["stop-enrollment-v1", 2],
     ["sync-slack-threads-v1", 1],
+    ["update-autonomous-sourcing-learnings-v1", 1],
+    ["update-autonomous-sourcing-learnings-v1-failure", 1],
     ["update-submission-card-v1", 1]
       ] and
       (.page.hasMore // false) == false
