@@ -109,8 +109,9 @@ select ok(exists (select 1 from app.schema_revisions as revision
     and revision.release_sha is null),
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
-  where revision.revision > '20261122060829'), 1,
-  'and it is the only revision after the advance');
+  where revision.revision > '20261122060829'
+    and revision.revision <= '20261122093950'), 1,
+  'and it is the only revision after the advance up to its own');
 select is((select pg_catalog.format_type(attribute_row.atttypid, attribute_row.atttypmod)
     || ':' || pg_catalog.pg_get_expr(default_row.adbin, default_row.adrelid)
   from pg_catalog.pg_attribute as attribute_row
