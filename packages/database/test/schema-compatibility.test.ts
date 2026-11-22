@@ -892,7 +892,15 @@ describe("schema compatibility", () => {
     // the unchanged Role door; only the new web build calls the two new doors, so the
     // web minimum moves to this revision. The worker calls neither, so its minimum
     // stays at the Role Brain suggestions.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122125555");
+    // The market company tracking adds three tables, seven defaulted columns on the
+    // immutable policy row that no deployed door lists or returns, eight functions
+    // nothing deployed calls, and replaces three bodies (the lookup record door, the
+    // target list merge and the switch) with their signatures, result shapes and
+    // outcomes kept. The tracking they gain never raises and writes only the new
+    // tables, so a deployed web or worker build that reaches them is served as before.
+    // No build calls anything new yet, so the ledger floor and both runtime minimums
+    // stay and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122154202");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122093950");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

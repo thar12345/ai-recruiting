@@ -414,6 +414,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_companies",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_runs",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_refresh_spend_reservations",
+      "disposition": "exported"
+    },
+    {
       "name": "app.members",
       "disposition": "exported"
     },
