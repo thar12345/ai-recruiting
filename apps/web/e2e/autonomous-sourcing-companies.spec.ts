@@ -6,6 +6,10 @@ import englishMessages from "../messages/en.json";
 import { expectNoAccessibilityViolations } from "./accessibility";
 import { test as authenticatedTest } from "./authenticated-test";
 import {
+  createAutonomousSourcingApprovalFixture,
+  type AutonomousSourcingApprovalFixture,
+} from "./autonomous-sourcing-approval-fixture";
+import {
   createAutonomousSourcingCompaniesFixture,
   type AutonomousSourcingCompaniesFixture,
 } from "./autonomous-sourcing-cycle-fixture";
@@ -286,4 +290,135 @@ test.describe("the Companies section of a Role", () => {
       });
     });
   });
+});
+
+const approvalTest = authenticatedTest.extend<{
+  approval: AutonomousSourcingApprovalFixture;
+}>({
+  approval: async ({ syntheticSession }, provide) => {
+    await provide(
+      await createAutonomousSourcingApprovalFixture(
+        syntheticSession.ids.memberId,
+      ),
+    );
+  },
+});
+
+const approvalCopy = companies.approval;
+
+approvalTest.describe("the approval of each company", () => {
+  for (const width of [320, 390] as const) {
+    approvalTest(
+      `shows each company's approval and why a low-approval company was dropped at ${width}px`,
+      async ({ approval, page }, testInfo) => {
+        await page.setViewportSize({ width, height: 800 });
+        await openCompanies(page, approval.role);
+        const { names } = approval;
+
+        // The planner's order: the pinned company, then by smoothed approval.
+        const order = [
+          names.pinnedBelowBar,
+          names.untried,
+          names.liked,
+          names.dropped,
+        ];
+        await expect(rows(page)).toHaveCount(order.length);
+        for (const [index, name] of order.entries()) {
+          await expect(
+            rows(page).nth(index).getByRole("cell").nth(1),
+          ).toContainText(name);
+        }
+
+        await expect(
+          page.getByText(
+            "Inside a group, companies whose people you approve more often come first. A company that isn't pinned is dropped once it has 10 decisions and under 10% of them are approvals. People the AI rejected aren't counted.",
+            { exact: true },
+          ),
+        ).toBeVisible();
+
+        const row = (name: string) =>
+          rows(page).filter({ has: page.getByText(name, { exact: true }) });
+        await expect(row(names.liked)).toContainText(
+          "3 of 8 approved (37.5%).",
+        );
+        await expect(row(names.untried)).toContainText(approvalCopy.none);
+        await expect(row(names.liked)).toContainText(
+          companies.status.notSearched,
+        );
+
+        // The dropped company says why, with its own count, and how to bring it back.
+        await expect(row(names.dropped)).toContainText(
+          "Dropped: under 10% approved after 12 decisions. It won't be searched. Pin it to search it again.",
+        );
+        await expect(row(names.dropped)).toContainText(
+          "0 of 12 approved (0%).",
+        );
+        await expect(row(names.dropped)).not.toContainText("Not identified");
+
+        await expectNoOverflow(page);
+        await expectNoAccessibilityViolations({
+          attachmentName: `autonomous-sourcing-companies-approval-${width}`,
+          page,
+          testInfo,
+        });
+      },
+    );
+
+    approvalTest(
+      `keeps a pinned low-approval company searchable and brings a dropped one back when it is pinned at ${width}px`,
+      async ({ approval, page }, testInfo) => {
+        await page.setViewportSize({ width, height: 800 });
+        await openCompanies(page, approval.role);
+        const { names } = approval;
+        const row = (name: string) =>
+          rows(page).filter({ has: page.getByText(name, { exact: true }) });
+
+        // A pinned company below the bar is not dropped, and says it is searched anyway.
+        await expect(row(names.pinnedBelowBar)).toContainText(
+          companies.badges.pinned,
+        );
+        await expect(row(names.pinnedBelowBar)).toContainText(
+          "0 of 10 approved (0%).",
+        );
+        await expect(row(names.pinnedBelowBar)).toContainText(
+          approvalCopy.pinnedBelowBar,
+        );
+        await expect(row(names.pinnedBelowBar)).not.toContainText("Dropped");
+
+        // Pinning the dropped company puts it back in the queue at once.
+        await page
+          .getByRole("button", {
+            exact: true,
+            name: companies.menu.label.replace("{company}", names.dropped),
+          })
+          .click();
+        await page
+          .getByRole("menuitem", { exact: true, name: companies.menu.pin })
+          .click();
+        await expect(
+          page.getByRole("status").filter({
+            hasText: companies.edits.pinned.replace("{company}", names.dropped),
+          }),
+        ).toBeVisible();
+        await expect(row(names.dropped)).toContainText(companies.badges.pinned);
+        await expect(row(names.dropped)).toContainText(
+          approvalCopy.pinnedBelowBar,
+        );
+        await expect(row(names.dropped)).not.toContainText("Dropped");
+        await expect(row(names.dropped)).toContainText(
+          companies.status.notSearched,
+        );
+        await expect(rows(page).first().getByRole("cell").nth(1)).toContainText(
+          names.pinnedBelowBar,
+        );
+
+        await expectNoOverflow(page);
+        await expectNoAccessibilityViolations({
+          attachmentName: `autonomous-sourcing-companies-pinned-${width}`,
+          page,
+          testInfo,
+        });
+      },
+    );
+  }
 });

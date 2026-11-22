@@ -110,7 +110,7 @@ export type AutonomousSourcingReviewEvidence = Readonly<{
   reviewActions: number;
 }>;
 
-async function insertJudgedPerson(
+export async function insertJudgedPerson(
   owner: Client,
   input: Readonly<{
     cycleId: string;

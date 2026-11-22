@@ -104,7 +104,7 @@ async function addTargetCompanies(
   }
 }
 
-async function switchOn(
+export async function switchOn(
   owner: Client,
   memberId: string,
   roleId: string,
