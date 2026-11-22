@@ -35,6 +35,7 @@ describe("OpenAI persona agent client", () => {
     );
     await agent.draftPersona({
       input: {
+        feedback: { learnings: [], previousPersona: null, rejectClusters: [] },
         roleBrain: {
           locationRule: [],
           mustHave: [],

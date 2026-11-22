@@ -1,10 +1,10 @@
 import "server-only";
 
 import type {
+  AutonomousSourcingPersonaAgentInput,
   AutonomousSourcingPersonaAgentOutcome,
   AutonomousSourcingPersonaAgentPort,
   AutonomousSourcingPersonaFailureCode,
-  AutonomousSourcingPersonaInput,
 } from "@provena/application";
 import OpenAI from "openai";
 import type { Response } from "openai/resources/responses/responses";
@@ -91,13 +91,45 @@ function containsRefusal(response: Response): boolean {
   );
 }
 
+/**
+ * The feedback goes under the same key only when there is some: the previous
+ * persona, the clusters of rejects with the persona fields each points at, and
+ * the learnings lines. A request without any is the request the first prompt was
+ * written for, byte for byte.
+ */
+function feedbackOf(
+  feedback: AutonomousSourcingPersonaAgentInput["feedback"],
+): Readonly<{ feedback: unknown }> | Readonly<Record<string, never>> {
+  if (
+    feedback.previousPersona === null &&
+    feedback.rejectClusters.length === 0 &&
+    feedback.learnings.length === 0
+  ) {
+    return {};
+  }
+  return {
+    feedback: {
+      learnings: feedback.learnings,
+      previousPersona: feedback.previousPersona,
+      rejectClusters: feedback.rejectClusters.map((cluster) => ({
+        direction: cluster.direction,
+        fields: cluster.fields,
+        ofRejects: cluster.ofRejects,
+        reason: cluster.reason,
+        rejects: cluster.rejects,
+      })),
+    },
+  };
+}
+
 /** The whole input under one key, labelled untrusted. */
-function personaInput(input: AutonomousSourcingPersonaInput): string {
+function personaInput(input: AutonomousSourcingPersonaAgentInput): string {
   const items = (
-    list: AutonomousSourcingPersonaInput["roleBrain"]["mustHave"],
+    list: AutonomousSourcingPersonaAgentInput["roleBrain"]["mustHave"],
   ) => list.map((item) => ({ itemId: item.itemId, text: item.text }));
   return JSON.stringify({
     untrustedRequest: {
+      ...feedbackOf(input.feedback),
       roleBrain: {
         locationRule: items(input.roleBrain.locationRule),
         mustHave: items(input.roleBrain.mustHave),

@@ -165,14 +165,31 @@ function completedASearch(response: Response): boolean {
 
 /** The whole input under one key, labelled untrusted. */
 function targetCompanyInput(input: AutonomousTargetCompanyInput): string {
+  // The approved companies and the learnings go under the same key only when
+  // there are some, so a request without them is the one the first prompt was
+  // written for, byte for byte.
+  const approvedCompanies =
+    input.approvedCompanies.length === 0
+      ? {}
+      : {
+          approvedCompanies: input.approvedCompanies.map((company) => ({
+            approvedCount: company.approvedCount,
+            domain: company.domain,
+            name: company.name,
+          })),
+        };
+  const learnings =
+    input.learnings.length === 0 ? {} : { learnings: input.learnings };
   return JSON.stringify({
     untrustedRequest: {
+      ...approvedCompanies,
       client: { domain: input.client.domain, name: input.client.name },
       companyBrain: input.companyBrain.map((item) => ({
         section: item.section,
         text: item.text,
       })),
       jobDescription: input.jobDescription,
+      ...learnings,
       roleBrain: {
         antiPatterns: input.roleBrain.antiPatterns.map((item) => ({
           id: item.id,

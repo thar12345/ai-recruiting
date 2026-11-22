@@ -26,9 +26,11 @@ import { createOpenAIAutonomousTargetCompanyAgent } from "../../src/autonomous-s
 
 const request = Object.freeze({
   input: Object.freeze({
+    approvedCompanies: Object.freeze([]),
     client: Object.freeze({ domain: null, name: "Acme Payments" }),
     companyBrain: Object.freeze([]),
     jobDescription: null,
+    learnings: Object.freeze([]),
     roleBrain: Object.freeze({
       antiPatterns: Object.freeze([]),
       locationRule: Object.freeze([]),
