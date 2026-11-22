@@ -3,9 +3,11 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
+  checkedCrustCompanyHistoryProbeBound,
   checkedCrustProbePaidBound,
   parseCrustProbeArguments,
   runCrustDataProbe,
+  summarizeHeadcountHistory,
 } from "./crustdata-probe-core.ts";
 
 const forbidden = () => {
@@ -15,6 +17,7 @@ const deps = {
   fetchApi: forbidden,
   loadConfig: forbidden,
   paidBound: checkedCrustProbePaidBound,
+  companyHistoryBound: { kind: "unavailable" as const },
   interactive: true,
   confirmPaid: async () => {
     throw new Error("Unexpected confirmation");
@@ -36,6 +39,75 @@ test("preview and unavailable paid proof do not load a key, prompt, write or req
       )
     ).report.code,
     "paid_bound_unproved",
+  );
+});
+
+test("the company history bound is the reviewed two-credit single-company bound", () => {
+  assert.deepEqual(checkedCrustCompanyHistoryProbeBound, {
+    kind: "reviewed_request_bound",
+    maximumCompanies: 1,
+    creditsPerCompany: 2,
+    evidenceReference: "pro-302-step-0-2026-09-26",
+  });
+  assert.deepEqual(checkedCrustProbePaidBound, { kind: "unavailable" });
+});
+
+test("company history preview and unproved bound do not load a key, prompt or request", async () => {
+  const request = {
+    phase: "company_history" as const,
+    companyName: "Synthetic",
+  };
+  const preview = await runCrustDataProbe({ ...request, dryRun: true }, deps);
+  assert.equal(preview.exitCode, 0);
+  assert.equal(preview.report.code, "company_history_preview_no_requests");
+  const unproved = await runCrustDataProbe(request, deps);
+  assert.equal(unproved.exitCode, 2);
+  assert.equal(unproved.report.code, "paid_bound_unproved");
+});
+
+test("headcount history summary is exact for span and median spacing", () => {
+  assert.deepEqual(summarizeHeadcountHistory([]), {
+    pointCount: 0,
+    firstObservedOn: null,
+    lastObservedOn: null,
+    spanYears: null,
+    medianSpacingDays: null,
+  });
+  assert.deepEqual(summarizeHeadcountHistory([{ observedOn: "2020-01-06" }]), {
+    pointCount: 1,
+    firstObservedOn: "2020-01-06",
+    lastObservedOn: "2020-01-06",
+    spanYears: 0,
+    medianSpacingDays: null,
+  });
+  assert.deepEqual(
+    summarizeHeadcountHistory([
+      { observedOn: "2020-01-06" },
+      { observedOn: "2020-01-13" },
+      { observedOn: "2020-01-27" },
+    ]),
+    {
+      pointCount: 3,
+      firstObservedOn: "2020-01-06",
+      lastObservedOn: "2020-01-27",
+      spanYears: 0.06,
+      medianSpacingDays: 10.5,
+    },
+  );
+  assert.deepEqual(
+    summarizeHeadcountHistory([
+      { observedOn: "2020-01-06" },
+      { observedOn: "2020-01-13" },
+      { observedOn: "2020-01-27" },
+      { observedOn: "2025-01-06" },
+    ]),
+    {
+      pointCount: 4,
+      firstObservedOn: "2020-01-06",
+      lastObservedOn: "2025-01-06",
+      spanYears: 5,
+      medianSpacingDays: 14,
+    },
   );
 });
 
@@ -68,6 +140,32 @@ test("operator argument schema rejects ambiguity, broad modes and path traversal
       "--fixture-name",
       "../private.json",
     ],
+  ])
+    assert.equal(parseCrustProbeArguments(args), null);
+  assert.deepEqual(parseCrustProbeArguments(["--company-history", "Acme"]), {
+    phase: "company_history",
+    companyName: "Acme",
+  });
+  for (const args of [
+    ["--company-history", "Acme", "--dry-run"],
+    ["--dry-run", "--company-history", "Acme"],
+  ])
+    assert.deepEqual(parseCrustProbeArguments(args), {
+      phase: "company_history",
+      companyName: "Acme",
+      dryRun: true,
+    });
+  for (const args of [
+    ["--company-history"],
+    ["--company-history", ""],
+    ["--company-history", "   "],
+    ["--company-history", "--dry-run"],
+    ["--company-history", "--phase-a"],
+    ["--company-history", "Acme", "Other"],
+    ["--company-history", "Acme", "--dry-run", "--dry-run"],
+    ["--company-history", "Acme", "--max-credits", "2"],
+    ["--company-history", "x".repeat(201)],
+    ["--phase-a", "--company-history", "Acme"],
   ])
     assert.equal(parseCrustProbeArguments(args), null);
   assert.deepEqual(
@@ -113,6 +211,12 @@ test("strict injected-fetch proof scenarios run in the supported server-only Nod
 for (const [args, expectedCode, expectedExit] of [
   [["--dry-run"], "preview_no_requests", 0],
   [["--enrich", "https://linkedin.com/in/synthetic"], "paid_bound_unproved", 2],
+  [
+    ["--company-history", "Synthetic Company", "--dry-run"],
+    "company_history_preview_no_requests",
+    0,
+  ],
+  [["--company-history", "Synthetic Company"], "paid_authorization_absent", 2],
 ] as const) {
   test(`manual entry point ${expectedCode} stays inert in an empty environment`, () => {
     const result = spawnSync(
