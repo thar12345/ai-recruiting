@@ -99,6 +99,13 @@ age or gender (`protected_attribute`). The reason goes through
 `autonomousSourcingJudgementProtectedAttributeFindings`, the single screen entry
 point. Evidence is not screened.
 
+A learning never changes a verdict. The learnings the cycle pinned are input to the judge,
+and the rule above does not take them: a `not_met` reading gives `no` whatever a learning
+says, and the table check `autonomous_sourcing_judgements_bounded_check` refuses a `maybe`
+or `strong` beside one. The stored readings feed the Role Brain suggestions, which read each
+reading's value and never its evidence. See
+[autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
+
 ## Claim and plan
 
 `private.pin_autonomous_sourcing_judgement_prompt` locks the cycle and pins the one

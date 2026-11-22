@@ -12,7 +12,8 @@ Member. The switch and the policy row are in
 
 1. `advance-autonomous-sourcing-v1` runs on a five-minute cron with concurrency 1. Its
    second step, `advance-autonomous-sourcing`, runs after `enqueue-due-learning-runs`
-   and returns counts only. The function is
+   and returns counts only. A third step raises Role Brain suggestions, see
+   [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md). The function is
    `apps/workflows/src/inngest/advance-autonomous-sourcing.ts`.
 2. `advanceAutonomousSourcing` in `packages/application/src/autonomous-sourcing-advance.ts`
    calls `private.list_autonomous_sourcing_roles_to_advance`, which lists the switched-on

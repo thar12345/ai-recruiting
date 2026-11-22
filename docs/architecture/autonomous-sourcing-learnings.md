@@ -31,22 +31,28 @@ pins the current version and the judge reads it.
    form.
 6. The edit does not read the engine's switch or the Role Brain's approval. A Member
    can edit while the engine is off or the Role Brain is not approved.
+7. A Suggestions section above the list shows where the Members keep disagreeing with the
+   judge, from `loadAutonomousSourcingRoleBrainSuggestionsData`. It loads on its own, so a
+   failed read of it leaves the learnings usable. A Member dismisses a suggestion or marks
+   it done there, and edits the Role Brain on the Role Overview. See
+   [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
 
 ## Components
 
-| Layer       | File                                                                                            |
-| ----------- | ----------------------------------------------------------------------------------------------- |
-| Domain      | `packages/domain/src/autonomous-sourcing/learnings.ts`                                          |
-| Screen      | `packages/contracts/src/autonomous-sourcing-protected-attribute.ts`                             |
-| Application | `packages/application/src/autonomous-sourcing-learnings.ts`                                     |
-| Adapter     | `packages/database/src/autonomous-sourcing-learnings-repository.ts`                             |
-| Client      | `packages/database/src/client.ts`, web runtime only                                             |
-| Migration   | `supabase/migrations/20261121201241_autonomous_sourcing_learnings.sql`                          |
-| Web loader  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-learnings-data.ts`               |
-| Web action  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts`             |
-| Web screen  | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learnings-screen.tsx` |
-| Web edits   | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learning-edits.tsx`   |
-| Web line    | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learning-line.tsx`    |
+| Layer       | File                                                                                                          |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| Domain      | `packages/domain/src/autonomous-sourcing/learnings.ts`                                                        |
+| Screen      | `packages/contracts/src/autonomous-sourcing-protected-attribute.ts`                                           |
+| Application | `packages/application/src/autonomous-sourcing-learnings.ts`                                                   |
+| Adapter     | `packages/database/src/autonomous-sourcing-learnings-repository.ts`                                           |
+| Client      | `packages/database/src/client.ts`, web runtime only                                                           |
+| Migration   | `supabase/migrations/20261121201241_autonomous_sourcing_learnings.sql`                                        |
+| Web loader  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-learnings-data.ts`                             |
+| Web action  | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-learning-actions.ts`                           |
+| Web screen  | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learnings-screen.tsx`               |
+| Web edits   | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learning-edits.tsx`                 |
+| Web line    | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-learning-line.tsx`                  |
+| Suggestions | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-role-brain-suggestions-section.tsx` |
 
 The repository reads every door result with exact keys and closed sets. A cited
 decision carries no person, candidacy or link, and the reader refuses a result that

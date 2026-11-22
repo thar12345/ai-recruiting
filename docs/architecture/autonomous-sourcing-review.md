@@ -122,6 +122,12 @@ that had ended before it. A drawn rejection nobody decides is redacted after 30 
 like any other, and is released from the sample when it is; see
 [Redacting an unreviewed rejection](#redacting-an-unreviewed-rejection).
 
+The sample is also what lets a Member approve a person the judge read `not_met` on a
+must-have. Those approvals, and rejections of strong or maybe people who met every
+must-have, feed the Role Brain suggestions, and unlike the approval rate the sample's
+decisions are counted there. See
+[autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
+
 ## Redacting an unreviewed rejection
 
 The existing hourly step of `redact-filtered-profile-snapshots-v1` calls a second

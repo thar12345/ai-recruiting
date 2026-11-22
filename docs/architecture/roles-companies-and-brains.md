@@ -314,6 +314,13 @@ transcript. Every AI item cites transcript lines. Sections are in
 | Review and approve | `edit_role_brain`, `approve_role_brain`, `load_role_brain_approval`                                                                  | An edit writes a `human_edit` version. Approval writes `role_brain_approvals`, sets `latest_approved_version_id` and requests the first campaign copy draft in the same transaction. |
 | Refinement         | `request_role_brain_diff`, `claim_`, `complete_`, `fail_role_brain_diff`, `decide_role_brain_diff_proposal`, `apply_role_brain_diff` | A new transcript against the current version yields change sets and proposals. Applying creates a new version.                                                                       |
 
+Autonomous sourcing suggests changes to the Role Brain and never makes them. A sweep raises
+a suggestion when the Members keep disagreeing with the judge in one way. A Member acts on it
+by editing the Role Brain through `edit_role_brain` and approving the version, which are
+unchanged and web only. The worker cannot call either door, and no suggestion door writes a
+Role Brain table. See
+[autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
+
 The Role page records a transcript and requests extraction as two Member actions.
 The chat's transcript card is a second caller of the same doors:
 `submitRoleTranscriptForExtraction`

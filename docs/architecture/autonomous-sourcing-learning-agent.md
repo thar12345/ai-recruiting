@@ -14,7 +14,9 @@ accept the answer. The list and its Member edit door are in
    `private.enqueue_due_autonomous_sourcing_learning_runs` and returns a count. The
    function is `apps/workflows/src/inngest/advance-autonomous-sourcing.ts`. Its second
    step visits each switched-on Role to start the next cycle, see
-   [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md). A Role's next cycle
+   [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md). Its third step raises
+   Role Brain suggestions from the same decisions and reads no prompt, see
+   [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md). A Role's next cycle
    waits while a run it queued is queued or drafting, so the cycle reads what the run
    learns. A failed or superseded run does not make it wait.
 2. The enqueue door writes one run, one job run, one audit row and one outbox event
