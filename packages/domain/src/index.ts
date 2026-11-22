@@ -930,8 +930,30 @@ export {
 } from "./autonomous-sourcing/persona.ts";
 export {
   autonomousSourcingTargetSourceGroups,
+  autonomousSourcingTargetStatusReasons,
   type AutonomousSourcingTargetSourceGroup,
+  type AutonomousSourcingTargetStatusReason,
 } from "./autonomous-sourcing/target-list.ts";
+export {
+  autonomousSourcingCompanyApprovalDefaults,
+  autonomousSourcingCompanyApprovalRanges,
+  compareAutonomousSourcingCompanyApproval,
+  isAutonomousSourcingCompanyLowApproval,
+  type AutonomousSourcingCompanyApprovalRule,
+  type AutonomousSourcingCompanyApprovalStats,
+} from "./autonomous-sourcing/company-approval.ts";
+export {
+  autonomousSourcingPersonaRewriteReasonCodes,
+  autonomousSourcingRejectClusterDefaults,
+  autonomousSourcingRejectClusterRanges,
+  autonomousSourcingRejectReasonPersonaHints,
+  findAutonomousSourcingRejectClusters,
+  type AutonomousSourcingPersonaField,
+  type AutonomousSourcingPersonaRewriteReasonCode,
+  type AutonomousSourcingRejectCluster,
+  type AutonomousSourcingRejectClusterRule,
+  type AutonomousSourcingRejectReasonPersonaHint,
+} from "./autonomous-sourcing/reason-clusters.ts";
 export {
   autonomousSourcingTargetListBuildActiveStatuses,
   autonomousSourcingTargetListBuildCycleStartOutcomes,

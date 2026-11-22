@@ -18,3 +18,25 @@ export const autonomousSourcingTargetSourceGroups = [
 ] as const;
 export type AutonomousSourcingTargetSourceGroup =
   (typeof autonomousSourcingTargetSourceGroups)[number];
+
+/**
+ * Why a target company is `not_found` or `dropped`. `low_approval` is the only
+ * reason a Member's decisions can write, and only on `dropped`: the cycle
+ * planner drops a company the Members keep rejecting, and a pin or a recovered
+ * approval rate puts it back in the queue.
+ *
+ * The status reason CHECK on the target table holds the same list, and
+ * `scripts/database/autonomous-sourcing-company-approval-catalogue.test.ts`
+ * fails when it differs.
+ */
+export const autonomousSourcingTargetStatusReasons = [
+  "no_match",
+  "lookup_failed",
+  "lookup_ambiguous",
+  "lookup_interrupted",
+  "query_refused",
+  "duplicate_company",
+  "low_approval",
+] as const;
+export type AutonomousSourcingTargetStatusReason =
+  (typeof autonomousSourcingTargetStatusReasons)[number];
