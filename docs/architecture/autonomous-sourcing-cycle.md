@@ -236,7 +236,9 @@ entitlement calls `private.fail_autonomous_sourcing_cycle`, which fails the cycl
   reported cost replaces that charge, and the cycle gets the difference.
 - The cycle cap is the pinned policy's `cycle_cap_micro_usd`. The monthly cap is
   `autonomous_sourcing_settings.monthly_cap_micro_usd`, else the policy's
-  `monthly_role_cap_micro_usd`.
+  `monthly_role_cap_micro_usd`. A Member sets it from the Activity page, which
+  also shows what each cycle cost and how much of the cost is unknown; see
+  [autonomous-sourcing-activity.md](autonomous-sourcing-activity.md).
 - `private.autonomous_sourcing_month_spend_micro_usd` sums the Role's cycle costs
   by `created_at` in the current UTC month, and the cost of the lookups that belong
   to no cycle (a Member's company checks).

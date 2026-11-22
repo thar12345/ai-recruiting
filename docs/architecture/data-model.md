@@ -403,7 +403,9 @@ Company, its Role Brain is approved and current, and the Company has a current
 Company Brain. Switching off is always allowed. A request for the state a Role
 already has is `unchanged` and writes nothing, and a repeated idempotency key is
 `replayed`. A real change compares `lock_version`, writes one audit row and a
-24 hour idempotency record, and writes no outbox row. A cycle moves through
+24 hour idempotency record, and writes no outbox row. `private.set_autonomous_sourcing_monthly_cap`
+is the only writer of `monthly_cap_micro_usd`. It writes the cap with the same compare and
+audit, then pauses or resumes the Role by the engine's own decision. A cycle moves through
 `queued`, `planning`, `searching`, `judging` and `reviewing` to `completed` or
 `failed`, and the unique index `autonomous_sourcing_cycles_one_open_key` allows
 one open cycle per Role. `private.request_autonomous_sourcing_cycle` writes

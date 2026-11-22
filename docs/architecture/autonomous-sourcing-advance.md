@@ -74,6 +74,12 @@ is gone is cleared with one `autonomous_sourcing.unpaused` row.
 | 5          | `queue_full`              | More results wait for a decision than `pause_queue_undecided_max`, over every cycle of the Role.                         | The queue is back at the limit.              | Yes    |
 | 6          | `low_approval`            | The two newest counted ended cycles are both low approval.                                                               | One of them stops being low approval.        | Yes    |
 
+The cap door `private.set_autonomous_sourcing_monthly_cap` applies this same decision after it
+writes a Member's cap, under the switch's locks: a cap below the month's spend writes
+`monthly_cap_reached`, and a raised cap clears it by the rule above, with the Member as the actor
+of the audit row. It opens no cycle and leaves the Resume mark alone. See
+[autonomous-sourcing-activity.md](autonomous-sourcing-activity.md).
+
 A cycle is low approval when it queued nobody, or it has at least
 `pause_low_approval_min_decisions` current non-sample decisions and fewer than
 `pause_low_approval_max_percent` percent are approvals. The sample is left out because it
@@ -188,8 +194,6 @@ The first two belong to the learning trigger and are read by the sweep too.
 
 ## Known gaps
 
-- No door edits `monthly_cap_micro_usd`, so a cap pause lifts at the next UTC month, and the
-  notice says so.
 - The first request door has no decision threshold, so a web build that still calls it is not
   held to one.
 - A failed cycle counts as a cycle that queued nobody. Per-company exhaustion is not tracked:
