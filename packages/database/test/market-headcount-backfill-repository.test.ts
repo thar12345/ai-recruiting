@@ -806,7 +806,6 @@ describe("release, complete and dead-letter", () => {
     ]);
     expect(await port.deadLetterMarketHeadcountBackfill(ids.job)).toEqual({
       outcome: "dead_lettered",
-      retryAt: null,
     });
     expect(sql(execute).text).toContain(
       "from private.dead_letter_market_headcount_backfill(",
@@ -822,7 +821,7 @@ describe("release, complete and dead-letter", () => {
         await repository([
           { outcome, retryAt: null },
         ]).port.deadLetterMarketHeadcountBackfill(ids.job),
-      ).toEqual({ outcome, retryAt: null });
+      ).toEqual({ outcome });
     }
     for (const row of [
       { outcome: "busy", retryAt: null },

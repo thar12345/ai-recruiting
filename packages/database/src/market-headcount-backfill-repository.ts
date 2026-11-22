@@ -1,6 +1,7 @@
 import type {
   AdmitMarketBackfillFetchPortResult,
   ClaimMarketHeadcountBackfillPortResult,
+  DeadLetterMarketHeadcountBackfillPortResult,
   MarketHeadcountBackfillWorkerPort,
   RecordMarketCompanyIdentityCommand,
   SettleMarketHeadcountFetchCommand,
@@ -215,7 +216,9 @@ function readSettlement(value: unknown) {
   return Object.freeze({ outcome, pointCount });
 }
 
-function readDeadLetter(value: unknown) {
+function readDeadLetter(
+  value: unknown,
+): DeadLetterMarketHeadcountBackfillPortResult {
   const row = readSingleRow(value, deadLetterKeys);
   const outcome = readMember(row.outcome, marketHeadcountDeadLetterOutcomes);
   if (outcome === "busy") {
@@ -225,7 +228,7 @@ function readDeadLetter(value: unknown) {
     });
   }
   if (row.retryAt !== null) fail();
-  return Object.freeze({ outcome, retryAt: null });
+  return Object.freeze({ outcome });
 }
 
 function readQueue(value: unknown) {

@@ -204,6 +204,15 @@ export type SettleMarketHeadcountFetchCommand = Readonly<{
       }>
   );
 
+export type DeadLetterMarketHeadcountBackfillPortResult =
+  | Readonly<{
+      outcome: Exclude<MarketHeadcountDeadLetterOutcome, "busy">;
+    }>
+  | Readonly<{
+      outcome: Extract<MarketHeadcountDeadLetterOutcome, "busy">;
+      retryAt: string;
+    }>;
+
 export interface MarketHeadcountBackfillWorkerPort {
   claimMarketHeadcountBackfill: (
     command: Readonly<{
@@ -241,12 +250,9 @@ export interface MarketHeadcountBackfillWorkerPort {
       stopReason: MarketHeadcountBackfillStopReason | null;
     }>,
   ) => Promise<Readonly<{ outcome: MarketHeadcountCompleteOutcome }>>;
-  deadLetterMarketHeadcountBackfill: (jobId: string) => Promise<
-    Readonly<{
-      outcome: MarketHeadcountDeadLetterOutcome;
-      retryAt: string | null;
-    }>
-  >;
+  deadLetterMarketHeadcountBackfill: (
+    jobId: string,
+  ) => Promise<DeadLetterMarketHeadcountBackfillPortResult>;
   queueMarketHeadcountBackfillRuns: () => Promise<
     Readonly<{
       outcome: MarketHeadcountQueueOutcome;
@@ -889,6 +895,56 @@ export async function runMarketHeadcountBackfillStep(
 }
 
 // ---------------------------------------------------------------------------
+// Handing the rest to the next day
+// ---------------------------------------------------------------------------
+
+export type MarketHeadcountBackfillPauseResult =
+  | Readonly<{ outcome: "paused"; finalStatus: MarketHeadcountCompleteOutcome }>
+  | Readonly<{ outcome: "busy"; retryAt: string }>
+  | Readonly<{ outcome: "stale" | "not_found" }>;
+
+/**
+ * A function run that spent every step it may take with companies left hands the
+ * request to the next UTC day: the job is completed as the daily work ending, which
+ * leaves the request waiting, and the daily door queues its continuation. Without
+ * this the request would stay running with no job to continue it.
+ */
+export async function pauseMarketHeadcountBackfillForTheDay(
+  doors: Pick<
+    MarketHeadcountBackfillWorkerPort,
+    "claimMarketHeadcountBackfill" | "completeMarketHeadcountBackfill"
+  >,
+  command: Readonly<{
+    jobId: string;
+    outboxEventId: string;
+    afterMarketCompanyId: string | null;
+  }>,
+): Promise<MarketHeadcountBackfillPauseResult> {
+  const claim = await doors.claimMarketHeadcountBackfill(command);
+  if (claim.outcome === "busy") {
+    return Object.freeze({ outcome: "busy" as const, retryAt: claim.retryAt });
+  }
+  if (claim.outcome !== "claimed") {
+    return Object.freeze({ outcome: claim.outcome });
+  }
+  const completed = await doors.completeMarketHeadcountBackfill({
+    claimToken: claim.claimToken,
+    jobId: command.jobId,
+    stopReason: "daily_limit_reached",
+  });
+  if (completed.outcome === "stale" || completed.outcome === "not_found") {
+    return Object.freeze({ outcome: completed.outcome });
+  }
+  if (completed.outcome === "invalid_request") {
+    throw new Error("market_headcount_backfill_complete_refused");
+  }
+  return Object.freeze({
+    outcome: "paused" as const,
+    finalStatus: completed.outcome,
+  });
+}
+
+// ---------------------------------------------------------------------------
 // The retries-exhausted state
 // ---------------------------------------------------------------------------
 
@@ -902,16 +958,11 @@ export async function deadLetterMarketHeadcountBackfill(
     "deadLetterMarketHeadcountBackfill"
   >,
   eventData: unknown,
-): Promise<
-  Readonly<{
-    outcome: MarketHeadcountDeadLetterOutcome;
-    retryAt: string | null;
-  }>
-> {
+): Promise<DeadLetterMarketHeadcountBackfillPortResult> {
   const original =
     marketHeadcountBackfillRequestedEnvelopeSchema.safeParse(eventData);
   if (!original.success) {
-    return Object.freeze({ outcome: "not_found" as const, retryAt: null });
+    return Object.freeze({ outcome: "not_found" as const });
   }
   const envelope: MarketHeadcountBackfillRequestedEnvelope = original.data;
   return doors.deadLetterMarketHeadcountBackfill(envelope.recordId);

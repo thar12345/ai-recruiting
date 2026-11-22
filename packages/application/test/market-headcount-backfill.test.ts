@@ -4,6 +4,7 @@ import {
   decideMarketCompanyIdentity,
   deadLetterMarketHeadcountBackfill,
   marketHeadcountIdentifyConfidenceFloor,
+  pauseMarketHeadcountBackfillForTheDay,
   runMarketHeadcountBackfillStep,
   selectStorableHeadcountPoints,
   type AdmitMarketBackfillFetchPortResult,
@@ -1536,14 +1537,13 @@ describe("deadLetterMarketHeadcountBackfill", () => {
   it("dead-letters the job the event names", async () => {
     const deadLetter = vi.fn(async () => ({
       outcome: "dead_lettered" as const,
-      retryAt: null,
     }));
     expect(
       await deadLetterMarketHeadcountBackfill(
         { deadLetterMarketHeadcountBackfill: deadLetter },
         envelope,
       ),
-    ).toEqual({ outcome: "dead_lettered", retryAt: null });
+    ).toEqual({ outcome: "dead_lettered" });
     expect(deadLetter).toHaveBeenCalledWith(jobId);
   });
 
@@ -1554,7 +1554,96 @@ describe("deadLetterMarketHeadcountBackfill", () => {
         { deadLetterMarketHeadcountBackfill: deadLetter },
         { ...envelope, roleId: id(7) },
       ),
-    ).toEqual({ outcome: "not_found", retryAt: null });
+    ).toEqual({ outcome: "not_found" });
     expect(deadLetter).not.toHaveBeenCalled();
+  });
+});
+
+describe("pauseMarketHeadcountBackfillForTheDay", () => {
+  const pauseCommand = {
+    afterMarketCompanyId: companyB,
+    jobId,
+    outboxEventId,
+  };
+  const claimed = {
+    batchCompanyIds: [companyC],
+    claimToken,
+    leaseExpiresAt: "2026-11-22T10:11:00.000Z",
+    outcome: "claimed" as const,
+  };
+
+  it("completes the job as the day's work ending, so the request waits", async () => {
+    const claim = vi.fn(async () => claimed);
+    const complete = vi.fn(async () => ({
+      outcome: "waiting_for_cap" as const,
+    }));
+    expect(
+      await pauseMarketHeadcountBackfillForTheDay(
+        {
+          claimMarketHeadcountBackfill: claim,
+          completeMarketHeadcountBackfill: complete,
+        },
+        pauseCommand,
+      ),
+    ).toEqual({ finalStatus: "waiting_for_cap", outcome: "paused" });
+    expect(claim).toHaveBeenCalledWith(pauseCommand);
+    expect(complete).toHaveBeenCalledWith({
+      claimToken,
+      jobId,
+      stopReason: "daily_limit_reached",
+    });
+  });
+
+  it("completes nothing while the lease is live or the job has ended", async () => {
+    const complete = vi.fn();
+    expect(
+      await pauseMarketHeadcountBackfillForTheDay(
+        {
+          claimMarketHeadcountBackfill: async () => ({
+            outcome: "busy",
+            retryAt: "2026-11-22T10:11:00.000Z",
+          }),
+          completeMarketHeadcountBackfill: complete,
+        },
+        pauseCommand,
+      ),
+    ).toEqual({ outcome: "busy", retryAt: "2026-11-22T10:11:00.000Z" });
+    for (const outcome of ["stale", "not_found"] as const) {
+      expect(
+        await pauseMarketHeadcountBackfillForTheDay(
+          {
+            claimMarketHeadcountBackfill: async () => ({ outcome }),
+            completeMarketHeadcountBackfill: complete,
+          },
+          pauseCommand,
+        ),
+      ).toEqual({ outcome });
+    }
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("answers a job that ended during completion and refuses an invalid one", async () => {
+    for (const outcome of ["stale", "not_found"] as const) {
+      expect(
+        await pauseMarketHeadcountBackfillForTheDay(
+          {
+            claimMarketHeadcountBackfill: async () => claimed,
+            completeMarketHeadcountBackfill: async () => ({ outcome }),
+          },
+          pauseCommand,
+        ),
+      ).toEqual({ outcome });
+    }
+    await expect(
+      pauseMarketHeadcountBackfillForTheDay(
+        {
+          claimMarketHeadcountBackfill: async () => claimed,
+          completeMarketHeadcountBackfill: async () => ({
+            outcome: "invalid_request",
+          }),
+        },
+        pauseCommand,
+      ),
+    ).rejects.toThrow("market_headcount_backfill_complete_refused");
   });
 });
