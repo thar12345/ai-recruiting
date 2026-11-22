@@ -13,8 +13,14 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * switch-off, a visit and a normal sourcing run starting, and a visit and a Resume
  * that read the page before the visit paused the Role. Each ends with exactly one
  * open cycle, one outbox event, one job run and one audit row where a cycle opened.
- * A wait is proven with pg_blocking_pids and a busy answer with the answer itself,
- * never with a sleep.
+ * PRO-651 adds the monthly cap door, which takes the same locks in the same order and
+ * waits for them: it against a visit, against the paid calls of a cycle (a search
+ * dispatch, a lookup begun after it and a lookup admitted before it), against a
+ * Resume, a switch-off and a second cap change, and against the Role Brain suggestion
+ * sweep, each in both orders. A cap below the month's spend pauses the Role and the
+ * visit that follows writes nothing; with a cycle open nothing is paused and the pause
+ * is deferred. A wait is proven with pg_blocking_pids and a busy answer with the
+ * answer itself, never with a sleep.
  */
 
 export function parseAutonomousSourcingAdvanceConcurrencyArguments(
@@ -282,6 +288,7 @@ async function disableRole(owner: Client, roleId: string, member: Member) {
     owner,
     "provena_migrator",
     `update app.autonomous_sourcing_settings set enabled=false,
+       pause_reason=null, paused_at=null,
        enabled_changed_by_member_id='${member.id}', enabled_changed_at=pg_catalog.now()
      where role_id='${roleId}';`,
   );
@@ -672,6 +679,729 @@ async function visitAgainstResume(
   await disableRole(owner, roleId, world.member);
 }
 
+// ---------------------------------------------------------------------------
+// PRO-651: the monthly cap door
+// ---------------------------------------------------------------------------
+
+const capSql = `select outcome, monthly_cap_micro_usd::text as cap,
+    effective_cap_micro_usd::text as effective, pause_reason as "pauseReason",
+    pause_deferred as deferred, lock_version::text as "lockVersion",
+    was_replayed as "wasReplayed"
+  from private.set_autonomous_sourcing_monthly_cap(
+    $1::uuid, $2::uuid, $3::uuid, $4::int8, $5::int8, $6::uuid, $7::uuid)`;
+
+type CapRow = Readonly<{
+  outcome: string;
+  cap: string | null;
+  effective: string | null;
+  pauseReason: string | null;
+  deferred: boolean;
+  lockVersion: string | null;
+  wasReplayed: boolean;
+}>;
+
+/** outcome:cap:effective cap:pause:deferred:lock, as exact text. */
+function capText(row: CapRow | undefined): string {
+  assert.ok(row);
+  return [
+    row.outcome,
+    row.cap ?? "-",
+    row.effective ?? "-",
+    row.pauseReason ?? "-",
+    String(row.deferred),
+    row.lockVersion ?? "-",
+  ].join(":");
+}
+
+function capValues(
+  world: World,
+  roleId: string,
+  cap: number | null,
+  lock: number,
+): readonly unknown[] {
+  return [
+    world.member.id,
+    world.member.auth,
+    roleId,
+    cap,
+    lock,
+    randomUUID(),
+    randomUUID(),
+  ];
+}
+
+const oneDollar = 1_000_000;
+const fiveDollars = 5_000_000;
+
+/** How many audit rows an action has for the Role. */
+async function audits(owner: Client, roleId: string, action: string) {
+  const result = await as<{ count: string }>(
+    owner,
+    "provena_migrator",
+    `select pg_catalog.count(*)::text as count from app.audit_events
+       where action=$2 and (resource_id=$1::uuid or after_json->>'roleId'=$1::text)`,
+    [roleId, action],
+  );
+  return result.rows[0]?.count;
+}
+
+async function cycleCount(owner: Client, roleId: string) {
+  const result = await as<{ count: string }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::text as count from app.autonomous_sourcing_cycles where role_id=$1::uuid",
+    [roleId],
+  );
+  return result.rows[0]?.count;
+}
+
+/**
+ * A Role that has spent 5 dollars this month in an ended cycle, so a cap of 1 dollar is
+ * below its spend. With `decided` the cycle was fully decided, so a visit would start the
+ * next cycle; without it the Role waits for decisions.
+ */
+async function createSpentRole(
+  owner: Client,
+  world: World,
+  decided: boolean,
+): Promise<string> {
+  const roleId = await createRole(owner, world);
+  const job = randomUUID();
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,idempotency_key,input_json,correlation_id,completed_at)
+       values('${job}','activity-lane-v1','bulk','activity_lane','${randomUUID()}','succeeded',1,'activity-lane-${job}','{}'::jsonb,'${randomUUID()}',pg_catalog.now());
+     insert into app.autonomous_sourcing_cycles(id,role_id,cycle_number,status,trigger,policy_version_id,cost_micro_usd,judged_count,queued_count,role_brain_version_id,job_run_id,started_at,completed_at,reject_sample_drawn_at)
+       values('${randomUUID()}','${roleId}',1,'completed','threshold',
+         (select id from app.autonomous_sourcing_policy_versions where version_number=1),
+         ${fiveDollars},${decided ? 0 : 5},${decided ? 0 : 5},
+         (select latest_approved_version_id from app.role_brains where role_id='${roleId}'),
+         '${job}',pg_catalog.now(),pg_catalog.now(),${decided ? "pg_catalog.now()" : "null"});`,
+  );
+  return roleId;
+}
+
+/** The cap door and a visit, in both orders. */
+async function capAgainstVisit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // The door holds the Role first: it pauses the Role, the visit finds the Role busy and
+  // writes nothing, and the visit after it finds the pause already written and writes
+  // nothing again.
+  {
+    const roleId = await createSpentRole(owner, world, false);
+    const held = await holdAs<CapRow>(
+      first,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, oneDollar, 0),
+    );
+    assert.equal(
+      capText(held),
+      "paused:1000000:1000000:monthly_cap_reached:false:2",
+    );
+    const busy = await visit(second, roleId);
+    assert.equal(busy.outcome, "busy");
+    await first.query("commit");
+    assert.equal(
+      (await state(owner, roleId)).settings,
+      "true:monthly_cap_reached:2:-",
+    );
+    const later = await visit(second, roleId);
+    assert.deepEqual(later, {
+      clearedReason: null,
+      cycleId: null,
+      outboxEventId: null,
+      outcome: "paused",
+      state: "paused",
+    });
+    assert.equal(
+      (await state(owner, roleId)).settings,
+      "true:monthly_cap_reached:2:-",
+    );
+    assert.equal(
+      await audits(owner, roleId, "autonomous_sourcing.paused"),
+      "1",
+    );
+    assert.equal(
+      await audits(owner, roleId, "autonomous_sourcing.monthly_cap_changed"),
+      "1",
+    );
+    assert.equal(await cycleCount(owner, roleId), "1");
+
+    // Raising the cap clears the pause and the next visit finds nothing to change.
+    const raised = await as<CapRow>(
+      owner,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, 100 * oneDollar, 2),
+    );
+    assert.equal(
+      capText(raised.rows[0]),
+      "unpaused:100000000:100000000:-:false:4",
+    );
+    const after = await visit(second, roleId);
+    assert.equal(after.outcome, "waiting");
+    assert.equal(after.state, "waiting_for_decisions");
+    assert.equal((await state(owner, roleId)).settings, "true:-:4:-");
+    assert.equal(
+      await audits(owner, roleId, "autonomous_sourcing.paused"),
+      "1",
+    );
+    assert.equal(
+      await audits(owner, roleId, "autonomous_sourcing.unpaused"),
+      "1",
+    );
+    await disableRole(owner, roleId, world.member);
+  }
+
+  // The visit holds the Role first and opens a cycle: the door waits, then sees the open
+  // cycle and defers the pause instead of pausing a cycle that has paid for work.
+  {
+    const roleId = await createSpentRole(owner, world, true);
+    const started = await holdAs<Visit>(
+      first,
+      "provena_worker",
+      visitSql,
+      visitValues(roleId),
+    );
+    assert.equal(started.outcome, "started");
+    const contender = await startBlockedAs<CapRow>(
+      owner,
+      second,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, oneDollar, 0),
+    );
+    await first.query("commit");
+    const answered = await contender.pending;
+    await second.query("commit");
+    assert.equal(capText(answered.rows[0]), "saved:1000000:1000000:-:true:1");
+    assert.equal((await state(owner, roleId)).settings, "true:-:1:-");
+    assert.equal(
+      await audits(owner, roleId, "autonomous_sourcing.paused"),
+      "0",
+    );
+    assert.equal(await cycleCount(owner, roleId), "2");
+    await disableRole(owner, roleId, world.member);
+  }
+}
+
+type Claim = Readonly<{
+  roleId: string;
+  cycleId: string;
+  token: string;
+  targetId: string;
+}>;
+
+/** A Role whose first cycle is open, claimed by the worker and ready for its first lookup. */
+async function createClaimedCycle(
+  owner: Client,
+  world: World,
+  cost: number,
+): Promise<Claim> {
+  const roleId = await createRole(owner, world);
+  const opened = await visit(owner, roleId);
+  assert.equal(opened.outcome, "started");
+  assert.ok(opened.cycleId);
+  const claimed = await as<{
+    outcome: string;
+    claimToken: string;
+    lookups: readonly { targetCompanyId: string }[];
+  }>(
+    owner,
+    "provena_worker",
+    `select outcome, claim_token::text as "claimToken", pending_lookups_json as lookups
+       from private.claim_autonomous_sourcing_cycle($1::uuid)`,
+    [opened.cycleId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const lookup = claimed.rows[0]?.lookups[0];
+  assert.ok(lookup && claimed.rows[0]);
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.autonomous_sourcing_cycles set cost_micro_usd=${cost} where id='${opened.cycleId}';`,
+  );
+  return {
+    cycleId: opened.cycleId,
+    roleId,
+    targetId: lookup.targetCompanyId,
+    token: claimed.rows[0].claimToken,
+  };
+}
+
+const beginLookupSql = `select outcome, lookup_id::text as "lookupId"
+  from private.begin_autonomous_sourcing_target_lookup($1::uuid, $2::uuid, $3::uuid, null)`;
+const recordLookupSql = `select outcome from private.record_autonomous_sourcing_target_lookup(
+    $1::uuid, 'resolved', 'exa-cap-lane', 'Cap Lane Pay', 'cap-lane.example.test', 7000, true, null)`;
+
+async function cycleCost(owner: Client, cycleId: string) {
+  const result = await as<{ cost: string }>(
+    owner,
+    "provena_migrator",
+    "select cost_micro_usd::text as cost from app.autonomous_sourcing_cycles where id=$1::uuid",
+    [cycleId],
+  );
+  return result.rows[0]?.cost;
+}
+
+/** A cycle at the search stage with one planned search, claimed by the worker. */
+async function createSearchingCycle(
+  owner: Client,
+  world: World,
+  cost: number,
+): Promise<Claim & Readonly<{ searchId: string }>> {
+  const claim = await createClaimedCycle(owner, world, cost);
+  const version = randomUUID();
+  const search = randomUUID();
+  const persona = JSON.stringify({
+    company: {
+      providerCompanyId: `exa-cap-${claim.targetId}`,
+      targetCompanyId: claim.targetId,
+    },
+    education: null,
+    employment: "current",
+    experienceYears: { max: 12, min: 5 },
+    locations: ["London"],
+    minTenureMonths: 12,
+    rationale: "Senior engineers who run payment systems at scale.",
+    schemaVersion: 1,
+    sourceGroup: "mentioned",
+    titles: ["Staff Engineer"],
+  });
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.autonomous_sourcing_target_companies set status='queued',
+       provider_company_id='exa-cap-${claim.targetId}', domain='cap-${claim.targetId}.example.test'
+       where id='${claim.targetId}';
+     insert into app.autonomous_sourcing_persona_versions(id,role_id,target_company_id,version_number,origin,schema_version,persona_json,rationale,created_by_member_id,role_brain_version_id)
+       values('${version}','${claim.roleId}','${claim.targetId}',1,'human_edit',1,'${persona}'::jsonb,
+         'Senior engineers who run payment systems at scale.','${world.member.id}',
+         (select latest_approved_version_id from app.role_brains where role_id='${claim.roleId}'));
+     insert into app.autonomous_sourcing_searches(id,role_id,cycle_id,target_company_id,persona_version_id)
+       values('${search}','${claim.roleId}','${claim.cycleId}','${claim.targetId}','${version}');
+     update app.autonomous_sourcing_cycles set status='searching', personas_planned_at=pg_catalog.now(),
+       searches_planned_at=pg_catalog.now() where id='${claim.cycleId}';`,
+  );
+  return { ...claim, searchId: search };
+}
+
+const dispatchSql = `select outcome from private.mark_autonomous_sourcing_search_dispatched(
+    $1::uuid, $2::uuid, $3::uuid, 'Staff Engineer London', 50)`;
+
+/** The cap door against the paid calls of an open cycle. */
+async function capAgainstPaidCalls(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // A search dispatch locks the Role the way the door does, so each waits for the other.
+  // The door first: the dispatch waits behind it, then reads the lowered cap and is refused.
+  {
+    const cycle = await createSearchingCycle(owner, world, fiveDollars);
+    const held = await holdAs<CapRow>(
+      first,
+      "provena_web",
+      capSql,
+      capValues(world, cycle.roleId, oneDollar, 0),
+    );
+    assert.equal(capText(held), "saved:1000000:1000000:-:true:1");
+    const contender = await startBlockedAs<{ outcome: string }>(
+      owner,
+      second,
+      "provena_worker",
+      dispatchSql,
+      [cycle.cycleId, cycle.token, cycle.searchId],
+    );
+    await first.query("commit");
+    const refused = await contender.pending;
+    await second.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "monthly_cap_reached");
+    assert.equal(await cycleCost(owner, cycle.cycleId), String(fiveDollars));
+    assert.equal((await state(owner, cycle.roleId)).settings, "true:-:1:-");
+    await disableRole(owner, cycle.roleId, world.member);
+  }
+
+  // The dispatch first: the door waits behind it, then sees the dispatched search held
+  // against the cap and the cycle still open, and defers the pause. The call that was
+  // admitted before the cap changed stays admitted.
+  {
+    const cycle = await createSearchingCycle(owner, world, fiveDollars);
+    const dispatched = await holdAs<{ outcome: string }>(
+      first,
+      "provena_worker",
+      dispatchSql,
+      [cycle.cycleId, cycle.token, cycle.searchId],
+    );
+    assert.equal(dispatched.outcome, "dispatched");
+    const contender = await startBlockedAs<CapRow>(
+      owner,
+      second,
+      "provena_web",
+      capSql,
+      capValues(world, cycle.roleId, oneDollar, 0),
+    );
+    await first.query("commit");
+    const answered = await contender.pending;
+    await second.query("commit");
+    assert.equal(capText(answered.rows[0]), "saved:1000000:1000000:-:true:1");
+    const search = await as<{ status: string }>(
+      owner,
+      "provena_migrator",
+      "select status from app.autonomous_sourcing_searches where id=$1::uuid",
+      [cycle.searchId],
+    );
+    assert.equal(search.rows[0]?.status, "dispatched");
+    await disableRole(owner, cycle.roleId, world.member);
+  }
+
+  // A lookup begun after the cap changed is refused: nothing is sent and nothing is charged.
+  {
+    const cycle = await createClaimedCycle(owner, world, fiveDollars);
+    const changed = await as<CapRow>(
+      owner,
+      "provena_web",
+      capSql,
+      capValues(world, cycle.roleId, oneDollar, 0),
+    );
+    assert.equal(capText(changed.rows[0]), "saved:1000000:1000000:-:true:1");
+    const begun = await as<{ outcome: string; lookupId: string | null }>(
+      owner,
+      "provena_worker",
+      beginLookupSql,
+      [cycle.cycleId, cycle.token, cycle.targetId],
+    );
+    assert.deepEqual(begun.rows[0], {
+      lookupId: null,
+      outcome: "monthly_cap_reached",
+    });
+    assert.equal(await cycleCost(owner, cycle.cycleId), String(fiveDollars));
+    await disableRole(owner, cycle.roleId, world.member);
+  }
+
+  // A lookup admitted before the cap changed is not waited for by the door, because the
+  // lookup doors take no Role lock: the door answers while the admission is still open.
+  // The admitted call settles and charges once, a repeat of its record charges nothing,
+  // and the cycle ends up over the new cap by exactly what that call cost.
+  {
+    const cycle = await createClaimedCycle(owner, world, fiveDollars);
+    const admitted = await holdAs<{ outcome: string; lookupId: string }>(
+      first,
+      "provena_worker",
+      beginLookupSql,
+      [cycle.cycleId, cycle.token, cycle.targetId],
+    );
+    assert.equal(admitted.outcome, "admitted");
+    const changed = await as<CapRow>(
+      second,
+      "provena_web",
+      capSql,
+      capValues(world, cycle.roleId, oneDollar, 0),
+    );
+    assert.equal(capText(changed.rows[0]), "saved:1000000:1000000:-:true:1");
+    await first.query("commit");
+    const recorded = await as<{ outcome: string }>(
+      owner,
+      "provena_worker",
+      recordLookupSql,
+      [admitted.lookupId],
+    );
+    assert.equal(recorded.rows[0]?.outcome, "recorded");
+    assert.equal(
+      await cycleCost(owner, cycle.cycleId),
+      String(fiveDollars + 7000),
+    );
+    const again = await as<{ outcome: string }>(
+      owner,
+      "provena_worker",
+      recordLookupSql,
+      [admitted.lookupId],
+    );
+    assert.equal(again.rows[0]?.outcome, "unchanged");
+    assert.equal(
+      await cycleCost(owner, cycle.cycleId),
+      String(fiveDollars + 7000),
+    );
+    await disableRole(owner, cycle.roleId, world.member);
+  }
+}
+
+/** The cap door against a Resume, a switch-off and a second cap change, in both orders. */
+async function capAgainstMemberCommands(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const resume = (roleId: string, lock: number) => [
+    world.member.id,
+    world.member.auth,
+    roleId,
+    lock,
+    randomUUID(),
+    randomUUID(),
+  ];
+  const off = (roleId: string, lock: number) => [
+    world.member.id,
+    world.member.auth,
+    roleId,
+    lock,
+    randomUUID(),
+    randomUUID(),
+  ];
+
+  // A Resume that holds the Role first lifts the low approval pause and moves the lock
+  // version: the door waits, then its page is stale. A door that holds the Role first
+  // moves the lock version: the Resume waits, then is stale.
+  {
+    const roleId = await createLowApprovalRole(owner, world);
+    const paused = await visit(owner, roleId);
+    assert.equal(paused.outcome, "paused");
+    assert.equal(
+      (await state(owner, roleId)).settings,
+      "true:low_approval:1:-",
+    );
+    const resumed = await holdAs<{ outcome: string; lockVersion: string }>(
+      first,
+      "provena_web",
+      resumeSql,
+      resume(roleId, 1),
+    );
+    assert.equal(resumed.outcome, "resumed");
+    const contender = await startBlockedAs<CapRow>(
+      owner,
+      second,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, 50 * oneDollar, 1),
+    );
+    await first.query("commit");
+    const stale = await contender.pending;
+    await second.query("commit");
+    assert.equal(
+      capText(stale.rows[0]),
+      "state_conflict:-:500000000:-:false:2",
+    );
+    assert.equal(
+      (await state(owner, roleId)).settings,
+      "true:-:2:low_approval",
+    );
+
+    // The door first, on the page the Resume also read.
+    const roleTwo = await createLowApprovalRole(owner, world);
+    assert.equal((await visit(owner, roleTwo)).outcome, "paused");
+    const changed = await holdAs<CapRow>(
+      first,
+      "provena_web",
+      capSql,
+      capValues(world, roleTwo, 50 * oneDollar, 1),
+    );
+    assert.equal(
+      capText(changed),
+      "saved:50000000:50000000:low_approval:false:2",
+    );
+    const waiting = await startBlockedAs<{
+      outcome: string;
+      lockVersion: string | null;
+    }>(owner, second, "provena_web", resumeSql, resume(roleTwo, 1));
+    await first.query("commit");
+    const refused = await waiting.pending;
+    await second.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "state_conflict");
+    assert.equal(refused.rows[0]?.lockVersion, "2");
+    assert.equal(
+      (await state(owner, roleTwo)).settings,
+      "true:low_approval:2:-",
+    );
+    await disableRole(owner, roleId, world.member);
+    await disableRole(owner, roleTwo, world.member);
+  }
+
+  // A switch-off, in both orders. Either way the other command's page is stale.
+  {
+    const roleId = await createRole(owner, world);
+    const switched = await holdAs<{ outcome: string }>(
+      first,
+      "provena_web",
+      switchOffSql,
+      off(roleId, 0),
+    );
+    assert.equal(switched.outcome, "disabled");
+    const contender = await startBlockedAs<CapRow>(
+      owner,
+      second,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, 50 * oneDollar, 0),
+    );
+    await first.query("commit");
+    const stale = await contender.pending;
+    await second.query("commit");
+    assert.equal(
+      capText(stale.rows[0]),
+      "state_conflict:-:500000000:-:false:1",
+    );
+
+    const roleTwo = await createRole(owner, world);
+    const changed = await holdAs<CapRow>(
+      first,
+      "provena_web",
+      capSql,
+      capValues(world, roleTwo, 50 * oneDollar, 0),
+    );
+    assert.equal(capText(changed), "saved:50000000:50000000:-:false:1");
+    const waiting = await startBlockedAs<{ outcome: string }>(
+      owner,
+      second,
+      "provena_web",
+      switchOffSql,
+      off(roleTwo, 0),
+    );
+    await first.query("commit");
+    const refused = await waiting.pending;
+    await second.query("commit");
+    assert.equal(refused.rows[0]?.outcome, "state_conflict");
+    assert.equal((await state(owner, roleTwo)).settings, "true:-:1:-");
+  }
+
+  // Two cap changes from one page: the first wins and the second is a conflict, or, when
+  // they ask for the same cap, the second finds nothing to change.
+  for (const [firstCap, secondCap, expected] of [
+    [
+      50 * oneDollar,
+      60 * oneDollar,
+      "state_conflict:50000000:50000000:-:false:1",
+    ],
+    [50 * oneDollar, 50 * oneDollar, "unchanged:50000000:50000000:-:false:1"],
+  ] as const) {
+    const roleId = await createRole(owner, world);
+    const winner = await holdAs<CapRow>(
+      first,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, firstCap, 0),
+    );
+    assert.equal(capText(winner), "saved:50000000:50000000:-:false:1");
+    const contender = await startBlockedAs<CapRow>(
+      owner,
+      second,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, secondCap, 0),
+    );
+    await first.query("commit");
+    const loser = await contender.pending;
+    await second.query("commit");
+    assert.equal(capText(loser.rows[0]), expected);
+    assert.equal((await state(owner, roleId)).settings, "true:-:1:-");
+    assert.equal(
+      await audits(owner, roleId, "autonomous_sourcing.monthly_cap_changed"),
+      "1",
+    );
+    await disableRole(owner, roleId, world.member);
+  }
+}
+
+const suggestionSweepSql = `select role_id::text as "roleId"
+  from private.raise_autonomous_sourcing_role_brain_suggestions(100, $1::uuid)`;
+
+async function checkRows(owner: Client, roleId: string) {
+  const result = await as<{ count: string }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::text as count from app.autonomous_sourcing_role_brain_suggestion_checks where role_id=$1::uuid",
+    [roleId],
+  );
+  return result.rows[0]?.count;
+}
+
+/**
+ * The cap door against the Role Brain suggestion sweep, which takes the Company, the Role
+ * and the Role Brain without waiting. The door first: the sweep skips the Role and
+ * records no look at it. The sweep first: the door waits for it and then writes.
+ */
+async function capAgainstSuggestionSweep(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  {
+    const roleId = await createRole(owner, world);
+    const held = await holdAs<CapRow>(
+      first,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, 50 * oneDollar, 0),
+    );
+    assert.equal(capText(held), "saved:50000000:50000000:-:false:1");
+    const skipped = await as<{ roleId: string }>(
+      second,
+      "provena_worker",
+      suggestionSweepSql,
+      [randomUUID()],
+    );
+    assert.deepEqual(
+      skipped.rows.filter((row) => row.roleId === roleId),
+      [],
+    );
+    assert.equal(await checkRows(owner, roleId), "0");
+    await first.query("commit");
+    await as(second, "provena_worker", suggestionSweepSql, [randomUUID()]);
+    assert.equal(await checkRows(owner, roleId), "1");
+    await disableRole(owner, roleId, world.member);
+  }
+  {
+    const roleId = await createRole(owner, world);
+    await holdAs<{ roleId: string }>(
+      first,
+      "provena_worker",
+      suggestionSweepSql,
+      [randomUUID()],
+    );
+    const contender = await startBlockedAs<CapRow>(
+      owner,
+      second,
+      "provena_web",
+      capSql,
+      capValues(world, roleId, 50 * oneDollar, 0),
+    );
+    await first.query("commit");
+    const answered = await contender.pending;
+    await second.query("commit");
+    assert.equal(
+      capText(answered.rows[0]),
+      "saved:50000000:50000000:-:false:1",
+    );
+    assert.equal(await checkRows(owner, roleId), "1");
+    await disableRole(owner, roleId, world.member);
+  }
+}
+
+/** Every race the lane runs, in order. The test pins the names so none is dropped silently. */
+const races = [
+  ["twoVisits", twoVisits],
+  ["visitAgainstRunNow", visitAgainstRunNow],
+  ["visitAgainstSwitchOff", visitAgainstSwitchOff],
+  ["visitAgainstSourcingRun", visitAgainstSourcingRun],
+  ["visitAgainstResume", visitAgainstResume],
+  ["capAgainstVisit", capAgainstVisit],
+  ["capAgainstPaidCalls", capAgainstPaidCalls],
+  ["capAgainstMemberCommands", capAgainstMemberCommands],
+  ["capAgainstSuggestionSweep", capAgainstSuggestionSweep],
+] as const;
+
+export const autonomousSourcingAdvanceConcurrencyRaces = Object.freeze(
+  races.map(([name]) => name),
+);
+
 async function main() {
   if (
     !parseAutonomousSourcingAdvanceConcurrencyArguments(process.argv.slice(2))
@@ -689,11 +1419,9 @@ async function main() {
       "grant provena_worker to postgres with inherit false, set true",
     );
     const world = await createWorld(owner);
-    await twoVisits(owner, first, second, world);
-    await visitAgainstRunNow(owner, first, second, world);
-    await visitAgainstSwitchOff(owner, first, second, world);
-    await visitAgainstSourcingRun(owner, first, second, world);
-    await visitAgainstResume(owner, first, second, world);
+    for (const [, race] of races) {
+      await race(owner, first, second, world);
+    }
     console.log("Autonomous sourcing advance concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {

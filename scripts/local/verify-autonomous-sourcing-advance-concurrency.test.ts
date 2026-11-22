@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseAutonomousSourcingAdvanceConcurrencyArguments } from "./verify-autonomous-sourcing-advance-concurrency.js";
+import {
+  autonomousSourcingAdvanceConcurrencyRaces,
+  parseAutonomousSourcingAdvanceConcurrencyArguments,
+} from "./verify-autonomous-sourcing-advance-concurrency.js";
 
 test("advance race proof requires the fixed local port and disposable-state acknowledgement", () => {
   assert.equal(
@@ -22,4 +25,21 @@ test("advance race proof requires the fixed local port and disposable-state ackn
       parseAutonomousSourcingAdvanceConcurrencyArguments(args),
       false,
     );
+});
+
+test("the lane runs the advance races and the cap door races, each in both orders", () => {
+  assert.deepEqual(
+    [...autonomousSourcingAdvanceConcurrencyRaces],
+    [
+      "twoVisits",
+      "visitAgainstRunNow",
+      "visitAgainstSwitchOff",
+      "visitAgainstSourcingRun",
+      "visitAgainstResume",
+      "capAgainstVisit",
+      "capAgainstPaidCalls",
+      "capAgainstMemberCommands",
+      "capAgainstSuggestionSweep",
+    ],
+  );
 });
