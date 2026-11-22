@@ -118,6 +118,18 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_role_brain_suggestion_checks",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestion_evidence",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.autonomous_sourcing_role_brain_suggestions",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_searches",
       "disposition": "exported"
     },

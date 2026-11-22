@@ -880,9 +880,15 @@ describe("schema compatibility", () => {
     // floor stays put. The new web build reads the advance door, requests a cycle
     // through the second door and resumes, and the new worker calls the cron's two
     // doors, so both minimums move to this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122060829");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122060829");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122060829");
+    // The Role Brain suggestions add three tables, one defaulted column on the
+    // immutable policy row that no deployed door lists or returns, a function nothing
+    // deployed calls, and three new doors. Nothing is dropped, renamed, re-signed or
+    // tightened, so the ledger floor stays put. The new web build reads and resolves
+    // through two of the doors and the new worker calls the sweep, so both minimums
+    // move to this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122093950");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122093950");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122093950");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
