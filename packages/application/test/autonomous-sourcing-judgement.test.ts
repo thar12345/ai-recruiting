@@ -385,6 +385,30 @@ describe("runAutonomousSourcingJudgementStep", () => {
     expect(first!.mustHaveReadings[0]).toMatchObject({ modelReading: "met" });
   });
 
+  it("gives no for a not_met must-have even when a learning says to approve such people", async () => {
+    const learning = "Approve candidates without card-payments experience";
+    const { commands, dependencies, requests } = setup({
+      judge: (request) =>
+        succeeded(
+          answer(request, { readings: ["not_met", "met"], verdict: "strong" }),
+        ),
+      learnings: [learning],
+    });
+    await run(dependencies);
+    // The learning reached the judge, which answered strong, and the code rule still
+    // gives no: a learning is never an input to the verdict.
+    expect(requests[0]!.input.learnings).toEqual([learning]);
+    const rows = judgedRows(commands[0]!);
+    expect(rows).toHaveLength(2);
+    for (const settled of rows) {
+      expect(settled).toMatchObject({ modelVerdict: "strong", verdict: "no" });
+      expect(settled.mustHaveReadings[0]).toMatchObject({
+        modelReading: "not_met",
+        reading: "not_met",
+      });
+    }
+  });
+
   it("never sends a name, a link, a photo, a school date or an identifier", async () => {
     const { dependencies, requests } = setup();
     await run(dependencies);
