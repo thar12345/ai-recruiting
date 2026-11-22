@@ -18,6 +18,10 @@ import {
   unavailableAutonomousTargetCompanyAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-target-company-agent";
 import {
+  createOpenAIAutonomousSourcingLearningAgent,
+  unavailableAutonomousSourcingLearningAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
+import {
   createOpenAIAutonomousSourcingProfileJudge,
   unavailableAutonomousSourcingProfileJudge,
 } from "@provena/integrations/autonomous-sourcing/openai-profile-judge";
@@ -90,6 +94,13 @@ vi.mock("@provena/database", () => ({
     completeAutonomousSourcingTargetListBuild: vi.fn(),
     failAutonomousSourcingTargetListBuild: vi.fn(),
     deadLetterAutonomousSourcingTargetListBuild: vi.fn(),
+    enqueueDueAutonomousSourcingLearningRuns: vi.fn(),
+    claimAutonomousSourcingLearningRun: vi.fn(),
+    beginAutonomousSourcingLearningAttempt: vi.fn(),
+    recordAutonomousSourcingLearningAttempt: vi.fn(),
+    completeAutonomousSourcingLearningRun: vi.fn(),
+    failAutonomousSourcingLearningRun: vi.fn(),
+    deadLetterAutonomousSourcingLearningRun: vi.fn(),
     checkAutonomousSourcingPersonaPrompt: vi.fn(),
     claimAutonomousSourcingPersonaStage: vi.fn(),
     beginAutonomousSourcingPersona: vi.fn(),
@@ -215,6 +226,16 @@ vi.mock(
   }),
 );
 
+vi.mock(
+  "@provena/integrations/autonomous-sourcing/openai-learning-agent",
+  () => ({
+    createOpenAIAutonomousSourcingLearningAgent: vi.fn(() => ({
+      draftLearnings: vi.fn(),
+    })),
+    unavailableAutonomousSourcingLearningAgent: { draftLearnings: vi.fn() },
+  }),
+);
+
 vi.mock("@provena/integrations/triage/openai-message-drafter", () => ({
   createOpenAIMessageDrafter: vi.fn(),
   unavailableMessageDrafter: { draft: vi.fn() },
@@ -303,6 +324,22 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/update-autonomous-sourcing-learnings",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/update-autonomous-sourcing-learnings")
+      >();
+    return {
+      ...actual,
+      createUpdateAutonomousSourcingLearnings: vi.fn(
+        actual.createUpdateAutonomousSourcingLearnings,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/confirm-autonomous-sourcing-target-company",
   async (importOriginal) => {
     const actual =
@@ -346,6 +383,7 @@ vi.mock("../../../observability", () => {
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
+import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-scan";
@@ -372,7 +410,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 72,
+      function_count: 75,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -703,6 +741,50 @@ describe("Inngest serve route", () => {
     ).not.toBe(unavailableAutonomousTargetCompanyAgent);
   });
 
+  it("gives the learnings worker the learning agent only with the shared key, and the doors it calls", async () => {
+    const keyless = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyless.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingLearningAgent).not.toHaveBeenCalled();
+    const [, keylessDatabase, keylessAgent] = vi.mocked(
+      createUpdateAutonomousSourcingLearnings,
+    ).mock.lastCall!;
+    expect(keylessAgent).toBe(unavailableAutonomousSourcingLearningAgent);
+    expect(keylessDatabase).toEqual(
+      expect.objectContaining({
+        beginAutonomousSourcingLearningAttempt: expect.anything(),
+        claimAutonomousSourcingLearningRun: expect.anything(),
+        completeAutonomousSourcingLearningRun: expect.anything(),
+        deadLetterAutonomousSourcingLearningRun: expect.anything(),
+        enqueueDueAutonomousSourcingLearningRuns: expect.anything(),
+        failAutonomousSourcingLearningRun: expect.anything(),
+        recordAutonomousSourcingLearningAttempt: expect.anything(),
+      }),
+    );
+
+    const sharedKey = "test-only-shared-openai-key";
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({ ...loadWorkflowsConfig(), openAiApiKey: sharedKey }),
+    );
+    const keyed = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(keyed.status).toBe(200);
+    expect(createOpenAIAutonomousSourcingLearningAgent).toHaveBeenCalledWith(
+      sharedKey,
+    );
+    expect(
+      vi.mocked(createUpdateAutonomousSourcingLearnings).mock.lastCall![2],
+    ).not.toBe(unavailableAutonomousSourcingLearningAgent);
+  });
+
   it("gives the target list build the same company lookup as the cycle, and the doors it calls", async () => {
     const lookup = {
       lookup: vi.fn(),
@@ -810,6 +892,7 @@ describe("Inngest serve route", () => {
       ).toEqual([
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
+        ["provena-workflows-advance-autonomous-sourcing-v1", 1],
         ["provena-workflows-build-autonomous-sourcing-target-list-v1", 1],
         [
           "provena-workflows-build-autonomous-sourcing-target-list-v1-failure",
@@ -885,6 +968,11 @@ describe("Inngest serve route", () => {
         ["provena-workflows-send-triage-reply-v1-failure", 1],
         ["provena-workflows-stop-enrollment-v1", 2],
         ["provena-workflows-sync-slack-threads-v1", 1],
+        ["provena-workflows-update-autonomous-sourcing-learnings-v1", 1],
+        [
+          "provena-workflows-update-autonomous-sourcing-learnings-v1-failure",
+          1,
+        ],
         ["provena-workflows-update-submission-card-v1", 1],
       ]);
     } finally {

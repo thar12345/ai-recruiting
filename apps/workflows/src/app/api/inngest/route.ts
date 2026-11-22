@@ -50,6 +50,10 @@ import {
   createOpenAIAutonomousTargetCompanyAgent,
   unavailableAutonomousTargetCompanyAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-target-company-agent";
+import {
+  createOpenAIAutonomousSourcingLearningAgent,
+  unavailableAutonomousSourcingLearningAgent,
+} from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { workflowsLogger } from "../../../observability";
@@ -68,6 +72,8 @@ import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run"
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
+import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
+import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createEvaluateSourcingRun } from "../../../inngest/evaluate-sourcing-run";
 import { createEnrichCampaignMember } from "../../../inngest/enrich-campaign-member";
 import { createWorkflowCrustCapabilityDiscovery } from "../../../lib/crust-account-discovery";
@@ -220,6 +226,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousTargetCompanyAgent
       : createOpenAIAutonomousTargetCompanyAgent(config.openAiApiKey);
+  // The learning prompt ships inactive, so the cron queues no run and no run
+  // reaches this agent until the prompt is activated.
+  const autonomousSourcingLearningAgent =
+    config.openAiApiKey === undefined
+      ? unavailableAutonomousSourcingLearningAgent
+      : createOpenAIAutonomousSourcingLearningAgent(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   // The scan takes the people search and the company lookup; the chat agent
@@ -556,6 +568,12 @@ function createHandlers(config: WorkflowsConfig) {
           database,
           autonomousTargetCompanyAgent,
           exaSourcing.companyLookup,
+        ),
+        createAdvanceAutonomousSourcing(client, database),
+        createUpdateAutonomousSourcingLearnings(
+          client,
+          database,
+          autonomousSourcingLearningAgent,
         ),
         createAcceptReply(
           client,
