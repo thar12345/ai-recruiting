@@ -418,6 +418,7 @@ model autonomous_sourcing_cycle_personas {
   created_at                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   settled_at                           DateTime?                             @db.Timestamptz(6)
+  rewrite_reason_codes                 String[]
   ai_runs                              ai_runs?                              @relation(fields: [last_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_cycle_personas_ai_run_fkey")
   autonomous_sourcing_cycles           autonomous_sourcing_cycles            @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_cycle_personas_cycle_fkey")
   autonomous_sourcing_persona_versions autonomous_sourcing_persona_versions? @relation(fields: [persona_version_id, target_company_id], references: [id, target_company_id], onUpdate: NoAction, map: "autonomous_sourcing_cycle_personas_persona_fkey")
@@ -812,6 +813,10 @@ model autonomous_sourcing_policy_versions {
   decision_batch_min                    Int                                     @default(10) @db.SmallInt
   cycle_decided_percent                 Int                                     @default(80) @db.SmallInt
   learning_decisions_max                Int                                     @default(150) @db.SmallInt
+  company_drop_min_decisions            Int                                     @default(10) @db.SmallInt
+  company_drop_max_approval_percent     Int                                     @default(10) @db.SmallInt
+  persona_rewrite_min_rejects           Int                                     @default(3) @db.SmallInt
+  persona_rewrite_share_percent         Int                                     @default(50) @db.SmallInt
   autonomous_sourcing_cycles            autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs     autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions autonomous_sourcing_learning_versions[]
