@@ -55,6 +55,7 @@ const doors = (overrides: Partial<Doors> = {}): Doors => ({
   advanceAutonomousSourcingRole: vi.fn().mockResolvedValue(visit()),
   enqueueDueAutonomousSourcingLearningRuns: vi.fn().mockResolvedValue([]),
   listAutonomousSourcingRolesToAdvance: vi.fn().mockResolvedValue([]),
+  raiseAutonomousSourcingRoleBrainSuggestions: vi.fn().mockResolvedValue([]),
   ...overrides,
 });
 
@@ -66,6 +67,12 @@ const noAdvance = {
   roles: 0,
   started: 0,
   waiting: 0,
+};
+
+const noSuggestions = {
+  out_of_date_count: 0,
+  raised_count: 0,
+  roles_checked: 0,
 };
 
 const tick = {
@@ -96,7 +103,7 @@ describe("advance autonomous sourcing cron", () => {
     });
   });
 
-  it("queues the due runs, then visits every Role, in two steps that report counts only", async () => {
+  it("queues the due runs, visits every Role, then looks for Role Brain suggestions, in three steps that report counts only", async () => {
     const enqueueDueAutonomousSourcingLearningRuns = vi
       .fn()
       .mockResolvedValue([queued(1), queued(2)]);
@@ -118,12 +125,29 @@ describe("advance autonomous sourcing cron", () => {
         visit({ clearedReason: "queue_full", outcome: "waiting" }),
       )
       .mockResolvedValueOnce(visit({ outcome: "busy", state: null }));
+    const raiseAutonomousSourcingRoleBrainSuggestions = vi
+      .fn()
+      .mockResolvedValue([
+        {
+          evidenceAddedCount: 4,
+          outOfDateCount: 0,
+          raisedCount: 2,
+          roleId: "00000000-0000-4000-8000-00000000f101",
+        },
+        {
+          evidenceAddedCount: 0,
+          outOfDateCount: 1,
+          raisedCount: 1,
+          roleId: "00000000-0000-4000-8000-00000000f102",
+        },
+      ]);
     const fn = createAdvanceAutonomousSourcing(
       client(),
       doors({
         advanceAutonomousSourcingRole,
         enqueueDueAutonomousSourcingLearningRuns,
         listAutonomousSourcingRolesToAdvance,
+        raiseAutonomousSourcingRoleBrainSuggestions,
       }),
     );
 
@@ -137,12 +161,16 @@ describe("advance autonomous sourcing cron", () => {
       cleared: 1,
       enqueued_count: 2,
       failed: 0,
+      out_of_date_count: 1,
       paused: 1,
+      raised_count: 3,
       roles: 4,
+      roles_checked: 2,
       started: 1,
       waiting: 1,
     });
     expect(Object.keys(result.state)).toEqual([
+      expect.any(String),
       expect.any(String),
       expect.any(String),
     ]);
@@ -165,6 +193,12 @@ describe("advance autonomous sourcing cron", () => {
       ),
     );
     expect(correlations.size).toBe(1);
+    expect(
+      raiseAutonomousSourcingRoleBrainSuggestions,
+    ).toHaveBeenCalledExactlyOnceWith({
+      batchSize: 25,
+      correlationId: expect.stringMatching(uuidV4),
+    });
     expect(logged).toEqual([
       {
         fields: { enqueued_count: 2 },
@@ -182,14 +216,25 @@ describe("advance autonomous sourcing cron", () => {
         },
         message: "autonomous_sourcing_advanced",
       },
+      {
+        fields: {
+          evidence_added_count: 4,
+          out_of_date_count: 1,
+          raised_count: 3,
+          roles_checked: 2,
+        },
+        message: "autonomous_sourcing_role_brain_suggestions_raised",
+      },
     ]);
     assertNoPersonalData("advance result", result.result);
     assertNoPersonalData("advance log records", logged);
     expect(JSON.stringify(result.result)).not.toContain(roleId(1));
     expect(JSON.stringify(result.result)).not.toContain("e101");
+    expect(JSON.stringify(result.result)).not.toContain("f101");
+    expect(JSON.stringify(logged)).not.toContain("f101");
   });
 
-  it("queues the learning runs before it visits a Role, so a Role sees the run queued this tick", async () => {
+  it("queues the learning runs before it visits a Role, so a Role sees the run queued this tick, and looks for suggestions last", async () => {
     const order: string[] = [];
     const fn = createAdvanceAutonomousSourcing(
       client(),
@@ -206,12 +251,16 @@ describe("advance autonomous sourcing cron", () => {
           order.push("list");
           return [roleId(1)];
         }),
+        raiseAutonomousSourcingRoleBrainSuggestions: vi.fn(async () => {
+          order.push("raise");
+          return [];
+        }),
       }),
     );
 
     await new InngestTestEngine({ function: fn }).execute({ events: [tick] });
 
-    expect(order).toEqual(["enqueue", "list", "visit"]);
+    expect(order).toEqual(["enqueue", "list", "visit", "raise"]);
   });
 
   it("visits no Role when none is switched on", async () => {
@@ -225,7 +274,11 @@ describe("advance autonomous sourcing cron", () => {
       events: [tick],
     });
 
-    expect(result.result).toEqual({ enqueued_count: 0, ...noAdvance });
+    expect(result.result).toEqual({
+      enqueued_count: 0,
+      ...noAdvance,
+      ...noSuggestions,
+    });
     expect(advanceAutonomousSourcingRole).not.toHaveBeenCalled();
   });
 
@@ -262,8 +315,11 @@ describe("advance autonomous sourcing cron", () => {
       cleared: 0,
       enqueued_count: 0,
       failed: 1,
+      out_of_date_count: 0,
       paused: 0,
+      raised_count: 0,
       roles: 3,
+      roles_checked: 0,
       started: 1,
       waiting: 1,
     });
@@ -302,7 +358,11 @@ describe("advance autonomous sourcing cron", () => {
       events: [tick],
     });
 
-    expect(result.result).toEqual({ enqueued_count: 0, ...noAdvance });
+    expect(result.result).toEqual({
+      enqueued_count: 0,
+      ...noAdvance,
+      ...noSuggestions,
+    });
   });
 
   it("fails the step when the door fails, so the retries run it again", async () => {
@@ -323,5 +383,58 @@ describe("advance autonomous sourcing cron", () => {
 
     expect(result.error).toBeDefined();
     expect(advanceAutonomousSourcingRole).not.toHaveBeenCalled();
+  });
+
+  it("looks for suggestions when no learning run was queued and no Role was visited, because it reads no prompt", async () => {
+    const raiseAutonomousSourcingRoleBrainSuggestions = vi
+      .fn()
+      .mockResolvedValue([]);
+    const fn = createAdvanceAutonomousSourcing(
+      client(),
+      doors({
+        enqueueDueAutonomousSourcingLearningRuns: vi.fn().mockResolvedValue([]),
+        raiseAutonomousSourcingRoleBrainSuggestions,
+      }),
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [tick],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(raiseAutonomousSourcingRoleBrainSuggestions).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it("fails the last step alone when the sweep fails, and the two before it are not run again", async () => {
+    const enqueueDueAutonomousSourcingLearningRuns = vi
+      .fn()
+      .mockResolvedValue([queued(1)]);
+    const advanceAutonomousSourcingRole = vi.fn().mockResolvedValue(visit());
+    const fn = createAdvanceAutonomousSourcing(
+      client(),
+      doors({
+        advanceAutonomousSourcingRole,
+        enqueueDueAutonomousSourcingLearningRuns,
+        listAutonomousSourcingRolesToAdvance: vi
+          .fn()
+          .mockResolvedValue([roleId(1)]),
+        raiseAutonomousSourcingRoleBrainSuggestions: vi
+          .fn()
+          .mockRejectedValue(new Error("database unavailable")),
+      }),
+    );
+
+    const result = await new InngestTestEngine({ function: fn }).execute({
+      events: [tick],
+    });
+
+    expect(result.error).toBeDefined();
+    expect(enqueueDueAutonomousSourcingLearningRuns).toHaveBeenCalledTimes(1);
+    expect(advanceAutonomousSourcingRole).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(logged)).not.toContain(
+      "autonomous_sourcing_role_brain_suggestions_raised",
+    );
   });
 });

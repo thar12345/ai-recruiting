@@ -5,8 +5,10 @@ import { cron, type Inngest } from "inngest";
 import {
   advanceAutonomousSourcing,
   enqueueDueAutonomousSourcingLearningRuns,
+  raiseAutonomousSourcingRoleBrainSuggestions,
   type AutonomousSourcingAdvanceWorkerPort,
   type AutonomousSourcingLearningRunWorkerPort,
+  type AutonomousSourcingRoleBrainSuggestionsWorkerPort,
 } from "@provena/application";
 
 import { workflowsLogger } from "../observability";
@@ -29,6 +31,14 @@ import { workflowsLogger } from "../observability";
  * the same tick, and the Role's next cycle waits for it. Each step returns counts: no
  * Role id, decision or line is in a step result. A visit that throws is counted and
  * logged by Role id and error class only.
+ *
+ * The last step looks for Roles whose Members keep disagreeing with the judge and
+ * raises Role Brain suggestions (PRO-650). It reads decisions and judgements and no
+ * prompt, so it runs whether or not the learning prompt is active, and it takes the
+ * same Company, Role and Role Brain locks as a visit without waiting for any. It comes
+ * after the other two because it is the only one that writes nothing the engine acts
+ * on: a failure of it is retried by itself, and the queued runs and the opened cycles
+ * of the earlier steps are already recorded and are not run again.
  */
 export function createAdvanceAutonomousSourcing(
   inngest: Inngest,
@@ -39,6 +49,10 @@ export function createAdvanceAutonomousSourcing(
     Pick<
       AutonomousSourcingAdvanceWorkerPort,
       "advanceAutonomousSourcingRole" | "listAutonomousSourcingRolesToAdvance"
+    > &
+    Pick<
+      AutonomousSourcingRoleBrainSuggestionsWorkerPort,
+      "raiseAutonomousSourcingRoleBrainSuggestions"
     >,
 ) {
   return inngest.createFunction(
@@ -95,7 +109,30 @@ export function createAdvanceAutonomousSourcing(
           };
         },
       );
-      return { ...enqueued, ...advanced };
+      const suggested = await step.run(
+        "raise-role-brain-suggestions",
+        async () => {
+          const result = await raiseAutonomousSourcingRoleBrainSuggestions(
+            database,
+            { correlationId: randomUUID() },
+          );
+          workflowsLogger.info(
+            {
+              evidence_added_count: result.evidenceAdded,
+              out_of_date_count: result.outOfDate,
+              raised_count: result.raised,
+              roles_checked: result.rolesChecked,
+            },
+            "autonomous_sourcing_role_brain_suggestions_raised",
+          );
+          return {
+            out_of_date_count: result.outOfDate,
+            raised_count: result.raised,
+            roles_checked: result.rolesChecked,
+          };
+        },
+      );
+      return { ...enqueued, ...advanced, ...suggested };
     },
   );
 }
