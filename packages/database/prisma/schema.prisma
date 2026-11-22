@@ -821,11 +821,19 @@ model autonomous_sourcing_policy_versions {
   pause_low_approval_max_percent             Int                                          @default(5) @db.SmallInt
   pause_low_approval_min_decisions           Int                                          @default(10) @db.SmallInt
   role_brain_suggestion_min_disagreements    Int                                          @default(5) @db.SmallInt
+  market_daily_cap_micro_usd                 BigInt                                       @default(50000000)
+  market_lookup_reserve_micro_usd            BigInt                                       @default(7000)
+  market_news_reserve_micro_usd              BigInt                                       @default(500000)
+  market_credit_price_micro_usd              BigInt                                       @default(300000)
+  market_backfill_reserve_credits            Int                                          @default(2) @db.SmallInt
+  market_top_companies                       Int                                          @default(50) @db.SmallInt
+  market_dormant_after_days                  Int                                          @default(90) @db.SmallInt
   autonomous_sourcing_cycles                 autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions      autonomous_sourcing_learning_versions[]
   members                                    members?                                     @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_policy_versions_creator_fkey")
   autonomous_sourcing_role_brain_suggestions autonomous_sourcing_role_brain_suggestions[]
+  market_refresh_runs                        market_refresh_runs[]
 
   @@schema("app")
 }
@@ -2711,6 +2719,75 @@ model mailbox_send_ledger {
 
   @@unique([sending_inbox_id, policy_day], map: "mailbox_send_ledger_mailbox_day_key")
   @@index([company_id, policy_day(sort: Desc)], map: "mailbox_send_ledger_company_day_idx")
+  @@schema("app")
+}
+
+model market_companies {
+  id                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  exa_company_id                    String                              @unique(map: "market_companies_exa_company_key")
+  name                              String
+  domain                            String?
+  crust_company_id                  String?                             @unique(map: "market_companies_crust_company_key", where: raw("(crust_company_id IS NOT NULL)"))
+  industries                        String[]                            @default([])
+  latest_headcount                  Int?
+  latest_stage                      String?
+  latest_snapshot_on                DateTime?                           @db.Date
+  entry_reason                      String
+  tracking_status                   String                              @default("tracked")
+  tracking_changed_at               DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  quiet_since                       DateTime?                           @db.Date
+  backfill_status                   String                              @default("pending")
+  openness_score                    Int?
+  openness_scored_on                DateTime?                           @db.Date
+  consecutive_misses                Int                                 @default(0) @db.SmallInt
+  created_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                      BigInt                              @default(0)
+  market_refresh_spend_reservations market_refresh_spend_reservations[]
+
+  @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
+  @@schema("app")
+}
+
+model market_refresh_runs {
+  id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  run_date                            DateTime                            @unique @db.Date
+  policy_version_id                   String                              @db.Uuid
+  daily_cap_micro_usd                 BigInt
+  reserved_micro_usd                  BigInt                              @default(0)
+  cost_micro_usd                      BigInt                              @default(0)
+  admitted_count                      Int                                 @default(0)
+  settled_count                       Int                                 @default(0)
+  tracking_settled_at                 DateTime?                           @db.Timestamptz(6)
+  tracked_count                       Int?
+  dormant_count                       Int?
+  revived_count                       Int?
+  dormanted_count                     Int?
+  created_at                          DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                          DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                        BigInt                              @default(0)
+  autonomous_sourcing_policy_versions autonomous_sourcing_policy_versions @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "market_refresh_runs_policy_fkey")
+  market_refresh_spend_reservations   market_refresh_spend_reservations[]
+
+  @@schema("app")
+}
+
+model market_refresh_spend_reservations {
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  run_id              String              @db.Uuid
+  purpose             String
+  reserve_key         String              @unique(map: "market_refresh_spend_reservations_key_key")
+  market_company_id   String?             @db.Uuid
+  reserved_micro_usd  BigInt
+  status              String              @default("reserved")
+  cost_micro_usd      BigInt?
+  cost_reported       Boolean?
+  reserved_at         DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at          DateTime?           @db.Timestamptz(6)
+  market_companies    market_companies?   @relation(fields: [market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_refresh_spend_reservations_company_fkey")
+  market_refresh_runs market_refresh_runs @relation(fields: [run_id], references: [id], onUpdate: NoAction, map: "market_refresh_spend_reservations_run_fkey")
+
+  @@index([run_id, status], map: "market_refresh_spend_reservations_run_idx")
   @@schema("app")
 }
 
