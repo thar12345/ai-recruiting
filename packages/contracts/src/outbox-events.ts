@@ -484,6 +484,33 @@ export type AutonomousSourcingLearningsUpdateRequestedEnvelope = z.infer<
   typeof autonomousSourcingLearningsUpdateRequestedEnvelopeSchema
 >;
 
+export const marketHeadcountBackfillRequestedEventName =
+  "provena/market-headcount.backfill.requested.v1" as const;
+
+/**
+ * `private.prepare_market_headcount_backfill` and
+ * `private.queue_market_headcount_backfill_runs` are the producers for this event.
+ * `recordId` is the pending `backfill-market-headcount-v1` job run id, and
+ * `causationId` names the outbox event of the job the continuation follows, which is
+ * null for the first job of a request. A company name, an industry, a headcount point
+ * and the credits spent stay off this envelope and are reloaded from the request, its
+ * fetches and the market tables in the claim.
+ */
+export const marketHeadcountBackfillRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.uuid().nullable(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketHeadcountBackfillRequestedEnvelope = z.infer<
+  typeof marketHeadcountBackfillRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -734,6 +761,11 @@ const outboxEventRegistrySource = {
   "provena/linkedin-import.requested.v1": Object.freeze({
     lane: "bulk",
     schema: linkedinImportRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketHeadcountBackfillRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketHeadcountBackfillRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [messageDraftGenerateRequestedEventName]: Object.freeze({
