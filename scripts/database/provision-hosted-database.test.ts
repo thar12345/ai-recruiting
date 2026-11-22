@@ -3071,6 +3071,12 @@ const inventory: readonly MigrationFile[] = Object.freeze([
     statements: Object.freeze(["select 462"]),
     version: "20261122125555",
   }),
+  Object.freeze({
+    filename: "20261122154202_market_company_tracking.sql",
+    name: "market_company_tracking",
+    statements: Object.freeze(["select 463"]),
+    version: "20261122154202",
+  }),
 ]);
 
 // Always later than the checked head, so it stays unreviewed as the head moves.
@@ -4775,7 +4781,7 @@ test("retired production submission bridge stays closed once the head moves past
 });
 
 test("client-mailbox maintenance admits all reviewed intermediate boundaries", () => {
-  const target = "20261122125555";
+  const target = "20261122154202";
   const floor = "20261117030958";
   const sourceFloor = "20261101021046";
   const stagingSource = "20261116181739";
@@ -4914,7 +4920,7 @@ test("client-mailbox bridge verifies the populated ledger and rejects historical
       true,
     );
   try {
-    assert.equal(MAX_SCHEMA_REVISION, "20261122125555");
+    assert.equal(MAX_SCHEMA_REVISION, "20261122154202");
     assert.equal(MINIMUM_RUNTIME_SCHEMA_REVISION, "20261117030958");
     // Without a bridge the hosted floor must already equal the checked floor.
     await assert.rejects(
