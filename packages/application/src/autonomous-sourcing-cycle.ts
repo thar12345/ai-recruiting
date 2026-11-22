@@ -12,6 +12,7 @@
  */
 
 import { autonomousSourcingCycleRequestedEnvelopeSchema } from "@provena/contracts";
+import type { AutonomousSourcingTargetStatusReason as DomainAutonomousSourcingTargetStatusReason } from "@provena/domain";
 
 import {
   confirmAutonomousSourcingTargetCompany,
@@ -75,12 +76,7 @@ export type AutonomousSourcingTargetStatus =
   | "dropped";
 
 export type AutonomousSourcingTargetStatusReason =
-  | "no_match"
-  | "lookup_failed"
-  | "lookup_ambiguous"
-  | "lookup_interrupted"
-  | "query_refused"
-  | "duplicate_company";
+  DomainAutonomousSourcingTargetStatusReason;
 
 export type AutonomousSourcingRoleSummary = Readonly<{
   roleId: string;

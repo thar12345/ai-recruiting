@@ -122,6 +122,7 @@ const admittedPersona = (
   aiRunId: `00000000-0000-4000-8000-00000000084${index}`,
   attemptNumber: 1,
   input: {
+    feedback: { learnings: [], previousPersona: null, rejectClusters: [] },
     roleBrain: {
       locationRule: [],
       mustHave: [],

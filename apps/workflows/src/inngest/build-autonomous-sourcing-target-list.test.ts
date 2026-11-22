@@ -57,11 +57,13 @@ type Store = AutonomousSourcingTargetListBuildWorkerPort &
   SourcingChatExaAdmission;
 
 const context: AutonomousTargetCompanyContext = Object.freeze({
+  approvedCompanies: Object.freeze([]),
   client: Object.freeze({ domain: "acme.test", name: "Acme" }),
   companyBrain: Object.freeze([
     Object.freeze({ section: "what_they_do" as const, text: secretBrain }),
   ]),
   jobDescription: null,
+  learnings: Object.freeze([]),
   roleBrain: Object.freeze({
     antiPatterns: Object.freeze([]),
     locationRule: Object.freeze([]),

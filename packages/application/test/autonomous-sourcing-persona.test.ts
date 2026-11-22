@@ -60,6 +60,7 @@ const failed = (
 });
 
 const brainInput: AutonomousSourcingPersonaInput = {
+  feedback: { learnings: [], previousPersona: null, rejectClusters: [] },
   roleBrain: {
     locationRule: [{ itemId: id(41), text: "Based in London" }],
     mustHave: [
@@ -436,6 +437,130 @@ describe("runAutonomousSourcingPersonaStep", () => {
       model: "gpt-5.6-luna",
       promptTemplate: "Write one persona.",
       reasoningEffort: "low",
+    });
+  });
+
+  describe("feedback", () => {
+    const previousPersona = {
+      education: null,
+      employment: "current",
+      experienceYears: { max: 12, min: 5 },
+      locations: ["London"],
+      minTenureMonths: 12,
+      titles: ["Staff Engineer"],
+    } as const;
+    const withFeedback = (
+      feedback: AutonomousSourcingPersonaInput["feedback"],
+    ) => ({
+      begin: () => ({ ...admitted(0), input: { ...brainInput, feedback } }),
+    });
+
+    it("sends the previous persona, each cluster with the persona fields it points at, and the learnings", async () => {
+      const { agent, dependencies } = setup(
+        1,
+        withFeedback({
+          learnings: ["Prefer people who ran an on-call rota."],
+          previousPersona,
+          rejectClusters: [
+            { ofRejects: 4, rejects: 3, reason: "job_hopper" },
+            { ofRejects: 4, rejects: 2, reason: "wrong_level" },
+          ],
+        }),
+      );
+      await run(dependencies);
+      expect(agent.mock.calls[0]![0].input.feedback).toEqual({
+        learnings: ["Prefer people who ran an on-call rota."],
+        previousPersona,
+        rejectClusters: [
+          {
+            direction: "higher",
+            fields: ["minTenureMonths"],
+            ofRejects: 4,
+            reason: "job_hopper",
+            rejects: 3,
+          },
+          {
+            direction: null,
+            fields: ["experienceYears", "titles"],
+            ofRejects: 4,
+            reason: "wrong_level",
+            rejects: 2,
+          },
+        ],
+      });
+    });
+
+    it("sends empty feedback when the door found none", async () => {
+      const { agent, dependencies } = setup(1);
+      await run(dependencies);
+      expect(agent.mock.calls[0]![0].input.feedback).toEqual({
+        learnings: [],
+        previousPersona: null,
+        rejectClusters: [],
+      });
+    });
+
+    it("never sends a learnings line that names a protected category, and masks personal data in the rest", async () => {
+      const { agent, dependencies } = setup(
+        1,
+        withFeedback({
+          learnings: [
+            "Prefer young graduates.",
+            "Avoid candidates who are pregnant.",
+            "Ask maria.silva@example.com for referrals.",
+            "   ",
+            "Prefer people who ran an on-call rota.",
+          ],
+          previousPersona: null,
+          rejectClusters: [],
+        }),
+      );
+      await run(dependencies);
+      const sent = agent.mock.calls[0]![0].input.feedback.learnings;
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toBe("Prefer people who ran an on-call rota.");
+      expect(sent[0]).not.toContain("maria.silva@example.com");
+      expect(JSON.stringify(sent)).not.toMatch(/young|pregnant/iu);
+    });
+
+    it("sends no previous persona whose text mentions age or gender", async () => {
+      const { agent, dependencies } = setup(
+        1,
+        withFeedback({
+          learnings: [],
+          previousPersona: { ...previousPersona, titles: ["Young Engineer"] },
+          rejectClusters: [],
+        }),
+      );
+      await run(dependencies);
+      expect(agent.mock.calls[0]![0].input.feedback.previousPersona).toBeNull();
+    });
+
+    it("still refuses a persona that mentions age or gender while feedback is present", async () => {
+      const { dependencies, doors } = setup(1, {
+        ...withFeedback({
+          learnings: ["Prefer people who ran an on-call rota."],
+          previousPersona,
+          rejectClusters: [{ ofRejects: 3, rejects: 3, reason: "location" }],
+        }),
+        agent: [
+          succeeded({ ...validOutput, titles: ["Young Staff Engineer"] }),
+          succeeded({ ...validOutput, titles: ["Young Staff Engineer"] }),
+        ],
+      });
+      await run(dependencies);
+      const completions =
+        doors.completeAutonomousSourcingPersona.mock.calls.map(
+          ([command]) => command,
+        );
+      expect(completions).toHaveLength(2);
+      expect(completions.map((command) => command.outcome)).toEqual([
+        "protected_attribute",
+        "protected_attribute",
+      ]);
+      expect(completions.every((command) => command.persona === null)).toBe(
+        true,
+      );
     });
   });
 

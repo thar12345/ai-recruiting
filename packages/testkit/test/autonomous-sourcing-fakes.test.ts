@@ -136,9 +136,11 @@ const targetCompanyBuilt = buildAutonomousTargetCompanyRequest(
     reasoningEffort: "medium",
   },
   {
+    approvedCompanies: [],
     client: { domain: null, name: "Acme Payments" },
     companyBrain: [],
     jobDescription: null,
+    learnings: [],
     roleBrain: {
       antiPatterns: [{ stableKey: "key-hopper", text: "Hops jobs every year" }],
       locationRule: [],

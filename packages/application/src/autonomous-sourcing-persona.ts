@@ -17,10 +17,17 @@ import {
   autonomousSourcingPersonaAgentOutputSchema,
   autonomousSourcingPersonaProtectedAttributeFindings,
   autonomousSourcingPersonaTextMentionsProtectedAttribute,
+  autonomousSourcingTextMentionsProtectedAttribute,
 } from "@provena/contracts";
 import {
+  autonomousSourcingLearningLinesCeiling,
+  autonomousSourcingRejectReasonPersonaHints,
   completeAutonomousSourcingPersona,
+  redactPersonalData,
   type AiRunCost,
+  type AutonomousSourcingPersonaEmployment,
+  type AutonomousSourcingPersonaField,
+  type AutonomousSourcingPersonaRewriteReasonCode,
   type AutonomousSourcingPersonaSourceGroup,
   type AutonomousSourcingStoredPersona,
   type ModelUsage,
@@ -48,12 +55,37 @@ export type AutonomousSourcingPersonaBrainItem = Readonly<{
   text: string;
 }>;
 
+/** The search description the company's newest persona version holds, less the prose. */
+export type AutonomousSourcingPersonaPrevious = Readonly<{
+  employment: AutonomousSourcingPersonaEmployment;
+  titles: readonly string[];
+  locations: readonly string[];
+  experienceYears: Readonly<{ min: number; max: number | null }>;
+  minTenureMonths: number;
+  education: string | null;
+}>;
+
 /**
- * What the agent is given: the Role title, the company's name and domain, and
- * four Role Brain sections. Nothing else, so the adapter cannot leak what it
- * was never given: no salary, selling point, anti-pattern, other company or id.
+ * A quick pick that repeats among the rejects of the previous persona's results:
+ * how many carry it, out of how many rejects. Codes and counts only; a reviewer's
+ * note never reaches the agent.
  */
-export type AutonomousSourcingPersonaInput = Readonly<{
+export type AutonomousSourcingPersonaRejectCluster = Readonly<{
+  reason: AutonomousSourcingPersonaRewriteReasonCode;
+  rejects: number;
+  ofRejects: number;
+}>;
+
+/** A cluster with the persona fields its reason points at, as the agent reads it. */
+export type AutonomousSourcingPersonaAgentRejectCluster =
+  AutonomousSourcingPersonaRejectCluster &
+    Readonly<{
+      /** The way those fields should move when the reason repeats, if it has one. */
+      direction: "higher" | "lower" | null;
+      fields: readonly AutonomousSourcingPersonaField[];
+    }>;
+
+type AutonomousSourcingPersonaInputBase = Readonly<{
   roleTitle: string;
   targetCompany: Readonly<{ name: string; domain: string | null }>;
   roleBrain: Readonly<{
@@ -64,8 +96,41 @@ export type AutonomousSourcingPersonaInput = Readonly<{
   }>;
 }>;
 
+/**
+ * What the begin door hands the step: the Role title, the company's name and
+ * domain, four Role Brain sections, and the feedback the active prompt reads.
+ * The feedback is empty unless that prompt is version 2 or later: the company's
+ * newest persona, the quick picks that cluster among its rejects, and the lines
+ * of the learnings version the cycle pinned.
+ */
+export type AutonomousSourcingPersonaInput =
+  AutonomousSourcingPersonaInputBase &
+    Readonly<{
+      feedback: Readonly<{
+        previousPersona: AutonomousSourcingPersonaPrevious | null;
+        rejectClusters: readonly AutonomousSourcingPersonaRejectCluster[];
+        learnings: readonly string[];
+      }>;
+    }>;
+
+/**
+ * What the agent is given: the same, with each cluster's persona fields added
+ * from the domain hints and the learnings screened. Nothing else, so the adapter
+ * cannot leak what it was never given: no salary, selling point, anti-pattern,
+ * other company, id or reviewer note.
+ */
+export type AutonomousSourcingPersonaAgentInput =
+  AutonomousSourcingPersonaInputBase &
+    Readonly<{
+      feedback: Readonly<{
+        previousPersona: AutonomousSourcingPersonaPrevious | null;
+        rejectClusters: readonly AutonomousSourcingPersonaAgentRejectCluster[];
+        learnings: readonly string[];
+      }>;
+    }>;
+
 export type AutonomousSourcingPersonaRequest = Readonly<{
-  input: AutonomousSourcingPersonaInput;
+  input: AutonomousSourcingPersonaAgentInput;
   jsonSchema: unknown;
   model: string;
   promptTemplate: string;
@@ -439,10 +504,72 @@ function withoutProtectedItems(
   );
 }
 
+/**
+ * The previous persona is sent only when every text in it passes the persona
+ * screen, fail closed: a version stored before the screen widened, or one a
+ * Member wrote, is never half-sent.
+ */
+function screenedPreviousPersona(
+  previous: AutonomousSourcingPersonaPrevious | null,
+): AutonomousSourcingPersonaPrevious | null {
+  if (previous === null) return null;
+  const texts = [
+    ...previous.titles,
+    ...previous.locations,
+    ...(previous.education === null ? [] : [previous.education]),
+  ];
+  return texts.some(autonomousSourcingPersonaTextMentionsProtectedAttribute)
+    ? null
+    : previous;
+}
+
+/**
+ * A learning line is sent only when it passes the wider screen a Role's learnings
+ * pass, fail closed, after personal data is masked in it, so a line stored before
+ * the screen widened never reaches the model.
+ */
+function screenedLearnings(lines: readonly string[]): readonly string[] {
+  return Object.freeze(
+    lines
+      .filter(
+        (line) =>
+          line.trim() !== "" &&
+          !autonomousSourcingTextMentionsProtectedAttribute(line),
+      )
+      .slice(0, autonomousSourcingLearningLinesCeiling)
+      .map((line) => redactPersonalData(line)),
+  );
+}
+
+function withHints(
+  clusters: readonly AutonomousSourcingPersonaRejectCluster[],
+): readonly AutonomousSourcingPersonaAgentRejectCluster[] {
+  return Object.freeze(
+    clusters.flatMap((cluster) => {
+      const hint = autonomousSourcingRejectReasonPersonaHints[cluster.reason];
+      if (hint === null) return [];
+      return [
+        Object.freeze({
+          direction: hint.direction,
+          fields: Object.freeze([...hint.fields]),
+          ofRejects: cluster.ofRejects,
+          rejects: cluster.rejects,
+          reason: cluster.reason,
+        }),
+      ];
+    }),
+  );
+}
+
 function agentInput(
   input: AutonomousSourcingPersonaInput,
-): AutonomousSourcingPersonaInput {
+): AutonomousSourcingPersonaAgentInput {
   return Object.freeze({
+    feedback: Object.freeze({
+      learnings: screenedLearnings(input.feedback.learnings),
+      previousPersona: screenedPreviousPersona(input.feedback.previousPersona),
+      rejectClusters: withHints(input.feedback.rejectClusters),
+    }),
     roleBrain: Object.freeze({
       locationRule: withoutProtectedItems(input.roleBrain.locationRule),
       mustHave: withoutProtectedItems(input.roleBrain.mustHave),

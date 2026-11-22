@@ -27,6 +27,7 @@ const prompt: AutonomousTargetCompanyPrompt = Object.freeze({
 const text = (value: string) => Object.freeze({ text: value });
 
 const context: AutonomousTargetCompanyContext = Object.freeze({
+  approvedCompanies: Object.freeze([]),
   client: Object.freeze({
     domain: "acme-payments.test",
     name: "Acme Payments",
@@ -50,6 +51,7 @@ const context: AutonomousTargetCompanyContext = Object.freeze({
     }),
   ]),
   jobDescription: "Lead the payments platform team.",
+  learnings: Object.freeze([]),
   roleBrain: Object.freeze({
     antiPatterns: Object.freeze([
       Object.freeze({ stableKey: "key-hopper", text: "Hops jobs every year" }),
@@ -96,9 +98,17 @@ describe("buildAutonomousTargetCompanyRequest", () => {
 
   it("masks personal data in every string it sends", () => {
     const dirty: AutonomousTargetCompanyContext = {
+      approvedCompanies: [
+        {
+          approvedCount: 2,
+          domain: `liked.example.test ${canary}`,
+          name: `Liked ${canary}`,
+        },
+      ],
       client: { domain: null, name: `Acme ${canary}` },
       companyBrain: [{ section: "what_they_do", text: `Does ${canary}` }],
       jobDescription: `Apply via ${canary}`,
+      learnings: [`Prefer ${canary}`],
       roleBrain: {
         antiPatterns: [{ stableKey: "k", text: `Avoid ${canary}` }],
         locationRule: [text(`Near ${canary}`)],
@@ -124,6 +134,51 @@ describe("buildAutonomousTargetCompanyRequest", () => {
     expect(request.input.roleBrain.antiPatterns[0]?.text).toContain(
       "[redacted]",
     );
+  });
+
+  it("sends no approved company and no learning when it was given none", () => {
+    const { request } = buildAutonomousTargetCompanyRequest(prompt, context);
+    expect(request.input.approvedCompanies).toEqual([]);
+    expect(request.input.learnings).toEqual([]);
+  });
+
+  it("sends the approved companies as names, domains and counts, at most twenty, never one nobody approved", () => {
+    const many: AutonomousTargetCompanyContext = {
+      ...context,
+      approvedCompanies: [
+        { approvedCount: 4, domain: "liked.example.test", name: "Liked One" },
+        { approvedCount: 0, domain: null, name: "Never Approved" },
+        { approvedCount: 1, domain: null, name: "   " },
+        ...Array.from({ length: 24 }, (_, index) => ({
+          approvedCount: 1,
+          domain: null,
+          name: `Liked ${String(index + 2)}`,
+        })),
+      ],
+    };
+    const { request } = buildAutonomousTargetCompanyRequest(prompt, many);
+    expect(request.input.approvedCompanies).toHaveLength(20);
+    expect(request.input.approvedCompanies[0]).toEqual({
+      approvedCount: 4,
+      domain: "liked.example.test",
+      name: "Liked One",
+    });
+    expect(JSON.stringify(request.input)).not.toContain("Never Approved");
+  });
+
+  it("never sends a learnings line that names a protected category", () => {
+    const { request } = buildAutonomousTargetCompanyRequest(prompt, {
+      ...context,
+      learnings: [
+        "Prefer young graduates.",
+        "Prefer fintechs that hire from payments infrastructure.",
+        "   ",
+        "Avoid candidates who are pregnant.",
+      ],
+    });
+    expect(request.input.learnings).toEqual([
+      "Prefer fintechs that hire from payments infrastructure.",
+    ]);
   });
 
   it("masks the whole text before it cuts, so a cut cannot split an address", () => {

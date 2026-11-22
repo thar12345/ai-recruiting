@@ -33,11 +33,13 @@ const canaryReason = "Canary reason about card rails.";
 const canaryBrain = "Canary Brain text about private plans.";
 
 const context: AutonomousTargetCompanyContext = Object.freeze({
+  approvedCompanies: Object.freeze([]),
   client: Object.freeze({ domain: "acme.test", name: "Acme" }),
   companyBrain: Object.freeze([
     Object.freeze({ section: "what_they_do" as const, text: canaryBrain }),
   ]),
   jobDescription: "Lead payments.",
+  learnings: Object.freeze([]),
   roleBrain: Object.freeze({
     antiPatterns: Object.freeze([
       Object.freeze({

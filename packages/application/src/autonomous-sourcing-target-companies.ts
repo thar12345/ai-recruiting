@@ -19,6 +19,7 @@ import {
   autonomousSourcingTargetCompanyAnswerIssueLimit,
   autonomousSourcingTargetCompanyInputLimits,
   autonomousSourcingTargetCompanyLimits,
+  autonomousSourcingTextMentionsProtectedAttribute,
   normalizeAutonomousSourcingTargetCompanyAnswer,
   textMentionsProtectedAttribute,
   type AutonomousSourcingClientAffiliateRelation,
@@ -26,6 +27,7 @@ import {
   type AutonomousSourcingTargetCompanyInvalidReason,
 } from "@provena/contracts";
 import {
+  autonomousSourcingLearningLinesCeiling,
   redactPersonalData,
   type CompanyBrainSection,
   type ModelUsage,
@@ -77,6 +79,17 @@ export type AutonomousTargetCompanyContext = Readonly<{
     text: string;
   }>[];
   jobDescription: string | null;
+  /**
+   * The companies whose people the Members approved, best received first, and
+   * the lines of the Role's current learnings. Both are empty unless the active
+   * prompt is version 2 or later, the first written to read them.
+   */
+  approvedCompanies: readonly Readonly<{
+    approvedCount: number;
+    domain: string | null;
+    name: string;
+  }>[];
+  learnings: readonly string[];
 }>;
 
 /**
@@ -101,6 +114,14 @@ export type AutonomousTargetCompanyInput = Readonly<{
     text: string;
   }>[];
   jobDescription: string | null;
+  /** Companies a Member liked: already listed, so never to be recommended again. */
+  approvedCompanies: readonly Readonly<{
+    approvedCount: number;
+    domain: string | null;
+    name: string;
+  }>[];
+  /** Lines of the Role's learnings that passed the protected attribute screen. */
+  learnings: readonly string[];
 }>;
 
 /** The stored prompt version the worker door loaded: nothing here is a constant. */
@@ -293,10 +314,42 @@ export function buildAutonomousTargetCompanyRequest(
       ? null
       : masked(context.jobDescription, limits.jobDescriptionLength);
 
+  const approvedCompanies = context.approvedCompanies
+    .filter((company) => !isBlank(company.name) && company.approvedCount >= 1)
+    .slice(0, limits.approvedCompaniesMaximum)
+    .map((company) =>
+      Object.freeze({
+        approvedCount: company.approvedCount,
+        domain:
+          company.domain === null
+            ? null
+            : masked(
+                company.domain,
+                autonomousSourcingTargetCompanyLimits.domainLength,
+              ),
+        name: masked(
+          company.name,
+          autonomousSourcingTargetCompanyLimits.nameLength,
+        ),
+      }),
+    );
+  // A learning line is sent only when it passes the wider screen a Role's
+  // learnings pass, fail closed, after personal data is masked in it, so a line
+  // stored before the screen widened never reaches the model.
+  const learnings = context.learnings
+    .filter(
+      (line) =>
+        !isBlank(line) &&
+        !autonomousSourcingTextMentionsProtectedAttribute(line),
+    )
+    .slice(0, autonomousSourcingLearningLinesCeiling)
+    .map((line) => redactPersonalData(line));
+
   return Object.freeze({
     mapping: Object.freeze({ antiPatternKeys }),
     request: Object.freeze({
       input: Object.freeze({
+        approvedCompanies: Object.freeze(approvedCompanies),
         client: Object.freeze({
           domain:
             context.client.domain === null
@@ -312,6 +365,7 @@ export function buildAutonomousTargetCompanyRequest(
         }),
         companyBrain: Object.freeze(companyBrain),
         jobDescription,
+        learnings: Object.freeze(learnings),
         roleBrain: Object.freeze({
           antiPatterns: Object.freeze(antiPatterns),
           locationRule: roleBrainTexts(brain.locationRule),

@@ -23,6 +23,7 @@ describe("loading a Role's target list", () => {
         enabled: true,
         pauseReason: null,
         cycleNumber: 2,
+        approvalRule: { maxApprovalPercent: 10, minDecisions: 10 },
         truncated: false,
         companies: [
           {
@@ -33,6 +34,7 @@ describe("loading a Role's target list", () => {
             identified: true,
             status: "queued",
             statusReason: null,
+            approval: { approvedCount: 3, decidedCount: 8 },
             excluded: false,
             pinned: true,
             lockVersion: 3,

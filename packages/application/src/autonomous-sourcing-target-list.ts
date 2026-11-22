@@ -40,6 +40,24 @@ export type AutonomousSourcingTargetListSource = Readonly<{
   lastSeenAt: Date;
 }>;
 
+/**
+ * What the Members' decisions say about the company: the current decisions on the
+ * results its searches found, and how many of them are approvals. The reject
+ * sample is not counted, and a decision a later one superseded is not either.
+ */
+export type AutonomousSourcingTargetListApproval = Readonly<{
+  decidedCount: number;
+  approvedCount: number;
+}>;
+
+/** The bar below which the planner drops a company, as the policy sets it. */
+export type AutonomousSourcingTargetListApprovalRule = Readonly<{
+  /** The fewest decisions before a company can be dropped. */
+  minDecisions: number;
+  /** A company is dropped when under this share of its decisions are approvals. */
+  maxApprovalPercent: number;
+}>;
+
 /** The company's newest search, from the newest cycle that searched it. */
 export type AutonomousSourcingTargetListLastSearch = Readonly<{
   status: AutonomousSourcingTargetListSearchStatus;
@@ -59,6 +77,7 @@ export type AutonomousSourcingTargetListCompany = Readonly<{
   identified: boolean;
   status: AutonomousSourcingTargetStatus;
   statusReason: AutonomousSourcingTargetStatusReason | null;
+  approval: AutonomousSourcingTargetListApproval;
   excluded: boolean;
   pinned: boolean;
   /** The version a later edit of this company compares and sets. */
@@ -73,6 +92,7 @@ export type AutonomousSourcingTargetListView = Readonly<{
   pauseReason: AutonomousSourcingPauseReason | null;
   /** The Role's latest cycle, or null when it has never run one. */
   cycleNumber: number | null;
+  approvalRule: AutonomousSourcingTargetListApprovalRule;
   companies: readonly AutonomousSourcingTargetListCompany[];
   /** True when more companies qualified than the list holds. */
   truncated: boolean;

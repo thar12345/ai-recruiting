@@ -34,6 +34,7 @@ export const autonomousSourcingTargetCompanyLimits = Object.freeze({
  * the one the persona door applies to a Role Brain item.
  */
 export const autonomousSourcingTargetCompanyInputLimits = Object.freeze({
+  approvedCompaniesMaximum: 20,
   companyBrainItemsMaximum: 40,
   itemLength: 1_000,
   jobDescriptionLength: 12_000,
