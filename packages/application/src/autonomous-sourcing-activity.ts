@@ -66,13 +66,28 @@ export type AutonomousSourcingActivityCycle = Readonly<{
   spend: AutonomousSourcingCycleSpend;
 }>;
 
+/** The status of a build, a lookup or a learning run: each kind uses the ones its own table allows. */
+export type AutonomousSourcingOutsideCycleSpendStatus =
+  | "queued"
+  | "researching"
+  | "confirming"
+  | "completed"
+  | "failed"
+  | "dispatching"
+  | "resolved"
+  | "unresolved"
+  | "ambiguous"
+  | "interrupted"
+  | "not_sent"
+  | "drafting"
+  | "superseded";
+
 /** Spend outside cycles, this month: a target list build, a Member company check or a learning run. */
 export type AutonomousSourcingOutsideCycleSpendRow = Readonly<{
   kind: AutonomousSourcingOutsideCycleSpendKind;
   id: string;
   createdAt: Date;
-  /** The status of the build, the lookup or the learning run. */
-  status: string;
+  status: AutonomousSourcingOutsideCycleSpendStatus;
   exa: AutonomousSourcingCostPart | null;
   ai: AutonomousSourcingCostPart | null;
 }>;

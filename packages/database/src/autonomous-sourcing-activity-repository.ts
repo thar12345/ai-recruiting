@@ -15,6 +15,7 @@ import {
   type AutonomousSourcingCycleStatus,
   type AutonomousSourcingMonthPart,
   type AutonomousSourcingOutsideCycleSpendRow,
+  type AutonomousSourcingOutsideCycleSpendStatus,
   type AutonomousSourcingStopReason,
   type LoadAutonomousSourcingActivityPortResult,
   type SetAutonomousSourcingMonthlyCapCommand,
@@ -103,7 +104,7 @@ const outsideStatuses = {
   ],
 } as const satisfies Record<
   AutonomousSourcingOutsideCycleSpendKind,
-  readonly string[]
+  readonly AutonomousSourcingOutsideCycleSpendStatus[]
 >;
 
 const maximumListed = 100;

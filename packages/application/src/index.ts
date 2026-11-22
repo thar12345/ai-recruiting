@@ -3142,6 +3142,7 @@ export {
   type AutonomousSourcingCycleSpend,
   type AutonomousSourcingMonthPart,
   type AutonomousSourcingOutsideCycleSpendRow,
+  type AutonomousSourcingOutsideCycleSpendStatus,
   type LoadAutonomousSourcingActivityPortResult,
   type SetAutonomousSourcingMonthlyCapCommand,
   type SetAutonomousSourcingMonthlyCapResult,
