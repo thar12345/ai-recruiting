@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import englishMessages from "../../../../messages/en.json";
+import { advanceView } from "@/features/autonomous-sourcing/autonomous-sourcing-advance-test-fixtures";
 import type { AutonomousSourcingRoleView } from "@/features/autonomous-sourcing/autonomous-sourcing-role-state";
 import { renderWithIntl } from "@/test/render-with-intl";
 
@@ -9,19 +10,13 @@ import { AutonomousSourcingRoleHeader } from "./autonomous-sourcing-role-header"
 
 const copy = englishMessages.Product.AutonomousSourcing.role;
 const view: AutonomousSourcingRoleView = Object.freeze({
-  companies: Object.freeze({
-    identified: Object.freeze([]),
-    pending: Object.freeze([]),
-    truncated: false,
-    unidentified: Object.freeze([]),
-  }),
+  advance: advanceView(),
   companyName: "Alpha Co",
   cycle: null,
   enabled: true,
   roleId: "00000000-0000-4000-8000-000000000201",
   roleTitle: "Staff Engineer",
   spend: Object.freeze({ monthUsd: 0, monthlyCapUsd: 500 }),
-  startBlocker: null,
 });
 
 describe("AutonomousSourcingRoleHeader", () => {

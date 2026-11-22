@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
+  loadAutonomousSourcingAdvance: vi.fn(),
   loadAutonomousSourcingRole: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
@@ -20,6 +21,10 @@ vi.mock("@/lib/auth/require-member", () => ({
   requireActiveMember: mocks.requireActiveMember,
 }));
 
+import {
+  advanceView,
+  applicationAdvanceView,
+} from "./autonomous-sourcing-advance-test-fixtures";
 import { loadAutonomousSourcingRoleData } from "./autonomous-sourcing-role-data";
 
 const actor = {
@@ -57,7 +62,12 @@ describe("loadAutonomousSourcingRoleData", () => {
     });
     mocks.createDatabase.mockReturnValue({
       close: mocks.close,
+      loadAutonomousSourcingAdvance: mocks.loadAutonomousSourcingAdvance,
       loadAutonomousSourcingRole: mocks.loadAutonomousSourcingRole,
+    });
+    mocks.loadAutonomousSourcingAdvance.mockResolvedValue({
+      outcome: "loaded",
+      view: applicationAdvanceView(),
     });
     mocks.close.mockResolvedValue(undefined);
     mocks.redirect.mockImplementation((path: string) => {
@@ -74,17 +84,25 @@ describe("loadAutonomousSourcingRoleData", () => {
     await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toEqual({
       status: "ready",
       view: {
+        advance: advanceView(),
         companyName: "Alpha Co",
         cycle: null,
         enabled: true,
         roleId,
         roleTitle: "Staff Engineer",
         spend: { monthUsd: 0, monthlyCapUsd: 500 },
-        startBlocker: null,
       },
     });
+    const member = {
+      actorAuthUserId: actor.authUserId,
+      actorMemberId: actor.id,
+    };
     expect(mocks.loadAutonomousSourcingRole).toHaveBeenCalledExactlyOnceWith(
-      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      member,
+      roleId,
+    );
+    expect(mocks.loadAutonomousSourcingAdvance).toHaveBeenCalledExactlyOnceWith(
+      member,
       roleId,
     );
     expect(mocks.createDatabase).toHaveBeenCalledExactlyOnceWith(
@@ -101,6 +119,48 @@ describe("loadAutonomousSourcingRoleData", () => {
 
     await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toEqual({
       status: "not_found",
+    });
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports a Role the advance read does not find as not found", async () => {
+    mocks.loadAutonomousSourcingRole.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingAdvance.mockResolvedValue({
+      outcome: "role_not_found",
+    });
+
+    await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toEqual({
+      status: "not_found",
+    });
+  });
+
+  it("redirects a Member the advance read refuses", async () => {
+    mocks.loadAutonomousSourcingRole.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingAdvance.mockResolvedValue({
+      outcome: "actor_forbidden",
+    });
+
+    await expect(loadAutonomousSourcingRoleData(roleId)).rejects.toThrow(
+      "REDIRECT:/not-authorized",
+    );
+    expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports a failed advance read as unavailable, though the Role read worked", async () => {
+    mocks.loadAutonomousSourcingRole.mockResolvedValue({
+      outcome: "loaded",
+      view,
+    });
+    mocks.loadAutonomousSourcingAdvance.mockRejectedValue(new Error("down"));
+
+    await expect(loadAutonomousSourcingRoleData(roleId)).resolves.toEqual({
+      status: "unavailable",
     });
     expect(mocks.close).toHaveBeenCalledOnce();
   });

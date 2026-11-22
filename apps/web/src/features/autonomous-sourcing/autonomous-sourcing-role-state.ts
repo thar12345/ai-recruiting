@@ -1,5 +1,7 @@
 import type {
-  AutonomousSourcingStartBlocker,
+  AutonomousSourcingAdvanceState,
+  AutonomousSourcingPauseReason,
+  AutonomousSourcingRunNowBlocker,
   AutonomousSourcingStopReason,
 } from "@provena/application";
 
@@ -22,14 +24,43 @@ export type AutonomousSourcingCycleView = Readonly<{
   costUsd: number;
 }>;
 
+/**
+ * What the engine is doing for the Role: why it paused, what it waits for, and why
+ * Run next cycle now is refused. Serialisable, for client components.
+ */
+export type AutonomousSourcingAdvanceView = Readonly<{
+  /** The Role's lock version, which Resume compares against. */
+  lockVersion: number;
+  pauseReason: AutonomousSourcingPauseReason | null;
+  /** True for a queue_full or low_approval pause, which Resume can lift. */
+  overridable: boolean;
+  state: AutonomousSourcingAdvanceState;
+  undecidedTotal: number;
+  queueLimit: number;
+  /** The newest ended cycle since the switch, with the results a Member can still decide. */
+  latestCycle: Readonly<{
+    cycleNumber: number;
+    decided: number;
+    requiredPercent: number;
+    /** Decided plus still waiting. */
+    shown: number;
+  }> | null;
+  /** Null before the first cycle since the switch, which needs no decisions. */
+  decisionsSinceCycle: number | null;
+  decisionBatchMin: number;
+  /** Why Run next cycle now is disabled; null when it can run. */
+  runNowBlocker: AutonomousSourcingRunNowBlocker | null;
+  /** The first instant of the next UTC month, as an ISO timestamp. */
+  monthResetsAt: string;
+}>;
+
 /** What the Role page shows. Serialisable, for client components. */
 export type AutonomousSourcingRoleView = Readonly<{
   roleId: string;
   roleTitle: string;
   companyName: string;
   enabled: boolean;
-  /** Why Start cycle is disabled; null when a cycle can start. */
-  startBlocker: AutonomousSourcingStartBlocker | null;
+  advance: AutonomousSourcingAdvanceView;
   cycle: AutonomousSourcingCycleView | null;
   spend: Readonly<{ monthUsd: number; monthlyCapUsd: number }>;
 }>;

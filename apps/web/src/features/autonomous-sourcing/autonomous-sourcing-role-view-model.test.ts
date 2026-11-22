@@ -7,7 +7,12 @@ import type {
 } from "@provena/application";
 
 import {
+  applicationAdvanceView,
+  advanceView,
+} from "./autonomous-sourcing-advance-test-fixtures";
+import {
   microUsdToUsd,
+  toAutonomousSourcingAdvanceView,
   toAutonomousSourcingRoleView,
 } from "./autonomous-sourcing-role-view-model";
 
@@ -70,15 +75,17 @@ describe("microUsdToUsd", () => {
 });
 
 describe("toAutonomousSourcingRoleView", () => {
-  it("carries the Role, the blocker and the spend in dollars", () => {
-    expect(toAutonomousSourcingRoleView(view())).toEqual({
+  it("carries the Role, what the engine is doing and the spend in dollars", () => {
+    expect(
+      toAutonomousSourcingRoleView(view(), applicationAdvanceView()),
+    ).toEqual({
+      advance: advanceView(),
       companyName: "Alpha Co",
       cycle: null,
       enabled: true,
       roleId: "00000000-0000-4000-8000-000000000201",
       roleTitle: "Staff Engineer",
       spend: { monthUsd: 0.0138, monthlyCapUsd: 500 },
-      startBlocker: "cycle_active",
     });
   });
 
@@ -103,6 +110,7 @@ describe("toAutonomousSourcingRoleView", () => {
             status,
           }),
         }),
+        applicationAdvanceView(),
       );
       expect(projected.cycle).toEqual({
         active,
@@ -123,6 +131,7 @@ describe("toAutonomousSourcingRoleView", () => {
           stopReason: "monthly_cap_reached",
         }),
       }),
+      applicationAdvanceView(),
     );
     expect(projected.cycle?.stopReason).toBe("monthly_cap_reached");
   });
@@ -141,6 +150,7 @@ describe("toAutonomousSourcingRoleView", () => {
         ],
         targetsTruncated: true,
       }),
+      applicationAdvanceView(),
     );
 
     expect(projected).not.toHaveProperty("companies");
@@ -150,8 +160,78 @@ describe("toAutonomousSourcingRoleView", () => {
   it("returns a frozen view with no cost per company", () => {
     const projected = toAutonomousSourcingRoleView(
       view({ targets: [target({ lookupCostMicroUsd: 7_000 })] }),
+      applicationAdvanceView(),
     );
     expect(Object.isFrozen(projected)).toBe(true);
     expect(JSON.stringify(projected)).not.toContain("7000");
+  });
+});
+
+describe("toAutonomousSourcingAdvanceView", () => {
+  it("carries the pause, the queue and what Run next cycle now says, with the date as a string", () => {
+    expect(
+      toAutonomousSourcingAdvanceView(
+        applicationAdvanceView({
+          decisionsSinceCycle: 7,
+          latestCycle: {
+            cycleNumber: 3,
+            decided: 79,
+            requiredPercent: 80,
+            waiting: 21,
+          },
+          lockVersion: 4,
+          overridable: true,
+          pauseReason: "queue_full",
+          pausedAt: new Date("2026-11-22T06:00:00.000Z"),
+          runNowBlocker: "paused",
+          state: "paused",
+          undecidedTotal: 151,
+        }),
+      ),
+    ).toEqual({
+      decisionBatchMin: 10,
+      decisionsSinceCycle: 7,
+      latestCycle: {
+        cycleNumber: 3,
+        decided: 79,
+        requiredPercent: 80,
+        shown: 100,
+      },
+      lockVersion: 4,
+      monthResetsAt: "2026-12-01T00:00:00.000Z",
+      overridable: true,
+      pauseReason: "queue_full",
+      queueLimit: 150,
+      runNowBlocker: "paused",
+      state: "paused",
+      undecidedTotal: 151,
+    });
+  });
+
+  it("keeps no newest cycle as none, and leaves out when the pause began", () => {
+    const projected = toAutonomousSourcingAdvanceView(
+      applicationAdvanceView({
+        pausedAt: new Date("2026-11-22T06:00:00.000Z"),
+      }),
+    );
+    expect(projected.latestCycle).toBeNull();
+    expect(projected).not.toHaveProperty("pausedAt");
+    expect(projected).not.toHaveProperty("enabled");
+  });
+
+  it("returns a frozen view that survives being serialised", () => {
+    const projected = toAutonomousSourcingAdvanceView(
+      applicationAdvanceView({
+        latestCycle: {
+          cycleNumber: 1,
+          decided: 1,
+          requiredPercent: 80,
+          waiting: 0,
+        },
+      }),
+    );
+    expect(Object.isFrozen(projected)).toBe(true);
+    expect(Object.isFrozen(projected.latestCycle)).toBe(true);
+    expect(JSON.parse(JSON.stringify(projected))).toEqual(projected);
   });
 });

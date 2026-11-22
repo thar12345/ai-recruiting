@@ -9,14 +9,34 @@ import {
   type AutonomousSourcingCycleActionErrorCode,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-cycle-action-state";
 import { startAutonomousSourcingCycleAction } from "@/features/autonomous-sourcing/autonomous-sourcing-cycle-actions";
-import type { AutonomousSourcingRoleView } from "@/features/autonomous-sourcing/autonomous-sourcing-role-state";
+import type {
+  AutonomousSourcingAdvanceView,
+  AutonomousSourcingRoleView,
+} from "@/features/autonomous-sourcing/autonomous-sourcing-role-state";
 import { cn } from "@/lib/utils";
 
 import { AutonomousSourcingCycleRefresher } from "./autonomous-sourcing-cycle-refresher";
 
+/** What the engine waits for, as the line under the cycle's status; null where the status says it. */
+function waitingLineKey(
+  state: AutonomousSourcingAdvanceView["state"],
+):
+  | "company_brain_missing"
+  | "starting"
+  | "waiting_for_cycle"
+  | "waiting_for_decisions"
+  | "waiting_for_learning"
+  | "waiting_for_sourcing_run"
+  | "waiting_for_target_list_build"
+  | null {
+  return state === "not_enabled" || state === "paused" ? null : state;
+}
+
 /**
- * The Role's cycle: how the latest one stands, what it cost, the month's spend
- * against the cap, and the button that starts the next. Each press posts a fresh
+ * The Role's cycle: how the latest one stands, what it cost, what the engine waits
+ * for before it starts the next by itself, the month's spend against the cap, and
+ * the button that starts the next now. The button reads Start cycle until a cycle
+ * has run since the switch, then Run next cycle now. Each press posts a fresh
  * idempotency key, so a retry of one intent is a repeat and a new intent is a new
  * request. The button is disabled with its reason while the database would refuse
  * it, and a refusal made after the page loaded is shown beside it.
@@ -32,7 +52,9 @@ export function AutonomousSourcingCyclePanel({
   const headingId = useId();
   const reasonId = useId();
   const messageId = useId();
-  const { cycle, startBlocker } = view;
+  const { advance, cycle } = view;
+  const { runNowBlocker } = advance;
+  const waitingLine = view.enabled ? waitingLineKey(advance.state) : null;
 
   function start() {
     const formData = new FormData();
@@ -45,9 +67,24 @@ export function AutonomousSourcingCyclePanel({
     return code === "invalid" ||
       code === "not_found" ||
       code === "state_conflict" ||
-      code === "unavailable"
+      code === "unavailable" ||
+      code === "too_few_decisions" ||
+      code === "waiting_for_learning"
       ? t(`errors.${code}`)
       : t(`blockers.${code}`);
+  }
+
+  function blockerText(code: NonNullable<typeof runNowBlocker>): string {
+    if (code === "too_few_decisions") {
+      return t("blockers.too_few_decisions", {
+        needed: Math.max(
+          advance.decisionBatchMin - (advance.decisionsSinceCycle ?? 0),
+          1,
+        ),
+        percent: advance.latestCycle?.requiredPercent ?? 80,
+      });
+    }
+    return t(`blockers.${code}`);
   }
 
   const message =
@@ -86,6 +123,16 @@ export function AutonomousSourcingCyclePanel({
           </p>
         )}
       </div>
+      {waitingLine === null ? null : (
+        <p className="type-body text-muted-foreground">
+          {t(`advance.${waitingLine}`, {
+            cycle: advance.latestCycle?.cycleNumber ?? 0,
+            decided: advance.latestCycle?.decided ?? 0,
+            percent: advance.latestCycle?.requiredPercent ?? 0,
+            shown: advance.latestCycle?.shown ?? 0,
+          })}
+        </p>
+      )}
       <p className="type-body text-muted-foreground">
         {t("spend", {
           cap: view.spend.monthlyCapUsd,
@@ -94,16 +141,20 @@ export function AutonomousSourcingCyclePanel({
       </p>
       <div className="flex flex-col items-start gap-2">
         <Button
-          aria-describedby={startBlocker === null ? undefined : reasonId}
-          disabled={startBlocker !== null || pending}
+          aria-describedby={runNowBlocker === null ? undefined : reasonId}
+          disabled={runNowBlocker !== null || pending}
           onClick={start}
           type="button"
         >
-          {pending ? t("starting") : t("start")}
+          {pending
+            ? t("starting")
+            : advance.latestCycle === null
+              ? t("start")
+              : t("runNow")}
         </Button>
-        {startBlocker === null ? null : (
+        {runNowBlocker === null ? null : (
           <p className="type-body text-muted-foreground" id={reasonId}>
-            {t(`blockers.${startBlocker}`)}
+            {blockerText(runNowBlocker)}
           </p>
         )}
         <div aria-live="polite" id={messageId}>

@@ -5312,6 +5312,7 @@
         },
         "spend": "This month: {spent, number, usd} of {cap, number, usd}.",
         "start": "Start cycle",
+        "runNow": "Run next cycle now",
         "starting": "Starting",
         "started": "The cycle was started. The company list fills in as it runs.",
         "blockers": {
@@ -5323,13 +5324,49 @@
           "cycle_active": "A cycle is already running for this Role.",
           "sourcing_search_active": "A sourcing search is running for this Role. A cycle can start when it finishes.",
           "monthly_cap_reached": "This Role has reached its monthly spending limit, so a cycle can't start.",
-          "no_target_companies": "The list has no company yet: the approved Role Brain names none, and none has been recommended or added. Press Refresh on the Companies page, or add a company."
+          "no_target_companies": "The list has no company yet: the approved Role Brain names none, and none has been recommended or added. Press Refresh on the Companies page, or add a company.",
+          "too_few_decisions": "Decide {needed, plural, one {# more result} other {# more results}} to run the next cycle now. It also starts by itself once {percent, number}% of the last cycle's results are decided.",
+          "waiting_for_learning": "The agent is learning from your decisions. The next cycle can start when it has finished."
         },
         "errors": {
           "invalid": "That request couldn't be read. Reload the page and try again.",
           "not_found": "This Role no longer exists.",
           "state_conflict": "That request changed while you were looking at it. The page now shows the current state.",
-          "unavailable": "The cycle couldn't be started. Try again in a moment."
+          "unavailable": "The cycle couldn't be started. Try again in a moment.",
+          "too_few_decisions": "Not enough decisions have been made since the last cycle. The page now shows how many more are needed.",
+          "waiting_for_learning": "The agent is still learning from your decisions. Try again when it has finished."
+        },
+        "advance": {
+          "starting": "The next cycle starts at the next check, within five minutes.",
+          "waiting_for_cycle": "Waiting for the running cycle to finish before the next one.",
+          "waiting_for_target_list_build": "Waiting for the company list to finish building before the next cycle.",
+          "waiting_for_sourcing_run": "Waiting for a normal search on this Role to finish before the next cycle.",
+          "waiting_for_decisions": "Waiting for decisions: {decided, number} of {shown, number} results from cycle {cycle, number, integer} are decided. The next cycle starts when {percent, number}% are.",
+          "waiting_for_learning": "Waiting for the agent to learn from your decisions before the next cycle.",
+          "company_brain_missing": "The client has no Company Brain yet, so the next cycle can't start."
+        },
+        "pause": {
+          "title": "Autonomous sourcing paused itself",
+          "reasons": {
+            "queue_full": "{count, number} results are waiting for a decision, more than the limit of {limit, number}. Decide some to bring the queue back under it, or resume to let one more cycle run first.",
+            "low_approval": "The last two cycles had almost no approvals, so the engine stopped searching. Resume to try two more cycles, or improve the Role Brain and the company list first.",
+            "targets_exhausted": "Every company on the list has been searched, dropped or removed. Add or pin a company on the Companies page, or approve a Role Brain that names new ones. It resumes by itself.",
+            "monthly_cap_reached": "This Role reached its monthly spending limit. It resumes by itself on {date} (UTC), when the new month starts.",
+            "role_inactive": "This Role isn't active, so nothing runs. It resumes by itself when the Role is active again.",
+            "role_brain_not_approved": "The Role Brain isn't approved and current. It resumes by itself once the Role Brain is approved."
+          },
+          "resume": "Resume",
+          "resuming": "Resuming",
+          "resumed": "Resumed. The next cycle starts when enough of the last one is decided, or when you run it now.",
+          "errors": {
+            "invalid": "That request couldn't be read. Reload the page and try again.",
+            "not_found": "This Role no longer exists.",
+            "state_conflict": "The pause changed while you were looking at it. The page now shows the current state.",
+            "not_paused": "The Role isn't paused any more.",
+            "not_overridable": "This pause can't be resumed. It clears by itself when its cause is fixed.",
+            "not_enabled": "Autonomous sourcing is off for this Role.",
+            "unavailable": "The Role couldn't be resumed. Try again in a moment."
+          }
         },
         "nav": {
           "label": "Pages for this Role",
