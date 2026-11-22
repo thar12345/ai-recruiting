@@ -140,24 +140,45 @@ export type CompanyEnrichObservation = Readonly<{
   rounds: readonly CompanyEnrichFundingRound[];
 }>;
 
+/**
+ * Crustdata's 2025-11-01 reference types `matched_on` as a string (the
+ * `crustdata_company_ids` example is the quoted `"628895"`), so a canonical
+ * decimal string and a positive integer are both read as the requested id.
+ * Leading zeros, signs, spaces and fractions are not.
+ */
+function matchedOnCompanyId(value: unknown): number | null {
+  if (typeof value === "string") {
+    if (!/^[1-9][0-9]*$/u.test(value)) return null;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  const parsed = providerCompanyIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 function observation(entry: unknown): CompanyEnrichObservation | null {
-  const matchedOn = providerCompanyIdSchema.safeParse(
-    path(entry, ["matched_on"]),
-  );
-  if (!matchedOn.success) return null;
+  const matchedOn = matchedOnCompanyId(path(entry, ["matched_on"]));
+  if (matchedOn === null) return null;
   const matches = path(entry, ["matches"]);
   if (!Array.isArray(matches) || matches.length === 0) {
     return Object.freeze({
       history: [],
-      providerCompanyId: matchedOn.data,
+      providerCompanyId: matchedOn,
       rounds: [],
     });
   }
   const company = path(matches[0], ["company_data"]);
   if (record(company) === null) return null;
+  // A numeric `crustdata_company_id` is the provider's own statement of which
+  // company this is: when present it must be the id `matched_on` echoed.
+  const dataId = path(company, ["crustdata_company_id"]);
+  if (dataId !== undefined) {
+    const parsedDataId = providerCompanyIdSchema.safeParse(dataId);
+    if (!parsedDataId.success || parsedDataId.data !== matchedOn) return null;
+  }
   return Object.freeze({
     history: headcountTimeseries(path(company, ["headcount", "timeseries"])),
-    providerCompanyId: matchedOn.data,
+    providerCompanyId: matchedOn,
     rounds: fundingRounds(path(company, ["funding", "milestones"])),
   });
 }
