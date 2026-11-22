@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 75;
+export const workflowRuntimeFunctionCount = 77;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -91,6 +91,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
     ["advance-autonomous-sourcing-v1", 1],
+    ["backfill-market-headcount-v1", 2],
+    ["backfill-market-headcount-v1-failure", 1],
     ["build-autonomous-sourcing-target-list-v1", 1],
     ["build-autonomous-sourcing-target-list-v1-failure", 1],
     ["check-slack-channels-v1", 2],

@@ -53,7 +53,7 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
       --arg app_version "${APP_VERSION}" \
       --arg url "${canonical_url}" '
       .data.id == "provena-workflows" and
-      .data.functionCount == 75 and
+      .data.functionCount == 77 and
       (.data.isArchived // false) == false and
       .data.latestSync.appVersion == $app_version and
       .data.latestSync.url == $url and
@@ -79,9 +79,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     --max-time 30 \
     --header "Authorization: Bearer ${INNGEST_API_KEY}" \
     --output "${functions_file}" \
-    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=75" && \
+    "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=77" && \
     jq --exit-status '
-      (.data | length) == 75 and
+      (.data | length) == 77 and
       all(.data[]; .app.id == "provena-workflows") and
       all(.data[]; .slug == .id) and
       all(.data[]; (.isArchived // false) == false) and
@@ -90,6 +90,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     "accept-reply-v1",
     "accept-reply-v1-failure",
     "advance-autonomous-sourcing-v1",
+    "backfill-market-headcount-v1",
+    "backfill-market-headcount-v1-failure",
     "build-autonomous-sourcing-target-list-v1",
     "build-autonomous-sourcing-target-list-v1-failure",
     "check-slack-channels-v1",
@@ -167,6 +169,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
     ["accept-reply-v1", 1],
     ["accept-reply-v1-failure", 1],
     ["advance-autonomous-sourcing-v1", 1],
+    ["backfill-market-headcount-v1", 2],
+    ["backfill-market-headcount-v1-failure", 1],
     ["build-autonomous-sourcing-target-list-v1", 1],
     ["build-autonomous-sourcing-target-list-v1-failure", 1],
     ["check-slack-channels-v1", 2],
