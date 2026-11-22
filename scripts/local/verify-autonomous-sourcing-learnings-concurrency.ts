@@ -10,8 +10,10 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * stores a version, and the other waits on the pointer and then answers stale
  * without writing. Two first saves of a Role with no pointer meet on the pointer's
  * insert, and the second finds the first's version. The same save sent twice waits
- * and then replays the first answer. Every block is proven with pg_blocking_pids,
- * never with a sleep.
+ * and then replays the first answer. PRO-647 adds the learning agent's side: a
+ * Member's save against the agent's completion in both orders, two cron ticks that
+ * meet on one Role, and a completion against a dead letter after the lease lapsed.
+ * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingLearningsConcurrencyArguments(
@@ -47,7 +49,7 @@ async function blocked(owner: Client, pid: number) {
   throw new Error("The contender did not block.");
 }
 
-type Role = "provena_migrator" | "provena_web";
+type Role = "provena_migrator" | "provena_web" | "provena_worker";
 
 /** One statement in its own short transaction as the given role. */
 async function as<Row extends QueryResultRow = QueryResultRow>(
@@ -465,6 +467,676 @@ async function sameSaveTwice(
   );
 }
 
+// ---------------------------------------------------------------------------
+// PRO-647: the learning agent's runs
+// ---------------------------------------------------------------------------
+
+/** Several statements as one role in one transaction. */
+async function script(connection: Client, role: Role, sql: string) {
+  await connection.query("begin");
+  try {
+    await connection.query(`set local role ${role}`);
+    await connection.query(sql);
+    await connection.query("commit");
+  } catch (error) {
+    await connection.query("rollback");
+    throw error;
+  }
+}
+
+async function ensureCompanyBrain(owner: Client, world: World) {
+  const brain = randomUUID();
+  const version = randomUUID();
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.company_brains(id,company_id) values('${brain}','${world.company}');
+     insert into app.company_brain_versions(id,company_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+       values('${version}','${brain}',1,'human_edit',1,'lane-${version}','{}'::jsonb,'${world.memberA.id}');
+     update app.company_brains set current_version_id='${version}' where id='${brain}';`,
+  );
+}
+
+/** Switches the learning prompt on or off, with the immutability trigger lifted for one statement. */
+async function setLearningPrompt(owner: Client, active: boolean) {
+  await script(
+    owner,
+    "provena_migrator",
+    `alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+     update app.ai_prompt_versions
+       set activated_at = ${active ? "pg_catalog.now()" : "null"}
+       where capability = 'autonomous_sourcing_learning';
+     alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;`,
+  );
+}
+
+async function disableRole(owner: Client, roleId: string, member: Member) {
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.autonomous_sourcing_settings set enabled=false,
+       enabled_changed_by_member_id='${member.id}', enabled_changed_at=pg_catalog.now()
+     where role_id='${roleId}';`,
+  );
+}
+
+const rejectSql = `select outcome, decision_id::text as "decisionId"
+  from private.reject_autonomous_sourcing_result(
+    $1::uuid, $2::uuid, $3::uuid, $4::uuid, array['wrong_level']::text[], null, 4200, $5::uuid, $6::uuid)`;
+
+/**
+ * A Role the way production holds one once its Members have decided ten results:
+ * an approved Role Brain, an enabled switch, a cycle up to its judge stage and ten
+ * rejections of results the judge answered maybe.
+ */
+async function createDecidedRole(owner: Client, world: World): Promise<string> {
+  const member = world.memberA;
+  const roleId = randomUUID();
+  const brain = randomUUID();
+  const approved = randomUUID();
+  const item = (key: string, section: string, text: string, ordinal: number) =>
+    `('${approved}','${key}','${section}','${text}',${ordinal},'human_authored','${member.id}')`;
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.roles(id,company_id,title,status,time_zone,activated_at,created_by_member_id)
+       values('${roleId}','${world.company}','Synthetic learning agent role','active','UTC',pg_catalog.now(),'${member.id}');
+     insert into app.role_brains(id,role_id) values('${brain}','${roleId}');
+     insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+       values('${approved}','${brain}',1,'human_edit',1,'lane-${approved}','{}'::jsonb,'${member.id}');
+     insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,ordinal,origin_kind,created_by_member_id) values
+       ${item("must_have:1", "must_have", "Five years running payment systems", 0)},
+       ${item("must_have:2", "must_have", "Has led a team of engineers", 1)},
+       ${item("anti_pattern:1", "anti_pattern", "Hops jobs every year", 0)},
+       ${item("target:1", "target_company", "Aurora Pay", 0)};
+     update app.role_brains set current_version_id='${approved}', latest_approved_version_id='${approved}' where id='${brain}';
+     insert into app.autonomous_sourcing_settings(role_id,enabled,enabled_changed_by_member_id,enabled_changed_at)
+       values('${roleId}',true,'${member.id}',pg_catalog.now());`,
+  );
+
+  const requested = await as<{ outcome: string; cycleId: string }>(
+    owner,
+    "provena_web",
+    `select outcome, cycle_id::text as "cycleId"
+       from private.request_autonomous_sourcing_cycle($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid)`,
+    [member.id, member.auth, roleId, randomUUID(), randomUUID()],
+  );
+  assert.equal(requested.rows[0]?.outcome, "requested");
+  const cycleId = requested.rows[0]?.cycleId;
+  assert.ok(cycleId);
+  const claimed = await as<{ claimToken: string }>(
+    owner,
+    "provena_worker",
+    `select claim_token::text as "claimToken" from private.claim_autonomous_sourcing_cycle($1::uuid)`,
+    [cycleId],
+  );
+  const claimToken = claimed.rows[0]?.claimToken;
+  assert.ok(claimToken);
+  await as(
+    owner,
+    "provena_worker",
+    "select outcome from private.release_autonomous_sourcing_cycle($1::uuid,$2::uuid)",
+    [cycleId, claimToken],
+  );
+
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.autonomous_sourcing_target_companies as target_update set
+       status='queued',
+       provider_company_id='exa-lane-'||target_update.rank::text,
+       domain='company-'||target_update.rank::text||'.example.test'
+     where target_update.role_id='${roleId}' and target_update.status='pending_lookup';`,
+  );
+  const target = await as<{ id: string; providerCompanyId: string }>(
+    owner,
+    "provena_migrator",
+    `select id::text, provider_company_id as "providerCompanyId"
+       from app.autonomous_sourcing_target_companies where role_id=$1::uuid and rank=1`,
+    [roleId],
+  );
+  const targetId = target.rows[0]?.id;
+  assert.ok(targetId);
+  const persona = JSON.stringify({
+    company: {
+      providerCompanyId: target.rows[0]?.providerCompanyId,
+      targetCompanyId: targetId,
+    },
+    education: null,
+    employment: "current",
+    experienceYears: { max: 12, min: 5 },
+    locations: ["London"],
+    minTenureMonths: 12,
+    rationale: "Senior engineers who run payment systems at scale.",
+    schemaVersion: 1,
+    sourceGroup: "mentioned",
+    titles: ["Staff Engineer"],
+  });
+  const personaId = randomUUID();
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.autonomous_sourcing_persona_versions(id,role_id,target_company_id,version_number,origin,schema_version,persona_json,rationale,created_by_member_id,role_brain_version_id)
+       values($1::uuid,$2::uuid,$3::uuid,1,'human_edit',1,$4::jsonb,'Senior engineers who run payment systems at scale.',$5::uuid,$6::uuid)`,
+    [personaId, roleId, targetId, persona, member.id, approved],
+  );
+  await script(
+    owner,
+    "provena_migrator",
+    `insert into app.autonomous_sourcing_searches(role_id,cycle_id,target_company_id,persona_version_id)
+       values('${roleId}','${cycleId}','${targetId}','${personaId}');
+     update app.autonomous_sourcing_cycles set personas_planned_at=pg_catalog.now(),
+       searches_planned_at=pg_catalog.now(), status='searching' where id='${cycleId}';`,
+  );
+
+  for (let index = 0; index < 10; index += 1) {
+    const person = randomUUID();
+    const snapshot = randomUUID();
+    const result = randomUUID();
+    const batch = randomUUID();
+    await script(
+      owner,
+      "provena_migrator",
+      `insert into app.people(id,full_name) values('${person}','Synthetic Person ${index}');
+       insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,content_checksum,observed_at)
+         values('${snapshot}','${person}',5,'Synthetic Person ${index}',
+           '{"schemaVersion":5,"profileText":"Led card payment systems."}'::jsonb,'lane-${snapshot}',pg_catalog.now());
+       insert into app.autonomous_sourcing_results(id,role_id,person_id,profile_snapshot_id,first_cycle_id,search_id,target_company_id,status)
+         select '${result}',search_row.role_id,'${person}','${snapshot}',search_row.cycle_id,search_row.id,search_row.target_company_id,'awaiting_judgement'
+         from app.autonomous_sourcing_searches as search_row where search_row.cycle_id='${cycleId}';
+       insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,attempt_count,settled_at)
+         values('${batch}','${roleId}','${cycleId}',${index},'persisted',array['${result}']::uuid[],1,pg_catalog.now());
+       insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version)
+         select '${roleId}','${result}','${cycleId}','${batch}',1,'judged','maybe','maybe',
+           '[{"stableKey":"must_have:1","modelReading":"met","reading":"met","evidence":"Led card payment systems."},{"stableKey":"must_have:2","modelReading":"cant_tell","reading":"cant_tell","evidence":null}]'::jsonb,
+           '[]'::jsonb,'The profile fits the role as the Role Brain describes it.',
+           (select prompt_row.id from app.ai_prompt_versions as prompt_row where prompt_row.capability='autonomous_sourcing_judgement'),
+           '${approved}','${snapshot}',1;
+       update app.autonomous_sourcing_results set status='queued' where id='${result}';`,
+    );
+    const rejected = await as<{ outcome: string }>(
+      owner,
+      "provena_web",
+      rejectSql,
+      [member.id, member.auth, roleId, result, randomUUID(), randomUUID()],
+    );
+    assert.equal(rejected.rows[0]?.outcome, "rejected");
+  }
+  return roleId;
+}
+
+type Run = Readonly<{ runId: string; claimToken: string; aiRunId: string }>;
+
+const enqueueSql = `select run_id::text as "runId", role_id::text as "roleId",
+    outbox_event_id::text as "eventId", trigger_kind as "triggerKind"
+  from private.enqueue_due_autonomous_sourcing_learning_runs(100, $1::uuid)`;
+
+type Enqueued = Readonly<{
+  runId: string;
+  roleId: string;
+  eventId: string;
+  triggerKind: string;
+}>;
+
+/** Queues, claims and begins the run for a Role that has just become due. */
+async function beginRun(owner: Client, roleId: string): Promise<Run> {
+  const queued = await as<Enqueued>(owner, "provena_worker", enqueueSql, [
+    randomUUID(),
+  ]);
+  const mine = queued.rows.filter((row) => row.roleId === roleId);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0]?.triggerKind, "decision_batch");
+  const runId = mine[0]?.runId;
+  assert.ok(runId);
+  const claimed = await as<{ outcome: string; claimToken: string }>(
+    owner,
+    "provena_worker",
+    `select outcome, claim_token::text as "claimToken" from private.claim_autonomous_sourcing_learning_run($1::uuid)`,
+    [runId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const claimToken = claimed.rows[0]?.claimToken;
+  assert.ok(claimToken);
+  const begun = await as<{ outcome: string; aiRunId: string }>(
+    owner,
+    "provena_worker",
+    `select outcome, ai_run_id::text as "aiRunId" from private.begin_autonomous_sourcing_learning_attempt($1::uuid,$2::uuid)`,
+    [runId, claimToken],
+  );
+  assert.equal(begun.rows[0]?.outcome, "admitted");
+  const aiRunId = begun.rows[0]?.aiRunId;
+  assert.ok(aiRunId);
+  return { aiRunId, claimToken, runId };
+}
+
+const completeSql = `select outcome, version_id::text as "versionId"
+  from private.complete_autonomous_sourcing_learning_run(
+    $1::uuid, $2::uuid, $3::uuid, $4::jsonb, $5::jsonb, 20000, 3000, 70000::int8, 'calculated')`;
+
+const answer = JSON.stringify({
+  examples: [1],
+  lines: [
+    {
+      basedOnLine: null,
+      decisions: [1, 2, 3],
+      text: "Candidates who were rejected as the wrong level keep being rejected.",
+    },
+  ],
+});
+const counts = JSON.stringify({
+  droppedDismissed: 0,
+  droppedDuplicate: 0,
+  droppedMixedOutcome: 0,
+  droppedOverLimit: 0,
+  droppedPersonalData: 0,
+  droppedProtected: 0,
+  droppedUncited: 0,
+  examplesFilled: 0,
+});
+
+function completeValues(run: Run) {
+  return [run.runId, run.claimToken, run.aiRunId, answer, counts];
+}
+
+const deadLetterSql = `select outcome from private.dead_letter_autonomous_sourcing_learning_run($1::uuid)`;
+
+/** Holds a door's transaction open, as the given role, and answers its row. */
+async function holdAs<Row extends QueryResultRow>(
+  connection: Client,
+  role: Role,
+  sql: string,
+  values: readonly unknown[],
+) {
+  await connection.query("begin");
+  await connection.query(`set local role ${role}`);
+  const result = await connection.query<Row>(sql, [...values]);
+  assert.ok(result.rows[0]);
+  return result.rows[0];
+}
+
+/** Starts a door in an open transaction and answers when it is blocked on a lock. */
+async function startBlockedAs<Row extends QueryResultRow>(
+  owner: Client,
+  connection: Client,
+  role: Role,
+  sql: string,
+  values: readonly unknown[],
+) {
+  const pid = await connection.query<{ pid: number }>(
+    "select pg_backend_pid() as pid",
+  );
+  assert.ok(pid.rows[0]);
+  await connection.query("begin");
+  await connection.query(`set local role ${role}`);
+  const waiting = connection.query<Row>(sql, [...values]);
+  waiting.catch(() => undefined);
+  await blocked(owner, pid.rows[0].pid);
+  return { pending: waiting };
+}
+
+async function lineIds(owner: Client, versionId: string) {
+  const lines = await as<{ id: string }>(
+    owner,
+    "provena_migrator",
+    "select id::text from app.autonomous_sourcing_learning_lines where learnings_version_id=$1::uuid order by ordinal",
+    [versionId],
+  );
+  return lines.rows.map((row) => row.id);
+}
+
+/** A Role with a Member's saved learnings and a run begun against them. */
+async function seededRun(owner: Client, world: World) {
+  const roleId = await createDecidedRole(owner, world);
+  const seeded = await edit(owner, world.memberA, roleId, null, 0, [
+    { sourceLineId: null, text: "Prefers people who ran a payments team" },
+  ]);
+  assert.equal(seeded.outcome, "edited");
+  assert.ok(seeded.versionId);
+  const run = await beginRun(owner, roleId);
+  const [lineId] = await lineIds(owner, seeded.versionId);
+  assert.ok(lineId);
+  return { lineId, roleId, run, seeded: seeded.versionId };
+}
+
+async function runState(owner: Client, run: Run) {
+  const result = await as<{ run: string; job: string; ai: string }>(
+    owner,
+    "provena_migrator",
+    `select run_row.status || ':' || coalesce(run_row.error_code, '-') as run,
+       job_row.status::text || ':' || coalesce(job_row.error_code, '-') as job,
+       ai_row.status::text || ':' || coalesce(ai_row.error_code, '-') || ':'
+         || coalesce(ai_row.cost_calculation_status, '-') || ':' || coalesce(ai_row.cost_micro_usd::text, '-') as ai
+     from app.autonomous_sourcing_learning_runs as run_row
+     join app.job_runs as job_row on job_row.id = run_row.job_run_id
+     join app.ai_runs as ai_row on ai_row.id = $2::uuid
+     where run_row.id = $1::uuid`,
+    [run.runId, run.aiRunId],
+  );
+  assert.ok(result.rows[0]);
+  return result.rows[0];
+}
+
+async function versionCount(owner: Client, roleId: string) {
+  return (await state(owner, roleId)).versions;
+}
+
+/**
+ * The agent's completion holds the pointer first: a Member's save from the version
+ * the agent began on waits on it, then answers stale, and the agent's version stands.
+ */
+async function completionThenEdit(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const { lineId, roleId, run, seeded } = await seededRun(owner, world);
+
+  const completed = await holdAs<{ outcome: string; versionId: string }>(
+    first,
+    "provena_worker",
+    completeSql,
+    completeValues(run),
+  );
+  assert.equal(completed.outcome, "completed");
+  const agentVersion = completed.versionId;
+  assert.ok(agentVersion);
+
+  let contender: Awaited<ReturnType<typeof startBlockedAs<Answer>>>;
+  try {
+    contender = await startBlockedAs<Answer>(
+      owner,
+      second,
+      "provena_web",
+      editSql,
+      editValues(
+        world.memberB,
+        roleId,
+        seeded,
+        1,
+        [
+          {
+            sourceLineId: lineId,
+            text: "Prefers people who ran a payments team",
+          },
+          { sourceLineId: null, text: "Likes a stretch of consulting" },
+        ],
+        randomUUID(),
+      ),
+    );
+  } catch (error) {
+    await first.query("rollback");
+    throw error;
+  }
+  await first.query("commit");
+  const loser = await contender.pending;
+  await second.query("commit");
+  assert.equal(loser.rows[0]?.outcome, "stale");
+  assert.equal(loser.rows[0]?.versionId, agentVersion);
+
+  const after = await state(owner, roleId);
+  assert.deepEqual(
+    [after.versions, after.current, after.lock],
+    [2, agentVersion, "2"],
+  );
+  assert.equal((await runState(owner, run)).run, "completed:-");
+  await disableRole(owner, roleId, world.memberA);
+}
+
+/**
+ * A Member's save holds the pointer first: the agent's completion waits on it and
+ * is discarded as superseded. No agent version is written and the paid attempt's
+ * cost is kept.
+ */
+async function editThenCompletion(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const { lineId, roleId, run, seeded } = await seededRun(owner, world);
+
+  const edited = await holdAs<Answer>(
+    first,
+    "provena_web",
+    editSql,
+    editValues(
+      world.memberB,
+      roleId,
+      seeded,
+      1,
+      [
+        {
+          sourceLineId: lineId,
+          text: "Prefers people who ran a payments team",
+        },
+        { sourceLineId: null, text: "Likes a stretch of consulting" },
+      ],
+      randomUUID(),
+    ),
+  );
+  assert.equal(edited.outcome, "edited");
+  const memberVersion = edited.versionId;
+  assert.ok(memberVersion);
+
+  let contender: Awaited<
+    ReturnType<
+      typeof startBlockedAs<{ outcome: string; versionId: string | null }>
+    >
+  >;
+  try {
+    contender = await startBlockedAs(
+      owner,
+      second,
+      "provena_worker",
+      completeSql,
+      completeValues(run),
+    );
+  } catch (error) {
+    await first.query("rollback");
+    throw error;
+  }
+  await first.query("commit");
+  const discarded = await contender.pending;
+  await second.query("commit");
+  assert.equal(discarded.rows[0]?.outcome, "superseded");
+  assert.equal(discarded.rows[0]?.versionId, null);
+
+  const after = await state(owner, roleId);
+  assert.deepEqual(
+    [after.versions, after.current, after.lock],
+    [2, memberVersion, "2"],
+  );
+  const ended = await runState(owner, run);
+  assert.equal(ended.run, "superseded:-");
+  assert.equal(ended.ai, "cancelled:stale_superseded:calculated:70000");
+  await disableRole(owner, roleId, world.memberA);
+}
+
+/**
+ * Two cron ticks meet on one due Role. The tick that holds the Role's settings row
+ * queues the run; the other skips the locked row at once instead of waiting, so
+ * the Role has one run, one event and one job run, and no orphan.
+ */
+async function twoTicks(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const roleId = await createDecidedRole(owner, world);
+
+  const queued = await holdAs<Enqueued>(first, "provena_worker", enqueueSql, [
+    randomUUID(),
+  ]);
+  assert.ok(queued.runId);
+  // The first tick's transaction is still open and holds the Role's row; the
+  // second answers without waiting and without the Role.
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const skipped = await second.query<Enqueued>(enqueueSql, [randomUUID()]);
+  await second.query("commit");
+  assert.equal(skipped.rows.filter((row) => row.roleId === roleId).length, 0);
+  await first.query("commit");
+
+  const after = await as<{
+    runs: string;
+    events: string;
+    jobs: string;
+    orphans: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select
+       (select pg_catalog.count(*) from app.autonomous_sourcing_learning_runs where role_id=$1::uuid)::text as runs,
+       (select pg_catalog.count(*) from app.outbox_events where event_type='provena/autonomous-sourcing-learnings.update.requested.v1'
+          and aggregate_id in (select id from app.autonomous_sourcing_learning_runs where role_id=$1::uuid))::text as events,
+       (select pg_catalog.count(*) from app.job_runs where job_type='update-autonomous-sourcing-learnings-v1'
+          and subject_id in (select id from app.autonomous_sourcing_learning_runs where role_id=$1::uuid))::text as jobs,
+       (select pg_catalog.count(*) from app.job_runs as job_row where job_row.job_type='update-autonomous-sourcing-learnings-v1'
+          and job_row.subject_type='autonomous_sourcing_learning_run'
+          and not exists (select 1 from app.autonomous_sourcing_learning_runs as run_row where run_row.job_run_id=job_row.id))::text as orphans`,
+    [roleId],
+  );
+  assert.deepEqual(
+    [
+      after.rows[0]?.runs,
+      after.rows[0]?.events,
+      after.rows[0]?.jobs,
+      after.rows[0]?.orphans,
+    ],
+    ["1", "1", "1", "0"],
+  );
+
+  // A tick after the first committed finds the Role with a run in flight.
+  const later = await as<Enqueued>(owner, "provena_worker", enqueueSql, [
+    randomUUID(),
+  ]);
+  assert.equal(later.rows.filter((row) => row.roleId === roleId).length, 0);
+  await disableRole(owner, roleId, world.memberA);
+}
+
+async function lapseLease(owner: Client, run: Run) {
+  await script(
+    owner,
+    "provena_migrator",
+    `update app.job_runs set lease_expires_at = pg_catalog.now() - interval '1 second'
+       where id = (select job_run_id from app.autonomous_sourcing_learning_runs where id = '${run.runId}');`,
+  );
+}
+
+async function spend(owner: Client, roleId: string) {
+  const result = await as<{ spend: string }>(
+    owner,
+    "provena_migrator",
+    "select private.autonomous_sourcing_month_spend_micro_usd($1::uuid)::text as spend",
+    [roleId],
+  );
+  return result.rows[0]?.spend;
+}
+
+/**
+ * The workflow's last retry gives up while the last claimant is still finishing,
+ * after the lease lapsed. Whichever door takes the run's row first decides, the
+ * other waits on it, and the run ends once: completed with one charge, or failed
+ * with the reserve and no version.
+ */
+async function completionAgainstDeadLetter(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  // Completion first.
+  {
+    const { roleId, run } = await seededRun(owner, world);
+    await lapseLease(owner, run);
+    const completed = await holdAs<{ outcome: string; versionId: string }>(
+      first,
+      "provena_worker",
+      completeSql,
+      completeValues(run),
+    );
+    assert.equal(completed.outcome, "completed");
+    let contender: Awaited<
+      ReturnType<typeof startBlockedAs<{ outcome: string }>>
+    >;
+    try {
+      contender = await startBlockedAs(
+        owner,
+        second,
+        "provena_worker",
+        deadLetterSql,
+        [run.runId],
+      );
+    } catch (error) {
+      await first.query("rollback");
+      throw error;
+    }
+    await first.query("commit");
+    const repeat = await contender.pending;
+    await second.query("commit");
+    assert.equal(repeat.rows[0]?.outcome, "replayed");
+    const ended = await runState(owner, run);
+    assert.deepEqual(
+      [ended.run, ended.job, ended.ai],
+      ["completed:-", "succeeded:-", "succeeded:-:calculated:70000"],
+    );
+    assert.equal(await spend(owner, roleId), "70000");
+    assert.equal(await versionCount(owner, roleId), 2);
+    await disableRole(owner, roleId, world.memberA);
+  }
+
+  // Dead letter first.
+  {
+    const { roleId, run } = await seededRun(owner, world);
+    await lapseLease(owner, run);
+    const dead = await holdAs<{ outcome: string }>(
+      first,
+      "provena_worker",
+      deadLetterSql,
+      [run.runId],
+    );
+    assert.equal(dead.outcome, "dead_lettered");
+    let contender: Awaited<
+      ReturnType<
+        typeof startBlockedAs<{ outcome: string; versionId: string | null }>
+      >
+    >;
+    try {
+      contender = await startBlockedAs(
+        owner,
+        second,
+        "provena_worker",
+        completeSql,
+        completeValues(run),
+      );
+    } catch (error) {
+      await first.query("rollback");
+      throw error;
+    }
+    await first.query("commit");
+    const late = await contender.pending;
+    await second.query("commit");
+    assert.notEqual(late.rows[0]?.outcome, "completed");
+    assert.equal(late.rows[0]?.versionId, null);
+    const ended = await runState(owner, run);
+    assert.deepEqual(
+      [ended.run, ended.job],
+      [
+        "failed:workflow_retries_exhausted",
+        "dead_lettered:workflow_retries_exhausted",
+      ],
+    );
+    assert.equal(ended.ai.startsWith("failed:workflow_interrupted:"), true);
+    // The attempt the dead letter closed was charged once, and the late
+    // completion did not charge it again.
+    assert.equal(await spend(owner, roleId), "250000");
+    assert.equal(await versionCount(owner, roleId), 1);
+    await disableRole(owner, roleId, world.memberA);
+  }
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingLearningsConcurrencyArguments(process.argv.slice(2))
@@ -478,10 +1150,23 @@ async function main() {
     await owner.query(
       "grant provena_web to postgres with inherit false, set true",
     );
+    await owner.query(
+      "grant provena_worker to postgres with inherit false, set true",
+    );
     const world = await createWorld(owner);
     await sameVersion(owner, first, second, world);
     await firstSaves(owner, first, second, world);
     await sameSaveTwice(owner, first, second, world);
+    await ensureCompanyBrain(owner, world);
+    await setLearningPrompt(owner, true);
+    try {
+      await completionThenEdit(owner, first, second, world);
+      await editThenCompletion(owner, first, second, world);
+      await twoTicks(owner, first, second, world);
+      await completionAgainstDeadLetter(owner, first, second, world);
+    } finally {
+      await setLearningPrompt(owner, false);
+    }
     console.log("Autonomous sourcing learnings concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
