@@ -102,6 +102,8 @@ import type {
   AutonomousSourcingExclusionPort,
   AutonomousSourcingLearningRunWorkerPort,
   AutonomousSourcingLearningsPort,
+  AutonomousSourcingRoleBrainSuggestionsPort,
+  AutonomousSourcingRoleBrainSuggestionsWorkerPort,
   AutonomousSourcingTargetListPort,
   AutonomousSourcingTargetListBuildWorkerPort,
   AutonomousSourcingTargetConfirmationWorkerPort,
@@ -247,6 +249,10 @@ import {
 } from "./autonomous-sourcing-advance-repository.ts";
 import { createAutonomousSourcingExclusionRepository } from "./autonomous-sourcing-exclusion-repository.ts";
 import { createAutonomousSourcingLearningsRepository } from "./autonomous-sourcing-learnings-repository.ts";
+import {
+  createAutonomousSourcingRoleBrainSuggestionsRepository,
+  createAutonomousSourcingRoleBrainSuggestionsWorkerRepository,
+} from "./autonomous-sourcing-role-brain-suggestion-repository.ts";
 import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./autonomous-sourcing-target-confirmation-repository.ts";
 import { createAutonomousSourcingLearningRunWorkerRepository } from "./autonomous-sourcing-learning-run-repository.ts";
 import { createAutonomousSourcingTargetListBuildWorkerRepository } from "./autonomous-sourcing-target-list-build-repository.ts";
@@ -503,6 +509,8 @@ export interface Database
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
+    AutonomousSourcingRoleBrainSuggestionsPort,
+    AutonomousSourcingRoleBrainSuggestionsWorkerPort,
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
     AutonomousSourcingJudgementWorkerPort,
@@ -1086,6 +1094,16 @@ export function createDatabase(
     );
   const autonomousSourcingLearnings =
     createAutonomousSourcingLearningsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRoleBrainSuggestions =
+    createAutonomousSourcingRoleBrainSuggestionsRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingRoleBrainSuggestionsWorker =
+    createAutonomousSourcingRoleBrainSuggestionsWorkerRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -4775,6 +4793,38 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingLearnings.editAutonomousSourcingLearnings(
+        ...arguments_,
+      );
+    },
+    loadAutonomousSourcingRoleBrainSuggestions: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRoleBrainSuggestionsPort["loadAutonomousSourcingRoleBrainSuggestions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRoleBrainSuggestions.loadAutonomousSourcingRoleBrainSuggestions(
+        ...arguments_,
+      );
+    },
+    resolveAutonomousSourcingRoleBrainSuggestion: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRoleBrainSuggestionsPort["resolveAutonomousSourcingRoleBrainSuggestion"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingRoleBrainSuggestions.resolveAutonomousSourcingRoleBrainSuggestion(
+        ...arguments_,
+      );
+    },
+    raiseAutonomousSourcingRoleBrainSuggestions: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingRoleBrainSuggestionsWorkerPort["raiseAutonomousSourcingRoleBrainSuggestions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingRoleBrainSuggestionsWorker.raiseAutonomousSourcingRoleBrainSuggestions(
         ...arguments_,
       );
     },
