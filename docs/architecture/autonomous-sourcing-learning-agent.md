@@ -177,7 +177,7 @@ pointer only after the answer validates, and inserts an empty pointer row only t
 
 The Member edit door takes the same pointer lock, so a save and a completion meet on it.
 `scripts/local/verify-autonomous-sourcing-learnings-concurrency.ts` proves both orders,
-two ticks on one Role, and a completion against a dead letter after the lease lapsed.
+two ticks on one Role, and a completion against a dead letter in both orders.
 
 ## Cycle pin and judge input
 

@@ -12,7 +12,7 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * insert, and the second finds the first's version. The same save sent twice waits
  * and then replays the first answer. PRO-647 adds the learning agent's side: a
  * Member's save against the agent's completion in both orders, two cron ticks that
- * meet on one Role, and a completion against a dead letter after the lease lapsed.
+ * meet on one Role, and a completion against a dead letter.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -1036,10 +1036,10 @@ async function spend(owner: Client, roleId: string) {
 }
 
 /**
- * The workflow's last retry gives up while the last claimant is still finishing,
- * after the lease lapsed. Whichever door takes the run's row first decides, the
- * other waits on it, and the run ends once: completed with one charge, or failed
- * with the reserve and no version.
+ * The workflow's last retry gives up while the last claimant is still finishing.
+ * Whichever door takes the run's row first decides and the other waits on it, and
+ * the run ends once: completed with one charge, or failed with the reserve and no
+ * version. A completion that arrives after the lease lapsed is stale.
  */
 async function completionAgainstDeadLetter(
   owner: Client,
@@ -1047,10 +1047,10 @@ async function completionAgainstDeadLetter(
   second: Client,
   world: World,
 ) {
-  // Completion first.
+  // Completion first: the dead letter waits on the run's row and then finds it
+  // completed.
   {
     const { roleId, run } = await seededRun(owner, world);
-    await lapseLease(owner, run);
     const completed = await holdAs<{ outcome: string; versionId: string }>(
       first,
       "provena_worker",
@@ -1087,7 +1087,7 @@ async function completionAgainstDeadLetter(
     await disableRole(owner, roleId, world.memberA);
   }
 
-  // Dead letter first.
+  // Dead letter first, once the lease has lapsed.
   {
     const { roleId, run } = await seededRun(owner, world);
     await lapseLease(owner, run);
