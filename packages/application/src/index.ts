@@ -3133,6 +3133,23 @@ export {
   type ResumeAutonomousSourcingResult,
 } from "./autonomous-sourcing-advance.ts";
 export {
+  autonomousSourcingRoleBrainSuggestionSweepBatch,
+  loadAutonomousSourcingRoleBrainSuggestions,
+  raiseAutonomousSourcingRoleBrainSuggestions,
+  resolveAutonomousSourcingRoleBrainSuggestion,
+  type AutonomousSourcingRoleBrainSuggestion,
+  type AutonomousSourcingRoleBrainSuggestionDecision,
+  type AutonomousSourcingRoleBrainSuggestionsPort,
+  type AutonomousSourcingRoleBrainSuggestionsView,
+  type AutonomousSourcingRoleBrainSuggestionsWorkerPort,
+  type LoadAutonomousSourcingRoleBrainSuggestionsPortResult,
+  type RaiseAutonomousSourcingRoleBrainSuggestionsResult,
+  type RaisedAutonomousSourcingRoleBrainSuggestionsForRole,
+  type ResolveAutonomousSourcingRoleBrainSuggestionCommand,
+  type ResolveAutonomousSourcingRoleBrainSuggestionOutcome,
+  type ResolveAutonomousSourcingRoleBrainSuggestionResult,
+} from "./autonomous-sourcing-role-brain-suggestions.ts";
+export {
   loadAutonomousSourcingHome,
   setAutonomousSourcing,
   type AutonomousSourcingActor,
