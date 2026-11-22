@@ -5,8 +5,9 @@ bulk request for the companies tracked so far, and a daily door queues an automa
 companies tracked after the first bulk request. The market companies, the spend ledger and the policy
 row are in [market-signals.md](market-signals.md).
 
-No function, repository, adapter or script calls these doors. The doors, the tables and the event name
-exist, and nothing enqueues the event until the operator door has a caller.
+`backfill-market-headcount-v1` calls the worker doors through the database repository and the Crustdata
+adapter. No script calls the operator door, so no request is confirmed, the daily door queues nothing, and
+no company is identified or paid for until one is.
 
 ## Flow
 
@@ -15,18 +16,19 @@ exist, and nothing enqueues the event until the operator door has a caller.
 2. The operator confirms with the inspected count, a credit ceiling and a key. The door writes the
    request, its job run, the `provena/market-headcount.backfill.requested.v1` event and an audit row in
    one transaction.
-3. The worker claims the job with `private.claim_market_headcount_backfill`, which names the next
+3. The function claims the job with `private.claim_market_headcount_backfill`, which names the next
    companies of the request's scope.
-4. For each company the worker asks `private.admit_market_backfill_fetch` for the free identify, calls
-   Crustdata, and records the answer with `private.record_market_company_identity`. A company with no
-   confident match ends `not_found` and is never paid for.
-5. For an identified company the worker asks the same door for the paid fetch. The door reserves the
+4. For each company the function asks `private.admit_market_backfill_fetch` for the free identify, calls
+   Crustdata, judges the candidates and records the answer with `private.record_market_company_identity`.
+   A company with no confident match ends `not_found` and is never paid for.
+5. For an identified company the function asks the same door for the paid fetch. The door reserves the
    price under the day's cap and writes the fetch as `dispatching` in one step.
-6. The worker calls Crustdata and settles with `private.settle_market_headcount_fetch`, which stores the
+6. The function calls Crustdata and settles with `private.settle_market_headcount_fetch`, which stores the
    points, charges the cost and ends the company.
-7. The worker hands the job back with `private.release_market_headcount_backfill` between steps and ends
+7. The function hands the job back with `private.release_market_headcount_backfill` between steps and ends
    it with `private.complete_market_headcount_backfill`. The daily door, `private.queue_market_headcount_backfill_runs`,
-   continues a request that waited for the cap and queues the automatic request.
+   continues a request that waited for the cap and queues the automatic request. The function runs it
+   from a cron step.
 
 ## Components
 
@@ -38,6 +40,12 @@ exist, and nothing enqueues the event until the operator door has a caller.
 | Database tests    | `supabase/tests/341_market_headcount_backfill.test.sql`               |
 | Catalogue test    | `scripts/database/market-headcount-backfill-catalogue.test.ts`        |
 | Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` |
+| Step and ports    | `packages/application/src/market-headcount-backfill.ts`               |
+| Crustdata adapter | `packages/integrations/src/crust/market-headcount-history.ts`         |
+| Repository        | `packages/database/src/market-headcount-backfill-repository.ts`       |
+| Function          | `apps/workflows/src/inngest/backfill-market-headcount.ts`             |
+| Adapter selection | `apps/workflows/src/lib/market-headcount-history.ts`                  |
+| Provider fake     | `packages/testkit/src/market-headcount-history-fake.ts`               |
 
 The domain file holds the closed lists only. The catalogue test fails when a literal in the migration
 differs from a list in the domain file.
@@ -115,6 +123,55 @@ Equal to the ceiling, the limit or the cap is admitted. `cap_reached` and `daily
 reservation and no fetch, and the request waits for the next UTC day. The limit is checked on its own, so a
 policy version with a smaller cap need not repeat it: the reserve door refuses first.
 
+## The worker step
+
+`runMarketHeadcountBackfillStep` in `packages/application/src/market-headcount-backfill.ts` runs one claim of
+the job. It takes the companies the claim names one at a time, because the account's pacing admits one call
+after another, and releases the claim at the end so the claim token never leaves the step.
+
+- The function runs rounds until the job ends. A round yields before a company it could not finish inside the
+  step's time budget, and the next round claims after the last company handled.
+- A pacing wait of five seconds or less is slept inside the step, at most twice. A longer one releases the
+  claim and the function sleeps until the time the door gave, then claims after the company before it.
+- The ceiling, the backfill's daily limit and the day's cap end the job with that reason. The last two leave the
+  request waiting for the next UTC day, the same way.
+- An account-level provider failure ends the job as failed: a missing key, a rejected key, exhausted credits, a
+  missing entitlement or a retired endpoint. A company that met it without a reported charge stays pending.
+- Three provider failures in a row, with no good answer between, throw after each was recorded. The lease the
+  step holds is the pause before Inngest retries it.
+- A function run that uses every round it may take with companies left completes the job as the day's work
+  ending, so the request waits and the daily door continues it.
+- A step result and a log record carry identifiers, codes and counts. No company name, domain, industry or
+  headcount point leaves the step.
+
+## Identifying a company
+
+The adapter returns every named candidate with its industries and does not judge them. The step does.
+
+- A company is identified when exactly one distinct candidate reaches a confidence of 0.8. Nameless
+  candidates are dropped by the adapter, and one Crustdata id named twice counts once at its best confidence.
+- When several candidates reach 0.8 and the company's website is known, the one whose primary domain is that
+  website decides it, and only if exactly one does. The domain never promotes a candidate below 0.8 and never
+  overrides a lone confident one.
+- A name the wire literal rule refuses is never sent. The company ends `not_found` with `name_refused`.
+- An id another market company holds ends the company `not_found` with `crust_company_duplicate`, which the
+  identity door decides.
+- A failed identify records nothing and leaves the company pending.
+
+## Reading the paid answer
+
+| Answer                                                   | Settled as  | Why                                                  |
+| -------------------------------------------------------- | ----------- | ---------------------------------------------------- |
+| 2xx whose envelope names the requested id                | `completed` | Points stored, credits as reported or the reserve.   |
+| 4xx or 5xx with no reported charge, 404 and 410 included | `refused`   | Nothing was charged. A 429 carries its cooldown.     |
+| 4xx or 5xx with a reported charge                        | `failed`    | The charge is recorded and the company ends.         |
+| Timeout, reset, non-JSON, malformed or oversized 2xx     | `ambiguous` | It may have been charged. The company is never sent. |
+| No request left the process                              | `not_sent`  | The reservation is released.                         |
+
+The step drops points the settle door cannot store, outside 1990 to tomorrow or a headcount outside 0 to
+10,000,000 or a repeated day, keeps the latest 5,000, and counts what it dropped. A settlement the door still
+refuses ends the company `uncertain` at the reserve price instead of leaving the fetch `dispatching`.
+
 ## Request scope
 
 `private.market_headcount_backfill_scope` is the one predicate, for a kind and an instant. A company is in
@@ -170,7 +227,10 @@ pass in both orders.
 
 ## Known gaps
 
-- Nothing calls the worker doors or the operator door, so no company is identified and no fetch is made.
+- No script calls the operator door, so a bulk request cannot be confirmed and the function has no job to run.
 - A company tracked before the first bulk request, or one that stayed pending after a transient failure, is
   covered only by a later bulk request.
 - A company that is dormant while a request runs is not covered, because the scope reads tracked companies.
+- A company whose identify failed, or whose paid fetch was refused, stays pending and is not retried by the
+  request that met it. A later bulk request covers it.
+- An `uncertain` company is never fetched again, and no door requeues it.
