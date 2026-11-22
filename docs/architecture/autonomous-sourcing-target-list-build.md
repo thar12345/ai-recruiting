@@ -154,6 +154,10 @@ A company that is both mentioned and recommended is one target with two source r
 ranked as mentioned. A merge never writes an existing target's columns, so a pin
 survives. Stale `recommended` sources are renumbered after the new ones.
 
+After the loop the merge tracks the companies it merged or added as market companies, in ascending
+Exa id order, for the companies a switched-on Role points at. See
+[market-signals.md](market-signals.md).
+
 Client affiliates and anti-pattern companies go to the exclusion list with origin
 `agent`. The agent never overrides a Member: a company a Member's lifted exclusion
 named, one the Role Brain, a Member or a pin lists, and one an exclusion covers are

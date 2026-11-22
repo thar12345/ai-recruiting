@@ -226,6 +226,10 @@ key, an unavailable or timed-out provider, or a gate that is unavailable stops
 with `provider_unavailable`. A refused credential, exhausted credit or missing
 entitlement calls `private.fail_autonomous_sourcing_cycle`, which fails the cycle.
 
+A company that resolves and that no other target holds is also tracked as a market company when
+its Role is switched on, as the last lock the record door takes. See
+[market-signals.md](market-signals.md).
+
 ## Cost and caps
 
 - A lookup's cost is the provider's `costDollars.total` when reported, else

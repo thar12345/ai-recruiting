@@ -282,6 +282,10 @@ Tables `app.company_facts` (key `provider_company_id`),
   `profileSchemaVersion`; evaluator version 4 reads both Crust profiles (schemas
   3 and 4) and Exa profiles (schema 5). A version 1 spec still evaluates over
   either.
+- The market tables `app.market_companies`, `app.market_refresh_runs` and
+  `app.market_refresh_spend_reservations` are separate. They neither read nor are read by
+  these three tables, because a miss here overwrites a row with nulls. See
+  [market-signals.md](market-signals.md).
 
 ## Scoring and judgement
 

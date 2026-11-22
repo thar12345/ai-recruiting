@@ -131,6 +131,13 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `pause_low_approval_max_percent`          | `5`         |
 | `pause_low_approval_min_decisions`        | `10`        |
 | `role_brain_suggestion_min_disagreements` | `5`         |
+| `market_daily_cap_micro_usd`              | `50000000`  |
+| `market_lookup_reserve_micro_usd`         | `7000`      |
+| `market_news_reserve_micro_usd`           | `500000`    |
+| `market_credit_price_micro_usd`           | `300000`    |
+| `market_backfill_reserve_credits`         | `2`         |
+| `market_top_companies`                    | `50`        |
+| `market_dormant_after_days`               | `90`        |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -155,6 +162,11 @@ per-company drop above. See [autonomous-sourcing-advance.md](autonomous-sourcing
 `role_brain_suggestion_min_disagreements` is how many current decisions must disagree with the
 judge in one way before a Role Brain suggestion is raised, between 2 and 100. See
 [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
+The seven `market_` columns were added the same way. They set the market's daily spend cap, what
+one Exa lookup, one news call and one Crustdata backfill hold against it (the backfill is credits
+at the credit price), how many market companies a list shows, and how many quiet days make a
+company dormant. A check keeps each column inside its range. See
+[market-signals.md](market-signals.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper
@@ -237,8 +249,10 @@ Any active Member may switch any Role. There is no per-Company Member scope.
 9. Upsert the settings row, clear the pause and the Resume mark and add one to `lock_version`. When
    switching on, call `private.record_autonomous_sourcing_client_exclusion`, which
    writes or refreshes the Role's own Company as its exclusion with no provider
-   call, and `private.queue_autonomous_sourcing_target_list_build`, which asks for
-   the list build and the first cycle. Write one `autonomous_sourcing.enabled` or
+   call, `private.queue_autonomous_sourcing_target_list_build`, which asks for
+   the list build and the first cycle, and `private.track_autonomous_sourcing_market_targets`,
+   which tracks the companies the Role already lists. See [market-signals.md](market-signals.md).
+   Write one `autonomous_sourcing.enabled` or
    `autonomous_sourcing.disabled` audit row with the before and after state, and a
    24 hour idempotency record. The build and its outbox event are described in
    [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).

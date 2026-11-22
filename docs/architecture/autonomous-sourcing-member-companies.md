@@ -98,6 +98,10 @@ and settles the job in one transaction. A record or settle that throws leaves th
 lookup `dispatching`, and the next claim settles it as `interrupted`. Nothing retries a
 lookup.
 
+A company the record door confirms on a switched-on Role is also tracked as a market company, in
+the same transaction. Tracking answers `invalid_request` instead of raising, so a paid answer is
+never lost. See [market-signals.md](market-signals.md).
+
 ## Doors and authority
 
 | Door                                                          | Caller           | Purpose                                                                             |
