@@ -1,4 +1,5 @@
 import type {
+  AutonomousSourcingJudgeExample,
   AutonomousSourcingJudgementBatchStatus,
   AutonomousSourcingJudgementBrain,
   AutonomousSourcingJudgementRow,
@@ -14,7 +15,13 @@ import type {
   SettleAutonomousSourcingJudgementBatchPortResult,
 } from "@provena/application";
 import {
+  autonomousSourcingLearningExamplesCeiling,
+  autonomousSourcingLearningExampleKinds,
+  autonomousSourcingLearningLineMaxLength,
+  autonomousSourcingLearningLinesCeiling,
   autonomousSourcingReadings,
+  autonomousSourcingReviewDecisions,
+  autonomousSourcingReviewReasonCodes,
   autonomousSourcingVerdicts,
   type AutonomousSourcingReading,
   type AutonomousSourcingStoredAntiPatternHit,
@@ -100,7 +107,11 @@ const beginKeys = [
   "projectionVersion",
   "roleBrainJson",
   "rowsJson",
+  "learningsVersionId",
+  "learningsJson",
+  "examplesJson",
 ] as const;
+const exampleKeys = ["kind", "outcome", "judgeVerdict", "quickPicks"] as const;
 const beginRefusals = [
   "invalid_request",
   "stale",
@@ -341,7 +352,83 @@ function readBegin(
     reasoningEffort: readNullableMember(row.reasoningEffort, reasoningEfforts),
     roleBrain: readJudgementBrain(row.roleBrainJson),
     rows: readRows(row.rowsJson),
+    ...readLearnings(row),
   });
+}
+
+/**
+ * What the judge reads of the version the cycle pinned: its lines in order and
+ * its examples. Exact keys and closed sets, so a payload this adapter was not
+ * written for throws, which fails the attempt closed, and never reaches the
+ * judge. An example has no note and no profile to read.
+ */
+function readLearnings(
+  row: Readonly<Record<string, unknown>>,
+): Pick<
+  Extract<
+    BeginAutonomousSourcingJudgementBatchPortResult,
+    { outcome: "admitted" }
+  >,
+  "examples" | "learnings" | "learningsVersionId"
+> {
+  const lines = row.learningsJson;
+  const examples = row.examplesJson;
+  if (
+    !Array.isArray(lines) ||
+    lines.length > autonomousSourcingLearningLinesCeiling ||
+    !Array.isArray(examples) ||
+    examples.length > autonomousSourcingLearningExamplesCeiling
+  ) {
+    fail();
+  }
+  const learningsVersionId =
+    row.learningsVersionId === null ? null : readUuid(row.learningsVersionId);
+  if (
+    learningsVersionId === null &&
+    (lines.length > 0 || examples.length > 0)
+  ) {
+    fail();
+  }
+  return {
+    examples: Object.freeze(
+      examples.map((entry: unknown): AutonomousSourcingJudgeExample => {
+        const record = readRecord(entry, exampleKeys);
+        const picks = record.quickPicks;
+        if (
+          !Array.isArray(picks) ||
+          picks.length > autonomousSourcingReviewReasonCodes.length
+        ) {
+          fail();
+        }
+        return Object.freeze({
+          judgeVerdict: readNullableMember(
+            record.judgeVerdict,
+            autonomousSourcingVerdicts,
+          ),
+          kind: readMember(record.kind, autonomousSourcingLearningExampleKinds),
+          outcome: readMember(
+            record.outcome,
+            autonomousSourcingReviewDecisions,
+          ),
+          quickPicks: Object.freeze(
+            picks.map((pick: unknown) =>
+              readMember(pick, autonomousSourcingReviewReasonCodes),
+            ),
+          ),
+        });
+      }),
+    ),
+    learnings: Object.freeze(
+      lines.map((line: unknown) => {
+        const text = readNonEmptyString(line);
+        if (Array.from(text).length > autonomousSourcingLearningLineMaxLength) {
+          fail();
+        }
+        return text;
+      }),
+    ),
+    learningsVersionId,
+  };
 }
 
 function readSettle(
@@ -593,8 +680,11 @@ export function createAutonomousSourcingJudgementWorkerRepository(
             opened.reasoning_effort as "reasoningEffort",
             opened.projection_version as "projectionVersion",
             opened.role_brain_json as "roleBrainJson",
-            opened.rows_json as "rowsJson"
-          from private.begin_autonomous_sourcing_judgement_batch(
+            opened.rows_json as "rowsJson",
+            opened.learnings_version_id as "learningsVersionId",
+            opened.learnings_json as "learningsJson",
+            opened.examples_json as "examplesJson"
+          from private.begin_autonomous_sourcing_judgement_batch_v2(
             ${cycleId}::pg_catalog.uuid, ${claimToken}::pg_catalog.uuid,
             ${batchId}::pg_catalog.uuid) as opened
         `;

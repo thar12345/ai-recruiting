@@ -28,6 +28,7 @@ const ids = {
   prompt: "77777777-7777-4777-8777-777777777777",
   result: "88888888-8888-4888-8888-888888888888",
   run: "99999999-9999-4999-8999-999999999999",
+  version: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   snapshot: "55555555-5555-4555-8555-555555555555",
 };
 const error = () => new Error("database unavailable");
@@ -55,6 +56,17 @@ const admitted = {
   aiRunId: ids.run,
   attemptNumber: 1,
   batchClaimToken: ids.batchToken,
+  examplesJson: [
+    {
+      judgeVerdict: "no",
+      kind: "overrule",
+      outcome: "approved",
+      quickPicks: ["great_fit"],
+    },
+    { judgeVerdict: null, kind: "reject", outcome: "rejected", quickPicks: [] },
+  ],
+  learningsJson: ["Agency backgrounds are rejected.", "Founders are approved."],
+  learningsVersionId: ids.version,
   model: "gpt-6-sol",
   outcome: "admitted",
   outputSchemaJson: { type: "object" },
@@ -75,6 +87,9 @@ const refusal = (outcome: string) => ({
   aiRunId: null,
   attemptNumber: null,
   batchClaimToken: null,
+  examplesJson: null,
+  learningsJson: null,
+  learningsVersionId: null,
   model: null,
   outcome,
   outputSchemaJson: null,
@@ -268,7 +283,23 @@ describe("autonomous sourcing judgement begin", () => {
       aiRunId: ids.run,
       attemptNumber: 1,
       batchClaimToken: ids.batchToken,
+      examples: [
+        {
+          judgeVerdict: "no",
+          kind: "overrule",
+          outcome: "approved",
+          quickPicks: ["great_fit"],
+        },
+        {
+          judgeVerdict: null,
+          kind: "reject",
+          outcome: "rejected",
+          quickPicks: [],
+        },
+      ],
       jsonSchema: { type: "object" },
+      learnings: ["Agency backgrounds are rejected.", "Founders are approved."],
+      learningsVersionId: ids.version,
       model: "gpt-6-sol",
       outcome: "admitted",
       projectionVersion: 1,
@@ -283,6 +314,35 @@ describe("autonomous sourcing judgement begin", () => {
       ids.claimToken,
       ids.batch,
     ]);
+  });
+
+  it("calls the second door, which returns the pinned learnings with the batch", async () => {
+    const { execute, port } = repository([admitted]);
+    await port.beginAutonomousSourcingJudgementBatch(begin);
+    const sql = execute.mock.calls[0]![0].join("?");
+    expect(sql).toContain(
+      "private.begin_autonomous_sourcing_judgement_batch_v2(",
+    );
+    expect(sql).not.toContain(
+      "private.begin_autonomous_sourcing_judgement_batch(",
+    );
+    expect(sql).toContain("opened.learnings_version_id");
+    expect(sql).toContain("opened.learnings_json");
+    expect(sql).toContain("opened.examples_json");
+  });
+
+  it("reads a Role with no learnings as empty lists and no version", async () => {
+    const none = {
+      ...admitted,
+      examplesJson: [],
+      learningsJson: [],
+      learningsVersionId: null,
+    };
+    expect(
+      await repository([none]).port.beginAutonomousSourcingJudgementBatch(
+        begin,
+      ),
+    ).toMatchObject({ examples: [], learnings: [], learningsVersionId: null });
   });
 
   it("reads every refusal with nothing else set", async () => {
@@ -315,6 +375,48 @@ describe("autonomous sourcing judgement begin", () => {
       bad({ attemptNumber: 3 }),
       bad({ outputSchemaJson: [] }),
       bad({ reasoningEffort: "extreme" }),
+      // The learnings payload: exact keys and closed sets, or the attempt fails closed.
+      bad({ learningsJson: null }),
+      bad({ examplesJson: "none" }),
+      bad({ learningsVersionId: "not-a-uuid" }),
+      bad({ learningsVersionId: null }),
+      bad({ learningsJson: [""] }),
+      bad({ learningsJson: [7] }),
+      bad({ learningsJson: ["x".repeat(301)] }),
+      bad({ learningsJson: Array.from({ length: 51 }, () => "A line.") }),
+      bad({
+        examplesJson: Array.from(
+          { length: 51 },
+          () => admitted.examplesJson[1],
+        ),
+      }),
+      bad({
+        examplesJson: [{ ...admitted.examplesJson[1], note: "Wrong stage" }],
+      }),
+      bad({
+        examplesJson: [
+          {
+            judgeVerdict: null,
+            kind: "reject",
+            outcome: "rejected",
+            quickPicks: [],
+            profile: {},
+          },
+        ],
+      }),
+      bad({ examplesJson: [{ ...admitted.examplesJson[1], kind: "other" }] }),
+      bad({
+        examplesJson: [{ ...admitted.examplesJson[1], outcome: "maybe" }],
+      }),
+      bad({
+        examplesJson: [{ ...admitted.examplesJson[1], judgeVerdict: "great" }],
+      }),
+      bad({
+        examplesJson: [
+          { ...admitted.examplesJson[1], quickPicks: ["other_pick"] },
+        ],
+      }),
+      bad({ examplesJson: [{ kind: "reject", outcome: "rejected" }] }),
       bad({ rowsJson: [] }),
       bad({ rowsJson: Array.from({ length: 9 }, () => admitted.rowsJson[0]) }),
       bad({ rowsJson: [admitted.rowsJson[0], admitted.rowsJson[0]] }),

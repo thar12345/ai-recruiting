@@ -98,6 +98,7 @@ import type {
   AutonomousSourcingSearchWorkerPort,
   AutonomousSourcingSearchesPort,
   AutonomousSourcingExclusionPort,
+  AutonomousSourcingLearningRunWorkerPort,
   AutonomousSourcingLearningsPort,
   AutonomousSourcingTargetListPort,
   AutonomousSourcingTargetListBuildWorkerPort,
@@ -241,6 +242,7 @@ import {
 import { createAutonomousSourcingExclusionRepository } from "./autonomous-sourcing-exclusion-repository.ts";
 import { createAutonomousSourcingLearningsRepository } from "./autonomous-sourcing-learnings-repository.ts";
 import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./autonomous-sourcing-target-confirmation-repository.ts";
+import { createAutonomousSourcingLearningRunWorkerRepository } from "./autonomous-sourcing-learning-run-repository.ts";
 import { createAutonomousSourcingTargetListBuildWorkerRepository } from "./autonomous-sourcing-target-list-build-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
@@ -491,6 +493,7 @@ export interface Database
     AutonomousSourcingTargetListBuildWorkerPort,
     AutonomousSourcingTargetConfirmationWorkerPort,
     AutonomousSourcingExclusionPort,
+    AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
     AutonomousSourcingPersonaWorkerPort,
     AutonomousSourcingSearchWorkerPort,
@@ -1051,6 +1054,11 @@ export function createDatabase(
     );
   const autonomousSourcingTargetListBuild =
     createAutonomousSourcingTargetListBuildWorkerRepository(
+      executeMemberAccessQuery,
+      () => new RuntimeDatabaseError(),
+    );
+  const autonomousSourcingLearningRun =
+    createAutonomousSourcingLearningRunWorkerRepository(
       executeMemberAccessQuery,
       () => new RuntimeDatabaseError(),
     );
@@ -4574,6 +4582,90 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return autonomousSourcingTargetListBuild.deadLetterAutonomousSourcingTargetListBuild(
+        ...arguments_,
+      );
+    },
+    enqueueDueAutonomousSourcingLearningRuns: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["enqueueDueAutonomousSourcingLearningRuns"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.enqueueDueAutonomousSourcingLearningRuns(
+        ...arguments_,
+      );
+    },
+    claimAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["claimAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.claimAutonomousSourcingLearningRun(
+        ...arguments_,
+      );
+    },
+    beginAutonomousSourcingLearningAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["beginAutonomousSourcingLearningAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.beginAutonomousSourcingLearningAttempt(
+        ...arguments_,
+      );
+    },
+    recordAutonomousSourcingLearningAttempt: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["recordAutonomousSourcingLearningAttempt"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.recordAutonomousSourcingLearningAttempt(
+        ...arguments_,
+      );
+    },
+    completeAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["completeAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.completeAutonomousSourcingLearningRun(
+        ...arguments_,
+      );
+    },
+    failAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["failAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.failAutonomousSourcingLearningRun(
+        ...arguments_,
+      );
+    },
+    deadLetterAutonomousSourcingLearningRun: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingLearningRunWorkerPort["deadLetterAutonomousSourcingLearningRun"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return autonomousSourcingLearningRun.deadLetterAutonomousSourcingLearningRun(
         ...arguments_,
       );
     },
