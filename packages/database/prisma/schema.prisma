@@ -817,6 +817,9 @@ model autonomous_sourcing_policy_versions {
   company_drop_max_approval_percent     Int                                     @default(10) @db.SmallInt
   persona_rewrite_min_rejects           Int                                     @default(3) @db.SmallInt
   persona_rewrite_share_percent         Int                                     @default(50) @db.SmallInt
+  pause_queue_undecided_max             Int                                     @default(150) @db.SmallInt
+  pause_low_approval_max_percent        Int                                     @default(5) @db.SmallInt
+  pause_low_approval_min_decisions      Int                                     @default(10) @db.SmallInt
   autonomous_sourcing_cycles            autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs     autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions autonomous_sourcing_learning_versions[]
@@ -939,6 +942,8 @@ model autonomous_sourcing_settings {
   lock_version                 BigInt    @default(0)
   created_at                   DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                   DateTime  @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  pause_override_reason        String?
+  pause_override_cycle_number  Int?
   members                      members   @relation(fields: [enabled_changed_by_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_settings_member_fkey")
   roles                        roles     @relation(fields: [role_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_settings_role_fkey")
 
