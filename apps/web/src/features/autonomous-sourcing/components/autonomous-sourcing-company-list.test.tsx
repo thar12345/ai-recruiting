@@ -46,6 +46,7 @@ function company(
 ): AutonomousSourcingListedCompanyView {
   return {
     addedByMember: false,
+    approval: { approvedCount: 0, decidedCount: 0, pinnedBelowBar: false },
     domain: "aurora.example.test",
     excludedBy: null,
     lockVersion: 0,
@@ -65,6 +66,7 @@ function ready(
   return {
     status: "ready",
     view: {
+      approvalRule: { maxApprovalPercent: 10, minDecisions: 10 },
       buildPanel: {
         build: null,
         refresh: { allowed: true, blocker: null },
@@ -156,7 +158,7 @@ describe("AutonomousSourcingCompanyList", () => {
       `Aurora Pay${copy.badges.pinned}aurora.example.test`,
       `${copy.groups.mentioned}${copy.groups.recommended}`,
       `${copy.groups.mentioned}: Aurora Pay, payments${copy.groups.recommended}: Recommended for payments depth`,
-      "Searched in cycle 2: 12 profiles found.",
+      `Searched in cycle 2: 12 profiles found.${copy.approval.none}`,
       "",
     ]);
     expect(rows[1]).toEqual([
@@ -164,11 +166,11 @@ describe("AutonomousSourcingCompanyList", () => {
       `Borealis Bank${copy.noWebsite}`,
       copy.groups.market,
       "Hiring in London",
-      copy.status.notSearched,
+      `${copy.status.notSearched}${copy.approval.none}`,
       "",
     ]);
     expect(rows[2]?.[4]).toBe(
-      `Not identified. It won't be searched. ${copy.reasons.no_match}`,
+      `Not identified. It won't be searched. ${copy.reasons.no_match}${copy.approval.none}`,
     );
   });
 
@@ -797,5 +799,110 @@ describe("AutonomousSourcingCompanyList", () => {
       expect(screen.queryByRole("heading", { name: section.title })).toBeNull();
       expect(screen.queryByText(section.none)).toBeNull();
     });
+  });
+});
+
+describe("each company's approval", () => {
+  const rate = (approved: number, decided: number) => ({
+    approvedCount: approved,
+    decidedCount: decided,
+    pinnedBelowBar: false,
+  });
+
+  it("says how many decisions a company has approved, as text beside its status", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [
+            company({ approval: rate(3, 8) }),
+            company({
+              approval: rate(0, 0),
+              name: "Quill Data",
+              position: 2,
+              targetCompanyId: id(2),
+            }),
+          ],
+        })}
+      />,
+    );
+
+    const [first, second] = rowsOf();
+    expect(within(first!).getByText("3 of 8 approved (37.5%).")).toBeVisible();
+    expect(within(second!).getByText(copy.approval.none)).toBeVisible();
+  });
+
+  it("states the drop bar once above the list, with the policy's numbers", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          approvalRule: { maxApprovalPercent: 20, minDecisions: 6 },
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Inside a group, companies whose people you approve more often come first. A company that isn't pinned is dropped once it has 6 decisions and under 20% of them are approvals. People the AI rejected aren't counted.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("words why a company was dropped, with the bar and its own decision count, and says how to bring it back", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [
+            company({
+              approval: rate(0, 12),
+              status: { ...noStatus, key: "droppedLowApproval" },
+            }),
+          ],
+        })}
+      />,
+    );
+
+    const row = rowsOf()[0]!;
+    expect(
+      within(row).getByText(
+        "Dropped: under 10% approved after 12 decisions. It won't be searched. Pin it to search it again.",
+      ),
+    ).toBeVisible();
+    expect(within(row).queryByText(/Not identified/u)).toBeNull();
+    expect(within(row).getByText("0 of 12 approved (0%).")).toBeVisible();
+  });
+
+  it("tells a pinned company below the bar that it is searched anyway", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [
+            company({
+              approval: {
+                approvedCount: 0,
+                decidedCount: 10,
+                pinnedBelowBar: true,
+              },
+              pinned: true,
+            }),
+            company({
+              approval: rate(0, 10),
+              name: "Quill Data",
+              position: 2,
+              targetCompanyId: id(2),
+            }),
+          ],
+        })}
+      />,
+    );
+
+    const [pinned, other] = rowsOf();
+    expect(
+      within(pinned!).getByText(copy.approval.pinnedBelowBar),
+    ).toBeVisible();
+    expect(within(other!).queryByText(copy.approval.pinnedBelowBar)).toBeNull();
   });
 });

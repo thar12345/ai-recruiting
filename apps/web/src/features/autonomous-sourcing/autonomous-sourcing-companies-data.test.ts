@@ -29,7 +29,9 @@ const actor = {
   id: "00000000-0000-4000-8000-000000000101",
 };
 const roleId = "00000000-0000-4000-8000-000000000201";
+const approvalRule = { maxApprovalPercent: 10, minDecisions: 10 };
 const view = {
+  approvalRule,
   companies: [],
   cycleNumber: null,
   enabled: true,
@@ -95,6 +97,7 @@ describe("loadAutonomousSourcingCompaniesData", () => {
     await expect(loadAutonomousSourcingCompaniesData(roleId)).resolves.toEqual({
       status: "ready",
       view: {
+        approvalRule,
         buildPanel: {
           build: null,
           refresh: { allowed: true, blocker: null },
@@ -155,6 +158,7 @@ describe("loadAutonomousSourcingCompaniesData", () => {
         ...view,
         companies: [
           {
+            approval: { approvedCount: 0, decidedCount: 0 },
             domain: null,
             excluded: false,
             identified: false,

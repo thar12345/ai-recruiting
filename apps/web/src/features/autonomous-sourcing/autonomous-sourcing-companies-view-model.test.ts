@@ -22,6 +22,7 @@ function company(
   overrides: Partial<AutonomousSourcingTargetListCompany> = {},
 ): AutonomousSourcingTargetListCompany {
   return {
+    approval: { approvedCount: 0, decidedCount: 0 },
     domain: "aurora.example.test",
     excluded: false,
     identified: true,
@@ -43,6 +44,7 @@ function listView(
   overrides: Partial<AutonomousSourcingTargetListView> = {},
 ): AutonomousSourcingTargetListView {
   return {
+    approvalRule: { maxApprovalPercent: 10, minDecisions: 10 },
     companies,
     cycleNumber: 2,
     enabled: true,
@@ -181,6 +183,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
       listView([company()], { pauseReason: "queue_full" }),
     );
     expect(Object.keys(projected).sort()).toEqual([
+      "approvalRule",
       "buildPanel",
       "companies",
       "cycleNumber",
@@ -240,6 +243,30 @@ describe("toAutonomousSourcingCompaniesView", () => {
         ).toEqual({ ...empty, key: "notIdentified", reason: "no_match" });
       },
     );
+
+    it("reads a company dropped for low approval as its own status, not as not identified", () => {
+      expect(
+        statusOf(
+          company({
+            approval: { approvedCount: 0, decidedCount: 10 },
+            status: "dropped",
+            statusReason: "low_approval",
+          }),
+        ),
+      ).toEqual({ ...empty, key: "droppedLowApproval" });
+    });
+
+    it("reads a removed or excluded company as that even when it was dropped for low approval", () => {
+      expect(
+        statusOf(
+          company({
+            excluded: true,
+            status: "dropped",
+            statusReason: "low_approval",
+          }),
+        ),
+      ).toEqual({ ...empty, key: "removed" });
+    });
 
     it("keeps a not identified company's missing reason as null", () => {
       expect(
@@ -556,6 +583,64 @@ describe("a company a Member added", () => {
     expect(projected.companies).toHaveLength(1);
   });
 
+  describe("approval", () => {
+    const projectOne = (value: AutonomousSourcingTargetListCompany) =>
+      toAutonomousSourcingCompaniesView(listView([value])).companies[0]!;
+
+    it("carries the counts and the drop rule the policy sets", () => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView(
+          [company({ approval: { approvedCount: 3, decidedCount: 8 } })],
+          { approvalRule: { maxApprovalPercent: 20, minDecisions: 5 } },
+        ),
+      );
+      expect(projected.companies[0]?.approval).toEqual({
+        approvedCount: 3,
+        decidedCount: 8,
+        pinnedBelowBar: false,
+      });
+      expect(projected.approvalRule).toEqual({
+        maxApprovalPercent: 20,
+        minDecisions: 5,
+      });
+    });
+
+    it("flags a pinned company below the bar, and neither an unpinned one nor a pinned one at the bar", () => {
+      expect(
+        projectOne(
+          company({
+            approval: { approvedCount: 0, decidedCount: 10 },
+            pinned: true,
+          }),
+        ).approval.pinnedBelowBar,
+      ).toBe(true);
+      expect(
+        projectOne(
+          company({
+            approval: { approvedCount: 0, decidedCount: 10 },
+            pinned: false,
+          }),
+        ).approval.pinnedBelowBar,
+      ).toBe(false);
+      expect(
+        projectOne(
+          company({
+            approval: { approvedCount: 1, decidedCount: 10 },
+            pinned: true,
+          }),
+        ).approval.pinnedBelowBar,
+      ).toBe(false);
+      expect(
+        projectOne(
+          company({
+            approval: { approvedCount: 0, decidedCount: 9 },
+            pinned: true,
+          }),
+        ).approval.pinnedBelowBar,
+      ).toBe(false);
+    });
+  });
+
   describe("addedCompanyOutcomeOf", () => {
     const outcome = (value: AutonomousSourcingTargetListCompany) =>
       addedCompanyOutcomeOf(view(value));
@@ -582,6 +667,18 @@ describe("a company a Member added", () => {
           }),
         ),
       ).toBe(expected);
+    });
+
+    it("is confirmed for a company the engine dropped for low approval, because its check succeeded", () => {
+      expect(
+        outcome(
+          member({
+            identified: true,
+            status: "dropped",
+            statusReason: "low_approval",
+          }),
+        ),
+      ).toBe("confirmed");
     });
 
     it("is confirmed once the company can be searched, whatever its search did", () => {

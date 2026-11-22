@@ -28,6 +28,7 @@ function row(
 ): AutonomousSourcingListedCompanyView {
   return {
     addedByMember: true,
+    approval: { approvedCount: 0, decidedCount: 0, pinnedBelowBar: false },
     domain: "stripe.example.test",
     excludedBy: null,
     lockVersion: 0,

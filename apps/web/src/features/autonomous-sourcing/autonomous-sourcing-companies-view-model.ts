@@ -1,10 +1,12 @@
 import type {
   AutonomousSourcingExclusionsView,
   AutonomousSourcingTargetListBuildView,
+  AutonomousSourcingTargetListApprovalRule,
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
   LoadAutonomousSourcingTargetListBuildPortResult,
 } from "@provena/application";
+import { isAutonomousSourcingCompanyLowApproval } from "@provena/domain";
 
 import type {
   AutonomousSourcingAddedCompanyOutcomeKey,
@@ -34,11 +36,16 @@ function statusOf(
   if (excludedBy !== null) {
     return Object.freeze({ ...base, key: "excludedByRule" });
   }
+  // The list read refuses this reason on any status but dropped.
+  const reason = company.statusReason;
+  if (reason === "low_approval") {
+    return Object.freeze({ ...base, key: "droppedLowApproval" });
+  }
   if (company.status === "not_found" || company.status === "dropped") {
     return Object.freeze({
       ...base,
       key: "notIdentified",
-      reason: company.statusReason,
+      reason,
     });
   }
   if (company.status === "pending_lookup") {
@@ -75,9 +82,26 @@ function statusOf(
 function toCompanyView(
   company: AutonomousSourcingTargetListCompany,
   excludedBy: AutonomousSourcingCompanyExclusionView | null,
+  rule: AutonomousSourcingTargetListApprovalRule,
 ): AutonomousSourcingListedCompanyView {
   return Object.freeze({
     addedByMember: company.sources.some((source) => source.group === "member"),
+    approval: Object.freeze({
+      approvedCount: company.approval.approvedCount,
+      decidedCount: company.approval.decidedCount,
+      // The drop rule with the pin exemption left out: a pinned company this
+      // would drop is searched anyway, and the row says so.
+      pinnedBelowBar:
+        company.pinned &&
+        isAutonomousSourcingCompanyLowApproval(
+          {
+            approved: company.approval.approvedCount,
+            decided: company.approval.decidedCount,
+          },
+          rule,
+          false,
+        ),
+    }),
     domain: company.domain,
     excludedBy,
     lockVersion: company.lockVersion,
@@ -110,6 +134,10 @@ export function addedCompanyOutcomeOf(
   switch (company.status.key) {
     case "awaitingLookup":
       return "pending";
+    // The company was identified and searched; the engine only stopped searching
+    // it, so the Member's check of it succeeded.
+    case "droppedLowApproval":
+      return "confirmed";
     case "notIdentified":
       switch (company.status.reason) {
         case "no_match":
@@ -204,10 +232,18 @@ export function toAutonomousSourcingCompaniesView(
   const excludedBy = exclusionsByCompany(exclusions);
   const buildPanel = toAutonomousSourcingBuildPanelView(buildRead);
   return Object.freeze({
+    approvalRule: Object.freeze({
+      maxApprovalPercent: view.approvalRule.maxApprovalPercent,
+      minDecisions: view.approvalRule.minDecisions,
+    }),
     buildPanel,
     companies: Object.freeze(
       view.companies.map((company) =>
-        toCompanyView(company, excludedBy.get(company.targetCompanyId) ?? null),
+        toCompanyView(
+          company,
+          excludedBy.get(company.targetCompanyId) ?? null,
+          view.approvalRule,
+        ),
       ),
     ),
     cycleNumber: view.cycleNumber,

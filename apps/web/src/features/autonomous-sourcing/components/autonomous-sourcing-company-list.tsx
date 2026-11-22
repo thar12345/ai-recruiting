@@ -24,6 +24,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type {
+  AutonomousSourcingCompaniesApprovalRuleView,
   AutonomousSourcingCompaniesEmptyKey,
   AutonomousSourcingCompaniesState,
   AutonomousSourcingListedCompanyView,
@@ -38,7 +39,11 @@ import { AutonomousSourcingTargetListBuildStatus } from "./autonomous-sourcing-t
 
 function Status({
   company,
-}: Readonly<{ company: AutonomousSourcingListedCompanyView }>) {
+  rule,
+}: Readonly<{
+  company: AutonomousSourcingListedCompanyView;
+  rule: AutonomousSourcingCompaniesApprovalRuleView;
+}>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
   const { status } = company;
   // The reason a rule excludes a company: the Member's own words when they gave
@@ -51,6 +56,11 @@ function Status({
         ? t(`exclusions.reasons.${excludedBy.kind}`)
         : t("exclusions.note", { note: excludedBy.note });
   switch (status.key) {
+    case "droppedLowApproval":
+      return t("status.droppedLowApproval", {
+        decided: company.approval.decidedCount,
+        percent: rule.maxApprovalPercent,
+      });
     case "notIdentified":
       return t("status.notIdentified", {
         reason: company.addedByMember
@@ -74,6 +84,36 @@ function Status({
     default:
       return t(`status.${status.key}`);
   }
+}
+
+/**
+ * How many of the results the Members decided for this company they approved, and
+ * for a pinned company below the drop bar, that it is searched anyway. Text, so no
+ * meaning rests on colour.
+ */
+function Approval({
+  company,
+}: Readonly<{ company: AutonomousSourcingListedCompanyView }>) {
+  const t = useTranslations("Product.AutonomousSourcing.role.companies");
+  const { approvedCount, decidedCount, pinnedBelowBar } = company.approval;
+  return (
+    <>
+      <span className="type-caption text-muted-foreground">
+        {decidedCount === 0
+          ? t("approval.none")
+          : t("approval.rate", {
+              approved: approvedCount,
+              decided: decidedCount,
+              percent: approvedCount / decidedCount,
+            })}
+      </span>
+      {pinnedBelowBar ? (
+        <span className="type-caption text-muted-foreground">
+          {t("approval.pinnedBelowBar")}
+        </span>
+      ) : null}
+    </>
+  );
 }
 
 function Groups({
@@ -123,7 +163,11 @@ function Reasons({
 
 function Rows({
   companies,
-}: Readonly<{ companies: readonly AutonomousSourcingListedCompanyView[] }>) {
+  rule,
+}: Readonly<{
+  companies: readonly AutonomousSourcingListedCompanyView[];
+  rule: AutonomousSourcingCompaniesApprovalRuleView;
+}>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
   return (
     <Table scrollRegionLabel={t("tableLabel")}>
@@ -169,7 +213,12 @@ function Rows({
               <Reasons company={company} />
             </TableCell>
             <TableCell className="align-top whitespace-normal">
-              <Status company={company} />
+              <div className="flex flex-col gap-1">
+                <span>
+                  <Status company={company} rule={rule} />
+                </span>
+                <Approval company={company} />
+              </div>
             </TableCell>
             <TableCell className="align-top">
               <AutonomousSourcingCompanyRowMenu company={company} />
@@ -247,8 +296,15 @@ export function AutonomousSourcingCompanyList({
     );
   }
 
-  const { buildPanel, companies, emptyKey, enabled, exclusions, truncated } =
-    state.view;
+  const {
+    approvalRule,
+    buildPanel,
+    companies,
+    emptyKey,
+    enabled,
+    exclusions,
+    truncated,
+  } = state.view;
   const building =
     buildPanel.status === "loaded" && buildPanel.build?.key === "running";
   const checking = companies.some(
@@ -277,6 +333,12 @@ export function AutonomousSourcingCompanyList({
       ) : (
         <div className="flex flex-col gap-4">
           <p className="type-body text-muted-foreground">{t("description")}</p>
+          <p className="type-body text-muted-foreground">
+            {t("approvalNote", {
+              decided: approvalRule.minDecisions,
+              percent: approvalRule.maxApprovalPercent,
+            })}
+          </p>
           {enabled ? null : (
             <Alert>
               <PowerOffIcon aria-hidden="true" />
@@ -285,7 +347,7 @@ export function AutonomousSourcingCompanyList({
             </Alert>
           )}
           <div className="rounded-lg border bg-card">
-            <Rows companies={companies} />
+            <Rows companies={companies} rule={approvalRule} />
           </div>
           {truncated ? (
             <p className="type-body text-muted-foreground">

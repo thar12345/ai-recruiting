@@ -5340,6 +5340,7 @@
         },
         "companies": {
           "description": "Every company the engine plans to search for this Role, in the order it takes them.",
+          "approvalNote": "Inside a group, companies whose people you approve more often come first. A company that isn't pinned is dropped once it has {decided, number} decisions and under {percent, number}% of them are approvals. People the AI rejected aren't counted.",
           "tableLabel": "Target companies in the order they are searched",
           "columns": {
             "position": "Order",
@@ -5375,7 +5376,13 @@
             "searching": "Searching now, in cycle {cycle, number, integer}.",
             "searched": "Searched in cycle {cycle, number, integer}: {profiles, plural, =0 {no profiles found} one {# profile found} other {# profiles found}}.",
             "searchFailed": "The last search, in cycle {cycle, number, integer}, didn't finish. The next cycle tries again.",
-            "excludedByRule": "Excluded. It won't be looked up, planned or searched. {reason}"
+            "excludedByRule": "Excluded. It won't be looked up, planned or searched. {reason}",
+            "droppedLowApproval": "Dropped: under {percent, number}% approved after {decided, number} decisions. It won't be searched. Pin it to search it again."
+          },
+          "approval": {
+            "none": "No decisions yet.",
+            "rate": "{approved, number} of {decided, number} approved ({percent, number, percent}).",
+            "pinnedBelowBar": "Pinned, so it is searched despite low approval."
           },
           "empty": {
             "title": "No companies yet",

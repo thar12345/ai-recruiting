@@ -52,6 +52,7 @@ function company(
 ): AutonomousSourcingListedCompanyView {
   return {
     addedByMember: false,
+    approval: { approvedCount: 0, decidedCount: 0, pinnedBelowBar: false },
     domain: "aurora.example.test",
     excludedBy: null,
     lockVersion: 4,

@@ -15,13 +15,15 @@ import type {
 
 /**
  * How a company reads in the list. The first that applies wins: a company a
- * Member removed, then one an exclusion covers, then one the provider could not
- * identify, then one still waiting for its lookup, then what its newest search
+ * Member removed, then one an exclusion covers, then one the engine dropped
+ * because the Members approved too few of its people, then one the provider could
+ * not identify, then one still waiting for its lookup, then what its newest search
  * did.
  */
 export type AutonomousSourcingCompanyStatusKey =
   | "removed"
   | "excludedByRule"
+  | "droppedLowApproval"
   | "notIdentified"
   | "awaitingLookup"
   | "notSearched"
@@ -32,11 +34,34 @@ export type AutonomousSourcingCompanyStatusKey =
 export type AutonomousSourcingCompanyStatusView = Readonly<{
   key: AutonomousSourcingCompanyStatusKey;
   /** Why the provider could not identify the company; set for `notIdentified` only. */
-  reason: AutonomousSourcingTargetStatusReason | null;
+  reason: Exclude<AutonomousSourcingTargetStatusReason, "low_approval"> | null;
   /** The cycle of the newest search; set for `searching`, `searched` and `searchFailed`. */
   cycleNumber: number | null;
   /** Set for `searched` only. */
   profilesFound: number | null;
+}>;
+
+/**
+ * What the Members' decisions say about a company: how many of the results its
+ * searches found they decided, and how many they approved. The reject sample is
+ * not counted.
+ */
+export type AutonomousSourcingCompanyApprovalView = Readonly<{
+  decidedCount: number;
+  approvedCount: number;
+  /**
+   * A Member pinned the company, so it is searched although its approval is below
+   * the bar that drops a company that is not pinned.
+   */
+  pinnedBelowBar: boolean;
+}>;
+
+/** The bar below which the engine drops a company that is not pinned. */
+export type AutonomousSourcingCompaniesApprovalRuleView = Readonly<{
+  /** The fewest decisions before a company can be dropped. */
+  minDecisions: number;
+  /** A company is dropped when under this share of its decisions are approvals. */
+  maxApprovalPercent: number;
 }>;
 
 /** One group that listed the company, and the words that say why. */
@@ -54,6 +79,7 @@ export type AutonomousSourcingListedCompanyView = Readonly<{
   name: string;
   domain: string | null;
   pinned: boolean;
+  approval: AutonomousSourcingCompanyApprovalView;
   /** A Member removed it: it stays listed, last, and can be restored. */
   removed: boolean;
   /**
@@ -152,6 +178,8 @@ export type AutonomousSourcingCompaniesView = Readonly<{
   /** Null when there are companies to list. */
   emptyKey: AutonomousSourcingCompaniesEmptyKey | null;
   companies: readonly AutonomousSourcingListedCompanyView[];
+  /** What drops a company the Members keep rejecting, as the policy sets it. */
+  approvalRule: AutonomousSourcingCompaniesApprovalRuleView;
   /** True when more companies qualified than the page lists. */
   truncated: boolean;
   /** The Role's exclusion list, shown whether or not any company is listed. */
