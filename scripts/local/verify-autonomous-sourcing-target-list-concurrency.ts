@@ -8,7 +8,8 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * Proves, with real sessions, the races of editing a target company and of the
  * Role exclusion list: two Members editing one company from the same page, a
  * removal and a worker marking the company's search dispatched in either order, a
- * removal and the search stage planning its searches, an exclusion against the same
+ * removal and the search stage planning its searches, a pin against the persona
+ * plan that drops a company the Members keep rejecting, an exclusion against the same
  * worker doors and the lookup, and two Members excluding one name. It also proves
  * the races of a Member adding a company: two Members adding one name, a removal
  * against the check's begin door, and the check's begin door against a second claim of
@@ -135,7 +136,7 @@ async function createCycle(
   owner: Client,
   world: World,
   label: string,
-  stage: "personas" | "lookups" = "personas",
+  stage: "personas" | "lookups" | "plan" = "personas",
 ): Promise<Cycle> {
   const roleId = randomUUID();
   const brain = randomUUID();
@@ -220,6 +221,21 @@ async function createCycle(
       where role_id=$1::uuid and status='pending_lookup'`,
     [roleId, label],
   );
+  if (stage === "plan") {
+    // The persona stage has not claimed the cycle: its companies are queued and
+    // nothing is planned yet.
+    const queued = await owner.query<{ id: string }>(
+      "select id from app.autonomous_sourcing_target_companies where role_id=$1::uuid order by rank",
+      [roleId],
+    );
+    await owner.query("commit");
+    return {
+      claimToken,
+      cycleId,
+      roleId,
+      targets: queued.rows.map((row) => row.id),
+    };
+  }
   await owner.query(
     "update app.autonomous_sourcing_cycles set personas_planned_at=pg_catalog.now() where id=$1::uuid",
     [cycleId],
@@ -569,6 +585,220 @@ async function planningRace(
     [target],
   );
   assert.equal(planned.rows[0]?.planned, 0);
+}
+
+/**
+ * The Members have rejected ten people of the first company and approved none, so
+ * the persona plan drops it unless a Member pinned it first. The rejections are what
+ * the review doors would have stored: a person, a profile, a judged result and a
+ * rejecting decision each.
+ */
+async function seedRejections(
+  owner: Client,
+  world: World,
+  cycle: Cycle,
+  target: string,
+) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  const company = await owner.query<{ provider: string }>(
+    "select provider_company_id as provider from app.autonomous_sourcing_target_companies where id=$1::uuid",
+    [target],
+  );
+  const persona = randomUUID();
+  await owner.query(
+    `insert into app.autonomous_sourcing_persona_versions(id,role_id,target_company_id,version_number,origin,schema_version,persona_json,rationale,created_by_member_id,role_brain_version_id)
+     select $1::uuid,$2::uuid,$3::uuid,1,'human_edit',1,
+       pg_catalog.jsonb_build_object('schemaVersion',1,
+         'company',pg_catalog.jsonb_build_object('targetCompanyId',$3::uuid,'providerCompanyId',$4::text),
+         'employment','current','titles',pg_catalog.jsonb_build_array('Staff Engineer'),
+         'locations','[]'::jsonb,'experienceYears',pg_catalog.jsonb_build_object('min',0,'max',null),
+         'minTenureMonths',0,'education',null,'sourceGroup','mentioned','rationale','Synthetic persona.'),
+       'Synthetic persona.',$5::uuid,brain_row.latest_approved_version_id
+     from app.role_brains as brain_row where brain_row.role_id=$2::uuid`,
+    [
+      persona,
+      cycle.roleId,
+      target,
+      company.rows[0]?.provider,
+      world.first.member,
+    ],
+  );
+  const search = randomUUID();
+  await owner.query(
+    `insert into app.autonomous_sourcing_searches(id,role_id,cycle_id,target_company_id,persona_version_id)
+     values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid)`,
+    [search, cycle.roleId, cycle.cycleId, target, persona],
+  );
+  for (let index = 0; index < 10; index += 1) {
+    const person = randomUUID();
+    const snapshot = randomUUID();
+    const result = randomUUID();
+    const batch = randomUUID();
+    await owner.query(
+      "insert into app.people(id,full_name) values($1::uuid,$2)",
+      [person, `Synthetic Rejected ${person}`],
+    );
+    await owner.query(
+      `insert into app.person_profile_snapshots(id,person_id,profile_schema_version,full_name,profile_json,content_checksum,observed_at)
+       values($1::uuid,$2::uuid,5,$3,pg_catalog.jsonb_build_object('schemaVersion',5,'profileText','Led card payment systems.'),$4,pg_catalog.now())`,
+      [snapshot, person, `Synthetic Rejected ${person}`, `pin-plan-${person}`],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_results(id,role_id,person_id,profile_snapshot_id,first_cycle_id,search_id,target_company_id,status)
+       values($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6::uuid,$7::uuid,'queued')`,
+      [result, cycle.roleId, person, snapshot, cycle.cycleId, search, target],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_judgement_batches(id,role_id,cycle_id,batch_index,status,result_ids,attempt_count,settled_at)
+       select $1::uuid,$2::uuid,$3::uuid,coalesce(max(batch_row.batch_index),-1)+1,'persisted',array[$4::uuid],1,pg_catalog.now()
+       from app.autonomous_sourcing_judgement_batches as batch_row where batch_row.cycle_id=$3::uuid`,
+      [batch, cycle.roleId, cycle.cycleId, result],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_judgements(role_id,result_id,cycle_id,batch_id,attempt,status,verdict,model_verdict,must_have_readings_json,anti_patterns_json,reason,prompt_version_id,role_brain_version_id,profile_snapshot_id,projection_version)
+       select $1::uuid,$2::uuid,$3::uuid,$4::uuid,1,'judged','strong','strong',
+         pg_catalog.jsonb_build_array(
+           pg_catalog.jsonb_build_object('stableKey','must_have:1','modelReading','met','reading','met','evidence','Led card payment systems.')),
+         '[]'::jsonb,'The profile fits the role.',prompt_row.id,brain_row.latest_approved_version_id,$5::uuid,1
+       from app.ai_prompt_versions as prompt_row, app.role_brains as brain_row
+       where prompt_row.capability='autonomous_sourcing_judgement' and brain_row.role_id=$1::uuid`,
+      [cycle.roleId, result, cycle.cycleId, batch, snapshot],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_review_decisions(role_id,result_id,person_id,cycle_id,decision,quick_picks,judge_verdict,decided_by_member_id,judgement_id)
+       select $1::uuid,$2::uuid,$3::uuid,$4::uuid,'rejected',array['wrong_level'],'strong',$5::uuid,judgement_row.id
+       from app.autonomous_sourcing_judgements as judgement_row where judgement_row.result_id=$2::uuid`,
+      [cycle.roleId, result, person, cycle.cycleId, world.first.member],
+    );
+  }
+  await owner.query("commit");
+}
+
+async function statusOf(owner: Client, targetId: string) {
+  const state = await as<{ status: string; reason: string | null }>(
+    owner,
+    "provena_migrator",
+    "select status, status_reason as reason from app.autonomous_sourcing_target_companies where id=$1::uuid",
+    [targetId],
+  );
+  return state.rows[0];
+}
+
+const personaClaimSql =
+  "select outcome from private.claim_autonomous_sourcing_persona_stage($1::uuid)";
+
+/**
+ * A pin and the persona plan both take the Role's open cycle first, so one of them
+ * decides before the other reads the company. The plan holds the cycle: the pin waits,
+ * then finds the company dropped and a stale lock version, and answers state_conflict,
+ * leaving the company dropped. The pin holds the cycle: the plan waits, then finds the
+ * company pinned and does not drop it, so it is planned.
+ */
+async function pinDuringPlanning(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const planned = await createCycle(owner, world, "pin-plan-drop", "plan");
+  const dropped = planned.targets[0]!;
+  await seedRejections(owner, world, planned, dropped);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const claimed = await first.query<{ outcome: string }>(personaClaimSql, [
+    planned.cycleId,
+  ]);
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+
+  await second.query("begin");
+  await second.query("set local role provena_web");
+  const waiting = second.query(
+    pinSql,
+    editArguments(world.second, planned, dropped, 0),
+  );
+  try {
+    await blocked(owner, secondPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const refused = await waiting;
+  await second.query("commit");
+  assert.equal(refused.rows[0]?.outcome, "state_conflict");
+  assert.deepEqual(await statusOf(owner, dropped), {
+    reason: "low_approval",
+    status: "dropped",
+  });
+  assert.deepEqual(await targetState(owner, dropped), {
+    lock: 1,
+    pinned: false,
+    removed: false,
+  });
+  const dropAudit = await as<{ rows: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as rows from app.audit_events where action='autonomous_sourcing.target_dropped' and resource_id=$1::uuid",
+    [dropped],
+  );
+  assert.equal(dropAudit.rows[0]?.rows, 1);
+
+  const pinnedFirst = await createCycle(owner, world, "pin-plan-keep", "plan");
+  const kept = pinnedFirst.targets[0]!;
+  await seedRejections(owner, world, pinnedFirst, kept);
+  const claimPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_web");
+  const pinned = await first.query(
+    pinSql,
+    editArguments(world.first, pinnedFirst, kept, 0),
+  );
+  assert.equal(pinned.rows[0]?.outcome, "pinned");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const planning = second.query<{ outcome: string }>(personaClaimSql, [
+    pinnedFirst.cycleId,
+  ]);
+  try {
+    await blocked(owner, claimPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await planning.catch(() => undefined);
+    throw error;
+  }
+  const claim = await planning;
+  await second.query("commit");
+  assert.equal(claim.rows[0]?.outcome, "claimed");
+  assert.deepEqual(await statusOf(owner, kept), {
+    reason: null,
+    status: "queued",
+  });
+  assert.deepEqual(await targetState(owner, kept), {
+    lock: 1,
+    pinned: true,
+    removed: false,
+  });
+  const keptPlanned = await as<{ planned: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as planned from app.autonomous_sourcing_cycle_personas where cycle_id=$1::uuid and target_company_id=$2::uuid and status='ready' and persona_reused",
+    [pinnedFirst.cycleId, kept],
+  );
+  assert.equal(keptPlanned.rows[0]?.planned, 1);
+  const keptAudit = await as<{ rows: number }>(
+    owner,
+    "provena_migrator",
+    "select pg_catalog.count(*)::integer as rows from app.audit_events where action='autonomous_sourcing.target_dropped' and resource_id=$1::uuid",
+    [kept],
+  );
+  assert.equal(keptAudit.rows[0]?.rows, 0);
 }
 
 /**
@@ -1452,6 +1682,7 @@ async function main() {
     await dispatchFirst(owner, first, second, world);
     await removeFirst(owner, first, second, world);
     await planningRace(owner, first, second, world);
+    await pinDuringPlanning(owner, first, second, world);
     await excludeAfterDispatch(owner, first, second, world);
     await excludeFirst(owner, first, second, world);
     await excludeBeforePlanning(owner, first, second, world);
