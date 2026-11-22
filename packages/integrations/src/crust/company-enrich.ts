@@ -162,7 +162,7 @@ function observation(entry: unknown): CompanyEnrichObservation | null {
   });
 }
 
-function projectObservations(
+export function projectCompanyEnrichObservations(
   entries: readonly unknown[],
   requested: readonly number[],
 ): readonly CompanyEnrichObservation[] | null {
@@ -320,7 +320,10 @@ export function createCrustCompanyEnrich(
         if (!Array.isArray(body)) {
           return Object.freeze({ creditsUsedMilli, results: [] });
         }
-        const projected = projectObservations(body, providerCompanyIds);
+        const projected = projectCompanyEnrichObservations(
+          body,
+          providerCompanyIds,
+        );
         return Object.freeze({ creditsUsedMilli, results: projected ?? [] });
       } catch (error) {
         void error;

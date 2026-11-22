@@ -87,6 +87,14 @@ export {
   type CrustCompanyCohortSearchRequest,
 } from "./company-cohort-search.ts";
 export {
+  createCrustCompanyHistoryProbe,
+  type CrustCompanyHistoryEndpointAccessOutcome,
+  type CrustCompanyHistoryFetchOutcome,
+  type CrustCompanyHistoryIdentifyOutcome,
+  type CrustCompanyHistoryProbeOptions,
+  type CrustCompanyHistoryProbePort,
+} from "./company-history-probe.ts";
+export {
   createCrustCompanyIdentify,
   crustCompanyIdentifyRequestSchema,
   crustCompanyIdentifyUrl,

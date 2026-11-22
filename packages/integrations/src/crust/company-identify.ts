@@ -54,7 +54,7 @@ const crustCompanyIdentifyResponseByteLimit = 8 * 1024 * 1024;
 const crustCompanyIdentifyTimeoutMaximumMs = 10_000;
 /** Below this, a fuzzy candidate is not offered to the model as groundable --
  * see the module comment for the probed evidence behind this bound. */
-const crustCompanyIdentifyConfidenceFloor = 0.8;
+export const crustCompanyIdentifyConfidenceFloor = 0.8;
 const crustCompanyIdentifyMatchesPerQuery = 3;
 
 export const crustCompanyIdentifyRequestSchema = z
@@ -216,10 +216,47 @@ export function parseCrustCompanyIdentifyResponse(
   return { ok: true, value: results };
 }
 
+/**
+ * What the manual company-history probe may learn about a named candidate
+ * without seeing its name: the projection above drops `industries`, so this is
+ * the only place its presence and size are observable.
+ */
+export type CrustCompanyIdentifyCandidateShape = Readonly<{
+  companyId: number;
+  confidence: number;
+  industryCount: number | null;
+}>;
+
+function candidateShapes(
+  body: unknown,
+): readonly CrustCompanyIdentifyCandidateShape[] {
+  const parsed = identifyResponseSchema.safeParse(body);
+  if (!parsed.success) return [];
+  return parsed.data.flatMap((entry) =>
+    entry.matches.flatMap((match) =>
+      usableMatchName(match) === null
+        ? []
+        : [
+            {
+              companyId: match.company_data.crustdata_company_id,
+              confidence: match.confidence_score,
+              industryCount:
+                match.company_data.basic_info.industries?.length ?? null,
+            },
+          ],
+    ),
+  );
+}
+
 export type CrustCompanyIdentifyOptions = Readonly<{
   apiKey: string | null;
   fetchApi: typeof fetch;
   now?: () => number;
+  /** Called once with every named candidate of an accepted answer. A throw
+   * here never changes the outcome. */
+  observeCandidates?: (
+    shapes: readonly CrustCompanyIdentifyCandidateShape[],
+  ) => void;
 }>;
 
 export type CrustCompanyIdentifyOutcome =
@@ -426,6 +463,11 @@ export function createCrustCompanyIdentify(
             dispatched: true,
             metadata: receiptMetadata,
           };
+        }
+        try {
+          options.observeCandidates?.(candidateShapes(body));
+        } catch {
+          // Observation cannot turn an accepted answer into a failure.
         }
         return {
           outcome: "accepted",

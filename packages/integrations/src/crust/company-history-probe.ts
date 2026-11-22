@@ -1,0 +1,428 @@
+import "server-only";
+
+import type { ContactEnrichmentDiscoveryErrorCode } from "@provena/application";
+
+import {
+  crustAccountHttpFailure,
+  crustAccountResponseByteLimit,
+  parseCrustCompanyHistoryEndpointGrants,
+  type CrustCompanyHistoryEndpointGrants,
+} from "./account-contract.ts";
+import {
+  projectCompanyEnrichObservations,
+  crustCompanyEnrichUrl,
+  type CompanyEnrichHeadcountPoint,
+} from "./company-enrich.ts";
+import { crustCompanyApiVersion } from "./company-facts.ts";
+import {
+  createCrustCompanyIdentify,
+  crustCompanyIdentifyConfidenceFloor,
+  type CrustCompanyIdentifyCandidateShape,
+} from "./company-identify.ts";
+import {
+  BodySizeLimitError,
+  DeadlineError,
+  MalformedBodyError,
+  readJson,
+} from "./http.ts";
+import { readCrustMetadata, readCrustReceiptMetadata } from "./metadata.ts";
+import {
+  crustProfessionalSearchHttpFailure,
+  type ProfessionalSearchCallContext,
+  type ProfessionalSearchErrorCode,
+} from "./professional-search-contract.ts";
+
+const accountEndpointsUrl = "https://api.crustdata.com/account/endpoints";
+const historyResponseByteLimit = 4 * 1024 * 1024;
+
+export type CrustCompanyHistoryProbeOptions = Readonly<{
+  apiKey: string | null;
+  fetchApi: typeof fetch;
+  now?: () => number;
+  random?: () => number;
+}>;
+
+export type CrustCompanyHistoryEndpointAccessOutcome =
+  | Readonly<{
+      outcome: "available";
+      httpStatus: number;
+      grants: CrustCompanyHistoryEndpointGrants;
+    }>
+  | Readonly<{
+      outcome: "failed";
+      errorCode:
+        ContactEnrichmentDiscoveryErrorCode | "provider_discovery_billed";
+      httpStatus: number | null;
+    }>;
+
+/** Reduced to counts and an id: no candidate name leaves this module. */
+export type CrustCompanyHistoryIdentifyOutcome = Readonly<{
+  outcome: "accepted" | "failed" | "ambiguous";
+  errorCode: ProfessionalSearchErrorCode | null;
+  httpStatus: number | null;
+  creditsUsedMilli: number | null;
+  /** Best confidence over every named candidate, floor or not. */
+  topConfidence: number | null;
+  candidatesAtOrAboveFloor: number;
+  /** Set only when exactly one named candidate reaches the floor. */
+  resolvedCompanyId: number | null;
+  industriesPresent: boolean | null;
+  industryCount: number | null;
+}>;
+
+export type CrustCompanyHistoryFetchOutcome = Readonly<{
+  outcome: "accepted" | "failed" | "ambiguous";
+  errorCode:
+    ProfessionalSearchErrorCode | "provider_endpoint_unavailable" | null;
+  /** False only when no request left this process. */
+  dispatched: boolean;
+  httpStatus: number | null;
+  creditsUsedMilli: number | null;
+  envelopeAccepted: boolean;
+  points: readonly CompanyEnrichHeadcountPoint[];
+}>;
+
+export interface CrustCompanyHistoryProbePort {
+  readonly readEndpointAccess: (
+    context: ProfessionalSearchCallContext,
+  ) => Promise<CrustCompanyHistoryEndpointAccessOutcome>;
+  readonly identify: (
+    name: string,
+    context: ProfessionalSearchCallContext,
+  ) => Promise<CrustCompanyHistoryIdentifyOutcome>;
+  readonly fetchHistory: (
+    providerCompanyId: number,
+    context: ProfessionalSearchCallContext,
+  ) => Promise<CrustCompanyHistoryFetchOutcome>;
+}
+
+function deadlineScope(
+  now: () => number,
+  context: ProfessionalSearchCallContext,
+  maximumMs: number,
+) {
+  const startedAt = now();
+  const supplied =
+    context.deadline instanceof Date ? context.deadline.valueOf() : Number.NaN;
+  const durationMs = Math.min(startedAt + maximumMs, supplied) - startedAt;
+  if (!Number.isFinite(startedAt) || !Number.isFinite(durationMs)) return null;
+  if (durationMs <= 0) return null;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new DeadlineError());
+    }, durationMs);
+  });
+  return {
+    controller,
+    timeout,
+    dispose: () => {
+      clearTimeout(timer);
+      controller.abort();
+    },
+  };
+}
+
+function isJson(response: Response): boolean {
+  const contentType = response.headers.get("content-type");
+  return (
+    contentType !== null &&
+    /^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/iu.test(contentType)
+  );
+}
+
+const unavailableProbe: CrustCompanyHistoryProbePort = Object.freeze({
+  readEndpointAccess: async () => ({
+    outcome: "failed" as const,
+    errorCode: "provider_not_configured" as const,
+    httpStatus: null,
+  }),
+  identify: async () => ({
+    outcome: "failed" as const,
+    errorCode: "provider_not_configured" as const,
+    httpStatus: null,
+    creditsUsedMilli: null,
+    topConfidence: null,
+    candidatesAtOrAboveFloor: 0,
+    resolvedCompanyId: null,
+    industriesPresent: null,
+    industryCount: null,
+  }),
+  fetchHistory: async () => ({
+    outcome: "failed" as const,
+    errorCode: "provider_not_configured" as const,
+    dispatched: false,
+    httpStatus: null,
+    creditsUsedMilli: null,
+    envelopeAccepted: false,
+    points: [],
+  }),
+});
+
+/**
+ * Manual proof surface for `scripts/providers/crustdata-probe.ts
+ * --company-history`: one free account read, one free identify and one paid
+ * `/company/enrich` for one id with `fields: ["headcount"]`, the exact body a
+ * backfill would send. It never retries, and unlike
+ * `createCrustCompanyEnrich` it keeps failed, ambiguous and malformed answers
+ * apart, because the operator must see which one happened before any repeat is
+ * authorised.
+ */
+export function createCrustCompanyHistoryProbe(
+  options: CrustCompanyHistoryProbeOptions,
+): CrustCompanyHistoryProbePort {
+  const apiKey = options.apiKey?.trim();
+  if (!apiKey) return unavailableProbe;
+  const now = options.now ?? Date.now;
+  const headers = {
+    Accept: "application/json",
+    Authorization: `Bearer ${apiKey}`,
+    "x-api-version": crustCompanyApiVersion,
+  };
+  const port: CrustCompanyHistoryProbePort = {
+    async readEndpointAccess(context) {
+      const scope = deadlineScope(now, context, 10_000);
+      if (scope === null)
+        return {
+          outcome: "failed",
+          errorCode: "provider_timeout",
+          httpStatus: null,
+        };
+      let httpStatus: number | null = null;
+      try {
+        const response = await Promise.race([
+          options.fetchApi(accountEndpointsUrl, {
+            cache: "no-store",
+            headers,
+            method: "GET",
+            redirect: "error",
+            signal: scope.controller.signal,
+          }),
+          scope.timeout,
+        ]);
+        httpStatus = response.status;
+        const observed = readCrustMetadata(response.headers, 0);
+        if (observed.creditsUsed !== null && observed.creditsUsed > 0) {
+          void response.body?.cancel().catch(() => undefined);
+          return {
+            outcome: "failed",
+            errorCode: "provider_discovery_billed",
+            httpStatus,
+          };
+        }
+        let body: unknown;
+        if (response.ok || response.status === 403) {
+          try {
+            body = await Promise.race([
+              readJson(
+                response,
+                scope.controller.signal,
+                crustAccountResponseByteLimit,
+              ),
+              scope.timeout,
+            ]);
+          } catch (error) {
+            if (response.ok) throw error;
+          }
+        } else {
+          void response.body?.cancel().catch(() => undefined);
+        }
+        const failure = crustAccountHttpFailure(response.status, body);
+        if (failure !== null)
+          return { outcome: "failed", errorCode: failure, httpStatus };
+        const grants = parseCrustCompanyHistoryEndpointGrants(body);
+        return grants.ok
+          ? { outcome: "available", httpStatus, grants: grants.value }
+          : { outcome: "failed", errorCode: grants.errorCode, httpStatus };
+      } catch (error) {
+        return {
+          outcome: "failed",
+          errorCode:
+            error instanceof MalformedBodyError
+              ? "provider_response_malformed"
+              : scope.controller.signal.aborted ||
+                  error instanceof DeadlineError
+                ? "provider_timeout"
+                : "provider_unavailable",
+          httpStatus,
+        };
+      } finally {
+        scope.dispose();
+      }
+    },
+
+    async identify(name, context) {
+      let httpStatus: number | null = null;
+      let shapes: readonly CrustCompanyIdentifyCandidateShape[] = [];
+      const identify = createCrustCompanyIdentify({
+        apiKey,
+        fetchApi: async (input, init) => {
+          const response = await options.fetchApi(input, init);
+          httpStatus = response.status;
+          return response;
+        },
+        now,
+        observeCandidates: (observed) => {
+          shapes = observed;
+        },
+      });
+      const result = await identify.identify([name], context);
+      const atOrAboveFloor = shapes.filter(
+        (shape) => shape.confidence >= crustCompanyIdentifyConfidenceFloor,
+      );
+      const only = atOrAboveFloor.length === 1 ? atOrAboveFloor[0] : undefined;
+      const groundable =
+        result.outcome === "accepted" ? (result.value[0]?.matches ?? []) : [];
+      const resolved =
+        only !== undefined &&
+        groundable.length === 1 &&
+        groundable[0]?.companyId === only.companyId
+          ? only
+          : undefined;
+      return {
+        outcome: result.outcome,
+        errorCode: result.outcome === "accepted" ? null : result.errorCode,
+        httpStatus,
+        creditsUsedMilli: result.metadata.creditsUsedMilli,
+        topConfidence:
+          shapes.length === 0
+            ? null
+            : Math.max(...shapes.map((shape) => shape.confidence)),
+        candidatesAtOrAboveFloor: atOrAboveFloor.length,
+        resolvedCompanyId: resolved?.companyId ?? null,
+        industriesPresent:
+          resolved === undefined ? null : resolved.industryCount !== null,
+        industryCount: resolved?.industryCount ?? null,
+      };
+    },
+
+    async fetchHistory(providerCompanyId, context) {
+      const refused = (
+        errorCode: "provider_invalid_request" | "provider_timeout",
+      ): CrustCompanyHistoryFetchOutcome => ({
+        outcome: "failed",
+        errorCode,
+        dispatched: false,
+        httpStatus: null,
+        creditsUsedMilli: null,
+        envelopeAccepted: false,
+        points: [],
+      });
+      if (!Number.isSafeInteger(providerCompanyId) || providerCompanyId <= 0)
+        return refused("provider_invalid_request");
+      const scope = deadlineScope(now, context, 30_000);
+      if (scope === null) return refused("provider_timeout");
+      const random = (options.random ?? Math.random)();
+      const jitterMs =
+        Number.isFinite(random) && random >= 0 && random < 1
+          ? Math.floor(random * 251)
+          : 0;
+      let httpStatus: number | null = null;
+      let creditsUsedMilli: number | null = null;
+      const ambiguous = (
+        errorCode: ProfessionalSearchErrorCode,
+      ): CrustCompanyHistoryFetchOutcome => ({
+        outcome: "ambiguous",
+        errorCode,
+        dispatched: true,
+        httpStatus,
+        creditsUsedMilli,
+        envelopeAccepted: false,
+        points: [],
+      });
+      try {
+        const response = await Promise.race([
+          options.fetchApi(crustCompanyEnrichUrl, {
+            body: JSON.stringify({
+              crustdata_company_ids: [providerCompanyId],
+              fields: ["headcount"],
+            }),
+            cache: "no-store",
+            headers: { ...headers, "Content-Type": "application/json" },
+            method: "POST",
+            redirect: "error",
+            signal: scope.controller.signal,
+          }),
+          scope.timeout,
+        ]);
+        httpStatus = response.status;
+        creditsUsedMilli = readCrustReceiptMetadata(
+          response.headers,
+          response.status,
+          jitterMs,
+        ).creditsUsedMilli;
+        if (!response.ok) {
+          let body: unknown;
+          if (response.status === 403) {
+            try {
+              body = await Promise.race([
+                readJson(
+                  response,
+                  scope.controller.signal,
+                  historyResponseByteLimit,
+                ),
+                scope.timeout,
+              ]);
+            } catch {
+              body = undefined;
+            }
+          } else {
+            void response.body?.cancel().catch(() => undefined);
+          }
+          return {
+            outcome: "failed",
+            errorCode:
+              response.status === 404 || response.status === 410
+                ? "provider_endpoint_unavailable"
+                : (crustProfessionalSearchHttpFailure(response.status, body) ??
+                  "provider_response_malformed"),
+            dispatched: true,
+            httpStatus,
+            creditsUsedMilli,
+            envelopeAccepted: false,
+            points: [],
+          };
+        }
+        if (!isJson(response)) {
+          void response.body?.cancel().catch(() => undefined);
+          return ambiguous("provider_response_malformed");
+        }
+        const body = await Promise.race([
+          readJson(response, scope.controller.signal, historyResponseByteLimit),
+          scope.timeout,
+        ]);
+        const projected = Array.isArray(body)
+          ? projectCompanyEnrichObservations(body, [providerCompanyId])
+          : null;
+        const observation = projected?.length === 1 ? projected[0] : undefined;
+        if (observation === undefined)
+          return ambiguous("provider_response_malformed");
+        return {
+          outcome: "accepted",
+          errorCode: null,
+          dispatched: true,
+          httpStatus,
+          creditsUsedMilli,
+          envelopeAccepted: true,
+          points: observation.history,
+        };
+      } catch (error) {
+        return ambiguous(
+          error instanceof BodySizeLimitError
+            ? "provider_response_oversized"
+            : error instanceof MalformedBodyError
+              ? "provider_response_malformed"
+              : scope.controller.signal.aborted ||
+                  error instanceof DeadlineError
+                ? "provider_timeout"
+                : "provider_unavailable",
+        );
+      } finally {
+        scope.dispose();
+      }
+    },
+  };
+  return Object.freeze(port);
+}
