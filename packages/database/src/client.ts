@@ -90,6 +90,7 @@ import type {
   SourcingAnalysisPort,
   SourcingWorkspacePort,
   RoleActivationPort,
+  AutonomousSourcingActivityPort,
   AutonomousSourcingAdvancePort,
   AutonomousSourcingAdvanceWorkerPort,
   AutonomousSourcingCyclePort,
@@ -243,6 +244,7 @@ import {
   createAutonomousSourcingPersonaWorkerRepository,
   createAutonomousSourcingSearchesRepository,
 } from "./autonomous-sourcing-persona-repository.ts";
+import { createAutonomousSourcingActivityRepository } from "./autonomous-sourcing-activity-repository.ts";
 import {
   createAutonomousSourcingAdvanceRepository,
   createAutonomousSourcingAdvanceWorkerRepository,
@@ -497,6 +499,7 @@ export interface Database
     SourcingWorkspacePort,
     RoleActivationPort,
     AutonomousSourcingPort,
+    AutonomousSourcingActivityPort,
     AutonomousSourcingAdvancePort,
     AutonomousSourcingAdvanceWorkerPort,
     AutonomousSourcingCyclePort,
@@ -1042,6 +1045,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const autonomousSourcingCycles = createAutonomousSourcingCycleRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const autonomousSourcingActivity = createAutonomousSourcingActivityRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4267,6 +4274,26 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return autonomousSourcingAdvance.resumeAutonomousSourcing(...arguments_);
+    },
+    loadAutonomousSourcingActivity: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingActivityPort["loadAutonomousSourcingActivity"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingActivity.loadAutonomousSourcingActivity(
+        ...arguments_,
+      );
+    },
+    setAutonomousSourcingMonthlyCap: async (
+      ...arguments_: Parameters<
+        AutonomousSourcingActivityPort["setAutonomousSourcingMonthlyCap"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return autonomousSourcingActivity.setAutonomousSourcingMonthlyCap(
+        ...arguments_,
+      );
     },
     listAutonomousSourcingRolesToAdvance: async (
       ...arguments_: Parameters<

@@ -796,6 +796,8 @@ function databaseHandle(
     setAutonomousSourcing: vi.fn(),
     loadAutonomousSourcingRole: vi.fn(),
     requestAutonomousSourcingCycle: vi.fn(),
+    loadAutonomousSourcingActivity: vi.fn(),
+    setAutonomousSourcingMonthlyCap: vi.fn(),
     loadAutonomousSourcingAdvance: vi.fn(),
     resumeAutonomousSourcing: vi.fn(),
     listAutonomousSourcingRolesToAdvance: vi.fn(),
