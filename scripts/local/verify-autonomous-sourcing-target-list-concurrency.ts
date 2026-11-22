@@ -15,8 +15,12 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * against the check's begin door, and the check's begin door against a second claim of
  * the same job. It proves the races of a target list build: two Refresh requests for
  * one Role, a switch-on against the end of a running build, a Member's removal
- * against the merge, and a dead-letter against the record of a lookup. Every block is
- * proven with pg_blocking_pids, never with a sleep.
+ * against the merge, and a dead-letter against the record of a lookup. It proves the
+ * races of the market tables: a company two Roles confirm at once, two merges that list
+ * the same companies in opposite order, a dormant company two Roles confirm at once, the
+ * dormancy pass against a confirmation, two reservations that pass the daily cap
+ * together, and a reservation against a settle of the same day. Every block is proven
+ * with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -37,6 +41,16 @@ function client(name: string) {
     connectionTimeoutMillis: 10_000,
     query_timeout: 15_000,
   });
+}
+
+/** The market scenarios also prove who the contender waits for. */
+async function blockedBy(owner: Client, pid: number, holder: number) {
+  await blocked(owner, pid);
+  const state = await owner.query<{ holds: boolean }>(
+    "select pg_blocking_pids($1::integer) @> array[$2::integer] as holds",
+    [pid, holder],
+  );
+  assert.equal(state.rows[0]?.holds, true);
 }
 
 async function blocked(owner: Client, pid: number) {
@@ -336,7 +350,11 @@ const addExclusionSql =
 const beginLookupSql =
   "select outcome, lookup_id from private.begin_autonomous_sourcing_target_lookup($1::uuid,$2::uuid,$3::uuid,null)";
 
-function addArguments(person: Person, cycle: Cycle, name: string) {
+function addArguments(
+  person: Person,
+  cycle: Readonly<{ roleId: string }>,
+  name: string,
+) {
   return [
     person.member,
     person.auth,
@@ -1079,7 +1097,7 @@ const beginConfirmationSql =
 async function addCompany(
   owner: Client,
   person: Person,
-  cycle: Cycle,
+  cycle: Readonly<{ roleId: string }>,
   name: string,
 ) {
   const added = await as<{
@@ -1665,6 +1683,597 @@ async function deadLetterBeforeRecord(
   });
 }
 
+const recordConfirmedSql =
+  "select outcome from private.record_autonomous_sourcing_target_lookup($1::uuid,'resolved',$2::text,$3::text,null,7000,false,null)";
+const settleConfirmationSql =
+  "select outcome from private.settle_autonomous_sourcing_target_confirmation($1::uuid,$2::uuid,$3::uuid,'resolved',$4::text,$5::text,null,7000,false,null,'confirmed',false)";
+const reserveSql =
+  "select outcome, reserved_micro_usd::integer as reserved, remaining_micro_usd::integer as remaining, was_replayed as replayed from private.reserve_market_refresh_spend($1::text,'exa_company_lookup',null)";
+const settleSpendSql =
+  "select outcome from private.settle_market_refresh_spend($1::uuid,'settled',$2::bigint,true)";
+const marketToday =
+  "pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp()))";
+
+function marketId(label: string) {
+  return `exa-lane-${label}-${randomUUID().slice(0, 8)}`;
+}
+
+/** A company of a Role waiting for its Exa lookup, with the lookup in flight. */
+async function pendingLookup(
+  owner: Client,
+  world: World,
+  roleId: string,
+  name: string,
+) {
+  const targetId = randomUUID();
+  const lookupId = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.autonomous_sourcing_target_companies(id,role_id,provider,name,source_group,added_by_member_id)
+     values($1::uuid,$2::uuid,'exa',$3,'member',$4::uuid)`,
+    [targetId, roleId, name, world.first.member],
+  );
+  await owner.query(
+    `insert into app.autonomous_sourcing_company_lookups(id,role_id,target_company_id,query_text)
+     values($1::uuid,$2::uuid,$3::uuid,'Lane market probe')`,
+    [lookupId, roleId, targetId],
+  );
+  await owner.query("commit");
+  return { lookupId, targetId };
+}
+
+async function marketRow(owner: Client, exa: string) {
+  const state = await as<{
+    lock: number;
+    name: string;
+    quiet: string | null;
+    reason: string;
+    rows: number;
+    status: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select tracking_status as status, quiet_since::text as quiet, entry_reason as reason,
+            lock_version::integer as lock, name,
+            (select pg_catalog.count(*) from app.market_companies where exa_company_id=$1)::integer as rows
+       from app.market_companies where exa_company_id=$1`,
+    [exa],
+  );
+  return state.rows[0];
+}
+
+async function targetStatus(owner: Client, targetId: string) {
+  const state = await as<{ status: string }>(
+    owner,
+    "provena_migrator",
+    "select status from app.autonomous_sourcing_target_companies where id=$1::uuid",
+    [targetId],
+  );
+  return state.rows[0]?.status;
+}
+
+/**
+ * A record door for one Role holds its transaction open after it tracked a company, and
+ * another Role's Member confirmation of the same company settles behind it. The second
+ * waits for the first's insert of the market row, not for any lock of its own Role, then
+ * finds the row and writes nothing: one row, the first Role's name, and both doors
+ * answer.
+ */
+async function twoRolesConfirmOneCompany(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const exa = marketId("shared");
+  const firstRole = await createBuildRole(owner, world, "market-shared-a");
+  const secondRole = await createBuildRole(owner, world, "market-shared-b");
+  const lookup = await pendingLookup(
+    owner,
+    world,
+    firstRole.roleId,
+    "Lane Shared",
+  );
+  const added = await addCompany(
+    owner,
+    world.first,
+    secondRole,
+    "Lane Shared B",
+  );
+  const begun = await as<{ outcome: string; lookup_id: string }>(
+    owner,
+    "provena_worker",
+    beginConfirmationSql,
+    [added.jobRunId, added.claimToken],
+  );
+  assert.equal(begun.rows[0]?.outcome, "admitted");
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const recorded = await first.query(recordConfirmedSql, [
+    lookup.lookupId,
+    exa,
+    "Lane Shared",
+  ]);
+  assert.equal(recorded.rows[0]?.outcome, "recorded");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(settleConfirmationSql, [
+    added.jobRunId,
+    added.claimToken,
+    begun.rows[0]?.lookup_id,
+    exa,
+    "Lane Shared B",
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const settled = await waiting;
+  await second.query("commit");
+  assert.equal(settled.rows[0]?.outcome, "settled");
+  assert.deepEqual(await marketRow(owner, exa), {
+    lock: 0,
+    name: "Lane Shared",
+    quiet: null,
+    reason: "role_target",
+    rows: 1,
+    status: "tracked",
+  });
+  assert.equal(await targetStatus(owner, lookup.targetId), "queued");
+  assert.equal(await targetStatus(owner, added.targetId), "queued");
+}
+
+/**
+ * Two builds for different Roles merge the same two companies, listed in opposite
+ * order. The first holds its transaction open after its merge tracked both companies;
+ * the second waits for the first of them in ascending Exa id order, never for the
+ * second, so the two cannot wait on each other. Both commit, with no deadlock, and each
+ * company has one row.
+ */
+async function oppositeOrderMerges(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const low = marketId("a");
+  const high = marketId("b");
+  assert.ok(low < high, "the ids sort in the order the merges list them");
+  const builds = [] as {
+    buildId: string;
+    claimToken: string;
+    roleId: string;
+  }[];
+  for (const [label, companies] of [
+    ["first", [low, high]],
+    ["second", [high, low]],
+  ] as const) {
+    const role = await createBuildRole(owner, world, `market-merge-${label}`);
+    const build = await createConfirmingBuild(
+      owner,
+      world,
+      role,
+      `market-${label}`,
+    );
+    await owner.query("begin");
+    await owner.query("set local role provena_migrator");
+    for (const [index, exa] of companies.entries()) {
+      await owner.query(
+        `insert into app.autonomous_sourcing_target_proposals(role_id,build_id,kind,ordinal,name,reason,confirmation_status,provider_company_id,canonical_name)
+         values($1::uuid,$2::uuid,'recommended',$3::integer,$4,'Lane merge.','confirmed',$5,$4)`,
+        [
+          role.roleId,
+          build.buildId,
+          index + 1,
+          `Lane ${label} ${index + 1}`,
+          exa,
+        ],
+      );
+    }
+    await owner.query("commit");
+    builds.push({ ...build, roleId: role.roleId });
+  }
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const completed = await first.query(completeBuildSql, [
+    builds[0]!.buildId,
+    builds[0]!.claimToken,
+  ]);
+  assert.equal(completed.rows[0]?.outcome, "completed");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(completeBuildSql, [
+    builds[1]!.buildId,
+    builds[1]!.claimToken,
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const other = await waiting;
+  await second.query("commit");
+  assert.equal(other.rows[0]?.outcome, "completed");
+  assert.deepEqual(await marketRow(owner, low), {
+    lock: 0,
+    name: "Lane first 1",
+    quiet: null,
+    reason: "role_target",
+    rows: 1,
+    status: "tracked",
+  });
+  assert.deepEqual(await marketRow(owner, high), {
+    lock: 0,
+    name: "Lane first 2",
+    quiet: null,
+    reason: "role_target",
+    rows: 1,
+    status: "tracked",
+  });
+  const merged = await as<{ outcomes: string }>(
+    owner,
+    "provena_migrator",
+    `select pg_catalog.string_agg(proposal_row.merge_outcome, ',' order by proposal_row.build_id, proposal_row.ordinal) as outcomes
+       from app.autonomous_sourcing_target_proposals as proposal_row
+      where proposal_row.build_id = any($1::uuid[])`,
+    [builds.map((build) => build.buildId)],
+  );
+  assert.equal(merged.rows[0]?.outcomes?.split(",").length, 4);
+  assert.deepEqual(
+    new Set(merged.rows[0]?.outcomes?.split(",")),
+    new Set(["added"]),
+  );
+}
+
+/** A dormant company in the market table, as a pass left it. */
+async function dormantCompany(owner: Client, exa: string, quiet: string) {
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(exa_company_id,name,entry_reason,tracking_status,quiet_since)
+     values($1,'Lane Dormant','role_target','dormant',$2::date)`,
+    [exa, quiet],
+  );
+}
+
+/**
+ * Two Roles confirm a dormant company at once. The first revives it and holds the row;
+ * the second waits for the row lock, then finds it tracked and writes nothing, so
+ * exactly one write brought it back: its lock version moved once.
+ */
+async function reviveByTwoRoles(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const exa = marketId("revive");
+  await dormantCompany(owner, exa, "2020-01-01");
+  const firstRole = await createBuildRole(owner, world, "market-revive-a");
+  const secondRole = await createBuildRole(owner, world, "market-revive-b");
+  const firstLookup = await pendingLookup(
+    owner,
+    world,
+    firstRole.roleId,
+    "Lane Revive A",
+  );
+  const secondLookup = await pendingLookup(
+    owner,
+    world,
+    secondRole.roleId,
+    "Lane Revive B",
+  );
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const recorded = await first.query(recordConfirmedSql, [
+    firstLookup.lookupId,
+    exa,
+    "Lane Revive A",
+  ]);
+  assert.equal(recorded.rows[0]?.outcome, "recorded");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(recordConfirmedSql, [
+    secondLookup.lookupId,
+    exa,
+    "Lane Revive B",
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const other = await waiting;
+  await second.query("commit");
+  assert.equal(other.rows[0]?.outcome, "recorded");
+  assert.deepEqual(await marketRow(owner, exa), {
+    lock: 1,
+    name: "Lane Dormant",
+    quiet: null,
+    reason: "role_target",
+    rows: 1,
+    status: "tracked",
+  });
+}
+
+/**
+ * The dormancy pass makes a company dormant and holds every market row while a Role's
+ * confirmation of the same company arrives. The confirmation waits for the row, and when
+ * the pass commits it finds the company dormant and brings it back: tracked, with no
+ * quiet day, after one write by each.
+ */
+async function passAgainstConfirmation(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const exa = marketId("pass");
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(exa_company_id,name,entry_reason,tracking_status,quiet_since)
+     values($1,'Lane Quiet','role_target','tracked','2020-01-01'::date)`,
+    [exa],
+  );
+  const role = await createBuildRole(owner, world, "market-pass");
+  const lookup = await pendingLookup(owner, world, role.roleId, "Lane Pass");
+  const day = new Date(
+    Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 20_000) * 86_400_000,
+  )
+    .toISOString()
+    .slice(0, 10);
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_migrator");
+  const settled = await first.query<{ outcome: string }>(
+    "select outcome from private.settle_market_company_tracking($1::date)",
+    [day],
+  );
+  assert.equal(settled.rows[0]?.outcome, "settled");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(recordConfirmedSql, [
+    lookup.lookupId,
+    exa,
+    "Lane Pass",
+  ]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const recorded = await waiting;
+  await second.query("commit");
+  assert.equal(recorded.rows[0]?.outcome, "recorded");
+  assert.deepEqual(await marketRow(owner, exa), {
+    lock: 2,
+    name: "Lane Quiet",
+    quiet: null,
+    reason: "role_target",
+    rows: 1,
+    status: "tracked",
+  });
+}
+
+/** Today's run row, written directly with a cap of 10,000 and nothing held. */
+async function seedToday(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `delete from app.market_refresh_spend_reservations
+      where run_id in (select id from app.market_refresh_runs where run_date=${marketToday})`,
+  );
+  await owner.query(
+    `delete from app.market_refresh_runs where run_date=${marketToday}`,
+  );
+  await owner.query(
+    `insert into app.market_refresh_runs(run_date,policy_version_id,daily_cap_micro_usd)
+     values(${marketToday},'a5000000-0000-4000-8000-000000000001',10000)`,
+  );
+  await owner.query("commit");
+}
+
+async function todayState(owner: Client) {
+  const state = await as<{
+    admitted: number;
+    cost: number;
+    lock: number;
+    reservations: number;
+    reserved: number;
+    settled: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select run_row.reserved_micro_usd::integer as reserved, run_row.cost_micro_usd::integer as cost,
+            run_row.admitted_count as admitted, run_row.settled_count as settled,
+            run_row.lock_version::integer as lock,
+            (select pg_catalog.count(*) from app.market_refresh_spend_reservations
+              where run_id=run_row.id)::integer as reservations
+       from app.market_refresh_runs as run_row where run_row.run_date=${marketToday}`,
+  );
+  return state.rows[0];
+}
+
+async function clearToday(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `delete from app.market_refresh_spend_reservations
+      where run_id in (select id from app.market_refresh_runs where run_date=${marketToday})`,
+  );
+  await owner.query(
+    `delete from app.market_refresh_runs where run_date=${marketToday}`,
+  );
+  await owner.query("commit");
+}
+
+/**
+ * Two reservations whose prices pass the day's cap together. The first is admitted and
+ * holds the run row; the second waits for it, then sees the first's reservation and
+ * answers cap_reached with the room that is left, and writes nothing: one reservation,
+ * holding the first's price.
+ */
+async function twoReservationsAtTheCap(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  await seedToday(owner);
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const admitted = await first.query(reserveSql, ["lane-cap-one"]);
+  assert.deepEqual(admitted.rows[0], {
+    outcome: "admitted",
+    remaining: 3000,
+    replayed: false,
+    reserved: 7000,
+  });
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(reserveSql, ["lane-cap-two"]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const refused = await waiting;
+  await second.query("commit");
+  assert.deepEqual(refused.rows[0], {
+    outcome: "cap_reached",
+    remaining: 3000,
+    replayed: false,
+    reserved: null,
+  });
+  assert.deepEqual(await todayState(owner), {
+    admitted: 1,
+    cost: 0,
+    lock: 1,
+    reservations: 1,
+    reserved: 7000,
+    settled: 0,
+  });
+  await clearToday(owner);
+}
+
+/**
+ * A reservation and a settle of the same day, in both orders. A settle that holds the
+ * run row frees 4,000 of a 7,000 hold, so the reservation that waits behind it is admitted
+ * at exactly the cap; a reservation that holds the row writes nothing at the cap, and the
+ * settle that waits behind it still settles. The run row is the one lock they share, taken
+ * first by both.
+ */
+async function reserveAgainstSettle(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const settleFirst of [true, false]) {
+    await seedToday(owner);
+    const held = await as<{ reservation_id: string; outcome: string }>(
+      owner,
+      "provena_worker",
+      "select outcome, reservation_id from private.reserve_market_refresh_spend('lane-hold-' || $1::text,'exa_company_lookup',null)",
+      [String(settleFirst)],
+    );
+    assert.equal(held.rows[0]?.outcome, "admitted");
+    const reservationId = held.rows[0]!.reservation_id;
+    const holder = settleFirst ? first : second;
+    const waiter = settleFirst ? second : first;
+    const holderPid = await backendPid(holder);
+    const waiterPid = await backendPid(waiter);
+
+    await holder.query("begin");
+    await holder.query("set local role provena_worker");
+    const holding = settleFirst
+      ? await holder.query(settleSpendSql, [reservationId, 3000])
+      : await holder.query(reserveSql, [`lane-wait-${String(settleFirst)}`]);
+    assert.equal(
+      holding.rows[0]?.outcome,
+      settleFirst ? "settled" : "cap_reached",
+    );
+
+    await waiter.query("begin");
+    await waiter.query("set local role provena_worker");
+    const waiting = settleFirst
+      ? waiter.query(reserveSql, [`lane-wait-${String(settleFirst)}`])
+      : waiter.query(settleSpendSql, [reservationId, 3000]);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await holder.query("commit");
+    } catch (error) {
+      await holder.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await waiter.query("commit");
+    if (settleFirst) {
+      assert.deepEqual(answered.rows[0], {
+        outcome: "admitted",
+        remaining: 0,
+        replayed: false,
+        reserved: 7000,
+      });
+      assert.deepEqual(await todayState(owner), {
+        admitted: 2,
+        cost: 3000,
+        lock: 3,
+        reservations: 2,
+        reserved: 7000,
+        settled: 1,
+      });
+    } else {
+      assert.equal(answered.rows[0]?.outcome, "settled");
+      assert.deepEqual(await todayState(owner), {
+        admitted: 1,
+        cost: 3000,
+        lock: 2,
+        reservations: 1,
+        reserved: 0,
+        settled: 1,
+      });
+    }
+    await clearToday(owner);
+  }
+}
+
 async function main() {
   if (
     !parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -1695,6 +2304,12 @@ async function main() {
     await switchOnBeforeCompletion(owner, first, second, world);
     await removeBeforeMerge(owner, first, second, world);
     await deadLetterBeforeRecord(owner, first, second, world);
+    await twoRolesConfirmOneCompany(owner, first, second, world);
+    await oppositeOrderMerges(owner, first, second, world);
+    await reviveByTwoRoles(owner, first, second, world);
+    await passAgainstConfirmation(owner, first, second, world);
+    await twoReservationsAtTheCap(owner, first, second);
+    await reserveAgainstSettle(owner, first, second);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
