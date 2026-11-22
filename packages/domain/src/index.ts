@@ -1085,6 +1085,25 @@ export {
   type AutonomousSourcingRunNowRefusal,
 } from "./autonomous-sourcing/cycle-triggers.ts";
 export {
+  autonomousSourcingRoleBrainSuggestionDefaults,
+  autonomousSourcingRoleBrainSuggestionKinds,
+  autonomousSourcingRoleBrainSuggestionRanges,
+  autonomousSourcingRoleBrainSuggestionRejectPicks,
+  autonomousSourcingRoleBrainSuggestionResolutions,
+  autonomousSourcingRoleBrainSuggestionStatuses,
+  findAutonomousSourcingRoleBrainDisagreements,
+  listAutonomousSourcingRoleBrainDisagreements,
+  type AutonomousSourcingRoleBrainDecision,
+  type AutonomousSourcingRoleBrainDisagreement,
+  type AutonomousSourcingRoleBrainDisagreementRule,
+  type AutonomousSourcingRoleBrainSuggestionCitation,
+  type AutonomousSourcingRoleBrainSuggestionKind,
+  type AutonomousSourcingRoleBrainSuggestionPlan,
+  type AutonomousSourcingRoleBrainSuggestionRejectPick,
+  type AutonomousSourcingRoleBrainSuggestionResolution,
+  type AutonomousSourcingRoleBrainSuggestionStatus,
+} from "./autonomous-sourcing/role-brain-suggestions.ts";
+export {
   candidacyOrigins,
   isCandidacyOrigin,
   type CandidacyOrigin,
