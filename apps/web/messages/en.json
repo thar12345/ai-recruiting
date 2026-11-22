@@ -5871,6 +5871,58 @@
             "emptyLine": "Line {line, number, integer} is empty. Write something or delete it.",
             "lineTooLong": "Line {line, number, integer} is too long. Keep each learning under {max, number, integer} characters.",
             "duplicateLine": "Line {line, number, integer} says the same as line {first, number, integer}. Keep only one."
+          },
+          "suggestions": {
+            "title": "Suggestions for the Role Brain",
+            "description": "When reviewers keep disagreeing with the judge in the same way, the engine notes it here. It never changes the Role Brain: you decide, on the Role Overview.",
+            "threshold": "A suggestion appears once {count, number, integer} decisions point the same way.",
+            "howToAccept": "The judge keeps using the approved Role Brain until it changes. To act on this, edit the Role Brain on the Role Overview and give a reason such as “reviewer decisions in autonomous sourcing”.",
+            "pauseNote": "Editing the Role Brain pauses autonomous sourcing until the new version is approved. It resumes by itself once it is.",
+            "editPending": "A Role Brain edit is waiting for approval. Autonomous sourcing pauses itself until the new version is approved.",
+            "openLabel": "Open suggestions for the Role Brain",
+            "approvedMissingMustHave": "Reviewers approved {count, plural, one {# person} other {# people}} the judge read as missing the must-have “{mustHave}”.",
+            "rejectedMeetingAll": "Reviewers rejected {count, plural, one {# person} other {# people}} who met every must-have, giving “{reason}” as the reason.",
+            "raised": "Raised {date, date, medium} from Role Brain version {version, number, integer}.",
+            "current": "{current, number, integer} of those {count, number, integer} decisions still stand.",
+            "outOfDate": "The approved Role Brain changed after this was raised.",
+            "badges": {
+              "outOfDate": "Out of date",
+              "dismissed": "Dismissed",
+              "done": "Done"
+            },
+            "closed": {
+              "dismissed": "Dismissed by {name} on {date, date, medium}.",
+              "done": "Marked done by {name} on {date, date, medium}.",
+              "out_of_date": "Closed as out of date on {date, date, medium}."
+            },
+            "overview": "Change it on the Role Overview",
+            "overviewLabel": "Change “{subject}” on the Role Overview",
+            "dismiss": "Dismiss",
+            "dismissLabel": "Dismiss the suggestion about “{subject}”",
+            "markDone": "Mark done",
+            "markDoneLabel": "Mark the suggestion about “{subject}” as done",
+            "empty": {
+              "title": "No suggestions right now",
+              "description": "When enough reviewers' decisions point the same way against the judge, a suggestion appears here."
+            },
+            "earlier": {
+              "toggle": "{count, plural, one {Earlier suggestion (#)} other {Earlier suggestions (#)}}",
+              "listLabel": "Earlier suggestions for the Role Brain"
+            },
+            "saved": {
+              "dismissed": "Suggestion dismissed.",
+              "done": "Suggestion marked as done."
+            },
+            "unavailable": "The suggestions could not be loaded. Reload the page to try again.",
+            "errors": {
+              "invalid": "That could not be saved. Reload the page and try again.",
+              "stale": "This suggestion changed while you were looking at it. The page now shows its current state.",
+              "alreadyResolved": "This suggestion was already closed. The page now shows where it went.",
+              "outOfDate": "The approved Role Brain changed after this was raised, so it was closed as out of date.",
+              "conflict": "That request was already sent with different details. Reload the page and try again.",
+              "notFound": "This suggestion or Role could not be found.",
+              "unavailable": "The suggestion could not be saved right now. Try again in a moment."
+            }
           }
         }
       }

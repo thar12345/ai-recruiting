@@ -16,6 +16,7 @@ import type {
   AutonomousSourcingLearningLineView,
   AutonomousSourcingLearningsScreenView,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-learnings-state";
+import type { AutonomousSourcingRoleBrainSuggestionsState } from "@/features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestions-state";
 
 import { AutonomousSourcingLearningDeleteDialog } from "./autonomous-sourcing-learning-delete-dialog";
 import {
@@ -25,6 +26,7 @@ import {
 } from "./autonomous-sourcing-learning-edits";
 import { AutonomousSourcingLearningLine } from "./autonomous-sourcing-learning-line";
 import { AutonomousSourcingLearningLineForm } from "./autonomous-sourcing-learning-line-form";
+import { AutonomousSourcingRoleBrainSuggestionsSection } from "./autonomous-sourcing-role-brain-suggestions-section";
 
 function existing(
   line: AutonomousSourcingLearningLineView,
@@ -169,15 +171,24 @@ function Learnings({
  * A Role's learnings: the numbered list with where each line came from and the
  * decisions it is based on, a form to add one, and the way to change or delete
  * each. Every change saves the whole list under the version and lock version the
- * page shows, and one status region says what the last save did.
+ * page shows, and one status region says what the last save did. Above the list,
+ * the Role Brain suggestions say where the Members keep disagreeing with the judge;
+ * they load on their own, so a failed read of them leaves the learnings usable.
  */
 export function AutonomousSourcingLearningsScreen({
+  suggestions,
   view,
-}: Readonly<{ view: AutonomousSourcingLearningsScreenView }>) {
+}: Readonly<{
+  suggestions: AutonomousSourcingRoleBrainSuggestionsState;
+  view: AutonomousSourcingLearningsScreenView;
+}>) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   return (
-    <AutonomousSourcingLearningEdits view={view}>
-      <Learnings headingRef={headingRef} view={view} />
-    </AutonomousSourcingLearningEdits>
+    <div className="flex flex-col gap-8">
+      <AutonomousSourcingRoleBrainSuggestionsSection state={suggestions} />
+      <AutonomousSourcingLearningEdits view={view}>
+        <Learnings headingRef={headingRef} view={view} />
+      </AutonomousSourcingLearningEdits>
+    </div>
   );
 }

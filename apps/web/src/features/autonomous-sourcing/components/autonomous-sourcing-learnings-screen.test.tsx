@@ -12,12 +12,19 @@ vi.mock(
   }),
 );
 
+vi.mock(
+  "@/features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestion-actions",
+  () => ({ resolveAutonomousSourcingRoleBrainSuggestionAction: vi.fn() }),
+);
+
 import englishMessages from "../../../../messages/en.json";
 import {
   emptyScreenLearningsView,
   screenLearningsView,
 } from "@/features/autonomous-sourcing/autonomous-sourcing-learnings-test-fixtures";
 import type { AutonomousSourcingLearningsScreenView } from "@/features/autonomous-sourcing/autonomous-sourcing-learnings-state";
+import { emptyScreenSuggestionsView } from "@/features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestions-test-fixtures";
+import type { AutonomousSourcingRoleBrainSuggestionsState } from "@/features/autonomous-sourcing/autonomous-sourcing-role-brain-suggestions-state";
 import { renderWithIntl } from "@/test/render-with-intl";
 
 import { AutonomousSourcingLearningsScreen } from "./autonomous-sourcing-learnings-screen";
@@ -49,12 +56,26 @@ function posted(call = 0): Posted {
 }
 
 const saved = { edit: "saved", status: "success" } as const;
-function show(shown: AutonomousSourcingLearningsScreenView = view) {
-  return renderWithIntl(<AutonomousSourcingLearningsScreen view={shown} />);
+const noSuggestions: AutonomousSourcingRoleBrainSuggestionsState = {
+  status: "ready",
+  view: emptyScreenSuggestionsView,
+};
+function show(
+  shown: AutonomousSourcingLearningsScreenView = view,
+  suggestions: AutonomousSourcingRoleBrainSuggestionsState = noSuggestions,
+) {
+  return renderWithIntl(
+    <AutonomousSourcingLearningsScreen
+      suggestions={suggestions}
+      view={shown}
+    />,
+  );
 }
 const addBox = () => screen.getByRole("textbox", { name: copy.add.label });
 const addButton = () => screen.getByRole("button", { name: copy.add.submit });
-const status = () => screen.getByRole("status");
+// The suggestions section above the list has a status region of its own, so the
+// learnings' is the one that comes last.
+const status = () => screen.getAllByRole("status").at(-1)!;
 const items = () =>
   within(screen.getByRole("list", { name: copy.listLabel })).getAllByRole(
     "listitem",
@@ -471,7 +492,12 @@ describe("AutonomousSourcingLearningsScreen", () => {
         versionId: "00000000-0000-4000-8000-000000000599",
         versionNumber: 4,
       };
-      shown.rerender(<AutonomousSourcingLearningsScreen view={refreshed} />);
+      shown.rerender(
+        <AutonomousSourcingLearningsScreen
+          suggestions={noSuggestions}
+          view={refreshed}
+        />,
+      );
 
       expect(screen.getByRole("textbox", { name: "Learning 2" })).toHaveValue(
         "A draft that must survive",
@@ -492,6 +518,7 @@ describe("AutonomousSourcingLearningsScreen", () => {
 
       shown.rerender(
         <AutonomousSourcingLearningsScreen
+          suggestions={noSuggestions}
           view={{
             ...view,
             lines: view.lines.map((line) => ({
