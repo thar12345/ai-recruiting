@@ -47,10 +47,10 @@ select is((select pg_catalog.count(*)::integer
   from run_doors as door
   where pg_catalog.to_regprocedure(door.signature) is not null),
   17, 'the eight doors and nine helpers exist');
-select ok(exists (select 1 from app.schema_revisions as revision
+select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261121232130'
     and revision.minimum_runtime_revision = '20261117030958'
-    and revision.release_sha is null),
+    and revision.release_sha is null), 1,
   'the ledger records the revision and keeps the floor');
 select is((select pg_catalog.count(*)::integer
   from run_doors as door
@@ -786,7 +786,7 @@ select is(pg_temp.kept('c1')::jsonb ->> 'outcome', 'claimed', 'a queued run is c
 select is((pg_temp.kept('c1')::jsonb ->> 'attempt_count'), '0', 'with no attempt made yet');
 select is(pg_temp.run_col(pg_temp.kept('run1')::uuid, 'status'), 'drafting', 'and it is drafting');
 select is(pg_temp.job_of(pg_temp.kept('run1')::uuid), 'processing:-:true', 'its job is leased');
-select is((pg_temp.kept('c1')::jsonb ->> 'lease_expires_at')::timestamptz > pg_catalog.now() + interval '600 seconds', true,
+select is((pg_temp.kept('c1')::jsonb ->> 'lease_expires_at')::timestamptz = pg_catalog.now() + interval '660 seconds', true,
   'for 660 seconds');
 select is(pg_temp.w_claim(pg_temp.kept('run1')::uuid) ->> 'outcome', 'busy', 'a live lease is busy');
 select is(pg_temp.w_claim(pg_temp.kept('run1')::uuid) ->> 'claim_token' is null, true, 'and hands out no token');
@@ -810,7 +810,9 @@ select is(pg_temp.run_col(pg_temp.kept('run1')::uuid, 'prompt_version_id'), 'a90
   'with the prompt pinned');
 select is(pg_temp.run_col(pg_temp.kept('run1')::uuid, 'policy_version_id'), 'a5000000-0000-4000-8000-000000000001',
   'and the policy');
-select is(pg_temp.run_col(pg_temp.kept('run1')::uuid, 'role_brain_version_id') is not null, true, 'and the approved Role Brain');
+select is(pg_temp.run_col(pg_temp.kept('run1')::uuid, 'role_brain_version_id'),
+  pg_temp.q(pg_catalog.format('select latest_approved_version_id::text from app.role_brains where role_id = %L', pg_temp.tid(100))),
+  'and the approved Role Brain');
 select is(pg_temp.q(pg_catalog.format('select pg_catalog.count(*)::text from app.autonomous_sourcing_learning_run_decisions where run_id = %L and role_id = %L', pg_temp.kept('run1'), pg_temp.tid(100))),
   '10', 'the snapshot holds ten decisions of this Role');
 select is(pg_temp.q(pg_catalog.format('select string_agg(ref_number::text, '','' order by ref_number) from app.autonomous_sourcing_learning_run_decisions where run_id = %L', pg_temp.kept('run1'))),
@@ -1079,7 +1081,7 @@ select is(pg_temp.finish('f', pg_temp.ans(pg_catalog.jsonb_build_array(pg_temp.l
 select is(pg_temp.vers(3) || ':' || pg_temp.ptr(3), '2:' || pg_temp.kept('v2') || ':2', 'no version was written and the Member''s stands');
 select is(pg_temp.run_col(pg_temp.krun('f'), 'status') || ':' || coalesce(pg_temp.run_col(pg_temp.krun('f'), 'error_code'), '-') || ':' || pg_temp.run_col(pg_temp.krun('f'), 'ai_cost_micro_usd'),
   'superseded:-:70000', 'the run is superseded and its cost is kept');
-select is(pg_temp.run_col(pg_temp.krun('f'), 'completed_at') is not null and pg_temp.run_col(pg_temp.krun('f'), 'result_version_id') is null, true,
+select is(pg_temp.run_col(pg_temp.krun('f'), 'completed_at')::timestamptz = pg_catalog.now() and pg_temp.run_col(pg_temp.krun('f'), 'result_version_id') is null, true,
   'it has ended and holds no version');
 select is(pg_temp.ai_of(pg_temp.kai('f')), 'cancelled:stale_superseded:calculated:70000', 'the AI run is cancelled as stale superseded, with its priced cost');
 select is(pg_temp.job_of(pg_temp.krun('f')), 'cancelled:stale_superseded:false', 'and its job is cancelled');
@@ -1436,7 +1438,7 @@ select pg_temp.prompt_active(true);
 select pg_temp.keep('r6c', pg_temp.next_run(6)::text);
 select pg_temp.keep('r6c.c', pg_temp.w_claim(pg_temp.kept('r6c')::uuid)::text);
 select is(pg_temp.w_dead(pg_temp.kept('r6c')::uuid) ->> 'outcome', 'busy', 'a live lease is waited out');
-select is((pg_temp.w_dead(pg_temp.kept('r6c')::uuid) ->> 'retry_at')::timestamptz > pg_catalog.now(), true, 'with the time to try again');
+select is((pg_temp.w_dead(pg_temp.kept('r6c')::uuid) ->> 'retry_at')::timestamptz = pg_catalog.now() + interval '660 seconds', true, 'with the time the lease ends to try again');
 select is(pg_temp.run_col(pg_temp.kept('r6c')::uuid, 'status'), 'drafting', 'and the run is left as it is');
 select pg_temp.keep('r6c.b', pg_temp.w_begin(pg_temp.kept('r6c')::uuid, (pg_temp.kept('r6c.c')::jsonb ->> 'claim_token')::uuid)::text);
 select is(pg_temp.q(pg_catalog.format('select private.autonomous_sourcing_role_inflight_micro_usd(%L)::text', pg_temp.tid(600))), '250000',

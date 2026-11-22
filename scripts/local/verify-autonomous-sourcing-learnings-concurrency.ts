@@ -879,7 +879,11 @@ async function completionThenEdit(
     [after.versions, after.current, after.lock],
     [2, agentVersion, "2"],
   );
-  assert.equal((await runState(owner, run)).run, "completed:-");
+  const ended = await runState(owner, run);
+  assert.deepEqual(
+    [ended.run, ended.job, ended.ai],
+    ["completed:-", "succeeded:-", "succeeded:-:calculated:70000"],
+  );
   await disableRole(owner, roleId, world.memberA);
 }
 
@@ -948,8 +952,14 @@ async function editThenCompletion(
     [2, memberVersion, "2"],
   );
   const ended = await runState(owner, run);
-  assert.equal(ended.run, "superseded:-");
-  assert.equal(ended.ai, "cancelled:stale_superseded:calculated:70000");
+  assert.deepEqual(
+    [ended.run, ended.job, ended.ai],
+    [
+      "superseded:-",
+      "cancelled:stale_superseded",
+      "cancelled:stale_superseded:calculated:70000",
+    ],
+  );
   await disableRole(owner, roleId, world.memberA);
 }
 
@@ -1118,7 +1128,9 @@ async function completionAgainstDeadLetter(
     await first.query("commit");
     const late = await contender.pending;
     await second.query("commit");
-    assert.notEqual(late.rows[0]?.outcome, "completed");
+    // The dead letter closed the AI run as interrupted and left it on the run, so
+    // the late completion finds the attempt already settled.
+    assert.equal(late.rows[0]?.outcome, "replayed");
     assert.equal(late.rows[0]?.versionId, null);
     const ended = await runState(owner, run);
     assert.deepEqual(
@@ -1128,9 +1140,9 @@ async function completionAgainstDeadLetter(
         "dead_lettered:workflow_retries_exhausted",
       ],
     );
-    assert.equal(ended.ai.startsWith("failed:workflow_interrupted:"), true);
-    // The attempt the dead letter closed was charged once, and the late
-    // completion did not charge it again.
+    // The interrupted attempt holds no cost of its own: the run is charged the
+    // reserve, once, and the late completion did not charge it again.
+    assert.equal(ended.ai, "failed:workflow_interrupted:unknown:-");
     assert.equal(await spend(owner, roleId), "250000");
     assert.equal(await versionCount(owner, roleId), 1);
     await disableRole(owner, roleId, world.memberA);
