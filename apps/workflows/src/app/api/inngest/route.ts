@@ -70,6 +70,7 @@ import { createExecuteSourcingScan } from "../../../inngest/execute-sourcing-sca
 import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-profiles";
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
+import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
@@ -140,6 +141,7 @@ import {
 } from "../../../lib/triage-reply-send";
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
+import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
 import { createSourcingCompanyFacts } from "../../../lib/sourcing-company-facts";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
@@ -272,6 +274,7 @@ function createHandlers(config: WorkflowsConfig) {
         database.reserveSnapshots(...arguments_),
     },
   };
+  const marketHeadcountHistory = createMarketHeadcountHistory(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
   const sourcingChatExplore = createSourcingChatExplore(config);
@@ -569,6 +572,7 @@ function createHandlers(config: WorkflowsConfig) {
           autonomousTargetCompanyAgent,
           exaSourcing.companyLookup,
         ),
+        createBackfillMarketHeadcount(client, database, marketHeadcountHistory),
         createAdvanceAutonomousSourcing(client, database),
         createUpdateAutonomousSourcingLearnings(
           client,

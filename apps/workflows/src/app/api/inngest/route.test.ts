@@ -7,6 +7,7 @@ import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createDatabase } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
+import { unavailableMarketHeadcountHistory } from "@provena/integrations/crust";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
 import {
@@ -308,6 +309,22 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/backfill-market-headcount",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/backfill-market-headcount")
+      >();
+    return {
+      ...actual,
+      createBackfillMarketHeadcount: vi.fn(
+        actual.createBackfillMarketHeadcount,
+      ),
+    };
+  },
+);
+
+vi.mock(
   "../../../inngest/build-autonomous-sourcing-target-list",
   async (importOriginal) => {
     const actual =
@@ -382,6 +399,7 @@ vi.mock("../../../observability", () => {
 });
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
+import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
@@ -410,7 +428,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 75,
+      function_count: 77,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -649,6 +667,32 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createExaSourcingPorts).mock.lastCall?.[0]).toMatchObject({
       exaApiKey: "synthetic-exa-key",
     });
+  });
+
+  it("gives the market headcount backfill the Crustdata calls only with the Crustdata key", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createBackfillMarketHeadcount).mock.lastCall![2]).toBe(
+      unavailableMarketHeadcountHistory,
+    );
+
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        crustDataApiKey: "synthetic-crust-key",
+      }),
+    );
+    expect((await get()).status).toBe(200);
+    expect(vi.mocked(createBackfillMarketHeadcount).mock.lastCall![2]).not.toBe(
+      unavailableMarketHeadcountHistory,
+    );
   });
 
   it("hands the chat agent the company lookup the Exa ports composed", async () => {
@@ -893,6 +937,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-accept-reply-v1", 1],
         ["provena-workflows-accept-reply-v1-failure", 1],
         ["provena-workflows-advance-autonomous-sourcing-v1", 1],
+        ["provena-workflows-backfill-market-headcount-v1", 2],
+        ["provena-workflows-backfill-market-headcount-v1-failure", 1],
         ["provena-workflows-build-autonomous-sourcing-target-list-v1", 1],
         [
           "provena-workflows-build-autonomous-sourcing-target-list-v1-failure",

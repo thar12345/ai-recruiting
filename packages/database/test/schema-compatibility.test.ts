@@ -909,9 +909,18 @@ describe("schema compatibility", () => {
     // the ledger floor stays. No web or worker code calls the new doors yet, so both
     // runtime minimums stay too and only the head moves; the function that calls the
     // worker doors raises the worker minimum when it ships.
+    // The function that calls them ships now, and a worker that claims
+    // `backfill-market-headcount-v1` calls the claim, admit, record, settle, release,
+    // complete, dead letter and queue doors, which exist from that migration on, so
+    // only the worker minimum moves to it: a database older than that head would fail
+    // the worker's readiness instead of the first company's claim. The web build calls
+    // none of them, so its minimum stays. The ledger floor stays too: no door, column
+    // or check a deployed build uses was dropped, re-signed or tightened, so a build
+    // older than this one is still served by the newer database, and raising the floor
+    // would have refused it for nothing. No migration is added, so the head stays.
     expect(MAX_SCHEMA_REVISION).toBe("20261122204847");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122093950");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122204847");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
