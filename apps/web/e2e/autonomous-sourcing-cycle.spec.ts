@@ -30,8 +30,14 @@ const test = authenticatedTest.extend<{
 
 const rolePath = (target: AutonomousSourcingRole) =>
   `${listRoute}/${target.roleId}`;
+/**
+ * The button that starts a cycle: Start cycle until a cycle has run since the
+ * switch, then Run next cycle now.
+ */
 const startButton = (page: Page): Locator =>
-  page.getByRole("button", { name: role.start });
+  page.getByRole("button", {
+    name: new RegExp(`^(${role.start}|${role.runNow})$`, "u"),
+  });
 
 /** The sentence of a cycle state, with its number filled in. */
 function cycleSentence(
@@ -190,7 +196,13 @@ test.describe("starting an autonomous sourcing cycle", () => {
     await expect(cycleLine(page, "completed", 1)).toBeVisible({
       timeout: 20_000,
     });
-    await expect(startButton(page)).toBeEnabled();
+    // A cycle has run since the switch, so the button reads Run next cycle now, and
+    // no decision has been made since: it says how many more it needs.
+    await expect(startButton(page)).toHaveText(role.runNow);
+    await expect(startButton(page)).toBeDisabled();
+    await expect(startButton(page)).toHaveAccessibleDescription(
+      "Decide 10 more results to run the next cycle now. It also starts by itself once 80% of the last cycle's results are decided.",
+    );
     const list = page.getByRole("region", {
       exact: true,
       name: role.companies.tableLabel,
