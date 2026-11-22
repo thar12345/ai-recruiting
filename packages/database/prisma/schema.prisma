@@ -828,6 +828,7 @@ model autonomous_sourcing_policy_versions {
   market_backfill_reserve_credits            Int                                          @default(2) @db.SmallInt
   market_top_companies                       Int                                          @default(50) @db.SmallInt
   market_dormant_after_days                  Int                                          @default(90) @db.SmallInt
+  market_backfill_daily_limit_micro_usd      BigInt                                       @default(40000000)
   autonomous_sourcing_cycles                 autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions      autonomous_sourcing_learning_versions[]
@@ -2539,6 +2540,7 @@ model job_runs {
   company_facts_company_facts_snapshot_reserved_by_job_idTojob_runs company_facts[]                         @relation("company_facts_snapshot_reserved_by_job_idTojob_runs")
   company_brain_versions                                            company_brain_versions?                 @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
   outbox_events                                                     outbox_events?                          @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
+  market_headcount_backfill_fetches                                 market_headcount_backfill_fetches[]
   message_draft_jobs                                                message_draft_jobs?
   reply_classification_jobs                                         reply_classification_jobs?
   sourcing_chat_turns                                               sourcing_chat_turns?
@@ -2743,9 +2745,82 @@ model market_companies {
   created_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                      BigInt                              @default(0)
+  backfill_reason_code              String?
+  crust_match_confidence            Decimal?                            @db.Decimal(4, 3)
+  backfill_settled_at               DateTime?                           @db.Timestamptz(6)
+  market_headcount_backfill_fetches market_headcount_backfill_fetches?
   market_refresh_spend_reservations market_refresh_spend_reservations[]
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
+  @@schema("app")
+}
+
+model market_company_headcount_points {
+  id                                String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                 String                            @db.Uuid
+  fetch_id                          String                            @db.Uuid
+  provider                          String
+  observed_on                       DateTime                          @db.Date
+  headcount                         Int
+  created_at                        DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_headcount_backfill_fetches market_headcount_backfill_fetches @relation(fields: [fetch_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_company_headcount_points_fetch_fkey")
+
+  @@unique([market_company_id, provider, observed_on], map: "market_company_headcount_points_key")
+  @@index([market_company_id, observed_on], map: "market_company_headcount_points_company_idx")
+  @@schema("app")
+}
+
+model market_headcount_backfill_fetches {
+  id                                 String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  request_id                         String                             @db.Uuid
+  job_run_id                         String                             @db.Uuid
+  market_company_id                  String                             @unique(map: "market_headcount_backfill_fetches_one_paid_key", where: raw("(status <> ALL (ARRAY['not_sent'::text, 'refused'::text]))")) @db.Uuid
+  crust_company_id                   String
+  reservation_id                     String                             @unique(map: "market_headcount_backfill_fetches_reservation_key") @db.Uuid
+  reserved_credits_milli             Int
+  status                             String                             @default("dispatching")
+  error_code                         String?
+  credits_used_milli                 BigInt?
+  credits_reported                   Boolean?
+  cost_micro_usd                     BigInt?
+  point_count                        Int?
+  first_observed_on                  DateTime?                          @db.Date
+  last_observed_on                   DateTime?                          @db.Date
+  dispatched_at                      DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                         DateTime?                          @db.Timestamptz(6)
+  market_company_headcount_points    market_company_headcount_points[]
+  market_companies                   market_companies                   @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "market_headcount_backfill_fetches_company_fkey")
+  job_runs                           job_runs                           @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "market_headcount_backfill_fetches_job_fkey")
+  market_headcount_backfill_requests market_headcount_backfill_requests @relation(fields: [request_id], references: [id], onUpdate: NoAction, map: "market_headcount_backfill_fetches_request_fkey")
+  market_refresh_spend_reservations  market_refresh_spend_reservations  @relation(fields: [reservation_id], references: [id], onUpdate: NoAction, map: "market_headcount_backfill_fetches_reservation_fkey")
+
+  @@unique([id, market_company_id], map: "market_headcount_backfill_fetches_company_key")
+  @@index([request_id, status], map: "market_headcount_backfill_fetches_request_idx")
+  @@schema("app")
+}
+
+model market_headcount_backfill_requests {
+  id                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind                              String
+  requested_by_member_id            String?                             @db.Uuid
+  expected_company_count            Int
+  credit_ceiling                    Int
+  committed_credits_milli           BigInt                              @default(0)
+  reported_credits_milli            BigInt                              @default(0)
+  status                            String                              @default("queued")
+  stop_reason                       String?
+  fetched_count                     Int                                 @default(0)
+  unresolved_count                  Int                                 @default(0)
+  uncertain_count                   Int                                 @default(0)
+  refused_count                     Int                                 @default(0)
+  failed_count                      Int                                 @default(0)
+  created_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  completed_at                      DateTime?                           @db.Timestamptz(6)
+  lock_version                      BigInt                              @default(0)
+  market_headcount_backfill_fetches market_headcount_backfill_fetches[]
+  members                           members?                            @relation(fields: [requested_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_headcount_backfill_requests_member_fkey")
+
   @@schema("app")
 }
 
@@ -2773,19 +2848,20 @@ model market_refresh_runs {
 }
 
 model market_refresh_spend_reservations {
-  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  run_id              String              @db.Uuid
-  purpose             String
-  reserve_key         String              @unique(map: "market_refresh_spend_reservations_key_key")
-  market_company_id   String?             @db.Uuid
-  reserved_micro_usd  BigInt
-  status              String              @default("reserved")
-  cost_micro_usd      BigInt?
-  cost_reported       Boolean?
-  reserved_at         DateTime            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  settled_at          DateTime?           @db.Timestamptz(6)
-  market_companies    market_companies?   @relation(fields: [market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_refresh_spend_reservations_company_fkey")
-  market_refresh_runs market_refresh_runs @relation(fields: [run_id], references: [id], onUpdate: NoAction, map: "market_refresh_spend_reservations_run_fkey")
+  id                                String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  run_id                            String                             @db.Uuid
+  purpose                           String
+  reserve_key                       String                             @unique(map: "market_refresh_spend_reservations_key_key")
+  market_company_id                 String?                            @db.Uuid
+  reserved_micro_usd                BigInt
+  status                            String                             @default("reserved")
+  cost_micro_usd                    BigInt?
+  cost_reported                     Boolean?
+  reserved_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                        DateTime?                          @db.Timestamptz(6)
+  market_headcount_backfill_fetches market_headcount_backfill_fetches?
+  market_companies                  market_companies?                  @relation(fields: [market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_refresh_spend_reservations_company_fkey")
+  market_refresh_runs               market_refresh_runs                @relation(fields: [run_id], references: [id], onUpdate: NoAction, map: "market_refresh_spend_reservations_run_fkey")
 
   @@index([run_id, status], map: "market_refresh_spend_reservations_run_idx")
   @@schema("app")
@@ -2864,6 +2940,7 @@ model members {
   intake_transcripts                                                                                      intake_transcripts[]
   job_description_versions                                                                                job_description_versions[]
   local_outreach_acceptance_runs                                                                          local_outreach_acceptance_runs[]
+  market_headcount_backfill_requests                                                                      market_headcount_backfill_requests[]
   members_members_added_by_member_idTomembers                                                             members?                                     @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_members_members_added_by_member_idTomembers                                                       members[]                                    @relation("members_added_by_member_idTomembers")
   members_members_revoked_by_member_idTomembers                                                           members?                                     @relation("members_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
