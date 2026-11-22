@@ -859,9 +859,17 @@ describe("schema compatibility", () => {
     // nothing is dropped or tightened for one, so the ledger floor and the web
     // minimum stay put. The new worker calls the doors, so only its minimum moves to
     // this revision.
-    expect(MAX_SCHEMA_REVISION).toBe("20261121232130");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261121201241");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261121232130");
+    // The approval learning adds four defaulted columns on the immutable policy row
+    // that no deployed door lists or returns, a status reason the first Companies and
+    // Role doors never return, a nullable column no deployed door reads, a plan that
+    // only writes the new reason, a changed order and pin that keep every signature,
+    // result shape and outcome, and three doors that wrap the first ones. The first
+    // begin doors are unchanged and nothing is dropped or tightened, so the ledger
+    // floor stays put. The new web build reads the second Companies door and the new
+    // worker calls the second begin doors, so both minimums move to this revision.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122023718");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122023718");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122023718");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
