@@ -207,6 +207,8 @@ const requestKeys = [
   "cycleNumber",
   "outboxEventId",
   "wasReplayed",
+  "decisionsSinceCycle",
+  "decisionBatchMin",
 ] as const;
 const requestOutcomes = [
   "requested",
@@ -215,6 +217,8 @@ const requestOutcomes = [
   "invalid_request",
   "role_not_found",
   "idempotency_conflict",
+  "too_few_decisions",
+  "waiting_for_learning",
   ...startBlockers,
 ] as const satisfies readonly RequestAutonomousSourcingCycleOutcome[];
 
@@ -407,8 +411,10 @@ export function createAutonomousSourcingCycleRepository(
           select requested.outcome, requested.cycle_id as "cycleId",
             requested.cycle_number as "cycleNumber",
             requested.outbox_event_id as "outboxEventId",
-            requested.was_replayed as "wasReplayed"
-          from private.request_autonomous_sourcing_cycle(
+            requested.was_replayed as "wasReplayed",
+            requested.decisions_since_cycle as "decisionsSinceCycle",
+            requested.decision_batch_min as "decisionBatchMin"
+          from private.request_autonomous_sourcing_cycle_v2(
             ${memberId}::pg_catalog.uuid, ${authUserId}::pg_catalog.uuid,
             ${roleId}::pg_catalog.uuid, ${idempotencyKey}::pg_catalog.uuid,
             ${correlationId}::pg_catalog.uuid) as requested
@@ -417,6 +423,25 @@ export function createAutonomousSourcingCycleRepository(
         const outcome = readMember(row.outcome, requestOutcomes);
         const wasReplayed = readBoolean(row.wasReplayed);
         if (wasReplayed !== (outcome === "replayed")) throw new Error();
+        const decisionsSinceCycle = readNullableInteger(
+          row.decisionsSinceCycle,
+          0,
+        );
+        const decisionBatchMin = readNullableInteger(
+          row.decisionBatchMin,
+          1,
+          100,
+        );
+        // The batch is read with the policy, which a request refused before it
+        // got that far never reads. Too few decisions needs both, and says so.
+        if (
+          outcome === "too_few_decisions" &&
+          (decisionsSinceCycle === null ||
+            decisionBatchMin === null ||
+            decisionsSinceCycle >= decisionBatchMin)
+        ) {
+          throw new Error();
+        }
         const carriesCycle = outcome === "requested" || outcome === "replayed";
         if (!carriesCycle) {
           if (
@@ -429,6 +454,8 @@ export function createAutonomousSourcingCycleRepository(
           return Object.freeze({
             cycleId: null,
             cycleNumber: null,
+            decisionBatchMin,
+            decisionsSinceCycle,
             outboxEventId: null,
             outcome,
             wasReplayed,
@@ -437,6 +464,8 @@ export function createAutonomousSourcingCycleRepository(
         return Object.freeze({
           cycleId: readUuid(row.cycleId),
           cycleNumber: readInteger(row.cycleNumber, 1),
+          decisionBatchMin,
+          decisionsSinceCycle,
           outboxEventId: readUuid(row.outboxEventId),
           outcome,
           wasReplayed,

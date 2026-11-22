@@ -368,6 +368,8 @@ describe("autonomous sourcing cycle request", () => {
   const requested = {
     cycleId: ids.cycle,
     cycleNumber: 1,
+    decisionBatchMin: 10,
+    decisionsSinceCycle: 12,
     outboxEventId: ids.outbox,
     outcome: "requested",
     wasReplayed: false,
@@ -375,6 +377,8 @@ describe("autonomous sourcing cycle request", () => {
   const refusal = (outcome: string) => ({
     cycleId: null,
     cycleNumber: null,
+    decisionBatchMin: null,
+    decisionsSinceCycle: null,
     outboxEventId: null,
     outcome,
     wasReplayed: false,
@@ -405,13 +409,61 @@ describe("autonomous sourcing cycle request", () => {
 
   it("returns a replay with the first answer's ids", async () => {
     const { port } = webRepository([
-      { ...requested, outcome: "replayed", wasReplayed: true },
+      {
+        ...requested,
+        decisionsSinceCycle: null,
+        outcome: "replayed",
+        wasReplayed: true,
+      },
     ]);
     expect(await port.requestAutonomousSourcingCycle(command)).toEqual({
       ...requested,
+      decisionsSinceCycle: null,
       outcome: "replayed",
       wasReplayed: true,
     });
+  });
+
+  it("calls the second request door, which counts the decisions", async () => {
+    const { execute, port } = webRepository([requested]);
+    await port.requestAutonomousSourcingCycle(command);
+    const text = (execute.mock.calls[0]?.[0] as readonly string[]).join("?");
+    expect(text).toContain("private.request_autonomous_sourcing_cycle_v2(");
+    expect(text).not.toContain("private.request_autonomous_sourcing_cycle(");
+    expect(text).toContain(
+      'requested.decisions_since_cycle as "decisionsSinceCycle"',
+    );
+    expect(text).toContain(
+      'requested.decision_batch_min as "decisionBatchMin"',
+    );
+  });
+
+  it("reports how many decisions a Member still needs", async () => {
+    const tooFew = {
+      ...refusal("too_few_decisions"),
+      decisionBatchMin: 10,
+      decisionsSinceCycle: 9,
+    };
+    const { port } = webRepository([tooFew]);
+    expect(await port.requestAutonomousSourcingCycle(command)).toEqual(tooFew);
+  });
+
+  it("reports a learning run in flight, with the decisions counted or not", async () => {
+    for (const row of [
+      {
+        ...refusal("waiting_for_learning"),
+        decisionBatchMin: 10,
+        decisionsSinceCycle: 80,
+      },
+      {
+        ...refusal("waiting_for_learning"),
+        decisionBatchMin: 10,
+        decisionsSinceCycle: null,
+      },
+    ]) {
+      const { port } = webRepository([row]);
+      expect(await port.requestAutonomousSourcingCycle(command)).toEqual(row);
+    }
   });
 
   it("returns every refusal with no cycle", async () => {
@@ -429,6 +481,7 @@ describe("autonomous sourcing cycle request", () => {
       "sourcing_search_active",
       "monthly_cap_reached",
       "no_target_companies",
+      "waiting_for_learning",
     ]) {
       const { port } = webRepository([refusal(outcome)]);
       expect(await port.requestAutonomousSourcingCycle(command)).toEqual(
@@ -451,6 +504,26 @@ describe("autonomous sourcing cycle request", () => {
       [{ ...refusal("cycle_active"), cycleId: ids.cycle }],
       [{ ...refusal("cycle_active"), outboxEventId: ids.outbox }],
       [{ ...refusal("cycle_active"), wasReplayed: true }],
+      [refusal("too_few_decisions")],
+      [
+        {
+          ...refusal("too_few_decisions"),
+          decisionBatchMin: 10,
+          decisionsSinceCycle: 10,
+        },
+      ],
+      [
+        {
+          ...refusal("too_few_decisions"),
+          decisionBatchMin: null,
+          decisionsSinceCycle: 3,
+        },
+      ],
+      [{ ...requested, decisionsSinceCycle: -1 }],
+      [{ ...requested, decisionBatchMin: 0 }],
+      [{ ...requested, decisionBatchMin: 101 }],
+      [{ ...requested, decisionsSinceCycle: "12" }],
+      [{ ...requested, decisionsSinceCycle: undefined }],
     ];
     for (const rows of bad) {
       await expect(
