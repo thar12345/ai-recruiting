@@ -241,8 +241,8 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousTargetCompanyAgent
       : createOpenAIAutonomousTargetCompanyAgent(config.openAiApiKey);
-  // The learning prompt ships inactive, so the cron queues no run and no run
-  // reaches this agent until the prompt is activated.
+  // Without the key every queued learning run ends configuration_unavailable at no
+  // cost, and the Role is not queued again for six hours.
   const autonomousSourcingLearningAgent =
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingLearningAgent

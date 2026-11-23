@@ -1026,6 +1026,15 @@ const autonomousActivations = [
     seedFile: "20261123072852_market_news_research_prompt.sql",
     suite: "346_market_news_research_prompt_activation.test.sql",
   },
+  {
+    capability: "autonomous_sourcing_learning",
+    effort: "medium",
+    file: "20261123161238_activate_autonomous_sourcing_learning_prompt.sql",
+    model: "gpt-6-sol",
+    revision: "20261123161238",
+    seedFile: "20261121232126_autonomous_sourcing_learning_prompt.sql",
+    suite: "348_autonomous_sourcing_learning_prompt_activation.test.sql",
+  },
 ] as const;
 
 /**
@@ -1208,6 +1217,46 @@ test("the market news research activation follows the migration that adds its do
   assert.match(migration, /private\.begin_market_news_research\(uuid,uuid\)/u);
 });
 
+test("the learning activation is data only, keeps the ledger floor and is the head", () => {
+  const learning = autonomousActivations[4];
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${learning.file}`, import.meta.url),
+    "utf8",
+  );
+  assert.equal(MAX_SCHEMA_REVISION, learning.revision);
+  assert.doesNotMatch(
+    migration.replace(/^--.*$/gmu, ""),
+    /create (?:or replace )?function|grant |alter table|insert into app\.ai_prompt_versions|retired_at =/iu,
+  );
+});
+
+test("the learning activation follows the migration that adds its doors and opens exactly those", () => {
+  const learning = autonomousActivations[4];
+  const doorsMigration = "20261121232130_autonomous_sourcing_learning_runs.sql";
+  assert.ok(doorsMigration < learning.file);
+  assert.ok(learning.revision <= MAX_SCHEMA_REVISION);
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${learning.file}`, import.meta.url),
+    "utf8",
+  );
+  for (const door of [
+    "enqueue_due_autonomous_sourcing_learning_runs(integer,uuid)",
+    "claim_autonomous_sourcing_learning_run(uuid)",
+    "begin_autonomous_sourcing_learning_attempt(uuid,uuid)",
+    "record_autonomous_sourcing_learning_attempt(uuid,uuid,text,text,integer,integer,bigint,text)",
+    "complete_autonomous_sourcing_learning_run(uuid,uuid,uuid,jsonb,jsonb,integer,integer,bigint,text)",
+    "fail_autonomous_sourcing_learning_run(uuid,uuid,text)",
+    "dead_letter_autonomous_sourcing_learning_run(uuid)",
+  ])
+    assert.ok(migration.includes(`private.${door}`), door);
+  // A retired row is an operator's stop: it is refused and never turned back on.
+  assert.match(migration, /prompt_record\.retired_at is not null/u);
+  assert.match(
+    migration,
+    /The reviewed autonomous sourcing learning V1 prompt is retired\./u,
+  );
+});
+
 const feedbackActivationFile =
   "20261123132103_activate_autonomous_sourcing_feedback_prompts.sql";
 const feedbackActivationSuite =
@@ -1354,7 +1403,7 @@ test("the feedback prompts activation is data only and keeps the ledger floor", 
     ),
   );
   assert.ok(feedbackActivationFile.startsWith("20261123132103"));
-  assert.equal(MAX_SCHEMA_REVISION, "20261123132103");
+  assert.ok("20261123132103" <= MAX_SCHEMA_REVISION);
   assert.doesNotMatch(
     migration.replace(/^--.*$/gmu, ""),
     /create (?:or replace )?function|grant |alter table|insert into app\.ai_prompt_versions/iu,

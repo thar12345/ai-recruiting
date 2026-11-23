@@ -971,7 +971,20 @@ describe("schema compatibility", () => {
     // second begin and read doors that read the active version, a worker at the news head
     // included, and no function, table or grant changes, so the ledger floor and both runtime
     // minimums stay and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123132103");
+    // Activating the reviewed learning prompt changes data only: one lifecycle timestamp on
+    // the row the learning prompt migration seeded inactive. Both minimum builds already
+    // reach everything the active row makes reachable. The worker at the news head carries
+    // the cron step that calls the enqueue door and the function and repository that call
+    // the claim, begin, record, complete, fail and dead-letter doors, all of which the
+    // learning runs head added below that minimum, and it takes the adapter from the
+    // OpenAI key alone. The web build at the activity head reads what a run leaves behind:
+    // agent versions and agent lines on the learnings page, learning runs and their costs
+    // in the activity read, and the waiting_for_learning answer of the start doors. A
+    // worker that predates the function never calls the enqueue door, so no run is queued
+    // for it. No function, table, column, check or grant changes and nothing is dropped,
+    // renamed, re-signed or tightened for a deployed writer, so the ledger floor and both
+    // runtime minimums stay and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123161238");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
