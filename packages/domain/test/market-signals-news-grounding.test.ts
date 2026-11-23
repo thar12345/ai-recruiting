@@ -325,7 +325,6 @@ describe("market news task vocabulary", () => {
       "cap_reached",
       "stale",
       "invalid_request",
-      "not_found",
     ]);
     expect([...marketNewsRecordOutcomes]).toEqual(["succeeded", "failed"]);
     expect([...marketNewsRecordResults]).toEqual([

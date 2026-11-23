@@ -394,7 +394,6 @@ describe("the begin", () => {
       "cap_reached",
       "stale",
       "invalid_request",
-      "not_found",
     ]) {
       expect(
         await workerRepository([

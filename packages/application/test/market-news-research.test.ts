@@ -655,10 +655,6 @@ describe("runMarketNewsResearchStep", () => {
       });
       expect(setup.research.research).not.toHaveBeenCalled();
     }
-    const missing = researchSetup({ begin: { outcome: "not_found" } });
-    expect(await runResearch(missing.dependencies)).toMatchObject({
-      outcome: "not_found",
-    });
   });
 
   it("fails before the call, uncharged, when the stored rules cannot be read", async () => {

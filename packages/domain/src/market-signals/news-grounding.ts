@@ -887,7 +887,6 @@ export const marketNewsBeginOutcomes = Object.freeze([
   "cap_reached",
   "stale",
   "invalid_request",
-  "not_found",
 ] as const);
 export type MarketNewsBeginOutcome = (typeof marketNewsBeginOutcomes)[number];
 

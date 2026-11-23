@@ -538,8 +538,6 @@ export async function runMarketNewsResearchStep(
       case "stale":
       case "invalid_request":
         return researchResult("stale", { taskId });
-      case "not_found":
-        return researchResult("not_found", { taskId });
     }
   }
 
