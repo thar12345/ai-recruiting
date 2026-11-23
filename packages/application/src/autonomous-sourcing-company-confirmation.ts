@@ -113,7 +113,7 @@ function defaultSleep(milliseconds: number): Promise<void> {
 }
 
 /** Waits for the shared gate for a few short intervals, or says it could not. */
-async function admitThroughGate(
+export async function admitThroughGate(
   dependencies: AutonomousSourcingConfirmationDependencies,
   now: () => Date,
   latestWaitEnd: Date,
@@ -144,7 +144,7 @@ async function admitThroughGate(
 }
 
 /** The cost to record: the provider's, else the standard price when it may have charged. */
-function chargedCost(
+export function chargedCost(
   reported: number | null,
   mayHaveCharged: boolean,
 ): Readonly<{ costMicroUsd: number; costReported: boolean }> {
