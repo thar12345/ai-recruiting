@@ -282,4 +282,32 @@ describe("matchConfirmedCompany", () => {
       ),
     ).toBeNull();
   });
+
+  it("holds a company a news article names to the Member rule", () => {
+    const candidates = [candidate("Stripe, Inc.", "stripe.com")];
+    expect(
+      matchConfirmedCompany(
+        { domain: "stripe.com", kind: "news", name: "Payments Co" },
+        candidates,
+      ),
+    ).toBe(0);
+    expect(
+      matchConfirmedCompany(
+        { domain: null, kind: "news", name: "Stripe" },
+        candidates,
+      ),
+    ).toBe(0);
+    expect(
+      matchConfirmedCompany(
+        { domain: null, kind: "news", name: "Stripe Labs" },
+        candidates,
+      ),
+    ).toBeNull();
+    expect(
+      matchConfirmedCompany(
+        { domain: "stripe.io", kind: "news", name: "Stripe" },
+        candidates,
+      ),
+    ).toBeNull();
+  });
 });
