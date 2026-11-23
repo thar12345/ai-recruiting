@@ -97,7 +97,8 @@ select is((select pg_catalog.max(pg_catalog.char_length(named.name))::integer
       where conrelid in ('app.market_companies'::pg_catalog.regclass,
         'app.market_refresh_runs'::pg_catalog.regclass,
         'app.market_refresh_spend_reservations'::pg_catalog.regclass)
-        or conname like 'autonomous_sourcing_policy_versions_market_%'
+        or (conname like 'autonomous_sourcing_policy_versions_market_%'
+          and conname <> 'autonomous_sourcing_policy_versions_market_signal_rules_check')
       union all select indexname::text from pg_catalog.pg_indexes
       where schemaname = 'app'
         and tablename in ('market_companies', 'market_refresh_runs',
@@ -598,7 +599,8 @@ select is((select pg_catalog.string_agg(attribute_row.attname || ':'
   join pg_catalog.pg_attrdef as default_row
     on default_row.adrelid = attribute_row.attrelid and default_row.adnum = attribute_row.attnum
   where attribute_row.attrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
-    and attribute_row.attname like 'market_%' and attribute_row.attnotnull),
+    and attribute_row.attname like 'market_%' and attribute_row.attnotnull
+    and attribute_row.attname <> 'market_signal_rules_json'),
   'market_backfill_daily_limit_micro_usd:bigint:40000000,market_backfill_reserve_credits:smallint:2,market_credit_price_micro_usd:bigint:300000,market_daily_cap_micro_usd:bigint:50000000,market_dormant_after_days:smallint:90,market_lookup_reserve_micro_usd:bigint:7000,market_news_reserve_micro_usd:bigint:500000,market_top_companies:smallint:50',
   'the seven market numbers and the backfill''s daily limit are not null columns with their defaults');
 select is((select pg_catalog.count(*)::integer from app.autonomous_sourcing_policy_versions),
@@ -694,8 +696,9 @@ select is((select pg_catalog.string_agg(cases.label || '=' || pg_temp.trap(pg_ca
     ('q_lock', 'lock_version', $v$'exa-p', 'Probe', null, 'role_target', -1$v$),
     ('r_ok_dormant', 'tracking_status, quiet_since',
       $v$'exa-p', 'Probe', null, 'role_target', 'dormant', current_date$v$),
-    ('s_ok_score', 'openness_score, openness_scored_on',
-      $v$'exa-p', 'Probe', null, 'role_target', 0, current_date$v$)) as cases(label, col, val)),
+    ('s_ok_score', 'openness_score, openness_scored_on, openness_policy_version_id, openness_rule_version',
+      $v$'exa-p', 'Probe', null, 'role_target', 0, current_date,
+        'a5000000-0000-4000-8000-000000000001', 'market-signal-rules-v1'$v$)) as cases(label, col, val)),
   'a_id_blank=market_companies_exa_company_check,b_id_65=market_companies_exa_company_check,'
   || 'c_name_blank=market_companies_name_check,d_name_301=market_companies_name_check,'
   || 'e_domain_blank=market_companies_domain_check,f_domain_254=market_companies_domain_check,'
@@ -1123,9 +1126,12 @@ declare caller text := current_user;
 begin
   set local role provena_migrator;
   insert into app.market_companies (exa_company_id, name, entry_reason, tracking_status,
-    quiet_since, openness_score, openness_scored_on)
+    quiet_since, openness_score, openness_scored_on, openness_policy_version_id,
+    openness_rule_version)
   values (p_exa, p_exa, 'role_target', p_status, p_quiet, p_score,
-    case when p_score is null then null else date '2030-03-01' end);
+    case when p_score is null then null else date '2030-03-01' end,
+    case when p_score is null then null else 'a5000000-0000-4000-8000-000000000001'::uuid end,
+    case when p_score is null then null else 'market-signal-rules-v1' end);
   execute pg_catalog.format('set local role %I', caller);
 end
 $function$;

@@ -174,12 +174,14 @@ language plpgsql as $function$
 begin
   perform pg_temp.x(pg_catalog.format($q$insert into app.market_companies (exa_company_id, name,
       domain, entry_reason, tracking_status, quiet_since, openness_score, openness_scored_on,
-      consecutive_misses)
+      openness_policy_version_id, openness_rule_version, consecutive_misses)
     values (%L, %L, %L, 'role_target', %L, %L, %L, case when %L::integer is not null
-      then date '2026-11-01' end, %L)$q$,
+      then date '2026-11-01' end,
+      case when %L::integer is not null then 'a5000000-0000-4000-8000-000000000001'::uuid end,
+      case when %L::integer is not null then 'market-signal-rules-v1' end, %L)$q$,
     p_exa, coalesce(p_name, 'Name of ' || p_exa), p_domain, p_status,
     case when p_status = 'dormant' then coalesce(p_quiet, pg_temp.today() - 50) else p_quiet end,
-    p_openness, p_openness, p_misses));
+    p_openness, p_openness, p_openness, p_openness, p_misses));
 end
 $function$;
 create function pg_temp.mid(p_exa text) returns uuid language sql as $function$

@@ -1731,6 +1731,7 @@ values
   ('feedback_events'),
   ('intake_transcripts'),
   ('market_company_headcount_points'),
+  ('market_signal_changes'),
   ('message_delivery_events'),
   ('message_revisions'),
   ('message_draft_sources'),
