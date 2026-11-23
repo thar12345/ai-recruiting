@@ -15,3 +15,18 @@ export function isMarketRefreshAvailable(
 ): boolean {
   return config.marketRefreshEnabled && config.exaApiKey !== undefined;
 }
+
+/**
+ * PRO-656. The daily market news research spends money unattended, so it needs the same
+ * exact-`1` `MARKET_REFRESH_ENABLED` gate and `OPENAI_API_KEY`. With the gate off the whole market
+ * refresh stops, news included: the daily function answers `configuration_unavailable` without
+ * calling its door, so no subject is chosen, no task is queued and nothing is spent, and a task
+ * already queued ends `configuration_unavailable` without a call. Without the key but with the
+ * gate the same holds. `EXA_API_KEY` is not part of it: a strong event for an untracked company
+ * then ends unconfirmed, because no lookup can confirm it.
+ */
+export function isMarketNewsAvailable(
+  config: Pick<WorkflowsConfig, "marketRefreshEnabled" | "openAiApiKey">,
+): boolean {
+  return config.marketRefreshEnabled && config.openAiApiKey !== undefined;
+}

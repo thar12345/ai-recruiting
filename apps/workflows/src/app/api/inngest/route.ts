@@ -55,6 +55,10 @@ import {
   createOpenAIAutonomousSourcingLearningAgent,
   unavailableAutonomousSourcingLearningAgent,
 } from "@provena/integrations/autonomous-sourcing/openai-learning-agent";
+import {
+  createOpenAIMarketNewsResearch,
+  unavailableMarketNewsResearch,
+} from "@provena/integrations/market-news/openai";
 import { createOpenAISourcingProfileJudge } from "@provena/integrations/sourcing-judgement/openai";
 
 import { workflowsLogger } from "../../../observability";
@@ -73,6 +77,8 @@ import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run"
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
+import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
+import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
@@ -145,7 +151,10 @@ import {
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
 import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
-import { isMarketRefreshAvailable } from "../../../lib/market-refresh";
+import {
+  isMarketNewsAvailable,
+  isMarketRefreshAvailable,
+} from "../../../lib/market-refresh";
 import { createSourcingCompanyFacts } from "../../../lib/sourcing-company-facts";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
@@ -238,6 +247,12 @@ function createHandlers(config: WorkflowsConfig) {
     config.openAiApiKey === undefined
       ? unavailableAutonomousSourcingLearningAgent
       : createOpenAIAutonomousSourcingLearningAgent(config.openAiApiKey);
+  // The market news prompt ships inactive, so the daily function queues no task and no task
+  // reaches this adapter until the prompt is activated.
+  const marketNewsResearch =
+    config.openAiApiKey === undefined
+      ? unavailableMarketNewsResearch
+      : createOpenAIMarketNewsResearch(config.openAiApiKey);
   const sourcingRunSearch = createSourcingRunSearch(config);
   const linkedInProfileEnrich = createLinkedInProfileEnrich(config);
   // The scan takes the people search and the company lookup; the chat agent
@@ -282,6 +297,8 @@ function createHandlers(config: WorkflowsConfig) {
   // The daily market refresh spends money unattended, so it needs its own gate on top
   // of the shared Exa key; without both, every job it queues ends unavailable.
   const marketRefreshAvailable = isMarketRefreshAvailable(config);
+  // The daily market news research spends money unattended too: the same gate and the OpenAI key.
+  const marketNewsAvailable = isMarketNewsAvailable(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
   const sourcingChatExplore = createSourcingChatExplore(config);
@@ -592,6 +609,14 @@ function createHandlers(config: WorkflowsConfig) {
             ? exaSourcing.companyLookup
             : unavailableSourcingCompanyLookup,
           marketRefreshAvailable,
+        ),
+        createEnqueueMarketNewsResearch(client, database, marketNewsAvailable),
+        createResearchMarketNews(
+          client,
+          database,
+          marketNewsResearch,
+          exaSourcing.companyLookup,
+          marketNewsAvailable,
         ),
         createAdvanceAutonomousSourcing(client, database),
         createUpdateAutonomousSourcingLearnings(

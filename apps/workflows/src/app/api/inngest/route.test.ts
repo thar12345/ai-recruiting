@@ -9,6 +9,7 @@ import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingre
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
 import { unavailableSourcingCompanyLookup } from "@provena/application";
 import { unavailableMarketHeadcountHistory } from "@provena/integrations/crust";
+import { unavailableMarketNewsResearch } from "@provena/integrations/market-news/openai";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
 import {
@@ -342,6 +343,33 @@ vi.mock(
   },
 );
 
+vi.mock(
+  "../../../inngest/enqueue-market-news-research",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/enqueue-market-news-research")
+      >();
+    return {
+      ...actual,
+      createEnqueueMarketNewsResearch: vi.fn(
+        actual.createEnqueueMarketNewsResearch,
+      ),
+    };
+  },
+);
+
+vi.mock("../../../inngest/research-market-news", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/research-market-news")
+    >();
+  return {
+    ...actual,
+    createResearchMarketNews: vi.fn(actual.createResearchMarketNews),
+  };
+});
+
 vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -430,7 +458,9 @@ vi.mock("../../../observability", () => {
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
 import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
+import { createEnqueueMarketNewsResearch } from "../../../inngest/enqueue-market-news-research";
 import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
+import { createResearchMarketNews } from "../../../inngest/research-market-news";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
@@ -459,7 +489,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 80,
+      function_count: 83,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -776,6 +806,53 @@ describe("Inngest serve route", () => {
     expect(selected().lookup).toBe(lookup);
   });
 
+  it("selects the market news research only with the exact gate and the OpenAI key together", async () => {
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const configured = (
+      change: Partial<{ marketRefreshEnabled: boolean; openAiApiKey: string }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      cron: vi.mocked(createEnqueueMarketNewsResearch).mock.lastCall![2],
+      job: vi.mocked(createResearchMarketNews).mock.lastCall![4],
+      research: vi.mocked(createResearchMarketNews).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+    expect(selected().research).toBe(unavailableMarketNewsResearch);
+
+    configured({ marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+
+    configured({ openAiApiKey: "synthetic-openai-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+    expect(selected().research).not.toBe(unavailableMarketNewsResearch);
+
+    configured({
+      marketRefreshEnabled: true,
+      openAiApiKey: "synthetic-openai-key",
+    });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(true);
+    expect(selected().job).toBe(true);
+  });
+
   it("hands the chat agent the company lookup the Exa ports composed", async () => {
     const lookup = { lookup: vi.fn(), provider: "exa" as const };
     vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
@@ -1042,6 +1119,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-draw-sourcing-label-samples-v1", 1],
         ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
         ["provena-workflows-enqueue-market-data-refresh-v1", 1],
+        ["provena-workflows-enqueue-market-news-research-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
@@ -1090,6 +1168,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-renew-sending-days-v1", 1],
         ["provena-workflows-rescore-sourcing-run-v1", 1],
         ["provena-workflows-rescore-sourcing-run-v1-failure", 1],
+        ["provena-workflows-research-market-news-v1", 1],
+        ["provena-workflows-research-market-news-v1-failure", 1],
         ["provena-workflows-respond-sourcing-chat-v1", 1],
         ["provena-workflows-respond-sourcing-chat-v1-failure", 1],
         ["provena-workflows-run-autonomous-sourcing-cycle-v1", 1],
