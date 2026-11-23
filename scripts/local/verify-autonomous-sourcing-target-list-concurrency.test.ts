@@ -413,7 +413,8 @@ test("the lane races the market news research after the market signals, each pro
   assert.match(source, /newsFirst \? "news_event" : "role_target"/u);
   assert.match(source, /passFirst \? "settled" : "recorded"/u);
   // The cleanup runs first, deletes the candidates before their tasks and the tasks, signals
-  // and reservations before the companies and the run row, and puts the prompt back to inactive.
+  // and reservations before the companies and the run row, and puts the prompt back to active,
+  // as the activation migration left it.
   const snapshots = source.slice(
     source.indexOf("async function snapshotCleanup("),
     source.indexOf("async function snapshotCompany("),
@@ -435,12 +436,18 @@ test("the lane races the market news research after the market signals, each pro
     "delete from app.market_companies",
     "delete from app.job_runs where job_type='research-market-news-v1'",
     "delete from app.ai_runs where capability='market_news_research'",
-    "update app.ai_prompt_versions set activated_at=null",
+    "update app.ai_prompt_versions set activated_at=",
   ].map((statement) => cleanup.indexOf(statement));
   assert.ok(order.every((position) => position > -1));
   assert.deepEqual(
     order,
     [...order].sort((left, right) => left - right),
+  );
+  // The prompt goes back to the stamp the activation migration gave it, so the pgTAP suite that
+  // runs after this lane still finds the database as migrated.
+  assert.match(
+    cleanup,
+    /select applied_at from app\.schema_revisions where revision='20261123113000'/u,
   );
   assert.ok(
     cleanup.indexOf("disable trigger market_signal_changes_immutable") <

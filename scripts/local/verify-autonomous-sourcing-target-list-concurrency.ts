@@ -3996,7 +3996,7 @@ const noNewsDrops = JSON.stringify(
  * Every row a news scenario or an earlier run wrote, children before parents: the candidates
  * and tasks, the signals and change rows of the companies the scenarios named, those companies
  * and the reservations that point at them, the jobs, events and AI runs of the research, and
- * the prompt row back to inactive, as the migration seeds it.
+ * the prompt row back to active, stamped as the activation migration left it.
  */
 async function newsCleanup(owner: Client) {
   await owner.query("begin");
@@ -4040,7 +4040,9 @@ async function newsCleanup(owner: Client) {
     "alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable",
   );
   await owner.query(
-    "update app.ai_prompt_versions set activated_at=null where id=$1::uuid",
+    `update app.ai_prompt_versions set activated_at=
+       (select applied_at from app.schema_revisions where revision='20261123113000')
+     where id=$1::uuid`,
     [newsPromptId],
   );
   await owner.query(

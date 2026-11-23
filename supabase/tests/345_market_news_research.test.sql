@@ -1392,6 +1392,8 @@ select is(pg_temp.q($q$select pg_catalog.count(distinct target.exa_company_id)::
   from private.autonomous_sourcing_market_targets(null) as target$q$), '60',
   'and the switched-on Roles point at sixty of them');
 
+-- The database as migrated has the prompt active (suite 346); this story starts with none.
+select pg_temp.prompt(false);
 -- No prompt version is active, so nothing is queued and nothing is spent.
 select is(pg_temp.enq(), pg_catalog.jsonb_build_object('outcome', 'prompt_unavailable',
     'run_date', pg_temp.today(), 'industry_tasks', 0, 'company_tasks', 0),
