@@ -98,7 +98,12 @@ select is((select pg_catalog.max(pg_catalog.char_length(named.name))::integer
         'app.market_refresh_runs'::pg_catalog.regclass,
         'app.market_refresh_spend_reservations'::pg_catalog.regclass)
         or (conname like 'autonomous_sourcing_policy_versions_market_%'
-          and conname <> 'autonomous_sourcing_policy_versions_market_signal_rules_check')
+          and conname <> 'autonomous_sourcing_policy_versions_market_signal_rules_check'
+          and conname not in (
+            'autonomous_sourcing_policy_versions_market_news_industry_check',
+            'autonomous_sourcing_policy_versions_market_news_lookback_check',
+            'autonomous_sourcing_policy_versions_market_news_dedupe_check',
+            'autonomous_sourcing_policy_versions_market_news_confirm_check'))
       union all select indexname::text from pg_catalog.pg_indexes
       where schemaname = 'app'
         and tablename in ('market_companies', 'market_refresh_runs',
@@ -600,7 +605,9 @@ select is((select pg_catalog.string_agg(attribute_row.attname || ':'
     on default_row.adrelid = attribute_row.attrelid and default_row.adnum = attribute_row.attnum
   where attribute_row.attrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
     and attribute_row.attname like 'market_%' and attribute_row.attnotnull
-    and attribute_row.attname <> 'market_signal_rules_json'),
+    and attribute_row.attname <> 'market_signal_rules_json'
+    and attribute_row.attname not in ('market_news_industry_limit', 'market_news_lookback_days',
+      'market_news_dedupe_days', 'market_news_confirmations_per_task')),
   'market_backfill_daily_limit_micro_usd:bigint:40000000,market_backfill_reserve_credits:smallint:2,market_credit_price_micro_usd:bigint:300000,market_daily_cap_micro_usd:bigint:50000000,market_dormant_after_days:smallint:90,market_lookup_reserve_micro_usd:bigint:7000,market_news_reserve_micro_usd:bigint:500000,market_top_companies:smallint:50',
   'the seven market numbers and the backfill''s daily limit are not null columns with their defaults');
 select is((select pg_catalog.count(*)::integer from app.autonomous_sourcing_policy_versions),
