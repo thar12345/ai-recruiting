@@ -111,6 +111,7 @@ import type {
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
   MarketDataRefreshPort,
+  MarketSignalPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -266,6 +267,7 @@ import {
   createMarketCompanyRefreshWorkerRepository,
   createMarketDataRefreshRepository,
 } from "./market-company-refresh-repository.ts";
+import { createMarketSignalRepository } from "./market-signal-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
@@ -520,6 +522,7 @@ export interface Database
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketDataRefreshPort,
+    MarketSignalPort,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
@@ -1109,6 +1112,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketDataRefresh = createMarketDataRefreshRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketSignal = createMarketSignalRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4861,6 +4868,22 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return marketCompanyRefresh.deadLetterMarketCompanyRefresh(...arguments_);
+    },
+    readMarketSignalInputs: async (
+      ...arguments_: Parameters<MarketSignalPort["readMarketSignalInputs"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketSignal.readMarketSignalInputs(...arguments_);
+    },
+    applyMarketCompanySignals: async (
+      ...arguments_: Parameters<MarketSignalPort["applyMarketCompanySignals"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketSignal.applyMarketCompanySignals(...arguments_);
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<

@@ -844,6 +844,8 @@ function databaseHandle(
     completeMarketCompanyRefresh: vi.fn(),
     failMarketCompanyRefresh: vi.fn(),
     deadLetterMarketCompanyRefresh: vi.fn(),
+    readMarketSignalInputs: vi.fn(),
+    applyMarketCompanySignals: vi.fn(),
     enqueueDueAutonomousSourcingLearningRuns: vi.fn(),
     claimAutonomousSourcingLearningRun: vi.fn(),
     beginAutonomousSourcingLearningAttempt: vi.fn(),
