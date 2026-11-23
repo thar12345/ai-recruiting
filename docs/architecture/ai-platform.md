@@ -26,6 +26,7 @@ effort. See each adapter for its limits.
 | `autonomous_sourcing_judgement`        | `autonomous-sourcing/openai-profile-judge.ts`         | `runAutonomousSourcingJudgementStep` in `autonomous-sourcing-judgement.ts`                                                    | `autonomous-sourcing-judgement.ts`                     | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`)                     | Key and an active row. Activated by migration.         |
 | `autonomous_sourcing_target_companies` | `autonomous-sourcing/openai-target-company-agent.ts`  | `buildAutonomousTargetCompanyRequest` and `resolveAutonomousTargetCompanyAnswer` in `autonomous-sourcing-target-companies.ts` | `autonomous-sourcing-target-companies.ts`              | `build-autonomous-sourcing-target-list-v1` (`autonomous-sourcing-target-list.build.requested.v1`) | Key and an active row. Activated by migration.         |
 | `autonomous_sourcing_learning`         | `autonomous-sourcing/openai-learning-agent.ts`        | `runAutonomousSourcingLearningAttemptStep` in `autonomous-sourcing-learning-run.ts`                                           | `autonomous-sourcing-learning-agent.ts`                | `update-autonomous-sourcing-learnings-v1` (`autonomous-sourcing-learnings.update.requested.v1`)   | Key and an active row. Seeded inactive.                |
+| `market_news_research`                 | `market-news/openai-market-news.ts`                   | Port `MarketNewsResearchPort` in `market-news-research-port.ts`. No use case calls it                                         | `market-news-research.ts`                              | None                                                                                              | Key and an active row. Seeded inactive.                |
 | `triage_submission_note`               | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                                                                                     | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`)                               | Same as classifier.                                    |
 | `triage_reply_draft`                   | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                                                                                             | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                                                       | Same as classifier. Prompt row can be seeded inactive. |
 
@@ -114,23 +115,26 @@ All adapters start with `import "server-only"` and share a shape.
   and database leases own retries.
 - Sourcing chat, judgement and Company Brain read `reasoning_effort`. Company
   Brain requires `high` for the nine-section contract. The target company agent
-  reads it too: null is `medium`, and `minimal` or an unknown value is
-  `configuration_unavailable` with no call, because hosted web search does not run
-  at minimal effort. Other adapters hardcode `low`, so a stored effort there has no
+  reads it too, as does the market news research: null is `medium`, and `minimal`
+  or an unknown value is `configuration_unavailable` with no call, because hosted
+  web search does not run at minimal effort. Other adapters hardcode `low`, so a stored effort there has no
   effect.
-- Company Brain and the target company agent require hosted web search:
-  `tools: [{type: "web_search"}]` with `tool_choice: "required"`, a
-  `max_tool_calls` cap (8 for the target company agent) and a streamed call that
-  waits for one final response. `tool_choice` does not prove a search finished, so
-  the target company agent also requires one completed `web_search_call` whose
-  action is a search and otherwise ends as `target_company_search_missing`. Every
-  `web_search_call` item in a response is counted and priced, finished or not.
+- Company Brain, the target company agent and the market news research require
+  hosted web search: `tools: [{type: "web_search"}]` with `tool_choice: "required"`,
+  a `max_tool_calls` cap (8 for the target company agent, 4 for the market news
+  research) and a streamed call that waits for one final response. `tool_choice`
+  does not prove a search finished, so the target company agent also requires one
+  completed `web_search_call` whose action is a search and otherwise ends as
+  `target_company_search_missing`, and the market news research ends as
+  `market_news_search_missing`. Every `web_search_call` item in a response is
+  counted and priced, finished or not.
 - Outcomes: a refusal is `provider_refused` (not retryable). `response.error`
   goes through `classifyOpenAIResponseError`. An incomplete response is
   `provider_unavailable` (retryable), except for Company Brain and the target
   company agent, whose cut-off response is `provider_incomplete` (not retryable).
   Unparsable output is `<capability>_output_invalid`. A non-object stored schema is
-  `configuration_unavailable`.
+  `configuration_unavailable`. The market news research also ends as
+  `market_news_sources_invalid` when it cannot read the search results.
 - Adapters return raw parsed JSON plus token counts. The application use case
   validates with the zod contract.
 - Failure classification is `packages/integrations/src/openai-provider-failure.ts`.
@@ -172,6 +176,25 @@ All adapters start with `import "server-only"` and share a shape.
   nine-section JSON contract, grounding and saved consumer inputs remain the same.
   Parsing is in
   `packages/integrations/src/company-brain/native-company-brain-research.ts`.
+- The market news research requires hosted `web_search` for at most four calls and
+  asks for the sources of each search (`include: ["web_search_call.action.sources"]`).
+  Its source authority is the union of the sources of completed `search` actions.
+  The pages a model opened or searched within and the calls that did not complete add
+  nothing, and a model-authored address never extends the set. The reader is
+  `packages/integrations/src/openai-web-search-sources.ts`, which Company Brain also
+  uses. The adapter returns those addresses and no page text. A response with more
+  than four searches, an output item it does not know or a search with no readable
+  sources is `market_news_sources_invalid`.
+- `groundMarketNewsEvents` in `packages/domain/src/market-signals/news-grounding.ts`
+  reads the research answer event by event. An event is kept only when its kind and
+  detail are a pair of the table, its address is a page the search returned (or
+  differs from one only by tracking parameters, which the returned form replaces), its
+  day is a real day inside the window and not faded under the signal rules, its company
+  name holds no personal data shape, its company is identified and it repeats no event
+  already kept. Otherwise it is dropped and counted under one closed reason, and the
+  other events of the answer stand. The model never sets a strength: the closed detail maps to it in code.
+  An untracked company is a candidate for an Exa lookup only for a strong event, and a
+  tracked company's name is never taken from the model.
 - Every other capability is tool-free.
 
 ## Cost and usage accounting
@@ -360,6 +383,8 @@ What reaches the model:
   that mentions age or gender and masks every string with `redactPersonalData`
   before it cuts it. Names of people are not detectable by shape and are not
   masked.
+- Market news research: the research window as two days, and either one industry
+  label or one company's name and domain. No Role, Member, candidate or profile text.
 - Role Brain and diff: transcript lines.
 - Company Brain: company name and domain only.
 - Campaign copy: company, job description, Brain lines, redraft complaints.
@@ -473,6 +498,11 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   run `prompt_unavailable` while no row is active. The answer is resolved by
   `resolveAutonomousSourcingLearningAnswer`, and the complete door checks it again.
   The agent is in [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
+- `market_news_research` has one version, on `gpt-6-sol` at medium effort, seeded
+  inactive by a data-only migration that computes both digests in SQL. The stored
+  schema is the contract's `marketNewsResearchJsonSchema`. The row is pinned in
+  `scripts/local/ai-prompts.ts` for local activation only. No function, door or use
+  case reads the row or the port, so nothing queues a run.
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.
@@ -484,6 +514,11 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
 - Version 2 of the persona and the target companies prompts is seeded inactive.
   Nothing activates them, so no agent reads approvals or learnings until a
   reviewed rollout does.
+- The market news grounding proves that a cited address is a page the search
+  returned. It does not prove that the page reports the event or its day.
+- A company name is screened by shape only, so the grounding cannot detect a person's
+  name in it. An address path can hold words of a title or a name, which
+  `normalizePublicSourceUrl` does not refuse.
 - No hosted OpenAI spend cap exists in code. Spend is recorded and readable per
   Member per day, never limited.
 - A failed call is recorded `unknown`, because the failure doors take no usage,
