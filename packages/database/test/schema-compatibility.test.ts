@@ -926,11 +926,16 @@ describe("schema compatibility", () => {
     // nothing deployed calls. Nothing is dropped, renamed, re-signed or tightened for a
     // deployed writer, and a deployed worker never claims the new event because its own
     // registry lacks it, so the ledger floor and the web minimum stay and only the head
-    // moves. The worker minimum moves with the function that calls the doors, when it
-    // ships.
+    // moves. The functions that call them ship now: the daily one calls the queue door,
+    // and a worker that claims `refresh-market-company-v1` calls the claim, begin,
+    // complete, fail and dead letter doors, which exist from that migration on, so
+    // only the worker minimum moves to it. A database older than that head would fail
+    // the worker's readiness instead of the first company's claim. The web build calls
+    // none of them, so its minimum stays, and so does the ledger floor: no door,
+    // column or check a deployed build uses was dropped, re-signed or tightened.
     expect(MAX_SCHEMA_REVISION).toBe("20261123020601");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122204847");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123020601");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

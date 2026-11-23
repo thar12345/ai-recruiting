@@ -7,6 +7,7 @@ import { loadWorkflowsConfig } from "@provena/config/workflows";
 import { createDatabase } from "@provena/database";
 import { campaignBodySanitizer } from "@provena/integrations/campaign-copy/ingress";
 import { createOpenAICompanyBrainResearch } from "@provena/integrations/company-brain/openai";
+import { unavailableSourcingCompanyLookup } from "@provena/application";
 import { unavailableMarketHeadcountHistory } from "@provena/integrations/crust";
 import { createOpenAIRoleBrainExtractor } from "@provena/integrations/role-brain/openai";
 import { createOpenAIRoleBrainDiffExtractor } from "@provena/integrations/role-brain/openai-diff";
@@ -40,6 +41,7 @@ vi.mock("@provena/config/workflows", () => ({
       sendingReleaseEnabled: false,
       triageClassifierEnabled: false,
       triageReplySendEnabled: false,
+      marketRefreshEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
       healthcheckToken: "fake-local-only",
@@ -325,6 +327,33 @@ vi.mock(
 );
 
 vi.mock(
+  "../../../inngest/enqueue-market-data-refresh",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../inngest/enqueue-market-data-refresh")
+      >();
+    return {
+      ...actual,
+      createEnqueueMarketDataRefresh: vi.fn(
+        actual.createEnqueueMarketDataRefresh,
+      ),
+    };
+  },
+);
+
+vi.mock("../../../inngest/refresh-market-company", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../inngest/refresh-market-company")
+    >();
+  return {
+    ...actual,
+    createRefreshMarketCompany: vi.fn(actual.createRefreshMarketCompany),
+  };
+});
+
+vi.mock(
   "../../../inngest/build-autonomous-sourcing-target-list",
   async (importOriginal) => {
     const actual =
@@ -400,6 +429,8 @@ vi.mock("../../../observability", () => {
 
 import { createAcceptReply } from "../../../inngest/accept-reply";
 import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
+import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
+import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createUpdateAutonomousSourcingLearnings } from "../../../inngest/update-autonomous-sourcing-learnings";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
@@ -428,7 +459,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 77,
+      function_count: 80,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -693,6 +724,56 @@ describe("Inngest serve route", () => {
     expect(vi.mocked(createBackfillMarketHeadcount).mock.lastCall![2]).not.toBe(
       unavailableMarketHeadcountHistory,
     );
+  });
+
+  it("selects the market refresh only with the exact gate and the Exa key together", async () => {
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    const get = () =>
+      GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+    const composed = () =>
+      vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+        companyLookup: lookup,
+        peopleSearch: { provider: "exa", search: vi.fn() },
+      });
+    const configured = (
+      change: Partial<{ exaApiKey: string; marketRefreshEnabled: boolean }>,
+    ) =>
+      vi
+        .mocked(loadWorkflowsConfig)
+        .mockReturnValueOnce(
+          Object.freeze({ ...loadWorkflowsConfig(), ...change }),
+        );
+    const selected = () => ({
+      cron: vi.mocked(createEnqueueMarketDataRefresh).mock.lastCall![2],
+      job: vi.mocked(createRefreshMarketCompany).mock.lastCall![3],
+      lookup: vi.mocked(createRefreshMarketCompany).mock.lastCall![2],
+    });
+
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().job).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ marketRefreshEnabled: true });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ exaApiKey: "synthetic-exa-key" });
+    expect((await get()).status).toBe(200);
+    expect(selected().cron).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
+
+    configured({ exaApiKey: "synthetic-exa-key", marketRefreshEnabled: true });
+    composed();
+    expect((await get()).status).toBe(200);
+    expect(selected()).toEqual({ cron: true, job: true, lookup });
+    expect(selected().lookup).toBe(lookup);
   });
 
   it("hands the chat agent the company lookup the Exa ports composed", async () => {
@@ -960,6 +1041,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-draft-campaign-copy-v1-failure", 1],
         ["provena-workflows-draw-sourcing-label-samples-v1", 1],
         ["provena-workflows-enqueue-due-company-brain-refreshes-v1", 1],
+        ["provena-workflows-enqueue-market-data-refresh-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1", 1],
         ["provena-workflows-enrich-campaign-member-v1-failure", 1],
         ["provena-workflows-enrich-publication-v1", 1],
@@ -1002,6 +1084,8 @@ describe("Inngest serve route", () => {
         ["provena-workflows-redact-agent-transcripts-v1", 1],
         ["provena-workflows-redact-filtered-profile-snapshots-v1", 1],
         ["provena-workflows-redact-webhook-payloads-v1", 1],
+        ["provena-workflows-refresh-market-company-v1", 1],
+        ["provena-workflows-refresh-market-company-v1-failure", 1],
         ["provena-workflows-release-sends-v1", 1],
         ["provena-workflows-renew-sending-days-v1", 1],
         ["provena-workflows-rescore-sourcing-run-v1", 1],

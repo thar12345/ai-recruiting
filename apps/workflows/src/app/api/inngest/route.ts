@@ -34,6 +34,7 @@ import {
   unavailableSourcingChatAgent,
 } from "@provena/integrations/sourcing-chat/openai";
 import {
+  unavailableSourcingCompanyLookup,
   unavailableSourcingProfileJudge,
   type SourcingEvidenceWarningSink,
   type SourcingRunScanCompanyFactsPorts,
@@ -71,6 +72,8 @@ import { createImportLinkedInProfiles } from "../../../inngest/import-linkedin-p
 import { createRescoreSourcingRun } from "../../../inngest/rescore-sourcing-run";
 import { createConfirmAutonomousSourcingTargetCompany } from "../../../inngest/confirm-autonomous-sourcing-target-company";
 import { createBackfillMarketHeadcount } from "../../../inngest/backfill-market-headcount";
+import { createEnqueueMarketDataRefresh } from "../../../inngest/enqueue-market-data-refresh";
+import { createRefreshMarketCompany } from "../../../inngest/refresh-market-company";
 import { createBuildAutonomousSourcingTargetList } from "../../../inngest/build-autonomous-sourcing-target-list";
 import { createRunAutonomousSourcingCycle } from "../../../inngest/run-autonomous-sourcing-cycle";
 import { createAdvanceAutonomousSourcing } from "../../../inngest/advance-autonomous-sourcing";
@@ -142,6 +145,7 @@ import {
 import { createEnrichmentMemberProvider } from "../../../lib/enrichment-member-provider";
 import { createSourcingRunSearch } from "../../../lib/sourcing-run-search";
 import { createMarketHeadcountHistory } from "../../../lib/market-headcount-history";
+import { isMarketRefreshAvailable } from "../../../lib/market-refresh";
 import { createSourcingCompanyFacts } from "../../../lib/sourcing-company-facts";
 import { createSourcingChatResolve } from "../../../lib/sourcing-chat-resolve";
 import { createSourcingChatPreview } from "../../../lib/sourcing-chat-preview";
@@ -275,6 +279,9 @@ function createHandlers(config: WorkflowsConfig) {
     },
   };
   const marketHeadcountHistory = createMarketHeadcountHistory(config);
+  // The daily market refresh spends money unattended, so it needs its own gate on top
+  // of the shared Exa key; without both, every job it queues ends unavailable.
+  const marketRefreshAvailable = isMarketRefreshAvailable(config);
   const sourcingChatResolve = createSourcingChatResolve(config);
   const sourcingChatPreview = createSourcingChatPreview(config);
   const sourcingChatExplore = createSourcingChatExplore(config);
@@ -573,6 +580,19 @@ function createHandlers(config: WorkflowsConfig) {
           exaSourcing.companyLookup,
         ),
         createBackfillMarketHeadcount(client, database, marketHeadcountHistory),
+        createEnqueueMarketDataRefresh(
+          client,
+          database,
+          marketRefreshAvailable,
+        ),
+        createRefreshMarketCompany(
+          client,
+          database,
+          marketRefreshAvailable
+            ? exaSourcing.companyLookup
+            : unavailableSourcingCompanyLookup,
+          marketRefreshAvailable,
+        ),
         createAdvanceAutonomousSourcing(client, database),
         createUpdateAutonomousSourcingLearnings(
           client,
