@@ -11,6 +11,7 @@ import {
   interestedReplyNotifyRequestedEventName,
   marketCompanyRefreshRequestedEventName,
   marketHeadcountBackfillRequestedEventName,
+  marketNewsResearchRequestedEventName,
   messageDraftGenerateRequestedEventName,
   outboxEventNames,
   outboxEventRegistry,
@@ -57,6 +58,7 @@ describe("outbox event registry", () => {
       "provena/linkedin-import.requested.v1",
       "provena/market-company.refresh.requested.v1",
       "provena/market-headcount.backfill.requested.v1",
+      "provena/market-news.research.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
@@ -379,6 +381,52 @@ describe("outbox event registry", () => {
     }
     expect(
       validateOutboxEvent(marketCompanyRefreshRequestedEventName, 2, payload),
+    ).toMatchObject({
+      error: { code: "unsupported_schema_version" },
+      ok: false,
+    });
+  });
+
+  it("routes a market news research through the generic bulk lane on identifiers alone", () => {
+    const payload = envelope({
+      candidacyId: null,
+      causationId: null,
+      companyId: null,
+      roleId: null,
+    });
+    expect(marketNewsResearchRequestedEventName).toBe(
+      "provena/market-news.research.requested.v1",
+    );
+    expect(
+      validateOutboxEvent(marketNewsResearchRequestedEventName, 1, payload),
+    ).toMatchObject({ ok: true, value: { lane: "bulk" } });
+    expect(genericOutboxEventNames).toContain(
+      marketNewsResearchRequestedEventName,
+    );
+    expect(a2OutboxEventNames).not.toContain(
+      marketNewsResearchRequestedEventName,
+    );
+    expect(a3CompanyBrainOutboxEventNames).not.toContain(
+      marketNewsResearchRequestedEventName,
+    );
+
+    for (const invalid of [
+      { ...payload, companyId: "5e0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b" },
+      { ...payload, roleId: "b68118bf-023e-42e9-9a16-4018e7c23f26" },
+      { ...payload, candidacyId: "2b7d9e10-3f4a-4b5c-8d6e-7f8a9b0c1d2e" },
+      { ...payload, causationId: "fd0a73dc-cc7d-4648-981c-eb279c2c0a10" },
+      { ...payload, outboxEventId: null },
+      // Nothing the research reads or returns travels in the event.
+      { ...payload, industry: "Example Industry" },
+      { ...payload, name: "Example Company" },
+      { ...payload, sourceUrl: "https://news.example.test/story" },
+    ]) {
+      expect(
+        validateOutboxEvent(marketNewsResearchRequestedEventName, 1, invalid),
+      ).toMatchObject({ ok: false });
+    }
+    expect(
+      validateOutboxEvent(marketNewsResearchRequestedEventName, 2, payload),
     ).toMatchObject({
       error: { code: "unsupported_schema_version" },
       ok: false,
@@ -778,6 +826,7 @@ describe("outbox event registry", () => {
       "provena/linkedin-import.requested.v1",
       "provena/market-company.refresh.requested.v1",
       "provena/market-headcount.backfill.requested.v1",
+      "provena/market-news.research.requested.v1",
       "provena/message-draft.generate.requested.v1",
       "provena/outbox.scan.requested.v1",
       "provena/provider-campaign.launch.requested.v1",
@@ -835,6 +884,7 @@ describe("outbox event registry", () => {
       "provena/linkedin-import.requested.v1": true,
       "provena/market-company.refresh.requested.v1": true,
       "provena/market-headcount.backfill.requested.v1": true,
+      "provena/market-news.research.requested.v1": true,
       "provena/message-draft.generate.requested.v1": true,
       "provena/outbox.scan.requested.v1": true,
       "provena/provider-campaign.launch.requested.v1": true,

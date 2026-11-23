@@ -536,6 +536,31 @@ export type MarketCompanyRefreshRequestedEnvelope = z.infer<
   typeof marketCompanyRefreshRequestedEnvelopeSchema
 >;
 
+export const marketNewsResearchRequestedEventName =
+  "provena/market-news.research.requested.v1" as const;
+
+/**
+ * `private.enqueue_market_news_research` is the producer for this event, once for each industry
+ * or company the day's research covers. `recordId` is the pending `research-market-news-v1` job
+ * run id. The subject is the task the job belongs to, so the industry label, the company's name
+ * and domain and everything the research model returns stay off this envelope and are reloaded
+ * from the market tables in the claim.
+ */
+export const marketNewsResearchRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketNewsResearchRequestedEnvelope = z.infer<
+  typeof marketNewsResearchRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -796,6 +821,11 @@ const outboxEventRegistrySource = {
   [marketHeadcountBackfillRequestedEventName]: Object.freeze({
     lane: "bulk",
     schema: marketHeadcountBackfillRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketNewsResearchRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketNewsResearchRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [messageDraftGenerateRequestedEventName]: Object.freeze({
