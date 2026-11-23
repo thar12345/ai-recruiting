@@ -234,6 +234,29 @@ describe("the claim", () => {
     }
   });
 
+  it("counts a candidate's text in code points, as the database does", async () => {
+    const astral = (count: number) => "\u{1F600}".repeat(count);
+    const pending = (name: string, queryText: string) => [
+      { candidateId: ids.candidate, domain: null, name, queryText },
+    ];
+    const atTheLimit = await workerRepository([
+      claimedRow({ pendingCandidates: pending(astral(200), astral(200)) }),
+    ]).port.claimMarketNewsResearch(ids.job);
+    expect(atTheLimit).toMatchObject({
+      pendingCandidates: [{ name: astral(200), queryText: astral(200) }],
+    });
+    for (const [name, queryText] of [
+      [astral(201), astral(200)],
+      [astral(200), astral(201)],
+    ] as const) {
+      await expect(
+        workerRepository([
+          claimedRow({ pendingCandidates: pending(name, queryText) }),
+        ]).port.claimMarketNewsResearch(ids.job),
+      ).rejects.toThrow("database unavailable");
+    }
+  });
+
   it("refuses a claim the door could not have produced", async () => {
     for (const rows of [
       [],
@@ -400,6 +423,39 @@ describe("the begin", () => {
           refusedRow(outcome),
         ]).port.beginMarketNewsResearch(command),
       ).toEqual({ outcome });
+    }
+  });
+
+  it("counts an industry label and a known company's name in code points, as the database does", async () => {
+    const astral = (count: number) => "\u{1F600}".repeat(count);
+    const industry = (label: string, name: string) =>
+      contextJson({
+        company: null,
+        industryLabel: label,
+        knownCompanies: [
+          { domain: null, id: ids.company, name, state: "tracked" },
+        ],
+        scope: "industry",
+      });
+    const atTheLimit = await workerRepository([
+      admittedRow({ contextJson: industry(astral(200), astral(300)) }),
+    ]).port.beginMarketNewsResearch(command);
+    expect(atTheLimit).toMatchObject({
+      context: {
+        industryLabel: astral(200),
+        knownCompanies: [{ name: astral(300) }],
+      },
+      outcome: "admitted",
+    });
+    for (const [label, name] of [
+      [astral(201), astral(300)],
+      [astral(200), astral(301)],
+    ] as const) {
+      await expect(
+        workerRepository([
+          admittedRow({ contextJson: industry(label, name) }),
+        ]).port.beginMarketNewsResearch(command),
+      ).rejects.toThrow("database unavailable");
     }
   });
 

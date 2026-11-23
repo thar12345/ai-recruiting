@@ -188,9 +188,10 @@ function readPending(value: unknown): readonly MarketNewsPendingCandidate[] {
       const domain = readNullableString(record.domain);
       const queryText = readNonEmptyString(record.queryText);
       if (
-        name.length > maximumName ||
-        (domain !== null && (domain === "" || domain.length > maximumDomain)) ||
-        queryText.length > maximumQueryText
+        codePointCount(name) > maximumName ||
+        (domain !== null &&
+          (domain === "" || codePointCount(domain) > maximumDomain)) ||
+        codePointCount(queryText) > maximumQueryText
       ) {
         fail();
       }
@@ -266,7 +267,7 @@ function readContext(value: unknown): MarketNewsResearchContext {
   if (
     (scope === "industry") !== (industryLabel !== null) ||
     (scope === "company") !== (company !== null) ||
-    (industryLabel !== null && industryLabel.length > maximumName)
+    (industryLabel !== null && codePointCount(industryLabel) > maximumName)
   ) {
     fail();
   }
@@ -281,8 +282,11 @@ function readContext(value: unknown): MarketNewsResearchContext {
     const raw = readRecord(item, knownCompanyKeys);
     const name = readNonEmptyString(raw.name);
     const domain = readNullableString(raw.domain);
-    if (name.length > maximumCompanyName) fail();
-    if (domain !== null && (domain === "" || domain.length > maximumDomain)) {
+    if (codePointCount(name) > maximumCompanyName) fail();
+    if (
+      domain !== null &&
+      (domain === "" || codePointCount(domain) > maximumDomain)
+    ) {
       fail();
     }
     return Object.freeze({
@@ -445,9 +449,14 @@ function requireInteger(
   return value;
 }
 
+/** A length as the database counts it, in code points and not in UTF-16 units. */
+function codePointCount(value: string): number {
+  return [...value].length;
+}
+
 function requireText(value: string, minimum: number, maximum: number): string {
   if (typeof value !== "string") throw new Error();
-  const length = [...value].length;
+  const length = codePointCount(value);
   if (length < minimum || length > maximum) throw new Error();
   return value;
 }
