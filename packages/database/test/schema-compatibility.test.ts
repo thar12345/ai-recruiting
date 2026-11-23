@@ -961,7 +961,11 @@ describe("schema compatibility", () => {
     // them, and a database older than this head would fail the worker's readiness instead of the
     // first task's claim. Only the worker minimum moves, to this head, and the web build calls
     // none of them.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123082723");
+    // Activating the reviewed market news research prompt changes data only: one lifecycle
+    // timestamp on a row an earlier migration seeded inactive. The worker reads that row through
+    // doors the news head added and the web build reads nothing new, so the ledger floor and both
+    // runtime minimums stay, the worker minimum on the news head, and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123113000");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

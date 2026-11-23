@@ -1017,6 +1017,15 @@ const autonomousActivations = [
     seedFile: "20261121065835_autonomous_sourcing_target_company_prompt.sql",
     suite: "328_autonomous_sourcing_target_company_prompt_activation.test.sql",
   },
+  {
+    capability: "market_news_research",
+    effort: "medium",
+    file: "20261123113000_activate_market_news_research_prompt.sql",
+    model: "gpt-6-sol",
+    revision: "20261123113000",
+    seedFile: "20261123072852_market_news_research_prompt.sql",
+    suite: "346_market_news_research_prompt_activation.test.sql",
+  },
 ] as const;
 
 /**
@@ -1184,6 +1193,19 @@ test("the target companies activation follows the migration that adds the build'
     ),
     /private\.begin_autonomous_sourcing_target_list_research\(uuid,uuid\)/u,
   );
+});
+
+test("the market news research activation follows the migration that adds its doors", () => {
+  const marketNews = autonomousActivations[3];
+  const doorsMigration = "20261123082723_market_news_research.sql";
+  assert.ok(doorsMigration < marketNews.file);
+  assert.ok(marketNews.revision <= MAX_SCHEMA_REVISION);
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${marketNews.file}`, import.meta.url),
+    "utf8",
+  );
+  assert.match(migration, /private\.enqueue_market_news_research\(uuid\)/u);
+  assert.match(migration, /private\.begin_market_news_research\(uuid,uuid\)/u);
 });
 
 const feedbackSeedFile =
