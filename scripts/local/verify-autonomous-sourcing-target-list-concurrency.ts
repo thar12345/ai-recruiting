@@ -36,7 +36,9 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * keep the same event, an answer against a signals apply and against the dormancy pass, and a
  * lookup that confirms a company against a Role's confirmation of the same Exa id. It proves
  * the races of the market group: the claim that adds a market company against a build merge of
- * the same Exa id and against a Member's removal of the company it added, in both orders and
+ * the same Exa id, against a build merge that lists several of the same companies in the opposite
+ * order (both hold the Role row, so the second waits for the first and neither is ended by a
+ * deadlock), and against a Member's removal of the company it added, in both orders and
  * each proven by who the second waits for; and, because the claim reads the market rows and
  * signals without a lock, that it waits for nobody and nobody for it, with no deadlock, against
  * the signals apply, the record of an Exa snapshot, the dormancy pass and the record of a news
@@ -2973,6 +2975,7 @@ async function main() {
     await newsConfirmationAgainstARoleConfirmation(owner, first, second, world);
     await newsAnswerAgainstTheDormancyPass(owner, first, second);
     await claimAgainstABuildMerge(owner, first, second, world);
+    await claimAgainstAMergeInOppositeOrder(owner, first, second, world);
     await claimAgainstAMarketDoor(owner, first, second, world);
     await applyMarkerAgainstADispatch(owner, first, second, world);
     await claimAgainstARemoval(owner, first, second, world);
@@ -4948,6 +4951,171 @@ async function claimAgainstABuildMerge(
     assert.equal(proposal.rows[0]?.merge, claimFirst ? "merged" : "added");
   }
   await marketGroupCleanup(owner);
+}
+
+/** The backend pids a session waits for, in no order. */
+async function blockers(owner: Client, pid: number) {
+  const state = await owner.query<{ pids: number[] }>(
+    "select pg_blocking_pids($1::integer) as pids",
+    [pid],
+  );
+  return state.rows[0]?.pids ?? [];
+}
+
+/**
+ * The claim that opens a cycle and a build's merge list the same companies in opposite order: the
+ * claim adds a, b, c by score and Exa id, the merge recommends c, b, a. Both insert into the
+ * Role's unique index on the Exa id, so without a lock they share first, each would hold the
+ * entry the other needs next and Postgres would end one with a deadlock (40P01). A third session
+ * holds an uncommitted target for b, which stops whichever door goes first between its first and
+ * second insert, so the interleaving is made by the database and not by a sleep. Both doors hold
+ * the Role row for no key update, so the second waits for the first's whole transaction, not for one
+ * index entry: the first waits only for the third session, the second waits for the first, and when
+ * the third session gives b up the first finishes, the second runs on what it left, and neither raises.
+ * Claim first, the market group holds a, b and c and the merge adds its recommendation to each;
+ * merge first, the claim finds all three listed and adds none.
+ */
+async function claimAgainstAMergeInOppositeOrder(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  const gate = client("gate");
+  await gate.connect();
+  try {
+    for (const claimFirst of [true, false]) {
+      await marketGroupCleanup(owner);
+      const role = await marketGroupRole(
+        owner,
+        world,
+        `opposite-${String(claimFirst)}`,
+        laneIndustry(),
+      );
+      // The labels differ before the random part, so a sorts before b and b before c in byte order.
+      const a = marketId("mg-opposite-a");
+      const b = marketId("mg-opposite-b");
+      const c = marketId("mg-opposite-c");
+      for (const [exa, name] of [
+        [a, "Lane Opposite A"],
+        [b, "Lane Opposite B"],
+        [c, "Lane Opposite C"],
+      ] as const) {
+        await marketGroupCompany(owner, exa, name, role.industry);
+      }
+      const build = await createConfirmingBuild(
+        owner,
+        world,
+        role,
+        `mg-opposite-${String(claimFirst)}`,
+      );
+      for (const [ordinal, exa, name] of [
+        [1, c, "Lane Opposite C"],
+        [2, b, "Lane Opposite B"],
+        [3, a, "Lane Opposite A"],
+      ] as const) {
+        await as(
+          owner,
+          "provena_migrator",
+          `insert into app.autonomous_sourcing_target_proposals(role_id,build_id,kind,ordinal,name,reason,confirmation_status,provider_company_id,canonical_name)
+           values($1::uuid,$2::uuid,'recommended',$3::integer,$4,'Recommended.','confirmed',$5,$4)`,
+          [role.roleId, build.buildId, ordinal, name, exa],
+        );
+      }
+      const claim = (connection: Client) =>
+        attempt(connection, "provena_worker", claimCycleSql, [role.cycleId]);
+      const merge = (connection: Client) =>
+        attempt(connection, "provena_worker", completeBuildSql, [
+          build.buildId,
+          build.claimToken,
+        ]);
+      const holderPid = await backendPid(first);
+      const waiterPid = await backendPid(second);
+      const gatePid = await backendPid(gate);
+
+      await gate.query("begin");
+      await gate.query("set local role provena_migrator");
+      await gate.query(
+        `insert into app.autonomous_sourcing_target_companies(role_id,provider,provider_company_id,name,source_group,status)
+         values($1::uuid,'exa',$2,'Lane Opposite B','market','queued')`,
+        [role.roleId, b],
+      );
+
+      const holding = (claimFirst ? claim : merge)(first);
+      let waits: { holderOnGate: boolean; waiterOnHolder: boolean };
+      let held: Awaited<typeof holding>;
+      let waited: Awaited<typeof holding>;
+      try {
+        await blocked(owner, holderPid);
+        const waiting = (claimFirst ? merge : claim)(second);
+        await blocked(owner, waiterPid);
+        waits = {
+          holderOnGate: (await blockers(owner, holderPid)).includes(gatePid),
+          waiterOnHolder: (await blockers(owner, waiterPid)).includes(
+            holderPid,
+          ),
+        };
+        await gate.query("rollback");
+        held = await holding;
+        if (held.code === undefined) await first.query("commit");
+        waited = await waiting;
+        if (waited.code === undefined) await second.query("commit");
+      } finally {
+        await gate.query("rollback").catch(() => undefined);
+      }
+      assert.deepEqual(
+        {
+          claim: claimFirst ? held.code : waited.code,
+          merge: claimFirst ? waited.code : held.code,
+        },
+        { claim: undefined, merge: undefined },
+        "neither door is ended by a deadlock (40P01) or a unique violation (23505)",
+      );
+      assert.deepEqual(waits, { holderOnGate: true, waiterOnHolder: true });
+      assert.deepEqual(
+        [held.outcome, waited.outcome],
+        claimFirst ? ["claimed", "completed"] : ["completed", "claimed"],
+      );
+
+      for (const exa of [a, b, c]) {
+        assert.deepEqual(await marketGroupState(owner, role.roleId, exa), {
+          audits: claimFirst ? 1 : 0,
+          cycle: "planning",
+          groups: claimFirst ? "market,recommended" : "recommended",
+          removed: false,
+          source: claimFirst ? "market" : "recommended",
+          targets: 1,
+        });
+      }
+      const merged = await as<{ outcome: string; exa: string }>(
+        owner,
+        "provena_migrator",
+        `select merge_outcome as outcome, provider_company_id as exa
+           from app.autonomous_sourcing_target_proposals
+          where build_id=$1::uuid order by ordinal`,
+        [build.buildId],
+      );
+      assert.deepEqual(
+        merged.rows,
+        [c, b, a].map((exa) => ({
+          exa,
+          outcome: claimFirst ? "merged" : "added",
+        })),
+      );
+      const audit = await as<{ added: number }>(
+        owner,
+        "provena_migrator",
+        `select (after_json->>'addedCount')::integer as added from app.audit_events
+          where action='autonomous_sourcing.market_targets_added' and resource_id=$1::uuid`,
+        [role.roleId],
+      );
+      assert.deepEqual(audit.rows, claimFirst ? [{ added: 3 }] : []);
+    }
+    await marketGroupCleanup(owner);
+  } finally {
+    await gate.query("rollback").catch(() => undefined);
+    await gate.end().catch(() => undefined);
+  }
 }
 
 type MarketDoor = "apply" | "complete" | "news" | "pass";

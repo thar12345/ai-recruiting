@@ -471,6 +471,7 @@ test("the lane races the market group after the market news research, each prove
   );
   const scenarios = [
     "claimAgainstABuildMerge",
+    "claimAgainstAMergeInOppositeOrder",
     "claimAgainstAMarketDoor",
     "applyMarkerAgainstADispatch",
     "claimAgainstARemoval",
@@ -481,7 +482,7 @@ test("the lane races the market group after the market news research, each prove
   assert.deepEqual(
     positions,
     [...positions].sort((left, right) => left - right),
-    "the five market group scenarios run in the order the lane names them",
+    "the six market group scenarios run in the order the lane names them",
   );
   assert.ok(
     lane.indexOf("await newsAnswerAgainstTheDormancyPass(") < positions[0]!,
@@ -520,6 +521,43 @@ test("the lane races the market group after the market news research, each prove
     );
     assert.match(body, /const answered = await waiting;/u);
   }
+  // Two doors that list the same companies in opposite order share the Role row, so the second
+  // waits for the first, which waits only for the session that stops it between two inserts. The
+  // scenario records both waits, then lets the stopper go and requires that neither door ends in a
+  // deadlock, and that the rows are exact in both orders.
+  const opposite = bodyOf(
+    "claimAgainstAMergeInOppositeOrder",
+    scenarios.indexOf("claimAgainstAMergeInOppositeOrder"),
+  );
+  assert.match(opposite, /for \(const claimFirst of \[true, false\]\)/u);
+  assert.ok(
+    /^async function blockers\(owner: Client, pid: number\) \{\n {2}const state = await owner\.query<\{ pids: number\[\] \}>\(\n {4}"select pg_blocking_pids/u.test(
+      source.slice(source.indexOf("async function blockers(")),
+    ),
+    "the waits are read with pg_blocking_pids",
+  );
+  assert.match(
+    opposite,
+    /holderOnGate: \(await blockers\(owner, holderPid\)\)/u,
+  );
+  assert.match(
+    opposite,
+    /waiterOnHolder: \(await blockers\(owner, waiterPid\)\)/u,
+  );
+  assert.match(opposite, /claim: undefined, merge: undefined/u);
+  assert.match(
+    opposite,
+    /assert\.deepEqual\(waits, \{ holderOnGate: true, waiterOnHolder: true \}\)/u,
+  );
+  assert.match(
+    opposite,
+    /groups: claimFirst \? "market,recommended" : "recommended"/u,
+  );
+  assert.match(
+    opposite,
+    /\[1, c, "Lane Opposite C"\],\s*\[2, b, "Lane Opposite B"\],\s*\[3, a, "Lane Opposite A"\]/u,
+  );
+  assert.doesNotMatch(opposite, /await blockedBy\(/u);
   // The claim takes no market row lock, so against every door that writes a market row, and
   // against another Role's claim, nobody waits: the second door answers while the first holds
   // its transaction, and neither a deadlock nor a unique violation is raised.
