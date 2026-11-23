@@ -14,6 +14,7 @@ import {
   type AutonomousSourcingCompaniesFixture,
 } from "./autonomous-sourcing-cycle-fixture";
 import {
+  archiveRole,
   insertMarketTarget,
   type AutonomousSourcingRole,
 } from "./autonomous-sourcing-fixture";
@@ -246,42 +247,56 @@ test.describe("the Companies section of a Role", () => {
       fixture,
       page,
     }, testInfo) => {
-      await insertMarketTarget(fixture.noCycleRole.roleId, {
-        domain: "marketco.example.test",
-        name: "Quartz Market Synthetic",
-        reason: "Software, Fintech",
-      });
-      await page.setViewportSize({ width, height: 700 });
-      await openCompanies(page, fixture.noCycleRole);
+      try {
+        await insertMarketTarget(fixture.noCycleRole.roleId, {
+          domain: "marketco.example.test",
+          name: "Quartz Market Synthetic",
+          reason: "Software, Fintech",
+        });
+        await page.setViewportSize({ width, height: 700 });
+        await openCompanies(page, fixture.noCycleRole);
 
-      await expect(rows(page)).toHaveCount(1);
-      const row = rows(page).nth(0);
-      await expect(row.getByRole("cell").nth(1)).toContainText(
-        "Quartz Market Synthetic",
-      );
-      await expect(row.getByRole("cell").nth(2)).toHaveText(
-        companies.groups.market,
-      );
-      // The reason is a sentence, so no meaning rests on the group badge or on colour.
-      await expect(row.getByRole("cell").nth(3)).toHaveText(
-        companies.marketReason.replace("{reason}", "Software, Fintech"),
-      );
-      await expect(row.getByRole("cell").nth(4)).toContainText(
-        companies.status.notSearched,
-      );
-      await expectNoOverflow(page);
-      await testInfo.attach(
-        `autonomous-sourcing-market-reason-${String(width)}`,
-        {
-          body: await list(page).screenshot(),
-          contentType: "image/png",
-        },
-      );
-      await expectNoAccessibilityViolations({
-        attachmentName: `autonomous-sourcing-market-reason-${String(width)}`,
-        page,
-        testInfo,
-      });
+        await expect(rows(page)).toHaveCount(1);
+        const row = rows(page).nth(0);
+        await expect(row.getByRole("cell").nth(1)).toContainText(
+          "Quartz Market Synthetic",
+        );
+        await expect(row.getByRole("cell").nth(2)).toHaveText(
+          companies.groups.market,
+        );
+        // The reason is a sentence, so no meaning rests on the group badge or on colour.
+        await expect(row.getByRole("cell").nth(3)).toHaveText(
+          companies.marketReason.replace("{reason}", "Software, Fintech"),
+        );
+        await expect(row.getByRole("cell").nth(4)).toContainText(
+          companies.status.notSearched,
+        );
+        await expectNoOverflow(page);
+        await testInfo.attach(
+          `autonomous-sourcing-market-reason-${String(width)}`,
+          {
+            body: await list(page).screenshot(),
+            contentType: "image/png",
+          },
+        );
+        await expectNoAccessibilityViolations({
+          attachmentName: `autonomous-sourcing-market-reason-${String(width)}`,
+          page,
+          testInfo,
+        });
+      } finally {
+        // The Roles page lists the first 500 active Roles by Company name and title, and this
+        // story needs no Role afterwards, so it archives the four its fixture made and leaves
+        // that list as it found it.
+        for (const target of [
+          fixture.listRole,
+          fixture.noCycleRole,
+          fixture.offEmptyRole,
+          fixture.offRole,
+        ]) {
+          await archiveRole(target.roleId);
+        }
+      }
     });
   }
 
