@@ -434,6 +434,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_news_company_candidates",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_news_tasks",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_refresh_runs",
       "disposition": "exported"
     },

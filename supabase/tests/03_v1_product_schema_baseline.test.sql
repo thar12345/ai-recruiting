@@ -117,6 +117,8 @@ values
   ('market_company_snapshots'),
   ('market_headcount_backfill_fetches'),
   ('market_headcount_backfill_requests'),
+  ('market_news_company_candidates'),
+  ('market_news_tasks'),
   ('market_refresh_runs'),
   ('market_refresh_spend_reservations'),
   ('market_signal_changes'),

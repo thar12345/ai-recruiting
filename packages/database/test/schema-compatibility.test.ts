@@ -950,9 +950,20 @@ describe("schema compatibility", () => {
     // door, table, column, check or grant changes. No build reads anything new, so the
     // ledger floor and both runtime minimums stay, the worker minimum on the market
     // signals head, and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123072852");
+    // The market news research migration adds two tables, four defaulted policy columns, four
+    // defaulted or nullable run row columns, two nullable market company columns, a job shape
+    // check that constrains only a job type no deployed writer writes, and twenty-one functions
+    // nothing deployed calls. Every table a deployed door writes keeps accepting what it wrote
+    // (each door lists its own columns), nothing is dropped, renamed, re-signed or tightened for
+    // a deployed writer, and a deployed build reads none of the new objects, so the ledger floor,
+    // the web minimum and the runtime floor stay. The worker now calls ten doors that exist only
+    // from this migration on: a worker that runs the daily news queue or a research task calls
+    // them, and a database older than this head would fail the worker's readiness instead of the
+    // first task's claim. Only the worker minimum moves, to this head, and the web build calls
+    // none of them.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123082723");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123043434");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
