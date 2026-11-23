@@ -988,7 +988,7 @@ describe("text lengths are counted in code points, as the database counts them",
   it("reads astral learnings, Role Brain items, anti-pattern text and keys, and a job description at their limits", async () => {
     const begun = await begin((row) => {
       row.contextJson.learnings = [astral(300)] as never;
-      row.contextJson.roleBrain.mustHaves = [text(astral(1_256))];
+      row.contextJson.roleBrain.mustHaves = [text(astral(1_256))] as never;
       row.contextJson.roleBrain.antiPatterns = [
         { stableKey: astral(128), text: astral(1_256) },
       ];
@@ -1006,7 +1006,7 @@ describe("text lengths are counted in code points, as the database counts them",
         row.contextJson.learnings = [astral(301)] as never;
       },
       (row: ReturnType<typeof beginRow>) => {
-        row.contextJson.roleBrain.mustHaves = [text(astral(1_257))];
+        row.contextJson.roleBrain.mustHaves = [text(astral(1_257))] as never;
       },
       (row: ReturnType<typeof beginRow>) => {
         row.contextJson.roleBrain.antiPatterns = [
