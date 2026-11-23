@@ -511,6 +511,31 @@ export type MarketHeadcountBackfillRequestedEnvelope = z.infer<
   typeof marketHeadcountBackfillRequestedEnvelopeSchema
 >;
 
+export const marketCompanyRefreshRequestedEventName =
+  "provena/market-company.refresh.requested.v1" as const;
+
+/**
+ * `private.enqueue_market_data_refresh` is the producer for this event, once for each
+ * tracked market company the day's cap pays for. `recordId` is the pending
+ * `refresh-market-company-v1` job run id. The company is the job's subject, so its name,
+ * domain, Exa id and every figure Exa returns stay off this envelope and are reloaded
+ * from the market tables in the claim.
+ */
+export const marketCompanyRefreshRequestedEnvelopeSchema =
+  outboxEventEnvelopeSchema
+    .extend({
+      candidacyId: z.null(),
+      causationId: z.null(),
+      companyId: z.null(),
+      outboxEventId: z.uuid(),
+      roleId: z.null(),
+    })
+    .strict();
+
+export type MarketCompanyRefreshRequestedEnvelope = z.infer<
+  typeof marketCompanyRefreshRequestedEnvelopeSchema
+>;
+
 export const triageClassificationRunRequestedEventName =
   "provena/triage-classification.run.requested.v1" as const;
 
@@ -761,6 +786,11 @@ const outboxEventRegistrySource = {
   "provena/linkedin-import.requested.v1": Object.freeze({
     lane: "bulk",
     schema: linkedinImportRequestedEnvelopeSchema,
+    schemaVersion: 1,
+  }),
+  [marketCompanyRefreshRequestedEventName]: Object.freeze({
+    lane: "bulk",
+    schema: marketCompanyRefreshRequestedEnvelopeSchema,
     schemaVersion: 1,
   }),
   [marketHeadcountBackfillRequestedEventName]: Object.freeze({
