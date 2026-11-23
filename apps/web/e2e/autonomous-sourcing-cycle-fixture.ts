@@ -29,8 +29,9 @@ let sharedCompany:
   Promise<Readonly<{ companyId: string; companyName: string }>> | undefined;
 
 const policyVersionId = "a5000000-0000-4000-8000-000000000001";
-export const personaPromptId = "a6000000-0000-4000-8000-000000000001";
-export const targetCompaniesPromptId = "a8000000-0000-4000-8000-000000000001";
+// Version 2 of each prompt: the migrations leave it the active row, and version 1 retired.
+export const personaPromptId = "a6000000-0000-4000-8000-000000000002";
+export const targetCompaniesPromptId = "a8000000-0000-4000-8000-000000000002";
 
 export type AutonomousSourcingCycleFixture = Readonly<{
   /** On, with three target companies and nothing else in the way. */
@@ -567,8 +568,8 @@ export type AutonomousSourcingSearchesFixture = Readonly<{
 }>;
 
 /**
- * Migration 20261120105203 activates the persona prompt, so a story about the
- * switched-off state turns it off for `operation` alone and puts the row back
+ * Migrations activate the persona and target company prompts, so a story about the
+ * switched-off state turns the active one off for `operation` alone and puts the row back
  * exactly as it was, even when the operation throws. The browser suite runs one
  * worker, so no other story reads the prompt in between. Lifecycle timestamps
  * are one-way for every login, so both writes run with triggers off as the owner.

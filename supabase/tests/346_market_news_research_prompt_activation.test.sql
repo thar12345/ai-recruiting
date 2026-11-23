@@ -4,6 +4,19 @@
 begin;
 select plan(32);
 
+-- Migration 20261123132103 retires version 1 of the persona and target company prompts and
+-- activates version 2 (suite 347). The story below starts from the lifecycle before it, so
+-- both capabilities go back to version 1 active and version 2 as seeded, inside this suite's
+-- own rolled-back transaction, as suites 344 and 345 do for the news prompt.
+set local role provena_migrator;
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null
+where id in ('a6000000-0000-4000-8000-000000000002', 'a8000000-0000-4000-8000-000000000002');
+update app.ai_prompt_versions set retired_at = null
+where id in ('a6000000-0000-4000-8000-000000000001', 'a8000000-0000-4000-8000-000000000001');
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+reset role;
+
 -- The migration's activation block, byte for byte (scripts/local/ai-prompts.test.ts
 -- compares it with the migration), so its refusals run against this database.
 create temporary table activation_block (sql text) on commit drop;
