@@ -74,7 +74,8 @@ async function insertAiRun(
            else pg_catalog.ceil($5::bigint::numeric / 10000)::bigint end
        from app.ai_prompt_versions as prompt_row
        where prompt_row.capability = $2::text
-       order by prompt_row.created_at limit 1`,
+       order by (prompt_row.activated_at is not null and prompt_row.retired_at is null) desc,
+         prompt_row.created_at limit 1`,
     [runId, capability, key, status, costMicroUsd],
   );
   return runId;
