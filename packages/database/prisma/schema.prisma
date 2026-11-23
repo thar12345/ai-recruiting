@@ -2540,6 +2540,7 @@ model job_runs {
   company_facts_company_facts_snapshot_reserved_by_job_idTojob_runs company_facts[]                         @relation("company_facts_snapshot_reserved_by_job_idTojob_runs")
   company_brain_versions                                            company_brain_versions?                 @relation(fields: [base_company_brain_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_base_company_brain_version_fkey")
   outbox_events                                                     outbox_events?                          @relation(fields: [workflow_outbox_event_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "job_runs_workflow_outbox_event_fkey")
+  market_company_snapshots                                          market_company_snapshots[]
   market_headcount_backfill_fetches                                 market_headcount_backfill_fetches[]
   message_draft_jobs                                                message_draft_jobs?
   reply_classification_jobs                                         reply_classification_jobs?
@@ -2548,6 +2549,7 @@ model job_runs {
   sourcing_runs                                                     sourcing_runs?
 
   @@unique([job_type, idempotency_key, attempt_number], map: "job_runs_job_idempotency_attempt_key")
+  @@unique([subject_id, refresh_bucket], map: "job_runs_market_company_refresh_day_key", where: raw("(job_type = 'refresh-market-company-v1'::text)"))
   @@index([workload_lane, status, created_at], map: "job_runs_lane_status_created_idx")
   @@index([status, heartbeat_at], map: "job_runs_status_heartbeat_idx")
   @@index([subject_type, subject_id, created_at(sort: Desc)], map: "job_runs_subject_created_idx")
@@ -2748,6 +2750,7 @@ model market_companies {
   backfill_reason_code              String?
   crust_match_confidence            Decimal?                            @db.Decimal(4, 3)
   backfill_settled_at               DateTime?                           @db.Timestamptz(6)
+  market_company_snapshots          market_company_snapshots[]
   market_headcount_backfill_fetches market_headcount_backfill_fetches?
   market_refresh_spend_reservations market_refresh_spend_reservations[]
 
@@ -2756,17 +2759,46 @@ model market_companies {
 }
 
 model market_company_headcount_points {
-  id                                String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  market_company_id                 String                            @db.Uuid
-  fetch_id                          String                            @db.Uuid
+  id                                String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                 String                             @db.Uuid
+  fetch_id                          String?                            @db.Uuid
   provider                          String
-  observed_on                       DateTime                          @db.Date
+  observed_on                       DateTime                           @db.Date
   headcount                         Int
-  created_at                        DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  market_headcount_backfill_fetches market_headcount_backfill_fetches @relation(fields: [fetch_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_company_headcount_points_fetch_fkey")
+  created_at                        DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  snapshot_id                       String?                            @db.Uuid
+  market_headcount_backfill_fetches market_headcount_backfill_fetches? @relation(fields: [fetch_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_company_headcount_points_fetch_fkey")
+  market_company_snapshots          market_company_snapshots?          @relation(fields: [snapshot_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_company_headcount_points_snapshot_fkey")
 
   @@unique([market_company_id, provider, observed_on], map: "market_company_headcount_points_key")
   @@index([market_company_id, observed_on], map: "market_company_headcount_points_company_idx")
+  @@schema("app")
+}
+
+model market_company_snapshots {
+  id                                String                            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                 String                            @db.Uuid
+  snapshot_on                       DateTime                          @db.Date
+  job_run_id                        String                            @db.Uuid
+  reservation_id                    String                            @unique(map: "market_company_snapshots_reservation_key") @db.Uuid
+  provider                          String                            @default("exa")
+  status                            String                            @default("dispatching")
+  matched                           Boolean?
+  headcount                         Int?
+  funding_total_usd                 BigInt?
+  last_round_token                  String?
+  last_round_on                     DateTime?                         @db.Date
+  error_code                        String?
+  requested_at                      DateTime                          @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  settled_at                        DateTime?                         @db.Timestamptz(6)
+  market_company_headcount_points   market_company_headcount_points[]
+  market_companies                  market_companies                  @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "market_company_snapshots_company_fkey")
+  job_runs                          job_runs                          @relation(fields: [job_run_id], references: [id], onUpdate: NoAction, map: "market_company_snapshots_job_fkey")
+  market_refresh_spend_reservations market_refresh_spend_reservations @relation(fields: [reservation_id], references: [id], onUpdate: NoAction, map: "market_company_snapshots_reservation_fkey")
+
+  @@unique([id, market_company_id], map: "market_company_snapshots_company_key")
+  @@unique([market_company_id, snapshot_on], map: "market_company_snapshots_company_day_key", where: raw("(status <> 'not_sent'::text)"))
+  @@index([job_run_id, status], map: "market_company_snapshots_job_idx")
   @@schema("app")
 }
 
@@ -2841,6 +2873,10 @@ model market_refresh_runs {
   created_at                          DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                          DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   lock_version                        BigInt                              @default(0)
+  snapshot_enqueued_at                DateTime?                           @db.Timestamptz(6)
+  snapshots_queued                    Int                                 @default(0)
+  snapshots_cap_deferred              Int                                 @default(0)
+  snapshot_stop_code                  String?
   autonomous_sourcing_policy_versions autonomous_sourcing_policy_versions @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "market_refresh_runs_policy_fkey")
   market_refresh_spend_reservations   market_refresh_spend_reservations[]
 
@@ -2859,6 +2895,7 @@ model market_refresh_spend_reservations {
   cost_reported                     Boolean?
   reserved_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   settled_at                        DateTime?                          @db.Timestamptz(6)
+  market_company_snapshots          market_company_snapshots?
   market_headcount_backfill_fetches market_headcount_backfill_fetches?
   market_companies                  market_companies?                  @relation(fields: [market_company_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_refresh_spend_reservations_company_fkey")
   market_refresh_runs               market_refresh_runs                @relation(fields: [run_id], references: [id], onUpdate: NoAction, map: "market_refresh_spend_reservations_run_fkey")
