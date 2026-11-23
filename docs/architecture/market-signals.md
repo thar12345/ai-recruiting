@@ -117,7 +117,10 @@ in TypeScript calls them, and no provider is called.
   `fit.vectors.json` runs through both. A score counts for two days after the day it was scored.
 - **Limits.** A cycle adds at most `market_targets_per_cycle` companies and never takes the queued market-only
   targets past `market_targets_max`. A removed target, a target with another group's source and one an exclusion covers
-  are not counted. A policy version with `market_targets_per_cycle` 0 adds none.
+  are not counted. `private.autonomous_sourcing_market_room` is the number left, the lesser of the two bounds and never
+  below zero. The select and the candidates both read it, so a policy version with `market_targets_per_cycle` 0, one with
+  `market_targets_max` 0 and a list that already holds the maximum all have no room: the claim adds none and no candidate
+  is returned.
 - **Order.** `private.autonomous_sourcing_target_order` sorts removed and excluded companies last, then pinned ones, the
   mentioned group, queue-first companies, the group, the smoothed approval, inside the market group the fresh score,
   then the place in the group and the id. With no market data it is the approval order.
@@ -134,12 +137,20 @@ in TypeScript calls them, and no provider is called.
   reads it. The judge's begin doors name no market table, and the repository reader accepts exactly the keys of a
   row, so the judge never receives a signal or a score.
 - **Gate.** `private.autonomous_sourcing_cycle_blocker` and `private.autonomous_sourcing_targets_exhausted` count a
-  candidate as something to plan, so a Role whose only options are market companies is neither refused nor paused.
-- **Locks.** The select locks no market row. It meets a build merge of the same Exa id at the target unique index, where the
-  second to arrive does nothing, and a Member's removal at the open cycle. It never waits on the signals apply, the
-  snapshot record, the dormancy pass or the news record, and none waits on it. The stamp is on the market row so the apply
-  door writes no target row, which would take a target lock after a market lock and reverse the order of the merge and
-  record hooks.
+  candidate as something to plan, so a Role whose only options are market companies is neither refused nor paused. A
+  candidate exists only while the group has room, so with no room the Role is refused `no_target_companies` and the
+  advance pass pauses it as exhausted, as it would with no market company at all. A list that holds the maximum has
+  queued targets, which are something to plan, so it is neither refused nor exhausted.
+- **Locks.** The select locks no market row. The claim holds the Company for share and the Role for no key update, after the
+  cycle and its job run and before it writes a target, the order the dispatch door takes them. A build merge holds the
+  same two rows from the start of its terminal door, so a merge and a claim of one Role never insert targets together:
+  the second waits for the first's whole transaction and then finds the companies listed. Without that lock the claim
+  inserts market companies in score order and the merge inserts recommendations in proposal order into the same unique
+  index on the Exa id, so two shared companies in opposite order would each wait for the other's uncommitted entry and
+  Postgres would end one with a deadlock (`40P01`). A Member's removal waits at the open cycle, which the Member doors lock
+  first and never with the Role. The select never waits on the signals apply, the snapshot record, the dormancy pass or
+  the news record, and none waits on it. The stamp is on the market row so the apply door writes no target row, which
+  would take a target lock after a market lock and reverse the order of the merge and record hooks.
 
 ## One company
 
@@ -260,7 +271,7 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
   bound on how many a Role holds.
 - Companies are admitted on the same industry only. There is no taxonomy for adjacent industries, and `peer` is a
   reserved entry reason that no door writes.
-- The mentioned group, then pins, rank ahead of every market and queue-first company. A Role with as many plannable
+- Pins, then the mentioned group, rank ahead of every market and queue-first company. A Role with as many plannable
   mentioned or pinned companies as `companies_per_cycle` plans no market company.
 - A company with no industries, which is every company until the headcount backfill has been confirmed, fits no Role.
 - A company is tracked only when a door confirms it or a Role is switched on. A company a Member

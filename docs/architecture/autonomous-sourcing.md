@@ -188,7 +188,7 @@ signal make a same-kind event a repeat (0 to 90), and how many strong events for
 may confirm (0 to 20). See [market-news-research.md](market-news-research.md). The four
 `market_targets_` and `market_fit_` columns were added the same way. They say how many fitting market
 companies a cycle adds to a Role's list (0 to 50, and 0 turns the group off), the most queued market-only
-companies a list holds (0 to 500), the fewest people a company may have (1 to 10000000) and the oldest
+companies a list holds (0 to 500, and 0 leaves no room), the fewest people a company may have (1 to 10000000) and the oldest
 snapshot its headcount may come from, in days (1 to 365). A cycle reads them from the policy version it pinned.
 See [market-signals.md](market-signals.md).
 

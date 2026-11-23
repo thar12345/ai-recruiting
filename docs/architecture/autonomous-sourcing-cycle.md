@@ -145,7 +145,9 @@ sets `started_at` and builds the targets. It reads only the pinned version's
   and the Role's current job description, the claim queues an `inputs_changed` build. The cycle
   runs on the list it has. See [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
 - The claim adds the market companies that fit the Role through `private.select_market_target_companies`, once, in the
-  same step. They are `queued` targets of the `market` group, so the planner takes them through the same order and
+  same step. Before it writes any target in that step it holds the Company for share and the Role for no key update, after
+  the cycle and its job run, as the dispatch door does and a build merge does, so the two never insert targets of one Role
+  together. They are `queued` targets of the `market` group, so the planner takes them through the same order and
   caps. See [market-signals.md](market-signals.md).
 - The claim then calls `private.record_autonomous_sourcing_mentioned_sources`,
   which rebuilds the same item list and upserts one `mentioned` source per target
@@ -292,7 +294,7 @@ The seven cycle doors above are granted to `provena_worker` only. The helpers
 `private.autonomous_sourcing_cycle_blocker`, `private.autonomous_sourcing_month_spend_micro_usd`,
 `private.autonomous_sourcing_company_text`, `private.interrupt_autonomous_sourcing_lookups`,
 `private.autonomous_sourcing_target_order`, `private.autonomous_sourcing_target_group_rank`,
-`private.select_market_target_companies`
+`private.select_market_target_companies`, `private.autonomous_sourcing_market_room`
 and `private.record_autonomous_sourcing_mentioned_sources` have no grant. Events and step
 outputs carry ids, counts and codes. A company's text is reloaded inside the claim.
 
