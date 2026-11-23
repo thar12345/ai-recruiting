@@ -72,7 +72,9 @@ Everything travels under one
 
 The begin door reads the Role Brain from the cycle's pinned version, never the
 newer draft or approval, and returns only `profile_json` of each snapshot, never
-a name column.
+a name column. Neither begin door names a target company, a market table, a signal or an openness score, and the
+repository reader accepts exactly three keys for a row, so a market signal or score never reaches the judge. The
+suite of the market group checks both bodies.
 
 ## Verdict rules
 

@@ -70,17 +70,17 @@ ends after the judging. The switch, the engine tables and the policy row are in
 request door and `private.load_autonomous_sourcing_role` both call it, so the
 button and the command agree. The door refuses with the code and writes nothing.
 
-| Order | Code                      | Condition                                                                                                            |
-| ----- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 1     | `not_enabled`             | No settings row, or `enabled` is false.                                                                              |
-| 2     | `paused`                  | `pause_reason` is set.                                                                                               |
-| 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                                    |
-| 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                                           |
-| 5     | `company_brain_missing`   | The Company Brain has no current version.                                                                            |
-| 6     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                                  |
-| 7     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`.                 |
-| 8     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                                    |
-| 9     | `no_target_companies`     | The approved version has no non-blank `target_company` item and no recommended company is `queued` and not excluded. |
+| Order | Code                      | Condition                                                                                                                                                    |
+| ----- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | `not_enabled`             | No settings row, or `enabled` is false.                                                                                                                      |
+| 2     | `paused`                  | `pause_reason` is set.                                                                                                                                       |
+| 3     | `role_inactive`           | The Role is not `active`, or the Role or its Company is archived.                                                                                            |
+| 4     | `role_brain_not_approved` | `current_version_id` is null or differs from `latest_approved_version_id`.                                                                                   |
+| 5     | `company_brain_missing`   | The Company Brain has no current version.                                                                                                                    |
+| 6     | `cycle_active`            | A cycle of the Role is not `completed` or `failed`.                                                                                                          |
+| 7     | `sourcing_search_active`  | A Crust or Exa search run of the Role is `queued`, `running`, `evaluating` or `partially_completed`.                                                         |
+| 8     | `monthly_cap_reached`     | This UTC month's spend plus one lookup would pass the Role's cap.                                                                                            |
+| 9     | `no_target_companies`     | The approved version has no non-blank `target_company` item, no company of another group is `queued` and not excluded, and no market company could be added. |
 
 The request door adds `actor_forbidden`, `invalid_request`, `role_not_found`,
 `idempotency_conflict`, `replayed` and `requested`. It locks the Company, the
@@ -144,6 +144,9 @@ sets `started_at` and builds the targets. It reads only the pinned version's
 - When no build has read the pinned Role Brain version, the Company Brain's current version
   and the Role's current job description, the claim queues an `inputs_changed` build. The cycle
   runs on the list it has. See [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).
+- The claim adds the market companies that fit the Role through `private.select_market_target_companies`, once, in the
+  same step. They are `queued` targets of the `market` group, so the planner takes them through the same order and
+  caps. See [market-signals.md](market-signals.md).
 - The claim then calls `private.record_autonomous_sourcing_mentioned_sources`,
   which rebuilds the same item list and upserts one `mentioned` source per target
   the version lists. The reason is the item text, the ordinal is the place in the
@@ -160,11 +163,16 @@ persona planner uses: a company the Role Brain named, for the latest cycle's
 version, and every company of another group. With no cycle the list is empty.
 
 - The order is `private.autonomous_sourcing_target_order`: pinned companies first
-  by `pinned_at`, oldest first, then the best group that lists the company
-  (`mentioned`, `recommended`, `market`), then the place in that group, then the
-  id. A removed company sorts after every other. A company with no source row
-  sorts last among the rest and is never hidden. The persona planner reads the
-  same function, so the page and the plan cannot disagree.
+  by `pinned_at`, oldest first, then the mentioned group, then queue-first companies
+  (a strong market signal arrived after the Role listed the company and its search
+  has not been dispatched since), then the best group that lists the company
+  (`mentioned`, `member`, `recommended`, `market`), then the smoothed approval,
+  then inside the market group the fresh openness score, then the place in that
+  group, then the id. A removed or excluded company sorts after every other. A company
+  with no source row sorts last among the rest and is never hidden. The persona
+  planner reads the same function, so the page and the plan cannot disagree.
+  A market company reads as the sentence "Same industry as this Role's companies"
+  and the industries it shares.
 - At most 200 companies are returned, with `truncated` when more qualify. Each
   carries its position, name, domain, status, status reason, `excluded`,
   `pinned`, `lock_version`, its sources (best group first) and its newest search
@@ -283,7 +291,8 @@ are granted to `provena_web` only.
 The seven cycle doors above are granted to `provena_worker` only. The helpers
 `private.autonomous_sourcing_cycle_blocker`, `private.autonomous_sourcing_month_spend_micro_usd`,
 `private.autonomous_sourcing_company_text`, `private.interrupt_autonomous_sourcing_lookups`,
-`private.autonomous_sourcing_target_order`, `private.autonomous_sourcing_target_group_rank`
+`private.autonomous_sourcing_target_order`, `private.autonomous_sourcing_target_group_rank`,
+`private.select_market_target_companies`
 and `private.record_autonomous_sourcing_mentioned_sources` have no grant. Events and step
 outputs carry ids, counts and codes. A company's text is reloaded inside the claim.
 

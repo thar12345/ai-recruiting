@@ -32,13 +32,17 @@ TypeScript code, Inngest function, adapter or screen calls the tracking or spend
 
 ## Components
 
-| Layer             | File                                                                  |
-| ----------------- | --------------------------------------------------------------------- |
-| Domain vocabulary | `packages/domain/src/market-signals/tracking.ts`                      |
-| Migration         | `supabase/migrations/20261122154202_market_company_tracking.sql`      |
-| Database tests    | `supabase/tests/340_market_company_tracking.test.sql`                 |
-| Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`          |
-| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` |
+| Layer             | File                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Domain vocabulary | `packages/domain/src/market-signals/tracking.ts`                                                                  |
+| Migration         | `supabase/migrations/20261122154202_market_company_tracking.sql`                                                  |
+| Database tests    | `supabase/tests/340_market_company_tracking.test.sql`                                                             |
+| Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`                                                      |
+| Fit rule          | `packages/domain/src/market-signals/fit.ts`                                                                       |
+| Group migration   | `supabase/migrations/20261123191615_autonomous_sourcing_market_group.sql`                                         |
+| Group tests       | `supabase/tests/349_autonomous_sourcing_market_group.test.sql`                                                    |
+| Group scripts     | `scripts/database/market-signals-fit-vectors.test.ts` and `scripts/database/market-signals-fit-catalogue.test.ts` |
+| Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`                                             |
 
 The signals and the score are in [market-openness-score.md](market-openness-score.md). The domain file
 holds the closed lists only. The numbers are in the policy row. The catalogue test fails when a literal in the migration differs from a list in the domain file.
@@ -71,7 +75,8 @@ holds the closed lists only. The numbers are in the policy row. The catalogue te
 Seven columns on `app.autonomous_sourcing_policy_versions` carry the numbers. They were added with
 defaults, so version 1 holds them with no new row. An eighth,
 `market_backfill_daily_limit_micro_usd`, is the share of the day's cap the Crustdata backfill may hold
-and spend. See the table in [autonomous-sourcing.md](autonomous-sourcing.md).
+and spend. Four more, `market_targets_per_cycle`, `market_targets_max`, `market_fit_min_headcount` and
+`market_fit_headcount_max_age_days`, size the market group below. See the table in [autonomous-sourcing.md](autonomous-sourcing.md).
 
 ## A Role points at a company
 
@@ -89,6 +94,52 @@ Role. A target points when all of these hold.
   not `market`. A market target cannot keep its own company alive.
 
 The relation is derived from the target list every time and never stored.
+
+## Market group on target lists
+
+The claim that opens a cycle adds the market companies that fit the Role to its list, and the one order of the
+list reads the openness score and a stamp. Both read the market rows and signals in SQL without a lock. Nothing
+in TypeScript calls them, and no provider is called.
+
+- **Adding.** `private.select_market_target_companies` runs inside `private.claim_autonomous_sourcing_cycle`, in the
+  `queued` to `planning` step only, so a retried claim finds the cycle `planning` and adds nothing. It adds nothing
+  while the Role's switch is off. It adds each company as a `queued` target of the `market` group with one `market`
+  source whose reason is the industries it shares with the Role, and writes one `autonomous_sourcing.market_targets_added`
+  system audit row with ids and a count.
+- **Candidates.** `private.autonomous_sourcing_market_candidates` filters, then orders. A candidate is tracked and fits the
+  Role, has a fresh score above zero, has no target of the Role in any state and is covered by no active exclusion.
+  A removed target keeps its Exa id, so it is never added again. The order is the fresh score, the headcount, then the Exa id.
+- **Fit.** The Role's industries are the lower-case keys of the industries of the companies it points at, from
+  `private.autonomous_sourcing_role_market_industries`, which uses the predicate above, so a market-only target adds
+  none. A company fits when it shares a key, its latest headcount is known, its snapshot is at most
+  `market_fit_headcount_max_age_days` old and the headcount is at least `market_fit_min_headcount`. The domain
+  rule is `isMarketCompanyFit` in `packages/domain/src/market-signals/fit.ts` and `private.market_company_fit` is its twin.
+  `fit.vectors.json` runs through both. A score counts for two days after the day it was scored.
+- **Limits.** A cycle adds at most `market_targets_per_cycle` companies and never takes the queued market-only
+  targets past `market_targets_max`. A removed target, a target with another group's source and one an exclusion covers
+  are not counted. A policy version with `market_targets_per_cycle` 0 adds none.
+- **Order.** `private.autonomous_sourcing_target_order` sorts removed and excluded companies last, then pinned ones, the
+  mentioned group, queue-first companies, the group, the smoothed approval, inside the market group the fresh score,
+  then the place in the group and the id. With no market data it is the approval order.
+- **Queue-first.** When `private.apply_market_company_signals` counts a `high` signal as gained, by a rule (`rule_true`) or
+  as news counted for the first time (`recorded`), it stamps the company's `queue_first_signal_at` and
+  `queue_first_signal_id` on the row it already holds. A longer fade and a strength change on a live signal do not. A
+  target is queue-first while the stamp is later than the target's creation, the engine's last switch and the
+  Role's latest dispatched search of it, the signal is live and the score fresh. The stamp is derived, never written
+  to a target, so a dispatched search clears it and a later signal arms it again. A stamp writes no outbox row, job
+  run or cycle, and no function reads it to start one.
+- **Search snapshot.** `private.mark_autonomous_sourcing_search_dispatched` copies the sorted kinds of the company's
+  live signals to `market_signal_kinds` on the search. The value is null when the company is not tracked or its score
+  is missing or stale, and an empty array when it is scored with nothing live. No persona, request or judge input
+  reads it. The judge's begin doors name no market table, and the repository reader accepts exactly the keys of a
+  row, so the judge never receives a signal or a score.
+- **Gate.** `private.autonomous_sourcing_cycle_blocker` and `private.autonomous_sourcing_targets_exhausted` count a
+  candidate as something to plan, so a Role whose only options are market companies is neither refused nor paused.
+- **Locks.** The select locks no market row. It meets a build merge of the same Exa id at the target unique index, where the
+  second to arrive does nothing, and a Member's removal at the open cycle. It never waits on the signals apply, the
+  snapshot record, the dormancy pass or the news record, and none waits on it. The stamp is on the market row so the apply
+  door writes no target row, which would take a target lock after a market lock and reverse the order of the merge and
+  record hooks.
 
 ## One company
 
@@ -203,6 +254,15 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
 - A run row that names a policy version added after the seed cannot be restored, because
   `app.autonomous_sourcing_policy_versions` is migration-recreated and a restore replays migrations
   only. See [autonomous-sourcing.md](autonomous-sourcing.md).
+- Fit is checked when a company is added, never again. A market target that stops fitting stays queued until a
+  Member removes it or the approval drop does.
+- A cycle never rotates a market target out. A target never searched keeps its place, and the maximum is the only
+  bound on how many a Role holds.
+- Companies are admitted on the same industry only. There is no taxonomy for adjacent industries, and `peer` is a
+  reserved entry reason that no door writes.
+- The mentioned group, then pins, rank ahead of every market and queue-first company. A Role with as many plannable
+  mentioned or pinned companies as `companies_per_cycle` plans no market company.
+- A company with no industries, which is every company until the headcount backfill has been confirmed, fits no Role.
 - A company is tracked only when a door confirms it or a Role is switched on. A company a Member
   removed and restored, a lifted exclusion and a reactivated Role are picked up by the next dormancy
   pass, not at once.

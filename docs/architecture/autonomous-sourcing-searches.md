@@ -97,7 +97,9 @@ as `not_reached`, and on the first claim plans once.
 3. `private.mark_autonomous_sourcing_search_dispatched` takes the Company
    `for share` and the Role `for no key update`, which the normal search request
    also takes, then checks the caps and the wait again and marks the search
-   `dispatched` with its query and count. It renews the lease.
+   `dispatched` with its query and count, and with `market_signal_kinds`: the sorted kinds of the company's live market signals,
+   null when it is not tracked or its score is missing or stale, and an empty array when it is scored with nothing live. It reads the market
+   row without a lock, and nothing reads the column back into a persona, a query or a judge input. It renews the lease.
 4. One `createExaPeopleSearch` call runs outside any transaction with a 30 second
    deadline. A throw is `ambiguous`.
 5. A rate limit records the gate cooldown, settles `not_sent` and stops with

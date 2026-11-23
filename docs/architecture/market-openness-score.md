@@ -131,6 +131,13 @@ derivation that is not consistent. Closed outcomes: `applied`, `stale`, `policy_
 - The fingerprint covers the company's lock version, status and listing day, its points, its latest observed
   snapshot and its signals, so two applies from one read cannot both land.
 
+## Who reads the score
+
+The score and the signals feed the target list. `private.autonomous_sourcing_target_order` orders the market group by the
+score when it is at most two days old, and a company the apply door counted a `high` signal for as gained is stamped so
+the order puts it first on each Role that listed it earlier. A search keeps the kinds of the live signals when it is
+dispatched. A rule and the judge never read them. See [market-signals.md](market-signals.md).
+
 ## Locks
 
 The apply door takes one market row and its signals. Every other door that touches a market row takes it

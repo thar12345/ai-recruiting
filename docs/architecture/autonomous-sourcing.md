@@ -144,6 +144,10 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `market_news_lookback_days`               | `90`                     |
 | `market_news_dedupe_days`                 | `14`                     |
 | `market_news_confirmations_per_task`      | `5`                      |
+| `market_targets_per_cycle`                | `5`                      |
+| `market_targets_max`                      | `30`                     |
+| `market_fit_min_headcount`                | `200`                    |
+| `market_fit_headcount_max_age_days`       | `30`                     |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -181,7 +185,12 @@ three data rules. A check validates its shape and the domain is the only reader 
 which leaves the row immutable. They set how many industries the daily news research covers (0 to 100, and 0
 turns industry research off), how many days back it reads (1 to 730), how many days either side of a stored news
 signal make a same-kind event a repeat (0 to 90), and how many strong events for untracked companies one task
-may confirm (0 to 20). See [market-news-research.md](market-news-research.md).
+may confirm (0 to 20). See [market-news-research.md](market-news-research.md). The four
+`market_targets_` and `market_fit_` columns were added the same way. They say how many fitting market
+companies a cycle adds to a Role's list (0 to 50, and 0 turns the group off), the most queued market-only
+companies a list holds (0 to 500), the fewest people a company may have (1 to 10000000) and the oldest
+snapshot its headcount may come from, in days (1 to 365). A cycle reads them from the policy version it pinned.
+See [market-signals.md](market-signals.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper
@@ -380,6 +389,8 @@ described in [autonomous-sourcing-target-list-build.md](autonomous-sourcing-targ
   restore replays migrations only.
 - The page lists active Roles only. A Role that is switched on and later stops
   being active drops off the page and cannot be switched off from it.
+- The claim of a cycle adds market companies to the list, and the list can hold market-only companies that no
+  longer fit, because fit is checked when a company is added. See [market-signals.md](market-signals.md).
 - Approvals change a company's order and can drop it on the next claim of a cycle, but
   they do not queue a target list build. See
   [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md).

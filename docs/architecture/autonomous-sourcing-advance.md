@@ -65,14 +65,14 @@ that holds is stored. The visit rewrites a stored pause only when the reason cha
 new lock version and one `autonomous_sourcing.paused` audit row. A stored pause whose cause
 is gone is cleared with one `autonomous_sourcing.unpaused` row.
 
-| Precedence | Reason                    | Holds when                                                                                                               | Clears when                                  | Resume |
-| ---------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- | ------ |
-| 1          | `role_inactive`           | The Role is not active, or the Role or its Company is archived.                                                          | The Role and Company are active again.       | No     |
-| 2          | `role_brain_not_approved` | The Role Brain has no current version, or it differs from the latest approved one.                                       | The current version is approved.             | No     |
-| 3          | `monthly_cap_reached`     | UTC month spend, what is in flight and one lookup price are over the Role's cap. A cap below the spend reads as reached. | The month turns, or the cap is raised.       | No     |
-| 4          | `targets_exhausted`       | No queued company, none still to look up, and no approved Role Brain company no cycle has read.                          | A company is queued, pinned, or approved in. | No     |
-| 5          | `queue_full`              | More results wait for a decision than `pause_queue_undecided_max`, over every cycle of the Role.                         | The queue is back at the limit.              | Yes    |
-| 6          | `low_approval`            | The two newest counted ended cycles are both low approval.                                                               | One of them stops being low approval.        | Yes    |
+| Precedence | Reason                    | Holds when                                                                                                                          | Clears when                                  | Resume |
+| ---------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ------ |
+| 1          | `role_inactive`           | The Role is not active, or the Role or its Company is archived.                                                                     | The Role and Company are active again.       | No     |
+| 2          | `role_brain_not_approved` | The Role Brain has no current version, or it differs from the latest approved one.                                                  | The current version is approved.             | No     |
+| 3          | `monthly_cap_reached`     | UTC month spend, what is in flight and one lookup price are over the Role's cap. A cap below the spend reads as reached.            | The month turns, or the cap is raised.       | No     |
+| 4          | `targets_exhausted`       | No queued company, none still to look up, no market company a cycle could add and no approved Role Brain company no cycle has read. | A company is queued, pinned, or approved in. | No     |
+| 5          | `queue_full`              | More results wait for a decision than `pause_queue_undecided_max`, over every cycle of the Role.                                    | The queue is back at the limit.              | Yes    |
+| 6          | `low_approval`            | The two newest counted ended cycles are both low approval.                                                                          | One of them stops being low approval.        | Yes    |
 
 The cap door `private.set_autonomous_sourcing_monthly_cap` applies this same decision after it
 writes a Member's cap, under the switch's locks: a cap below the month's spend writes
