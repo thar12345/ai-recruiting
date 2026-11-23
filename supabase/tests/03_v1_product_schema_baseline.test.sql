@@ -98,6 +98,7 @@ values
   ('linkedin_role_resumes'),
   ('linkedin_role_senders'),
   ('linkedin_sender_accounts'),
+  ('linkedin_sender_incidents'),
   ('linkedin_sender_profile_owners'),
   ('linkedin_sequence_reviews'),
   ('linkedin_sequence_sender_contexts'),

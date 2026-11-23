@@ -8,7 +8,9 @@ capture is described in [linkedin-inbox.md](linkedin-inbox.md). Original stage p
 restrictive effect history are described in [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md). Local cessation and requested
 negative targets are described in [linkedin-controls.md](linkedin-controls.md).
 HeyReach Pause and Stop execution and the reviewed Resume are described in
-[linkedin-remote-controls.md](linkedin-remote-controls.md).
+[linkedin-remote-controls.md](linkedin-remote-controls.md). Disconnect incidents,
+their owners and reconnect recovery are described in
+[linkedin-sender-incidents.md](linkedin-sender-incidents.md).
 
 Publication and enrichment are described in
 [outreach-and-sending.md](outreach-and-sending.md). Provider-effect leases and

@@ -430,6 +430,7 @@ export { createSlackClientDecisionRepository } from "./slack-client-decision-rep
 export { createSlackClientThreadRepository } from "./slack-client-thread-repository.ts";
 
 export { createSlackOperatorTasksRepository } from "./slack-operator-tasks-repository.ts";
+export { createLinkedInSenderTasksRepository } from "./linkedin-sender-tasks-repository.ts";
 
 export { createSlackClientReadRepository } from "./slack-client-read-repository.ts";
 

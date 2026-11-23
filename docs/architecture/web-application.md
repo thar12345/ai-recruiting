@@ -82,8 +82,10 @@ The chat turn, its tools and its storage are in [agent-chat.md](agent-chat.md).
   finished candidate packs from `private.list_agent_waiting_jobs`, the unread
   triage replies and the open operator tasks (where Slack client decisions
   arrive), on one database handle. The triage read runs only when the triage
-  inbox gate is open and the tasks read only when Slack client approval is open,
-  so a closed gate shows nothing. The two counts come from
+  inbox gate is open. The tasks count adds the Slack read when Slack client
+  approval is open and the LinkedIn sender task read when that gate is open, so
+  a closed gate shows nothing. With both open, either failed read makes the
+  tasks group unavailable. The two counts come from
   `components/product/shell-badge-reads.server.ts`, which the shell badges route
   shares. A group whose read failed adds no item and the list says that some
   items could not be loaded, rather than claiming nothing is waiting. Failed and
@@ -113,7 +115,8 @@ Layouts:
   each pathname change when either gate is open. A count from a newer layout
   render replaces an earlier read. A failed read leaves the badge absent. The
   route verifies the Member once and opens one database handle for the enabled
-  reads. The request runs independently of the router's action queue.
+  reads. The request runs independently of the router's action queue. The Tasks
+  gate is open when either the Slack or the LinkedIn sender task source is open.
 - `(role-tabs)/layout.tsx` loads the Role workspace, calls `notFound()` on
   `not_found` and renders the header.
 - State files: `loading.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`.
@@ -226,13 +229,13 @@ Worked example: `apps/web/src/features/company-brain/company-brain-actions.ts`.
 
 | Feature directory        | Surface                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `features/companies`     | Register, Company page, logo upload, manual suppression, Slack channel card.                                                                                                                                                                                                                                                                                                                                                                   |
+| `features/companies`     | Register, Company page, logo upload, manual suppression, Slack channel card, LinkedIn sender incidents card.                                                                                                                                                                                                                                                                                                                                   |
 | `features/chat`          | Chat shell (sidebar, home, conversation view, details panel, loaders, `conversation-actions.ts`), the component kit (tool result renderer, view models, notices, proposal card shell, side panel, stored call mapper, suppression gate that offers a contact action only for a checked person who is not suppressed) and `runtime/`: `turn-request.ts`, `turn-stream.ts`, `turn-client.ts`, `use-agent-turn.ts`, `stop-agent-turn-actions.ts`. |
 | `features/company-brain` | Panel, editor, start, retry, refresh, edit actions.                                                                                                                                                                                                                                                                                                                                                                                            |
 | `features/roles`         | Dashboard, create dialog, Role workspace, Role Brain, sourcing, candidate decisions.                                                                                                                                                                                                                                                                                                                                                           |
 | `features/outreach`      | Members, publish, enrichment retry, sequence, sending setup, review, launch, LinkedIn authoring and account setup.                                                                                                                                                                                                                                                                                                                             |
 | `features/settings`      | Member allowlist and read-only loaders.                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `features/tasks`         | Operator task list, dismiss, restore, badge.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `features/tasks`         | Operator task list from Slack and LinkedIn sender sources, dismiss, restore, badge.                                                                                                                                                                                                                                                                                                                                                            |
 | `features/triage`        | Inbox, decisions, drafts, submission and unmatched handling. Three gates.                                                                                                                                                                                                                                                                                                                                                                      |
 
 Details are in the subsystem docs: [roles-companies-and-brains.md](roles-companies-and-brains.md),

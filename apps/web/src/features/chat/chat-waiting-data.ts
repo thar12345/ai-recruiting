@@ -10,12 +10,15 @@ import { createDatabase, type Database } from "@provena/database";
 import { redirect } from "next/navigation";
 
 import {
+  combineTaskReads,
+  readLinkedInTasksOpen,
   readTasksOpen,
   readTriageUnread,
   type BadgeRead,
   type BadgeReadPair,
 } from "@/components/product/shell-badge-reads.server";
 import { slackClientApprovalEnabled } from "@/features/companies/company-slack-channel-data";
+import { linkedInTasksEnabled } from "@/features/tasks/linkedin-tasks-runtime.server";
 import { triageInboxEnabled } from "@/features/triage/triage-runtime-availability.server";
 import { requireActiveMember } from "@/lib/auth/require-member";
 
@@ -32,7 +35,11 @@ export type WaitingGroup<Value> =
 export type ChatWaitingData = Readonly<{
   /** Finished candidate packs the Member has not opened yet. */
   packs: WaitingGroup<{ items: readonly AgentWaitingPack[] }>;
-  /** The open operator tasks, where Slack client decisions arrive. */
+  /**
+   * The open operator tasks, where Slack client decisions arrive, plus open
+   * LinkedIn sender tasks when that gate is open. Either read failing makes
+   * the group unavailable, never a smaller count.
+   */
   tasks: WaitingGroup<{ count: number }>;
   /** Unread triage replies. */
   triage: WaitingGroup<{ count: number }>;
@@ -79,7 +86,9 @@ export async function loadChatWaitingData(): Promise<ChatWaitingData> {
     actorMemberId: actor.id,
   };
   const triageOn = triageInboxEnabled();
-  const tasksOn = slackClientApprovalEnabled();
+  const slackTasksOn = slackClientApprovalEnabled();
+  const linkedInTasksOn = linkedInTasksEnabled();
+  const tasksOn = slackTasksOn || linkedInTasksOn;
 
   let database: Database | undefined;
   let packs: Awaited<ReturnType<typeof readPacks>>;
@@ -89,11 +98,15 @@ export async function loadChatWaitingData(): Promise<ChatWaitingData> {
     database = createDatabase(loadWebServerConfig().databaseUrl, {
       runtime: "web",
     });
-    [packs, triage, tasks] = await Promise.all([
+    let slackTasks: BadgeRead | null;
+    let linkedInTasks: BadgeRead | null;
+    [packs, triage, slackTasks, linkedInTasks] = await Promise.all([
       readPacks(database, pair),
       triageOn ? readTriageUnread(database, pair) : null,
-      tasksOn ? readTasksOpen(database, pair) : null,
+      slackTasksOn ? readTasksOpen(database, pair) : null,
+      linkedInTasksOn ? readLinkedInTasksOpen(database, pair) : null,
     ]);
+    tasks = combineTaskReads([slackTasks, linkedInTasks]);
   } catch {
     return Object.freeze({
       packs: unavailable,

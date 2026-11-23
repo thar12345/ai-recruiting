@@ -2359,6 +2359,65 @@
           "conflict": "This request changed. Edit a field and try again.",
           "unavailable": "The company could not be created. Try again."
         }
+      },
+      "linkedinSenders": {
+        "title": "LinkedIn senders to reconnect",
+        "description": "HeyReach reports these hiring manager LinkedIn accounts for {company} as disconnected. LinkedIn outreach from an account cannot continue until it reconnects. Reconnecting does not lift other holds, such as client review or a pause.",
+        "disconnected": "Disconnected",
+        "openedAt": "Disconnected since {date}",
+        "owner": "Owner: {name}",
+        "ownerYou": "Owner: you",
+        "needsHandoff": {
+          "title": "Needs a new owner",
+          "description": "{name} no longer has access to Provena. They remain the owner until a Member claims this or assigns it to someone else."
+        },
+        "affectedRoles": "Affected roles",
+        "roleCurrent": "Uses this account",
+        "rolePast": "Earlier outreach used this account",
+        "rolesTruncated": "More roles are affected than are shown here.",
+        "noRoles": "No active role uses this account.",
+        "reconnect": "Reconnect account",
+        "reconnectFrom": "Reconnect from {role}",
+        "reconnectNoRole": "No active role uses this account. It can be reconnected from an active role’s Outreach tab for this company. If that role has no LinkedIn sender yet, the reconnected account becomes its sender.",
+        "incidentsTruncated": "Older disconnections are not shown here.",
+        "unavailable": {
+          "title": "LinkedIn senders could not be loaded",
+          "description": "Refresh to try again. The rest of this company remains available."
+        },
+        "ownerChange": {
+          "trigger": "Claim or reassign",
+          "triggerReassign": "Reassign",
+          "title": "Change the owner for {sender}",
+          "description": "The owner is responsible for getting this account reconnected, now and if it disconnects again later.",
+          "noAuthority": "Changing the owner does not grant permission to send from this account and does not clear any holds on outreach.",
+          "current": "Current owner: {name}",
+          "memberLabel": "New owner",
+          "memberPlaceholder": "Choose a Member",
+          "you": "{name} (you)",
+          "membersTruncated": "Only the first 100 Members are listed.",
+          "noEligible": "No other Member can take this over right now.",
+          "confirm": "Make {name} the owner",
+          "confirmClaim": "Claim as owner",
+          "confirmEmpty": "Choose a new owner",
+          "refresh": "Refresh",
+          "conflictOwner": "The owner is now {name}.",
+          "success": {
+            "claimed": "You are now the owner.",
+            "reassigned": "The new owner is saved.",
+            "replayed": "This owner change was already saved."
+          },
+          "errors": {
+            "invalid": "Choose a Member and try again.",
+            "forbidden": "You no longer have access to change this owner.",
+            "not_found": "This disconnection could not be found. Refresh to see the latest list.",
+            "resolved": "This account has reconnected, so there is no owner to change.",
+            "target_ineligible": "That Member can no longer own this. Choose someone else.",
+            "conflict": "Someone changed the owner while you were deciding. Refresh and review the current owner before trying again.",
+            "unavailable": "The change could not be confirmed. Refresh to see whether it was saved."
+          },
+          "unchanged": "{name} is already the owner. Nothing changed.",
+          "unchangedUnknown": "That Member is already the owner. Nothing changed."
+        }
       }
     },
     "Company": {
@@ -3304,7 +3363,8 @@
             "unknown": "LinkedIn eligibility could not be verified.",
             "email_outreach_exists": "Email outreach already exists for this role. This person cannot enter a fresh LinkedIn sequence."
           },
-          "holdTitle": "Current holds"
+          "holdTitle": "Current holds",
+          "senderIncidentLink": "Reconnect {name}’s LinkedIn account"
         }
       },
       "enrichment": {
@@ -4632,7 +4692,22 @@
         "pinNotPending": "LinkedIn is no longer requesting that code. Check the connection status. Ask your recruiting partner for help if access remains blocked.",
         "recoverLink": "If a link was created but its result was lost, revoke that pending link below and create a new one.",
         "revokedNotice": "Link revoked.",
-        "refreshSetup": "Refresh connection setup"
+        "refreshSetup": "Refresh connection setup",
+        "reconnectSender": {
+          "title": "Reconnect {name}",
+          "description": "Creates a private link for the hiring manager to reconnect this same LinkedIn account. The profile cannot be changed. Reconnecting does not start or resume outreach.",
+          "otherSenderNotice": "This role uses {current}. Reconnecting {name} restores that account but does not change this role’s sender.",
+          "unknownSender": "another LinkedIn account",
+          "submit": "Create reconnection link",
+          "created": "Share this private link with the hiring manager to reconnect their account.",
+          "statusNotice": {
+            "disconnected": "HeyReach reports this account as disconnected.",
+            "restricted": "HeyReach reports this account as restricted. Reconnecting may not lift a LinkedIn restriction.",
+            "unknown": "This account’s connection could not be confirmed recently.",
+            "connected": "This account still has an open disconnection that only a verified reconnection closes."
+          },
+          "bindsRoleNotice": "This role has no LinkedIn sender yet. If the connection succeeds, {name} becomes this role’s sender. Nothing is sent until outreach is reviewed and started."
+        }
       },
       "linkedinControls": {
         "title": "LinkedIn outreach controls",
@@ -5393,6 +5468,12 @@
       "title": "My Tasks",
       "emptyTitle": "Nothing needs you right now.",
       "emptyDescription": "Client decisions, deliveries that failed and cards waiting too long show up here.",
+      "emptyDescriptionLinkedIn": "LinkedIn senders that disconnect show up here.",
+      "emptyDescriptionWithLinkedIn": "Client decisions, deliveries that failed, cards waiting too long and LinkedIn senders that disconnect show up here.",
+      "sourceUnavailable": {
+        "slack": "Slack tasks could not be loaded. The tasks below may not be all of them.",
+        "linkedin": "LinkedIn sender tasks could not be loaded. The tasks below may not be all of them."
+      },
       "unavailable": "My tasks could not be loaded.",
       "tryAgain": "Try again",
       "dismissed": "Dismissed this week ({count, number})",
@@ -5451,7 +5532,25 @@
         "idempotency_conflict": "That task changed. Reload and try again."
       },
       "taskDismissed": "Task dismissed.",
-      "taskRestored": "Task restored."
+      "taskRestored": "Task restored.",
+      "linkedin": {
+        "sentence": "{sender}'s LinkedIn account is disconnected",
+        "roles": "{company} · {roles}",
+        "rolesMore": "{company} · {roles} and more",
+        "noRoles": "{company} · No open Role uses this account",
+        "ownerYou": "You own this.",
+        "ownerNamed": "Owner: {name}",
+        "needsHandoff": "{name} no longer has an active Provena account, so this needs a new owner. Anyone with access to {company} can take it over on the Company page.",
+        "takeOver": "Take over on the Company page",
+        "reconnect": "Reconnect on {role}",
+        "reconnectUnnamed": "Reconnect the account",
+        "openCompany": "Open {company}",
+        "noRoleExplanation": "No open Role is using this account, so there is no Outreach tab to reconnect it from.",
+        "truth": "Only reconnecting the account closes this task. Dismissing hides it; the account stays disconnected and nothing resumes.",
+        "errors": {
+          "work_completed": "This account has reconnected, so the task is already closed."
+        }
+      }
     },
     "MailboxConnection": {
       "title": "Connect your work email",

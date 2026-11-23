@@ -973,3 +973,9 @@ export {
   type LinkedInMemberFacts,
   type LinkedInMemberProjection,
 } from "./linkedin-members.ts";
+
+export {
+  isLinkedInSenderTaskKind,
+  linkedInSenderTaskKinds,
+  type LinkedInSenderTaskKind,
+} from "./linkedin-sender-tasks.ts";

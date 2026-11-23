@@ -62,6 +62,7 @@ test("the fast Database workflow and local core script run the same stateful seq
       "test:linkedin-delivery-ledger-concurrency-foundation",
       "test:linkedin-control-concurrency-foundation",
       "test:linkedin-remote-control-concurrency-foundation",
+      "test:linkedin-sender-incident-concurrency-foundation",
     ],
   );
   assert.equal(steps.at(-1), "test:slack-decision-concurrency");
@@ -99,6 +100,8 @@ test("the full regression retains recovery, integration and later concurrency in
     "local:setup",
     "test:linkedin-remote-control-concurrency-foundation",
     "local:setup",
+    "test:linkedin-sender-incident-concurrency-foundation",
+    "local:setup",
     "test:slack-decision-concurrency",
   ]);
   assert.match(regressionWorkflow, /schedule:[\s\S]*workflow_dispatch:/u);
@@ -124,7 +127,7 @@ test("full browser regression runs two isolated lanes without cancelling the oth
   );
 });
 
-test("browser CI groups partition all seven configurations and the sequential entry builds once", () => {
+test("browser CI groups partition all eight configurations and the sequential entry builds once", () => {
   const expectedGroups = {
     production: ["playwright.config.ts"],
     gates: [
@@ -133,6 +136,7 @@ test("browser CI groups partition all seven configurations and the sequential en
       "playwright.slack.config.ts",
       "playwright.triage.config.ts",
       "playwright.triage-reply-gate-off.config.ts",
+      "playwright.linkedin-tasks.config.ts",
       "playwright.dev.config.ts",
     ],
   };
@@ -154,8 +158,8 @@ test("browser CI groups partition all seven configurations and the sequential en
       `tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm build:test && pnpm --filter @provena/web ${script}`,
     );
   }
-  assert.equal(configurations.length, 7);
-  assert.equal(new Set(configurations).size, 7);
+  assert.equal(configurations.length, 8);
+  assert.equal(new Set(configurations).size, 8);
   assert.equal(
     packageJson.scripts["test:e2e:ci"],
     "tsx scripts/test/require-provider-free-ports.ts && pnpm local:members:require-empty && pnpm --filter @provena/web test:e2e:ci",
@@ -230,5 +234,12 @@ test("LinkedIn remote control races require explicit disposable admission", () =
   assert.equal(
     packageJson.scripts["test:linkedin-remote-control-concurrency-foundation"],
     "pnpm local:members:require-empty && tsx scripts/local/verify-linkedin-remote-control-concurrency.ts --database-port=54322 --confirm-disposable-local",
+  );
+});
+
+test("LinkedIn sender incident races require explicit disposable admission", () => {
+  assert.equal(
+    packageJson.scripts["test:linkedin-sender-incident-concurrency-foundation"],
+    "pnpm local:members:require-empty && tsx scripts/local/verify-linkedin-sender-incident-concurrency.ts --database-port=54322 --confirm-disposable-local",
   );
 });
