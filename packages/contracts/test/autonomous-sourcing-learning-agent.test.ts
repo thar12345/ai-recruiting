@@ -91,6 +91,28 @@ describe("learning agent output", () => {
     );
   });
 
+  it("counts the line text in code points, as the JSON Schema and the database do", () => {
+    const astral = (length: number) => "\u{1F600}".repeat(length);
+    const limit = autonomousSourcingLearningAgentLimits.lineTextLength;
+    // The text is twice the limit in UTF-16 units and exactly the limit in code points.
+    expect(astral(limit).length).toBe(limit * 2);
+    expect(
+      parses({ ...validOutput, lines: [line({ text: astral(limit) })] }),
+    ).toBe(true);
+    expect(
+      parses({ ...validOutput, lines: [line({ text: astral(limit + 1) })] }),
+    ).toBe(false);
+    // 151 code points are 302 units, past the limit in units and within it in code points.
+    expect(
+      parses({ ...validOutput, lines: [line({ text: astral(151) })] }),
+    ).toBe(true);
+    // The persisted schema is unchanged: its maxLength is still the limit.
+    expect(
+      autonomousSourcingLearningAgentJsonSchema.properties.lines.items
+        .properties.text.maxLength,
+    ).toBe(limit);
+  });
+
   it("bounds the text, the lines, the citations and the examples", () => {
     const limits = autonomousSourcingLearningAgentLimits;
     expect(limits.linesMaximum).toBe(15);

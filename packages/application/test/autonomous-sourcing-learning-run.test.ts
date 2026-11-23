@@ -479,6 +479,22 @@ describe("resolveAutonomousSourcingLearningAnswer", () => {
     expect(counts.droppedOverLimit).toBe(1);
   });
 
+  it("reads a line at the limit in code points, astral text included, and refuses one code point past it", () => {
+    const astral = (length: number) => "\u{1F600}".repeat(length);
+    for (const length of [151, 300]) {
+      // The text is past 300 UTF-16 units from 151 code points, and within the limit.
+      const { answer } = resolved(answerOf([line({ text: astral(length) })]));
+      expect(answer.lines).toHaveLength(1);
+      expect(Array.from(answer.lines[0]!.text)).toHaveLength(length);
+    }
+    expect(
+      resolveAutonomousSourcingLearningAnswer(
+        answerOf([line({ text: astral(301) })]),
+        mappingOf(),
+      ),
+    ).toEqual({ outcome: "invalid" });
+  });
+
   it("writes a version of no new lines when the agent finds none", () => {
     const { answer, counts } = resolved(answerOf([], ["d1", "d4", "d6"]));
     expect(answer.lines).toEqual([]);
