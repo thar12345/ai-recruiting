@@ -633,3 +633,100 @@ test("the lane races the market group after the market news research, each prove
       snapshots.indexOf("await newsCleanup(owner)"),
   );
 });
+
+test("the lane races a Member's listing day after the market group, each wait proven by who holds the company's row", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(
+    source.indexOf("async function main()"),
+    source.indexOf("// The daily Exa snapshots"),
+  );
+  const scenarios = [
+    "memberSetAgainstAnApply",
+    "memberSetAgainstTheDormancyPass",
+    "memberSetAgainstARecordedAnswer",
+    "memberSetAgainstANewsListing",
+    "twoMemberSetsWithOneLockVersion",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the five listing scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await twoClaimsSelectOneCompany(") < positions[0]!,
+    "after the last market group scenario, whose companies they do not share",
+  );
+  // They follow the invocation of main(), so no earlier scenario's body takes them in.
+  const section = source.slice(
+    source.indexOf("// A Member's listing day of a market company."),
+  );
+  assert.ok(
+    source.indexOf("process.argv[1]") <
+      source.indexOf("// A Member's listing day of a market company."),
+  );
+  const bodyOf = (name: string, index: number) =>
+    section.slice(
+      section.indexOf(`async function ${name}(`),
+      scenarios[index + 1] === undefined
+        ? undefined
+        : section.indexOf(`async function ${scenarios[index + 1]}(`),
+    );
+  for (const [index, name] of scenarios.entries()) {
+    const body = bodyOf(name, index);
+    assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
+    assert.equal(
+      body.match(/await blockedBy\(owner,/gu)?.length,
+      1,
+      `${name} proves its one wait with pg_blocking_pids`,
+    );
+    assert.match(body, /const answered = await waiting;/u);
+    assert.match(body, /await first\.query\("rollback"\);/u);
+    assert.match(body, /listingState\(owner,/u);
+  }
+  // Four races in both orders, each answered with the exact outcome of the door that waited.
+  for (const [name, order] of [
+    ["memberSetAgainstAnApply", "memberFirst"],
+    ["memberSetAgainstTheDormancyPass", "memberFirst"],
+    ["memberSetAgainstARecordedAnswer", "memberFirst"],
+    ["memberSetAgainstANewsListing", "recordFirst"],
+  ] as const) {
+    const body = bodyOf(name, scenarios.indexOf(name));
+    assert.match(
+      body,
+      new RegExp(`for \\(const ${order} of \\[true, false\\]\\)`, "u"),
+    );
+    assert.match(body, /outcome: "conflict"/u);
+  }
+  assert.match(
+    bodyOf("memberSetAgainstAnApply", 0),
+    /answered\.rows\[0\]\?\.outcome, "stale"/u,
+  );
+  assert.match(
+    bodyOf("memberSetAgainstANewsListing", 3),
+    /listed_recorded: 0,/u,
+    "a Member's decision is never written over by news",
+  );
+  // The two Members who read one lock version, and a replay of the first one's own request.
+  const two = bodyOf("twoMemberSetsWithOneLockVersion", 4);
+  assert.match(two, /for \(const replay of \[false, true\]\)/u);
+  assert.match(two, /was_replayed: true/u);
+  // Every answer and every final row is exact, with the audit keys.
+  assert.equal(
+    section.match(/after_keys: "listedOn,marketCompanyId"/gu)?.length,
+    5,
+  );
+  assert.match(section, /malformed_audits: 0/u);
+  // The cleanup leaves the append-only audit rows and removes the door's idempotency records.
+  assert.match(
+    section,
+    /delete from app\.idempotency_records where scope like 'market_company\.listed_on:%'/u,
+  );
+});

@@ -43,7 +43,10 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * signals without a lock, that it waits for nobody and nobody for it, with no deadlock, against
  * the signals apply, the record of an Exa snapshot, the dormancy pass and the record of a news
  * answer, against the dispatch of a search of the company whose queue-first stamp an apply arms,
- * and against another Role's claim of the same company.
+ * and against another Role's claim of the same company. It proves the races of a Member's listing day:
+ * the Member door against the signals apply, the tracking pass, the record of an Exa answer and the
+ * record of a news answer that lists the same company, each in both orders and each without a deadlock,
+ * and two Members who read the same lock version.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -2980,6 +2983,11 @@ async function main() {
     await applyMarkerAgainstADispatch(owner, first, second, world);
     await claimAgainstARemoval(owner, first, second, world);
     await twoClaimsSelectOneCompany(owner, first, second, world);
+    await memberSetAgainstAnApply(owner, first, second, world);
+    await memberSetAgainstTheDormancyPass(owner, first, second, world);
+    await memberSetAgainstARecordedAnswer(owner, first, second, world);
+    await memberSetAgainstANewsListing(owner, first, second, world);
+    await twoMemberSetsWithOneLockVersion(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -5563,4 +5571,618 @@ if (
     console.error("Autonomous sourcing target list concurrency failed.");
     process.exitCode = 1;
   });
+}
+
+// ---------------------------------------------------------------------------
+// A Member's listing day of a market company. The door locks the company's market row and then its
+// own idempotency row and nothing else, so against every door that writes that row the pair waits
+// on that one row and cannot form a cycle. They follow the invocation of main() because they are the
+// newest scenarios and nothing above names them.
+// ---------------------------------------------------------------------------
+
+const setListedOnSql =
+  "select outcome, listed_on::text as listed_on, listed_on_origin, lock_version::text as lock_version, was_replayed from private.set_market_company_listed_on($1::uuid,$2::uuid,$3::uuid,$4::date,$5::bigint,$6::uuid,$7::uuid)";
+const recordNewsListingSql =
+  "select outcome, signals_inserted, duplicates, candidates_queued, listed_recorded from private.record_market_news_research($1::uuid,$2::uuid,'succeeded','[]'::jsonb,'[]'::jsonb,$3::jsonb,$4::jsonb,$5::integer,null,1000,200,'reported',2,'resp_lane',120000,'calculated')";
+
+function setListedOnArguments(
+  person: Person,
+  companyId: string,
+  day: string | null,
+  lockVersion: number,
+  key: string = randomUUID(),
+) {
+  return [
+    person.member,
+    person.auth,
+    companyId,
+    day,
+    lockVersion,
+    key,
+    randomUUID(),
+  ];
+}
+
+/** What a company's listing day holds, as exact values, with the rows the door wrote for it. */
+async function listingState(owner: Client, companyId: string) {
+  const state = await as<{
+    after_keys: string | null;
+    audits: number;
+    listed_on: string | null;
+    lock: string;
+    malformed_audits: number;
+    origin: string | null;
+    page: boolean;
+    records: number;
+    run: boolean;
+    set_by: string | null;
+  }>(
+    owner,
+    "provena_migrator",
+    `select company_row.listed_on::text as listed_on, company_row.listed_on_origin as origin,
+            company_row.lock_version::text as lock,
+            company_row.listed_on_source_url is not null as page,
+            company_row.listed_on_ai_run_id is not null as run,
+            company_row.listed_on_set_by_member_id::text as set_by,
+            (select pg_catalog.count(*) from app.audit_events
+              where resource_type='market_company' and resource_id=company_row.id)::integer as audits,
+            (select pg_catalog.count(*) from app.audit_events as audit_row
+              where audit_row.resource_type='market_company' and audit_row.resource_id=company_row.id
+                and ((select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(audit_row.before_json)) <> 1
+                  or (select pg_catalog.count(*) from pg_catalog.jsonb_object_keys(audit_row.after_json)) <> 2))::integer as malformed_audits,
+            (select pg_catalog.string_agg(distinct key, ',' order by key)
+              from app.audit_events as audit_row,
+                pg_catalog.jsonb_object_keys(audit_row.after_json) as key
+              where audit_row.resource_type='market_company' and audit_row.resource_id=company_row.id) as after_keys,
+            (select pg_catalog.count(*) from app.idempotency_records
+              where resource_type='market_company' and resource_id=company_row.id)::integer as records
+       from app.market_companies as company_row where company_row.id=$1::uuid`,
+    [companyId],
+  );
+  return state.rows[0];
+}
+
+/** The records of the door's idempotency scope, gone. The audit rows are append-only and stay. */
+async function listingRecordsCleanup(owner: Client) {
+  await as(
+    owner,
+    "provena_migrator",
+    "delete from app.idempotency_records where scope like 'market_company.listed_on:%'",
+  );
+}
+
+/**
+ * The listing door and a signals apply read before it, in both orders, with no deadlock. The door
+ * holds the company's market row, so the apply waits for it: it then answers stale, because the
+ * decision moved the company's lock version and its fingerprint, and the apply read again lands.
+ * Apply first, the door waits for the row and answers conflict with what the apply left, because
+ * the Member read the lock version before the apply, and the Member who reads again sets the day.
+ */
+async function memberSetAgainstAnApply(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const memberFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const companyId = await snapshotCompany(
+      owner,
+      `ls-apply-${String(memberFirst)}`,
+    );
+    const day = await newsDay(owner, 30);
+    const inputs = await signalInputs(owner, companyId);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+    const set = setListedOnArguments(world.first, companyId, day, 0);
+    const apply = applyArguments(companyId, inputs);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${memberFirst ? "provena_web" : "provena_worker"}`,
+    );
+    const holding = memberFirst
+      ? await first.query(setListedOnSql, set)
+      : await first.query(applySignalsSql, apply);
+    assert.equal(holding.rows[0]?.outcome, memberFirst ? "set" : "applied");
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${memberFirst ? "provena_worker" : "provena_web"}`,
+    );
+    const waiting = memberFirst
+      ? second.query(applySignalsSql, apply)
+      : second.query(setListedOnSql, set);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+
+    if (memberFirst) {
+      assert.equal(answered.rows[0]?.outcome, "stale");
+      assert.deepEqual(await signalState(owner, companyId), {
+        changes: "none",
+        live: 0,
+        lock: 1,
+        misses: 0,
+        quiet: false,
+        score: null,
+        scored: null,
+        signals: 0,
+      });
+      const fresh = await signalInputs(owner, companyId);
+      const landed = await as(
+        owner,
+        "provena_worker",
+        applySignalsSql,
+        applyArguments(companyId, fresh),
+      );
+      assert.equal(landed.rows[0]?.outcome, "applied");
+    } else {
+      assert.deepEqual(answered.rows[0], {
+        listed_on: null,
+        listed_on_origin: null,
+        lock_version: "1",
+        outcome: "conflict",
+        was_replayed: false,
+      });
+      assert.deepEqual(await listingState(owner, companyId), {
+        after_keys: null,
+        audits: 0,
+        listed_on: null,
+        lock: "1",
+        malformed_audits: 0,
+        origin: null,
+        page: false,
+        records: 0,
+        run: false,
+        set_by: null,
+      });
+      const retried = await as(
+        owner,
+        "provena_web",
+        setListedOnSql,
+        setListedOnArguments(world.first, companyId, day, 1),
+      );
+      assert.equal(retried.rows[0]?.outcome, "set");
+    }
+    assert.deepEqual(await signalState(owner, companyId), {
+      changes: "gained/rule_true",
+      live: 1,
+      lock: 2,
+      misses: 0,
+      quiet: false,
+      score: 30,
+      scored: inputs.asOf,
+      signals: 1,
+    });
+    assert.deepEqual(await listingState(owner, companyId), {
+      after_keys: "listedOn,marketCompanyId",
+      audits: 1,
+      listed_on: day,
+      lock: "2",
+      malformed_audits: 0,
+      origin: "member",
+      page: false,
+      records: 1,
+      run: false,
+      set_by: world.first.member,
+    });
+  }
+  await listingRecordsCleanup(owner);
+  await snapshotCleanup(owner);
+}
+
+/**
+ * The listing door and the tracking pass over the same company, in both orders, with no deadlock:
+ * the pass takes the run row and then every market row in ascending order, the door takes one
+ * market row and no run row. The door first, the pass waits for the row at its place in the sweep
+ * and then quiets the company, so the day and the quiet day are both stored; the pass first, the
+ * door waits for the row and answers conflict, because the pass moved the company's lock version,
+ * and the Member who reads again sets the day on a dormant company.
+ */
+async function memberSetAgainstTheDormancyPass(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const memberFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const companyId = await snapshotCompany(
+      owner,
+      `ls-pass-${String(memberFirst)}`,
+    );
+    const day = await newsDay(owner, 30);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+    const set = setListedOnArguments(world.first, companyId, day, 0);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${memberFirst ? "provena_web" : "provena_migrator"}`,
+    );
+    const holding = memberFirst
+      ? await first.query(setListedOnSql, set)
+      : await first.query(settleTodaySql);
+    assert.equal(holding.rows[0]?.outcome, memberFirst ? "set" : "settled");
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${memberFirst ? "provena_migrator" : "provena_web"}`,
+    );
+    const waiting = memberFirst
+      ? second.query(settleTodaySql)
+      : second.query(setListedOnSql, set);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+
+    if (memberFirst) {
+      assert.equal(answered.rows[0]?.outcome, "settled");
+    } else {
+      assert.deepEqual(answered.rows[0], {
+        listed_on: null,
+        listed_on_origin: null,
+        lock_version: "1",
+        outcome: "conflict",
+        was_replayed: false,
+      });
+      assert.equal((await listingState(owner, companyId))?.audits, 0);
+      const retried = await as(
+        owner,
+        "provena_web",
+        setListedOnSql,
+        setListedOnArguments(world.first, companyId, day, 1),
+      );
+      assert.equal(retried.rows[0]?.outcome, "set");
+    }
+    assert.deepEqual(await signalState(owner, companyId), {
+      changes: "none",
+      live: 0,
+      lock: 2,
+      misses: 0,
+      quiet: true,
+      score: null,
+      scored: null,
+      signals: 0,
+    });
+    assert.deepEqual(await listingState(owner, companyId), {
+      after_keys: "listedOn,marketCompanyId",
+      audits: 1,
+      listed_on: day,
+      lock: "2",
+      malformed_audits: 0,
+      origin: "member",
+      page: false,
+      records: 1,
+      run: false,
+      set_by: world.first.member,
+    });
+  }
+  await listingRecordsCleanup(owner);
+  await snapshotCleanup(owner);
+}
+
+/**
+ * The listing door and the record of an Exa answer for the same company, in both orders, with no
+ * deadlock: the record takes the job run, the snapshot and the run row and then the company's
+ * market row, the door takes that row and nothing before it. The door first, the record waits for
+ * the row and then goes on; the record first, the door waits for the row and answers conflict with
+ * what the record left.
+ */
+async function memberSetAgainstARecordedAnswer(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const memberFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const held = await snapshotDispatching(
+      owner,
+      `ls-rec-${String(memberFirst)}`,
+    );
+    const day = await newsDay(owner, 30);
+    const complete = [held.jobId, held.token, held.snapshotId, 7000];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+    const set = setListedOnArguments(world.first, held.companyId, day, 0);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${memberFirst ? "provena_web" : "provena_worker"}`,
+    );
+    const holding = memberFirst
+      ? await first.query(setListedOnSql, set)
+      : await first.query(completeMissSql, complete);
+    assert.equal(holding.rows[0]?.outcome, memberFirst ? "set" : "recorded");
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${memberFirst ? "provena_worker" : "provena_web"}`,
+    );
+    const waiting = memberFirst
+      ? second.query(completeMissSql, complete)
+      : second.query(setListedOnSql, set);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+
+    if (memberFirst) {
+      assert.equal(answered.rows[0]?.outcome, "recorded");
+    } else {
+      assert.deepEqual(answered.rows[0], {
+        listed_on: null,
+        listed_on_origin: null,
+        lock_version: "1",
+        outcome: "conflict",
+        was_replayed: false,
+      });
+      const retried = await as(
+        owner,
+        "provena_web",
+        setListedOnSql,
+        setListedOnArguments(world.first, held.companyId, day, 1),
+      );
+      assert.equal(retried.rows[0]?.outcome, "set");
+    }
+    assert.deepEqual(await signalState(owner, held.companyId), {
+      changes: "none",
+      live: 0,
+      lock: 2,
+      misses: 1,
+      quiet: false,
+      score: null,
+      scored: null,
+      signals: 0,
+    });
+    assert.deepEqual(await listingState(owner, held.companyId), {
+      after_keys: "listedOn,marketCompanyId",
+      audits: 1,
+      listed_on: day,
+      lock: "2",
+      malformed_audits: 0,
+      origin: "member",
+      page: false,
+      records: 1,
+      run: false,
+      set_by: world.first.member,
+    });
+    assert.deepEqual(await jobState(owner, held.jobId), {
+      claimed: false,
+      error: null,
+      status: "succeeded",
+    });
+  }
+  await listingRecordsCleanup(owner);
+  await snapshotCleanup(owner);
+}
+
+/**
+ * The listing door and the record of a news answer that lists the same company, in both orders,
+ * with no deadlock: the record takes the job run, the reservation and the market rows in ascending
+ * order, the door takes one market row. The record first, it writes the day with the news origin,
+ * its page and its run, so the door waits and answers conflict with that day, and the Member who
+ * reads again replaces it: the origin is the Member's and the page and run are gone. The door
+ * first, the record waits for the row and then writes nothing, because a Member decided: the day,
+ * the origin and the lock version are the Member's, and the listing counts as a repeat.
+ */
+async function memberSetAgainstANewsListing(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const recordFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    await activateNewsPrompt(owner);
+    await seedSnapshotDay(owner, 50_000_000);
+    const company = await newsCompany(owner, `ls-news-${String(recordFirst)}`);
+    const task = await newsBegun(owner, "ls-news", company.id);
+    const newsListed = await newsDay(owner, 30);
+    const memberDay = await newsDay(owner, 20);
+    const listing = {
+      marketCompanyId: company.id,
+      occurredOn: newsListed,
+      publisher: "news.example.test",
+      sourceUrl: "https://news.example.test/lane-listing",
+    };
+    const record = [
+      task.taskId,
+      task.aiRunId,
+      JSON.stringify([listing]),
+      noNewsDrops,
+      1,
+    ];
+    const set = setListedOnArguments(world.first, company.id, memberDay, 0);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${recordFirst ? "provena_worker" : "provena_web"}`,
+    );
+    const holding = recordFirst
+      ? await first.query(recordNewsListingSql, record)
+      : await first.query(setListedOnSql, set);
+    assert.equal(holding.rows[0]?.outcome, recordFirst ? "recorded" : "set");
+    if (recordFirst) assert.equal(holding.rows[0]?.listed_recorded, 1);
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${recordFirst ? "provena_web" : "provena_worker"}`,
+    );
+    const waiting = recordFirst
+      ? second.query(setListedOnSql, set)
+      : second.query(recordNewsListingSql, record);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+
+    if (recordFirst) {
+      assert.deepEqual(answered.rows[0], {
+        listed_on: newsListed,
+        listed_on_origin: "news",
+        lock_version: "1",
+        outcome: "conflict",
+        was_replayed: false,
+      });
+      assert.deepEqual(await listingState(owner, company.id), {
+        after_keys: null,
+        audits: 0,
+        listed_on: newsListed,
+        lock: "1",
+        malformed_audits: 0,
+        origin: "news",
+        page: true,
+        records: 0,
+        run: true,
+        set_by: null,
+      });
+      const retried = await as(
+        owner,
+        "provena_web",
+        setListedOnSql,
+        setListedOnArguments(world.first, company.id, memberDay, 1),
+      );
+      assert.equal(retried.rows[0]?.outcome, "set");
+    } else {
+      assert.deepEqual(answered.rows[0], {
+        candidates_queued: 0,
+        duplicates: 1,
+        listed_recorded: 0,
+        outcome: "recorded",
+        signals_inserted: 0,
+      });
+    }
+    assert.deepEqual(await listingState(owner, company.id), {
+      after_keys: "listedOn,marketCompanyId",
+      audits: 1,
+      listed_on: memberDay,
+      lock: recordFirst ? "2" : "1",
+      malformed_audits: 0,
+      origin: "member",
+      page: false,
+      records: 1,
+      run: false,
+      set_by: world.first.member,
+    });
+  }
+  await listingRecordsCleanup(owner);
+  await snapshotCleanup(owner);
+}
+
+/**
+ * Two Members who read the same lock version, in one transaction each. The first sets a day and
+ * holds the company's row; the second waits for it and, finding the lock version moved, answers
+ * conflict with the first one's day and writes nothing: one audit row with exactly its keys and one
+ * idempotency record. A second request with the first one's own key waits the same way and is
+ * answered as a replay, which writes nothing either.
+ */
+async function twoMemberSetsWithOneLockVersion(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const replay of [false, true]) {
+    await snapshotCleanup(owner);
+    const companyId = await snapshotCompany(owner, `ls-two-${String(replay)}`);
+    const firstDay = await newsDay(owner, 30);
+    const secondDay = await newsDay(owner, 20);
+    const key = randomUUID();
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_web");
+    const holding = await first.query(
+      setListedOnSql,
+      setListedOnArguments(world.first, companyId, firstDay, 0, key),
+    );
+    assert.equal(holding.rows[0]?.outcome, "set");
+
+    await second.query("begin");
+    await second.query("set local role provena_web");
+    const waiting = replay
+      ? second.query(
+          setListedOnSql,
+          setListedOnArguments(world.first, companyId, firstDay, 0, key),
+        )
+      : second.query(
+          setListedOnSql,
+          setListedOnArguments(world.second, companyId, secondDay, 0),
+        );
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+
+    assert.deepEqual(
+      answered.rows[0],
+      replay
+        ? {
+            listed_on: firstDay,
+            listed_on_origin: "member",
+            lock_version: "1",
+            outcome: "set",
+            was_replayed: true,
+          }
+        : {
+            listed_on: firstDay,
+            listed_on_origin: "member",
+            lock_version: "1",
+            outcome: "conflict",
+            was_replayed: false,
+          },
+    );
+    assert.deepEqual(await listingState(owner, companyId), {
+      after_keys: "listedOn,marketCompanyId",
+      audits: 1,
+      listed_on: firstDay,
+      lock: "1",
+      malformed_audits: 0,
+      origin: "member",
+      page: false,
+      records: 1,
+      run: false,
+      set_by: world.first.member,
+    });
+  }
+  await listingRecordsCleanup(owner);
+  await snapshotCleanup(owner);
 }
