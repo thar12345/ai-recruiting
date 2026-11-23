@@ -11,6 +11,9 @@ import type {
   SubmissionDeliveryView,
   TriageThreadMessage,
   TriageThreadView,
+  TriageEmailThreadView,
+  TriageLinkedInThreadView,
+  TriageThreadActionRow,
 } from "@provena/application";
 import type { TriageThreadFacts } from "@provena/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,8 +151,8 @@ const reply = message({
 
 function thread(
   factOverrides: Partial<TriageThreadFacts> = {},
-  overrides: Partial<TriageThreadView> = {},
-): TriageThreadView {
+  overrides: Partial<TriageEmailThreadView> = {},
+): TriageEmailThreadView {
   const threadFacts = facts(factOverrides);
   return {
     acknowledgement: { handoffState: null, outcome: null, refused: false },
@@ -225,6 +228,7 @@ function thread(
       unattributedInboundOpen: false,
     },
     personId: "c0000000-0000-4000-8000-000000000005",
+    channel: "email",
     receivingMailboxAddress: "sarah@example.test",
     roleId,
     roleTitle: "Sr SDR",
@@ -1753,7 +1757,7 @@ describe("Decline and Not interested (§G, §H, flows D1–D5, N1–N3)", () => 
   } as const;
   const antiPatternId = "c0000000-0000-4000-8000-0000000000a1";
 
-  function decidable(overrides: Partial<TriageThreadView> = {}) {
+  function decidable(overrides: Partial<TriageEmailThreadView> = {}) {
     return thread(
       {},
       {
@@ -2124,9 +2128,9 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
   const sendId = "c0000000-0000-4000-8000-0000000000aa";
 
   function replyThread(
-    actionRow: Partial<TriageThreadView["actionRow"]> = {},
-    overrides: Partial<TriageThreadView> = {},
-  ): TriageThreadView {
+    actionRow: Partial<TriageThreadActionRow> = {},
+    overrides: Partial<TriageEmailThreadView> = {},
+  ): TriageEmailThreadView {
     return thread(
       { currentLabelSource: "member" },
       {
@@ -2173,10 +2177,8 @@ describe("Reply (§J, TS29, TS57, TS58, flows R1, R7–R9, R11)", () => {
   }
 
   function send(
-    overrides: Partial<
-      NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
-    >,
-  ): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+    overrides: Partial<NonNullable<TriageThreadActionRow["latestReplySend"]>>,
+  ): NonNullable<TriageThreadActionRow["latestReplySend"]> {
     return {
       ambiguous: false,
       bodyText: null,
@@ -2529,9 +2531,9 @@ describe("approved client intro in Triage (OS24–OS27)", () => {
   };
 
   function introThread(
-    actionOverrides: Partial<TriageThreadView["actionRow"]> = {},
-    overrides: Partial<TriageThreadView> = {},
-  ): TriageThreadView {
+    actionOverrides: Partial<TriageThreadActionRow> = {},
+    overrides: Partial<TriageEmailThreadView> = {},
+  ): TriageEmailThreadView {
     const base = thread({
       closeOutcome: "submitted",
       currentLabelSource: "member",
@@ -2581,10 +2583,8 @@ describe("approved client intro in Triage (OS24–OS27)", () => {
   }
 
   function introSend(
-    overrides: Partial<
-      NonNullable<TriageThreadView["actionRow"]["latestReplySend"]>
-    >,
-  ): NonNullable<TriageThreadView["actionRow"]["latestReplySend"]> {
+    overrides: Partial<NonNullable<TriageThreadActionRow["latestReplySend"]>>,
+  ): NonNullable<TriageThreadActionRow["latestReplySend"]> {
     return {
       ambiguous: false,
       bodyText: null,
@@ -3168,5 +3168,116 @@ describe("historical reply ownership review", () => {
     expect(unmatchedActions.reviewHistoricalReplyAction.mock.calls[0]).toEqual(
       unmatchedActions.reviewHistoricalReplyAction.mock.calls[1],
     );
+  });
+});
+
+describe("a LinkedIn thread (PRO-618)", () => {
+  function linkedInThread(ownerActive = true): TriageLinkedInThreadView {
+    const linkedInMessage = (source: TriageThreadMessage) => ({
+      ...source,
+      recipientAddress: null,
+      senderAddress: null,
+      subject: null,
+    });
+    const base = thread(
+      {},
+      {
+        availability: {
+          closingDetails: true,
+          replySend: false,
+          submission: false,
+          unmatchedLinking: false,
+        },
+        messages: [linkedInMessage(message()), linkedInMessage(reply)],
+      },
+    );
+    return {
+      ...base,
+      actionRow: null,
+      channel: "linkedin",
+      ownerActive,
+      receivingMailboxAddress: null,
+      subject: null,
+    };
+  }
+
+  function linkedInReady(ownerActive = true) {
+    const view = linkedInThread(ownerActive);
+    return {
+      status: "ready" as const,
+      view: {
+        ...toTriageThreadView(view, generatedAt, { replySendEnabled: true }),
+        historicalReviews: {
+          status: "ready" as const,
+          triageLockVersion: view.triageLockVersion,
+          replies: [],
+        },
+      },
+    };
+  }
+
+  it("names the channel and the conversation without an email subject", () => {
+    renderPane(linkedInReady());
+    const region = screen.getByRole("region", { name: "Dana Fox" });
+    expect(within(region).getByText("LinkedIn")).toBeVisible();
+    expect(within(region).queryByText("Email")).toBeNull();
+    expect(
+      within(region).getByRole("heading", {
+        level: 3,
+        name: /LinkedIn conversation/u,
+      }),
+    ).toBeVisible();
+    expect(within(region).queryByText("No subject")).toBeNull();
+  });
+
+  it("offers no composer: Reply is answered on LinkedIn, and Submit is not offered yet", () => {
+    renderPane(linkedInReady());
+    const reply = within(decisions()).getByRole("button", { name: "Reply" });
+    expect(reply).toHaveAttribute("aria-disabled", "true");
+    expect(reply).toHaveAccessibleDescription(
+      englishMessages.Product.Triage.actions.reason.channel_unsupported,
+    );
+    fireEvent.click(reply);
+    expect(screen.queryByRole("textbox", { name: "Your reply" })).toBeNull();
+    expect(replyActions.loadReplyDraftStateAction).not.toHaveBeenCalled();
+    const submit = within(decisions()).getByRole("button", { name: "Submit" });
+    expect(submit).toHaveAttribute("aria-disabled", "true");
+    expect(submit).toHaveAccessibleDescription(
+      englishMessages.Product.Triage.actions.reason.submit_channel_unsupported,
+    );
+  });
+
+  it("shows the inactive-owner reason on every decision when the owner is not live", () => {
+    renderPane(linkedInReady(false));
+    for (const name of ["Submit", "Decline", "Reply", "Not interested"]) {
+      const button = within(decisions()).getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveAccessibleDescription(
+        englishMessages.Product.Triage.actions.reason.owner_inactive,
+      );
+    }
+  });
+
+  it("leaves the email thread's channel, subject and Reply exactly as before", () => {
+    renderPane(
+      ready(
+        thread(
+          {},
+          {
+            messages: [message(), reply],
+          },
+        ),
+      ),
+    );
+    const region = screen.getByRole("region", { name: "Dana Fox" });
+    expect(within(region).getByText("Email")).toBeVisible();
+    expect(within(region).queryByText("LinkedIn")).toBeNull();
+    expect(within(region).queryByText("LinkedIn conversation")).toBeNull();
+    expect(
+      within(region).getByRole("heading", {
+        level: 3,
+        name: /Founding sales at Warp/u,
+      }),
+    ).toBeVisible();
   });
 });

@@ -115,9 +115,12 @@ function MemberActions({
 export function MembersTable({
   view,
   emailActionsAvailable = true,
+  triageEnabled = false,
 }: {
   view: MembersView;
   emailActionsAvailable?: boolean;
+  /** The Triage inbox gate; closed by default so no link points at it. */
+  triageEnabled?: boolean;
 }) {
   const t = useTranslations("Product.Outreach.members");
   const pathname = usePathname();
@@ -189,14 +192,14 @@ export function MembersTable({
               >
                 <MemberStatus member={member} />
                 <div className="@2xl/members:hidden">
-                  <MemberDetail member={member} />
+                  <MemberDetail member={member} triageEnabled={triageEnabled} />
                 </div>
               </TableCell>
               <TableCell
                 role="cell"
                 className="hidden min-w-0 break-words whitespace-normal @2xl/members:table-cell"
               >
-                <MemberDetail member={member} />
+                <MemberDetail member={member} triageEnabled={triageEnabled} />
               </TableCell>
               <TableCell
                 role="cell"

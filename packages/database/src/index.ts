@@ -466,6 +466,7 @@ export { createLinkedInStageRepository } from "./linkedin-stage-repository.ts";
 export { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
 
 export { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
+export { createLinkedInInboundRepository } from "./linkedin-inbound-repository.ts";
 
 export { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
 

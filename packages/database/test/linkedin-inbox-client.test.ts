@@ -81,6 +81,12 @@ const cases: readonly Readonly<{
     result: 0,
     sql: "redact_linkedin_inbox_observations",
   },
+  {
+    name: "reduction",
+    invoke: (db) => db.reduceLinkedInInboundObservation({ correlationId: id }),
+    result: { outcome: "idle" },
+    sql: "reduce_linkedin_inbound_observation",
+  },
 ];
 describe("LinkedIn inbox worker database boundary", () => {
   beforeEach(() => {

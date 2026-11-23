@@ -59,7 +59,7 @@ function senderName(
   if (message.senderKind === "member") {
     // A reply goes out as the thread's mailbox person; the Member who sent it
     // is named on the sender line.
-    const sender = thread.actionRow.replyComposer?.sender ?? null;
+    const sender = thread.actionRow?.replyComposer?.sender ?? null;
     if (sender !== null) return `${sender.firstName} ${sender.lastName}`;
   }
   if (message.senderDisplayName !== null) return message.senderDisplayName;
@@ -349,7 +349,9 @@ export function MessageHistory({
       ) : null}
       <h3 className="flex flex-wrap items-baseline gap-x-2 type-section-title">
         <span className="break-words">
-          {thread.subject ?? t("messages.noSubject")}
+          {thread.channel === "linkedin"
+            ? t("messages.linkedinConversation")
+            : (thread.subject ?? t("messages.noSubject"))}
         </span>
         <span className="type-caption font-normal text-muted-foreground">
           {t("messages.subjectCount", { count: thread.messages.length })}

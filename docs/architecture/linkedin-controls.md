@@ -114,7 +114,10 @@ condition.
 - Original copy, sender, participation and contact history survive all local
   controls. Independent later causes cannot erase an earlier stop request.
 - Reply hooks reuse established matched or manually linked reply attribution.
-  They infer no incoming LinkedIn sender enum from transport observations.
+  They infer no incoming LinkedIn sender marker from transport observations.
+- A quarantined LinkedIn observation appends `reply`-cause controls with source
+  `quarantine:<observation>` for every enrollment it could belong to. Member
+  dismissal resumes nothing. See [linkedin-inbox.md](linkedin-inbox.md).
 
 ## Known gaps
 

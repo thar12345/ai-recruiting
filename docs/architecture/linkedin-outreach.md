@@ -190,6 +190,9 @@ Acceptance requires an observed timestamp; queued follow-up also needs eligibili
 Original version and sender context remain visible after sender replacement.
 Pending stop is distinct from confirmed stop. Reply detection alone proves no
 channel or managed conversation, so the reader supplies no fabricated thread link.
+`conversationId` and `repliedAt` come only from the earliest captured LinkedIn
+reply on the enrollment, whether attributed or Member-linked. `replyActivity`
+holds the latest reply time and count, and is null when there is no reply.
 Missing action facts and contradictory terminal facts remain unavailable.
 
 The existing Members refresh owner uses canonical full-role `pendingCount`.

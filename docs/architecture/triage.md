@@ -28,6 +28,12 @@ are in [slack-client-approval.md](slack-client-approval.md).
    hand-linked reply stops the same work. Managed LinkedIn original targets receive
    separate negative intents in that same transaction. Incomplete scope aborts
    capture or linkage. See [linkedin-controls.md](linkedin-controls.md).
+   LinkedIn replies arrive through the inbox reducer or a Member link of a
+   quarantined observation. See [linkedin-inbox.md](linkedin-inbox.md). Inbox
+   rows and threads carry `channel`. A LinkedIn thread has no Email addresses,
+   subject, reply composer, Submit or unmatched linking. Reply send and Submit
+   refuse it as `channel_unsupported`. Counts and the badge add `linkedinReviewCount` for
+   pending LinkedIn quarantines, which the Unmatched tab lists.
 4. **Accept.** `accept-reply-v1` (`apps/workflows/src/inngest/accept-reply.ts`)
    runs `private.accept_reply_handoff` in one step. It marks the reply accepted,
    transitions a matched Candidacy to `replied`, requests classification,

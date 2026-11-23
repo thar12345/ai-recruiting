@@ -65,6 +65,7 @@ describe("shell badges route", () => {
     mocks.loadTriageBadge.mockResolvedValue({
       count: 4,
       generatedAt: "2026-10-14T12:00:00.000Z",
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     mocks.countOpenOperatorTasks.mockResolvedValue({
@@ -130,6 +131,7 @@ describe("shell badges route", () => {
     mocks.loadTriageBadge.mockResolvedValue({
       count: 0,
       generatedAt: "2026-10-14T12:00:00.000Z",
+      linkedinReviewCount: 0,
       outcome: "loaded",
     });
     mocks.countOpenOperatorTasks.mockResolvedValue({

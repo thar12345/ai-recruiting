@@ -174,7 +174,9 @@ function messageFact(
   value: z.infer<typeof messageSchema>,
 ): HeyReachMessageFact {
   // ME is documented and was confirmed by the controlled echo. Other sender
-  // markers stay unknown until PRO-609 establishes their wire semantics.
+  // markers stay unknown: only the closed SQL allowlist
+  // private.linkedin_inbound_marker_is_proven may promote one to an
+  // attributable inbound reply. Until then the reducer quarantines it.
   const direction = value.sender === "ME" ? "outbound" : "unknown";
   const kind =
     value.type === "voice_note"

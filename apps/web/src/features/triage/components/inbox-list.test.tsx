@@ -1,4 +1,8 @@
-import type { TriageInboxCursor, TriageInboxRow } from "@provena/application";
+import type {
+  TriageInboxCursor,
+  TriageInboxRow,
+  TriageEmailInboxRow,
+} from "@provena/application";
 import type { TriageInboxTab, TriageThreadFacts } from "@provena/domain";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import {
@@ -81,8 +85,8 @@ function facts(overrides: Partial<TriageThreadFacts> = {}): TriageThreadFacts {
 function row(
   id: number,
   name: string,
-  overrides: Partial<TriageInboxRow> = {},
-): TriageInboxRow {
+  overrides: Partial<TriageEmailInboxRow> = {},
+): TriageEmailInboxRow {
   return {
     candidateName: name,
     companyId: warp,
@@ -91,6 +95,7 @@ function row(
     facts: facts(),
     lastActivityAt: "2026-09-16T08:00:00.000Z",
     latestMessageDirection: "inbound",
+    channel: "email",
     receivingMailboxAddress: "sarah@warp.example",
     roleId: sdr,
     roleTitle: "Sr SDR",
@@ -156,6 +161,7 @@ function counts(
         ...value,
       },
       generatedAt,
+      linkedinReviewCount: 0,
       scope,
     },
   };

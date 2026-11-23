@@ -749,11 +749,15 @@ describe("schema compatibility", () => {
     // the worker's health settlement keeps its signature and only gains an
     // internal trigger, so the web minimum moves while the worker minimum and
     // ledger floor stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123035723");
+    // LinkedIn reply capture adds a channel key to every Triage inbox and
+    // thread document, a review count to counts and badge, and reply facts to
+    // Members; strict older web readers would refuse them, and the worker now
+    // calls the reducer door, so the ledger floor and both minimums move.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123050942");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123035723");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123005603");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123050942");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123050942");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261123050942");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
