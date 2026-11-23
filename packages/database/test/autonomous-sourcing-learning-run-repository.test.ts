@@ -390,6 +390,77 @@ describe("begin", () => {
     ).rejects.toThrow("database unavailable");
   });
 
+  it("counts every stored text in code points, as the database does", async () => {
+    const astral = (length: number) => "\u{1F600}".repeat(length);
+    const context = contextJson();
+    const decision = context.decisions[0]!;
+    const read = (value: unknown) =>
+      repository([
+        beginRow({ contextJson: value }),
+      ]).port.beginAutonomousSourcingLearningAttempt({
+        claimToken: ids.claimToken,
+        runId: ids.run,
+      });
+    // Each limit is the database's: an item of 1256 code points, a line of 300, a note of
+    // 2000 and a target company name of 300, which the request builder cuts afterwards.
+    const cases: readonly (readonly [
+      string,
+      number,
+      (text: string) => unknown,
+    ])[] = [
+      [
+        "a Role Brain item",
+        1_256,
+        (text) => ({
+          ...context,
+          roleBrain: { ...context.roleBrain, mustHaves: [text] },
+        }),
+      ],
+      [
+        "a learnings line",
+        300,
+        (text) => ({
+          ...context,
+          lines: [{ number: 1, origin: "human", text }],
+        }),
+      ],
+      [
+        "a deleted line",
+        300,
+        (text) => ({ ...context, dismissedLines: [text] }),
+      ],
+      [
+        "a note",
+        2_000,
+        (text) => ({ ...context, decisions: [{ ...decision, note: text }] }),
+      ],
+      [
+        "a target company name",
+        300,
+        (text) => ({
+          ...context,
+          decisions: [
+            {
+              ...decision,
+              targetCompany: { group: "recommended", name: text },
+            },
+          ],
+        }),
+      ],
+    ];
+    for (const [label, limit, build] of cases) {
+      const atLimit = astral(limit);
+      // The text is twice the limit in UTF-16 units and exactly the limit in code points.
+      expect(atLimit.length, label).toBe(limit * 2);
+      await expect(read(build(atLimit)), label).resolves.toMatchObject({
+        outcome: "admitted",
+      });
+      await expect(read(build(astral(limit + 1))), label).rejects.toThrow(
+        "database unavailable",
+      );
+    }
+  });
+
   it("refuses a drifted context", async () => {
     const context = contextJson();
     const decision = context.decisions[0]!;
@@ -433,7 +504,7 @@ describe("begin", () => {
         decisions: [
           {
             ...decision,
-            targetCompany: { group: "recommended", name: "x".repeat(201) },
+            targetCompany: { group: "recommended", name: "x".repeat(301) },
           },
         ],
       },

@@ -137,7 +137,9 @@ const failureCodes = [
 const maximumBatch = 100;
 const maximumItemLength = 1_256;
 const maximumItemsPerSection = 20;
-const maximumNameLength = 200;
+// A target company's stored name may be up to 300 code points, which the begin door sends as it is;
+// the request builder cuts it to 200 afterwards.
+const maximumNameLength = 300;
 const maximumDecisions =
   autonomousSourcingLearningTriggerRanges.decisionsMax[1];
 const maximumTokenCount = 2_000_000_000;
