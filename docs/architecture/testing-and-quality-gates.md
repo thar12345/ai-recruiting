@@ -124,18 +124,21 @@ a private port or the CI-owned database inside GitHub Actions. Several lanes run
 
 ## Command contract
 
-| Command                    | Runs                                                                                                                                                                                                                  |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm check`               | `db:generate:check`, `format:check`, `lint`, `typecheck`, `test` (scripts and every workspace), `build:test`, `build:workflows:test`. No Docker.                                                                      |
-| `pnpm check:database:core` | The steps of the Database workflow `foundation` job, in order, with resets after candidate review and drift. It includes `check:training-export`, the seeded dry run of the training dataset export, after `db:test`. |
-| `pnpm check:foundation`    | `pnpm check` plus the Regression foundation sequence, including recovery smoke and workflow integration.                                                                                                              |
-| `pnpm lint`                | `lint:code`, `lint:dependencies`, `lint:architecture` (boundary verifier, migration authority, schema compatibility, catalog names, environment access).                                                              |
+| Command                    | Runs                                                                                                                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check`               | `db:generate:check`, `format:check`, `lint`, `typecheck`, `test` (scripts and every workspace), `build:test`, `build:workflows:test`. No Docker.                                                                                                  |
+| `pnpm check:database:core` | The steps of the Database workflow `foundation` job, in order, with resets after candidate review, drift and Slack decision concurrency. It includes `check:training-export`, the seeded dry run of the training dataset export, after `db:test`. |
+| `pnpm check:foundation`    | `pnpm check` plus the Regression foundation sequence, including recovery smoke and workflow integration.                                                                                                                                          |
+| `pnpm lint`                | `lint:code`, `lint:dependencies`, `lint:architecture` (boundary verifier, migration authority, schema compatibility, catalog names, environment access).                                                                                          |
 
 `scripts/infrastructure/database-workflow.test.ts` parses the `run: pnpm ...` lines
 of `database.yml` and `regression.yml` and asserts they equal the `package.json`
 chains. Stack-state rules: `pnpm local:setup` resets the database and provisions
 the logins, a bare `pnpm db:reset` does not. Database and browser lanes need zero
-active Members. Run `db:test` before browser suites and recovery smoke before
+active Members. The LinkedIn concurrency lanes share one reset: the stage lane
+runs first because its fixture ids are fixed, the lanes whose workers claim
+rows globally run next, and each lane revokes its own synthetic Members so the
+next lane's guard still passes. Run `db:test` before browser suites and recovery smoke before
 browser and integration suites, then `local:setup` again. Details are in the
 `validating-a-change` skill.
 
