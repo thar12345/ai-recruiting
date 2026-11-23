@@ -7,8 +7,10 @@ The Crustdata headcount backfill shares the day's cap and the headcount points, 
 [market-headcount-backfill.md](market-headcount-backfill.md).
 
 The refresh is off unless `MARKET_REFRESH_ENABLED` is exactly `1` and `EXA_API_KEY` is set. Without both,
-the daily function returns `configuration_unavailable` before it calls the database, so the dormancy pass
-does not run either. A job already queued ends the same way without a lookup.
+the daily function answers `configuration_unavailable` for its queue without calling the queue door, so the
+dormancy pass does not run either and nothing is queued. A job already queued ends the same way without a
+lookup. The daily function still evaluates the market signals, which calls no provider and spends nothing. See
+[market-openness-score.md](market-openness-score.md).
 
 ## Flow
 
@@ -26,6 +28,8 @@ does not run either. A job already queued ends the same way without a lookup.
    company and ends the job. A lookup that never reached Exa is handed back for another round.
 8. A step that cannot end the job without a lookup uses `private.fail_market_company_refresh`. The failure
    handler uses `private.dead_letter_market_company_refresh`.
+9. After a recorded answer, matched or a miss, a step of its own evaluates the company's market signals. See
+   [market-openness-score.md](market-openness-score.md).
 
 ## Components
 

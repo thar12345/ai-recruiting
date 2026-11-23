@@ -158,7 +158,8 @@ Gate names, all parsed as the exact string `1` in
 - `SLACK_CLIENT_APPROVAL_ENABLED`.
 - `MARKET_REFRESH_ENABLED`, workflows only. With `EXA_API_KEY` it lets the daily market refresh queue and send
   Exa company lookups, which spend money unattended. It is not in readiness. See
-  [market-company-snapshots.md](market-company-snapshots.md).
+  [market-company-snapshots.md](market-company-snapshots.md). The daily evaluation of the market signals does
+  not need it.
 - `SENDING_AUTHORITY_POLICY` with `SENDING_SCOPED_GRANT_ID`.
 - `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
   flag opens the `exa_search` runtime gate in

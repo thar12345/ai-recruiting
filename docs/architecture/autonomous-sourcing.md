@@ -110,35 +110,36 @@ Constraints that carry the design:
 
 Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 
-| Column                                    | Value       |
-| ----------------------------------------- | ----------- |
-| `cycle_cap_micro_usd`                     | `75000000`  |
-| `monthly_role_cap_micro_usd`              | `500000000` |
-| `profiles_per_company`                    | `50`        |
-| `companies_per_cycle`                     | `15`        |
-| `reject_sample_percent`                   | `10`        |
-| `reject_sample_max`                       | `10`        |
-| `learning_lines_max`                      | `15`        |
-| `learning_examples_max`                   | `10`        |
-| `decision_batch_min`                      | `10`        |
-| `cycle_decided_percent`                   | `80`        |
-| `learning_decisions_max`                  | `150`       |
-| `company_drop_min_decisions`              | `10`        |
-| `company_drop_max_approval_percent`       | `10`        |
-| `persona_rewrite_min_rejects`             | `3`         |
-| `persona_rewrite_share_percent`           | `50`        |
-| `pause_queue_undecided_max`               | `150`       |
-| `pause_low_approval_max_percent`          | `5`         |
-| `pause_low_approval_min_decisions`        | `10`        |
-| `role_brain_suggestion_min_disagreements` | `5`         |
-| `market_daily_cap_micro_usd`              | `50000000`  |
-| `market_lookup_reserve_micro_usd`         | `7000`      |
-| `market_news_reserve_micro_usd`           | `500000`    |
-| `market_credit_price_micro_usd`           | `300000`    |
-| `market_backfill_reserve_credits`         | `2`         |
-| `market_top_companies`                    | `50`        |
-| `market_dormant_after_days`               | `90`        |
-| `market_backfill_daily_limit_micro_usd`   | `40000000`  |
+| Column                                    | Value                    |
+| ----------------------------------------- | ------------------------ |
+| `cycle_cap_micro_usd`                     | `75000000`               |
+| `monthly_role_cap_micro_usd`              | `500000000`              |
+| `profiles_per_company`                    | `50`                     |
+| `companies_per_cycle`                     | `15`                     |
+| `reject_sample_percent`                   | `10`                     |
+| `reject_sample_max`                       | `10`                     |
+| `learning_lines_max`                      | `15`                     |
+| `learning_examples_max`                   | `10`                     |
+| `decision_batch_min`                      | `10`                     |
+| `cycle_decided_percent`                   | `80`                     |
+| `learning_decisions_max`                  | `150`                    |
+| `company_drop_min_decisions`              | `10`                     |
+| `company_drop_max_approval_percent`       | `10`                     |
+| `persona_rewrite_min_rejects`             | `3`                      |
+| `persona_rewrite_share_percent`           | `50`                     |
+| `pause_queue_undecided_max`               | `150`                    |
+| `pause_low_approval_max_percent`          | `5`                      |
+| `pause_low_approval_min_decisions`        | `10`                     |
+| `role_brain_suggestion_min_disagreements` | `5`                      |
+| `market_daily_cap_micro_usd`              | `50000000`               |
+| `market_lookup_reserve_micro_usd`         | `7000`                   |
+| `market_news_reserve_micro_usd`           | `500000`                 |
+| `market_credit_price_micro_usd`           | `300000`                 |
+| `market_backfill_reserve_credits`         | `2`                      |
+| `market_top_companies`                    | `50`                     |
+| `market_dormant_after_days`               | `90`                     |
+| `market_backfill_daily_limit_micro_usd`   | `40000000`               |
+| `market_signal_rules_json`                | the default signal rules |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -169,7 +170,10 @@ at the credit price), how many market companies a list shows, and how many quiet
 company dormant. A check keeps each column inside its range. See
 [market-signals.md](market-signals.md). `market_backfill_daily_limit_micro_usd` is the most the Crustdata
 headcount backfill may hold and spend in one UTC day, a share of the cap. A check keeps it positive, and the
-cap binds as well. See [market-headcount-backfill.md](market-headcount-backfill.md).
+cap binds as well. See [market-headcount-backfill.md](market-headcount-backfill.md). `market_signal_rules_json`
+holds the fade months of the ten market signal kinds, the weights, the grace days and the thresholds of the
+three data rules. A check validates its shape and the domain is the only reader of the numbers. See
+[market-openness-score.md](market-openness-score.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper

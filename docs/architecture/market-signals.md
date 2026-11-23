@@ -9,8 +9,9 @@ The tracking runs from existing doors. The headcount backfill doors and the dail
 spend doors, as described in [market-headcount-backfill.md](market-headcount-backfill.md) and
 [market-company-snapshots.md](market-company-snapshots.md). Only the backfill function, once a release operator
 has confirmed a request, and the daily refresh functions, behind `MARKET_REFRESH_ENABLED`, call them, through
-their repositories. The daily door calls the dormancy pass. No other TypeScript code, Inngest function, adapter
-or screen calls the tracking or spend doors, and none reads these tables.
+their repositories. The daily door calls the dormancy pass. The daily function also evaluates every company's
+signals and openness score, as described in [market-openness-score.md](market-openness-score.md). No other
+TypeScript code, Inngest function, adapter or screen calls the tracking or spend doors, and none reads these tables.
 
 ## Flow
 
@@ -37,8 +38,8 @@ or screen calls the tracking or spend doors, and none reads these tables.
 | Catalogue test    | `scripts/database/market-signals-tracking-catalogue.test.ts`          |
 | Concurrency lane  | `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts` |
 
-The domain file holds the closed lists only. The numbers are in the policy row. The catalogue test
-fails when a literal in the migration differs from a list in the domain file.
+The signals and the score are in [market-openness-score.md](market-openness-score.md). The domain file
+holds the closed lists only. The numbers are in the policy row. The catalogue test fails when a literal in the migration differs from a list in the domain file.
 
 ## Data
 
@@ -54,8 +55,9 @@ fails when a literal in the migration differs from a list in the domain file.
   Only `role_target` is written by any door.
 - The headcount backfill doors write `crust_company_id`, the industries, the backfill status, its reason
   code, the match confidence and the settled time. The snapshot doors write the latest headcount, the latest
-  stage, the latest snapshot day and the miss count. No door writes the openness score. The backfill status
-  starts `pending`. An openness score and its day are set together.
+  stage, the latest snapshot day and the miss count. Only `private.apply_market_company_signals` writes the
+  openness score, its day and the policy and rule versions of the evaluation, together. The backfill status
+  starts `pending`.
 - A dormant row always has a quiet day.
 - A run row names the policy version it was created under. A reservation names its run row and
   optionally a market company. Both foreign keys restrict deletion.
@@ -116,8 +118,10 @@ day answers `already_settled`. A null day raises.
    day to the run day for a tracked company with neither and none.
 4. Write the four counts and `tracking_settled_at` on the run row.
 
-A company is live when its openness score is above zero. The days come from the policy version the run
-row was created under. A company that is quiet for 89 days stays tracked, and goes dormant on the
+A company is live when its openness score is above zero, which the apply door guarantees means one of its
+signals is live as of the score's day. The pass runs before the day's evaluation, so it reads the previous
+score. The days come from the policy version the run row was created under. A company that is quiet for 89
+days stays tracked, and goes dormant on the
 ninetieth. Closed outcomes: `settled`, `already_settled`.
 
 ## Spend ledger
@@ -192,7 +196,8 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
 - The reserve and the settle are called by the headcount backfill, for a request an operator confirmed, and by
   the daily snapshot refresh, behind `MARKET_REFRESH_ENABLED`. With the gate off the pass does not run, so no
   company is judged quiet.
-- No score is written, so no company is live. Dormancy depends on Roles alone.
+- The pass reads the score the previous day's evaluation wrote, so a signal that went live today keeps a company
+  from going dormant only from the next pass.
 - A run row that names a policy version added after the seed cannot be restored, because
   `app.autonomous_sourcing_policy_versions` is migration-recreated and a restore replays migrations
   only. See [autonomous-sourcing.md](autonomous-sourcing.md).
