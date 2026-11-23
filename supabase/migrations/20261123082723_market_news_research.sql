@@ -1648,6 +1648,16 @@ begin
     candidates_length := pg_catalog.jsonb_array_length(p_candidates);
     listings_length := pg_catalog.jsonb_array_length(p_listings);
     if candidates_length > policy_record.market_news_confirmations_per_task
+      or (task_record.scope = 'company' and (
+        candidates_length > 0
+        or exists (
+          select 1 from pg_catalog.jsonb_array_elements(p_events) as item(value)
+          where (item.value ->> 'marketCompanyId')
+            is distinct from task_record.market_company_id::pg_catalog.text)
+        or exists (
+          select 1 from pg_catalog.jsonb_array_elements(p_listings) as item(value)
+          where (item.value ->> 'marketCompanyId')
+            is distinct from task_record.market_company_id::pg_catalog.text)))
       or exists (
         select 1 from pg_catalog.jsonb_array_elements(p_events) as item(value)
         where not private.market_news_payload_item_is_valid(
@@ -2421,7 +2431,7 @@ comment on function private.begin_market_news_research(uuid, uuid) is
 comment on function private.record_market_news_research(
   uuid, uuid, text, jsonb, jsonb, jsonb, jsonb, integer, text, integer, integer, text, integer,
   text, bigint, text) is
-  'PRO-656. Worker only. Settles the one research call and its cost whatever the claim, because the provider was paid either way, and stores what grounding kept: each event as a not live signal with closed evidence under its company''s lock, each strong event for an untracked company as a candidate, and a listing day where none is set. Checks every event against the grounding''s rules first and refuses what it could not have produced; a failed call writes none of them. A call that already settled is replayed. Closed outcomes: recorded, replayed, stale, invalid_request, not_found.';
+  'PRO-656. Worker only. Settles the one research call and its cost whatever the claim, because the provider was paid either way, and stores what grounding kept: each event as a not live signal with closed evidence under its company''s lock, each strong event for an untracked company as a candidate, and a listing day where none is set. Checks every event against the grounding''s rules first and refuses what it could not have produced, including an event, a listing or a candidate under a company task that names another company; a failed call writes none of them. A call that already settled is replayed. Closed outcomes: recorded, replayed, stale, invalid_request, not_found.';
 comment on function private.begin_market_news_company_lookup(uuid, uuid, uuid, text) is
   'PRO-656. Worker only. The one door between the shared Exa gate and the provider for a candidate: reserves the lookup under the UTC day''s cap and writes the dispatching state in one transaction, fenced by the claim, or refuses it (a protected attribute, the cap, a task begun on another day) and clears the model''s text. Closed outcomes: admitted, query_refused, cap_reached, expired, already_settled, stale, invalid_request, not_found.';
 comment on function private.settle_market_news_company_lookup(

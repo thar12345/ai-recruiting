@@ -1755,7 +1755,13 @@ select is((select pg_catalog.string_agg(attempt.value, ',' order by attempt.valu
     (pg_temp.bad('x_listing_tomorrow', '[]'::jsonb, '[]'::jsonb, pg_catalog.jsonb_build_array(
       pg_temp.lst('mn-003', -1)))),
     (pg_temp.bad('y_events_not_array', null)),
-    (pg_temp.bad('z_drops_missing_key', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{"duplicate": 0}'::jsonb, 0))
+    (pg_temp.bad('z_drops_missing_key', '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, '{"duplicate": 0}'::jsonb, 0)),
+    (pg_temp.bad('za_other_company_event', pg_catalog.jsonb_build_array(
+      pg_temp.ev('mn-004', 'layoffs', 'scale_major', 'high', 5)))),
+    (pg_temp.bad('zb_other_company_listing', '[]'::jsonb, '[]'::jsonb, pg_catalog.jsonb_build_array(
+      pg_temp.lst('mn-004', 5)))),
+    (pg_temp.bad('zc_candidate_on_a_company_task', '[]'::jsonb, pg_catalog.jsonb_build_array(
+      pg_temp.cand('Acme Robotics', null, 'layoffs', 'scale_major', 5))))
   ) as attempt(value)),
   'a_person_key=invalid_request,b_missing_publisher=invalid_request,c_strength=invalid_request,'
   || 'd_leader_on_other=invalid_request,e_exit_without_role=invalid_request,'
@@ -1768,8 +1774,10 @@ select is((select pg_catalog.string_agg(attempt.value, ',' order by attempt.valu
   || 't_candidate_name_201=invalid_request,u_candidate_name_missing=invalid_request,'
   || 'v_six_candidates=invalid_request,w_listing_with_kind=invalid_request,'
   || 'x_listing_tomorrow=invalid_request,y_events_not_array=invalid_request,'
-  || 'z_drops_missing_key=invalid_request',
-  'a planted name, an unknown key, a strength or role the detail does not give, a day outside the window, a page that is not https or whose host is not the publisher, a medium candidate and a miscounted answer are each refused');
+  || 'z_drops_missing_key=invalid_request,'
+  || 'za_other_company_event=invalid_request,zb_other_company_listing=invalid_request,'
+  || 'zc_candidate_on_a_company_task=invalid_request',
+  'a planted name, an unknown key, a strength or role the detail does not give, a day outside the window, a page that is not https or whose host is not the publisher, a medium candidate, a miscounted answer, and an event, a listing or a candidate under a company task that names another company are each refused');
 select is(pg_temp.ts(pg_temp.j('p')) || '|' || pg_temp.ai(pg_temp.j('p')) || '|' || pg_temp.sg('mn-003')
     || '|' || pg_temp.cs(pg_temp.j('p')) || '|' || pg_temp.rs(pg_temp.j('p')),
   'researching:-:0:0:0:0:0|processing:-:0:0:0:-:-:-:-:-|none|none|news_research:reserved:500000:-:-',
