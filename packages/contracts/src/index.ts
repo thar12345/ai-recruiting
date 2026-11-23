@@ -894,3 +894,11 @@ export {
   type NormalizeAutonomousSourcingTargetCompanyAnswerResult,
   type AutonomousSourcingTargetCompanyProtectedAttributeFinding,
 } from "./autonomous-sourcing-target-companies.ts";
+export {
+  marketNewsResearchDatePattern,
+  marketNewsResearchJsonSchema,
+  marketNewsResearchLimits,
+  marketNewsResearchOutputSchema,
+  type MarketNewsResearchInput,
+  type MarketNewsResearchOutput,
+} from "./market-news-research.ts";
