@@ -114,6 +114,7 @@ import type {
   MarketNewsEnqueuePort,
   MarketNewsWorkerPort,
   MarketSignalPort,
+  MarketSignalScreensPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -274,6 +275,7 @@ import {
   createMarketNewsResearchWorkerRepository,
 } from "./market-news-research-repository.ts";
 import { createMarketSignalRepository } from "./market-signal-repository.ts";
+import { createMarketSignalsReadRepository } from "./market-signals-read-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
@@ -531,6 +533,7 @@ export interface Database
     MarketNewsEnqueuePort,
     MarketNewsWorkerPort,
     MarketSignalPort,
+    MarketSignalScreensPort,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
@@ -1132,6 +1135,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketSignal = createMarketSignalRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketSignalsRead = createMarketSignalsReadRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4994,6 +5001,40 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return marketSignal.applyMarketCompanySignals(...arguments_);
+    },
+    loadMarketSignalsOverview: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["loadMarketSignalsOverview"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.loadMarketSignalsOverview(...arguments_);
+    },
+    loadMarketCompanySignals: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["loadMarketCompanySignals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.loadMarketCompanySignals(...arguments_);
+    },
+    loadAutonomousSourcingTargetMarketSignals: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["loadAutonomousSourcingTargetMarketSignals"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.loadAutonomousSourcingTargetMarketSignals(
+        ...arguments_,
+      );
+    },
+    setMarketCompanyListedOn: async (
+      ...arguments_: Parameters<
+        MarketSignalScreensPort["setMarketCompanyListedOn"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return marketSignalsRead.setMarketCompanyListedOn(...arguments_);
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<
