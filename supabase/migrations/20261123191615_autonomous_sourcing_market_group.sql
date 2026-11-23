@@ -29,8 +29,8 @@ set search_path = '';
 -- claim inserts market companies into in score order, so without a lock they share first, two companies
 -- both list in opposite order would each wait for the other's uncommitted entry and Postgres would end one
 -- with a deadlock. With it the second door waits for the first's whole transaction. The Member doors that
--- change a list lock the open cycle first and never the Role, so none can hold the Role and wait for the
--- cycle the claim holds.
+-- change a listed target lock the open cycle first and never the Role, and the door that adds a company
+-- locks the Role but never a cycle, so none can hold the Role and wait for the cycle the claim holds.
 --
 -- Nothing in this migration calls a provider, writes an outbox row, a job run or a cycle, or adds a policy
 -- version: the pinned versions take the defaults of the four new columns.
