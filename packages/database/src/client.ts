@@ -109,6 +109,8 @@ import type {
   AutonomousSourcingTargetListBuildWorkerPort,
   AutonomousSourcingTargetConfirmationWorkerPort,
   MarketHeadcountBackfillWorkerPort,
+  MarketCompanyRefreshWorkerPort,
+  MarketDataRefreshPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
   SourcingChatExaAdmission,
@@ -260,6 +262,10 @@ import { createAutonomousSourcingTargetConfirmationWorkerRepository } from "./au
 import { createAutonomousSourcingLearningRunWorkerRepository } from "./autonomous-sourcing-learning-run-repository.ts";
 import { createAutonomousSourcingTargetListBuildWorkerRepository } from "./autonomous-sourcing-target-list-build-repository.ts";
 import { createMarketHeadcountBackfillWorkerRepository } from "./market-headcount-backfill-repository.ts";
+import {
+  createMarketCompanyRefreshWorkerRepository,
+  createMarketDataRefreshRepository,
+} from "./market-company-refresh-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
 import { createAutonomousSourcingSearchWorkerRepository } from "./autonomous-sourcing-search-repository.ts";
@@ -512,6 +518,8 @@ export interface Database
     AutonomousSourcingTargetListBuildWorkerPort,
     AutonomousSourcingTargetConfirmationWorkerPort,
     MarketHeadcountBackfillWorkerPort,
+    MarketCompanyRefreshWorkerPort,
+    MarketDataRefreshPort,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
     AutonomousSourcingLearningsPort,
@@ -1093,6 +1101,14 @@ export function createDatabase(
       () => new RuntimeDatabaseError(),
     );
   const marketHeadcountBackfill = createMarketHeadcountBackfillWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketCompanyRefresh = createMarketCompanyRefreshWorkerRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketDataRefresh = createMarketDataRefreshRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4785,6 +4801,66 @@ export function createDatabase(
       return marketHeadcountBackfill.queueMarketHeadcountBackfillRuns(
         ...arguments_,
       );
+    },
+    enqueueMarketDataRefresh: async (
+      ...arguments_: Parameters<
+        MarketDataRefreshPort["enqueueMarketDataRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketDataRefresh.enqueueMarketDataRefresh(...arguments_);
+    },
+    claimMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["claimMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.claimMarketCompanyRefresh(...arguments_);
+    },
+    beginMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["beginMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.beginMarketCompanyRefresh(...arguments_);
+    },
+    completeMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["completeMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.completeMarketCompanyRefresh(...arguments_);
+    },
+    failMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["failMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.failMarketCompanyRefresh(...arguments_);
+    },
+    deadLetterMarketCompanyRefresh: async (
+      ...arguments_: Parameters<
+        MarketCompanyRefreshWorkerPort["deadLetterMarketCompanyRefresh"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketCompanyRefresh.deadLetterMarketCompanyRefresh(...arguments_);
     },
     enqueueDueAutonomousSourcingLearningRuns: async (
       ...arguments_: Parameters<
