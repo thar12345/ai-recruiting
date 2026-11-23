@@ -289,7 +289,7 @@ test("the lane races the market signals after the daily snapshots, each proven b
       source.indexOf(`async function ${name}(`),
       source.indexOf(
         scenarios[index + 1] === undefined
-          ? "\nif (\n  process.argv[1]"
+          ? "// The market news research"
           : `async function ${scenarios[index + 1]}(`,
       ),
     );
@@ -332,6 +332,115 @@ test("the lane races the market signals after the daily snapshots, each proven b
       cleanup.indexOf("delete from app.market_signals ") &&
       cleanup.indexOf("delete from app.market_signals ") <
         cleanup.indexOf("delete from app.market_companies"),
+  );
+  assert.ok(
+    cleanup.indexOf("disable trigger market_signal_changes_immutable") <
+      cleanup.indexOf("delete from app.market_signal_changes") &&
+      cleanup.indexOf("delete from app.market_signal_changes") <
+        cleanup.indexOf("enable trigger market_signal_changes_immutable"),
+  );
+});
+
+test("the lane races the market news research after the market signals, each proven by who it waits for", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(
+    source.indexOf("async function main()"),
+    source.indexOf("// The daily Exa snapshots"),
+  );
+  const scenarios = [
+    "twoNewsEnqueues",
+    "twoAnswersWithOneEvent",
+    "newsAnswerAgainstAnApply",
+    "newsConfirmationAgainstARoleConfirmation",
+    "newsAnswerAgainstTheDormancyPass",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the five news scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await applyAgainstARecordedAnswer(") < positions[0]!,
+    "after the last signals scenario, whose company and run row they share",
+  );
+  for (const [index, name] of scenarios.entries()) {
+    const body = source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf(
+        scenarios[index + 1] === undefined
+          ? "\nif (\n  process.argv[1]"
+          : `async function ${scenarios[index + 1]}(`,
+      ),
+    );
+    assert.equal(
+      body.match(/await blockedBy\(owner,/gu)?.length,
+      1,
+      `${name} proves its one wait with pg_blocking_pids`,
+    );
+    assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
+    assert.match(body, /const answered = await waiting;/u);
+  }
+  // The scenarios that race another door run both orders.
+  for (const [name, variable] of [
+    ["newsAnswerAgainstAnApply", "recordFirst"],
+    ["newsConfirmationAgainstARoleConfirmation", "newsFirst"],
+    ["newsAnswerAgainstTheDormancyPass", "passFirst"],
+  ] as const) {
+    const body = source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf("\n}\n", source.indexOf(`async function ${name}(`)),
+    );
+    assert.match(
+      body,
+      new RegExp(`for \\(const ${variable} of \\[true, false\\]\\)`, "u"),
+    );
+  }
+  // The answers and the final rows are exact.
+  assert.match(source, /outcome: "already_enqueued"/u);
+  assert.match(
+    source,
+    /tasks: "company\/recorded\/1\/0,industry\/recorded\/0\/1"/u,
+  );
+  assert.match(source, /recordFirst \? "stale" : "recorded"/u);
+  assert.match(source, /newsFirst \? "news_event" : "role_target"/u);
+  assert.match(source, /passFirst \? "settled" : "recorded"/u);
+  // The cleanup runs first, deletes the candidates before their tasks and the tasks, signals
+  // and reservations before the companies and the run row, and puts the prompt back to inactive.
+  const snapshots = source.slice(
+    source.indexOf("async function snapshotCleanup("),
+    source.indexOf("async function snapshotCompany("),
+  );
+  assert.ok(
+    snapshots.indexOf("await newsCleanup(owner)") <
+      snapshots.indexOf('await owner.query("begin")'),
+  );
+  const cleanup = source.slice(
+    source.indexOf("async function newsCleanup("),
+    source.indexOf("async function activateNewsPrompt("),
+  );
+  const order = [
+    "delete from app.market_news_company_candidates",
+    "delete from app.market_news_tasks",
+    "delete from app.market_signal_changes",
+    "delete from app.market_signals ",
+    "delete from app.market_refresh_spend_reservations where market_company_id",
+    "delete from app.market_companies",
+    "delete from app.job_runs where job_type='research-market-news-v1'",
+    "delete from app.ai_runs where capability='market_news_research'",
+    "update app.ai_prompt_versions set activated_at=null",
+  ].map((statement) => cleanup.indexOf(statement));
+  assert.ok(order.every((position) => position > -1));
+  assert.deepEqual(
+    order,
+    [...order].sort((left, right) => left - right),
   );
   assert.ok(
     cleanup.indexOf("disable trigger market_signal_changes_immutable") <

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { Client, type QueryResultRow } from "pg";
+import { marketNewsTaskDropReasons } from "@provena/domain";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 
 /**
@@ -30,7 +31,10 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * pass, and a lookup's begin against a backfill admission at the edge of the cap, each in both
  * orders where order matters. It proves the races of the market signals: two applies of one
  * evaluation read at once, an apply against the dormancy pass, and an apply against the record
- * of an Exa answer for the same company, each in both orders and each without a deadlock.
+ * of an Exa answer for the same company, each in both orders and each without a deadlock. It
+ * proves the races of the market news research: two daily doors at once, two answers that
+ * keep the same event, an answer against a signals apply and against the dormancy pass, and a
+ * lookup that confirms a company against a Role's confirmation of the same Exa id.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -2956,6 +2960,11 @@ async function main() {
     await twoAppliesFromOneRead(owner, first, second);
     await applyAgainstTheDormancyPass(owner, first, second);
     await applyAgainstARecordedAnswer(owner, first, second);
+    await twoNewsEnqueues(owner, first, second);
+    await twoAnswersWithOneEvent(owner, first, second);
+    await newsAnswerAgainstAnApply(owner, first, second);
+    await newsConfirmationAgainstARoleConfirmation(owner, first, second, world);
+    await newsAnswerAgainstTheDormancyPass(owner, first, second);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -2987,6 +2996,7 @@ const completeMissSql =
  * is immutable, so nothing refuses this.
  */
 async function snapshotCleanup(owner: Client) {
+  await newsCleanup(owner);
   await owner.query("begin");
   await owner.query("set local role provena_migrator");
   await owner.query("delete from app.market_company_snapshots");
@@ -3954,6 +3964,661 @@ async function applyAgainstARecordedAnswer(
       claimed: false,
       error: null,
       status: "succeeded",
+    });
+  }
+  await snapshotCleanup(owner);
+}
+
+// ---------------------------------------------------------------------------
+// The market news research: the daily door, the record door and the two doors of a candidate's
+// lookup, which share the run row, the market rows and the signals with the doors above.
+// ---------------------------------------------------------------------------
+
+const newsPromptId = "aa000000-0000-4000-8000-000000000001";
+const enqueueNewsSql =
+  "select outcome, run_date::text as run_date, industry_tasks, company_tasks from private.enqueue_market_news_research($1::uuid)";
+const claimNewsSql =
+  "select outcome, claim_token from private.claim_market_news_research($1::uuid)";
+const beginNewsSql =
+  "select outcome, ai_run_id from private.begin_market_news_research($1::uuid,$2::uuid)";
+const recordNewsSql =
+  "select outcome, signals_inserted, duplicates, candidates_queued, listed_recorded from private.record_market_news_research($1::uuid,$2::uuid,'succeeded',$3::jsonb,$4::jsonb,'[]'::jsonb,$5::jsonb,$6::integer,null,1000,200,'reported',2,'resp_lane',120000,'calculated')";
+const beginNewsLookupSql =
+  "select outcome, candidate_id from private.begin_market_news_company_lookup($1::uuid,$2::uuid,$3::uuid,null)";
+const settleNewsLookupSql =
+  "select outcome, signal_outcome from private.settle_market_news_company_lookup($1::uuid,'resolved',$2::text,$3::text,null,7000,true,null)";
+
+const noNewsDrops = JSON.stringify(
+  Object.fromEntries(marketNewsTaskDropReasons.map((reason) => [reason, 0])),
+);
+
+/**
+ * Every row a news scenario or an earlier run wrote, children before parents: the candidates
+ * and tasks, the signals and change rows of the companies the scenarios named, those companies
+ * and the reservations that point at them, the jobs, events and AI runs of the research, and
+ * the prompt row back to inactive, as the migration seeds it.
+ */
+async function newsCleanup(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query("delete from app.market_news_company_candidates");
+  await owner.query("delete from app.market_news_tasks");
+  await owner.query(
+    "alter table app.market_signal_changes disable trigger market_signal_changes_immutable",
+  );
+  await owner.query(
+    `delete from app.market_signal_changes where market_company_id in
+       (select id from app.market_companies where exa_company_id like 'exa-lane-nw-%')`,
+  );
+  await owner.query(
+    "alter table app.market_signal_changes enable trigger market_signal_changes_immutable",
+  );
+  await owner.query(
+    `delete from app.market_signals where market_company_id in
+       (select id from app.market_companies where exa_company_id like 'exa-lane-nw-%')`,
+  );
+  await owner.query(
+    `delete from app.market_refresh_spend_reservations where market_company_id in
+       (select id from app.market_companies where exa_company_id like 'exa-lane-nw-%')`,
+  );
+  await owner.query(
+    "delete from app.market_companies where exa_company_id like 'exa-lane-nw-%'",
+  );
+  await owner.query(
+    "delete from app.market_refresh_spend_reservations where purpose='news_research'",
+  );
+  await owner.query(
+    "delete from app.job_runs where job_type='research-market-news-v1'",
+  );
+  await owner.query(
+    "delete from app.outbox_events where event_type='provena/market-news.research.requested.v1'",
+  );
+  await owner.query(
+    "delete from app.ai_runs where capability='market_news_research'",
+  );
+  await owner.query(
+    "alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable",
+  );
+  await owner.query(
+    "update app.ai_prompt_versions set activated_at=null where id=$1::uuid",
+    [newsPromptId],
+  );
+  await owner.query(
+    "alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable",
+  );
+  await owner.query("commit");
+}
+
+async function activateNewsPrompt(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    "alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable",
+  );
+  await owner.query(
+    "update app.ai_prompt_versions set activated_at=pg_catalog.transaction_timestamp() where id=$1::uuid",
+    [newsPromptId],
+  );
+  await owner.query(
+    "alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable",
+  );
+  await owner.query("commit");
+}
+
+/** A day of the research window, as the grounding writes it. */
+async function newsDay(owner: Client, daysAgo: number) {
+  const day = await owner.query<{ day: string }>(
+    `select pg_catalog.to_char(${marketToday} - $1::integer, 'YYYY-MM-DD') as day`,
+    [daysAgo],
+  );
+  return day.rows[0]!.day;
+}
+
+/** A tracked company with the best score of the day, so the daily door always picks it. */
+async function newsCompany(owner: Client, label: string, exa?: string) {
+  const id = randomUUID();
+  const exaId = exa ?? `exa-lane-nw-${label}-${randomUUID().slice(0, 8)}`;
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(id,exa_company_id,name,entry_reason,openness_score,openness_scored_on,
+        openness_policy_version_id,openness_rule_version)
+     values($1::uuid,$2,$3,'role_target',99,${marketToday},'a5000000-0000-4000-8000-000000000001','market-signal-rules-v1')`,
+    [id, exaId, `Lane News ${label}`],
+  );
+  return { exaId, id };
+}
+
+/**
+ * A task of today for a company, or for an industry when the company is null, written with its
+ * job and event as the daily door leaves them, then claimed and begun, so its call is
+ * reserved and its AI run is open.
+ */
+async function newsBegun(
+  owner: Client,
+  label: string,
+  companyId: string | null,
+) {
+  const taskId = randomUUID();
+  const jobId = randomUUID();
+  const outboxId = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  const run = await owner.query<{ id: string }>(
+    `select id from app.market_refresh_runs where run_date=${marketToday}`,
+  );
+  await owner.query(
+    `insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,payload_schema_version,idempotency_key,correlation_id)
+     values($1::uuid,'market_news_task',$2::uuid,'provena/market-news.research.requested.v1','{}'::jsonb,1,$3,$4::uuid)`,
+    [outboxId, taskId, `lane-nw:${outboxId}`, randomUUID()],
+  );
+  await owner.query(
+    `insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,idempotency_key,input_json,correlation_id,workflow_outbox_event_id,refresh_bucket)
+     values($1::uuid,'research-market-news-v1','bulk','market_news_task',$2::uuid,'pending',1,$3,'{}'::jsonb,$4::uuid,$5::uuid,${marketToday})`,
+    [jobId, taskId, `lane-nw:${jobId}`, randomUUID(), outboxId],
+  );
+  await owner.query(
+    `insert into app.market_news_tasks(id,run_id,research_on,scope,subject_key,industry_label,market_company_id,selection_rank,job_run_id)
+     values($1::uuid,$2::uuid,${marketToday},$3,$4,$5,$6::uuid,1,$7::uuid)`,
+    [
+      taskId,
+      run.rows[0]!.id,
+      companyId === null ? "industry" : "company",
+      companyId === null ? `industry:lane-${label}` : `company:${companyId}`,
+      companyId === null ? `Lane ${label}` : null,
+      companyId,
+      jobId,
+    ],
+  );
+  await owner.query("commit");
+  const claimed = await as<{ claim_token: string; outcome: string }>(
+    owner,
+    "provena_worker",
+    claimNewsSql,
+    [jobId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  const token = claimed.rows[0]!.claim_token;
+  const begun = await as<{ ai_run_id: string; outcome: string }>(
+    owner,
+    "provena_worker",
+    beginNewsSql,
+    [jobId, token],
+  );
+  assert.equal(begun.rows[0]?.outcome, "admitted");
+  return { aiRunId: begun.rows[0]!.ai_run_id, jobId, taskId, token };
+}
+
+/** One kept event of a tracked company, as the grounding gives it. */
+async function newsEvent(
+  owner: Client,
+  companyId: string,
+  path: string,
+  daysAgo = 3,
+) {
+  return {
+    detail: "scale_major",
+    kind: "layoffs",
+    leaderRole: null,
+    marketCompanyId: companyId,
+    occurredOn: await newsDay(owner, daysAgo),
+    publisher: "news.example.test",
+    sourceUrl: `https://news.example.test/${path}`,
+    strength: "high",
+  };
+}
+
+function recordNewsArguments(
+  task: { aiRunId: string; taskId: string },
+  events: readonly object[],
+  candidates: readonly object[] = [],
+) {
+  return [
+    task.taskId,
+    task.aiRunId,
+    JSON.stringify(events),
+    JSON.stringify(candidates),
+    noNewsDrops,
+    events.length + candidates.length,
+  ];
+}
+
+/** What the research wrote for the companies a scenario named, as exact values. */
+async function newsState(owner: Client, companyIds: readonly string[]) {
+  const state = await as<{
+    candidates: string;
+    news_signals: number;
+    reservations: number;
+    tasks: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.count(*) from app.market_signals
+              where market_company_id = any($1::uuid[]) and origin='news_research')::integer as news_signals,
+            coalesce((select pg_catalog.string_agg(task_row.scope || '/' || task_row.status || '/' || task_row.signals_inserted || '/' || task_row.duplicates,
+                ',' order by task_row.scope, task_row.status, task_row.signals_inserted, task_row.duplicates)
+              from app.market_news_tasks as task_row), 'none') as tasks,
+            coalesce((select pg_catalog.string_agg(candidate_row.status, ',' order by candidate_row.status)
+              from app.market_news_company_candidates as candidate_row), 'none') as candidates,
+            (select pg_catalog.count(*) from app.market_refresh_spend_reservations
+              where purpose='news_research')::integer as reservations`,
+    [companyIds],
+  );
+  return state.rows[0];
+}
+
+/**
+ * Two daily doors at once. The first queues the whole day and holds the run row; the second
+ * waits for it, finds the day stamped and answers already_enqueued, queuing nothing: one task,
+ * one job and one event for each subject the first queued, and the run row counts them once.
+ */
+async function twoNewsEnqueues(owner: Client, first: Client, second: Client) {
+  await snapshotCleanup(owner);
+  await activateNewsPrompt(owner);
+  const company = await newsCompany(owner, "enqueue");
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const queued = await first.query<{
+    company_tasks: number;
+    industry_tasks: number;
+    outcome: string;
+  }>(enqueueNewsSql, [randomUUID()]);
+  assert.equal(queued.rows[0]?.outcome, "queued");
+  const total = queued.rows[0]!.company_tasks + queued.rows[0]!.industry_tasks;
+  assert.ok(queued.rows[0]!.company_tasks >= 1);
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(enqueueNewsSql, [randomUUID()]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const answered = await waiting;
+  await second.query("commit");
+  assert.deepEqual(
+    { ...answered.rows[0], run_date: undefined },
+    {
+      company_tasks: 0,
+      industry_tasks: 0,
+      outcome: "already_enqueued",
+      run_date: undefined,
+    },
+  );
+
+  const day = await as<{
+    events: number;
+    jobs: number;
+    mine: number;
+    outcome: string;
+    queued: number;
+    tasks: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.count(*) from app.market_news_tasks)::integer as tasks,
+            (select pg_catalog.count(*) from app.job_runs
+              where job_type='research-market-news-v1' and refresh_bucket=${marketToday})::integer as jobs,
+            (select pg_catalog.count(*) from app.outbox_events
+              where event_type='provena/market-news.research.requested.v1')::integer as events,
+            (select pg_catalog.count(*) from app.market_news_tasks where market_company_id=$1::uuid)::integer as mine,
+            run_row.news_enqueue_outcome as outcome,
+            run_row.news_industry_tasks + run_row.news_company_tasks as queued
+       from app.market_refresh_runs as run_row where run_row.run_date=${marketToday}`,
+    [company.id],
+  );
+  assert.deepEqual(day.rows[0], {
+    events: total,
+    jobs: total,
+    mine: 1,
+    outcome: "queued",
+    queued: total,
+    tasks: total,
+  });
+  await snapshotCleanup(owner);
+}
+
+/**
+ * Two answers that keep the same event of one company, from two tasks. The first stores the
+ * signal and holds the day's run row; the second waits for it and, when it commits, finds the
+ * event stored within the dedupe days and keeps none: one signal, the first task's, and the
+ * second task counts a duplicate, with no deadlock.
+ */
+async function twoAnswersWithOneEvent(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  await snapshotCleanup(owner);
+  await activateNewsPrompt(owner);
+  await seedSnapshotDay(owner, 50_000_000);
+  const company = await newsCompany(owner, "two-answers");
+  const one = await newsBegun(owner, "two-a", company.id);
+  const two = await newsBegun(owner, "two-b", null);
+  const event = await newsEvent(owner, company.id, "same-story");
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const holding = await first.query(
+    recordNewsSql,
+    recordNewsArguments(one, [event]),
+  );
+  assert.deepEqual(holding.rows[0], {
+    candidates_queued: 0,
+    duplicates: 0,
+    listed_recorded: 0,
+    outcome: "recorded",
+    signals_inserted: 1,
+  });
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(
+    recordNewsSql,
+    recordNewsArguments(two, [{ ...event, sourceUrl: event.sourceUrl }]),
+  );
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const answered = await waiting;
+  await second.query("commit");
+  assert.deepEqual(answered.rows[0], {
+    candidates_queued: 0,
+    duplicates: 1,
+    listed_recorded: 0,
+    outcome: "recorded",
+    signals_inserted: 0,
+  });
+  assert.deepEqual(await newsState(owner, [company.id]), {
+    candidates: "none",
+    news_signals: 1,
+    reservations: 2,
+    tasks: "company/recorded/1/0,industry/recorded/0/1",
+  });
+  await snapshotCleanup(owner);
+}
+
+/**
+ * An answer that keeps an event of a company and the signals apply of the same company, in
+ * both orders, with no deadlock: the record takes the run row and then the company's market
+ * row, the apply takes that row and nothing before it. Record first, the apply waits for the
+ * company and answers stale, because the news moved the company since its read, and the apply
+ * read again lands. Apply first, the record waits for the company and then stores its signal.
+ */
+async function newsAnswerAgainstAnApply(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const recordFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    await activateNewsPrompt(owner);
+    await seedSnapshotDay(owner, 50_000_000);
+    const company = await newsCompany(owner, `apply-${String(recordFirst)}`);
+    const task = await newsBegun(owner, "apply", company.id);
+    const event = await newsEvent(owner, company.id, "apply-story");
+    const inputs = await signalInputs(owner, company.id);
+    const record = recordNewsArguments(task, [event]);
+    const apply = applyArguments(company.id, inputs);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = recordFirst
+      ? await first.query(recordNewsSql, record)
+      : await first.query(applySignalsSql, apply);
+    assert.equal(
+      holding.rows[0]?.outcome,
+      recordFirst ? "recorded" : "applied",
+    );
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = recordFirst
+      ? second.query(applySignalsSql, apply)
+      : second.query(recordNewsSql, record);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, recordFirst ? "stale" : "recorded");
+
+    if (recordFirst) {
+      const fresh = await signalInputs(owner, company.id);
+      const landed = await as(
+        owner,
+        "provena_worker",
+        applySignalsSql,
+        applyArguments(company.id, fresh),
+      );
+      assert.equal(landed.rows[0]?.outcome, "applied");
+    }
+    assert.equal((await newsState(owner, [company.id]))?.news_signals, 1);
+    assert.deepEqual(await signalState(owner, company.id), {
+      changes: "gained/rule_true",
+      live: 1,
+      lock: 1,
+      misses: 0,
+      quiet: false,
+      score: 30,
+      scored: inputs.asOf,
+      signals: 2,
+    });
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * The lookup that confirms a company a news candidate named and a Role's confirmation of the
+ * same Exa id, in both orders, with no deadlock. Whichever tracks the company holds its market
+ * row's insert, and the other waits for that insert, not for any lock of its own, then finds
+ * the row: one market row, the first one's name and reason, the event stored as one signal and
+ * the Role's company queued.
+ */
+async function newsConfirmationAgainstARoleConfirmation(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const newsFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    await activateNewsPrompt(owner);
+    await seedSnapshotDay(owner, 50_000_000);
+    const exa = `exa-lane-nw-shared-${String(newsFirst)}-${randomUUID().slice(0, 8)}`;
+    const subject = await newsCompany(owner, "shared-subject");
+    const task = await newsBegun(owner, "shared", null);
+    const candidate = {
+      detail: "scale_major",
+      domain: null,
+      kind: "layoffs",
+      leaderRole: null,
+      name: "Lane News Shared",
+      occurredOn: await newsDay(owner, 3),
+      publisher: "news.example.test",
+      sourceUrl: "https://news.example.test/shared-story",
+      strength: "high",
+    };
+    const recorded = await as(
+      owner,
+      "provena_worker",
+      recordNewsSql,
+      recordNewsArguments(task, [], [candidate]),
+    );
+    assert.equal(recorded.rows[0]?.candidates_queued, 1);
+    const candidateId = (
+      await as<{ id: string }>(
+        owner,
+        "provena_migrator",
+        "select id from app.market_news_company_candidates where task_id=$1::uuid",
+        [task.taskId],
+      )
+    ).rows[0]!.id;
+    const begun = await as(owner, "provena_worker", beginNewsLookupSql, [
+      task.jobId,
+      task.token,
+      candidateId,
+    ]);
+    assert.equal(begun.rows[0]?.outcome, "admitted");
+
+    const role = await createBuildRole(
+      owner,
+      world,
+      `market-news-${String(newsFirst)}`,
+    );
+    const lookup = await pendingLookup(
+      owner,
+      world,
+      role.roleId,
+      "Lane News Role",
+    );
+    const settleArguments = [candidateId, exa, "Lane News Shared"];
+    const roleArguments = [lookup.lookupId, exa, "Lane News Role"];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = newsFirst
+      ? await first.query(settleNewsLookupSql, settleArguments)
+      : await first.query(recordConfirmedSql, roleArguments);
+    assert.equal(holding.rows[0]?.outcome, "recorded");
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = newsFirst
+      ? second.query(recordConfirmedSql, roleArguments)
+      : second.query(settleNewsLookupSql, settleArguments);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, "recorded");
+
+    const row = await marketRow(owner, exa);
+    assert.equal(row?.rows, 1);
+    assert.equal(row?.status, "tracked");
+    assert.equal(row?.name, newsFirst ? "Lane News Shared" : "Lane News Role");
+    assert.equal(row?.reason, newsFirst ? "news_event" : "role_target");
+    assert.equal(await targetStatus(owner, lookup.targetId), "queued");
+    assert.deepEqual(await newsState(owner, [subject.id]), {
+      candidates: "confirmed",
+      news_signals: 0,
+      reservations: 1,
+      tasks: "industry/confirming/1/0",
+    });
+    const stored = await as<{ signals: number }>(
+      owner,
+      "provena_migrator",
+      `select pg_catalog.count(*)::integer as signals from app.market_signals as signal_row
+        join app.market_companies as company_row on company_row.id = signal_row.market_company_id
+       where company_row.exa_company_id=$1 and signal_row.origin='news_research'`,
+      [exa],
+    );
+    assert.equal(stored.rows[0]?.signals, 1);
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * An answer that keeps an event of a company and the dormancy pass, in both orders, with no
+ * deadlock: the pass takes its own day's run row and then every market row in ascending order,
+ * the record takes today's run row and then the company's row. Pass first, the record waits
+ * for the company's row and then stores its signal. Record first, the pass waits for the row
+ * at its place in the sweep and then goes on.
+ */
+async function newsAnswerAgainstTheDormancyPass(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const passFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    await activateNewsPrompt(owner);
+    await seedSnapshotDay(owner, 50_000_000);
+    const company = await newsCompany(owner, `pass-${String(passFirst)}`);
+    const task = await newsBegun(owner, "pass", company.id);
+    const event = await newsEvent(owner, company.id, "pass-story");
+    const record = recordNewsArguments(task, [event]);
+    const day = new Date(
+      Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 20_000) * 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${passFirst ? "provena_migrator" : "provena_worker"}`,
+    );
+    const holding = passFirst
+      ? await first.query(
+          "select outcome from private.settle_market_company_tracking($1::date)",
+          [day],
+        )
+      : await first.query(recordNewsSql, record);
+    assert.equal(holding.rows[0]?.outcome, passFirst ? "settled" : "recorded");
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${passFirst ? "provena_worker" : "provena_migrator"}`,
+    );
+    const waiting = passFirst
+      ? second.query(recordNewsSql, record)
+      : second.query(
+          "select outcome from private.settle_market_company_tracking($1::date)",
+          [day],
+        );
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, passFirst ? "recorded" : "settled");
+
+    assert.equal((await newsState(owner, [company.id]))?.news_signals, 1);
+    assert.deepEqual(await signalState(owner, company.id), {
+      changes: "none",
+      live: 0,
+      lock: 0,
+      misses: 0,
+      quiet: false,
+      score: 99,
+      scored: await newsDay(owner, 0),
+      signals: 1,
     });
   }
   await snapshotCleanup(owner);
