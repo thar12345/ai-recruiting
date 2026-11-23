@@ -111,6 +111,8 @@ import type {
   MarketHeadcountBackfillWorkerPort,
   MarketCompanyRefreshWorkerPort,
   MarketDataRefreshPort,
+  MarketNewsEnqueuePort,
+  MarketNewsWorkerPort,
   MarketSignalPort,
   AutonomousSourcingPort,
   RoleSourcingActivationPort,
@@ -267,6 +269,10 @@ import {
   createMarketCompanyRefreshWorkerRepository,
   createMarketDataRefreshRepository,
 } from "./market-company-refresh-repository.ts";
+import {
+  createMarketNewsEnqueueRepository,
+  createMarketNewsResearchWorkerRepository,
+} from "./market-news-research-repository.ts";
 import { createMarketSignalRepository } from "./market-signal-repository.ts";
 import { createAutonomousSourcingTargetListRepository } from "./autonomous-sourcing-target-list-repository.ts";
 import { createAutonomousSourcingJudgementWorkerRepository } from "./autonomous-sourcing-judgement-repository.ts";
@@ -522,6 +528,8 @@ export interface Database
     MarketHeadcountBackfillWorkerPort,
     MarketCompanyRefreshWorkerPort,
     MarketDataRefreshPort,
+    MarketNewsEnqueuePort,
+    MarketNewsWorkerPort,
     MarketSignalPort,
     AutonomousSourcingExclusionPort,
     AutonomousSourcingLearningRunWorkerPort,
@@ -1112,6 +1120,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const marketDataRefresh = createMarketDataRefreshRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketNewsEnqueue = createMarketNewsEnqueueRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const marketNewsResearch = createMarketNewsResearchWorkerRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4818,6 +4834,100 @@ export function createDatabase(
         throw new RuntimeDatabaseError();
       }
       return marketDataRefresh.enqueueMarketDataRefresh(...arguments_);
+    },
+    enqueueMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsEnqueuePort["enqueueMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsEnqueue.enqueueMarketNewsResearch(...arguments_);
+    },
+    claimMarketNewsResearch: async (
+      ...arguments_: Parameters<MarketNewsWorkerPort["claimMarketNewsResearch"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.claimMarketNewsResearch(...arguments_);
+    },
+    beginMarketNewsResearch: async (
+      ...arguments_: Parameters<MarketNewsWorkerPort["beginMarketNewsResearch"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.beginMarketNewsResearch(...arguments_);
+    },
+    recordMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["recordMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.recordMarketNewsResearch(...arguments_);
+    },
+    beginMarketNewsCompanyLookup: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["beginMarketNewsCompanyLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.beginMarketNewsCompanyLookup(...arguments_);
+    },
+    settleMarketNewsCompanyLookup: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["settleMarketNewsCompanyLookup"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.settleMarketNewsCompanyLookup(...arguments_);
+    },
+    releaseMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["releaseMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.releaseMarketNewsResearch(...arguments_);
+    },
+    completeMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["completeMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.completeMarketNewsResearch(...arguments_);
+    },
+    failMarketNewsResearch: async (
+      ...arguments_: Parameters<MarketNewsWorkerPort["failMarketNewsResearch"]>
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.failMarketNewsResearch(...arguments_);
+    },
+    deadLetterMarketNewsResearch: async (
+      ...arguments_: Parameters<
+        MarketNewsWorkerPort["deadLetterMarketNewsResearch"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker") {
+        throw new RuntimeDatabaseError();
+      }
+      return marketNewsResearch.deadLetterMarketNewsResearch(...arguments_);
     },
     claimMarketCompanyRefresh: async (
       ...arguments_: Parameters<
