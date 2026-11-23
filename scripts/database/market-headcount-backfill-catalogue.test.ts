@@ -44,6 +44,15 @@ async function backfillMigration(): Promise<string> {
   return readFile(new URL(name, migrationsUrl), "utf8");
 }
 
+async function snapshotsMigration(): Promise<string> {
+  const name = (await readdir(migrationsUrl))
+    .filter((entry) => entry.endsWith("_market_company_snapshots.sql"))
+    .sort()
+    .at(-1);
+  assert.ok(name, "the market company snapshots migration exists");
+  return readFile(new URL(name, migrationsUrl), "utf8");
+}
+
 /** The body of one function the migration creates, up to its closing `$function$`. */
 function functionBody(sql: string, name: string): string {
   const start = sql.indexOf(`create function private.${name}(`);
@@ -225,15 +234,30 @@ test("a company is not found, uncertain or failed for exactly the domain's reaso
 
 test("a point is from exactly the domain's providers", async () => {
   const sql = await backfillMigration();
-  const table = tableBody(sql, "market_company_headcount_points");
-  const providers = Array.from(
-    table.matchAll(/provider = '([a-z_]+)'/gu),
-    (match) => match[1]!,
+  assert.deepEqual(
+    Array.from(
+      tableBody(sql, "market_company_headcount_points").matchAll(
+        /provider = '([a-z_]+)'/gu,
+      ),
+      (match) => match[1]!,
+    ),
+    ["crust"],
+    "the backfill's own table allowed one provider",
   );
-  assert.deepEqual(providers, [...marketHeadcountProviders]);
+  const snapshots = await snapshotsMigration();
+  assert.deepEqual(
+    wordsAfter(
+      snapshots.slice(
+        snapshots.indexOf("alter table app.market_company_headcount_points"),
+      ),
+      "add constraint market_company_headcount_points_provider_check",
+    ),
+    [...marketHeadcountProviders],
+    "and the snapshots migration widened it to exactly the domain's providers",
+  );
   assert.ok(
     functionBody(sql, "settle_market_headcount_fetch").includes("'crust',"),
-    "and the settle door writes it",
+    "and the settle door writes crust",
   );
 });
 

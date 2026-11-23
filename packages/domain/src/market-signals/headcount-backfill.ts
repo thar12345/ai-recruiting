@@ -132,8 +132,14 @@ export const marketHeadcountEndpoints = Object.freeze([
 ] as const);
 export type MarketHeadcountEndpoint = (typeof marketHeadcountEndpoints)[number];
 
-/** Who a headcount point came from. */
-export const marketHeadcountProviders = Object.freeze(["crust"] as const);
+/**
+ * Who a headcount point came from: Crustdata's backfill, or Exa's daily snapshot. A
+ * Crustdata point names the fetch it came from and an Exa point its snapshot.
+ */
+export const marketHeadcountProviders = Object.freeze([
+  "crust",
+  "exa",
+] as const);
 export type MarketHeadcountProvider = (typeof marketHeadcountProviders)[number];
 
 /** How the caller reports the identification of a company. */

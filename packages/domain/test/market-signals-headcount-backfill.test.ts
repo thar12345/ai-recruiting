@@ -116,7 +116,7 @@ describe("market headcount backfill vocabulary", () => {
       "identify",
       "company_enrich",
     ]);
-    expect([...marketHeadcountProviders]).toEqual(["crust"]);
+    expect([...marketHeadcountProviders]).toEqual(["crust", "exa"]);
     expect([...marketCompanyIdentityResults]).toEqual([
       "resolved",
       "unresolved",
