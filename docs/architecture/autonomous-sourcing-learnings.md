@@ -5,8 +5,10 @@ Role, each written by the learning agent or by a Member. A Member reads the list
 on the Role's Learnings page and saves it again with a line added, changed or
 deleted. Every save writes one immutable version and moves one pointer. The learning
 agent writes versions from the Role's decisions, described in
-[autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md). A cycle
-pins the current version and the judge reads it.
+[autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md). Its prompt is
+active in every environment, set by a data-only migration, so a Role's list is whatever
+Members saved until a run completes. A cycle pins the current version and the judge, and
+the persona and target company agents, read it.
 
 ## Flow
 

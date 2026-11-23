@@ -26,7 +26,7 @@ screen it sits on in [autonomous-sourcing-learnings.md](autonomous-sourcing-lear
 5. The next approved Role Brain version turns every open suggestion out of date.
 
 The step reads decisions, judgements and the Role Brain. It reads no prompt, so it runs
-while the learning prompt is inactive, and it makes no provider call.
+whether or not the learning prompt is active, and it makes no provider call.
 
 ## Detection rule
 

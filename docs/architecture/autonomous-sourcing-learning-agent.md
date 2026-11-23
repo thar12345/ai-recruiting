@@ -55,32 +55,43 @@ last guard. A run still queued after 1 hour ends as `dispatch_lost`.
 
 ## Components
 
-| Layer       | File                                                                         |
-| ----------- | ---------------------------------------------------------------------------- |
-| Domain      | `packages/domain/src/autonomous-sourcing/learning-runs.ts`                   |
-| Contract    | `packages/contracts/src/autonomous-sourcing-learning-agent.ts`               |
-| Event       | `packages/contracts/src/outbox-events.ts`                                    |
-| Application | `packages/application/src/autonomous-sourcing-learning-run.ts`               |
-| Adapter     | `packages/integrations/src/autonomous-sourcing/openai-learning-agent.ts`     |
-| Fake        | `packages/testkit/src/autonomous-sourcing-fakes.ts`                          |
-| Repository  | `packages/database/src/autonomous-sourcing-learning-run-repository.ts`       |
-| Client      | `packages/database/src/client.ts`, worker runtime only                       |
-| Prompt seed | `supabase/migrations/20261121232126_autonomous_sourcing_learning_prompt.sql` |
-| Runs        | `supabase/migrations/20261121232130_autonomous_sourcing_learning_runs.sql`   |
-| Catalogue   | `scripts/database/autonomous-sourcing-learning-run-catalogue.test.ts`        |
-| Race proof  | `scripts/local/verify-autonomous-sourcing-learnings-concurrency.ts`          |
+| Layer       | File                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------- |
+| Domain      | `packages/domain/src/autonomous-sourcing/learning-runs.ts`                            |
+| Contract    | `packages/contracts/src/autonomous-sourcing-learning-agent.ts`                        |
+| Event       | `packages/contracts/src/outbox-events.ts`                                             |
+| Application | `packages/application/src/autonomous-sourcing-learning-run.ts`                        |
+| Adapter     | `packages/integrations/src/autonomous-sourcing/openai-learning-agent.ts`              |
+| Fake        | `packages/testkit/src/autonomous-sourcing-fakes.ts`                                   |
+| Repository  | `packages/database/src/autonomous-sourcing-learning-run-repository.ts`                |
+| Client      | `packages/database/src/client.ts`, worker runtime only                                |
+| Prompt seed | `supabase/migrations/20261121232126_autonomous_sourcing_learning_prompt.sql`          |
+| Activation  | `supabase/migrations/20261123161238_activate_autonomous_sourcing_learning_prompt.sql` |
+| Runs        | `supabase/migrations/20261121232130_autonomous_sourcing_learning_runs.sql`            |
+| Catalogue   | `scripts/database/autonomous-sourcing-learning-run-catalogue.test.ts`                 |
+| Race proof  | `scripts/local/verify-autonomous-sourcing-learnings-concurrency.ts`                   |
 
 The catalogue test keeps the SQL statuses, triggers, error codes, attempt limit, citation
 minimum, backoff hours and policy defaults equal to the domain file.
 
 ## Prompt and adapter
 
-The capability is `autonomous_sourcing_learning`. The migration seeds one version for
-`openai` with `gpt-6-sol` and medium reasoning, inactive and never retired. Nothing
-activates it, so the cron queues nothing and no run is written until an operator does.
+The capability is `autonomous_sourcing_learning`. The prompt migration seeds one version
+for `openai` with `gpt-6-sol` and medium reasoning, inactive and never retired.
+`20261123161238_activate_autonomous_sourcing_learning_prompt.sql` is data only. It locks the
+row, re-checks its version, provider, model, effort, stored and recomputed schema digest
+and template digest, checks the seven learning doors exist, and sets `activated_at` once.
+A retired row is an operator's stop and is refused, never turned back on, and so is a
+second active version. A rerun over the active row changes nothing. Retirement is one-way,
+so a rollback ends with no active row: the enqueue door queues nothing and a begin door
+ends a run `prompt_unavailable`.
+Activation spends nothing by itself. A run is queued only for a switched-on Role with an
+approved Role Brain and a trigger, and each attempt holds its reserve against the Role's
+monthly cap before the model is paid for.
 `apps/workflows/src/app/api/inngest/route.ts` gives the worker the real adapter when
 `OPENAI_API_KEY` is set and `unavailableAutonomousSourcingLearningAgent` otherwise. The
-unavailable twin answers `configuration_unavailable` and never calls a provider.
+unavailable twin answers `configuration_unavailable` and never calls a provider, so a run
+queued where the key is missing fails at no cost and its Role waits 6 hours.
 
 The adapter sends the stored template and schema as strict structured output, treats the
 input as untrusted quoted data, and returns an outcome with a closed failure code. It
