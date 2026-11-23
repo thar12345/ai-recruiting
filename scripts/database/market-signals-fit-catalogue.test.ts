@@ -130,3 +130,35 @@ test("the order puts queue-first before the group and keeps the approval after i
     "queue-first sorts before the group, and the approval keeps its place after it",
   );
 });
+
+test("the claim holds the Role row before it writes a target, and the gate and the select read one room", async () => {
+  const sql = await newestMigrationContaining(
+    "create function private.autonomous_sourcing_market_room",
+  );
+  const claim = sql.slice(
+    sql.indexOf("    perform 1 from app.companies as company_row"),
+  );
+  const lock = claim.indexOf("for no key update;");
+  assert.notEqual(lock, -1, "the claim takes the Role row for no key update");
+  assert.ok(
+    claim.indexOf("for share;") < lock,
+    "the Company is locked for share first, as the dispatch door and the build doors do",
+  );
+  assert.ok(
+    lock <
+      claim.indexOf(
+        "insert into app.autonomous_sourcing_target_companies as target_row (",
+      ),
+    "before the first target it writes",
+  );
+  assert.ok(
+    sql.includes("and room_row.room > 0"),
+    "the candidates are empty when the group has no room",
+  );
+  assert.ok(
+    sql.includes(
+      "room := private.autonomous_sourcing_market_room(\n    cycle_record.role_id, cycle_record.policy_version_id);",
+    ),
+    "the select takes its room from the same helper",
+  );
+});

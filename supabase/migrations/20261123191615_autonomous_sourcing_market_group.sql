@@ -22,6 +22,16 @@ set search_path = '';
 -- market row and a predicate derived per target, so the apply door never writes a target or a search row,
 -- which would take target locks after a market lock and invert the order the merge and record hooks use.
 --
+-- The claim does take one lock the cycle claim never took before: the Role's row for no key update, after
+-- the cycle and its job run and before it writes any target, in the order the dispatch door already takes
+-- them (cycle, job run, Company for share, Role). A build merge holds the Role row from the start of its
+-- terminal door and lists its recommendations in proposal order on the same unique index on the Exa id the
+-- claim inserts market companies into in score order, so without a lock they share first, two companies
+-- both list in opposite order would each wait for the other's uncommitted entry and Postgres would end one
+-- with a deadlock. With it the second door waits for the first's whole transaction. The Member doors that
+-- change a list lock the open cycle first and never the Role, so none can hold the Role and wait for the
+-- cycle the claim holds.
+--
 -- Nothing in this migration calls a provider, writes an outbox row, a job run or a cycle, or adds a policy
 -- version: the pinned versions take the defaults of the four new columns.
 
@@ -123,7 +133,7 @@ alter table app.autonomous_sourcing_policy_versions
 comment on column app.autonomous_sourcing_policy_versions.market_targets_per_cycle is
   'PRO-657. How many fitting market companies one cycle adds to a Role''s target list, from 0 to 50. 0 turns the market group off.';
 comment on column app.autonomous_sourcing_policy_versions.market_targets_max is
-  'PRO-657. The most queued market-only companies a Role''s list may hold, from 0 to 500: the claim adds only what fits under it, and a company a Member removed or an exclusion covers does not count.';
+  'PRO-657. The most queued market-only companies a Role''s list may hold, from 0 to 500: the claim adds only what fits under it, and a company a Member removed or an exclusion covers does not count. 0, or a list that already holds that many, leaves no room: the claim adds none and the cycle blocker and the exhausted check see no market company to plan, as with market_targets_per_cycle 0.';
 comment on column app.autonomous_sourcing_policy_versions.market_fit_min_headcount is
   'PRO-657. The fewest people a market company may have, from its latest headcount, to be added to a Role''s list, from 1 to 10000000.';
 comment on column app.autonomous_sourcing_policy_versions.market_fit_headcount_max_age_days is
@@ -272,12 +282,47 @@ as $function$
   ) as role_keys;
 $function$;
 
+-- How many market companies a cycle of a Role may still add under a policy version: the version's number
+-- a cycle, or what is left under its maximum of queued market-only targets, whichever is less, never
+-- below zero. A queued market-only target is a queued target with a market source and no other, that
+-- the Role's switch and exclusions leave on its list; a removed one, a dropped one and one an exclusion
+-- covers do not count. Both the select and the candidates read it, so the claim, the cycle blocker and the
+-- exhausted check agree on whether the group has room. Reads under MVCC and locks nothing.
+create function private.autonomous_sourcing_market_room(
+  p_role_id uuid,
+  p_policy_version_id uuid
+)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select coalesce(pg_catalog.max(greatest(0, least(
+    policy_row.market_targets_per_cycle::integer,
+    policy_row.market_targets_max::integer - (
+      select pg_catalog.count(*)::integer
+      from app.autonomous_sourcing_target_companies as target_row
+      where target_row.role_id = p_role_id
+        and target_row.source_group = 'market'
+        and target_row.status = 'queued'
+        and not target_row.excluded
+        and not exists (
+          select 1 from app.autonomous_sourcing_target_company_sources as source_row
+          where source_row.target_company_id = target_row.id
+            and source_row.source_group <> 'market')
+        and not private.autonomous_sourcing_target_is_excluded(p_role_id, target_row.id))))), 0)
+  from app.autonomous_sourcing_policy_versions as policy_row
+  where policy_row.id = p_policy_version_id;
+$function$;
+
 -- The market companies a Role could be given, best first. Fit comes before order: a tracked company
 -- that fits, has a fresh score above zero, has no target on the Role in any state (a removed or dropped
 -- one stays listed, so its Exa id blocks it) and that no active exclusion of the Role covers. The order is
 -- the fresh score, the headcount, then the Exa id. Nothing is returned for a Role whose switch is off or
--- whose Role or Company is inactive (it has no company it points at), or under a policy version that adds
--- none. Reads under MVCC and locks nothing.
+-- whose Role or Company is inactive (it has no company it points at), or when the group has no room under
+-- the policy version (it adds none, or the Role already holds its maximum). Reads under MVCC and locks
+-- nothing.
 create function private.autonomous_sourcing_market_candidates(
   p_role_id uuid,
   p_policy_version_id uuid
@@ -325,9 +370,12 @@ as $function$
     cross join (
       select private.autonomous_sourcing_role_market_industries(p_role_id) as industry_keys
     ) as role_set
+    cross join (
+      select private.autonomous_sourcing_market_room(p_role_id, p_policy_version_id) as room
+    ) as room_row
     join app.market_companies as market_row on market_row.tracking_status = 'tracked'
     where policy_row.id = p_policy_version_id
-      and policy_row.market_targets_per_cycle > 0
+      and room_row.room > 0
       and private.market_company_fit(
         market_row.industries, role_set.industry_keys, market_row.latest_headcount,
         market_row.latest_snapshot_on, policy_row.market_fit_min_headcount,
@@ -385,10 +433,12 @@ $function$;
 -- source naming the shared industries, up to the policy's number a cycle and never past its maximum of
 -- queued market-only targets. The caller is the cycle claim: it holds the cycle and its job run, in the
 -- claim's queued to planning step only, and the Member doors that change the list take the open cycle
--- first, so they wait for it. The insert meets the unique index of a concurrent build merge listing the
--- same Exa id: whichever commits first wins and the other skips the company, so no unique_violation
--- reaches the claim. Returns how many companies were added. Reads market rows without a lock, so it never
--- waits on the signals apply door.
+-- first, so they wait for it. The claim holds the Role row for no key update before it calls this, as a
+-- build merge does before it lists a recommendation, so the two never insert targets of one Role at once:
+-- the second waits for the first's whole transaction and then finds the companies listed, so neither a
+-- unique_violation nor a deadlock on the unique index reaches the claim, and the on conflict clause only
+-- covers a writer that holds no Role lock. Returns how many companies were added. Reads market rows
+-- without a lock, so it never waits on the signals apply door.
 create function private.select_market_target_companies(p_cycle_id uuid)
 returns integer
 language plpgsql
@@ -420,21 +470,8 @@ begin
   from app.autonomous_sourcing_policy_versions as policy_row
   where policy_row.id = cycle_record.policy_version_id;
 
-  room := least(
-    policy_record.market_targets_per_cycle::integer,
-    policy_record.market_targets_max::integer - (
-      select pg_catalog.count(*)::integer
-      from app.autonomous_sourcing_target_companies as target_row
-      where target_row.role_id = cycle_record.role_id
-        and target_row.source_group = 'market'
-        and target_row.status = 'queued'
-        and not target_row.excluded
-        and not exists (
-          select 1 from app.autonomous_sourcing_target_company_sources as source_row
-          where source_row.target_company_id = target_row.id
-            and source_row.source_group <> 'market')
-        and not private.autonomous_sourcing_target_is_excluded(
-          cycle_record.role_id, target_row.id)));
+  room := private.autonomous_sourcing_market_room(
+    cycle_record.role_id, cycle_record.policy_version_id);
   if room <= 0 then
     return 0;
   end if;
@@ -593,6 +630,25 @@ declare
     -- cycle is queued.
     array[
       'private.claim_autonomous_sourcing_cycle(uuid)',
+      $old$  if cycle_record.status = 'queued' then
+    insert into app.autonomous_sourcing_target_companies as target_row ($old$,
+      $new$  if cycle_record.status = 'queued' then
+    -- The Role row comes after the cycle and its job run and before any target is written, the order of
+    -- the dispatch door and of a build merge, so the merge and this claim never insert targets of one
+    -- Role together and neither holds a target while it waits for the other.
+    perform 1 from app.companies as company_row
+    where company_row.id = (
+      select role_row.company_id from app.roles as role_row
+      where role_row.id = cycle_record.role_id)
+    for share;
+    perform 1 from app.roles as role_row
+    where role_row.id = cycle_record.role_id
+    for no key update;
+
+    insert into app.autonomous_sourcing_target_companies as target_row ($new$
+    ],
+    array[
+      'private.claim_autonomous_sourcing_cycle(uuid)',
       $old$    update app.autonomous_sourcing_cycles as cycle_row set
       status = 'planning',$old$,
       $new$    -- Fitting market companies join the list in the claim that opens the cycle, under the cycle's
@@ -715,13 +771,15 @@ comment on function private.market_openness_fresh_score(integer, date, date) is
 comment on function private.autonomous_sourcing_role_market_industries(uuid) is
   'PRO-657. The industry keys (lower case without the spaces at the ends) of the market companies a Role points at, from private.autonomous_sourcing_market_targets: a market-only target never counts. Empty when the Role''s switch is off or none has an industry. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_market_candidates(uuid, uuid) is
-  'PRO-657. The market companies a Role could be given under a policy version, best first by fresh openness score, then headcount, then Exa id: tracked, fitting, with a fresh score above zero, with no target of the Role in any state and covered by no active exclusion. Nothing for a Role with no industries or under a version that adds none. Reads without a lock. Helper, granted to no runtime.';
+  'PRO-657. The market companies a Role could be given under a policy version, best first by fresh openness score, then headcount, then Exa id: tracked, fitting, with a fresh score above zero, with no target of the Role in any state and covered by no active exclusion. Nothing for a Role with no industries, or when the group has no room under the version (it adds none, or the Role already holds its maximum). Reads without a lock. Helper, granted to no runtime.';
+comment on function private.autonomous_sourcing_market_room(uuid, uuid) is
+  'PRO-657. How many market companies a cycle of a Role may still add under a policy version: the version''s number a cycle or what is left under its maximum of queued market-only targets, whichever is less, never below zero, and zero for an unknown version. Read by the select and by the candidates, so the claim, the cycle blocker and the exhausted check agree. Reads without a lock. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_market_signal_kinds(uuid) is
   'PRO-657. The sorted kinds of the live market signals of a target company''s market row, an empty array when scored and nothing is live, null when the company is not tracked, never scored or its score is stale. Kept on a search as it is dispatched. Helper, granted to no runtime.';
 comment on function private.select_market_target_companies(uuid) is
-  'PRO-657. Adds the fitting market companies to a cycle''s Role as queued market-only targets with one market source naming the shared industries, up to the policy''s number a cycle and never past its maximum of queued market-only targets, and writes one system audit row with ids and a count when it adds any. Called only by the cycle claim, under the cycle''s lock, in its queued to planning step. Locks no market row. Helper, granted to no runtime.';
+  'PRO-657. Adds the fitting market companies to a cycle''s Role as queued market-only targets with one market source naming the shared industries, up to the policy''s number a cycle and never past its maximum of queued market-only targets, and writes one system audit row with ids and a count when it adds any. Called only by the cycle claim, under the cycle''s lock and the Role row''s, in its queued to planning step. Locks no market row. Helper, granted to no runtime.';
 comment on function private.claim_autonomous_sourcing_cycle(uuid) is
-  'PRO-632, PRO-633, PRO-634, PRO-635, PRO-657. Worker claim of one cycle''s job run with a 660 second lease. A live lease returns busy with its expiry; a finished cycle or job returns stale. A lapsed lease first settles the previous claimant''s dispatching lookups, drafting persona attempts, dispatched searches and claimed judgement batches as interrupted. The first claim moves the cycle from queued to planning and turns the pinned Role Brain version''s target_company items (at most 50, non-blank, one per normalized text) into mentioned targets, reusing a company the Role already has, and adds the fitting market companies to the Role''s list. Returns the targets that still need a lookup. Outcomes: claimed, busy, stale, not_found. Worker only.';
+  'PRO-632, PRO-633, PRO-634, PRO-635, PRO-657. Worker claim of one cycle''s job run with a 660 second lease. A live lease returns busy with its expiry; a finished cycle or job returns stale. A lapsed lease first settles the previous claimant''s dispatching lookups, drafting persona attempts, dispatched searches and claimed judgement batches as interrupted. The first claim moves the cycle from queued to planning and turns the pinned Role Brain version''s target_company items (at most 50, non-blank, one per normalized text) into mentioned targets, reusing a company the Role already has, and adds the fitting market companies to the Role''s list, holding the Role row for no key update from before it writes a target, as a build merge does. Returns the targets that still need a lookup. Outcomes: claimed, busy, stale, not_found. Worker only.';
 comment on function private.autonomous_sourcing_cycle_blocker(uuid) is
   'PRO-632, PRO-657. The first reason a Role cannot start a cycle, or null: not_enabled, paused, role_inactive, role_brain_not_approved, company_brain_missing, cycle_active, sourcing_search_active (a Crust or Exa search run of the Role is queued, running, evaluating or partially completed), monthly_cap_reached (the month''s spend plus one lookup would pass the Role''s cap) or no_target_companies (the approved Role Brain version has no non-blank target_company item, the Role has no queued non-mentioned target and no market company could be added). The request door and the Role read both call it, so the button and the command agree. A helper; granted to no runtime role.';
 comment on function private.autonomous_sourcing_targets_exhausted(uuid) is
@@ -739,6 +797,7 @@ revoke all privileges on function
   private.market_openness_is_fresh(date, date),
   private.market_openness_fresh_score(integer, date, date),
   private.autonomous_sourcing_role_market_industries(uuid),
+  private.autonomous_sourcing_market_room(uuid, uuid),
   private.autonomous_sourcing_market_candidates(uuid, uuid),
   private.autonomous_sourcing_market_signal_kinds(uuid),
   private.select_market_target_companies(uuid)
@@ -756,6 +815,7 @@ begin
     'private.market_openness_is_fresh(date,date)',
     'private.market_openness_fresh_score(integer,date,date)',
     'private.autonomous_sourcing_role_market_industries(uuid)',
+    'private.autonomous_sourcing_market_room(uuid,uuid)',
     'private.autonomous_sourcing_market_candidates(uuid,uuid)',
     'private.autonomous_sourcing_market_signal_kinds(uuid)',
     'private.select_market_target_companies(uuid)'
@@ -782,6 +842,7 @@ begin
   end if;
   foreach function_signature in array array[
     'private.claim_autonomous_sourcing_cycle(uuid)|select_market_target_companies',
+    'private.claim_autonomous_sourcing_cycle(uuid)|for no key update',
     'private.autonomous_sourcing_cycle_blocker(uuid)|autonomous_sourcing_market_candidates',
     'private.autonomous_sourcing_targets_exhausted(uuid)|autonomous_sourcing_market_candidates',
     'private.apply_market_company_signals(uuid,text,date,uuid,jsonb,text,jsonb)|queue_first_signal_id',
@@ -810,7 +871,7 @@ end
 $check$;
 
 -- Purely additive for a deployed build: four defaulted policy columns, two nullable market company columns
--- and a nullable searches column that no deployed door lists or returns, and eight helpers nothing
+-- and a nullable searches column that no deployed door lists or returns, and nine helpers nothing
 -- deployed calls. The replaced and patched bodies keep their signatures, result shapes and outcome sets, a
 -- target list or review read decodes a market group already, and the order returns the same two columns.
 -- No runtime calls a door that exists only here, so the ledger floor stays at the previous head's and

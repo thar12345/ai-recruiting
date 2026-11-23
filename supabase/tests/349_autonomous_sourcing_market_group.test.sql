@@ -10,7 +10,7 @@
 -- market numbers are changed on version 1 inside this suite's own rolled-back transaction, with the
 -- immutability trigger off, to reach their limits without writing a policy version.
 begin;
-select plan(99);
+select plan(105);
 
 create temporary table mg_helpers (signature text primary key, volatility text, definer boolean)
   on commit drop;
@@ -20,6 +20,7 @@ insert into mg_helpers (signature, volatility, definer) values
   ('private.market_openness_is_fresh(date, date)', 'i', false),
   ('private.market_openness_fresh_score(integer, date, date)', 'i', false),
   ('private.autonomous_sourcing_role_market_industries(uuid)', 's', true),
+  ('private.autonomous_sourcing_market_room(uuid, uuid)', 's', true),
   ('private.autonomous_sourcing_market_candidates(uuid, uuid)', 's', true),
   ('private.autonomous_sourcing_market_signal_kinds(uuid)', 's', true),
   ('private.select_market_target_companies(uuid)', 'v', true);
@@ -31,7 +32,7 @@ grant select on mg_helpers to public;
 
 select is((select pg_catalog.count(*)::integer from mg_helpers as helper
   where pg_catalog.to_regprocedure(helper.signature) is not null),
-  8, 'the eight helpers exist');
+  9, 'the nine helpers exist');
 select is((select pg_catalog.count(*)::integer
   from mg_helpers as helper
   cross join (values ('provena_web'), ('provena_worker'), ('provena_backup'),
@@ -44,7 +45,8 @@ select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.prov
     ',' order by proc_row.proname)
   from pg_catalog.pg_proc as proc_row
   join mg_helpers as helper on proc_row.oid = helper.signature::pg_catalog.regprocedure),
-  'autonomous_sourcing_market_candidates:s:true:true,autonomous_sourcing_market_signal_kinds:s:true:true,'
+  'autonomous_sourcing_market_candidates:s:true:true,autonomous_sourcing_market_room:s:true:true,'
+  || 'autonomous_sourcing_market_signal_kinds:s:true:true,'
   || 'autonomous_sourcing_role_market_industries:s:true:true,market_company_fit:i:false:true,'
   || 'market_company_matched_industries:i:false:true,market_openness_fresh_score:i:false:true,'
   || 'market_openness_is_fresh:i:false:true,select_market_target_companies:v:true:true',
@@ -112,7 +114,7 @@ select is((select pg_catalog.count(*)::integer from (
     and description_row.description like 'PRO-657.%')
   + (select pg_catalog.count(*)::integer from mg_helpers as helper
     where pg_catalog.obj_description(helper.signature::pg_catalog.regprocedure, 'pg_proc') like 'PRO-657.%'),
-  15, 'seven columns and eight helpers carry a comment of this ticket');
+  16, 'seven columns and nine helpers carry a comment of this ticket');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261123191615'
     and revision.minimum_runtime_revision = '20261117030958'
@@ -332,6 +334,12 @@ create function pg_temp.cands(p_role integer) returns text language sql as $func
     from private.autonomous_sourcing_market_candidates(%L, %L) as candidate$q$,
     pg_temp.tid(p_role * 100), pg_temp.policy())), '')
 $function$;
+-- How many companies a cycle of the Role may still add under the current policy version.
+create function pg_temp.room(p_role integer) returns text language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select private.autonomous_sourcing_market_room(%L, %L)::text$q$,
+    pg_temp.tid(p_role * 100), pg_temp.policy()))
+$function$;
+grant execute on function pg_temp.room(integer) to public;
 -- What a Role's market-only targets hold: Exa id, status and the reason of its one market source, in
 -- the order the select added them.
 create function pg_temp.market_rows(p_role integer) returns text language sql as $function$
@@ -1120,6 +1128,11 @@ select pg_temp.limits(0, 30, 200, 30);
 select is(pg_temp.cands(5) || '|' || pg_temp.q(pg_catalog.format($q$select private.select_market_target_companies(%L)::text$q$,
     (select cycle_id from mg_cycles where role_n = 5))),
   '|0', 'a policy that adds none turns the group off');
+select pg_temp.limits(5, 0, 200, 30);
+select is(pg_temp.room(5) || '|' || pg_temp.cands(5) || '|' || pg_temp.q(pg_catalog.format(
+    $q$select private.select_market_target_companies(%L)::text$q$,
+    (select cycle_id from mg_cycles where role_n = 5))),
+  '0||0', 'a maximum of 0 leaves no room: no candidate, and the select adds none, as with a policy that adds none');
 
 -- The policy's headcount floor and age are the policy row's, not literals.
 select pg_temp.add_target(6, 'exa-r6', 'Mk R Six', 'recommended', 'queued', 1);
@@ -1606,6 +1619,19 @@ select is(pg_temp.gate(11), 'no_target_companies:true',
 select pg_temp.limits(0, 30, 200, 30);
 select is(pg_temp.gate(10), 'no_target_companies:true',
   'and a policy that adds none refuses it again');
+select pg_temp.limits(5, 30, 200, 30);
+select is(pg_temp.room(10), '5', 'with the defaults a Role with no market target has room for the five a cycle may add');
+select pg_temp.limits(5, 0, 200, 30);
+select is(pg_temp.room(10) || '|' || pg_temp.cands(10) || '|' || pg_temp.gate(10),
+  '0||no_target_companies:true',
+  'a maximum of 0 with a number a cycle above 0 leaves no room, so the claim would add none and the Role is refused and exhausted, not left waiting for a company that cannot come');
+select pg_temp.add_target(10, 'exa-g3', 'G Three', 'market', 'queued', 1);
+select pg_temp.limits(5, 1, 200, 30);
+select is(pg_temp.room(10) || '|' || pg_temp.cands(10) || '|' || pg_temp.gate(10), '0||null:false',
+  'a list that already holds the maximum of queued market-only companies has no room and no candidate, and its queued company is something to plan, so the Role is neither refused nor exhausted');
+select pg_temp.limits(5, 2, 200, 30);
+select is(pg_temp.room(10), '1', 'one place below the maximum leaves room for one company');
+select is((pg_temp.cands(10) <> '')::text, 'true', 'and the candidates come back');
 select pg_temp.limits(5, 30, 200, 30);
 
 -- ---------------------------------------------------------------------------
