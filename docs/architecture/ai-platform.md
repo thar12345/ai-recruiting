@@ -459,9 +459,9 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   persona prompt that marks what was added and what came from the Role Brain,
   with the same transport. Only version 11 matches the brief and question tools.
   Activating one is a reviewed rollout; the others stay inactive.
-- `autonomous_sourcing_persona` has one version, seeded inactive with its doors
-  and activated by a later migration that re-checks the model, effort and both
-  digests first. The cycle job checks for an active row first and, when none is
+- `autonomous_sourcing_persona` has two versions. Version 1 was seeded inactive
+  with its doors and activated by a later migration that re-checks the model, effort
+  and both digests first. The cycle job checks for an active row first and, when none is
   active, ends as `persona_prompt_unavailable` before any lookup or call.
   Retirement is one-way, so that is also where a rollback ends. Version 2 is
   version 1 with one paragraph on how to read feedback, on the same model, effort and
@@ -481,8 +481,8 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   fails closed with `configuration_unavailable`.
   The answer is validated and bounded in code, and its stored quotes are personal
   data classified with the profile snapshot.
-- `autonomous_sourcing_target_companies` has one version, on `gpt-6-sol` at
-  medium effort, seeded inactive by a data-only migration that computes both
+- `autonomous_sourcing_target_companies` has two versions, both on `gpt-6-sol` at
+  medium effort. Version 1 was seeded inactive by a data-only migration that computes both
   digests in SQL and activated by a later migration that re-checks the model,
   effort and both digests first. `private.begin_autonomous_sourcing_target_list_research`
   reads the active row, so when none is active a build ends `prompt_unavailable`
@@ -523,6 +523,8 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   active, because retirement is one-way and version 1 is already retired. The persona
   stage then ends `persona_prompt_unavailable` and a build `prompt_unavailable` until a
   later reviewed version is activated.
+  The activation migration also refuses a retired version 1 beside an inactive version 2,
+  so applying it never turns back on a capability an operator stopped.
 - The market news grounding proves that a cited address is a page the search
   returned. It does not prove that the page reports the event or its day.
 - A company name is screened by shape only, so the grounding cannot detect a person's
