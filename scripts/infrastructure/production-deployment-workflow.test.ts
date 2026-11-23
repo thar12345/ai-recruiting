@@ -870,6 +870,7 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     "INSTANTLY_WEBHOOK_SECRET",
     "INTERNAL_SERVICE_TOKEN",
     "LOG_LEVEL",
+    "MARKET_REFRESH_ENABLED",
     "OPENAI_API_KEY",
     "OTEL_EXPORTER_OTLP_HEADERS",
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -898,6 +899,11 @@ test("injects only the workflow runtime's generic infrastructure values", () => 
     deployment,
     /CONTACT_ENRICHMENT_ENABLED: \$\{\{ secrets[.]/u,
   );
+  assert.match(
+    deployment,
+    /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(deployment, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
   assert.match(
     deployment,
     /VERCEL_WORKFLOWS_ORIGIN: \$\{\{ vars[.]VERCEL_WORKFLOWS_ORIGIN \}\}/u,
@@ -1211,6 +1217,11 @@ test("preflights hosted credentials and restores exact deployments on failure", 
     preflight,
     /CONTACT_ENRICHMENT_ENABLED: \$\{\{ secrets[.]/u,
   );
+  assert.match(
+    preflight,
+    /MARKET_REFRESH_ENABLED: \$\{\{ vars[.]MARKET_REFRESH_ENABLED \}\}/u,
+  );
+  assert.doesNotMatch(preflight, /MARKET_REFRESH_ENABLED: \$\{\{ secrets[.]/u);
   assert.match(
     preflight,
     /loadHostedDatabaseProvisioningConfig\("production"\)/u,
