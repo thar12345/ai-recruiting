@@ -965,7 +965,13 @@ describe("schema compatibility", () => {
     // timestamp on a row an earlier migration seeded inactive. The worker reads that row through
     // doors the news head added and the web build reads nothing new, so the ledger floor and both
     // runtime minimums stay, the worker minimum on the news head, and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123113000");
+    // Activating the reviewed feedback prompts changes data only: it retires version 1 of the
+    // persona and target company prompts and activates version 2, rows the approval learning and
+    // feedback prompt heads seeded or activated earlier. Both minimum builds already call the
+    // second begin and read doors that read the active version, a worker at the news head
+    // included, and no function, table or grant changes, so the ledger floor and both runtime
+    // minimums stay and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123132103");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

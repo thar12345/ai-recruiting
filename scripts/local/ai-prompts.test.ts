@@ -1029,8 +1029,8 @@ const autonomousActivations = [
 ] as const;
 
 /**
- * The row an activation migration activates: the pin of the capability, or version 1
- * where the pin has moved on to a version 2 that is seeded and not yet activated.
+ * The row a version 1 activation migration activates: the pin of the capability, or
+ * version 1 where the pin has moved on to the version 2 that later replaced it.
  */
 function reviewedOf(
   capability: (typeof autonomousActivations)[number]["capability"],
@@ -1206,6 +1206,170 @@ test("the market news research activation follows the migration that adds its do
   );
   assert.match(migration, /private\.enqueue_market_news_research\(uuid\)/u);
   assert.match(migration, /private\.begin_market_news_research\(uuid,uuid\)/u);
+});
+
+const feedbackActivationFile =
+  "20261123132103_activate_autonomous_sourcing_feedback_prompts.sql";
+const feedbackActivationSuite =
+  "347_autonomous_sourcing_feedback_prompts_activation.test.sql";
+
+const feedbackActivations = [
+  {
+    capability: "autonomous_sourcing_persona",
+    effort: "low",
+    human: "autonomous sourcing persona",
+    model: "gpt-5.6-luna",
+    previousId: "a6000000-0000-4000-8000-000000000001",
+  },
+  {
+    capability: "autonomous_sourcing_target_companies",
+    effort: "medium",
+    human: "autonomous sourcing target companies",
+    model: "gpt-6-sol",
+    previousId: "a8000000-0000-4000-8000-000000000001",
+  },
+] as const;
+
+const readSupabase = (directory: string, file: string) =>
+  readFileSync(
+    new URL(`../../supabase/${directory}/${file}`, import.meta.url),
+    "utf8",
+  );
+
+for (const activation of feedbackActivations) {
+  const tag = `$activate_${activation.capability}_prompt_v2$`;
+  const blockOf = () => {
+    const migration = readSupabase("migrations", feedbackActivationFile);
+    const start = migration.indexOf(`do ${tag}`);
+    const end = migration.indexOf(`${tag};`, start) + tag.length + 1;
+    assert.ok(start > 0 && end > start);
+    return migration.slice(start, end);
+  };
+
+  test(`${activation.capability} version 2 activation re-checks exactly the pinned row`, () => {
+    const reviewed = reviewedLocalPrompts.find(
+      (item) => item.capability === activation.capability,
+    )!;
+    const block = blockOf();
+    const constant = (name: string) =>
+      block.match(
+        new RegExp(
+          `(?<![a-z_])${name} constant (?:uuid|text) :=\\s*'([^']+)'`,
+          "u",
+        ),
+      )?.[1];
+    // The migration's digests are the local pin's, so a changed prompt cannot be
+    // pinned locally while its activation checks different text.
+    assert.equal(reviewed.version, 2);
+    assert.equal(constant("prompt_id"), reviewed.id);
+    assert.equal(constant("previous_prompt_id"), activation.previousId);
+    assert.equal(constant("expected_template_hash"), reviewed.templateHash);
+    assert.equal(constant("expected_schema_hash"), reviewed.schemaHash);
+    assert.equal(
+      reviewed.schemaHash,
+      firstVersionPins[activation.capability].schemaHash,
+    );
+    assert.match(
+      block,
+      new RegExp(`capability is distinct from '${activation.capability}'`, "u"),
+    );
+    assert.match(block, /version_number is distinct from 2\b/u);
+    assert.match(block, /version_number is distinct from 1\b/u);
+    assert.match(
+      block,
+      new RegExp(`model_default is distinct from '${activation.model}'`, "u"),
+    );
+    assert.match(
+      block,
+      new RegExp(
+        `reasoning_effort is distinct from '${activation.effort}'`,
+        "u",
+      ),
+    );
+    assert.match(block, /prompt_record\.schema_hash is distinct from/u);
+    assert.match(block, /prompt_record\.output_schema_json::text/u);
+    assert.match(block, /prompt_record\.prompt_template/u);
+    assert.match(
+      block,
+      new RegExp(
+        `The reviewed ${activation.human} V2 prompt conflicts\\.`,
+        "u",
+      ),
+    );
+    // Both rows are locked together, a retired version 2 and a third active version
+    // are refused, and a version 2 that is already active is left alone.
+    assert.match(
+      block,
+      /where prompt_row\.id in \(previous_prompt_id, prompt_id\)\s+order by prompt_row\.id\s+for update;/u,
+    );
+    assert.match(block, /prompt_record\.retired_at is not null/u);
+    assert.match(
+      block,
+      /prompt_row\.id not in \(previous_prompt_id, prompt_id\)\s+and prompt_row\.activated_at is not null\s+and prompt_row\.retired_at is null/u,
+    );
+    assert.match(
+      block,
+      /if prompt_record\.activated_at is not null then\s+return;\s+end if;/u,
+    );
+    // Version 1 is retired only where it is active, because a row that was never
+    // activated cannot be retired, and only lifecycle columns move.
+    assert.match(
+      block,
+      /if previous_record\.activated_at is not null\s+and previous_record\.retired_at is null\s+then\s+update app\.ai_prompt_versions as prompt_row\s+set retired_at = pg_catalog\.transaction_timestamp\(\)\s+where prompt_row\.id = previous_prompt_id;/u,
+    );
+    assert.match(
+      block,
+      /set activated_at = pg_catalog\.transaction_timestamp\(\)\s+where prompt_row\.id = prompt_id;/u,
+    );
+    assert.equal(block.match(/update app\.ai_prompt_versions/gu)?.length, 2);
+  });
+
+  test(`${activation.capability} version 2 pgTAP suite runs the migration's activation block unchanged`, () => {
+    // The suite's refusal cases run this exact text, so a changed migration cannot
+    // leave them proving an older block.
+    assert.ok(
+      readSupabase("tests", feedbackActivationSuite).includes(
+        `insert into activation_block values ('${activation.capability}', $block$${blockOf()}$block$);`,
+      ),
+    );
+  });
+}
+
+test("the feedback prompts activation is data only and keeps the ledger floor", () => {
+  const migration = readSupabase("migrations", feedbackActivationFile);
+  assert.match(
+    migration,
+    new RegExp(
+      `values \\('20261123132103', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      "u",
+    ),
+  );
+  assert.ok(feedbackActivationFile.startsWith("20261123132103"));
+  assert.equal(MAX_SCHEMA_REVISION, "20261123132103");
+  assert.doesNotMatch(
+    migration.replace(/^--.*$/gmu, ""),
+    /create (?:or replace )?function|grant |alter table|insert into app\.ai_prompt_versions/iu,
+  );
+});
+
+test("the feedback prompts activation follows the seed and the doors that read the active version", () => {
+  assert.ok(
+    "20261122031757_autonomous_sourcing_feedback_prompts.sql" <
+      feedbackActivationFile,
+  );
+  const migration = readSupabase("migrations", feedbackActivationFile);
+  assert.match(
+    migration,
+    /private\.autonomous_sourcing_prompt_reads_feedback\(text\)/u,
+  );
+  assert.match(
+    migration,
+    /private\.begin_autonomous_sourcing_persona_v2\(uuid,uuid,uuid\)/u,
+  );
+  assert.match(
+    migration,
+    /private\.begin_autonomous_sourcing_target_list_research_v2\(uuid,uuid\)/u,
+  );
 });
 
 const feedbackSeedFile =
