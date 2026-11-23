@@ -8,9 +8,11 @@ switch, the target list and the policy row are in [autonomous-sourcing.md](auton
 The tracking runs from existing doors. The headcount backfill doors and the daily snapshot doors call the
 spend doors, as described in [market-headcount-backfill.md](market-headcount-backfill.md) and
 [market-company-snapshots.md](market-company-snapshots.md). Only the backfill function, once a release operator
-has confirmed a request, and the daily refresh functions, behind `MARKET_REFRESH_ENABLED`, call them, through
+has confirmed a request, and the daily refresh and news research functions, behind `MARKET_REFRESH_ENABLED`, call them, through
 their repositories. The daily door calls the dormancy pass. The daily function also evaluates every company's
-signals and openness score, as described in [market-openness-score.md](market-openness-score.md). No other
+signals and openness score, as described in [market-openness-score.md](market-openness-score.md). The daily news
+research function queues one task for each industry and top company and stores sourced news signals, as described in
+[market-news-research.md](market-news-research.md). No other
 TypeScript code, Inngest function, adapter or screen calls the tracking or spend doors, and none reads these tables.
 
 ## Flow

@@ -140,6 +140,10 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `market_dormant_after_days`               | `90`                     |
 | `market_backfill_daily_limit_micro_usd`   | `40000000`               |
 | `market_signal_rules_json`                | the default signal rules |
+| `market_news_industry_limit`              | `10`                     |
+| `market_news_lookback_days`               | `90`                     |
+| `market_news_dedupe_days`                 | `14`                     |
+| `market_news_confirmations_per_task`      | `5`                      |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -173,7 +177,11 @@ headcount backfill may hold and spend in one UTC day, a share of the cap. A chec
 cap binds as well. See [market-headcount-backfill.md](market-headcount-backfill.md). `market_signal_rules_json`
 holds the fade months of the ten market signal kinds, the weights, the grace days and the thresholds of the
 three data rules. A check validates its shape and the domain is the only reader of the numbers. See
-[market-openness-score.md](market-openness-score.md).
+[market-openness-score.md](market-openness-score.md). The four `market_news_` columns were added with a default,
+which leaves the row immutable. They set how many industries the daily news research covers (0 to 100, and 0
+turns industry research off), how many days back it reads (1 to 730), how many days either side of a stored news
+signal make a same-kind event a repeat (0 to 90), and how many strong events for untracked companies one task
+may confirm (0 to 20). See [market-news-research.md](market-news-research.md).
 
 Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
 returns the highest version and raises `55000` when none exists. It is a helper

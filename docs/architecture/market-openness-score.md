@@ -49,8 +49,8 @@ in the domain.
 
 ## Kinds
 
-There are ten kinds. Three are data rules over stored figures. Seven come from news research, which a later
-change writes, and each fades.
+There are ten kinds. Three are data rules over stored figures. Seven come from news research, which
+[market-news-research.md](market-news-research.md) writes, and each fades.
 
 | Kind                  | Origin        | Default fade in months  |
 | --------------------- | ------------- | ----------------------- |
@@ -141,9 +141,11 @@ read, an apply against the dormancy pass and an apply against the record of an a
 
 ## Known gaps
 
-- No door writes a news signal yet. The seven news kinds have columns and a fade, and nothing records one.
-- `listed_on` is written by no door yet, so stalled funding sees a listed company only when a later change
-  records the listing. A company that listed without a later round showing in Exa can still read as stalled.
+- A news signal is written only by the news research record door, and none exists until the research prompt is
+  activated.
+- `listed_on` is written only by the news research record door, once and never overwritten, so stalled funding
+  sees a listed company only after a news answer names its listing day. A company that listed without one can
+  still read as stalled.
 - The vesting rule needs about 4.5 years of Crustdata history. A company with less comes out unknown, and the
   daily function reports how many.
 - A fade change reaches the signals at the next daily evaluation, up to a day later.

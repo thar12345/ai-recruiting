@@ -142,7 +142,8 @@ unique `(job_type, idempotency_key, attempt_number)`, `heartbeat_at`, `error_cod
 and `correlation_id`. Claim token and lease columns are paired by a check.
 Terminal status coincides with `completed_at`.
 `refresh_bucket` is the period a refresh job is for: the first day of a month for a Company Brain refresh and
-the UTC day for a market company lookup, which has a unique job per company and bucket.
+the UTC day for a market company lookup, which has a unique job per company and bucket, and for a market news
+research task.
 
 Lifecycle, as implemented for Company Brain in
 `packages/application/src/company-brain-generation.ts`:
