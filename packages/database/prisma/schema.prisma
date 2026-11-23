@@ -838,6 +838,10 @@ model autonomous_sourcing_policy_versions {
   market_news_lookback_days                  Int                                          @default(90) @db.SmallInt
   market_news_dedupe_days                    Int                                          @default(14) @db.SmallInt
   market_news_confirmations_per_task         Int                                          @default(5) @db.SmallInt
+  market_targets_per_cycle                   Int                                          @default(5) @db.SmallInt
+  market_targets_max                         Int                                          @default(30) @db.SmallInt
+  market_fit_min_headcount                   Int                                          @default(200)
+  market_fit_headcount_max_age_days          Int                                          @default(30) @db.SmallInt
   autonomous_sourcing_cycles                 autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions      autonomous_sourcing_learning_versions[]
@@ -993,6 +997,7 @@ model autonomous_sourcing_searches {
   cost_reported                                                                                                                                Boolean?
   returned_count                                                                                                                               Int?
   drop_counts_json                                                                                                                             Json?
+  market_signal_kinds                                                                                                                          String[]
   autonomous_sourcing_results                                                                                                                  autonomous_sourcing_results[]
   autonomous_sourcing_cycles                                                                                                                   autonomous_sourcing_cycles           @relation(fields: [cycle_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_searches_cycle_fkey")
   autonomous_sourcing_persona_versions_autonomous_sourcing_searches_persona_version_id_role_idToautonomous_sourcing_persona_versions           autonomous_sourcing_persona_versions @relation("autonomous_sourcing_searches_persona_version_id_role_idToautonomous_sourcing_persona_versions", fields: [persona_version_id, role_id], references: [id, role_id], onUpdate: NoAction, map: "autonomous_sourcing_searches_persona_role_fkey")
@@ -2740,43 +2745,46 @@ model mailbox_send_ledger {
 }
 
 model market_companies {
-  id                                  String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  exa_company_id                      String                               @unique(map: "market_companies_exa_company_key")
-  name                                String
-  domain                              String?
-  crust_company_id                    String?                              @unique(map: "market_companies_crust_company_key", where: raw("(crust_company_id IS NOT NULL)"))
-  industries                          String[]                             @default([])
-  latest_headcount                    Int?
-  latest_stage                        String?
-  latest_snapshot_on                  DateTime?                            @db.Date
-  entry_reason                        String
-  tracking_status                     String                               @default("tracked")
-  tracking_changed_at                 DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  quiet_since                         DateTime?                            @db.Date
-  backfill_status                     String                               @default("pending")
-  openness_score                      Int?
-  openness_scored_on                  DateTime?                            @db.Date
-  consecutive_misses                  Int                                  @default(0) @db.SmallInt
-  created_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  lock_version                        BigInt                               @default(0)
-  backfill_reason_code                String?
-  crust_match_confidence              Decimal?                             @db.Decimal(4, 3)
-  backfill_settled_at                 DateTime?                            @db.Timestamptz(6)
-  openness_policy_version_id          String?                              @db.Uuid
-  openness_rule_version               String?
-  listed_on                           DateTime?                            @db.Date
-  listed_on_source_url                String?
-  listed_on_ai_run_id                 String?                              @db.Uuid
-  ai_runs                             ai_runs?                             @relation(fields: [listed_on_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_ai_run_fkey")
-  autonomous_sourcing_policy_versions autonomous_sourcing_policy_versions? @relation(fields: [openness_policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_openness_policy_fkey")
-  market_company_snapshots            market_company_snapshots[]
-  market_headcount_backfill_fetches   market_headcount_backfill_fetches?
-  market_news_company_candidates      market_news_company_candidates[]
-  market_news_tasks                   market_news_tasks[]
-  market_refresh_spend_reservations   market_refresh_spend_reservations[]
-  market_signal_changes               market_signal_changes[]
-  market_signals                      market_signals[]
+  id                                                                    String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  exa_company_id                                                        String                               @unique(map: "market_companies_exa_company_key")
+  name                                                                  String
+  domain                                                                String?
+  crust_company_id                                                      String?                              @unique(map: "market_companies_crust_company_key", where: raw("(crust_company_id IS NOT NULL)"))
+  industries                                                            String[]                             @default([])
+  latest_headcount                                                      Int?
+  latest_stage                                                          String?
+  latest_snapshot_on                                                    DateTime?                            @db.Date
+  entry_reason                                                          String
+  tracking_status                                                       String                               @default("tracked")
+  tracking_changed_at                                                   DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  quiet_since                                                           DateTime?                            @db.Date
+  backfill_status                                                       String                               @default("pending")
+  openness_score                                                        Int?
+  openness_scored_on                                                    DateTime?                            @db.Date
+  consecutive_misses                                                    Int                                  @default(0) @db.SmallInt
+  created_at                                                            DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                            DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                                                          BigInt                               @default(0)
+  backfill_reason_code                                                  String?
+  crust_match_confidence                                                Decimal?                             @db.Decimal(4, 3)
+  backfill_settled_at                                                   DateTime?                            @db.Timestamptz(6)
+  openness_policy_version_id                                            String?                              @db.Uuid
+  openness_rule_version                                                 String?
+  listed_on                                                             DateTime?                            @db.Date
+  listed_on_source_url                                                  String?
+  listed_on_ai_run_id                                                   String?                              @db.Uuid
+  queue_first_signal_at                                                 DateTime?                            @db.Timestamptz(6)
+  queue_first_signal_id                                                 String?                              @db.Uuid
+  ai_runs                                                               ai_runs?                             @relation(fields: [listed_on_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_ai_run_fkey")
+  autonomous_sourcing_policy_versions                                   autonomous_sourcing_policy_versions? @relation(fields: [openness_policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_openness_policy_fkey")
+  market_signals_market_companies_queue_first_signal_idTomarket_signals market_signals?                      @relation("market_companies_queue_first_signal_idTomarket_signals", fields: [queue_first_signal_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_queue_first_signal_fkey")
+  market_company_snapshots                                              market_company_snapshots[]
+  market_headcount_backfill_fetches                                     market_headcount_backfill_fetches?
+  market_news_company_candidates                                        market_news_company_candidates[]
+  market_news_tasks                                                     market_news_tasks[]
+  market_refresh_spend_reservations                                     market_refresh_spend_reservations[]
+  market_signal_changes                                                 market_signal_changes[]
+  market_signals_market_signals_market_company_idTomarket_companies     market_signals[]                     @relation("market_signals_market_company_idTomarket_companies")
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
   @@schema("app")
@@ -3026,29 +3034,30 @@ model market_signal_changes {
 }
 
 model market_signals {
-  id                                  String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  market_company_id                   String                               @db.Uuid
-  kind                                String
-  origin                              String
-  strength                            String
-  occurred_on                         DateTime                             @db.Date
-  ended_on                            DateTime?                            @db.Date
-  last_confirmed_on                   DateTime?                            @db.Date
-  is_live                             Boolean                              @default(false)
-  source_url                          String?
-  evidence_json                       Json                                 @default("{}")
-  rule_version                        String?
-  policy_version_id                   String?                              @db.Uuid
-  ai_run_id                           String?                              @db.Uuid
-  dedupe_key                          String
-  created_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  lock_version                        BigInt                               @default(0)
-  market_news_company_candidates      market_news_company_candidates[]
-  market_signal_changes               market_signal_changes[]
-  ai_runs                             ai_runs?                             @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_signals_ai_run_fkey")
-  market_companies                    market_companies                     @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "market_signals_company_fkey")
-  autonomous_sourcing_policy_versions autonomous_sourcing_policy_versions? @relation(fields: [policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_signals_policy_fkey")
+  id                                                                      String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                                                       String                               @db.Uuid
+  kind                                                                    String
+  origin                                                                  String
+  strength                                                                String
+  occurred_on                                                             DateTime                             @db.Date
+  ended_on                                                                DateTime?                            @db.Date
+  last_confirmed_on                                                       DateTime?                            @db.Date
+  is_live                                                                 Boolean                              @default(false)
+  source_url                                                              String?
+  evidence_json                                                           Json                                 @default("{}")
+  rule_version                                                            String?
+  policy_version_id                                                       String?                              @db.Uuid
+  ai_run_id                                                               String?                              @db.Uuid
+  dedupe_key                                                              String
+  created_at                                                              DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                              DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                                                            BigInt                               @default(0)
+  market_companies_market_companies_queue_first_signal_idTomarket_signals market_companies[]                   @relation("market_companies_queue_first_signal_idTomarket_signals")
+  market_news_company_candidates                                          market_news_company_candidates[]
+  market_signal_changes                                                   market_signal_changes[]
+  ai_runs                                                                 ai_runs?                             @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_signals_ai_run_fkey")
+  market_companies_market_signals_market_company_idTomarket_companies     market_companies                     @relation("market_signals_market_company_idTomarket_companies", fields: [market_company_id], references: [id], onUpdate: NoAction, map: "market_signals_company_fkey")
+  autonomous_sourcing_policy_versions                                     autonomous_sourcing_policy_versions? @relation(fields: [policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_signals_policy_fkey")
 
   @@unique([id, market_company_id], map: "market_signals_company_key")
   @@unique([market_company_id, dedupe_key], map: "market_signals_dedupe_key")
