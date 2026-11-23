@@ -972,18 +972,25 @@ describe("schema compatibility", () => {
     // included, and no function, table or grant changes, so the ledger floor and both runtime
     // minimums stay and only the head moves.
     // Activating the reviewed learning prompt changes data only: one lifecycle timestamp on
-    // the row the learning prompt migration seeded inactive. Both minimum builds already
-    // reach everything the active row makes reachable. The worker at the news head carries
-    // the cron step that calls the enqueue door and the function and repository that call
-    // the claim, begin, record, complete, fail and dead-letter doors, all of which the
-    // learning runs head added below that minimum, and it takes the adapter from the
-    // OpenAI key alone. The web build at the activity head reads what a run leaves behind:
-    // agent versions and agent lines on the learnings page, learning runs and their costs
-    // in the activity read, and the waiting_for_learning answer of the start doors. A
-    // worker that predates the function never calls the enqueue door, so no run is queued
-    // for it. No function, table, column, check or grant changes and nothing is dropped,
-    // renamed, re-signed or tightened for a deployed writer, so the ledger floor and both
-    // runtime minimums stay and only the head moves.
+    // the row the learning prompt migration seeded inactive. Both minimum builds carry the
+    // code that handles a run. The worker at the news head has the cron step that calls the
+    // enqueue door and the function and repository that call the claim, begin, record,
+    // complete, fail and dead-letter doors, all of which the learning runs head added below
+    // that minimum, and it takes the adapter from the OpenAI key alone. The web build at the
+    // activity head reads what a run leaves behind: agent versions and agent lines on the
+    // learnings page, learning runs and their costs in the activity read, and the
+    // waiting_for_learning answer of the start doors. A worker that predates the function
+    // never calls the enqueue door, so no run is queued for it.
+    // One case is not covered by a build at the minimum. Its begin reader refuses a
+    // decision's target company name of more than 200 code points, which the table allows up
+    // to 300 and the begin door sends as stored; the reader was widened afterwards. If the
+    // migration is applied before the new worker is deployed, a run that holds such a name
+    // is interrupted and charged its reserve with no provider call, and its Role backs off
+    // for 6 hours. The release order, migrations and then runtimes, keeps that window short,
+    // and raising the worker minimum would only turn it into a readiness failure for a case
+    // that needs a long company name. No function, table, column, check or grant changes and
+    // nothing is dropped, renamed, re-signed or tightened for a deployed writer, so the
+    // ledger floor and both runtime minimums stay and only the head moves.
     expect(MAX_SCHEMA_REVISION).toBe("20261123161238");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
