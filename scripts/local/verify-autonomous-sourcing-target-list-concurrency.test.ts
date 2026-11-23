@@ -568,7 +568,7 @@ test("the lane races the market group after the market news research, each prove
     ],
     ["async function newsCleanup(", "async function activateNewsPrompt("],
     ["async function snapshotCleanup(", "async function snapshotCompany("],
-  ]) {
+  ] as const) {
     const cleanup = source.slice(source.indexOf(start), source.indexOf(end));
     const order = [
       "set queue_first_signal_at=null, queue_first_signal_id=null",
