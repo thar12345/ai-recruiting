@@ -278,7 +278,8 @@ export interface WorkflowsConfig
   readonly crustDataApiKey?: string;
   /**
    * `EXA_API_KEY` alone selects the Exa people and company search adapters;
-   * there is no separate gate. Unset, both answer `provider_not_configured`.
+   * they have no separate gate. Unset, both answer `provider_not_configured`.
+   * Only the daily market refresh also needs `MARKET_REFRESH_ENABLED`.
    */
   readonly exaApiKey?: string;
   /**
