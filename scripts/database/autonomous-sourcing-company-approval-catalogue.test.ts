@@ -150,7 +150,12 @@ test("the order's smoothed score is approved plus one over decided plus two, bes
   );
   assert.ok(
     sql.includes(
-      "ranked.group_rank nulls last,\n        ((ranked.approved_count + 1)::numeric / (ranked.decided_count + 2)) desc,\n        ranked.source_ordinal nulls last",
+      "ranked.group_rank nulls last,\n        ((ranked.approved_count + 1)::numeric / (ranked.decided_count + 2)) desc,\n",
     ),
+    "the approval score follows the group",
+  );
+  assert.ok(
+    sql.includes("ranked.source_ordinal nulls last, ranked.target_id)"),
+    "and the position in the group and the id come last",
   );
 });

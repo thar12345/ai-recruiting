@@ -1217,13 +1217,13 @@ test("the market news research activation follows the migration that adds its do
   assert.match(migration, /private\.begin_market_news_research\(uuid,uuid\)/u);
 });
 
-test("the learning activation is data only, keeps the ledger floor and is the head", () => {
+test("the learning activation is data only, keeps the ledger floor and is not newer than the head", () => {
   const learning = autonomousActivations[4];
   const migration = readFileSync(
     new URL(`../../supabase/migrations/${learning.file}`, import.meta.url),
     "utf8",
   );
-  assert.equal(MAX_SCHEMA_REVISION, learning.revision);
+  assert.ok(learning.revision <= MAX_SCHEMA_REVISION);
   assert.doesNotMatch(
     migration.replace(/^--.*$/gmu, ""),
     /create (?:or replace )?function|grant |alter table|insert into app\.ai_prompt_versions|retired_at =/iu,
