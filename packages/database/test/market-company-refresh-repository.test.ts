@@ -524,7 +524,7 @@ describe("complete", () => {
       command({ costMicroUsd: -1 }),
       command({ costMicroUsd: 1_000_000_001 }),
       command({ costReported: null as never }),
-      command({ errorCode: "lookup_interrupted" }),
+      command({ errorCode: "lookup_interrupted" as never }),
       command({ errorCode: "elsewhere" as never }),
       { ...command(), claimToken: "nope" },
       { ...command(), jobRunId: "nope" },
