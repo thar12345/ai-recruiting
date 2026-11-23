@@ -137,6 +137,7 @@ Maintenance and operator workflows, all manual:
 | `bootstrap-production-member.yml`                                                | Create the first production Member with `pnpm members:bootstrap`.                                                                                   |
 | `chat-rollout-production.yml`                                                    | Count rows, enroll or withdraw pilot Members, or switch the chat for everyone, then count again and compare. The web no longer reads either switch. |
 | `scoped-sending-health.yml`                                                      | One bounded provider health read with fenced persistence.                                                                                           |
+| `market-headcount-backfill.yml`                                                  | Inspect, or confirm one bulk headcount backfill request, through `scripts/operators/market-headcount-backfill.ts`. Database only, no provider key.  |
 | `instantly-staging-maintenance.yml`                                              | Inspect, provision or archive pinned staging Instantly history while retaining the serving runtimes.                                                |
 
 ## Batched release flow

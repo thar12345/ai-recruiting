@@ -6,8 +6,9 @@ the policy's number of quiet days. A daily ledger caps what the market refresh m
 switch, the target list and the policy row are in [autonomous-sourcing.md](autonomous-sourcing.md).
 
 The tracking runs from existing doors. The headcount backfill doors call the spend doors, as described
-in [market-headcount-backfill.md](market-headcount-backfill.md). No TypeScript code, Inngest function,
-repository, adapter or screen calls any of them, and none reads these tables. No code calls the dormancy
+in [market-headcount-backfill.md](market-headcount-backfill.md). Only the backfill function calls them, through
+its repository, once a release operator has confirmed a request. No other TypeScript code, Inngest function,
+adapter or screen calls the tracking or spend doors, and none reads these tables. No code calls the dormancy
 pass.
 
 ## Flow
@@ -186,8 +187,9 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
 
 ## Known gaps
 
-- Only the headcount backfill doors call the reserve and the settle, and nothing calls those doors, so
-  no spend is made. No caller exists for the pass, so no company is judged quiet.
+- Only the headcount backfill doors call the reserve and the settle, and they run only for a request an
+  operator confirmed, so no spend is made before then. No caller exists for the pass, so no company is
+  judged quiet.
 - No score is written, so no company is live. Dormancy depends on Roles alone.
 - A run row that names a policy version added after the seed cannot be restored, because
   `app.autonomous_sourcing_policy_versions` is migration-recreated and a restore replays migrations

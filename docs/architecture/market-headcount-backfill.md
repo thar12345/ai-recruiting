@@ -6,13 +6,13 @@ companies tracked after the first bulk request. The market companies, the spend 
 row are in [market-signals.md](market-signals.md).
 
 `backfill-market-headcount-v1` calls the worker doors through the database repository and the Crustdata
-adapter. No script calls the operator door, so no request is confirmed, the daily door queues nothing, and
-no company is identified or paid for until one is.
+adapter. `scripts/operators/market-headcount-backfill.ts` calls the operator door. Until an operator confirms
+a request, the daily door queues nothing and no company is identified or paid for.
 
 ## Flow
 
-1. The operator inspects. `private.prepare_market_headcount_backfill` counts the pending tracked companies,
-   prices them at the current policy and writes nothing.
+1. The operator inspects with the script. `private.prepare_market_headcount_backfill` counts the pending
+   tracked companies, prices them at the current policy and writes nothing.
 2. The operator confirms with the inspected count, a credit ceiling and a key. The door writes the
    request, its job run, the `provena/market-headcount.backfill.requested.v1` event and an audit row in
    one transaction.
@@ -43,6 +43,8 @@ no company is identified or paid for until one is.
 | Step and ports    | `packages/application/src/market-headcount-backfill.ts`               |
 | Crustdata adapter | `packages/integrations/src/crust/market-headcount-history.ts`         |
 | Repository        | `packages/database/src/market-headcount-backfill-repository.ts`       |
+| Operator script   | `scripts/operators/market-headcount-backfill.ts`                      |
+| Operator workflow | `.github/workflows/market-headcount-backfill.yml`                     |
 | Function          | `apps/workflows/src/inngest/backfill-market-headcount.ts`             |
 | Adapter selection | `apps/workflows/src/lib/market-headcount-history.ts`                  |
 | Provider fake     | `packages/testkit/src/market-headcount-history-fake.ts`               |
@@ -206,6 +208,26 @@ Every function is `security definer` with an empty search path. A worker door fe
 and a live lease, and a stale claim answers `stale` and writes nothing. The operator door checks the active
 Member pair first, then validates, and records a refusal after the key on its idempotency row.
 
+## The operator path
+
+`scripts/operators/market-headcount-backfill.ts` is the only caller of `private.prepare_market_headcount_backfill`.
+It assumes `provena_release_operator` with `set local role` and reads one request file of at most 4 KiB with
+exact keys, checked before any database is reached.
+
+- `inspect` takes the Member pair and runs read only, always rolled back. It answers the company count, the
+  projected credits and dollars, the companies a day fits, the days that takes, the count of `uncertain`
+  companies and the ids of the first hundred of them by Exa company id. This is the only way an `uncertain`
+  company reaches an operator. No operator task is raised and no mode retries one.
+- `confirm` adds `expectedCompanyCount` (1 to 10,000), `creditCeiling` (1 to 20,000 whole credits),
+  `idempotencyKey` and `correlationId`. It commits whatever the door answered, so a refusal that follows the key
+  answers the same on a repeat. A repeat of a confirmed key answers `replayed` with the same request, job and
+  event ids.
+- The script checks the receipt against the one shape its outcome has before it commits or prints, and prints ids,
+  codes and counts only. The exit code is 0 for `inspected`, `created` and `replayed` and 1 otherwise.
+- `.github/workflows/market-headcount-backfill.yml` is manual. It requires a release candidate whose CI and
+  Database runs succeeded and the typed production project ref, shares the release lane, holds `DIRECT_URL` as
+  its only secret and uploads no artifact.
+
 ## Locks
 
 Every worker door locks the request, then its job run. Where it needs the pacing gate it takes the gate next,
@@ -227,7 +249,6 @@ pass in both orders.
 
 ## Known gaps
 
-- No script calls the operator door, so a bulk request cannot be confirmed and the function has no job to run.
 - A company tracked before the first bulk request, or one that stayed pending after a transient failure, is
   covered only by a later bulk request.
 - A company that is dormant while a request runs is not covered, because the scope reads tracked companies.
