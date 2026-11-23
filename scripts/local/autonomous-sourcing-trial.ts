@@ -29,7 +29,7 @@ import { reviewedLocalPrompts } from "./ai-prompts.js";
 // One budgeted local target list build and the first cycle it opens, on one
 // synthetic Role, run against the prompts as the migrations leave them: version 2 of
 // the persona and target company prompts active, which read the Members' decisions
-// and learnings. The Role is seeded switched off under tight caps and then switched on
+// and learnings, and the learning prompt active, which writes the learnings. The Role is seeded switched off under tight caps and then switched on
 // from the web app by the synthetic Member, so the switch-on door, the outbox,
 // the workers and the provider adapters all run as they do in production: the
 // build asks the agent once, confirms each recommended company with one lookup,
@@ -38,10 +38,10 @@ import { reviewedLocalPrompts } from "./ai-prompts.js";
 // called. It never calls a provider and never prints a name, a reason, a profile,
 // a URL or a key.
 
-const confirmation = "--confirm-reviewed-pro-648" as const;
+const confirmation = "--confirm-reviewed-pro-647" as const;
 const failureMessage = "The autonomous sourcing trial did not complete.";
 const usageMessage =
-  "Usage: pnpm local:autonomous-sourcing:trial -- [preview] | seed --confirm-reviewed-pro-648 <commit> | report <cycle-id> | report-build <build-id>";
+  "Usage: pnpm local:autonomous-sourcing:trial -- [preview] | seed --confirm-reviewed-pro-647 <commit> | report <cycle-id> | report-build <build-id>";
 const commitPattern = /^[0-9a-f]{40}$/u;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -171,6 +171,8 @@ const expectedEffectTypes = Object.freeze([
   "provena/autonomous-sourcing-target-list.build.requested.v1",
   "run-autonomous-sourcing-cycle-v1",
   "build-autonomous-sourcing-target-list-v1",
+  "provena/autonomous-sourcing-learnings.update.requested.v1",
+  "update-autonomous-sourcing-learnings-v1",
 ]);
 
 /**
@@ -244,6 +246,7 @@ export interface TrialReserves {
   readonly exaLookupMicroUsd: number;
   readonly exaSearchMicroUsd: number;
   readonly judgeAttemptMicroUsd: number;
+  readonly learningAttemptMicroUsd: number;
   readonly personaAttemptMicroUsd: number;
 }
 
@@ -254,6 +257,7 @@ export interface TrialWorstCase {
   readonly cycleLookupsMicroUsd: number;
   readonly cycleMicroUsd: number;
   readonly judgeMicroUsd: number;
+  readonly learningMicroUsd: number;
   readonly personaMicroUsd: number;
   readonly searchesMicroUsd: number;
   readonly totalMicroUsd: number;
@@ -266,7 +270,8 @@ export interface TrialWorstCase {
  * cycle: one lookup and one search per company; every attempt of the persona and
  * the judge charged in full; the judge batches filled to their row cap. The
  * doors also hold the build and the cycle together under the Role-month cap.
- * Actual costs are read back from the database afterwards.
+ * The learning run the cycle's decisions may trigger: both attempts charged in
+ * full, counted against the same cap. Actual costs are read back from the database afterwards.
  */
 export function trialWorstCase(
   caps: TrialCaps,
@@ -286,6 +291,8 @@ export function trialWorstCase(
   );
   const judgeMicroUsd =
     batches * maximumAttemptsPerCall * reserves.judgeAttemptMicroUsd;
+  const learningMicroUsd =
+    maximumAttemptsPerCall * reserves.learningAttemptMicroUsd;
   const buildMicroUsd = agentMicroUsd + buildLookupsMicroUsd;
   const cycleMicroUsd =
     cycleLookupsMicroUsd + searchesMicroUsd + personaMicroUsd + judgeMicroUsd;
@@ -296,9 +303,10 @@ export function trialWorstCase(
     cycleLookupsMicroUsd,
     cycleMicroUsd,
     judgeMicroUsd,
+    learningMicroUsd,
     personaMicroUsd,
     searchesMicroUsd,
-    totalMicroUsd: buildMicroUsd + cycleMicroUsd,
+    totalMicroUsd: buildMicroUsd + cycleMicroUsd + learningMicroUsd,
   });
 }
 
@@ -421,6 +429,7 @@ const trialCapabilities = Object.freeze([
   "autonomous_sourcing_target_companies",
   "autonomous_sourcing_persona",
   "autonomous_sourcing_judgement",
+  "autonomous_sourcing_learning",
 ] as const);
 
 /** One blocker per capability that does not have exactly its pinned row active. */
@@ -1194,7 +1203,8 @@ export class PgTrialDatabase implements TrialDatabase {
            private.autonomous_sourcing_search_reserve_micro_usd($2::integer) as "exaSearch",
            private.autonomous_sourcing_build_reserve_micro_usd() as "agentBuild",
            private.autonomous_sourcing_persona_reserve_micro_usd() as "persona",
-           private.autonomous_sourcing_judgement_reserve_micro_usd() as "judge"`,
+           private.autonomous_sourcing_judgement_reserve_micro_usd() as "judge",
+           private.autonomous_sourcing_learning_reserve_micro_usd() as "learning"`,
         [trialPolicyReason, trialCaps.profilesPerCompany],
       );
       if (counts === undefined) throw new Error("invalid_report_value");
@@ -1210,6 +1220,7 @@ export class PgTrialDatabase implements TrialDatabase {
           exaLookupMicroUsd: integer(counts.exaLookup),
           exaSearchMicroUsd: integer(counts.exaSearch),
           judgeAttemptMicroUsd: integer(counts.judge),
+          learningAttemptMicroUsd: integer(counts.learning),
           personaAttemptMicroUsd: integer(counts.persona),
         }),
         revision: optionalText(revision?.revision),

@@ -51,6 +51,7 @@ const reserves: TrialReserves = {
   exaLookupMicroUsd: 7_000,
   exaSearchMicroUsd: 7_000,
   judgeAttemptMicroUsd: 200_000,
+  learningAttemptMicroUsd: 250_000,
   personaAttemptMicroUsd: 50_000,
 };
 
@@ -62,11 +63,11 @@ test("preview is the default and only seed and report take arguments", () => {
   });
   assert.equal(parseTrialArguments(["preview", "extra"]), null);
   assert.deepEqual(
-    parseTrialArguments(["seed", "--confirm-reviewed-pro-648", sha]),
+    parseTrialArguments(["seed", "--confirm-reviewed-pro-647", sha]),
     { command: "seed", commit: sha },
   );
   assert.deepEqual(
-    parseTrialArguments(["--", "seed", "--confirm-reviewed-pro-648", sha]),
+    parseTrialArguments(["--", "seed", "--confirm-reviewed-pro-647", sha]),
     { command: "seed", commit: sha },
   );
   assert.deepEqual(parseTrialArguments(["report", cycleId]), {
@@ -79,16 +80,17 @@ test("preview is the default and only seed and report take arguments", () => {
   });
 });
 
-test("seed needs the PRO-648 confirmation and a full lowercase commit, and report a UUID", () => {
+test("seed needs the PRO-647 confirmation and a full lowercase commit, and report a UUID", () => {
   for (const refused of [
     ["seed"],
     ["seed", sha],
     ["seed", "--confirm-reviewed-local", sha],
-    ["seed", "--confirm-reviewed-pro-648"],
-    ["seed", "--confirm-reviewed-pro-648", sha.slice(0, 39)],
-    ["seed", "--confirm-reviewed-pro-648", sha.toUpperCase()],
-    ["seed", "--confirm-reviewed-pro-648", `${sha}0`],
-    ["seed", "--confirm-reviewed-pro-648", sha, "extra"],
+    ["seed", "--confirm-reviewed-pro-647"],
+    ["seed", "--confirm-reviewed-pro-647", sha.slice(0, 39)],
+    ["seed", "--confirm-reviewed-pro-647", sha.toUpperCase()],
+    ["seed", "--confirm-reviewed-pro-647", `${sha}0`],
+    ["seed", "--confirm-reviewed-pro-647", sha, "extra"],
+    ["seed", "--confirm-reviewed-pro-648", sha],
     ["seed", "--confirm-reviewed-pro-644", sha],
     ["seed", "--confirm-reviewed-pro-638", sha],
     ["report"],
@@ -98,7 +100,7 @@ test("seed needs the PRO-648 confirmation and a full lowercase commit, and repor
     ["report-build", "not-a-uuid"],
     ["report-build", buildId, "extra"],
     ["activate"],
-    ["--confirm-reviewed-pro-648", sha],
+    ["--confirm-reviewed-pro-647", sha],
   ])
     assert.equal(parseTrialArguments(refused), null, refused.join(" "));
 });
@@ -114,7 +116,7 @@ test("the trial caps keep the worst case under the cycle cap, the Role-month cap
   // The build: the agent at its reserve and one lookup for each of the most
   // companies it may propose. The cycle: two lookups and two searches, four
   // persona attempts and, with ten profiles in batches of eight, four judge
-  // attempts, each at its reserve.
+  // attempts, each at its reserve. The learning run: two attempts at its reserve.
   assert.equal(maximumBuildLookups, 40);
   assert.deepEqual(worstCase, {
     agentMicroUsd: 500_000,
@@ -123,9 +125,10 @@ test("the trial caps keep the worst case under the cycle cap, the Role-month cap
     cycleLookupsMicroUsd: 14_000,
     cycleMicroUsd: 1_028_000,
     judgeMicroUsd: 800_000,
+    learningMicroUsd: 500_000,
     personaMicroUsd: 200_000,
     searchesMicroUsd: 14_000,
-    totalMicroUsd: 1_808_000,
+    totalMicroUsd: 2_308_000,
   });
   assert.equal(judgementBatchRowCap, 8);
   assert.ok(worstCase.cycleMicroUsd < trialCaps.cycleCapMicroUsd);
@@ -255,6 +258,7 @@ function activePromptRows(): PromptSnapshot[] {
     "autonomous_sourcing_target_companies",
     "autonomous_sourcing_persona",
     "autonomous_sourcing_judgement",
+    "autonomous_sourcing_learning",
   ].map((capability) => {
     const pin = reviewedLocalPrompts.find(
       (prompt) => prompt.capability === capability,
@@ -273,22 +277,65 @@ function activePromptRows(): PromptSnapshot[] {
 
 test("exactly the pinned row of each prompt must be active", () => {
   assert.deepEqual(promptBlockers(activePromptRows()), []);
-  const [targetCompanies, persona, judgement] = activePromptRows() as [
-    PromptSnapshot,
-    PromptSnapshot,
-    PromptSnapshot,
-  ];
-  assert.deepEqual(promptBlockers([persona, judgement]), [
+  const [targetCompanies, persona, judgement, learning] =
+    activePromptRows() as [
+      PromptSnapshot,
+      PromptSnapshot,
+      PromptSnapshot,
+      PromptSnapshot,
+    ];
+  assert.deepEqual(promptBlockers([persona, judgement, learning]), [
     "autonomous_sourcing_target_companies_prompt_not_active",
   ]);
-  assert.deepEqual(promptBlockers([targetCompanies, judgement]), [
+  assert.deepEqual(promptBlockers([targetCompanies, judgement, learning]), [
     "autonomous_sourcing_persona_prompt_not_active",
   ]);
+  assert.deepEqual(promptBlockers([targetCompanies, persona, judgement]), [
+    "autonomous_sourcing_learning_prompt_not_active",
+  ]);
+  assert.deepEqual(
+    promptBlockers([
+      targetCompanies,
+      persona,
+      judgement,
+      { ...learning, lifecycle: "inactive" },
+    ]),
+    ["autonomous_sourcing_learning_prompt_not_active"],
+  );
+  assert.deepEqual(
+    promptBlockers([
+      targetCompanies,
+      persona,
+      judgement,
+      { ...learning, lifecycle: "retired" },
+    ]),
+    ["autonomous_sourcing_learning_prompt_not_active"],
+  );
+  assert.deepEqual(
+    promptBlockers([
+      targetCompanies,
+      persona,
+      judgement,
+      learning,
+      { ...learning, id: "a9000000-0000-4000-8000-000000000f03" },
+    ]),
+    ["autonomous_sourcing_learning_prompt_not_active"],
+  );
+  assert.deepEqual(
+    promptBlockers([
+      targetCompanies,
+      persona,
+      judgement,
+      { ...learning, templateHash: "0".repeat(64) },
+    ]),
+    ["autonomous_sourcing_learning_prompt_not_active"],
+  );
   assert.deepEqual(
     promptBlockers([
       { ...targetCompanies, lifecycle: "inactive" },
       persona,
       judgement,
+      learning,
     ]),
     ["autonomous_sourcing_target_companies_prompt_not_active"],
   );
@@ -297,6 +344,7 @@ test("exactly the pinned row of each prompt must be active", () => {
       targetCompanies,
       persona,
       { ...judgement, lifecycle: "retired" },
+      learning,
     ]),
     ["autonomous_sourcing_judgement_prompt_not_active"],
   );
@@ -305,6 +353,7 @@ test("exactly the pinned row of each prompt must be active", () => {
       targetCompanies,
       persona,
       judgement,
+      learning,
       { ...targetCompanies, id: "a8000000-0000-4000-8000-000000000f03" },
     ]),
     ["autonomous_sourcing_target_companies_prompt_not_active"],
@@ -314,6 +363,7 @@ test("exactly the pinned row of each prompt must be active", () => {
       { ...targetCompanies, templateHash: "0".repeat(64) },
       persona,
       judgement,
+      learning,
     ]),
     ["autonomous_sourcing_target_companies_prompt_not_active"],
   );
@@ -322,6 +372,7 @@ test("exactly the pinned row of each prompt must be active", () => {
       targetCompanies,
       { ...persona, schemaJsonHash: "0".repeat(64) },
       judgement,
+      learning,
     ]),
     ["autonomous_sourcing_persona_prompt_not_active"],
   );
@@ -330,6 +381,7 @@ test("exactly the pinned row of each prompt must be active", () => {
       { ...targetCompanies, model: "gpt-5.6-luna" },
       persona,
       judgement,
+      learning,
     ]),
     ["autonomous_sourcing_target_companies_prompt_not_active"],
   );
@@ -563,6 +615,27 @@ test("the report reconciles the cycle cost with its parts and flags other side e
     "provena/slack.notify.v1",
   ]);
   assert.equal(other.cycle.ranUnderTrialPolicy, false);
+});
+
+test("the learning run's event and job are expected side effects", () => {
+  const report = projectTrialReport(
+    rawReport({
+      effects: [
+        ...rawReport().effects,
+        {
+          count: 1,
+          kind: "outbox",
+          type: "provena/autonomous-sourcing-learnings.update.requested.v1",
+        },
+        {
+          count: 1,
+          kind: "job",
+          type: "update-autonomous-sourcing-learnings-v1",
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(report.totals.unexpectedSideEffectTypes, []);
 });
 
 test("the report refuses rows it cannot read", () => {
@@ -1047,7 +1120,7 @@ test("a clean stack previews with no blocker, the caps and the worst case", asyn
   assert.deepEqual(preview.blockers, []);
   assert.equal(preview.commit, sha);
   assert.deepEqual(preview.caps, trialCaps);
-  assert.equal(preview.worstCase.totalMicroUsd, 1_808_000);
+  assert.equal(preview.worstCase.totalMicroUsd, 2_308_000);
   assert.equal(preview.ownerBudgetMicroUsd, 10_000_000);
   assert.equal(preview.readiness, "not_running");
   assert.equal(preview.schemaRevision, MAX_SCHEMA_REVISION);
@@ -1083,6 +1156,16 @@ test("preview names a blocker for each unsafe condition", async () => {
         snapshot: snapshot({
           prompts: activePromptRows().filter(
             (row) => row.capability !== "autonomous_sourcing_target_companies",
+          ),
+        }),
+      },
+    ],
+    [
+      "autonomous_sourcing_learning_prompt_not_active",
+      {
+        snapshot: snapshot({
+          prompts: activePromptRows().filter(
+            (row) => row.capability !== "autonomous_sourcing_learning",
           ),
         }),
       },
@@ -1286,7 +1369,7 @@ test("the command line prints JSON on success and a fixed cause on failure", asy
 
   assert.equal(
     await runAutonomousSourcingTrialCli(
-      ["seed", "--confirm-reviewed-pro-648", sha],
+      ["seed", "--confirm-reviewed-pro-647", sha],
       harness().dependencies,
       write,
       writeError,
