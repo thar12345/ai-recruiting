@@ -13,7 +13,10 @@ import {
   createAutonomousSourcingCompaniesFixture,
   type AutonomousSourcingCompaniesFixture,
 } from "./autonomous-sourcing-cycle-fixture";
-import type { AutonomousSourcingRole } from "./autonomous-sourcing-fixture";
+import {
+  insertMarketTarget,
+  type AutonomousSourcingRole,
+} from "./autonomous-sourcing-fixture";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
 
@@ -232,6 +235,50 @@ test.describe("the Companies section of a Role", () => {
       await expectNoOverflow(page);
       await expectNoAccessibilityViolations({
         attachmentName: `autonomous-sourcing-companies-phone-${width}`,
+        page,
+        testInfo,
+      });
+    });
+  }
+
+  for (const width of [320, 390, 1280]) {
+    test(`shows a market company and why it was added at ${String(width)}px`, async ({
+      fixture,
+      page,
+    }, testInfo) => {
+      await insertMarketTarget(fixture.noCycleRole.roleId, {
+        domain: "marketco.example.test",
+        name: "Quartz Market Synthetic",
+        reason: "Software, Fintech",
+      });
+      await page.setViewportSize({ width, height: 700 });
+      await openCompanies(page, fixture.noCycleRole);
+
+      await expect(rows(page)).toHaveCount(1);
+      const row = rows(page).nth(0);
+      await expect(row.getByRole("cell").nth(1)).toContainText(
+        "Quartz Market Synthetic",
+      );
+      await expect(row.getByRole("cell").nth(2)).toHaveText(
+        companies.groups.market,
+      );
+      // The reason is a sentence, so no meaning rests on the group badge or on colour.
+      await expect(row.getByRole("cell").nth(3)).toHaveText(
+        companies.marketReason.replace("{reason}", "Software, Fintech"),
+      );
+      await expect(row.getByRole("cell").nth(4)).toContainText(
+        companies.status.notSearched,
+      );
+      await expectNoOverflow(page);
+      await testInfo.attach(
+        `autonomous-sourcing-market-reason-${String(width)}`,
+        {
+          body: await list(page).screenshot(),
+          contentType: "image/png",
+        },
+      );
+      await expectNoAccessibilityViolations({
+        attachmentName: `autonomous-sourcing-market-reason-${String(width)}`,
         page,
         testInfo,
       });

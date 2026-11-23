@@ -213,6 +213,33 @@ export async function createAutonomousSourcingFixture(
   });
 }
 
+/**
+ * A queued company the market group added to a Role's list, with the one market source the
+ * claim writes for it: the industries the company shares with the Role's companies. Written
+ * directly, as the other rows of the list are, so a browser story can read the reason a Member
+ * sees without a market company, a signal or a cycle behind it.
+ */
+export async function insertMarketTarget(
+  roleId: string,
+  target: Readonly<{ domain: string | null; name: string; reason: string }>,
+): Promise<void> {
+  await withMigrator(async (owner) => {
+    const targetId = randomUUID();
+    await owner.query(
+      `insert into app.autonomous_sourcing_target_companies (
+         id, role_id, provider, provider_company_id, name, domain, source_group, status
+       ) values ($1::uuid, $2::uuid, 'exa', $3::text, $4::text, $5::text, 'market', 'queued')`,
+      [targetId, roleId, `e2e-market-${targetId}`, target.name, target.domain],
+    );
+    await owner.query(
+      `insert into app.autonomous_sourcing_target_company_sources (
+         role_id, target_company_id, source_group, reason, ordinal
+       ) values ($1::uuid, $2::uuid, 'market', $3::text, 1)`,
+      [roleId, targetId, target.reason],
+    );
+  });
+}
+
 /** The Role Brain stays current but is no longer the approved version. */
 export async function withdrawRoleBrainApproval(roleId: string): Promise<void> {
   await withMigrator(async (owner) => {
