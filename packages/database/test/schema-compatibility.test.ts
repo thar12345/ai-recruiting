@@ -991,7 +991,18 @@ describe("schema compatibility", () => {
     // that needs a long company name. No function, table, column, check or grant changes and
     // nothing is dropped, renamed, re-signed or tightened for a deployed writer, so the
     // ledger floor and both runtime minimums stay and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123161238");
+    // The market group changes no door a deployed build calls by a shape it reads. The claim
+    // that opens a cycle, the cycle blocker, the exhaustion check, the signals apply door and the
+    // search dispatch door keep their signatures, result shapes and outcomes, and the order
+    // helper returns the same two columns. A market company a claim adds is a queued target with
+    // a market source, a group every decoder of the Companies list and the review card already
+    // knew. The four policy numbers, the stamp on a market company and the snapshot on a search
+    // are defaulted or nullable columns no deployed door lists or returns, and the eight helpers
+    // are called by nothing deployed. A deployed worker at its minimum therefore runs every
+    // cycle as it did, the new claim adding companies it reads like any other, and neither
+    // runtime calls a door that exists only here, so the ledger floor and both runtime minimums
+    // stay and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123191615");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
