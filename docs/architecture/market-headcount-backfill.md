@@ -59,7 +59,7 @@ differs from a list in the domain file.
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
 | `app.market_headcount_backfill_requests` | One request: its kind, the expected count, the credit ceiling, the credits committed and reported, and the run counters. | `queued`, `running`, `waiting_for_cap`, `completed`, `ceiling_reached`, `failed`        |
 | `app.market_headcount_backfill_fetches`  | One row per intent to pay for one company, written before the call, with its reservation.                                | `dispatching`, `completed`, `refused`, `failed`, `ambiguous`, `interrupted`, `not_sent` |
-| `app.market_company_headcount_points`    | One headcount a provider observed on a day, immutable, with its provider and its fetch.                                  | none                                                                                    |
+| `app.market_company_headcount_points`    | One headcount a provider observed on a day, immutable, with its provider and its source.                                 | none                                                                                    |
 
 - A request is `bulk` when an operator confirms it and `automatic` when the daily door queues it. A bulk
   request names its Member. An automatic one names none.
@@ -70,8 +70,10 @@ differs from a list in the domain file.
   fetches of the reported credits or, when none were reported, the credits held.
 - A fetch that was sent has a cost: the reported credits at the credit price rounded up, or the reserve when
   none were reported. A refused or unsent fetch costs nothing and releases its reservation.
-- A point is unique per company, provider and day, and `provider` is `crust`. Update and delete raise
-  `55000`. Its fetch and company are one composite foreign key, so a point belongs to the company of its fetch.
+- A point is unique per company, provider and day, and `provider` is `crust` or `exa`. Update and delete raise
+  `55000`. A `crust` point names its fetch and no snapshot, and its fetch and company are one composite foreign
+  key, so a point belongs to the company of its fetch. An `exa` point comes from a daily snapshot, as described in
+  [market-company-snapshots.md](market-company-snapshots.md).
 - `app.market_companies` gains `backfill_reason_code`, `crust_match_confidence` and `backfill_settled_at`,
   and its backfill status gains `uncertain`. A company that was paid for or may have been has a Crustdata id.
   An id and its confidence are set together, and the id is unique.

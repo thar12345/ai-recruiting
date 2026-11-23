@@ -5,11 +5,12 @@ company is tracked the moment Exa confirms it on such a Role's list and becomes 
 the policy's number of quiet days. A daily ledger caps what the market refresh may spend. The
 switch, the target list and the policy row are in [autonomous-sourcing.md](autonomous-sourcing.md).
 
-The tracking runs from existing doors. The headcount backfill doors call the spend doors, as described
-in [market-headcount-backfill.md](market-headcount-backfill.md). Only the backfill function calls them, through
-its repository, once a release operator has confirmed a request. No other TypeScript code, Inngest function,
-adapter or screen calls the tracking or spend doors, and none reads these tables. No code calls the dormancy
-pass.
+The tracking runs from existing doors. The headcount backfill doors and the daily snapshot doors call the
+spend doors, as described in [market-headcount-backfill.md](market-headcount-backfill.md) and
+[market-company-snapshots.md](market-company-snapshots.md). Only the backfill function, once a release operator
+has confirmed a request, and the daily refresh functions, behind `MARKET_REFRESH_ENABLED`, call them, through
+their repositories. The daily door calls the dormancy pass. No other TypeScript code, Inngest function, adapter
+or screen calls the tracking or spend doors, and none reads these tables.
 
 ## Flow
 
@@ -23,8 +24,8 @@ pass.
    calls `private.track_market_company` for each, in ascending Exa company id order.
 4. A caller reserves room under the day's cap with `private.reserve_market_refresh_spend` before a
    paid call, and settles the call with `private.settle_market_refresh_spend`.
-5. A caller runs `private.settle_market_company_tracking` once for the UTC day, inside its own
-   transaction.
+5. The daily snapshot door, `private.enqueue_market_data_refresh`, runs
+   `private.settle_market_company_tracking` once for the UTC day, inside its own transaction.
 
 ## Components
 
@@ -41,20 +42,20 @@ fails when a literal in the migration differs from a list in the domain file.
 
 ## Data
 
-| Table                                   | Purpose                                                                                                | Status                            |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------- |
-| `app.market_companies`                  | One row per Exa company id. The entry reason, the tracking state, the quiet day and the later columns. | `tracked`, `dormant`              |
-| `app.market_refresh_runs`               | One row per UTC day: the cap copied from the policy, what is held, what was spent, the pass counts.    | none                              |
-| `app.market_refresh_spend_reservations` | One row per paid call: its purpose, its key, its held price and its cost once settled.                 | `reserved`, `settled`, `not_sent` |
+| Table                                   | Purpose                                                                                                                             | Status                            |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `app.market_companies`                  | One row per Exa company id. The entry reason, the tracking state, the quiet day and the later columns.                              | `tracked`, `dormant`              |
+| `app.market_refresh_runs`               | One row per UTC day: the cap copied from the policy, what is held, what was spent, the pass counts and what the snapshot queue did. | none                              |
+| `app.market_refresh_spend_reservations` | One row per paid call: its purpose, its key, its held price and its cost once settled.                                              | `reserved`, `settled`, `not_sent` |
 
 - `exa_company_id` is unique and at most 64 characters, as on a target company. The name and the
   website carry the target table's checks, and a website is at most 253 characters.
 - The entry reason is `role_target`, `peer` or `news_event`. It is set on insert and never changed.
   Only `role_target` is written by any door.
 - The headcount backfill doors write `crust_company_id`, the industries, the backfill status, its reason
-  code, the match confidence and the settled time. The headcount, the stage, the snapshot day, the
-  openness score and the miss count are columns no door writes. The backfill status starts `pending`.
-  An openness score and its day are set together.
+  code, the match confidence and the settled time. The snapshot doors write the latest headcount, the latest
+  stage, the latest snapshot day and the miss count. No door writes the openness score. The backfill status
+  starts `pending`. An openness score and its day are set together.
 - A dormant row always has a quiet day.
 - A run row names the policy version it was created under. A reservation names its run row and
   optionally a market company. Both foreign keys restrict deletion.
@@ -149,6 +150,7 @@ crash. Closed outcomes: `settled`, `not_sent`, `unchanged`, `not_found`, `invali
 | -------------------------------------------------- | ------- | ------------------------------------------------------ |
 | `private.reserve_market_refresh_spend`             | worker  | Admit a paid call at its worst-case price.             |
 | `private.settle_market_refresh_spend`              | worker  | End a reservation with its cost, or release it unsent. |
+| `private.enqueue_market_data_refresh`              | worker  | Run the pass once a day and queue the day's lookups.   |
 | `private.autonomous_sourcing_market_targets`       | no role | The predicate above.                                   |
 | `private.track_market_company`                     | no role | Track one company.                                     |
 | `private.track_autonomous_sourcing_market_targets` | no role | Track the companies a Role points at, in order.        |
@@ -187,9 +189,9 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
 
 ## Known gaps
 
-- Only the headcount backfill doors call the reserve and the settle, and they run only for a request an
-  operator confirmed, so no spend is made before then. No caller exists for the pass, so no company is
-  judged quiet.
+- The reserve and the settle are called by the headcount backfill, for a request an operator confirmed, and by
+  the daily snapshot refresh, behind `MARKET_REFRESH_ENABLED`. With the gate off the pass does not run, so no
+  company is judged quiet.
 - No score is written, so no company is live. Dormancy depends on Roles alone.
 - A run row that names a policy version added after the seed cannot be restored, because
   `app.autonomous_sourcing_policy_versions` is migration-recreated and a restore replays migrations

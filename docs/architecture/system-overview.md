@@ -156,6 +156,9 @@ Gate names, all parsed as the exact string `1` in
 - `TRIAGE_INBOX_ENABLED`, `TRIAGE_CLASSIFIER_ENABLED`,
   `TRIAGE_REPLY_SEND_ENABLED`.
 - `SLACK_CLIENT_APPROVAL_ENABLED`.
+- `MARKET_REFRESH_ENABLED`, workflows only. With `EXA_API_KEY` it lets the daily market refresh queue and send
+  Exa company lookups, which spend money unattended. It is not in readiness. See
+  [market-company-snapshots.md](market-company-snapshots.md).
 - `SENDING_AUTHORITY_POLICY` with `SENDING_SCOPED_GRANT_ID`.
 - `EXA_SEARCH_AVAILABLE`, web only. The web cannot see `EXA_API_KEY`, so this
   flag opens the `exa_search` runtime gate in
