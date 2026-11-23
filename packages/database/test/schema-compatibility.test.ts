@@ -1002,8 +1002,21 @@ describe("schema compatibility", () => {
     // cycle as it did, the new claim adding companies it reads like any other, and neither
     // runtime calls a door that exists only here, so the ledger floor and both runtime minimums
     // stay and only the head moves.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123191615");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
+    // The market signal reads add four web doors, three that read the signals and one that sets
+    // a company's listing day, so the new web build calls doors that exist only here and its
+    // minimum moves to this revision: an older database fails its readiness, not a Member's
+    // click. No existing read door changes a key. The worker keeps its minimum because every
+    // object it calls keeps its signature, result shape and outcomes: the news record door is
+    // replaced in the same migration by a body that writes the new listing origin with the day,
+    // and no worker or other runtime writes a listing day any other way (no runtime holds a table
+    // privilege, and the record door is the only door that ever wrote one), so the origin check
+    // that pairs the day with its source is satisfied by every write a worker at its minimum can
+    // make. The input fingerprint keeps its text shape and now covers the origin, so an apply
+    // that a worker read before the migration is answered stale once, and the worker reads again
+    // as it does for any input that moved. The check it replaces is loosened for the rows that
+    // exist (every day was a news day and is backfilled), so the ledger floor stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123224907");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123224907");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
