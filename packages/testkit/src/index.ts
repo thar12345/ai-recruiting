@@ -253,3 +253,9 @@ export {
   type AutonomousSourcingProfileJudgeFakeScenario,
   type AutonomousTargetCompanyAgentFakeScenario,
 } from "./autonomous-sourcing-fakes.ts";
+export {
+  FakeMarketNewsResearch,
+  fakeMarketNewsAnswer,
+  type MarketNewsResearchFakeAnswer,
+  type MarketNewsResearchFakeScenario,
+} from "./market-signals-fakes.ts";
