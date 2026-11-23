@@ -8,6 +8,8 @@ import type {
   AutonomousSourcingTargetSourceGroup,
 } from "@provena/domain";
 
+import type { TargetMarketCellView } from "@/features/market-signals/market-signals-state";
+
 import type {
   AutonomousSourcingCompanyExclusionView,
   AutonomousSourcingExclusionSectionView,
@@ -95,6 +97,11 @@ export type AutonomousSourcingListedCompanyView = Readonly<{
    */
   addedByMember: boolean;
   status: AutonomousSourcingCompanyStatusView;
+  /**
+   * What the market shows of the company: its live signals with the score beside them, that no
+   * tracked market company matches it, or that the read failed. Read apart from the list.
+   */
+  market: TargetMarketCellView;
 }>;
 
 /**
@@ -186,6 +193,11 @@ export type AutonomousSourcingCompaniesView = Readonly<{
   exclusions: AutonomousSourcingExclusionSectionView;
   /** The latest build of the list and the Refresh button's state. */
   buildPanel: AutonomousSourcingTargetListBuildPanelView;
+  /**
+   * False when the market read failed, so the page says once that signals could not be loaded
+   * and each company draws none. The list is shown whole either way.
+   */
+  marketAvailable: boolean;
 }>;
 
 /** Unavailable is never drawn as an empty list: an honest empty list is a ready view with an empty key. */

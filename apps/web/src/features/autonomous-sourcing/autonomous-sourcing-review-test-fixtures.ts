@@ -107,10 +107,15 @@ export function cardView(
 ): AutonomousSourcingReviewCardView {
   return {
     antiPatterns: [],
-    foundBy: { companyName: "Aurora Pay", group: "mentioned" },
+    foundBy: {
+      companyName: "Aurora Pay",
+      group: "mentioned",
+      targetCompanyId: "00000000-0000-4000-8000-000000000501",
+    },
     fullName: "Zed Quillfeather",
     headline: "Builds payment platforms",
     linkedinUrl: "https://www.linkedin.com/in/zed",
+    market: { status: "untracked" },
     mustHaves: [
       {
         evidence: "Led card payment systems.",

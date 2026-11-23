@@ -5,6 +5,7 @@ import type {
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
   LoadAutonomousSourcingTargetListBuildPortResult,
+  LoadAutonomousSourcingTargetMarketSignalsPortResult,
 } from "@provena/application";
 import { describe, expect, it } from "vitest";
 
@@ -64,11 +65,16 @@ const noBuild: LoadAutonomousSourcingTargetListBuildPortResult = {
   outcome: "loaded",
   refresh: { allowed: true, blocker: null },
 };
+const noMarket: LoadAutonomousSourcingTargetMarketSignalsPortResult = {
+  companies: [],
+  outcome: "loaded",
+};
 const toAutonomousSourcingCompaniesView = (
   list: AutonomousSourcingTargetListView,
   exclusions: AutonomousSourcingExclusionsView = noExclusions,
   build: LoadAutonomousSourcingTargetListBuildPortResult | null = noBuild,
-) => projectCompaniesView(list, exclusions, build);
+  market: LoadAutonomousSourcingTargetMarketSignalsPortResult | null = noMarket,
+) => projectCompaniesView(list, exclusions, build, market);
 
 function build(
   overrides: Partial<AutonomousSourcingTargetListBuildView> = {},
@@ -190,6 +196,7 @@ describe("toAutonomousSourcingCompaniesView", () => {
       "emptyKey",
       "enabled",
       "exclusions",
+      "marketAvailable",
       "truncated",
     ]);
     expect(
@@ -837,4 +844,73 @@ describe("the build panel", () => {
       ).emptyKey,
     ).toBeNull();
   });
+});
+
+describe("the market of each company", () => {
+  const matchedMarket = {
+    liveSignalCount: 1,
+    marketCompanyId: id(901),
+    score: { opennessScore: 30, scoredOn: "2026-11-23", state: "current" },
+    signals: [
+      {
+        kind: "layoffs",
+        occurredOn: "2026-11-13",
+        origin: "news_research",
+        publisher: "news.example.test",
+        signalId: id(902),
+        sourceUrl: "https://news.example.test/story",
+        strength: "high",
+      },
+    ],
+    signalsTruncated: false,
+    trackingStatus: "tracked",
+  } as const;
+
+  it("gives each company the cell the read named for its target id", () => {
+    const projected = toAutonomousSourcingCompaniesView(
+      listView([
+        company(),
+        company({ position: 2, targetCompanyId: id(2) }),
+        company({ position: 3, targetCompanyId: id(3) }),
+      ]),
+      noExclusions,
+      noBuild,
+      {
+        companies: [
+          { market: matchedMarket, targetCompanyId: id(1) },
+          { market: null, targetCompanyId: id(2) },
+        ],
+        outcome: "loaded",
+      },
+    );
+
+    expect(projected.marketAvailable).toBe(true);
+    expect(projected.companies.map((entry) => entry.market.status)).toEqual([
+      "matched",
+      "untracked",
+      "unavailable",
+    ]);
+    expect(projected.companies[0]?.market).toMatchObject({
+      marketCompanyId: id(901),
+      summary: { score: 30 },
+    });
+  });
+
+  it.each([
+    ["no read", null],
+    ["a refusal", { outcome: "actor_forbidden" as const }],
+  ])(
+    "leaves every company unavailable and the page marked for %s",
+    (_name, read) => {
+      const projected = toAutonomousSourcingCompaniesView(
+        listView([company()]),
+        noExclusions,
+        noBuild,
+        read,
+      );
+
+      expect(projected.marketAvailable).toBe(false);
+      expect(projected.companies[0]?.market).toEqual({ status: "unavailable" });
+    },
+  );
 });

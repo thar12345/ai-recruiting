@@ -1,4 +1,9 @@
-import type { AutonomousSourcingReviewQueue } from "@provena/application";
+import type {
+  AutonomousSourcingReviewQueue,
+  LoadAutonomousSourcingTargetMarketSignalsPortResult,
+} from "@provena/application";
+
+import { toTargetMarketCells } from "@/features/market-signals/market-signals-view-model";
 
 import type { AutonomousSourcingReviewView } from "./autonomous-sourcing-review-state";
 
@@ -6,13 +11,17 @@ import type { AutonomousSourcingReviewView } from "./autonomous-sourcing-review-
  * Projects the queue into what the page draws. The database already orders the
  * cards, strong first, then maybe, then the drawn judge rejections, each by the
  * oldest judgement, so the order is kept as it came. Dates become ISO text so the view can cross to a client component.
+ * Each card takes the market cell the read named for the company that found the person; a read that
+ * failed leaves every card's market unavailable and never untracked.
  */
 export function toAutonomousSourcingReviewView(
   roleId: string,
   queue: AutonomousSourcingReviewQueue,
   now: Date,
+  marketRead: LoadAutonomousSourcingTargetMarketSignalsPortResult | null,
 ): AutonomousSourcingReviewView {
   const { summary } = queue;
+  const marketOf = toTargetMarketCells(marketRead);
   return Object.freeze({
     asOfUtc: now.toISOString().slice(0, 10),
     cards: Object.freeze(
@@ -30,10 +39,12 @@ export function toAutonomousSourcingReviewView(
           foundBy: Object.freeze({
             companyName: card.company.name,
             group: card.company.sourceGroup,
+            targetCompanyId: card.company.targetCompanyId,
           }),
           fullName: card.person.fullName,
           headline: card.person.headline,
           linkedinUrl: card.person.linkedinUrl,
+          market: marketOf(card.company.targetCompanyId),
           mustHaves: Object.freeze(
             card.mustHaves.map((mustHave) =>
               Object.freeze({

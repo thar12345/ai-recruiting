@@ -35,6 +35,7 @@ import { renderWithIntl } from "@/test/render-with-intl";
 import { AutonomousSourcingCompanyList } from "./autonomous-sourcing-company-list";
 
 const copy = englishMessages.Product.AutonomousSourcing.role.companies;
+const market = englishMessages.Product.MarketSignals;
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -50,6 +51,7 @@ function company(
     domain: "aurora.example.test",
     excludedBy: null,
     lockVersion: 0,
+    market: { status: "untracked" },
     name: "Aurora Pay",
     pinned: false,
     position: 1,
@@ -77,6 +79,7 @@ function ready(
       emptyKey: null,
       enabled: true,
       exclusions: { exclusions: [], truncated: false },
+      marketAvailable: true,
       truncated: false,
       ...overrides,
     },
@@ -155,7 +158,7 @@ describe("AutonomousSourcingCompanyList", () => {
     expect(rows.map((cells) => cells[0])).toEqual(["1", "2", "3", "4"]);
     expect(rows[0]).toEqual([
       "1",
-      `Aurora Pay${copy.badges.pinned}aurora.example.test`,
+      `Aurora Pay${copy.badges.pinned}aurora.example.test${market.target.untracked}`,
       `${copy.groups.mentioned}${copy.groups.recommended}`,
       `${copy.groups.mentioned}: Aurora Pay, payments${copy.groups.recommended}: Recommended for payments depth`,
       `Searched in cycle 2: 12 profiles found.${copy.approval.none}`,
@@ -163,7 +166,7 @@ describe("AutonomousSourcingCompanyList", () => {
     ]);
     expect(rows[1]).toEqual([
       "2",
-      `Borealis Bank${copy.noWebsite}`,
+      `Borealis Bank${copy.noWebsite}${market.target.untracked}`,
       copy.groups.market,
       copy.marketReason.replace("{reason}", "Hiring in London"),
       `${copy.status.notSearched}${copy.approval.none}`,
@@ -942,5 +945,189 @@ describe("each company's approval", () => {
       within(pinned!).getByText(copy.approval.pinnedBelowBar),
     ).toBeVisible();
     expect(within(other!).queryByText(copy.approval.pinnedBelowBar)).toBeNull();
+  });
+});
+
+describe("the market signals of a listed company", () => {
+  const summary = {
+    liveSignalCount: 2,
+    score: 30,
+    scoreState: "current",
+    scoredOn: "2026-11-23",
+    signals: [
+      {
+        kind: "layoffs",
+        occurredOn: "2026-11-13",
+        signalId: id(101),
+        source: {
+          publisher: "news.example.test",
+          type: "news",
+          url: "https://news.example.test/story-1",
+        },
+        strength: "high",
+      },
+      {
+        basis: "funding_history",
+        kind: "stalled_funding",
+        occurredOn: "2026-10-01",
+        signalId: id(102),
+        source: { basis: "funding_history", type: "data" },
+        strength: "medium",
+      },
+    ],
+    signalsTruncated: false,
+  } as const;
+  const matched = {
+    dormant: false,
+    marketCompanyId: id(901),
+    status: "matched",
+    summary,
+  } as const;
+
+  it("counts the signals on a closed disclosure and shows no score until it is opened", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({ companies: [company({ market: matched })] })}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: market.target.trigger.replace("{count, number}", "2"),
+    });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/Openness score/u)).toBeNull();
+    expect(trigger.textContent).not.toMatch(/30/u);
+
+    act(() => trigger.click());
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Openness score 30")).toBeVisible();
+    const list = screen.getByRole("list", {
+      name: market.summary.signalsLabel,
+    });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map(
+          (item) =>
+            within(item).getByText(/Layoffs|Funding has stalled/u).textContent,
+        ),
+    ).toEqual(["Layoffs", "Funding has stalled"]);
+    expect(
+      screen.getByRole("link", {
+        name: "Read on news.example.test (opens in a new tab)",
+      }),
+    ).toHaveAttribute("href", "https://news.example.test/story-1");
+  });
+
+  it("says in plain text that a company no market company matches is not tracked, with no disclosure", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [company({ market: { status: "untracked" } })],
+        })}
+      />,
+    );
+
+    expect(screen.getByText(market.target.untracked)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Market signals/u }),
+    ).toBeNull();
+  });
+
+  it("says in plain text that a tracked company has no live signal, with no disclosure", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [
+            company({
+              market: {
+                ...matched,
+                summary: {
+                  ...summary,
+                  liveSignalCount: 0,
+                  score: null,
+                  signals: [],
+                },
+              },
+            }),
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText(market.target.noLive)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Market signals/u }),
+    ).toBeNull();
+  });
+
+  it("opens a stale company's signals under the day of its last score, with no number", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [
+            company({
+              market: {
+                ...matched,
+                summary: {
+                  ...summary,
+                  score: null,
+                  scoreState: "stale",
+                  scoredOn: "2026-11-20",
+                },
+              },
+            }),
+          ],
+        })}
+      />,
+    );
+
+    act(() =>
+      screen
+        .getByRole("button", {
+          name: market.target.trigger.replace("{count, number}", "2"),
+        })
+        .click(),
+    );
+
+    expect(screen.queryByText(/Openness score/u)).toBeNull();
+    expect(
+      screen.getByRole("list", { name: "Last known signals, Nov 20, 2026" }),
+    ).toBeVisible();
+  });
+
+  it("says once that the signals could not be loaded, keeps every row and draws no score", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [company({ market: { status: "unavailable" } })],
+          marketAvailable: false,
+        })}
+      />,
+    );
+
+    expect(screen.getByText(market.target.unavailableTitle)).toBeVisible();
+    expect(
+      screen.getByText(market.target.unavailableDescription),
+    ).toBeVisible();
+    expect(rowsOf()).toHaveLength(1);
+    expect(screen.queryByText(market.target.untracked)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Market signals/u }),
+    ).toBeNull();
+  });
+
+  it("does not warn about the market when the signals were read", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList roleId={roleId} state={ready()} />,
+    );
+
+    expect(screen.queryByText(market.target.unavailableTitle)).toBeNull();
   });
 });

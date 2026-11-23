@@ -4,7 +4,9 @@ import {
   loadAutonomousSourcingExclusions,
   loadAutonomousSourcingTargetList,
   loadAutonomousSourcingTargetListBuild,
+  loadAutonomousSourcingTargetMarketSignals,
   type LoadAutonomousSourcingTargetListBuildPortResult,
+  type LoadAutonomousSourcingTargetMarketSignalsPortResult,
 } from "@provena/application";
 import { loadWebServerConfig } from "@provena/config/web-server";
 import { createDatabase, type Database } from "@provena/database";
@@ -24,7 +26,9 @@ const roleIdSchema = z.uuid();
  * cover them, the whole exclusion list and the latest build of the list. Memoised
  * for the request. A failed read of the list or the exclusions is `unavailable`,
  * never an empty list. A failed read of the build only is an alert in its panel
- * beside the list: the list is never hidden because a status could not be read. A
+ * beside the list: the list is never hidden because a status could not be read. The
+ * market signals of the listed companies are read apart, by their target ids, and a
+ * failed read of them is one alert above the list with no company drawn a score. A
  * Role that does not exist, or an id that is not a Role id, is `not_found`.
  */
 export const loadAutonomousSourcingCompaniesData = cache(
@@ -44,6 +48,8 @@ export const loadAutonomousSourcingCompaniesData = cache(
       ReturnType<typeof loadAutonomousSourcingExclusions>
     >;
     let build: LoadAutonomousSourcingTargetListBuildPortResult | null = null;
+    let market: LoadAutonomousSourcingTargetMarketSignalsPortResult | null =
+      null;
     try {
       database = createDatabase(loadWebServerConfig().databaseUrl, {
         runtime: "web",
@@ -66,6 +72,18 @@ export const loadAutonomousSourcingCompaniesData = cache(
         );
       } catch {
         build = null;
+      }
+      if (list.outcome === "loaded") {
+        try {
+          market = await loadAutonomousSourcingTargetMarketSignals(
+            database,
+            memberActor,
+            parsedRoleId.data,
+            list.view.companies.map((company) => company.targetCompanyId),
+          );
+        } catch {
+          market = null;
+        }
       }
     } catch {
       return Object.freeze({ status: "unavailable" });
@@ -91,6 +109,7 @@ export const loadAutonomousSourcingCompaniesData = cache(
         list.view,
         exclusions.view,
         build,
+        market,
       ),
     });
   },

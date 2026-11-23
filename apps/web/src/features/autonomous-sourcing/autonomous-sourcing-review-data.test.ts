@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   close: vi.fn(),
   createDatabase: vi.fn(),
   loadAutonomousSourcingReviewQueue: vi.fn(),
+  loadAutonomousSourcingTargetMarketSignals: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -22,8 +23,11 @@ vi.mock("@/lib/auth/require-member", () => ({
 
 import { loadAutonomousSourcingReviewData } from "./autonomous-sourcing-review-data";
 import {
+  applicationCard,
   applicationQueue,
   roleId,
+  secondResultId,
+  resultId,
 } from "./autonomous-sourcing-review-test-fixtures";
 
 const actor = {
@@ -42,6 +46,12 @@ describe("loadAutonomousSourcingReviewData", () => {
       close: mocks.close,
       loadAutonomousSourcingReviewQueue:
         mocks.loadAutonomousSourcingReviewQueue,
+      loadAutonomousSourcingTargetMarketSignals:
+        mocks.loadAutonomousSourcingTargetMarketSignals,
+    });
+    mocks.loadAutonomousSourcingTargetMarketSignals.mockResolvedValue({
+      companies: [],
+      outcome: "loaded",
     });
     mocks.close.mockResolvedValue(undefined);
     mocks.redirect.mockImplementation((path: string) => {
@@ -75,6 +85,96 @@ describe("loadAutonomousSourcingReviewData", () => {
       { runtime: "web" },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reads the market signals of the companies that found the people, once each, apart from the queue", async () => {
+    mocks.loadAutonomousSourcingReviewQueue.mockResolvedValue({
+      outcome: "loaded",
+      queue: applicationQueue({
+        cards: [
+          applicationCard({ resultId }),
+          applicationCard({ resultId: secondResultId }),
+        ],
+      }),
+    });
+    mocks.loadAutonomousSourcingTargetMarketSignals.mockResolvedValue({
+      companies: [
+        {
+          market: null,
+          targetCompanyId: "00000000-0000-4000-8000-000000000501",
+        },
+      ],
+      outcome: "loaded",
+    });
+
+    const state = await loadAutonomousSourcingReviewData(roleId);
+
+    expect(
+      mocks.loadAutonomousSourcingTargetMarketSignals,
+    ).toHaveBeenCalledExactlyOnceWith(
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+      ["00000000-0000-4000-8000-000000000501"],
+    );
+    expect(state).toMatchObject({
+      status: "ready",
+      view: {
+        cards: [
+          { market: { status: "untracked" } },
+          { market: { status: "untracked" } },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    [
+      "throws",
+      () =>
+        mocks.loadAutonomousSourcingTargetMarketSignals.mockRejectedValue(
+          new Error("down"),
+        ),
+    ],
+    [
+      "answers a refusal",
+      () =>
+        mocks.loadAutonomousSourcingTargetMarketSignals.mockResolvedValue({
+          outcome: "role_not_found",
+        }),
+    ],
+  ])(
+    "keeps every card whole and shows no signals when the market read %s",
+    async (_name, arrange) => {
+      mocks.loadAutonomousSourcingReviewQueue.mockResolvedValue({
+        outcome: "loaded",
+        queue: applicationQueue(),
+      });
+      arrange();
+
+      const state = await loadAutonomousSourcingReviewData(roleId);
+
+      expect(state).toMatchObject({
+        status: "ready",
+        view: {
+          cards: [
+            { fullName: "Zed Quillfeather", market: { status: "unavailable" } },
+          ],
+        },
+      });
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("asks no market read when the queue is not loaded", async () => {
+    mocks.loadAutonomousSourcingReviewQueue.mockResolvedValue({
+      outcome: "role_not_found",
+    });
+
+    await loadAutonomousSourcingReviewData(roleId);
+
+    expect(
+      mocks.loadAutonomousSourcingTargetMarketSignals,
+    ).not.toHaveBeenCalled();
   });
 
   it("reports a Role that does not exist as not found", async () => {

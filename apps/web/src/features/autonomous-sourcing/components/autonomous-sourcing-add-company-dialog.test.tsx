@@ -32,6 +32,7 @@ function row(
     domain: "stripe.example.test",
     excludedBy: null,
     lockVersion: 0,
+    market: { status: "untracked" },
     name: "Stripe",
     pinned: false,
     position: 1,

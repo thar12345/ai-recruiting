@@ -146,7 +146,13 @@ describe("AutonomousSourcingReviewEvidence", () => {
     (group, words) => {
       renderWithIntl(
         <AutonomousSourcingReviewEvidence
-          card={cardView({ foundBy: { companyName: "Aurora Pay", group } })}
+          card={cardView({
+            foundBy: {
+              companyName: "Aurora Pay",
+              group,
+              targetCompanyId: "00000000-0000-4000-8000-000000000501",
+            },
+          })}
         />,
       );
 
@@ -155,4 +161,104 @@ describe("AutonomousSourcingReviewEvidence", () => {
       ).toBeInTheDocument();
     },
   );
+});
+
+describe("the market signals of the company that found the person", () => {
+  const news = {
+    kind: "layoffs",
+    occurredOn: "2026-11-13",
+    signalId: "00000000-0000-4000-8000-000000000101",
+    source: {
+      publisher: "news.example.test",
+      type: "news",
+      url: "https://news.example.test/story-1",
+    },
+    strength: "high",
+  } as const;
+  const matched = {
+    dormant: false,
+    marketCompanyId: "00000000-0000-4000-8000-000000000901",
+    status: "matched",
+    summary: {
+      liveSignalCount: 1,
+      score: 30,
+      scoreState: "current",
+      scoredOn: "2026-11-23",
+      signals: [news],
+      signalsTruncated: false,
+    },
+  } as const;
+
+  it("shows the score beside the signals that make it up, under a heading that names the company", () => {
+    renderWithIntl(
+      <AutonomousSourcingReviewEvidence card={cardView({ market: matched })} />,
+    );
+
+    const section = screen
+      .getByRole("heading", { name: "Market signals for Aurora Pay" })
+      .closest("section")!;
+    expect(within(section).getByText("Openness score 30")).toBeVisible();
+    const list = within(section).getByRole("list", { name: "Live signals" });
+    expect(within(list).getByText("Layoffs")).toBeVisible();
+    expect(within(list).getByText("High strength")).toBeVisible();
+    const link = within(list).getByRole("link", {
+      name: "Read on news.example.test (opens in a new tab)",
+    });
+    expect(link).toHaveAttribute("href", "https://news.example.test/story-1");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
+  });
+
+  it("says a company no market company matches is not tracked", () => {
+    renderWithIntl(
+      <AutonomousSourcingReviewEvidence
+        card={cardView({ market: { status: "untracked" } })}
+      />,
+    );
+
+    expect(screen.getByText("Not tracked in market signals")).toBeVisible();
+    expect(screen.queryByText(/Openness score/u)).toBeNull();
+  });
+
+  it("says the signals could not be loaded, draws no score and keeps the rest of the card", () => {
+    renderWithIntl(
+      <AutonomousSourcingReviewEvidence
+        card={cardView({ market: { status: "unavailable" } })}
+      />,
+    );
+
+    expect(
+      screen.getByText("Market signals couldn't be loaded."),
+    ).toBeVisible();
+    expect(screen.queryByText(/Openness score/u)).toBeNull();
+    expect(
+      screen.getByText(
+        "Found by searching Aurora Pay (named in the Role Brain).",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("hides the score of a stale company and shows its last known signals", () => {
+    renderWithIntl(
+      <AutonomousSourcingReviewEvidence
+        card={cardView({
+          market: {
+            ...matched,
+            summary: {
+              ...matched.summary,
+              score: null,
+              scoreState: "stale",
+              scoredOn: "2026-11-20",
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(screen.queryByText(/Openness score/u)).toBeNull();
+    expect(
+      screen.getByRole("list", { name: "Last known signals, Nov 20, 2026" }),
+    ).toBeVisible();
+  });
 });

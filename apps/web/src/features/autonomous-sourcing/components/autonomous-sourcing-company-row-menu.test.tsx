@@ -56,6 +56,7 @@ function company(
     domain: "aurora.example.test",
     excludedBy: null,
     lockVersion: 4,
+    market: { status: "untracked" },
     name: "Aurora Pay",
     pinned: false,
     position: 1,

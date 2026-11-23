@@ -6,6 +6,8 @@ import type {
 } from "@provena/application";
 import type { AutonomousSourcingReviewReasonCode } from "@provena/domain";
 
+import type { TargetMarketCellView } from "@/features/market-signals/market-signals-state";
+
 export type AutonomousSourcingReviewMustHaveView = Readonly<{
   stableKey: string;
   text: string;
@@ -37,7 +39,14 @@ export type AutonomousSourcingReviewCardView = Readonly<{
   foundBy: Readonly<{
     companyName: string;
     group: AutonomousSourcingReviewSourceGroup;
+    /** The target company, which the market read is keyed by. */
+    targetCompanyId: string;
   }>;
+  /**
+   * What the market shows of that company, read apart from the queue: its live signals with the
+   * score beside them, that no tracked market company matches it, or that the read failed.
+   */
+  market: TargetMarketCellView;
 }>;
 
 export type AutonomousSourcingReviewDecidedView = Readonly<{

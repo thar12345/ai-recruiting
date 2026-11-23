@@ -12,6 +12,7 @@ import {
 import { toAutonomousSourcingReviewView } from "./autonomous-sourcing-review-view-model";
 
 const now = new Date("2026-11-20T12:30:00Z");
+const noMarket = null;
 
 describe("toAutonomousSourcingReviewView", () => {
   it("projects a card to what the page draws and keeps no person detail it does not draw", () => {
@@ -19,15 +20,21 @@ describe("toAutonomousSourcingReviewView", () => {
       roleId,
       applicationQueue(),
       now,
+      noMarket,
     );
 
     expect(view.cards).toEqual([
       {
         antiPatterns: [],
-        foundBy: { companyName: "Aurora Pay", group: "mentioned" },
+        foundBy: {
+          companyName: "Aurora Pay",
+          group: "mentioned",
+          targetCompanyId: "00000000-0000-4000-8000-000000000501",
+        },
         fullName: "Zed Quillfeather",
         headline: "Builds payment platforms",
         linkedinUrl: "https://www.linkedin.com/in/zed",
+        market: { status: "unavailable" },
         mustHaves: [
           {
             evidence: "Led card payment systems.",
@@ -71,6 +78,7 @@ describe("toAutonomousSourcingReviewView", () => {
         },
       }),
       now,
+      noMarket,
     );
 
     expect(view.cards.map((card) => card.verdict)).toEqual(["strong", "maybe"]);
@@ -100,6 +108,7 @@ describe("toAutonomousSourcingReviewView", () => {
         },
       }),
       now,
+      noMarket,
     );
 
     expect(view.cards.map((card) => [card.verdict, card.rejectSample])).toEqual(
@@ -127,6 +136,7 @@ describe("toAutonomousSourcingReviewView", () => {
         },
       }),
       now,
+      noMarket,
     );
 
     expect(view).toMatchObject({
@@ -160,6 +170,7 @@ describe("toAutonomousSourcingReviewView", () => {
         ],
       }),
       now,
+      noMarket,
     );
 
     expect(view.decided).toEqual([
@@ -207,6 +218,7 @@ describe("toAutonomousSourcingReviewView", () => {
         },
       }),
       now,
+      noMarket,
     );
 
     expect(view.cards).toEqual([]);
@@ -219,10 +231,101 @@ describe("toAutonomousSourcingReviewView", () => {
       roleId,
       applicationQueue(),
       now,
+      noMarket,
     );
 
     expect(Object.isFrozen(view)).toBe(true);
     expect(Object.isFrozen(view.cards)).toBe(true);
     expect(Object.isFrozen(view.cards[0])).toBe(true);
   });
+});
+
+describe("the market cell of a card", () => {
+  const marketRead = {
+    companies: [
+      {
+        market: {
+          liveSignalCount: 1,
+          marketCompanyId: "00000000-0000-4000-8000-000000000901",
+          score: {
+            opennessScore: 30,
+            scoredOn: "2026-11-23",
+            state: "current",
+          },
+          signals: [
+            {
+              kind: "layoffs",
+              occurredOn: "2026-11-13",
+              origin: "news_research",
+              publisher: "news.example.test",
+              signalId: "00000000-0000-4000-8000-000000000902",
+              sourceUrl: "https://news.example.test/story",
+              strength: "high",
+            },
+          ],
+          signalsTruncated: false,
+          trackingStatus: "tracked",
+        },
+        targetCompanyId: "00000000-0000-4000-8000-000000000501",
+      },
+    ],
+    outcome: "loaded",
+  } as const;
+
+  it("gives a card the market of the company that found the person, with the score beside its signals", () => {
+    const view = toAutonomousSourcingReviewView(
+      roleId,
+      applicationQueue(),
+      now,
+      marketRead,
+    );
+
+    expect(view.cards[0]?.market).toMatchObject({
+      dormant: false,
+      marketCompanyId: "00000000-0000-4000-8000-000000000901",
+      status: "matched",
+      summary: { liveSignalCount: 1, score: 30, scoreState: "current" },
+    });
+  });
+
+  it("says a company no market company matches is untracked", () => {
+    const view = toAutonomousSourcingReviewView(
+      roleId,
+      applicationQueue(),
+      now,
+      {
+        companies: [
+          {
+            market: null,
+            targetCompanyId: "00000000-0000-4000-8000-000000000501",
+          },
+        ],
+        outcome: "loaded",
+      },
+    );
+
+    expect(view.cards[0]?.market).toEqual({ status: "untracked" });
+  });
+
+  it.each([
+    ["no read", null],
+    ["a refusal", { outcome: "actor_forbidden" as const }],
+    [
+      "a read that does not name the company",
+      { companies: [], outcome: "loaded" as const },
+    ],
+  ])(
+    "leaves the card whole and the market unavailable for %s",
+    (_name, read) => {
+      const view = toAutonomousSourcingReviewView(
+        roleId,
+        applicationQueue(),
+        now,
+        read,
+      );
+
+      expect(view.cards).toHaveLength(1);
+      expect(view.cards[0]?.market).toEqual({ status: "unavailable" });
+    },
+  );
 });

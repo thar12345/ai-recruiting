@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { MarketTargetDisclosure } from "@/features/market-signals/components/market-target-signals";
 import type {
   AutonomousSourcingCompaniesApprovalRuleView,
   AutonomousSourcingCompaniesEmptyKey,
@@ -208,6 +209,7 @@ function Rows({
                 <span className="text-muted-foreground">
                   {company.domain ?? t("noWebsite")}
                 </span>
+                <MarketTargetDisclosure cell={company.market} />
               </div>
             </TableCell>
             <TableCell className="align-top whitespace-normal">
@@ -289,6 +291,7 @@ export function AutonomousSourcingCompanyList({
   state: Exclude<AutonomousSourcingCompaniesState, { status: "not_found" }>;
 }>) {
   const t = useTranslations("Product.AutonomousSourcing.role.companies");
+  const market = useTranslations("Product.MarketSignals.target");
 
   if (state.status === "unavailable") {
     return (
@@ -307,6 +310,7 @@ export function AutonomousSourcingCompanyList({
     emptyKey,
     enabled,
     exclusions,
+    marketAvailable,
     truncated,
   } = state.view;
   const building =
@@ -348,6 +352,15 @@ export function AutonomousSourcingCompanyList({
               <PowerOffIcon aria-hidden="true" />
               <AlertTitle>{t("engineOff.title")}</AlertTitle>
               <AlertDescription>{t("engineOff.description")}</AlertDescription>
+            </Alert>
+          )}
+          {marketAvailable ? null : (
+            <Alert>
+              <CircleAlertIcon aria-hidden="true" />
+              <AlertTitle>{market("unavailableTitle")}</AlertTitle>
+              <AlertDescription>
+                {market("unavailableDescription")}
+              </AlertDescription>
             </Alert>
           )}
           <div className="rounded-lg border bg-card">

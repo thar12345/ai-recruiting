@@ -5,8 +5,12 @@ import type {
   AutonomousSourcingTargetListCompany,
   AutonomousSourcingTargetListView,
   LoadAutonomousSourcingTargetListBuildPortResult,
+  LoadAutonomousSourcingTargetMarketSignalsPortResult,
 } from "@provena/application";
 import { isAutonomousSourcingCompanyLowApproval } from "@provena/domain";
+
+import type { TargetMarketCellView } from "@/features/market-signals/market-signals-state";
+import { toTargetMarketCells } from "@/features/market-signals/market-signals-view-model";
 
 import type {
   AutonomousSourcingAddedCompanyOutcomeKey,
@@ -83,6 +87,7 @@ function toCompanyView(
   company: AutonomousSourcingTargetListCompany,
   excludedBy: AutonomousSourcingCompanyExclusionView | null,
   rule: AutonomousSourcingTargetListApprovalRule,
+  market: TargetMarketCellView,
 ): AutonomousSourcingListedCompanyView {
   return Object.freeze({
     addedByMember: company.sources.some((source) => source.group === "member"),
@@ -105,6 +110,7 @@ function toCompanyView(
     domain: company.domain,
     excludedBy,
     lockVersion: company.lockVersion,
+    market,
     name: company.name,
     pinned: company.pinned,
     position: company.position,
@@ -228,9 +234,11 @@ export function toAutonomousSourcingCompaniesView(
   view: AutonomousSourcingTargetListView,
   exclusions: AutonomousSourcingExclusionsView,
   buildRead: LoadAutonomousSourcingTargetListBuildPortResult | null,
+  marketRead: LoadAutonomousSourcingTargetMarketSignalsPortResult | null,
 ): AutonomousSourcingCompaniesView {
   const excludedBy = exclusionsByCompany(exclusions);
   const buildPanel = toAutonomousSourcingBuildPanelView(buildRead);
+  const marketOf = toTargetMarketCells(marketRead);
   return Object.freeze({
     approvalRule: Object.freeze({
       maxApprovalPercent: view.approvalRule.maxApprovalPercent,
@@ -243,6 +251,7 @@ export function toAutonomousSourcingCompaniesView(
           company,
           excludedBy.get(company.targetCompanyId) ?? null,
           view.approvalRule,
+          marketOf(company.targetCompanyId),
         ),
       ),
     ),
@@ -250,6 +259,7 @@ export function toAutonomousSourcingCompaniesView(
     emptyKey: emptyKeyOf(view, buildPanel),
     enabled: view.enabled,
     exclusions: toAutonomousSourcingExclusionSectionView(exclusions),
+    marketAvailable: marketRead !== null && marketRead.outcome === "loaded",
     truncated: view.truncated,
   });
 }

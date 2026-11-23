@@ -2,6 +2,7 @@ import { CheckIcon, CircleHelpIcon, XIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { MarketTargetSection } from "@/features/market-signals/components/market-target-signals";
 import type {
   AutonomousSourcingReviewCardView,
   AutonomousSourcingReviewMustHaveView,
@@ -125,6 +126,11 @@ export function AutonomousSourcingReviewEvidence({
           group: t(`groups.${card.foundBy.group}`),
         })}
       </p>
+
+      <MarketTargetSection
+        cell={card.market}
+        companyName={card.foundBy.companyName}
+      />
     </div>
   );
 }

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   loadAutonomousSourcingExclusions: vi.fn(),
   loadAutonomousSourcingTargetList: vi.fn(),
   loadAutonomousSourcingTargetListBuild: vi.fn(),
+  loadAutonomousSourcingTargetMarketSignals: vi.fn(),
   loadWebServerConfig: vi.fn(),
   redirect: vi.fn(),
   requireActiveMember: vi.fn(),
@@ -76,8 +77,14 @@ describe("loadAutonomousSourcingCompaniesData", () => {
       loadAutonomousSourcingTargetList: mocks.loadAutonomousSourcingTargetList,
       loadAutonomousSourcingTargetListBuild:
         mocks.loadAutonomousSourcingTargetListBuild,
+      loadAutonomousSourcingTargetMarketSignals:
+        mocks.loadAutonomousSourcingTargetMarketSignals,
     });
     mocks.loadAutonomousSourcingTargetListBuild.mockResolvedValue(noBuild);
+    mocks.loadAutonomousSourcingTargetMarketSignals.mockResolvedValue({
+      companies: [],
+      outcome: "loaded",
+    });
     mocks.loadAutonomousSourcingExclusions.mockResolvedValue({
       outcome: "loaded",
       view: exclusionsView,
@@ -123,6 +130,7 @@ describe("loadAutonomousSourcingCompaniesData", () => {
           ],
           truncated: false,
         },
+        marketAvailable: true,
         truncated: false,
       },
     });
@@ -149,6 +157,161 @@ describe("loadAutonomousSourcingCompaniesData", () => {
       { runtime: "web" },
     );
     expect(mocks.close).toHaveBeenCalledOnce();
+  });
+
+  it("reads the market signals of the listed companies by their target ids, apart from the list", async () => {
+    const listed = (n: number) => ({
+      approval: { approvedCount: 0, decidedCount: 0 },
+      domain: null,
+      excluded: false,
+      identified: true,
+      lastSearch: null,
+      lockVersion: 0,
+      name: `Listed ${n}`,
+      pinned: false,
+      position: n,
+      sources: [],
+      status: "queued",
+      statusReason: null,
+      targetCompanyId: `00000000-0000-4000-8000-00000000030${n}`,
+    });
+    mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+      outcome: "loaded",
+      view: { ...view, companies: [listed(1), listed(2)], cycleNumber: 1 },
+    });
+    mocks.loadAutonomousSourcingTargetMarketSignals.mockResolvedValue({
+      companies: [
+        {
+          market: {
+            liveSignalCount: 1,
+            marketCompanyId: "00000000-0000-4000-8000-000000000901",
+            score: {
+              opennessScore: 30,
+              scoredOn: "2026-11-23",
+              state: "current",
+            },
+            signals: [
+              {
+                kind: "layoffs",
+                occurredOn: "2026-11-13",
+                origin: "news_research",
+                publisher: "news.example.test",
+                signalId: "00000000-0000-4000-8000-000000000902",
+                sourceUrl: "https://news.example.test/story",
+                strength: "high",
+              },
+            ],
+            signalsTruncated: false,
+            trackingStatus: "tracked",
+          },
+          targetCompanyId: "00000000-0000-4000-8000-000000000301",
+        },
+        {
+          market: null,
+          targetCompanyId: "00000000-0000-4000-8000-000000000302",
+        },
+      ],
+      outcome: "loaded",
+    });
+
+    const state = await loadAutonomousSourcingCompaniesData(roleId);
+
+    expect(
+      mocks.loadAutonomousSourcingTargetMarketSignals,
+    ).toHaveBeenCalledExactlyOnceWith(
+      { actorAuthUserId: actor.authUserId, actorMemberId: actor.id },
+      roleId,
+      [
+        "00000000-0000-4000-8000-000000000301",
+        "00000000-0000-4000-8000-000000000302",
+      ],
+    );
+    expect(state).toMatchObject({
+      status: "ready",
+      view: {
+        companies: [
+          {
+            market: {
+              dormant: false,
+              marketCompanyId: "00000000-0000-4000-8000-000000000901",
+              status: "matched",
+              summary: { liveSignalCount: 1, score: 30, scoreState: "current" },
+            },
+          },
+          { market: { status: "untracked" } },
+        ],
+        marketAvailable: true,
+      },
+    });
+  });
+
+  it.each([
+    [
+      "throws",
+      () =>
+        mocks.loadAutonomousSourcingTargetMarketSignals.mockRejectedValue(
+          new Error("down"),
+        ),
+    ],
+    [
+      "answers a refusal",
+      () =>
+        mocks.loadAutonomousSourcingTargetMarketSignals.mockResolvedValue({
+          outcome: "actor_forbidden",
+        }),
+    ],
+  ])(
+    "keeps the whole list and draws no score for any company when the market read %s",
+    async (_name, arrange) => {
+      mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+        outcome: "loaded",
+        view: {
+          ...view,
+          companies: [
+            {
+              approval: { approvedCount: 0, decidedCount: 0 },
+              domain: null,
+              excluded: false,
+              identified: true,
+              lastSearch: null,
+              lockVersion: 0,
+              name: "Listed 1",
+              pinned: false,
+              position: 1,
+              sources: [],
+              status: "queued",
+              statusReason: null,
+              targetCompanyId: "00000000-0000-4000-8000-000000000301",
+            },
+          ],
+          cycleNumber: 1,
+        },
+      });
+      arrange();
+
+      const state = await loadAutonomousSourcingCompaniesData(roleId);
+
+      expect(state).toMatchObject({
+        status: "ready",
+        view: {
+          companies: [{ market: { status: "unavailable" }, name: "Listed 1" }],
+          marketAvailable: false,
+        },
+      });
+      expect(mocks.close).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("asks no market read when the list is not loaded", async () => {
+    mocks.loadAutonomousSourcingTargetList.mockResolvedValue({
+      outcome: "role_not_found",
+    });
+
+    await loadAutonomousSourcingCompaniesData(roleId);
+
+    expect(
+      mocks.loadAutonomousSourcingTargetMarketSignals,
+    ).not.toHaveBeenCalled();
   });
 
   it("marks a company an exclusion covers", async () => {
