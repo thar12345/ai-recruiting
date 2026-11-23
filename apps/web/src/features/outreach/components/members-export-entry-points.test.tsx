@@ -1,3 +1,7 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({

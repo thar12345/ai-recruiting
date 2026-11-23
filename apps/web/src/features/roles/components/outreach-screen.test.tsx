@@ -1,3 +1,7 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import {
   act,
   screen,

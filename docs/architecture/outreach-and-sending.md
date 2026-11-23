@@ -98,7 +98,9 @@ admission and inactive provider preparation are in
 13. **Reply handoff.** A matched reply stops the person's work at that Company and
     writes a `reply_classification_handoffs` row, which `accept-reply-v1` accepts
     into Triage. The cascade helper is in
-    `supabase/migrations/20260917000000_extract_reply_stop_cascade.sql`.
+    `supabase/migrations/20260917000000_extract_reply_stop_cascade.sql`. Managed
+    LinkedIn local cessation and atomic negative intents are described in
+    [linkedin-controls.md](linkedin-controls.md).
 14. **Stop or withdraw.** A Member can stop or resume a member
     (`member-sending-control-actions.ts`), pause or resume the campaign
     (`campaign-review-actions.ts`), resume halted mailbox sends
@@ -293,6 +295,9 @@ reopens `SENDING_RELEASE_ENABLED`.
 - Cascade: `private.cascade_company_suppression` runs at Company scope. It writes
   immutable `enrollment_control_transitions` that survive a campaign pause or
   generation bump, writes `enrollment_holds` and queues provider lead stops.
+  Managed LinkedIn targets append separate original control intents atomically;
+  incomplete scope aborts the parent suppression. See
+  [linkedin-controls.md](linkedin-controls.md).
 - Checks run at surface time (publish excludes `suppressed`) and at send time.
   `release_members` calls `find_person_suppression` per member and records a
   `contact_safety_checks` row. A suppression that overtakes an in-flight batch is

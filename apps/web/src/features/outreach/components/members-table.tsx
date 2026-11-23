@@ -21,6 +21,7 @@ import {
 } from "./member-sending-controls";
 import { MemberDetail, MemberStatus } from "./members-status";
 import { ReassignDialog } from "./reassign-dialog";
+import { LinkedInEnrollmentStop } from "./linkedin-controls";
 
 function MemberSendingActions({
   member,
@@ -95,6 +96,15 @@ function MemberActions({
       member.sending.actions.resume !== null ||
       member.sending.actions.reassignUnavailable);
   const t = useTranslations("Product.Outreach.members");
+  if (member.managedLinkedIn && member.linkedin?.control && !view.archived)
+    return (
+      <LinkedInEnrollmentStop
+        roleId={view.roleId}
+        candidateName={member.fullName}
+        enrollmentId={member.linkedin.control.enrollmentId}
+        status={member.linkedin.control.status}
+      />
+    );
   return hasSendingActions ? (
     sending
   ) : (

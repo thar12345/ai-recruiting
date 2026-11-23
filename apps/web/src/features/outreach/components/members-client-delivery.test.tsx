@@ -1,9 +1,13 @@
+vi.mock("@/features/outreach/linkedin-control-actions", () => ({
+  pauseLinkedInRoleAction: vi.fn(),
+  stopLinkedInEnrollmentAction: vi.fn(),
+}));
 import { screen } from "@testing-library/react";
 import type {
   SendingMemberClientDecisionDelivery,
   SendingMemberClientDelivery,
 } from "@provena/application";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderWithIntl } from "@/test/render-with-intl";
 import type { MemberView } from "../members-view-model";

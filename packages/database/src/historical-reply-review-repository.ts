@@ -1,3 +1,4 @@
+import { rethrowLinkedInControlInventoryIncomplete } from "./linkedin-control-errors.ts";
 import type {
   HistoricalReplyReview,
   HistoricalReplyReviewCandidate,
@@ -241,7 +242,8 @@ export function createHistoricalReplyReviewRepository(
           decision.kind,
           conversationId,
         );
-      } catch {
+      } catch (error) {
+        rethrowLinkedInControlInventoryIncomplete(error);
         throw createError();
       }
     },

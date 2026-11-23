@@ -306,6 +306,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.linkedin_control_intents",
+      "disposition": "exported"
+    },
+    {
       "name": "app.linkedin_delivery_effect_members",
       "disposition": "exported"
     },

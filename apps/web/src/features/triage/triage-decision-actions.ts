@@ -209,6 +209,7 @@ export async function closeTriageThreadNotInterestedAction(
         }
       },
       refused("unavailable"),
+      refused("linkedin_control_incomplete"),
     );
   if (
     state.status === "closed_not_interested" ||

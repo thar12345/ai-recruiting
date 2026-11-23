@@ -20,6 +20,8 @@ function fakeClient() {
     ledgerOutcome: "recorded",
     ledgerUnknownPreserved: true,
     coherent: true,
+    controlsCreated: 1,
+    controlInventoryEmpty: false,
   };
   let ledgerEnrollmentId: unknown;
   let ledgerStageId: unknown;
@@ -32,6 +34,34 @@ function fakeClient() {
     query: async (sql: string, values: readonly unknown[] = []) => {
       calls.push(sql);
       parameters.push(values);
+      if (sql.includes("private.append_linkedin_role_control"))
+        return { rows: [{ created: state.controlsCreated }] };
+      if (sql.includes("private.load_linkedin_control_intents"))
+        return {
+          rows: [
+            {
+              result: {
+                outcome: "loaded",
+                intents: state.controlInventoryEmpty
+                  ? []
+                  : [
+                      {
+                        companyId: values[0],
+                        roleId: values[1],
+                        kind: "pause",
+                        cause: "manual_pause",
+                        target: {
+                          type: "stage",
+                          stageId: ledgerStageId,
+                          providerCampaignId: "200",
+                          providerAccountId: "501",
+                        },
+                      },
+                    ],
+              },
+            },
+          ],
+        };
       if (sql.includes("private.ensure_linkedin_stage_participation")) {
         ledgerEnrollmentId = values[0];
         ledgerStageId = values[1];
@@ -191,6 +221,7 @@ function fakeClient() {
       if (
         sql.startsWith("update app.linkedin_inbox_polls") ||
         sql.startsWith("update app.linkedin_message_observations") ||
+        sql === "delete from app.linkedin_control_intents where role_id=$1" ||
         sql.startsWith("update app.linkedin_stage_participations") ||
         sql.startsWith("update app.linkedin_delivery_effect_subjects") ||
         sql.startsWith(
@@ -234,7 +265,7 @@ test("recovered LinkedIn graph retains pins and guards attempted work from relea
     fake.calls.filter((sql) =>
       sql.startsWith("savepoint linkedin_recovery_guard"),
     ).length,
-    10,
+    11,
   );
   assert.equal(
     fake.calls.filter((sql) =>
@@ -461,4 +492,29 @@ test("delivery cleanup deletes exact effect members before parent subjects", asy
     /subject_id in\(select id from app.linkedin_delivery_effect_subjects where stage_id=\$1\)/u,
   );
   assert.deepEqual(fake.parameters[member], [fixture.stageId]);
+});
+
+test("recovery refuses a missing original pause request at seed time", async () => {
+  const fake = fakeClient();
+  fake.state.controlsCreated = 0;
+  await assert.rejects(
+    seedLinkedInRecoveryFixture(
+      fake.client,
+      linkedInRecoveryFixture(companyId, memberId),
+    ),
+    /Synthetic LinkedIn recovery proof failed/u,
+  );
+});
+test("restored stage pause remains visible through its original enrollment", async () => {
+  const fake = fakeClient();
+  const expected = await seedLinkedInRecoveryFixture(
+    fake.client,
+    linkedInRecoveryFixture(companyId, memberId),
+  );
+  fake.state.controlInventoryEmpty = true;
+  await assert.rejects(
+    verifyLinkedInRecoveryFixture(fake.client, expected),
+    /Synthetic LinkedIn recovery proof failed/u,
+  );
+  assert.equal(fake.calls.at(-1), "rollback");
 });

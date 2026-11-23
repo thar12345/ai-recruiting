@@ -1,7 +1,9 @@
+import { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
 import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
 import { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
 import { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
 import type {
+  LinkedInControlsPort,
   LinkedInDeliveryLedgerPort,
   LinkedInInboxStore,
   LinkedInMembersPort,
@@ -469,6 +471,7 @@ export interface Database
     LinkedInStagePreparationPort,
     LinkedInInboxStore,
     LinkedInDeliveryLedgerPort,
+    LinkedInControlsPort,
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleActivationPort,
@@ -988,6 +991,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const linkedInAdmission = createLinkedInAdmissionRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInControls = createLinkedInControlsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4020,6 +4027,31 @@ export function createDatabase(
     ) => {
       if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
       return campaignMembers.loadCampaignMembersSnapshot(...arguments_);
+    },
+    loadLinkedInControlState: async (
+      ...args: Parameters<LinkedInControlsPort["loadLinkedInControlState"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInControls.loadLinkedInControlState(...args);
+    },
+    pauseLinkedInRole: async (
+      ...args: Parameters<LinkedInControlsPort["pauseLinkedInRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInControls.pauseLinkedInRole(...args);
+    },
+    stopLinkedInEnrollment: async (
+      ...args: Parameters<LinkedInControlsPort["stopLinkedInEnrollment"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInControls.stopLinkedInEnrollment(...args);
+    },
+    loadLinkedInControlIntents: async (
+      ...args: Parameters<LinkedInControlsPort["loadLinkedInControlIntents"]>
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInControls.loadLinkedInControlIntents(...args);
     },
     ensureLinkedInStageParticipation: async (
       ...args: Parameters<

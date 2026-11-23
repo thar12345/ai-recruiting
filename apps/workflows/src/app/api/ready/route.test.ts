@@ -55,6 +55,10 @@ function databaseHandle(
   compatibility: Awaited<ReturnType<Database["checkSchemaCompatibility"]>>,
 ) {
   return {
+    loadLinkedInControlState: vi.fn(),
+    pauseLinkedInRole: vi.fn(),
+    stopLinkedInEnrollment: vi.fn(),
+    loadLinkedInControlIntents: vi.fn(),
     ensureLinkedInStageParticipation: vi.fn(),
     ensureLinkedInDeliveryEffectSubject: vi.fn(),
     recordLinkedInDeliveryEffectEvidence: vi.fn(),

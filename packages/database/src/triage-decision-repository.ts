@@ -1,3 +1,4 @@
+import { rethrowLinkedInControlInventoryIncomplete } from "./linkedin-control-errors.ts";
 import {
   triageSuppressionOutcomes,
   type CloseTriageThreadNotInterestedCommand,
@@ -370,7 +371,8 @@ export function createTriageDecisionRepository(
           )
         `;
         return mapNotInterested(rows);
-      } catch {
+      } catch (error) {
+        rethrowLinkedInControlInventoryIncomplete(error);
         throw createError();
       }
     },

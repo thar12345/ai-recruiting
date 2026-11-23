@@ -185,6 +185,12 @@ jobs:
       - name: Reprovision after LinkedIn delivery ledger concurrency
         run: pnpm local:setup
 
+      - name: Verify LinkedIn control concurrency
+        run: pnpm test:linkedin-control-concurrency-foundation
+
+      - name: Reprovision after LinkedIn control concurrency
+        run: pnpm local:setup
+
       - name: Verify Slack decision concurrency
         run: pnpm test:slack-decision-concurrency
 

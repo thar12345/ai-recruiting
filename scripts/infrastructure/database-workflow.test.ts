@@ -60,6 +60,7 @@ test("the fast Database workflow and local core script run the same stateful seq
       "test:linkedin-stage-preparation-foundation",
       "test:linkedin-inbox-concurrency-foundation",
       "test:linkedin-delivery-ledger-concurrency-foundation",
+      "test:linkedin-control-concurrency-foundation",
     ],
   );
   assert.equal(steps.at(-1), "test:slack-decision-concurrency");
@@ -92,6 +93,8 @@ test("the full regression retains recovery, integration and later concurrency in
     "test:linkedin-inbox-concurrency-foundation",
     "local:setup",
     "test:linkedin-delivery-ledger-concurrency-foundation",
+    "local:setup",
+    "test:linkedin-control-concurrency-foundation",
     "local:setup",
     "test:slack-decision-concurrency",
   ]);
@@ -210,5 +213,12 @@ test("LinkedIn delivery ledger races require an explicit disposable target", () 
   assert.equal(
     packageJson.scripts["test:linkedin-delivery-ledger-concurrency-foundation"],
     "pnpm local:members:require-empty && tsx scripts/local/verify-linkedin-delivery-ledger-concurrency.ts --database-port=54322 --confirm-disposable-local",
+  );
+});
+
+test("LinkedIn control races require explicit disposable admission", () => {
+  assert.equal(
+    packageJson.scripts["test:linkedin-control-concurrency-foundation"],
+    "pnpm local:members:require-empty && tsx scripts/local/verify-linkedin-control-concurrency.ts --database-port=54322 --confirm-disposable-local",
   );
 });

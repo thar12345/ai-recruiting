@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import messages from "../../../../messages/en.json";
 import type {
   SubmissionClientState,
   SubmissionDeliveryView,
@@ -1235,6 +1236,10 @@ describe("linking and dismissing an unmatched reply (§K, TS45–TS47, U1–U6)"
       "This reply came through a different Instantly connection from Jay Patel's sequence, so it cannot be linked here.",
     ],
     ["unavailable", "That did not save. Try again."],
+    [
+      "linkedin_control_incomplete",
+      messages.Product.Triage.errors.linkedinControlIncomplete,
+    ],
   ])("names the refusal %s in the confirm", async (code, text) => {
     unmatchedActions.linkUnmatchedReplyAction.mockResolvedValue({
       code,

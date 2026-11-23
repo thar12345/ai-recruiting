@@ -84,6 +84,7 @@ values
   ('linkedin_campaign_stage_effects'),
   ('linkedin_campaign_stages'),
   ('linkedin_company_workspaces'),
+  ('linkedin_control_intents'),
   ('linkedin_delivery_effect_members'),
   ('linkedin_delivery_effect_subjects'),
   ('linkedin_enrollment_actions'),

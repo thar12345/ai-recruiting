@@ -3205,3 +3205,13 @@ export type {
   LinkedInDeliveryControlTarget,
   LinkedInDeliveryLedgerPort,
 } from "./linkedin-delivery-ledger.ts";
+
+export {
+  linkedInControlInventoryIncompleteCode,
+  LinkedInControlInventoryIncompleteError,
+  type LinkedInControlCause,
+  type LinkedInControlTarget,
+  type LinkedInControlIntent,
+  type LinkedInLocalControlResult,
+  type LinkedInControlsPort,
+} from "./linkedin-controls.ts";

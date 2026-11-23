@@ -35,6 +35,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@provena/config/web-server", () => ({
   loadWebServerConfig: () => ({ heyReachConnectionEnabled: false }),
 }));
+vi.mock("@/features/outreach/linkedin-control-data", () => ({
+  loadLinkedInControlData: vi.fn(async () => ({ status: "unavailable" })),
+}));
+vi.mock("@/features/outreach/components/linkedin-controls", () => ({
+  LinkedInRoleControls: () => null,
+}));
+
 vi.mock("@/features/outreach/client-linkedin-data", () => ({
   loadClientLinkedInSetupData: vi.fn(async () => ({ status: "unavailable" })),
   clientLinkedInConnectionAvailable: () => false,

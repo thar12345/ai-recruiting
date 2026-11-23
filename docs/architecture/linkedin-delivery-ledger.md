@@ -60,6 +60,10 @@ Role advisory locking precedes Role, campaign and stage row locking. Effect
 registration and evidence recording also fence the original enrollments.
 Provider HTTP does not run inside these transactions.
 
+A disabled LinkedIn activation or retained terminal control intent prevents new
+effect-subject registration. Existing subject replay remains restrictive history,
+not execution permission. See [linkedin-controls.md](linkedin-controls.md).
+
 ## Invariants
 
 - Original participation, effect requests and recipient membership cannot be

@@ -12,6 +12,7 @@ import {
 import type {
   LinkedInMemberProjection,
   LinkedInMemberFacts,
+  SendingEnrollmentStatus,
 } from "@provena/domain";
 export type LinkedInMemberView = Omit<
   LinkedInMemberProjection,
@@ -22,6 +23,10 @@ export type LinkedInMemberView = Omit<
     eligibleFrom: string | null;
     observedAt: string;
     accountCheckedAt: string | null;
+    control?: Readonly<{
+      enrollmentId: string;
+      status: SendingEnrollmentStatus;
+    }>;
   }>;
 export function linkedInMemberView(
   projection: LinkedInMemberProjection,
@@ -34,6 +39,14 @@ export function linkedInMemberView(
     eligibleFrom: projection.eligibleFrom?.toISOString() ?? null,
     observedAt: observedAt.toISOString(),
     accountCheckedAt: facts.enrollment?.healthCheckedAt.toISOString() ?? null,
+    ...(facts.enrollment
+      ? {
+          control: {
+            enrollmentId: facts.enrollment.id,
+            status: facts.enrollment.status,
+          },
+        }
+      : {}),
   };
 }
 export function unavailableLinkedInMemberView(
