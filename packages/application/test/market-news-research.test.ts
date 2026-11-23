@@ -791,6 +791,7 @@ const accepted = (
 });
 
 type ConfirmSetup = Readonly<{
+  available?: boolean;
   admissions?: readonly SourcingChatExaAdmissionResult[];
   begin?: (
     command: Parameters<Doors["beginMarketNewsCompanyLookup"]>[0],
@@ -858,6 +859,7 @@ function confirmSetup(options: ConfirmSetup = {}) {
   };
   const dependencies: MarketNewsConfirmationStepDependencies = {
     admission,
+    available: options.available ?? true,
     doors,
     lookup: { lookup, provider: "exa" },
     now: () => new Date(nowMs),
@@ -875,6 +877,48 @@ const confirm = (dependencies: MarketNewsConfirmationStepDependencies) =>
   });
 
 describe("runMarketNewsCompanyConfirmationStep", () => {
+  it("begins no lookup, reserves nothing and sends nothing on a confirming task once the gate is off", async () => {
+    const setup = confirmSetup({ available: false });
+    const result = await confirm(setup.dependencies);
+    expect(result).toEqual({
+      confirmed: 0,
+      lookupsSent: 0,
+      notConfirmed: 0,
+      outcome: "stopped",
+      pending: 1,
+      retryAfterMs: null,
+      retryAt: null,
+      stopReason: "configuration_unavailable",
+    });
+    expect(setup.doors.beginMarketNewsCompanyLookup).not.toHaveBeenCalled();
+    expect(setup.admission.admitExaCompanyLookup).not.toHaveBeenCalled();
+    expect(setup.lookup).not.toHaveBeenCalled();
+    expect(setup.doors.settleMarketNewsCompanyLookup).not.toHaveBeenCalled();
+    expect(setup.doors.releaseMarketNewsResearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the claim back and stops on every retry of the step after the switch", async () => {
+    const setup = confirmSetup({ available: false });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      expect(await confirm(setup.dependencies)).toMatchObject({
+        lookupsSent: 0,
+        outcome: "stopped",
+        stopReason: "configuration_unavailable",
+      });
+    }
+    expect(setup.lookup).not.toHaveBeenCalled();
+    expect(setup.doors.beginMarketNewsCompanyLookup).not.toHaveBeenCalled();
+    expect(setup.doors.releaseMarketNewsResearch).toHaveBeenCalledTimes(3);
+  });
+
+  it("is stale, not stopped, when the claim cannot be given back with the gate off", async () => {
+    const setup = confirmSetup({ available: false, release: "stale" });
+    expect(await confirm(setup.dependencies)).toMatchObject({
+      outcome: "stale",
+    });
+    expect(setup.lookup).not.toHaveBeenCalled();
+  });
+
   it("looks a candidate up by the model's text and settles the company Exa returned, never the model's", async () => {
     const setup = confirmSetup({
       lookups: [

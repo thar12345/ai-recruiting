@@ -615,7 +615,9 @@ function createHandlers(config: WorkflowsConfig) {
           client,
           database,
           marketNewsResearch,
-          exaSourcing.companyLookup,
+          marketNewsAvailable
+            ? exaSourcing.companyLookup
+            : unavailableSourcingCompanyLookup,
           marketNewsAvailable,
         ),
         createAdvanceAutonomousSourcing(client, database),

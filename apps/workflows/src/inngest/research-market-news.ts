@@ -63,7 +63,8 @@ const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
  * inputs and outputs, and the claim token never leaves a step. Step outputs carry identifiers,
  * codes and counts. An industry label, a company's name, its domain, an address or anything the
  * model wrote is never in a step, an event or a log. Without `MARKET_REFRESH_ENABLED` and the
- * OpenAI key a task ends `configuration_unavailable` before any call.
+ * OpenAI key a task ends `configuration_unavailable` before any call, and a task already past
+ * research begins no Exa lookup: its candidates go unsent when it completes.
  */
 export function createResearchMarketNews(
   inngest: Inngest,
@@ -149,7 +150,12 @@ export function createResearchMarketNews(
           `confirm-market-news-companies-${round}`,
           async () => {
             const result = await runMarketNewsCompanyConfirmationStep(
-              { admission: database, doors: database, lookup: companyLookup },
+              {
+                admission: database,
+                available,
+                doors: database,
+                lookup: companyLookup,
+              },
               { correlationId: event.data.correlationId, jobRunId },
             );
             if (result.outcome === "busy") {

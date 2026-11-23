@@ -10,7 +10,7 @@ sourced, dated signal. The market companies, the spend ledger and the dormancy p
 The research is off unless `MARKET_REFRESH_ENABLED` is exactly `1` and `OPENAI_API_KEY` is set.
 `apps/workflows/src/lib/market-refresh.ts` decides. Without both, the daily function answers
 `configuration_unavailable` without calling its door, so no subject is chosen and the day is not stamped. A task
-already queued ends `configuration_unavailable` through `private.fail_market_news_research` without a call. The
+already queued ends `configuration_unavailable` through `private.fail_market_news_research` without a call. A task already past research begins no Exa lookup either: the route hands the function an unavailable lookup, the confirmation step stops as `configuration_unavailable` before it begins or reserves anything, and the task completes with its candidates unsent. The
 prompt row is seeded inactive, so the daily door queues nothing until an activation migration exists.
 `EXA_API_KEY` is not part of the gate: without it a strong event for an untracked company ends unconfirmed.
 
@@ -116,6 +116,8 @@ the same confirmation step a Member's company uses, with kind `news`, three look
 
 - `private.begin_market_news_company_lookup` refuses text that mentions a protected attribute, reserves the
   lookup under the day's cap and writes `dispatching` before the lookup.
+- Without the gate or the key the step begins nothing, whatever the claim lists, and stops as
+  `configuration_unavailable`; the candidates are dropped unsent when the task completes.
 - The step waits for the shared Exa gate before it begins. A rate limit records the shared cooldown and the
   function sleeps for at most 60 seconds before the next round.
 - `private.settle_market_news_company_lookup` settles the reservation. A resolved company is tracked with entry

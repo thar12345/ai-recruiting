@@ -664,6 +664,12 @@ export type MarketNewsConfirmationStepDependencies = Readonly<{
   >;
   admission: SourcingChatExaAdmission;
   lookup: SourcingCompanyLookupPort;
+  /**
+   * False when the gate or the key is missing. The step then begins no lookup, reserves no spend
+   * and sends nothing, whatever the claim lists: a task already past research is left to complete
+   * with its candidates unsent.
+   */
+  available: boolean;
   now?: () => Date;
   sleep?: (milliseconds: number) => Promise<void>;
   /** How long one step may spend before it yields. Defaults to 200 seconds. */
@@ -672,6 +678,7 @@ export type MarketNewsConfirmationStepDependencies = Readonly<{
 
 /** Why a round stopped sending lookups. */
 export type MarketNewsConfirmationStopReason =
+  | "configuration_unavailable"
   | "provider_rate_limited"
   | "provider_unavailable"
   | AutonomousSourcingProviderRefusalCode;
@@ -731,7 +738,8 @@ const defaultBudgetMilliseconds = 200_000;
  * model invented or misspelled finds no company, never the nearest one. The market's daily cap pays
  * for every lookup, and a candidate Exa does not confirm is dropped, never tracked. A stop (a
  * rate limit, an unavailable provider or a refusal of the account) halts new lookups, and the
- * candidates left go unsent when the task completes. A throw from the settle door propagates after
+ * candidates left go unsent when the task completes. Without the gate or the key it begins no
+ * lookup at all and stops as `configuration_unavailable`. A throw from the settle door propagates after
  * the other lookups in flight were settled: the lookup stays dispatching, and the next claim after
  * the lease settles it as interrupted instead of sending the company again.
  */
@@ -750,6 +758,18 @@ export async function runMarketNewsCompanyConfirmationStep(
   }
   if (claim.outcome === "interrupted") return confirmationResult("interrupted");
   if (claim.outcome !== "claimed") return confirmationResult(claim.outcome);
+
+  if (!dependencies.available) {
+    const released = await doors.releaseMarketNewsResearch({
+      claimToken: claim.claimToken,
+      jobRunId: command.jobRunId,
+    });
+    if (released.outcome !== "released") return confirmationResult("stale");
+    return confirmationResult("stopped", {
+      pending: claim.pendingCandidates.length,
+      stopReason: "configuration_unavailable",
+    });
+  }
 
   const queue = [...claim.pendingCandidates];
   let lookupsSent = 0;

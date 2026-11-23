@@ -474,6 +474,37 @@ describe("research market news workflow", () => {
     expect(Object.keys(result.state)).toHaveLength(6);
   });
 
+  it("sends no Exa lookup for a confirming task once the gate is off, and completes it with its candidates unsent", async () => {
+    const pending = {
+      candidateId: ids.candidate,
+      domain: null,
+      name: secretOther,
+      queryText: secretOther,
+    };
+    db = database({
+      claimMarketNewsResearch: vi.fn(async () =>
+        claimed({ pendingCandidates: [pending], taskStatus: "confirming" }),
+      ),
+    });
+    const research = answerWith([event()]);
+    const lookup = exa({ kind: "ok", rows: [northwind] });
+    // The task was begun with the gate on and is picked up again, as a retry or a later round
+    // would, after the switch went off.
+    for (const attempt of [1, 2]) {
+      const result = await workflow(db, research, lookup, false).execute({
+        events: [requestedEvent()],
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.result).toMatchObject({ outcome: "completed" });
+      expect(lookup.calls()).toBe(0);
+      expect(db.admitExaCompanyLookup).not.toHaveBeenCalled();
+      expect(db.beginMarketNewsCompanyLookup).not.toHaveBeenCalled();
+      expect(db.settleMarketNewsCompanyLookup).not.toHaveBeenCalled();
+      expect(db.completeMarketNewsResearch).toHaveBeenCalledTimes(attempt);
+      expect(research.callCount).toBe(0);
+    }
+  });
+
   it("ends a task with no call when the research is not configured", async () => {
     const research = answerWith([event()]);
     const result = await workflow(db, research, exa("ok"), false).execute({

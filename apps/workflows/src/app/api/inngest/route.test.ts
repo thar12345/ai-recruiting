@@ -825,6 +825,7 @@ describe("Inngest serve route", () => {
     const selected = () => ({
       cron: vi.mocked(createEnqueueMarketNewsResearch).mock.lastCall![2],
       job: vi.mocked(createResearchMarketNews).mock.lastCall![4],
+      lookup: vi.mocked(createResearchMarketNews).mock.lastCall![3],
       research: vi.mocked(createResearchMarketNews).mock.lastCall![2],
     });
 
@@ -832,18 +833,26 @@ describe("Inngest serve route", () => {
     expect(selected().cron).toBe(false);
     expect(selected().job).toBe(false);
     expect(selected().research).toBe(unavailableMarketNewsResearch);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
 
     configured({ marketRefreshEnabled: true });
     expect((await get()).status).toBe(200);
     expect(selected().cron).toBe(false);
     expect(selected().job).toBe(false);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
 
     configured({ openAiApiKey: "synthetic-openai-key" });
     expect((await get()).status).toBe(200);
     expect(selected().cron).toBe(false);
     expect(selected().job).toBe(false);
     expect(selected().research).not.toBe(unavailableMarketNewsResearch);
+    expect(selected().lookup).toBe(unavailableSourcingCompanyLookup);
 
+    const lookup = { lookup: vi.fn(), provider: "exa" as const };
+    vi.mocked(createExaSourcingPorts).mockReturnValueOnce({
+      companyLookup: lookup,
+      peopleSearch: { provider: "exa", search: vi.fn() },
+    });
     configured({
       marketRefreshEnabled: true,
       openAiApiKey: "synthetic-openai-key",
@@ -851,6 +860,7 @@ describe("Inngest serve route", () => {
     expect((await get()).status).toBe(200);
     expect(selected().cron).toBe(true);
     expect(selected().job).toBe(true);
+    expect(selected().lookup).toBe(lookup);
   });
 
   it("hands the chat agent the company lookup the Exa ports composed", async () => {
