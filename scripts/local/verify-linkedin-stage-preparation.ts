@@ -19,11 +19,13 @@ import { prepareLocalSupabaseSession } from "../database/local-supabase-session.
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { requireEmptyLocalMembers } from "../members/local-members.js";
+import { revokeLinkedInLaneMembers } from "./linkedin-lane-members.js";
 import { localWorkerDatabaseUrl, localWebDatabaseUrl } from "./environment.js";
 
 /** Uses committed synthetic fixtures and real runtime roles with a fake provider.
- * Append-only history remains after the lane, so the caller resets disposable
- * state before running another integration lane. No network adapter is imported. */
+ * Its fixed fixture ids need a fresh reset, so it runs first after one. It
+ * revokes its synthetic Member so later lanes can share that reset; their
+ * append-only history stays. No network adapter is imported. */
 export async function verifyLinkedInStagePreparation(
   options: Readonly<{ disposableLocal: true }>,
 ): Promise<void> {
@@ -321,6 +323,11 @@ export async function verifyLinkedInStagePreparation(
     }
     console.log(
       "LinkedIn stage verification passed: calendar_blocked, five_effects_durable, duplicate_safe, lost_create_held, recovery_safe, failure_and_release.",
+    );
+    step = "revoke_member";
+    await revokeLinkedInLaneMembers(
+      resolveLocalDatabaseConnectionUrl(),
+      "linkedin617@example.test",
     );
   } catch (error) {
     failed = true;

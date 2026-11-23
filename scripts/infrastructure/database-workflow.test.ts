@@ -55,14 +55,15 @@ test("the fast Database workflow and local core script run the same stateful seq
     [
       "test:company-brain-regeneration-concurrency",
       "db:drift",
-      "test:triage-acceptance",
-      "test:linkedin-admission-concurrency-foundation",
-      "test:linkedin-stage-preparation-foundation",
-      "test:linkedin-inbox-concurrency-foundation",
-      "test:linkedin-delivery-ledger-concurrency-foundation",
+      "test:slack-decision-concurrency",
     ],
   );
-  assert.equal(steps.at(-1), "test:slack-decision-concurrency");
+  assert.deepEqual(steps.slice(steps.lastIndexOf("local:setup") + 1), [
+    "test:linkedin-stage-preparation-foundation",
+    "test:linkedin-admission-concurrency-foundation",
+    "test:linkedin-inbox-concurrency-foundation",
+    "test:linkedin-delivery-ledger-concurrency-foundation",
+  ]);
   assert.doesNotMatch(
     databaseWorkflow.slice(0, databaseWorkflow.indexOf("  recovery:")),
     /backup:recovery:smoke|test:integration/u,
@@ -84,16 +85,12 @@ test("the full regression retains recovery, integration and later concurrency in
     "test:integration",
     "test:enrollment-control-concurrency",
     "test:triage-acceptance",
-    "local:setup",
-    "test:linkedin-admission-concurrency-foundation",
+    "test:slack-decision-concurrency",
     "local:setup",
     "test:linkedin-stage-preparation-foundation",
-    "local:setup",
+    "test:linkedin-admission-concurrency-foundation",
     "test:linkedin-inbox-concurrency-foundation",
-    "local:setup",
     "test:linkedin-delivery-ledger-concurrency-foundation",
-    "local:setup",
-    "test:slack-decision-concurrency",
   ]);
   assert.match(regressionWorkflow, /schedule:[\s\S]*workflow_dispatch:/u);
 });
