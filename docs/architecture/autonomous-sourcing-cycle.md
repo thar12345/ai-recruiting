@@ -189,6 +189,10 @@ version, and every company of another group. With no cycle the list is empty.
   or an id that is not a UUID is the not-found page.
 - `private.load_autonomous_sourcing_role` still returns `targets_json`, so a build
   that reads it keeps working. The web reads the list from the new door.
+- The market side of each company is a separate read, `private.load_autonomous_sourcing_target_market_signals`,
+  keyed by the listed target ids. Each row holds a disclosure whose button counts the live signals and never shows the
+  score, which is drawn only in the open panel beside the signals. A failed read is one alert above the list and no
+  company loses its row. See [market-signal-screens.md](market-signal-screens.md).
 
 ## Lookup fence
 

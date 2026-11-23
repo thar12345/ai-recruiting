@@ -38,6 +38,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [market-company-snapshots.md](market-company-snapshots.md)                                     | Daily Exa snapshot per tracked company: the queue, one lookup a day, the cap, the answer.   |
 | [market-news-research.md](market-news-research.md)                                             | Daily news research per industry and top company: tasks, grounded events, Exa confirmation. |
 | [market-openness-score.md](market-openness-score.md)                                           | Market signals: the ten kinds, fades, three data rules, liveness, score, change log.        |
+| [market-signal-screens.md](market-signal-screens.md)                                           | Beta screens that read the signals, the score rule, and the Member's listing day.           |
 | [ai-platform.md](ai-platform.md)                                                               | Capabilities, prompt versioning, adapter pattern, cost, evaluation, gating.                 |
 | [agent-chat.md](agent-chat.md)                                                                 | Agent chat turn and limits, storage and retention, tools, approvals, audit trail.           |
 | [outreach-and-sending.md](outreach-and-sending.md)                                             | Ready pool to delivery, tables, policy, gates, suppression, enrichment.                     |

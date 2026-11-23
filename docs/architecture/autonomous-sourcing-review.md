@@ -176,24 +176,29 @@ pgTAP file `supabase/tests/331_autonomous_reject_redaction.test.sql`.
 
 ## Doors and authority
 
-| Door                                                   | Caller           | Purpose                                                                                                    |
-| ------------------------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| `private.load_autonomous_sourcing_review_queue_v2`     | `provena_web`    | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions. |
-| `private.load_autonomous_sourcing_review_queue`        | `provena_web`    | The first read: the same without any drawn result, kept for a build that does not read the label.          |
-| `private.load_autonomous_sourcing_result_profile`      | `provena_web`    | The saved profile of a queued, drawn or decided result.                                                    |
-| `private.record_autonomous_sourcing_result_shown`      | `provena_web`    | Sets `shown_at` once. Writes no audit row and no idempotency record.                                       |
-| `private.approve_autonomous_sourcing_result`           | `provena_web`    | Opens the candidacy and approves it in one transaction.                                                    |
-| `private.reject_autonomous_sourcing_result`            | `provena_web`    | Stores a rejection. Opens no candidacy.                                                                    |
-| `private.autonomous_sourcing_review_picks_valid`       | none             | The quick picks of each side. Called by the decision table's check and the doors.                          |
-| `private.autonomous_sourcing_result_reviewable`        | none             | True for a `queued` result, or a `hidden` one that was drawn. Every review door asks it.                   |
-| `private.draw_autonomous_sourcing_reject_sample`       | none             | Draws one ended cycle's sample. Called by the two doors that end a cycle.                                  |
-| `private.redact_expired_autonomous_reject_profiles`    | `provena_worker` | Blanks the profile and quotes of an unreviewed judge rejection after 30 days.                              |
-| `private.autonomous_sourcing_expired_reject_snapshots` | none             | The snapshots due for that door. Read before and after it holds the rows.                                  |
+| Door                                                     | Caller           | Purpose                                                                                                    |
+| -------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| `private.load_autonomous_sourcing_review_queue_v2`       | `provena_web`    | Up to 50 cards, strong, maybe, then drawn judge rejections, the summary and the last 20 current decisions. |
+| `private.load_autonomous_sourcing_review_queue`          | `provena_web`    | The first read: the same without any drawn result, kept for a build that does not read the label.          |
+| `private.load_autonomous_sourcing_target_market_signals` | `provena_web`    | The live signals and score of the companies whose searches found the cards' people, by target id.          |
+| `private.load_autonomous_sourcing_result_profile`        | `provena_web`    | The saved profile of a queued, drawn or decided result.                                                    |
+| `private.record_autonomous_sourcing_result_shown`        | `provena_web`    | Sets `shown_at` once. Writes no audit row and no idempotency record.                                       |
+| `private.approve_autonomous_sourcing_result`             | `provena_web`    | Opens the candidacy and approves it in one transaction.                                                    |
+| `private.reject_autonomous_sourcing_result`              | `provena_web`    | Stores a rejection. Opens no candidacy.                                                                    |
+| `private.autonomous_sourcing_review_picks_valid`         | none             | The quick picks of each side. Called by the decision table's check and the doors.                          |
+| `private.autonomous_sourcing_result_reviewable`          | none             | True for a `queued` result, or a `hidden` one that was drawn. Every review door asks it.                   |
+| `private.draw_autonomous_sourcing_reject_sample`         | none             | Draws one ended cycle's sample. Called by the two doors that end a cycle.                                  |
+| `private.redact_expired_autonomous_reject_profiles`      | `provena_worker` | Blanks the profile and quotes of an unreviewed judge rejection after 30 days.                              |
+| `private.autonomous_sourcing_expired_reject_snapshots`   | none             | The snapshots due for that door. Read before and after it holds the rows.                                  |
 
 Every door checks the active `(member, auth user)` pair first and refuses by
 outcome. No application login holds a privilege on any table.
 
 ## Queue
+
+The market signals of the company whose search found a person show on its card under the found-by line, read apart
+from the queue by the target ids of the cards. A failed read says the signals could not be loaded and leaves the card
+whole. See [market-signal-screens.md](market-signal-screens.md).
 
 The queue is read live and never snapshotted. It lists `queued` results, and
 `hidden` ones that were drawn into the reject sample, with a judged judgement and a

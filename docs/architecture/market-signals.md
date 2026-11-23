@@ -13,7 +13,8 @@ their repositories. The daily door calls the dormancy pass. The daily function a
 signals and openness score, as described in [market-openness-score.md](market-openness-score.md). The daily news
 research function queues one task for each industry and top company and stores sourced news signals, as described in
 [market-news-research.md](market-news-research.md). No other
-TypeScript code, Inngest function, adapter or screen calls the tracking or spend doors, and none reads these tables.
+TypeScript code, Inngest function or adapter calls the tracking or spend doors, and the only screens that read these
+tables do it through the web doors in [market-signal-screens.md](market-signal-screens.md).
 
 ## Flow
 

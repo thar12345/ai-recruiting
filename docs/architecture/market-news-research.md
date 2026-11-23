@@ -66,14 +66,14 @@ domain value.
 
 ## Data
 
-| Table                                     | Purpose                                                                                                  | Status                                                                                                                |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `app.market_news_tasks`                   | One row per subject and day: an industry or one tracked company. Counts and drop counts of what it kept. | `queued`, `researching`, `confirming`, `recorded`, `failed`, `cap_reached`, `expired`, `interrupted`, `dead_lettered` |
-| `app.market_news_company_candidates`      | One row per strong event for an untracked company. Holds the model's name and domain until settled.      | `pending`, `dispatching`, `confirmed`, `unconfirmed`, `uncertain`, `not_sent`, `refused`, `cap_reached`, `expired`    |
-| `app.market_refresh_runs`                 | Gains `news_enqueued_at`, `news_enqueue_outcome`, `news_industry_tasks` and `news_company_tasks`.        | none                                                                                                                  |
-| `app.market_companies`                    | Gains `listed_on_source_url` and `listed_on_ai_run_id`, written once with `listed_on`.                   | none                                                                                                                  |
-| `app.autonomous_sourcing_policy_versions` | Gains four news columns, described in [autonomous-sourcing.md](autonomous-sourcing.md).                  | none                                                                                                                  |
-| `app.job_runs`                            | A task's job: type `research-market-news-v1`, subject `market_news_task`, bulk lane.                     | the shared work statuses                                                                                              |
+| Table                                     | Purpose                                                                                                    | Status                                                                                                                |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `app.market_news_tasks`                   | One row per subject and day: an industry or one tracked company. Counts and drop counts of what it kept.   | `queued`, `researching`, `confirming`, `recorded`, `failed`, `cap_reached`, `expired`, `interrupted`, `dead_lettered` |
+| `app.market_news_company_candidates`      | One row per strong event for an untracked company. Holds the model's name and domain until settled.        | `pending`, `dispatching`, `confirmed`, `unconfirmed`, `uncertain`, `not_sent`, `refused`, `cap_reached`, `expired`    |
+| `app.market_refresh_runs`                 | Gains `news_enqueued_at`, `news_enqueue_outcome`, `news_industry_tasks` and `news_company_tasks`.          | none                                                                                                                  |
+| `app.market_companies`                    | Gains `listed_on_source_url` and `listed_on_ai_run_id`, written once with `listed_on` and the news origin. | none                                                                                                                  |
+| `app.autonomous_sourcing_policy_versions` | Gains four news columns, described in [autonomous-sourcing.md](autonomous-sourcing.md).                    | none                                                                                                                  |
+| `app.job_runs`                            | A task's job: type `research-market-news-v1`, subject `market_news_task`, bulk lane.                       | the shared work statuses                                                                                              |
 
 - A task names its run row, its day, its job and, once begun, its AI run, prompt version and reservation. A
   task is an industry with a label or a company with a market company id, never both.
@@ -112,7 +112,9 @@ with `private.market_news_payload_item_is_valid`, so the database refuses what c
 - A signal is stored not live. A news signal of the same company and kind whose day is within the dedupe days
   of the new one, on either side and inclusive, is a duplicate, and the first stored is kept.
 - A candidate is a strong event only. An event of a tracked company is stored directly.
-- A listing sets `listed_on` on a company that has none, with its source page and AI run, and never overwrites it.
+- A listing sets `listed_on` on a company whose listing day nobody has decided, with its source page, its AI run and the
+  news origin, and never overwrites it. A company whose day a Member set or cleared is never written. See
+  [market-signal-screens.md](market-signal-screens.md).
 - A failed call stores none of this. Its cost is the measured usage, or the reserve when none was reported, and
   nothing for the four codes that mean the provider never accepted the call.
 - The record is not claim-fenced, because the provider was paid either way. It answers `replayed` for a call

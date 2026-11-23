@@ -112,7 +112,8 @@ change is `floor((a - b) * 10000 / b)` in basis points, and every threshold is i
 - At most one data rule signal of a kind is open for a company.
 - A signal's changes alternate, starting with `gained`, and its latest change is `gained` exactly when it is live.
 - `market_companies` gains `openness_policy_version_id`, `openness_rule_version` and `listed_on`. The score,
-  its day and the two versions are null together.
+  its day and the two versions are null together. The listing day has an origin, described in
+  [market-signal-screens.md](market-signal-screens.md).
 - Both tables are exported and no login holds a table privilege.
 
 ## The apply door
@@ -128,8 +129,9 @@ derivation that is not consistent. Closed outcomes: `applied`, `stale`, `policy_
 - A dormant company ends every open data signal as `company_dormant`.
 - Every flip writes one change row: `faded` for a news signal whose fade passed, `fade_extended` for one that
   came back, `recorded` for a news signal counted for the first time.
-- The fingerprint covers the company's lock version, status and listing day, its points, its latest observed
-  snapshot and its signals, so two applies from one read cannot both land.
+- The fingerprint covers the company's lock version, status, listing day and the origin of that day, its points, its
+  latest observed snapshot and its signals, so two applies from one read cannot both land, and an apply that read
+  its inputs before a Member set the listing day answers `stale`.
 
 ## Who reads the score
 
@@ -150,9 +152,10 @@ read, an apply against the dormancy pass and an apply against the record of an a
 
 - A news signal is written only by the news research record door, and none exists until the research has run: the
   prompt is active, and the daily function queues tasks only while `MARKET_REFRESH_ENABLED` is `1`.
-- `listed_on` is written only by the news research record door, once and never overwritten, so stalled funding
-  sees a listed company only after a news answer names its listing day. A company that listed without one can
-  still read as stalled.
+- `listed_on` is written by the news research record door, once, and by a Member through the listing door, who may
+  change or clear it, so stalled funding sees a listed company only after news names its listing day or a Member
+  marks it. A company that listed without either can still read as stalled, and a Member's decision reaches the score at
+  the next daily evaluation.
 - The vesting rule needs about 4.5 years of Crustdata history. A company with less comes out unknown, and the
   daily function reports how many.
 - A fade change reaches the signals at the next daily evaluation, up to a day later.
