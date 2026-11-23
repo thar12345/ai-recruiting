@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
+import { revokeLinkedInLaneMembers } from "./linkedin-lane-members.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
@@ -368,6 +369,10 @@ async function execute(connectionString: string): Promise<void> {
     });
     console.log(
       "LinkedIn delivery ledger concurrency: check=stop-late-evidence passed.",
+    );
+    await revokeLinkedInLaneMembers(
+      connectionString,
+      `-${prefix}@example.test`,
     );
   } finally {
     await owner.query("rollback").catch(() => undefined);
