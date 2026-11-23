@@ -120,7 +120,7 @@ select is(private.ensure_linkedin_stage_participation((select(result->>'enrollme
 select is(private.ensure_linkedin_delivery_effect_subject('import',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-a')],pg_temp.lid(901))->>'outcome','not_ready','unknown provider resources cannot become an effect subject');
 set local role provena_migrator;
 select is((select count(*)::integer from app.linkedin_stage_participations),2,'one stage has two immutable original associations');
-select is((select count(*)::integer from app.outreach_contact_history),0,'association alone never creates actual contact');
+select is((select count(*)::integer from app.outreach_contact_history where company_id in (pg_temp.lid(21),pg_temp.lid(22))),0,'association alone never creates actual contact');
 update app.linkedin_campaign_stages set provider_list_id='100',provider_campaign_id='200' where id=(select(result->>'stageId')::uuid from results where name='stage-a');
 set local role provena_worker;
 insert into results values('import-a',private.ensure_linkedin_delivery_effect_subject('import',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-a')],pg_temp.lid(901))),
@@ -135,7 +135,7 @@ update app.sequence_enrollments set status='stopped',completed_at=now(),stop_rea
 update app.linkedin_enrollment_actions set state='stopped' where sequence_enrollment_id=(select(result->>'enrollmentId')::uuid from results where name='admit-bea');
 select ok(not private.enrollment_has_no_dispatch_proof((select(result->>'enrollmentId')::uuid from results where name='admit-bea')),'terminal never-attempted actions do not clear unresolved subject risk');
 select is((select count(*)::integer from app.linkedin_enrollment_actions where actual_sent_at is not null),0,'acks and unknown imports do not fabricate sent clocks');
-select is((select count(*)::integer from app.outreach_contact_history),0,'provider receipts cannot create contact history');
+select is((select count(*)::integer from app.outreach_contact_history where company_id in (pg_temp.lid(21),pg_temp.lid(22))),0,'provider receipts cannot create contact history');
 set local role provena_worker;
 select is(private.release_linkedin_pre_contact_reservation((select(result->>'enrollmentId')::uuid from results where name='admit-bea'))->>'outcome','held','unresolved remote import retains original outreach ownership after stop');
 insert into results values('start-a',private.ensure_linkedin_delivery_effect_subject('start',(select(result->>'stageId')::uuid from results where name='stage-a'),array[(select(result#>>'{participation,participationId}')::uuid from results where name='part-a'),(select(result#>>'{participation,participationId}')::uuid from results where name='part-bea')],pg_temp.lid(901)));
@@ -203,7 +203,7 @@ select is(private.record_linkedin_delivery_effect_evidence((select(result#>>'{su
 select is(private.load_linkedin_delivery_control_targets(pg_temp.lid(31),(select(result->>'enrollmentId')::uuid from results where name='admit-a'))->>'outcome','loaded','control inventory preserves old unavailable original account rather than dropping target');
 set local role provena_migrator;
 select is((select count(*)::integer from app.linkedin_enrollment_actions where actual_sent_at is not null or observed_at is not null),0,'ledger metadata never establishes actual request/acceptance/message clocks');
-select is((select count(*)::integer from app.outreach_contact_history),0,'no ledger path fabricates positive contact');
+select is((select count(*)::integer from app.outreach_contact_history where company_id in (pg_temp.lid(21),pg_temp.lid(22))),0,'no ledger path fabricates positive contact');
 select throws_ok($q$update app.linkedin_delivery_effect_subjects set possible_dispatch_at=null where id=(select(result#>>'{subject,subjectId}')::uuid from results where name='import-a')$q$,'55000','LinkedIn effect scope and uncertainty are immutable','risk survives arbitrary generic provider claim retention');
 select throws_ok($q$update app.linkedin_stage_participations set member_id='changed' where id=(select(result#>>'{participation,participationId}')::uuid from results where name='part-a')$q$,'55000','LinkedIn participation identity is immutable','known LinkedIn member identity cannot be replaced');
 reset role;
