@@ -19,9 +19,11 @@
 -- lifecycle moves, so a database whose version 2 differs from the reviewed seed
 -- refuses the migration instead of activating unreviewed text. Version 1 is
 -- retired only where it is active: a target companies version 1 that was never
--- activated cannot be retired and has nothing to retire. A retired or third
--- active version, or a version 2 that is retired, is refused, and a rerun over
--- the finished state changes nothing. A call already begun on version 1 keeps
+-- activated cannot be retired and has nothing to retire. A version 2 that is
+-- retired, a third active version and a retired version 1 beside an inactive
+-- version 2 are refused: the last is a capability an operator stopped, and it is
+-- not turned back on here. A rerun over the finished state, version 1 retired
+-- and version 2 active, changes nothing. A call already begun on version 1 keeps
 -- the prompt version it was admitted with.
 --
 -- No function, table or grant changes, so neither runtime needs this revision
@@ -123,11 +125,16 @@ begin
     return;
   end if;
 
+  -- A retired V1 beside an inactive V2 is a stop an operator chose. Activating V2
+  -- would turn the capability back on, so it is refused.
+  if previous_record.retired_at is not null then
+    raise exception using errcode = '23514',
+      message = 'The reviewed autonomous sourcing persona V1 prompt is retired.';
+  end if;
+
   -- Retirement is one-way and refused for a row that was never activated, so V1 is
   -- retired only where it is active. Where it never was, there is nothing to retire.
-  if previous_record.activated_at is not null
-    and previous_record.retired_at is null
-  then
+  if previous_record.activated_at is not null then
     update app.ai_prompt_versions as prompt_row
     set retired_at = pg_catalog.transaction_timestamp()
     where prompt_row.id = previous_prompt_id;
@@ -213,11 +220,16 @@ begin
     return;
   end if;
 
+  -- A retired V1 beside an inactive V2 is a stop an operator chose. Activating V2
+  -- would turn the capability back on, so it is refused.
+  if previous_record.retired_at is not null then
+    raise exception using errcode = '23514',
+      message = 'The reviewed autonomous sourcing target companies V1 prompt is retired.';
+  end if;
+
   -- Retirement is one-way and refused for a row that was never activated, so V1 is
   -- retired only where it is active. Where it never was, there is nothing to retire.
-  if previous_record.activated_at is not null
-    and previous_record.retired_at is null
-  then
+  if previous_record.activated_at is not null then
     update app.ai_prompt_versions as prompt_row
     set retired_at = pg_catalog.transaction_timestamp()
     where prompt_row.id = previous_prompt_id;

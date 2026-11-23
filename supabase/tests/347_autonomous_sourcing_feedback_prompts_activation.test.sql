@@ -2,7 +2,7 @@
 -- activates version 2: the rows it moves, what it leaves alone, its refusals, its no-op rerun, and
 -- the feedback gate the active version opens, from the database as migrated.
 begin;
-select plan(50);
+select plan(53);
 
 create function pg_temp.life(p_capability text) returns text language sql as $function$
   select pg_catalog.string_agg(prompt_row.id::text || ':' || prompt_row.version_number::text || ':'
@@ -101,11 +101,16 @@ begin
     return;
   end if;
 
+  -- A retired V1 beside an inactive V2 is a stop an operator chose. Activating V2
+  -- would turn the capability back on, so it is refused.
+  if previous_record.retired_at is not null then
+    raise exception using errcode = '23514',
+      message = 'The reviewed autonomous sourcing persona V1 prompt is retired.';
+  end if;
+
   -- Retirement is one-way and refused for a row that was never activated, so V1 is
   -- retired only where it is active. Where it never was, there is nothing to retire.
-  if previous_record.activated_at is not null
-    and previous_record.retired_at is null
-  then
+  if previous_record.activated_at is not null then
     update app.ai_prompt_versions as prompt_row
     set retired_at = pg_catalog.transaction_timestamp()
     where prompt_row.id = previous_prompt_id;
@@ -190,11 +195,16 @@ begin
     return;
   end if;
 
+  -- A retired V1 beside an inactive V2 is a stop an operator chose. Activating V2
+  -- would turn the capability back on, so it is refused.
+  if previous_record.retired_at is not null then
+    raise exception using errcode = '23514',
+      message = 'The reviewed autonomous sourcing target companies V1 prompt is retired.';
+  end if;
+
   -- Retirement is one-way and refused for a row that was never activated, so V1 is
   -- retired only where it is active. Where it never was, there is nothing to retire.
-  if previous_record.activated_at is not null
-    and previous_record.retired_at is null
-  then
+  if previous_record.activated_at is not null then
     update app.ai_prompt_versions as prompt_row
     set retired_at = pg_catalog.transaction_timestamp()
     where prompt_row.id = previous_prompt_id;
@@ -457,6 +467,22 @@ select throws_ok($q$select pg_temp.run_activation('autonomous_sourcing_persona')
   'a retired version 2 is not activated again');
 update app.ai_prompt_versions set activated_at = null, retired_at = null where id = 'a6000000-0000-4000-8000-000000000002';
 update app.ai_prompt_versions set retired_at = null where id = 'a6000000-0000-4000-8000-000000000001';
+
+-- A retired version 1 beside an inactive version 2 is a capability an operator stopped. The
+-- activation does not turn it back on.
+update app.ai_prompt_versions set retired_at = pg_catalog.transaction_timestamp()
+where id in ('a6000000-0000-4000-8000-000000000001', 'a8000000-0000-4000-8000-000000000001');
+select throws_ok($q$select pg_temp.run_activation('autonomous_sourcing_persona')$q$,
+  '23514', 'The reviewed autonomous sourcing persona V1 prompt is retired.',
+  'a retired persona version 1 beside an inactive version 2 is refused');
+select throws_ok($q$select pg_temp.run_activation('autonomous_sourcing_target_companies')$q$,
+  '23514', 'The reviewed autonomous sourcing target companies V1 prompt is retired.',
+  'and so is a retired target companies version 1');
+select is(pg_temp.life('autonomous_sourcing_persona') || ' ' || pg_temp.life('autonomous_sourcing_target_companies'),
+  'a6000000-0000-4000-8000-000000000001:1:retired,a6000000-0000-4000-8000-000000000002:2:inactive a8000000-0000-4000-8000-000000000001:1:retired,a8000000-0000-4000-8000-000000000002:2:inactive',
+  'and neither version 2 was activated');
+update app.ai_prompt_versions set retired_at = null
+where id in ('a6000000-0000-4000-8000-000000000001', 'a8000000-0000-4000-8000-000000000001');
 
 -- A third version that is active is refused, with version 1 already retired.
 update app.ai_prompt_versions set retired_at = pg_catalog.transaction_timestamp() where id = 'a8000000-0000-4000-8000-000000000001';

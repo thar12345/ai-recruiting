@@ -1315,13 +1315,22 @@ for (const activation of feedbackActivations) {
     // activated cannot be retired, and only lifecycle columns move.
     assert.match(
       block,
-      /if previous_record\.activated_at is not null\s+and previous_record\.retired_at is null\s+then\s+update app\.ai_prompt_versions as prompt_row\s+set retired_at = pg_catalog\.transaction_timestamp\(\)\s+where prompt_row\.id = previous_prompt_id;/u,
+      /if previous_record\.retired_at is not null then\s+raise exception using errcode = '23514',\s+message = 'The reviewed [a-z ]+ V1 prompt is retired\.';\s+end if;\s+(?:--.*\s+)*if previous_record\.activated_at is not null then\s+update app\.ai_prompt_versions as prompt_row\s+set retired_at = pg_catalog\.transaction_timestamp\(\)\s+where prompt_row\.id = previous_prompt_id;/u,
     );
     assert.match(
       block,
       /set activated_at = pg_catalog\.transaction_timestamp\(\)\s+where prompt_row\.id = prompt_id;/u,
     );
     assert.equal(block.match(/update app\.ai_prompt_versions/gu)?.length, 2);
+    // A retired version 1 is refused only after a rerun over the finished state has
+    // returned, so the finished state stays a no-op.
+    const refusal = `The reviewed ${activation.human} V1 prompt is retired.`;
+    assert.ok(block.includes(refusal));
+    assert.ok(
+      block.search(
+        /if prompt_record\.activated_at is not null then\s+return;/u,
+      ) < block.indexOf(refusal),
+    );
   });
 
   test(`${activation.capability} version 2 pgTAP suite runs the migration's activation block unchanged`, () => {
