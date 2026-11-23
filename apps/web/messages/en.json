@@ -5405,6 +5405,7 @@
             "market": "From the market"
           },
           "memberReason": "Added as {reason}",
+          "marketReason": "Same industry as this Role's companies: {reason}",
           "status": {
             "removed": "Removed. It won't be looked up, planned or searched.",
             "checking": "Checking with Exa. It can't be searched until it's confirmed.",

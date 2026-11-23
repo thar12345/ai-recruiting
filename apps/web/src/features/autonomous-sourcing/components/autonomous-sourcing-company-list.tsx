@@ -141,20 +141,24 @@ function Reasons({
   if (company.sources.length === 0) {
     return <span>{t("noReason")}</span>;
   }
-  // With more than one group the reasons name theirs, so each reads on its own.
+  // With more than one group the reasons name theirs, so each reads on its own. A market
+  // reason is the industries the company shares with the Role's companies, so its sentence
+  // names the group already.
   const named = company.sources.length > 1;
   return (
     <ul className="flex flex-col gap-1">
       {company.sources.map((source) => (
         <li key={source.group}>
-          {named
-            ? t("reasonWithGroup", {
-                group: t(`groups.${source.group}`),
-                reason: source.reason,
-              })
-            : source.group === "member"
-              ? t("memberReason", { reason: source.reason })
-              : source.reason}
+          {source.group === "market"
+            ? t("marketReason", { reason: source.reason })
+            : named
+              ? t("reasonWithGroup", {
+                  group: t(`groups.${source.group}`),
+                  reason: source.reason,
+                })
+              : source.group === "member"
+                ? t("memberReason", { reason: source.reason })
+                : source.reason}
         </li>
       ))}
     </ul>

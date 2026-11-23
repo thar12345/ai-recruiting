@@ -165,13 +165,51 @@ describe("AutonomousSourcingCompanyList", () => {
       "2",
       `Borealis Bank${copy.noWebsite}`,
       copy.groups.market,
-      "Hiring in London",
+      copy.marketReason.replace("{reason}", "Hiring in London"),
       `${copy.status.notSearched}${copy.approval.none}`,
       "",
     ]);
     expect(rows[2]?.[4]).toBe(
       `Not identified. It won't be searched. ${copy.reasons.no_match}${copy.approval.none}`,
     );
+  });
+
+  it("words a market company's reason as a sentence about the industries it shares with the Role's companies", () => {
+    renderWithIntl(
+      <AutonomousSourcingCompanyList
+        roleId={roleId}
+        state={ready({
+          companies: [
+            company({
+              name: "Quartz Pay",
+              position: 1,
+              sources: [{ group: "market", reason: "Software, Fintech" }],
+              status: { ...noStatus, key: "notSearched" },
+              targetCompanyId: id(7),
+            }),
+            company({
+              name: "Zeta Co",
+              position: 2,
+              sources: [
+                { group: "recommended", reason: "Recommended for scale" },
+                { group: "market", reason: "Software" },
+              ],
+              status: { ...noStatus, key: "notSearched" },
+              targetCompanyId: id(8),
+            }),
+          ],
+        })}
+      />,
+    );
+
+    const reasons = rowsOf().map(
+      (row) => within(row).getAllByRole("cell")[3]?.textContent,
+    );
+    expect(reasons).toEqual([
+      "Same industry as this Role's companies: Software, Fintech",
+      `${copy.groups.recommended}: Recommended for scale` +
+        "Same industry as this Role's companies: Software",
+    ]);
   });
 
   it("marks a pinned company with the word Pinned, not a colour", () => {
