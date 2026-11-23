@@ -62,11 +62,11 @@ test("preview is the default and only seed and report take arguments", () => {
   });
   assert.equal(parseTrialArguments(["preview", "extra"]), null);
   assert.deepEqual(
-    parseTrialArguments(["seed", "--confirm-reviewed-pro-644", sha]),
+    parseTrialArguments(["seed", "--confirm-reviewed-pro-648", sha]),
     { command: "seed", commit: sha },
   );
   assert.deepEqual(
-    parseTrialArguments(["--", "seed", "--confirm-reviewed-pro-644", sha]),
+    parseTrialArguments(["--", "seed", "--confirm-reviewed-pro-648", sha]),
     { command: "seed", commit: sha },
   );
   assert.deepEqual(parseTrialArguments(["report", cycleId]), {
@@ -79,16 +79,18 @@ test("preview is the default and only seed and report take arguments", () => {
   });
 });
 
-test("seed needs the PRO-638 confirmation and a full lowercase commit, and report a UUID", () => {
+test("seed needs the PRO-648 confirmation and a full lowercase commit, and report a UUID", () => {
   for (const refused of [
     ["seed"],
     ["seed", sha],
     ["seed", "--confirm-reviewed-local", sha],
-    ["seed", "--confirm-reviewed-pro-644"],
-    ["seed", "--confirm-reviewed-pro-644", sha.slice(0, 39)],
-    ["seed", "--confirm-reviewed-pro-644", sha.toUpperCase()],
-    ["seed", "--confirm-reviewed-pro-644", `${sha}0`],
-    ["seed", "--confirm-reviewed-pro-644", sha, "extra"],
+    ["seed", "--confirm-reviewed-pro-648"],
+    ["seed", "--confirm-reviewed-pro-648", sha.slice(0, 39)],
+    ["seed", "--confirm-reviewed-pro-648", sha.toUpperCase()],
+    ["seed", "--confirm-reviewed-pro-648", `${sha}0`],
+    ["seed", "--confirm-reviewed-pro-648", sha, "extra"],
+    ["seed", "--confirm-reviewed-pro-644", sha],
+    ["seed", "--confirm-reviewed-pro-638", sha],
     ["report"],
     ["report", "not-a-uuid"],
     ["report", cycleId, "extra"],
@@ -96,7 +98,7 @@ test("seed needs the PRO-638 confirmation and a full lowercase commit, and repor
     ["report-build", "not-a-uuid"],
     ["report-build", buildId, "extra"],
     ["activate"],
-    ["--confirm-reviewed-pro-644", sha],
+    ["--confirm-reviewed-pro-648", sha],
   ])
     assert.equal(parseTrialArguments(refused), null, refused.join(" "));
 });
@@ -1284,7 +1286,7 @@ test("the command line prints JSON on success and a fixed cause on failure", asy
 
   assert.equal(
     await runAutonomousSourcingTrialCli(
-      ["seed", "--confirm-reviewed-pro-644", sha],
+      ["seed", "--confirm-reviewed-pro-648", sha],
       harness().dependencies,
       write,
       writeError,

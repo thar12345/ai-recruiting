@@ -27,8 +27,9 @@ import { parseEnvironmentAssignments } from "./ai-status.js";
 import { reviewedLocalPrompts } from "./ai-prompts.js";
 
 // One budgeted local target list build and the first cycle it opens, on one
-// synthetic Role, run before the target company prompt is switched on anywhere
-// else. The Role is seeded switched off under tight caps and then switched on
+// synthetic Role, run against the prompts as the migrations leave them: version 2 of
+// the persona and target company prompts active, which read the Members' decisions
+// and learnings. The Role is seeded switched off under tight caps and then switched on
 // from the web app by the synthetic Member, so the switch-on door, the outbox,
 // the workers and the provider adapters all run as they do in production: the
 // build asks the agent once, confirms each recommended company with one lookup,
@@ -37,10 +38,10 @@ import { reviewedLocalPrompts } from "./ai-prompts.js";
 // called. It never calls a provider and never prints a name, a reason, a profile,
 // a URL or a key.
 
-const confirmation = "--confirm-reviewed-pro-644" as const;
+const confirmation = "--confirm-reviewed-pro-648" as const;
 const failureMessage = "The autonomous sourcing trial did not complete.";
 const usageMessage =
-  "Usage: pnpm local:autonomous-sourcing:trial -- [preview] | seed --confirm-reviewed-pro-644 <commit> | report <cycle-id> | report-build <build-id>";
+  "Usage: pnpm local:autonomous-sourcing:trial -- [preview] | seed --confirm-reviewed-pro-648 <commit> | report <cycle-id> | report-build <build-id>";
 const commitPattern = /^[0-9a-f]{40}$/u;
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
