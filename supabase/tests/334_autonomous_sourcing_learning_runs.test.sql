@@ -10,6 +10,16 @@
 begin;
 select plan(321);
 
+-- Migration 20261123161238 activates the learning prompt (suite 348). The story below starts
+-- from the lifecycle before it, so the prompt goes back to its seeded, inactive lifecycle
+-- inside this suite's own rolled-back transaction, as suites 333, 336 and 344 do.
+set local role provena_migrator;
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null
+where id = 'a9000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+reset role;
+
 create temporary table run_doors (signature text primary key, runtime_role text) on commit drop;
 insert into run_doors (signature, runtime_role) values
   ('private.enqueue_due_autonomous_sourcing_learning_runs(integer, uuid)', 'provena_worker'),
