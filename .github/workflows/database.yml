@@ -158,41 +158,26 @@ jobs:
       - name: Verify Triage acceptance stories
         run: pnpm test:triage-acceptance
 
-      - name: Reprovision before LinkedIn admission concurrency
-        run: pnpm local:setup
+      - name: Verify Slack decision concurrency
+        run: pnpm test:slack-decision-concurrency
 
-      - name: Verify LinkedIn admission concurrency
-        run: pnpm test:linkedin-admission-concurrency-foundation
-
-      - name: Reprovision after LinkedIn admission concurrency
+      - name: Reprovision before LinkedIn concurrency
         run: pnpm local:setup
 
       - name: Verify inactive LinkedIn stage preparation
         run: pnpm test:linkedin-stage-preparation-foundation
 
-      - name: Reprovision after LinkedIn stage preparation
-        run: pnpm local:setup
+      - name: Verify LinkedIn admission concurrency
+        run: pnpm test:linkedin-admission-concurrency-foundation
 
       - name: Verify LinkedIn inbox concurrency
         run: pnpm test:linkedin-inbox-concurrency-foundation
 
-      - name: Reprovision after LinkedIn inbox concurrency
-        run: pnpm local:setup
-
       - name: Verify LinkedIn delivery ledger concurrency
         run: pnpm test:linkedin-delivery-ledger-concurrency-foundation
 
-      - name: Reprovision after LinkedIn delivery ledger concurrency
-        run: pnpm local:setup
-
       - name: Verify LinkedIn control concurrency
         run: pnpm test:linkedin-control-concurrency-foundation
-
-      - name: Reprovision after LinkedIn control concurrency
-        run: pnpm local:setup
-
-      - name: Verify Slack decision concurrency
-        run: pnpm test:slack-decision-concurrency
 
       - name: Verify repository stayed clean
         run: |
