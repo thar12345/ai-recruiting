@@ -13,15 +13,18 @@ The research is off unless `MARKET_REFRESH_ENABLED` is exactly `1` and `OPENAI_A
 already queued ends `configuration_unavailable` through `private.fail_market_news_research` without a call.
 A task already past research begins no Exa lookup either: the route hands the function an unavailable lookup, the
 confirmation step stops as `configuration_unavailable` before it begins or reserves anything, and the task
-completes with its candidates unsent. The prompt row is seeded inactive, so the daily door queues nothing until an
-activation migration exists.
+completes with its candidates unsent. The prompt row is seeded inactive and activated by
+`supabase/migrations/20261123113000_activate_market_news_research_prompt.sql`, a data-only migration that
+re-checks the model, effort and both digests first. The daily door reads the active row and, when none is active,
+queues nothing. Retirement is one-way, so that is also where a rollback ends.
 `EXA_API_KEY` is not part of the gate: without it a strong event for an untracked company ends unconfirmed.
 
 ## Flow
 
 1. `enqueue-market-news-research-v1` runs at 05:13 UTC. It calls `private.enqueue_market_news_research` once.
-2. The door locks the day's run row. With no active `market_news_research` prompt it stamps the day
-   `prompt_unavailable` and queues nothing. Otherwise it queues one task, one job run and one
+2. The door locks the day's run row. With no active `market_news_research` prompt, a retired row or a database
+   that missed the activation, it stamps the day `prompt_unavailable` and queues nothing. Otherwise it queues
+   one task, one job run and one
    `provena/market-news.research.requested.v1` event for each subject, and stamps the day `queued`.
 3. `research-market-news-v1` runs one task. `private.claim_market_news_research` leases the job for 660 seconds
    and says whether the call is still to be made or its answer is stored.
@@ -186,7 +189,6 @@ the dormancy pass, and a confirmation against a Role's confirmation of the same 
 
 ## Known gaps
 
-- The prompt is seeded inactive, so nothing queues until an activation migration exists.
 - A company whose evaluation the task skips, because its inputs or the rules moved on, keeps its earlier score
   until the next day. The daily evaluation runs at 03:37 UTC, before the news research, so it does not run again
   the same day, and nothing retries the skipped company.

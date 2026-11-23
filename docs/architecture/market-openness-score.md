@@ -141,8 +141,8 @@ read, an apply against the dormancy pass and an apply against the record of an a
 
 ## Known gaps
 
-- A news signal is written only by the news research record door, and none exists until the research prompt is
-  activated.
+- A news signal is written only by the news research record door, and none exists until the research has run: the
+  prompt is active, and the daily function queues tasks only while `MARKET_REFRESH_ENABLED` is `1`.
 - `listed_on` is written only by the news research record door, once and never overwritten, so stalled funding
   sees a listed company only after a news answer names its listing day. A company that listed without one can
   still read as stalled.

@@ -26,7 +26,7 @@ effort. See each adapter for its limits.
 | `autonomous_sourcing_judgement`        | `autonomous-sourcing/openai-profile-judge.ts`         | `runAutonomousSourcingJudgementStep` in `autonomous-sourcing-judgement.ts`                                                    | `autonomous-sourcing-judgement.ts`                     | `run-autonomous-sourcing-cycle-v1` (`autonomous-sourcing-cycle.requested.v1`)                     | Key and an active row. Activated by migration.         |
 | `autonomous_sourcing_target_companies` | `autonomous-sourcing/openai-target-company-agent.ts`  | `buildAutonomousTargetCompanyRequest` and `resolveAutonomousTargetCompanyAnswer` in `autonomous-sourcing-target-companies.ts` | `autonomous-sourcing-target-companies.ts`              | `build-autonomous-sourcing-target-list-v1` (`autonomous-sourcing-target-list.build.requested.v1`) | Key and an active row. Activated by migration.         |
 | `autonomous_sourcing_learning`         | `autonomous-sourcing/openai-learning-agent.ts`        | `runAutonomousSourcingLearningAttemptStep` in `autonomous-sourcing-learning-run.ts`                                           | `autonomous-sourcing-learning-agent.ts`                | `update-autonomous-sourcing-learnings-v1` (`autonomous-sourcing-learnings.update.requested.v1`)   | Key and an active row. Seeded inactive.                |
-| `market_news_research`                 | `market-news/openai-market-news.ts`                   | `runMarketNewsResearchStep` in `market-news-research.ts`                                                                      | `market-news-research.ts`                              | `research-market-news-v1` (`market-news.research.requested.v1`)                                   | Key and an active row. Seeded inactive.                |
+| `market_news_research`                 | `market-news/openai-market-news.ts`                   | `runMarketNewsResearchStep` in `market-news-research.ts`                                                                      | `market-news-research.ts`                              | `research-market-news-v1` (`market-news.research.requested.v1`)                                   | Key and an active row. Activated by migration.         |
 | `triage_submission_note`               | `triage/openai-message-drafter.ts`                    | `runMessageDraft` in `triage/drafting.ts`                                                                                     | `triage-message-draft.ts`                              | `generate-message-draft-v1` (`message-draft.generate.requested.v1`)                               | Same as classifier.                                    |
 | `triage_reply_draft`                   | `triage/openai-message-drafter.ts`                    | `runMessageDraft`                                                                                                             | `triage-message-draft.ts`                              | `generate-message-draft-v1`                                                                       | Same as classifier. Prompt row can be seeded inactive. |
 
@@ -499,10 +499,12 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   `resolveAutonomousSourcingLearningAnswer`, and the complete door checks it again.
   The agent is in [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
 - `market_news_research` has one version, on `gpt-6-sol` at medium effort, seeded
-  inactive by a data-only migration that computes both digests in SQL. The stored
-  schema is the contract's `marketNewsResearchJsonSchema`. The row is pinned in
-  `scripts/local/ai-prompts.ts` for local activation only. The daily door queues no
-  task until the row is active. The flow is in [market-news-research.md](market-news-research.md).
+  inactive by a data-only migration that computes both digests in SQL, and activated
+  by a later migration that re-checks the model, effort and both digests first. The
+  stored schema is the contract's `marketNewsResearchJsonSchema`. The row is pinned in
+  `scripts/local/ai-prompts.ts`. The daily door queues no task when no row is active,
+  and retirement is one-way, so that is also where a rollback ends. The flow is in
+  [market-news-research.md](market-news-research.md).
 - Prompt activation is the remaining gate. No active row returns
   `prompt_unavailable`. Inactive seeded rows change nothing until activated by
   migration or the local script.
