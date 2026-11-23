@@ -470,11 +470,19 @@ select is(pg_temp.trap($q$update app.market_companies set openness_score = 3,
   openness_rule_version = 'market-signal-rules-v1'
   where id = '00000000-0000-4000-8000-000003430001'$q$),
   'market_companies_openness_policy_fkey', 'and a policy version that does not exist');
-select is(pg_temp.trap($q$update app.market_companies set listed_on = date '1899-12-31'
-  where id = '00000000-0000-4000-8000-000003430001'$q$),
+select is(pg_temp.trap($q$do $d$ begin
+    insert into app.members (id, email) values ('00000000-0000-4000-8000-000003430098', 'ms-trap@example.test');
+    update app.market_companies set listed_on = date '1899-12-31', listed_on_origin = 'member',
+      listed_on_set_by_member_id = '00000000-0000-4000-8000-000003430098', listed_on_set_at = now()
+    where id = '00000000-0000-4000-8000-000003430001';
+  end $d$$q$),
   'market_companies_listed_on_check', 'a listing day before 1900 is refused');
-select is(pg_temp.trap($q$update app.market_companies set listed_on = current_date + 30
-  where id = '00000000-0000-4000-8000-000003430001'$q$),
+select is(pg_temp.trap($q$do $d$ begin
+    insert into app.members (id, email) values ('00000000-0000-4000-8000-000003430098', 'ms-trap@example.test');
+    update app.market_companies set listed_on = current_date + 30, listed_on_origin = 'member',
+      listed_on_set_by_member_id = '00000000-0000-4000-8000-000003430098', listed_on_set_at = now()
+    where id = '00000000-0000-4000-8000-000003430001';
+  end $d$$q$),
   'ok', 'a listing day after the row was written is accepted: the doors that write it refuse the future');
 
 -- ---------------------------------------------------------------------------
@@ -829,8 +837,12 @@ select pg_temp.x($q$update app.market_companies set lock_version = lock_version 
 insert into ms_fp values (1, pg_temp.fp(9));
 select is((select a.value <> b.value from ms_fp as a, ms_fp as b where a.n = 0 and b.n = 1), true,
   'it changes when the company row is written');
-select pg_temp.x($q$update app.market_companies set listed_on = date '2025-01-01'
-  where id = '00000000-0000-4000-8000-000003430009'$q$);
+select pg_temp.x($q$do $d$ begin
+    insert into app.members (id, email) values ('00000000-0000-4000-8000-000003430099', 'ms-listed@example.test');
+    update app.market_companies set listed_on = date '2025-01-01', listed_on_origin = 'member',
+      listed_on_set_by_member_id = '00000000-0000-4000-8000-000003430099', listed_on_set_at = now()
+    where id = '00000000-0000-4000-8000-000003430009';
+  end $d$$q$);
 insert into ms_fp values (2, pg_temp.fp(9));
 select is((select a.value <> b.value from ms_fp as a, ms_fp as b where a.n = 1 and b.n = 2), true,
   'when the company is listed');

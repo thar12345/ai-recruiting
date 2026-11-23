@@ -7,7 +7,7 @@
 -- title or a person. A call a crash left behind is charged its reserve and never sent again.
 -- Every acceptance criterion of the ticket is one of the stories below.
 begin;
-select plan(258);
+select plan(263);
 
 create temporary table nr_doors (signature text primary key, runtime_role text) on commit drop;
 insert into nr_doors (signature, runtime_role) values
@@ -419,28 +419,31 @@ grant execute on function pg_temp.listed(text, text) to public;
 select is((select pg_catalog.string_agg(cases.label || '=' || pg_temp.listed(cases.col, cases.val),
     ',' order by cases.label collate "C")
   from (values
-    ('a_url_no_run', 'listed_on, listed_on_source_url, listed_on_ai_run_id',
-      $v$date '2026-01-01', 'https://news.example.test/listed', null$v$),
-    ('b_none', 'listed_on', $v$date '2026-01-01'$v$),
-    ('c_url_alone', 'listed_on, listed_on_source_url',
-      $v$date '2026-01-01', 'https://news.example.test/listed'$v$),
-    ('d_without_day', 'listed_on_source_url, listed_on_ai_run_id',
-      $v$'https://news.example.test/listed', '00000000-0000-4000-8000-000000000999'$v$),
-    ('e_http', 'listed_on, listed_on_source_url, listed_on_ai_run_id',
-      $v$date '2026-01-01', 'http://news.example.test/listed', '00000000-0000-4000-8000-000000000999'$v$),
-    ('f_long', 'listed_on, listed_on_source_url, listed_on_ai_run_id',
-      $v$date '2026-01-01', 'https://' || repeat('a', 2041), '00000000-0000-4000-8000-000000000999'$v$),
-    ('g_unknown_run', 'listed_on, listed_on_source_url, listed_on_ai_run_id',
-      $v$date '2026-01-01', 'https://news.example.test/listed', '00000000-0000-4000-8000-000000000999'$v$))
+    ('a_url_no_run', 'listed_on_origin, listed_on, listed_on_source_url, listed_on_ai_run_id',
+      $v$'news', date '2026-01-01', 'https://news.example.test/listed', null$v$),
+    ('b_day_no_origin', 'listed_on', $v$date '2026-01-01'$v$),
+    ('c_url_alone', 'listed_on_origin, listed_on, listed_on_source_url',
+      $v$'news', date '2026-01-01', 'https://news.example.test/listed'$v$),
+    ('d_without_day', 'listed_on_origin, listed_on_source_url, listed_on_ai_run_id',
+      $v$'news', 'https://news.example.test/listed', '00000000-0000-4000-8000-000000000999'$v$),
+    ('e_http', 'listed_on_origin, listed_on, listed_on_source_url, listed_on_ai_run_id',
+      $v$'news', date '2026-01-01', 'http://news.example.test/listed', '00000000-0000-4000-8000-000000000999'$v$),
+    ('f_long', 'listed_on_origin, listed_on, listed_on_source_url, listed_on_ai_run_id',
+      $v$'news', date '2026-01-01', 'https://' || repeat('a', 2041), '00000000-0000-4000-8000-000000000999'$v$),
+    ('g_unknown_run', 'listed_on_origin, listed_on, listed_on_source_url, listed_on_ai_run_id',
+      $v$'news', date '2026-01-01', 'https://news.example.test/listed', '00000000-0000-4000-8000-000000000999'$v$),
+    ('h_member_day_only', 'listed_on_origin, listed_on, listed_on_set_by_member_id, listed_on_set_at',
+      $v$'member', date '2026-01-01', '00000000-0000-4000-8000-000003450011', now()$v$))
     as cases(label, col, val)),
-  'a_url_no_run=market_companies_listed_on_source_check,'
-  || 'b_none=ok,'
-  || 'c_url_alone=market_companies_listed_on_source_check,'
-  || 'd_without_day=market_companies_listed_on_source_check,'
-  || 'e_http=market_companies_listed_on_source_check,'
-  || 'f_long=market_companies_listed_on_source_check,'
-  || 'g_unknown_run=market_companies_listed_on_ai_run_fkey',
-  'the listing source is null with its run and only with a day, an https page of at most 2,048 characters and a run that exists');
+  'a_url_no_run=market_companies_listed_on_origin_check,'
+  || 'b_day_no_origin=market_companies_listed_on_origin_check,'
+  || 'c_url_alone=market_companies_listed_on_origin_check,'
+  || 'd_without_day=market_companies_listed_on_origin_check,'
+  || 'e_http=market_companies_listed_on_origin_check,'
+  || 'f_long=market_companies_listed_on_origin_check,'
+  || 'g_unknown_run=market_companies_listed_on_ai_run_fkey,'
+  || 'h_member_day_only=ok',
+  'a news day has its https page of at most 2,048 characters and a run that exists, and no day or page stands without its origin; a Member''s day needs no page and no run');
 
 
 -- ---------------------------------------------------------------------------
@@ -2364,6 +2367,34 @@ select is((select pg_catalog.jsonb_build_object('outcome', recorded.value ->> 'o
 select is(pg_temp.co('mn-022') || '|' || pg_temp.ds(pg_temp.j('ls2')),
   'tracked:role_target:-30:https://news.example.test/listing-1:true|duplicate=1',
   'and the day and the page stay the first ones');
+select is((select company_row.listed_on_origin from app.market_companies as company_row
+    where company_row.exa_company_id = 'mn-022'), 'news',
+  'the record door sets the news origin with the day it writes');
+
+-- A Member's decision wins over news: a day, and a clear as well.
+select pg_temp.x($q$update app.market_companies set listed_on_origin = 'member',
+    listed_on = pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp())) - 20,
+    listed_on_set_by_member_id = '00000000-0000-4000-8000-000003450011',
+    listed_on_set_at = pg_catalog.transaction_timestamp()
+  where exa_company_id = 'mn-026'$q$);
+select pg_temp.u(pg_temp.opened('md1', 'mn-026'));
+select is(pg_temp.recs(pg_temp.j('md1'), '[]'::jsonb, '[]'::jsonb, pg_catalog.jsonb_build_array(
+      pg_temp.lst('mn-026', 5, 'listing-3'))) ->> 'listed_recorded', '0',
+  'a listing event for a company a Member gave a day writes nothing');
+select is(pg_temp.co('mn-026') || '|' || pg_temp.ds(pg_temp.j('md1')),
+  'tracked:role_target:-20:-:false|duplicate=1',
+  'the Member''s day stays, with no page and no run, and the listing counts as a repeat');
+select pg_temp.x($q$update app.market_companies set listed_on_origin = 'member',
+    listed_on_set_by_member_id = '00000000-0000-4000-8000-000003450011',
+    listed_on_set_at = pg_catalog.transaction_timestamp()
+  where exa_company_id = 'mn-027'$q$);
+select pg_temp.u(pg_temp.opened('md2', 'mn-027'));
+select is(pg_temp.recs(pg_temp.j('md2'), '[]'::jsonb, '[]'::jsonb, pg_catalog.jsonb_build_array(
+      pg_temp.lst('mn-027', 5, 'listing-4'))) ->> 'listed_recorded', '0',
+  'a listing event for a company a Member cleared writes nothing either');
+select is(pg_temp.co('mn-027') || '|' || pg_temp.ds(pg_temp.j('md2')),
+  'tracked:role_target:-:-:false|duplicate=1',
+  'the company stays without a day, and the listing counts as a repeat');
 
 -- A company that stopped being tracked between the begin and the record is not given a signal.
 select pg_temp.u(pg_temp.opened('nt', 'mn-023'));
