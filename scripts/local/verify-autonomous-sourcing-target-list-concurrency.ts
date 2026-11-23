@@ -34,7 +34,14 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * of an Exa answer for the same company, each in both orders and each without a deadlock. It
  * proves the races of the market news research: two daily doors at once, two answers that
  * keep the same event, an answer against a signals apply and against the dormancy pass, and a
- * lookup that confirms a company against a Role's confirmation of the same Exa id.
+ * lookup that confirms a company against a Role's confirmation of the same Exa id. It proves
+ * the races of the market group: the claim that adds a market company against a build merge of
+ * the same Exa id and against a Member's removal of the company it added, in both orders and
+ * each proven by who the second waits for; and, because the claim reads the market rows and
+ * signals without a lock, that it waits for nobody and nobody for it, with no deadlock, against
+ * the signals apply, the record of an Exa snapshot, the dormancy pass and the record of a news
+ * answer, against the dispatch of a search of the company whose queue-first stamp an apply arms,
+ * and against another Role's claim of the same company.
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -2965,6 +2972,11 @@ async function main() {
     await newsAnswerAgainstAnApply(owner, first, second);
     await newsConfirmationAgainstARoleConfirmation(owner, first, second, world);
     await newsAnswerAgainstTheDormancyPass(owner, first, second);
+    await claimAgainstABuildMerge(owner, first, second, world);
+    await claimAgainstAMarketDoor(owner, first, second, world);
+    await applyMarkerAgainstADispatch(owner, first, second, world);
+    await claimAgainstARemoval(owner, first, second, world);
+    await twoClaimsSelectOneCompany(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -2996,6 +3008,7 @@ const completeMissSql =
  * is immutable, so nothing refuses this.
  */
 async function snapshotCleanup(owner: Client) {
+  await marketGroupCleanup(owner);
   await newsCleanup(owner);
   await owner.query("begin");
   await owner.query("set local role provena_migrator");
@@ -3013,6 +3026,11 @@ async function snapshotCleanup(owner: Client) {
   );
   await owner.query(
     "delete from app.outbox_events where event_type='provena/market-company.refresh.requested.v1'",
+  );
+  // A stamp names a signal, so it is cleared before the signals go.
+  await owner.query(
+    `update app.market_companies set queue_first_signal_at=null, queue_first_signal_id=null
+      where exa_company_id like 'exa-lane-sn-%'`,
   );
   // The change log is append-only, so its guard is lifted for this one transaction, as the
   // owner may: a company cannot be deleted while a signal or a change row names it.
@@ -4003,6 +4021,11 @@ async function newsCleanup(owner: Client) {
   await owner.query("set local role provena_migrator");
   await owner.query("delete from app.market_news_company_candidates");
   await owner.query("delete from app.market_news_tasks");
+  // A stamp names a signal, so it is cleared before the signals go.
+  await owner.query(
+    `update app.market_companies set queue_first_signal_at=null, queue_first_signal_id=null
+      where exa_company_id like 'exa-lane-nw-%'`,
+  );
   await owner.query(
     "alter table app.market_signal_changes disable trigger market_signal_changes_immutable",
   );
@@ -4624,6 +4647,744 @@ async function newsAnswerAgainstTheDormancyPass(
     });
   }
   await snapshotCleanup(owner);
+}
+
+// ---------------------------------------------------------------------------
+// The market group of a Role's target list: the claim of a cycle adds fitting market companies,
+// reading the market rows and signals without a lock, so it races the doors that write a target
+// (a build merge, a Member's removal, another Role's claim) by the lock they share and the doors
+// that write a market row (the signals apply, the snapshot record, the dormancy pass, the news
+// record) not at all. The signals apply also arms the queue-first stamp, which a dispatch of the
+// same target reads without a lock.
+// ---------------------------------------------------------------------------
+
+const claimCycleSql =
+  "select outcome from private.claim_autonomous_sourcing_cycle($1::uuid)";
+const requestCycleSql =
+  "select outcome, cycle_id from private.request_autonomous_sourcing_cycle($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid)";
+const marketGroupPolicy = "a5000000-0000-4000-8000-000000000001";
+
+/**
+ * Every row a market group scenario wrote that a market company keeps alive: the stamp that
+ * names a signal is cleared so the signals can go, then the change rows (append-only, so the
+ * guard is lifted for this one transaction, as the owner may), the signals and the companies,
+ * children before parents.
+ */
+async function marketGroupCleanup(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `update app.market_companies set queue_first_signal_at=null, queue_first_signal_id=null
+      where exa_company_id like 'exa-lane-mg-%' or exa_company_id like 'exa-%-lane-mg-%'`,
+  );
+  await owner.query(
+    "alter table app.market_signal_changes disable trigger market_signal_changes_immutable",
+  );
+  await owner.query(
+    `delete from app.market_signal_changes where market_company_id in
+       (select id from app.market_companies
+         where exa_company_id like 'exa-lane-mg-%' or exa_company_id like 'exa-%-lane-mg-%')`,
+  );
+  await owner.query(
+    "alter table app.market_signal_changes enable trigger market_signal_changes_immutable",
+  );
+  await owner.query(
+    `delete from app.market_signals where market_company_id in
+       (select id from app.market_companies
+         where exa_company_id like 'exa-lane-mg-%' or exa_company_id like 'exa-%-lane-mg-%')`,
+  );
+  await owner.query(
+    `delete from app.market_companies
+      where exa_company_id like 'exa-lane-mg-%' or exa_company_id like 'exa-%-lane-mg-%'`,
+  );
+  await owner.query("commit");
+}
+
+/**
+ * A market company that fits any Role whose companies share its industry: tracked, 500 people
+ * counted today, and scored 90 today.
+ */
+async function marketGroupCompany(
+  owner: Client,
+  exa: string,
+  name: string,
+  industry: string,
+) {
+  const id = randomUUID();
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(id,exa_company_id,name,entry_reason,industries,latest_headcount,latest_snapshot_on,
+        openness_score,openness_scored_on,openness_policy_version_id,openness_rule_version)
+     values($1::uuid,$2,$3,'role_target',array[$4]::text[],500,${marketToday},90,${marketToday},$5::uuid,'market-signal-rules-v1')`,
+    [id, exa, name, industry, marketGroupPolicy],
+  );
+  return id;
+}
+
+/** An existing market company made a candidate for the Roles of an industry. */
+async function makeMarketCandidate(
+  owner: Client,
+  companyId: string,
+  industry: string,
+) {
+  await as(
+    owner,
+    "provena_migrator",
+    `update app.market_companies set industries=array[$2]::text[], latest_headcount=500,
+        latest_snapshot_on=${marketToday}, openness_score=90, openness_scored_on=${marketToday},
+        openness_policy_version_id=$3::uuid, openness_rule_version='market-signal-rules-v1'
+      where id=$1::uuid`,
+    [companyId, industry, marketGroupPolicy],
+  );
+}
+
+type MarketGroupRole = Readonly<{
+  cycleId: string;
+  industry: string;
+  roleId: string;
+  version: string;
+}>;
+
+/**
+ * A Role with an approved Role Brain, the engine on, one listed company a market company shares an
+ * industry with, and a cycle a Member asked for that no worker has claimed yet.
+ */
+async function marketGroupRole(
+  owner: Client,
+  world: World,
+  label: string,
+  industry: string,
+): Promise<MarketGroupRole> {
+  const role = await createBuildRole(owner, world, `group-${label}`);
+  const anchor = marketId(`mg-anchor-${label}`);
+  await marketGroupCompany(owner, anchor, "Lane Anchor", industry);
+  const targetId = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.autonomous_sourcing_target_companies(id,role_id,provider,provider_company_id,name,source_group,status)
+     values($1::uuid,$2::uuid,'exa',$3,'Lane Anchor','recommended','queued')`,
+    [targetId, role.roleId, anchor],
+  );
+  await owner.query(
+    `insert into app.autonomous_sourcing_target_company_sources(role_id,target_company_id,source_group,reason,ordinal)
+     values($1::uuid,$2::uuid,'recommended','Lane anchor.',1)`,
+    [role.roleId, targetId],
+  );
+  await owner.query("commit");
+  const requested = await as<{ outcome: string; cycle_id: string }>(
+    owner,
+    "provena_web",
+    requestCycleSql,
+    [
+      world.first.member,
+      world.first.auth,
+      role.roleId,
+      randomUUID(),
+      randomUUID(),
+    ],
+  );
+  assert.equal(requested.rows[0]?.outcome, "requested");
+  return {
+    cycleId: requested.rows[0]!.cycle_id,
+    industry,
+    roleId: role.roleId,
+    version: role.version,
+  };
+}
+
+function laneIndustry() {
+  return `Lane Industry ${randomUUID().slice(0, 8)}`;
+}
+
+/** What a Role holds for one Exa id and what the claim wrote, as exact values. */
+async function marketGroupState(owner: Client, roleId: string, exa: string) {
+  const state = await as<{
+    audits: number;
+    cycle: string;
+    groups: string;
+    removed: boolean | null;
+    source: string | null;
+    targets: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.count(*) from app.autonomous_sourcing_target_companies
+              where role_id=$1::uuid and provider_company_id=$2)::integer as targets,
+            (select target_row.source_group from app.autonomous_sourcing_target_companies as target_row
+              where target_row.role_id=$1::uuid and target_row.provider_company_id=$2) as source,
+            (select target_row.excluded from app.autonomous_sourcing_target_companies as target_row
+              where target_row.role_id=$1::uuid and target_row.provider_company_id=$2) as removed,
+            coalesce((select pg_catalog.string_agg(source_row.source_group, ',' order by source_row.source_group)
+              from app.autonomous_sourcing_target_company_sources as source_row
+              join app.autonomous_sourcing_target_companies as target_row
+                on target_row.id=source_row.target_company_id
+              where target_row.role_id=$1::uuid and target_row.provider_company_id=$2), 'none') as groups,
+            (select pg_catalog.count(*) from app.audit_events
+              where action='autonomous_sourcing.market_targets_added' and resource_id=$1::uuid)::integer as audits,
+            (select cycle_row.status from app.autonomous_sourcing_cycles as cycle_row
+              where cycle_row.role_id=$1::uuid order by cycle_row.cycle_number desc limit 1) as cycle`,
+    [roleId, exa],
+  );
+  return state.rows[0];
+}
+
+/**
+ * One statement as the given role in an open transaction, with the SQLSTATE of a failure kept
+ * instead of thrown, so a deadlock (40P01) or a unique violation (23505) shows in the
+ * assertion that names the outcome.
+ */
+async function attempt(
+  connection: Client,
+  role: Role,
+  sql: string,
+  values: readonly unknown[],
+) {
+  await connection.query("begin");
+  await connection.query(`set local role ${role}`);
+  try {
+    const result = await connection.query<{ outcome: string }>(sql, [
+      ...values,
+    ]);
+    return { code: undefined, outcome: result.rows[0]?.outcome };
+  } catch (error) {
+    await connection.query("rollback");
+    return {
+      code: (error as { code?: string }).code ?? "unknown",
+      outcome: undefined,
+    };
+  }
+}
+
+/**
+ * The claim that opens a cycle adds a company, and a target list build merges a recommendation of
+ * the same Exa id into the same Role, in both orders. They meet at the Role's unique index on the
+ * Exa id: the second waits for the first's insert, then does nothing, so one target holds the id
+ * and neither door raises a unique violation or a deadlock. Claim first, the merge adds its
+ * recommendation to the market company; merge first, the claim skips the company and writes no
+ * audit row.
+ */
+async function claimAgainstABuildMerge(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const claimFirst of [true, false]) {
+    await marketGroupCleanup(owner);
+    const role = await marketGroupRole(
+      owner,
+      world,
+      `merge-${String(claimFirst)}`,
+      laneIndustry(),
+    );
+    const exa = marketId("mg-merge");
+    await marketGroupCompany(owner, exa, "Lane Merge Candidate", role.industry);
+    const build = await createConfirmingBuild(
+      owner,
+      world,
+      role,
+      `mg-merge-${String(claimFirst)}`,
+    );
+    await as(
+      owner,
+      "provena_migrator",
+      `insert into app.autonomous_sourcing_target_proposals(role_id,build_id,kind,ordinal,name,reason,confirmation_status,provider_company_id,canonical_name)
+       values($1::uuid,$2::uuid,'recommended',1,'Lane Merge Candidate','Recommended.','confirmed',$3,'Lane Merge Candidate')`,
+      [role.roleId, build.buildId, exa],
+    );
+    const claimArguments = [role.cycleId];
+    const mergeArguments = [build.buildId, build.claimToken];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = await first.query(
+      claimFirst ? claimCycleSql : completeBuildSql,
+      claimFirst ? claimArguments : mergeArguments,
+    );
+    assert.equal(
+      holding.rows[0]?.outcome,
+      claimFirst ? "claimed" : "completed",
+    );
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = second.query(
+      claimFirst ? completeBuildSql : claimCycleSql,
+      claimFirst ? mergeArguments : claimArguments,
+    );
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(
+      answered.rows[0]?.outcome,
+      claimFirst ? "completed" : "claimed",
+    );
+
+    assert.deepEqual(await marketGroupState(owner, role.roleId, exa), {
+      audits: claimFirst ? 1 : 0,
+      cycle: "planning",
+      groups: claimFirst ? "market,recommended" : "recommended",
+      removed: false,
+      source: claimFirst ? "market" : "recommended",
+      targets: 1,
+    });
+    const proposal = await as<{ merge: string }>(
+      owner,
+      "provena_migrator",
+      "select merge_outcome as merge from app.autonomous_sourcing_target_proposals where build_id=$1::uuid",
+      [build.buildId],
+    );
+    assert.equal(proposal.rows[0]?.merge, claimFirst ? "merged" : "added");
+  }
+  await marketGroupCleanup(owner);
+}
+
+type MarketDoor = "apply" | "complete" | "news" | "pass";
+
+/**
+ * A door that writes the market row of a company, and the company made a candidate for the
+ * Role's industry. The door is the signals apply, the record of an Exa snapshot (the completion
+ * of the daily lookup), the dormancy pass or the record of a news answer.
+ */
+async function marketDoorPlan(
+  owner: Client,
+  door: MarketDoor,
+  industry: string,
+) {
+  if (door === "apply") {
+    const exa = marketId("mg-apply");
+    const companyId = await marketGroupCompany(
+      owner,
+      exa,
+      "Lane Apply",
+      industry,
+    );
+    const inputs = await signalInputs(owner, companyId);
+    return {
+      companyId,
+      exa,
+      expected: "applied",
+      run: (connection: Client) =>
+        attempt(
+          connection,
+          "provena_worker",
+          applySignalsSql,
+          applyArguments(companyId, inputs),
+        ),
+    };
+  }
+  if (door === "complete") {
+    const held = await snapshotDispatching(owner, "mg-complete");
+    await makeMarketCandidate(owner, held.companyId, industry);
+    const row = await as<{ exa: string }>(
+      owner,
+      "provena_migrator",
+      "select exa_company_id as exa from app.market_companies where id=$1::uuid",
+      [held.companyId],
+    );
+    return {
+      companyId: held.companyId,
+      exa: row.rows[0]!.exa,
+      expected: "recorded",
+      run: (connection: Client) =>
+        attempt(connection, "provena_worker", completeMissSql, [
+          held.jobId,
+          held.token,
+          held.snapshotId,
+          7000,
+        ]),
+    };
+  }
+  if (door === "news") {
+    const company = await newsCompany(owner, "mg");
+    await makeMarketCandidate(owner, company.id, industry);
+    const task = await newsBegun(owner, "mg", company.id);
+    const event = await newsEvent(owner, company.id, "mg-story");
+    return {
+      companyId: company.id,
+      exa: company.exaId,
+      expected: "recorded",
+      run: (connection: Client) =>
+        attempt(
+          connection,
+          "provena_worker",
+          recordNewsSql,
+          recordNewsArguments(task, [event]),
+        ),
+    };
+  }
+  const exa = marketId("mg-pass");
+  const companyId = await marketGroupCompany(owner, exa, "Lane Pass", industry);
+  return {
+    companyId,
+    exa,
+    expected: "settled",
+    run: (connection: Client) =>
+      attempt(connection, "provena_migrator", settleTodaySql, []),
+  };
+}
+
+/**
+ * The claim adds a market company while another door writes that company's market row, in both
+ * orders and for each such door: the signals apply, the completion of an Exa snapshot, the
+ * dormancy pass and the record of a news answer. The claim reads the market row without a lock, so
+ * neither waits for the other: the second door answers while the first still holds its
+ * transaction, nothing is blocked, and no deadlock (40P01) or unique violation is raised. The
+ * Role holds the company as a market target, and the door wrote what it always writes.
+ */
+async function claimAgainstAMarketDoor(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const door of ["apply", "complete", "pass", "news"] as const) {
+    for (const doorFirst of [true, false]) {
+      await snapshotCleanup(owner);
+      await seedSnapshotDay(owner, 50_000_000);
+      if (door === "news") await activateNewsPrompt(owner);
+      const role = await marketGroupRole(
+        owner,
+        world,
+        `${door}-${String(doorFirst)}`,
+        laneIndustry(),
+      );
+      const plan = await marketDoorPlan(owner, door, role.industry);
+      const before = await marketRow(owner, plan.exa);
+      const doorConnection = doorFirst ? first : second;
+      const claimConnection = doorFirst ? second : first;
+      const doorPid = await backendPid(doorConnection);
+      const claimPid = await backendPid(claimConnection);
+
+      const doorResult = await plan.run(doorConnection);
+      assert.deepEqual(doorResult, { code: undefined, outcome: plan.expected });
+      const claimResult = await attempt(
+        claimConnection,
+        "provena_worker",
+        claimCycleSql,
+        [role.cycleId],
+      );
+      assert.deepEqual(claimResult, { code: undefined, outcome: "claimed" });
+      // Both transactions are still open and neither waits for the other.
+      const waits = await owner.query<{ pid: number; blockers: number }>(
+        "select pid, cardinality(pg_blocking_pids(pid))::integer as blockers from pg_stat_activity where pid = any($1::integer[]) order by pid",
+        [[doorPid, claimPid]],
+      );
+      assert.deepEqual(
+        waits.rows.map((row) => row.blockers),
+        [0, 0],
+      );
+      await first.query("commit");
+      await second.query("commit");
+
+      assert.deepEqual(await marketGroupState(owner, role.roleId, plan.exa), {
+        audits: 1,
+        cycle: "planning",
+        groups: "market",
+        removed: false,
+        source: "market",
+        targets: 1,
+      });
+      const after = await marketRow(owner, plan.exa);
+      assert.equal(after?.rows, 1);
+      if (door === "apply") {
+        // Only the apply wrote the company: the claim took no market row lock and wrote none.
+        assert.equal((after?.lock ?? 0) - (before?.lock ?? 0), 1);
+        const stamp = await as<{ armed: boolean }>(
+          owner,
+          "provena_migrator",
+          "select queue_first_signal_at is not null and queue_first_signal_id is not null as armed from app.market_companies where id=$1::uuid",
+          [plan.companyId],
+        );
+        assert.equal(stamp.rows[0]?.armed, true);
+      }
+    }
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * The signals apply that arms the queue-first stamp, and the dispatch of a search of the same
+ * target, in both orders. The apply writes only the company's market row and the dispatch reads
+ * that row without a lock, so neither waits for the other. The dispatch sees what was committed
+ * when it began, so its snapshot is empty in both orders; the stamp is armed after the Role's
+ * latest dispatch only when the apply began later than the dispatch. A dispatch that began
+ * before the signal leaves the stamp armed.
+ */
+async function applyMarkerAgainstADispatch(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const applyFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const cycle = await createCycle(
+      owner,
+      world,
+      `lane-mg-marker-${String(applyFirst)}`,
+    );
+    const stage = await claimStage(owner, cycle);
+    const target = cycle.targets[0]!;
+    const search = stage.searches.get(target);
+    assert.ok(search);
+    const provider = await as<{ provider: string }>(
+      owner,
+      "provena_migrator",
+      "select provider_company_id as provider from app.autonomous_sourcing_target_companies where id=$1::uuid",
+      [target],
+    );
+    const companyId = await marketGroupCompany(
+      owner,
+      provider.rows[0]!.provider,
+      "Lane Marker",
+      "Lane Industry Marker",
+    );
+    const inputs = await signalInputs(owner, companyId);
+    const holdingConnection = applyFirst ? first : second;
+    const otherConnection = applyFirst ? second : first;
+    const applyStatement = [
+      applySignalsSql,
+      applyArguments(companyId, inputs),
+    ] as const;
+    const dispatchStatement = [
+      markSql,
+      [cycle.cycleId, stage.claimToken, search],
+    ] as const;
+    const [heldSql, heldValues] = applyFirst
+      ? applyStatement
+      : dispatchStatement;
+    const [otherSql, otherValues] = applyFirst
+      ? dispatchStatement
+      : applyStatement;
+    const holdingPid = await backendPid(holdingConnection);
+    const otherPid = await backendPid(otherConnection);
+
+    const holding = await attempt(
+      holdingConnection,
+      "provena_worker",
+      heldSql,
+      heldValues,
+    );
+    assert.deepEqual(holding, {
+      code: undefined,
+      outcome: applyFirst ? "applied" : "dispatched",
+    });
+    // The second door runs on the other connection while the first still holds its transaction.
+    const answered = await attempt(
+      otherConnection,
+      "provena_worker",
+      otherSql,
+      otherValues,
+    );
+    assert.deepEqual(answered, {
+      code: undefined,
+      outcome: applyFirst ? "dispatched" : "applied",
+    });
+    const waits = await owner.query<{ blockers: number }>(
+      "select cardinality(pg_blocking_pids(pid))::integer as blockers from pg_stat_activity where pid = any($1::integer[]) order by pid",
+      [[holdingPid, otherPid]],
+    );
+    assert.deepEqual(
+      waits.rows.map((row) => row.blockers),
+      [0, 0],
+    );
+    await first.query("commit");
+    await second.query("commit");
+
+    const state = await as<{
+      armed_after_dispatch: boolean;
+      kinds: string | null;
+      status: string;
+    }>(
+      owner,
+      "provena_migrator",
+      `select search_row.status, search_row.market_signal_kinds::text as kinds,
+              (company_row.queue_first_signal_at > search_row.dispatched_at) as armed_after_dispatch
+         from app.autonomous_sourcing_searches as search_row
+         cross join app.market_companies as company_row
+        where search_row.id=$1::uuid and company_row.id=$2::uuid`,
+      [search, companyId],
+    );
+    assert.deepEqual(state.rows[0], {
+      armed_after_dispatch: !applyFirst,
+      kinds: "{}",
+      status: "dispatched",
+    });
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * The claim replayed after its lease lapsed, and a Member removing the company the first claim
+ * added, in both orders. The removal takes the open cycle first, as every door that edits the
+ * list does, and the claim locks the same cycle, so they serialize on it: the one that comes
+ * second waits for the first. The company ends removed, listed once, with the one audit row of
+ * the first claim, and the replay adds none.
+ */
+async function claimAgainstARemoval(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const claimFirst of [true, false]) {
+    await marketGroupCleanup(owner);
+    const role = await marketGroupRole(
+      owner,
+      world,
+      `remove-${String(claimFirst)}`,
+      laneIndustry(),
+    );
+    const exa = marketId("mg-remove");
+    await marketGroupCompany(owner, exa, "Lane Removed", role.industry);
+    const added = await as<{ outcome: string }>(
+      owner,
+      "provena_worker",
+      claimCycleSql,
+      [role.cycleId],
+    );
+    assert.equal(added.rows[0]?.outcome, "claimed");
+    const listed = await marketGroupState(owner, role.roleId, exa);
+    assert.deepEqual(listed, {
+      audits: 1,
+      cycle: "planning",
+      groups: "market",
+      removed: false,
+      source: "market",
+      targets: 1,
+    });
+    const target = await as<{ id: string }>(
+      owner,
+      "provena_migrator",
+      "select id from app.autonomous_sourcing_target_companies where role_id=$1::uuid and provider_company_id=$2",
+      [role.roleId, exa],
+    );
+    await as(
+      owner,
+      "provena_migrator",
+      `update app.job_runs set lease_expires_at=pg_catalog.transaction_timestamp() - interval '1 second'
+        where id=(select job_run_id from app.autonomous_sourcing_cycles where id=$1::uuid)`,
+      [role.cycleId],
+    );
+    const removeArguments = [
+      world.first.member,
+      world.first.auth,
+      role.roleId,
+      target.rows[0]!.id,
+      0,
+      randomUUID(),
+      randomUUID(),
+    ];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${claimFirst ? "provena_worker" : "provena_web"}`,
+    );
+    const holding = await first.query(
+      claimFirst ? claimCycleSql : removeSql,
+      claimFirst ? [role.cycleId] : removeArguments,
+    );
+    assert.equal(holding.rows[0]?.outcome, claimFirst ? "claimed" : "removed");
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${claimFirst ? "provena_web" : "provena_worker"}`,
+    );
+    const waiting = second.query(
+      claimFirst ? removeSql : claimCycleSql,
+      claimFirst ? removeArguments : [role.cycleId],
+    );
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, claimFirst ? "removed" : "claimed");
+
+    assert.deepEqual(await marketGroupState(owner, role.roleId, exa), {
+      audits: 1,
+      cycle: "planning",
+      groups: "market",
+      removed: true,
+      source: "market",
+      targets: 1,
+    });
+  }
+  await marketGroupCleanup(owner);
+}
+
+/**
+ * Two Roles of one industry open a cycle at once and both are given the same market company.
+ * The claims share only the market row, which neither locks, so the second answers while the first
+ * still holds its transaction. Each Role ends with its own market target and one audit row, and
+ * the market company was not written.
+ */
+async function twoClaimsSelectOneCompany(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  await marketGroupCleanup(owner);
+  const industry = laneIndustry();
+  const firstRole = await marketGroupRole(owner, world, "twin-a", industry);
+  const secondRole = await marketGroupRole(owner, world, "twin-b", industry);
+  const exa = marketId("mg-twin");
+  await marketGroupCompany(owner, exa, "Lane Twin", industry);
+  const before = await marketRow(owner, exa);
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const holding = await first.query(claimCycleSql, [firstRole.cycleId]);
+  assert.equal(holding.rows[0]?.outcome, "claimed");
+  const answered = await attempt(second, "provena_worker", claimCycleSql, [
+    secondRole.cycleId,
+  ]);
+  assert.deepEqual(answered, { code: undefined, outcome: "claimed" });
+  const waits = await owner.query<{ blockers: number }>(
+    "select cardinality(pg_blocking_pids(pid))::integer as blockers from pg_stat_activity where pid = any($1::integer[]) order by pid",
+    [[firstPid, secondPid]],
+  );
+  assert.deepEqual(
+    waits.rows.map((row) => row.blockers),
+    [0, 0],
+  );
+  await first.query("commit");
+  await second.query("commit");
+
+  for (const role of [firstRole, secondRole]) {
+    assert.deepEqual(await marketGroupState(owner, role.roleId, exa), {
+      audits: 1,
+      cycle: "planning",
+      groups: "market",
+      removed: false,
+      source: "market",
+      targets: 1,
+    });
+  }
+  assert.deepEqual(await marketRow(owner, exa), before);
+  await marketGroupCleanup(owner);
 }
 
 if (

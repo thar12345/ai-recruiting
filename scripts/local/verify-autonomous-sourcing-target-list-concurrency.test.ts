@@ -376,7 +376,7 @@ test("the lane races the market news research after the market signals, each pro
       source.indexOf(`async function ${name}(`),
       source.indexOf(
         scenarios[index + 1] === undefined
-          ? "\nif (\n  process.argv[1]"
+          ? "// The market group of a Role's target list"
           : `async function ${scenarios[index + 1]}(`,
       ),
     );
@@ -454,5 +454,144 @@ test("the lane races the market news research after the market signals, each pro
       cleanup.indexOf("delete from app.market_signal_changes") &&
       cleanup.indexOf("delete from app.market_signal_changes") <
         cleanup.indexOf("enable trigger market_signal_changes_immutable"),
+  );
+});
+
+test("the lane races the market group after the market news research, each proven by who it waits for or that it waits for nobody", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(
+    source.indexOf("async function main()"),
+    source.indexOf("// The daily Exa snapshots"),
+  );
+  const scenarios = [
+    "claimAgainstABuildMerge",
+    "claimAgainstAMarketDoor",
+    "applyMarkerAgainstADispatch",
+    "claimAgainstARemoval",
+    "twoClaimsSelectOneCompany",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the five market group scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await newsAnswerAgainstTheDormancyPass(") < positions[0]!,
+    "after the last news scenario, whose companies and run row they share",
+  );
+  const bodyOf = (name: string, index: number) =>
+    source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf(
+        scenarios[index + 1] === undefined
+          ? "\nif (\n  process.argv[1]"
+          : `async function ${scenarios[index + 1]}(`,
+      ),
+    );
+  for (const [index, name] of scenarios.entries()) {
+    assert.doesNotMatch(
+      bodyOf(name, index),
+      /setTimeout/u,
+      `${name} never sleeps`,
+    );
+  }
+  // The two races on a shared lock prove their one wait by who holds it, in both orders.
+  for (const [name, variable] of [
+    ["claimAgainstABuildMerge", "claimFirst"],
+    ["claimAgainstARemoval", "claimFirst"],
+  ] as const) {
+    const body = bodyOf(name, scenarios.indexOf(name));
+    assert.equal(
+      body.match(/await blockedBy\(owner,/gu)?.length,
+      1,
+      `${name} proves its one wait with pg_blocking_pids`,
+    );
+    assert.match(
+      body,
+      new RegExp(`for \\(const ${variable} of \\[true, false\\]\\)`, "u"),
+    );
+    assert.match(body, /const answered = await waiting;/u);
+  }
+  // The claim takes no market row lock, so against every door that writes a market row, and
+  // against another Role's claim, nobody waits: the second door answers while the first holds
+  // its transaction, and neither a deadlock nor a unique violation is raised.
+  for (const name of [
+    "claimAgainstAMarketDoor",
+    "applyMarkerAgainstADispatch",
+    "twoClaimsSelectOneCompany",
+  ]) {
+    const body = bodyOf(name, scenarios.indexOf(name));
+    assert.doesNotMatch(body, /blockedBy\(/u, `${name} waits for nobody`);
+    assert.match(body, /\[0, 0\]/u);
+    assert.match(body, /code: undefined/u);
+  }
+  const doors = bodyOf(
+    "claimAgainstAMarketDoor",
+    scenarios.indexOf("claimAgainstAMarketDoor"),
+  );
+  assert.match(
+    doors,
+    /for \(const door of \["apply", "complete", "pass", "news"\] as const\)/u,
+  );
+  assert.match(doors, /for \(const doorFirst of \[true, false\]\)/u);
+  const marker = bodyOf(
+    "applyMarkerAgainstADispatch",
+    scenarios.indexOf("applyMarkerAgainstADispatch"),
+  );
+  assert.match(marker, /for \(const applyFirst of \[true, false\]\)/u);
+  assert.match(marker, /armed_after_dispatch: !applyFirst/u);
+  assert.match(marker, /kinds: "\{\}"/u);
+  // The answers and the final rows are exact.
+  assert.match(
+    source,
+    /groups: claimFirst \? "market,recommended" : "recommended"/u,
+  );
+  assert.match(
+    source,
+    /assert\.equal\(proposal\.rows\[0\]\?\.merge, claimFirst \? "merged" : "added"\)/u,
+  );
+  // The cleanup of the scenarios' companies clears the stamp that names a signal before it deletes
+  // the change rows, the signals and the companies, children before parents, and so do the two
+  // cleanups of the scenarios before them.
+  for (const [start, end] of [
+    [
+      "async function marketGroupCleanup(",
+      "async function marketGroupCompany(",
+    ],
+    ["async function newsCleanup(", "async function activateNewsPrompt("],
+    ["async function snapshotCleanup(", "async function snapshotCompany("],
+  ]) {
+    const cleanup = source.slice(source.indexOf(start), source.indexOf(end));
+    const order = [
+      "set queue_first_signal_at=null, queue_first_signal_id=null",
+      "delete from app.market_signal_changes",
+      "delete from app.market_signals ",
+      "delete from app.market_companies",
+    ].map((statement) => cleanup.indexOf(statement));
+    assert.ok(
+      order.every((position) => position > -1),
+      start,
+    );
+    assert.deepEqual(
+      order,
+      [...order].sort((left, right) => left - right),
+      start,
+    );
+  }
+  const snapshots = source.slice(
+    source.indexOf("async function snapshotCleanup("),
+    source.indexOf("async function snapshotCompany("),
+  );
+  assert.ok(
+    snapshots.indexOf("await marketGroupCleanup(owner)") <
+      snapshots.indexOf("await newsCleanup(owner)"),
   );
 });
