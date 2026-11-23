@@ -59,7 +59,7 @@ const scopedSendingIntegrationTimeoutMilliseconds = 240_000;
 const portReleaseTimeoutMilliseconds = 10_000;
 const pollIntervalMilliseconds = 250;
 const workflowsAppId = "provena-workflows";
-export const workflowRuntimeFunctionCount = 80;
+export const workflowRuntimeFunctionCount = 83;
 const dispatcherFunctionId = "dispatch-outbox-v1";
 const reconcilerFunctionId = "reconcile-provider-v1";
 const sendingReconcilerFunctionId = "reconcile-sending-v1";
@@ -109,6 +109,7 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["draw-sourcing-label-samples-v1", 1],
     ["enqueue-due-company-brain-refreshes-v1", 1],
     ["enqueue-market-data-refresh-v1", 1],
+    ["enqueue-market-news-research-v1", 1],
     ["enrich-campaign-member-v1", 1],
     ["enrich-campaign-member-v1-failure", 1],
     ["enrich-publication-v1", 1],
@@ -157,6 +158,8 @@ export const workflowRuntimeExpectedFunctions: readonly ExpectedFunction[] =
     ["renew-sending-days-v1", 1],
     ["rescore-sourcing-run-v1", 1],
     ["rescore-sourcing-run-v1-failure", 1],
+    ["research-market-news-v1", 1],
+    ["research-market-news-v1-failure", 1],
     ["respond-sourcing-chat-v1", 1],
     ["respond-sourcing-chat-v1-failure", 1],
     ["run-autonomous-sourcing-cycle-v1", 1],
