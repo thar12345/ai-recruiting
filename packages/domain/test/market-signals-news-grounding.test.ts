@@ -24,6 +24,7 @@ import {
   marketNewsLookupOutcomes,
   marketNewsLookupSettleOutcomes,
   marketNewsNoDetail,
+  marketNewsPublisherPattern,
   marketNewsRecordOutcomes,
   marketNewsRecordResults,
   marketNewsReleaseOutcomes,
@@ -461,6 +462,47 @@ describe("market news grounding", () => {
     occurredOn: "2026-11-10",
     sourceUrl: vectors.returnedSourceUrls[0]!,
     ...overrides,
+  });
+
+  it.each([
+    ["an underscore", "https://news_desk.example/story"],
+    ["a trailing dot", "https://news.example./story"],
+    ["an IPv6 literal", "https://[2001:db8::1]/story"],
+    [
+      "a hostname over 253 characters",
+      `https://${"a".repeat(254)}.example/story`,
+    ],
+  ])(
+    "drops a source on a host with %s as source_invalid, though the search returned it",
+    (_label, url) => {
+      const result = groundMarketNewsEvents(
+        inputOf([strong({ sourceUrl: url })], {
+          returnedSourceUrls: [url],
+        }),
+      );
+      expect(result.events).toEqual([]);
+      expect(result.drops.source_invalid).toBe(1);
+      expect(result.eventsReturned).toBe(1);
+    },
+  );
+
+  it.each([
+    "https://news.example/story",
+    "https://a.b-c.example/story",
+    "https://8.8.8.8/story",
+    "https://news.example:8443/story",
+    `https://${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}/story`,
+  ])("keeps a source on a host the database accepts: %s", (url) => {
+    const result = groundMarketNewsEvents(
+      inputOf([strong({ sourceUrl: url })], {
+        returnedSourceUrls: [url],
+      }),
+    );
+    expect(result.drops.source_invalid).toBe(0);
+    expect(result.events).toHaveLength(1);
+    expect(marketNewsPublisherPattern.test(result.events[0]!.publisher)).toBe(
+      true,
+    );
   });
 
   it("answers an empty answer with nothing kept and nothing dropped", () => {

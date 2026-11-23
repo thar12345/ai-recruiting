@@ -1235,6 +1235,7 @@ export {
   marketNewsLookupOutcomes,
   marketNewsLookupSettleOutcomes,
   marketNewsNoDetail,
+  marketNewsPublisherPattern,
   marketNewsRecordOutcomes,
   marketNewsRecordResults,
   marketNewsReleaseOutcomes,

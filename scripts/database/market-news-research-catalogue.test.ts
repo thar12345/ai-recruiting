@@ -25,6 +25,7 @@ import {
   marketNewsLookupBeginOutcomes,
   marketNewsLookupOutcomes,
   marketNewsLookupSettleOutcomes,
+  marketNewsPublisherPattern,
   marketNewsRecordResults,
   marketNewsReleaseOutcomes,
   marketNewsResearchFailureResultCodes,
@@ -398,4 +399,32 @@ test("the job run of a news task is one job type and one subject everywhere", as
     source.includes('id: "research-market-news-v1"'),
     "and the function that runs it has the job type as its id",
   );
+});
+
+test("the publisher pattern the payload check applies is the one grounding applies to a source's host", async () => {
+  const sql = await newsMigration();
+  const check = functionBody(sql, "market_news_payload_item_is_valid");
+  const patterns = Array.from(
+    check.matchAll(/\(p_item ->> 'publisher'\) !~ '([^']+)'/gu),
+    (match) => match[1]!,
+  );
+  assert.deepEqual(patterns, [marketNewsPublisherPattern.source]);
+  assert.ok(
+    check.includes(
+      "pg_catalog.substring(p_item ->> 'sourceUrl', '^https://([^/:?#]+)')",
+    ),
+    "and the publisher must be the host the address names",
+  );
+  for (const host of ["news.example", "a-b.c.example", "8.8.8.8"]) {
+    assert.ok(marketNewsPublisherPattern.test(host), host);
+  }
+  for (const host of [
+    "news_desk.example",
+    "news.example.",
+    "[2001:db8::1]",
+    "-news.example",
+    "a".repeat(254),
+  ]) {
+    assert.ok(!marketNewsPublisherPattern.test(host), host);
+  }
 });

@@ -371,6 +371,16 @@ function indexReturnedSources(urls: readonly string[]): ReturnedSources {
   return Object.freeze({ aliases, pages });
 }
 
+/**
+ * The hostnames a stored news signal may name as its publisher: lowercase letters, digits, dots
+ * and hyphens, starting and ending with a letter or digit, at most 253 characters. A page on any
+ * other host (an underscore, a trailing dot, an IPv6 literal) is dropped as `source_invalid`.
+ * `private.market_news_payload_item_is_valid` applies the same pattern, which the catalogue test
+ * ties to this one, so a source grounding keeps is never one the database refuses.
+ */
+export const marketNewsPublisherPattern =
+  /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/u;
+
 type SourceRead =
   | Readonly<{ drop: "source_invalid" | "source_not_returned" }>
   | Readonly<{ publisher: string; url: string }>;
@@ -384,6 +394,9 @@ type SourceRead =
 function readSource(sourceUrl: string, returned: ReturnedSources): SourceRead {
   const normalized = normalizePublicSourceUrl(sourceUrl);
   if (normalized === null) return { drop: "source_invalid" };
+  if (!marketNewsPublisherPattern.test(new URL(normalized).hostname)) {
+    return { drop: "source_invalid" };
+  }
   const url = returned.pages.has(normalized)
     ? normalized
     : returned.aliases.get(pageWithoutTracking(normalized));

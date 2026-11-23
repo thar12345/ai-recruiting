@@ -100,6 +100,9 @@ with `private.market_news_payload_item_is_valid`, so the database refuses what c
   the detail. Both are recomputed in SQL and must equal the payload.
 - The event day is a real day inside the research window and not after today. The publisher is the host of the
   source link, which is an `https` page of at most 2,048 characters.
+  A host is lowercase letters, digits, dots and hyphens, up to 253 characters, starting and ending with a letter
+  or digit. Grounding drops a source on any other host (an underscore, a trailing dot or an IPv6 literal) as
+  `source_invalid`, with `marketNewsPublisherPattern`, so the database never refuses an answer over one citation.
 - A signal is stored not live. A news signal of the same company and kind whose day is within the dedupe days
   of the new one, on either side and inclusive, is a duplicate, and the first stored is kept.
 - A candidate is a strong event only. An event of a tracked company is stored directly.
