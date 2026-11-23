@@ -463,8 +463,11 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   and activated by a later migration that re-checks the model, effort and both
   digests first. The cycle job checks for an active row first and, when none is
   active, ends as `persona_prompt_unavailable` before any lookup or call.
-  Retirement is one-way, so that is also where a rollback ends. A version 2 is
-  seeded inactive. While the active row is version 2 or later, the cycle may add
+  Retirement is one-way, so that is also where a rollback ends. Version 2 is
+  version 1 with one paragraph on how to read feedback, on the same model, effort and
+  schema. It was seeded inactive and is activated by a later migration that locks both
+  rows, re-checks version 2's model, effort and both digests, retires version 1 and
+  activates version 2. While the active row is version 2 or later, the cycle may add
   the quick-pick codes of a company's rejects to the request and rewrite an agent
   persona on them (see [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md)),
   and the step sends the codes and counts only, never a reviewer's note. A missing key
@@ -484,9 +487,12 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
   effort and both digests first. `private.begin_autonomous_sourcing_target_list_research`
   reads the active row, so when none is active a build ends `prompt_unavailable`
   before any paid call. Retirement is one-way, so that is also where a rollback
-  ends. A version 2 is seeded inactive too. While the active row is version 2 or
-  later, the build's request carries the companies Members approved and the
-  learnings in force, as codes, names and counts. The answer is validated by
+  ends. Version 2 is version 1 with one paragraph on the companies Members approved
+  and the learnings, seeded inactive and activated the same way as the persona's:
+  version 1 is retired where it is active, and a version 1 that was never activated is
+  left as it is. While the active row is version 2 or later, the build's request
+  carries the companies Members approved and the learnings in force, as codes, names
+  and counts. The answer is validated by
   `resolveAutonomousTargetCompanyAnswer`, entry by entry: it drops an unusable entry,
   keeps the first of a company that repeats, drops an anti-pattern id that was not
   sent, counts every drop by closed reason, and fails the whole answer only when
@@ -513,9 +519,10 @@ Provider-free builds blank `OPENAI_API_KEY`, `CRUSTDATA_API_KEY`, `EXA_API_KEY` 
 
 ## Known gaps
 
-- Version 2 of the persona and the target companies prompts is seeded inactive.
-  Nothing activates them, so no agent reads approvals or learnings until a
-  reviewed rollout does.
+- Retiring version 2 of the persona or the target companies prompt leaves no row
+  active, because retirement is one-way and version 1 is already retired. The persona
+  stage then ends `persona_prompt_unavailable` and a build `prompt_unavailable` until a
+  later reviewed version is activated.
 - The market news grounding proves that a cited address is a page the search
   returned. It does not prove that the page reports the event or its day.
 - A company name is screened by shape only, so the grounding cannot detect a person's

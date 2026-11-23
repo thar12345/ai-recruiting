@@ -72,9 +72,11 @@ target.
 
 ## Agent call
 
-The capability is `autonomous_sourcing_target_companies`. The prompt row is seeded
+The capability is `autonomous_sourcing_target_companies`. The version 1 row is seeded
 inactive and activated by its own data-only migration, which re-checks the model,
-effort and both digests. `private.begin_autonomous_sourcing_target_list_research_v2`
+effort and both digests. `20261123132103_activate_autonomous_sourcing_feedback_prompts.sql`
+then retires version 1 and activates version 2 after the same checks, so the second door
+sends the keys below from that revision. `private.begin_autonomous_sourcing_target_list_research_v2`
 wraps `private.begin_autonomous_sourcing_target_list_research`, which reads the
 active row and, when none is active, answers `prompt_unavailable`, so the build ends
 `failed` before any paid call. See [ai-platform.md](ai-platform.md).

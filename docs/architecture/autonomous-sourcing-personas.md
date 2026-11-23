@@ -112,6 +112,10 @@ claim plans once and sets `personas_planned_at`.
 - A company whose newest persona version was written against the cycle's Role
   Brain version is `ready` with `persona_reused` and makes no call, unless its
   rejects cluster. Any other company is `pending`.
+- Version 2 of the persona prompt is the active row from
+  `20261123132103_activate_autonomous_sourcing_feedback_prompts.sql`, which retires
+  version 1, so the rewrite and the second begin door's feedback are on in every
+  environment that has applied it.
 - Rejects cluster when the active `autonomous_sourcing_persona` prompt is version 2
   or later and the newest version is the agent's own (`origin = 'agent'`, so a
   Member's version is never rewritten). `private.autonomous_sourcing_persona_reject_clusters`
