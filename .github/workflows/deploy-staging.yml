@@ -191,6 +191,7 @@ jobs:
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
@@ -1650,6 +1651,7 @@ jobs:
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
+          HEYREACH_DELIVERY_ENABLED: ${{ vars.HEYREACH_DELIVERY_ENABLED }}
           SLACK_BOT_TOKEN: ${{ (vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' || vars.SLACK_INTERESTED_REPLY_CHANNEL_ID != '') && secrets.SLACK_BOT_TOKEN || '' }}
           SLACK_INTERESTED_REPLY_CHANNEL_ID: ${{ vars.SLACK_INTERESTED_REPLY_CHANNEL_ID }}
           CRUSTDATA_API_KEY: ${{ secrets.CRUSTDATA_API_KEY }}
@@ -1705,6 +1707,7 @@ jobs:
             --env="HEYREACH_PREPARATION_ENABLED=${HEYREACH_PREPARATION_ENABLED}" \
             --env="HEYREACH_INBOX_ENABLED=${HEYREACH_INBOX_ENABLED}" \
             --env="HEYREACH_CONTROLS_ENABLED=${HEYREACH_CONTROLS_ENABLED}" \
+            --env="HEYREACH_DELIVERY_ENABLED=${HEYREACH_DELIVERY_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="SLACK_INTERESTED_REPLY_CHANNEL_ID=${SLACK_INTERESTED_REPLY_CHANNEL_ID}" \
             --env="CRUSTDATA_API_KEY=${CRUSTDATA_API_KEY}" \
@@ -1841,7 +1844,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 73 and
+            .function_count == 75 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2033,7 +2036,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 73 and
+              .function_count == 75 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2172,7 +2175,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 73 and
+                .data.functionCount == 75 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2198,9 +2201,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=73" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=75" && \
               jq --exit-status '
-                (.data | length) == 73 and
+                (.data | length) == 75 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2213,6 +2216,7 @@ jobs:
               "classify-reply-v1",
               "classify-reply-v1-failure",
               "connect-client-mailboxes-v1",
+              "deliver-linkedin-actions-v1",
               "dispatch-a2-outbox-v1",
               "dispatch-a3-company-brain-outbox-v1",
               "dispatch-outbox-v1",
@@ -2249,6 +2253,7 @@ jobs:
               "launch-campaign-v1-failure",
               "notify-interested-reply-v1",
               "notify-interested-reply-v1-failure",
+              "observe-linkedin-delivery-v1",
               "poll-linkedin-inbox-v1",
               "post-submission-card-v1",
               "prepare-linkedin-stage-v1",
@@ -2288,6 +2293,7 @@ jobs:
               ["classify-reply-v1", 1],
               ["classify-reply-v1-failure", 1],
               ["connect-client-mailboxes-v1", 1],
+              ["deliver-linkedin-actions-v1", 1],
               ["dispatch-a2-outbox-v1", 2],
               ["dispatch-a3-company-brain-outbox-v1", 2],
               ["dispatch-outbox-v1", 2],
@@ -2324,6 +2330,7 @@ jobs:
               ["launch-campaign-v1-failure", 1],
               ["notify-interested-reply-v1", 2],
               ["notify-interested-reply-v1-failure", 1],
+              ["observe-linkedin-delivery-v1", 1],
               ["poll-linkedin-inbox-v1", 1],
               ["post-submission-card-v1", 2],
               ["prepare-linkedin-stage-v1", 2],

@@ -26,6 +26,7 @@ describe("HeyReach manual reply composition", () => {
     expect(createHeyReachManualReply(config, fetchApi)).toEqual({
       provider: null,
       workspaceId: null,
+      credentialSha256: null,
     });
     expect(fetchApi).not.toHaveBeenCalled();
   });
@@ -34,6 +35,8 @@ describe("HeyReach manual reply composition", () => {
     const runtime = createHeyReachManualReply(configured, fetchApi);
     expect(runtime.workspaceId).toBe("12");
     expect(Object.keys(runtime.provider ?? {})).toEqual(["sendMessage"]);
+    expect(runtime.credentialSha256).toMatch(/^[0-9a-f]{64}$/u);
+    expect(JSON.stringify(runtime)).not.toContain(configured.heyReachApiKey);
     expect(fetchApi).not.toHaveBeenCalled();
   });
 });

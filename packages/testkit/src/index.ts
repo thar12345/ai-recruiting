@@ -236,4 +236,5 @@ export { FakeHeyReachInbox } from "./heyreach-inbox-fake.ts";
 export { FakeHeyReachReplySender } from "./heyreach-reply-fake.ts";
 export { FakeHeyReachDelivery } from "./heyreach-delivery-fake.ts";
 export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
+export { FakeLinkedInDeliveryStore } from "./linkedin-delivery-store-fake.ts";
 export { FakeLinkedInInboundReducer } from "./linkedin-inbound-reducer-fake.ts";

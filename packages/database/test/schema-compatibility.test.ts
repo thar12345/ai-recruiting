@@ -757,11 +757,19 @@ describe("schema compatibility", () => {
     // dispatch, record, sweep and poll doors; both runtimes call them, so both
     // minimums move, while the additive table and the same-signature inbox
     // settlement keep the ledger floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123055810");
+    // LinkedIn delivery authority retires the three-argument Triage reply mark:
+    // it now always answers stale because only the credential-bound overload
+    // can spend the message budget. An older worker would leave every reply
+    // unsent, so the ledger floor rises to it and a pre-450 build fails
+    // readiness instead; the web minimum follows the floor.
+    // LinkedIn delivery dispatch adds worker-only claim, admit, mark, record
+    // and observation doors, so only the worker minimum moves while the ledger
+    // floor stays at the authority migration.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123064100");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123055810");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123055810");
-    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261123050942");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123064000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123064100");
+    expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261123064000");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);

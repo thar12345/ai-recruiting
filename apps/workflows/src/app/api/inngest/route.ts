@@ -8,6 +8,12 @@ import { createPrepareLinkedInStage } from "../../../inngest/prepare-linkedin-st
 import { createHeyReachStagePreparation } from "../../../lib/heyreach-stage-preparation";
 import { createProcessLinkedInControls } from "../../../inngest/process-linkedin-controls";
 import { createHeyReachControls } from "../../../lib/heyreach-controls";
+import { createDeliverLinkedInActions } from "../../../inngest/deliver-linkedin-actions";
+import { createObserveLinkedInDelivery } from "../../../inngest/observe-linkedin-delivery";
+import {
+  createHeyReachPositiveDelivery,
+  heyReachDeliveryObservationProvider,
+} from "../../../lib/heyreach-delivery";
 import {
   createSendLinkedInReply,
   createSweepLinkedInReplies,
@@ -360,6 +366,9 @@ function createHandlers(config: WorkflowsConfig) {
     config,
     fetch,
   );
+  // Null provider unless HEYREACH_DELIVERY_ENABLED, key and workspace are all
+  // set; both workers then return `disabled` without claiming anything.
+  const linkedInDelivery = createHeyReachPositiveDelivery(config, fetch);
   return {
     database,
     // Handed back so a test can read which adapters were composed.
@@ -387,6 +396,16 @@ function createHandlers(config: WorkflowsConfig) {
         createProcessLinkedInControls(client, {
           store: database,
           ...createHeyReachControls(config, fetch),
+        }),
+        createDeliverLinkedInActions(client, {
+          store: database,
+          idempotency: providerIdempotencyFor(database),
+          ...linkedInDelivery,
+        }),
+        createObserveLinkedInDelivery(client, {
+          store: database,
+          provider: heyReachDeliveryObservationProvider(linkedInDelivery),
+          workspaceId: linkedInDelivery.workspaceId,
         }),
         createPollLinkedInInbox(client, {
           store: database,

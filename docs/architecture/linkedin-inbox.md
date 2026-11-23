@@ -128,16 +128,16 @@ live send (queued, claimed, dispatching or unknown).
 `private.linkedin_triage_reply_refusal` admits a reply at request time and
 again under the dispatch fence. It returns one closed code:
 
-| Code                          | Meaning                                                                                                     |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `thread_binding_unproven`     | No unique thread poll matches the conversation, or another enrollment maps to it.                           |
-| `history_unavailable`         | The poll carries a terminal thread, message or boundary conflict.                                           |
-| `original_sender_unavailable` | Read scope is unusable, or the original account is not connected, healthy within 30 minutes and unchanged.  |
-| `sender_incident_open`        | The original account has an unresolved incident.                                                            |
-| `person_suppressed`           | A Company suppression covers the Person or the exact LinkedIn URL.                                          |
-| `inbound_unreviewed`          | A non-`ME` observation on this sender and profile is undisposed or quarantined without a resolution.        |
-| `thread_contested`            | Another managed enrollment contacted the same profile from the same account.                                |
-| `authority_unavailable`       | `private.linkedin_manual_reply_authority_is_current` is false. It is always false until PRO-616 records it. |
+| Code                          | Meaning                                                                                                                                                   |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thread_binding_unproven`     | No unique thread poll matches the conversation, or another enrollment maps to it.                                                                         |
+| `history_unavailable`         | The poll carries a terminal thread, message or boundary conflict.                                                                                         |
+| `original_sender_unavailable` | Read scope is unusable, or the original account is not connected, healthy within 30 minutes and unchanged.                                                |
+| `sender_incident_open`        | The original account has an unresolved incident.                                                                                                          |
+| `person_suppressed`           | A Company suppression covers the Person or the exact LinkedIn URL.                                                                                        |
+| `inbound_unreviewed`          | A non-`ME` observation on this sender and profile is undisposed or quarantined without a resolution.                                                      |
+| `thread_contested`            | Another managed enrollment contacted the same profile from the same account.                                                                              |
+| `authority_unavailable`       | No current `manual_reply` grant names the Member, or the key digest does not match. See [linkedin-delivery-authority.md](linkedin-delivery-authority.md). |
 
 Admission ignores D14 outreach conflicts, calendars, acceptance delay,
 campaign state and email. A closed Role can reply while its Triage thread is
@@ -219,8 +219,9 @@ retains the existing message-history contract.
   observation is quarantined until a Member links it; enabling one marker is an
   allowlist change.
 - The Email reply door still refuses LinkedIn threads as `channel_unsupported`.
-  LinkedIn replies use their own doors. They cannot dispatch until hiring-manager
-  authority (PRO-616) replaces the closed stub.
+  LinkedIn replies use their own doors. They cannot dispatch without an
+  operator-recorded `manual_reply` grant (see
+  [linkedin-delivery-authority.md](linkedin-delivery-authority.md)).
 - Polling does not supply an authenticated webhook receiver, acceptance
   observation or automated delivery.
 - Provider message pagination is undocumented. Returned-versus-reported counts

@@ -30,9 +30,12 @@ vi.mock("@provena/integrations/heyreach/campaigns", () => ({
 }));
 vi.mock("@provena/integrations/heyreach/delivery", () => ({
   createHeyReachDelivery: vi.fn(() => ({
+    addLead: vi.fn(),
+    startCampaign: vi.fn(),
     stopLead: vi.fn(),
     pauseCampaign: vi.fn(),
     readCampaign: vi.fn(),
+    readListLead: vi.fn(),
     readCampaignLeadPage: vi.fn(),
   })),
 }));
@@ -47,6 +50,7 @@ vi.mock("@provena/config/workflows", () => ({
       triageReplySendEnabled: false,
       heyReachInboxEnabled: false,
       heyReachControlsEnabled: false,
+      heyReachDeliveryEnabled: false,
       heyReachManualReplyEnabled: false,
       appOrigin: "http://127.0.0.1:3000",
       appVersion: "local-development",
@@ -269,7 +273,7 @@ describe("Inngest serve route", () => {
 
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
-      function_count: 73,
+      function_count: 75,
       has_event_key: true,
       has_signing_key: true,
       mode: "dev",
@@ -477,6 +481,64 @@ describe("Inngest serve route", () => {
       Object.freeze({
         ...loadWorkflowsConfig(),
         heyReachControlsEnabled: true,
+        heyReachPreparationEnabled: false,
+        sendingReleaseEnabled: false,
+        heyReachApiKey: "synthetic-key",
+        heyReachWorkspaceId: "12",
+      }),
+    );
+    const response = await GET(
+      new NextRequest("http://127.0.0.1:3001/api/inngest", {
+        headers: { Accept: "application/json" },
+      }),
+      undefined,
+    );
+    expect(response.status).toBe(200);
+    expect(createHeyReachDelivery).toHaveBeenCalledExactlyOnceWith({
+      apiKey: "synthetic-key",
+      workspaceId: "12",
+      fetchApi: fetch,
+    });
+  });
+
+  it.each([
+    {
+      heyReachDeliveryEnabled: false,
+      heyReachControlsEnabled: false,
+      heyReachPreparationEnabled: true,
+      heyReachManualReplyEnabled: true,
+      sendingReleaseEnabled: true,
+      heyReachApiKey: "synthetic-key",
+      heyReachWorkspaceId: "12",
+    },
+    { heyReachDeliveryEnabled: true },
+    { heyReachDeliveryEnabled: true, heyReachApiKey: "synthetic-key" },
+    { heyReachDeliveryEnabled: true, heyReachWorkspaceId: "12" },
+  ])(
+    "leaves positive LinkedIn delivery unavailable without its own gate, key and workspace",
+    async (config) => {
+      vi.mocked(createHeyReachDelivery).mockClear();
+      vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+        Object.freeze({ ...loadWorkflowsConfig(), ...config }),
+      );
+      const response = await GET(
+        new NextRequest("http://127.0.0.1:3001/api/inngest", {
+          headers: { Accept: "application/json" },
+        }),
+        undefined,
+      );
+      expect(response.status).toBe(200);
+      expect(createHeyReachDelivery).not.toHaveBeenCalled();
+    },
+  );
+
+  it("composes positive LinkedIn delivery only with its own gate, key and workspace", async () => {
+    vi.mocked(createHeyReachDelivery).mockClear();
+    vi.mocked(loadWorkflowsConfig).mockReturnValueOnce(
+      Object.freeze({
+        ...loadWorkflowsConfig(),
+        heyReachDeliveryEnabled: true,
+        heyReachControlsEnabled: false,
         heyReachPreparationEnabled: false,
         sendingReleaseEnabled: false,
         heyReachApiKey: "synthetic-key",
@@ -714,6 +776,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-classify-reply-v1", 1],
         ["provena-workflows-classify-reply-v1-failure", 1],
         ["provena-workflows-connect-client-mailboxes-v1", 1],
+        ["provena-workflows-deliver-linkedin-actions-v1", 1],
         ["provena-workflows-dispatch-a2-outbox-v1", 2],
         ["provena-workflows-dispatch-a3-company-brain-outbox-v1", 2],
         ["provena-workflows-dispatch-outbox-v1", 2],
@@ -750,6 +813,7 @@ describe("Inngest serve route", () => {
         ["provena-workflows-launch-campaign-v1-failure", 1],
         ["provena-workflows-notify-interested-reply-v1", 2],
         ["provena-workflows-notify-interested-reply-v1-failure", 1],
+        ["provena-workflows-observe-linkedin-delivery-v1", 1],
         ["provena-workflows-poll-linkedin-inbox-v1", 1],
         ["provena-workflows-post-submission-card-v1", 2],
         ["provena-workflows-prepare-linkedin-stage-v1", 2],

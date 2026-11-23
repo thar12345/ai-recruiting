@@ -1,10 +1,22 @@
 begin;
 select no_plan();
 select ok(exists(select 1 from app.schema_revisions where revision='20261123055810' and minimum_runtime_revision='20261123050942' and release_sha is null),'LinkedIn Triage reply revision recorded on the reply-capture runtime floor');
-grant provena_web,provena_worker to postgres with inherit false,set true;
+grant provena_web,provena_worker,provena_release_operator to postgres with inherit false,set true;
 create function pg_temp.lid(n integer) returns uuid language sql immutable as $function$
 select ('32600000-0000-4000-8000-'||pg_catalog.lpad(n::text,12,'0'))::uuid;
 $function$;
+-- Operator doors run under provena_release_operator, which has no access to the
+-- pgTAP extension schema, so only the door call switches role; every
+-- assertion runs as the session owner.
+create function pg_temp.as_operator(p_statement text) returns jsonb language plpgsql as $f$
+declare result_value jsonb;
+begin
+  execute 'set local role provena_release_operator';
+  execute p_statement into result_value;
+  execute 'reset role';
+  return result_value;
+end
+$f$;
 create temporary table results(name text primary key,result jsonb);
 grant select,insert,update on results to provena_migrator,provena_worker,provena_web;
 create function pg_temp.message_fact(p_id text,p_time timestamptz,p_marker text default 'ME',p_body text default 'Synthetic managed message') returns jsonb language sql as $f$
@@ -55,7 +67,7 @@ create function pg_temp.claim_send(p_name text,p_send uuid,p_token integer,p_lea
  insert into results(name,result) values(p_name,private.claim_linkedin_triage_reply(p_send,pg_temp.lid(p_token),p_lease)) returning result;
 $f$;
 create function pg_temp.mark_send(p_claim text) returns jsonb language sql as $f$
- select private.mark_linkedin_triage_reply_dispatching((result->>'sendId')::uuid,(result->>'claimToken')::uuid,(result->>'claimGeneration')::bigint) from results where name=p_claim;
+ select private.mark_linkedin_triage_reply_dispatching((result->>'sendId')::uuid,(result->>'claimToken')::uuid,(result->>'claimGeneration')::bigint,pg_catalog.repeat('a',64)) from results where name=p_claim;
 $f$;
 create function pg_temp.record_send(p_claim text,p_result jsonb) returns jsonb language sql as $f$
  select private.record_linkedin_triage_reply_result((result->>'sendId')::uuid,(result->>'claimToken')::uuid,(result->>'claimGeneration')::bigint,p_result) from results where name=p_claim;
@@ -216,7 +228,7 @@ select is(private.resolve_linkedin_reply_quarantine(pg_temp.lid(11),pg_temp.lid(
 
 -- Reads and request refusals while hiring-manager authority is closed.
 insert into results values('state-closed',pg_temp.reply_state());
-select is(pg_temp.r('state-closed')->'composer','{"available":false,"refusalCode":"authority_unavailable"}'::jsonb,'every other check passes, so only the authority stub closes the composer');
+select is(pg_temp.r('state-closed')->'composer','{"available":false,"refusalCode":"authority_unavailable"}'::jsonb,'every other check passes, so only the missing hiring-manager authority closes the composer');
 select is((select pg_catalog.array_agg(key order by key collate "C") from pg_catalog.jsonb_object_keys(pg_temp.r('state-closed')) key),
   array['composer','conversationId','latestMessageId','lockVersion','originalSenderName','outcome','sends'],'the state document has its frozen keys');
 select ok(pg_temp.r('state-closed')->>'originalSenderName'='Taylor Example' and pg_temp.r('state-closed')->'sends'='[]'::jsonb
@@ -294,11 +306,13 @@ set local role provena_web;
 select is(pg_temp.reply_state()#>>'{composer,refusalCode}','thread_contested','a thread another Role also contacted cannot be confirmed as this Role''s');
 rollback to refusal;
 
--- Authority recorded: the full path runs. The stub is replaced only inside this
--- test transaction.
-set local role provena_migrator;
-create or replace function private.linkedin_manual_reply_authority_is_current(p_poll_id uuid,p_author_member_id uuid) returns boolean
-language sql stable security definer set search_path='' as $function$ select true; $function$;
+-- Authority recorded by an operator: the full path runs. The grant names the
+-- original sender within Company A and the authoring Member for manual replies.
+reset role;
+select is(pg_temp.as_operator($op$select private.record_linkedin_delivery_capability_evidence(pg_temp.lid(41),'123',pg_catalog.repeat('a',64),pg_catalog.repeat('e',64),array['rate_limits'],
+  pg_catalog.now()+interval '30 days',pg_temp.lid(11),pg_temp.lid(980),pg_temp.lid(981))$op$)->>'outcome','recorded','manual reply capability evidence recorded');
+select is(pg_temp.as_operator($op$select private.authorize_linkedin_delivery('123',pg_temp.lid(51),pg_temp.lid(21),null,array['manual_reply'],array[pg_temp.lid(11)],
+  pg_catalog.now()-interval '1 minute',pg_catalog.now()+interval '30 days',pg_catalog.repeat('c',64),pg_temp.lid(11),pg_temp.lid(982),pg_temp.lid(983))$op$)->>'outcome','authorized','manual reply authority granted');
 set local role provena_web;
 insert into results values('state-0',pg_temp.reply_state());
 select is(pg_temp.r('state-0')->'composer','{"available":true,"refusalCode":null}'::jsonb,'the composer opens once every check passes');
@@ -517,6 +531,82 @@ select pg_temp.echo('echo-6',pg_temp.send_id('request-7'),pg_catalog.jsonb_build
 set local role provena_migrator;
 select ok((select state='confirmed' and unknown_code='provider_timeout' and sent_message_id is not null from app.linkedin_triage_replies where id=pg_temp.send_id('request-7')),
   'a late echo still confirms an unresolved send and keeps why it was unknown');
+
+-- The sender's message budget is spent: the mark defers the reply unsent to
+-- the next Toronto budget day without touching its expiry clock.
+savepoint budget_deferral;
+set local role provena_migrator;
+insert into app.linkedin_sender_action_budgets(physical_sender_id,budget_day,action_kind,cap,manual_reserve,consumed)
+values(pg_temp.lid(51),private.linkedin_budget_day(pg_catalog.clock_timestamp()),'message',50,15,50)
+on conflict(physical_sender_id,budget_day,action_kind) do update set consumed=50;
+set local role provena_web;
+select is(pg_temp.request_now('request-9',711,'Over budget')->>'outcome','queued','a reply queues while the budget is spent');
+set local role provena_worker;
+select pg_temp.claim_send('claim-9',pg_temp.send_id('request-9'),814);
+insert into results values('mark-9',pg_temp.mark_send('claim-9'));
+select is(pg_temp.r('mark-9')->>'outcome','deferred_budget','a reply over the message cap is deferred, never sent');
+set local role provena_migrator;
+select is((pg_temp.r('mark-9')->>'retryAt')::timestamptz,private.linkedin_next_budget_day_start(pg_catalog.clock_timestamp()),'it is due again when the next budget day opens');
+select ok((select state='queued' and claim_token is null and possible_dispatch_at is null and deferred_until=(pg_temp.r('mark-9')->>'retryAt')::timestamptz
+  and created_at=(select created_at from app.linkedin_triage_replies where id=pg_temp.send_id('request-9'))
+  from app.linkedin_triage_replies where id=pg_temp.send_id('request-9')),'the deferred reply is queued, unsent, and keeps its original request time for expiry');
+select ok(not exists(select 1 from app.linkedin_action_admissions where triage_reply_id=pg_temp.send_id('request-9')),'no reservation is spent for a deferred reply');
+set local role provena_worker;
+select is(pg_temp.claim_send('claim-9b',pg_temp.send_id('request-9'),815)->>'outcome','busy','a deferred reply is not claimed before the next budget day');
+select ok(not exists(select 1 from pg_catalog.jsonb_array_elements(private.list_linkedin_triage_replies_due(100)->'sends') send where send->>'sendId'=pg_temp.send_id('request-9')::text),
+  'a deferred reply is not re-emitted');
+rollback to budget_deferral;
+
+-- Manual replies ignore the send window and may use the manual reserve that
+-- automated messages cannot.
+savepoint manual_calendar;
+set local role provena_migrator;
+do $outside_window$
+declare minute_value integer:=extract(hour from pg_catalog.clock_timestamp() at time zone 'America/Toronto')::integer*60+extract(minute from pg_catalog.clock_timestamp() at time zone 'America/Toronto')::integer;
+begin
+  update app.linkedin_delivery_policy set window_start_minute=case when minute_value<1438 then minute_value+1 else 0 end,
+    window_end_minute=case when minute_value<1438 then minute_value+2 else 1 end;
+end
+$outside_window$;
+insert into app.linkedin_sender_action_budgets(physical_sender_id,budget_day,action_kind,cap,manual_reserve,consumed)
+values(pg_temp.lid(51),private.linkedin_budget_day(pg_catalog.clock_timestamp()),'message',50,15,35)
+on conflict(physical_sender_id,budget_day,action_kind) do update set consumed=greatest(app.linkedin_sender_action_budgets.consumed,35);
+select ok(private.linkedin_next_window_slot(pg_catalog.clock_timestamp())>pg_catalog.clock_timestamp(),'the delivery window is closed now');
+select ok(not private.linkedin_action_budget_available(pg_temp.lid(51),'message'),'automated messages have reached the manual reserve');
+set local role provena_web;
+select is(pg_temp.request_now('request-10',712,'Outside the window')->>'outcome','queued','a reply queues outside the window');
+set local role provena_worker;
+select pg_temp.claim_send('claim-10',pg_temp.send_id('request-10'),816);
+select is(pg_temp.mark_send('claim-10'),'{"outcome":"dispatching"}'::jsonb,'a manual reply dispatches outside the window from the manual reserve');
+set local role provena_migrator;
+select ok(exists(select 1 from app.linkedin_action_admissions where triage_reply_id=pg_temp.send_id('request-10') and source='manual_reply' and action_kind='message'),
+  'the manual reply spent one message of the sender''s budget day');
+select ok(exists(select 1 from app.linkedin_delivery_effect_admissions where triage_reply_id=pg_temp.send_id('request-10') and effect_kind='manual_reply'),
+  'the manual reply recorded which grant admitted it');
+rollback to manual_calendar;
+
+-- Deferral never extends the 24-hour expiry measured from the request.
+savepoint deferral_expiry;
+set local role provena_migrator;
+insert into app.linkedin_sender_action_budgets(physical_sender_id,budget_day,action_kind,cap,manual_reserve,consumed)
+values(pg_temp.lid(51),private.linkedin_budget_day(pg_catalog.clock_timestamp()),'message',50,15,50)
+on conflict(physical_sender_id,budget_day,action_kind) do update set consumed=50;
+set local role provena_web;
+select is(pg_temp.request_now('request-11',713,'Deferred then expired')->>'outcome','queued','a reply queues while the budget is spent');
+set local role provena_worker;
+select pg_temp.claim_send('claim-11',pg_temp.send_id('request-11'),817);
+select is(pg_temp.mark_send('claim-11')->>'outcome','deferred_budget','the reply is deferred');
+set local role provena_migrator;
+alter table app.linkedin_triage_replies disable trigger linkedin_triage_replies_protected;
+update app.linkedin_triage_replies set created_at=pg_catalog.clock_timestamp()-interval '25 hours' where id=pg_temp.send_id('request-11');
+alter table app.linkedin_triage_replies enable trigger linkedin_triage_replies_protected;
+set local role provena_worker;
+select is(pg_temp.claim_send('claim-11b',pg_temp.send_id('request-11'),818),'{"outcome":"refused","code":"send_expired"}'::jsonb,
+  'a deferred reply older than a day is refused as expired, never sent late');
+set local role provena_migrator;
+select ok((select state='refused' and refusal_code='send_expired' and possible_dispatch_at is null from app.linkedin_triage_replies where id=pg_temp.send_id('request-11')),
+  'the expired reply is provably unsent');
+rollback to deferral_expiry;
 
 -- A crash after the mark: the lapsed lease settles unknown and the intent is
 -- never handed out again.

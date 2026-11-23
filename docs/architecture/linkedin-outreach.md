@@ -223,6 +223,7 @@ alive. No per-candidate request or second refresh timer is introduced.
 | `HEYREACH_PREPARATION_ENABLED`              | Separate workflows-only exact-`1` permission for inactive resource preparation.         |
 | `HEYREACH_CONTROLS_ENABLED`                 | Separate workflows-only exact-`1` permission for remote Pause, Stop and their readback. |
 | `HEYREACH_MANUAL_REPLY_ENABLED`             | Web and workflows exact-`1` permission for manual LinkedIn replies from Triage.         |
+| `HEYREACH_DELIVERY_ENABLED`                 | Separate workflows-only exact-`1` permission for positive import, Start and readback.   |
 | Member identity and Role scope              | Required for authoring, review, invitation management and activation.                   |
 | SQL admission and effect fences             | Rechecked after every asynchronous boundary.                                            |
 
@@ -257,7 +258,17 @@ records the outcome and makes the inbox poll due. An empty 2xx is only
 outcome is retried as a second send: a lapsed claim after the mark settles
 `unknown`. `sweep-linkedin-replies-v1` runs the provider-free settlement every
 five minutes and redelivers due queued replies only while the gate is on. The
-database authority stub refuses every dispatch until PRO-616 replaces it.
+dispatch mark requires a current `manual_reply` grant naming the Member, the
+key's credential binding and spare message budget; a spent budget defers the
+reply to the next budget day. See
+[linkedin-delivery-authority.md](linkedin-delivery-authority.md).
+
+## Positive delivery
+
+Operator authority, per-sender capacity, fair scheduling and the import and
+Start workers are described in
+[linkedin-delivery-authority.md](linkedin-delivery-authority.md) and
+[linkedin-delivery.md](linkedin-delivery.md).
 
 ## Background functions
 

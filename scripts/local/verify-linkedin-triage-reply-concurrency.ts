@@ -20,7 +20,8 @@ const stateSql =
 const claimSql =
   "select private.claim_linkedin_triage_reply($1::uuid,$2::uuid,$3::integer) as value";
 const markSql =
-  "select private.mark_linkedin_triage_reply_dispatching($1::uuid,$2::uuid,$3::bigint) as value";
+  "select private.mark_linkedin_triage_reply_dispatching($1::uuid,$2::uuid,$3::bigint,$4::text) as value";
+const replyCredential = "a".repeat(64);
 const recordSql =
   "select private.record_linkedin_triage_reply_result($1::uuid,$2::uuid,$3::bigint,$4::jsonb) as value";
 const sweepSql = "select private.sweep_linkedin_triage_replies(100) as value";
@@ -181,6 +182,17 @@ async function asOwner(owner: Client, statement: string, values: unknown[]) {
   }
 }
 
+async function asOperator(owner: Client, statement: string, values: unknown[]) {
+  await owner.query("begin;set local role provena_release_operator");
+  try {
+    await owner.query(statement, values);
+    await owner.query("commit");
+  } catch (error) {
+    await owner.query("rollback").catch(() => undefined);
+    throw error;
+  }
+}
+
 async function execute(connectionString: string) {
   const prefix = randomUUID().slice(0, 8);
   const workspace = String(Number.parseInt(prefix, 16) + 1000000000);
@@ -199,7 +211,6 @@ async function execute(connectionString: string) {
       "linkedin-triage-reply-member-right",
     );
   const clients = [owner, observer, left, right, memberLeft, memberRight];
-  let authorityReplaced = false;
   try {
     await Promise.all(clients.map((target) => target.connect()));
     currentCheck = "fixture";
@@ -357,14 +368,34 @@ async function execute(connectionString: string) {
         [pollId],
       ),
     );
-    // The stub stays closed in the schema; this disposable database opens it
-    // so the dispatch path can be raced, and closes it again in `finally`.
-    await asOwner(
+    // An operator records manual-reply authority for the original sender and
+    // the authoring Member, so the dispatch path can be raced.
+    await asOperator(
       owner,
-      "create or replace function private.linkedin_manual_reply_authority_is_current(p_poll_id uuid,p_author_member_id uuid) returns boolean language sql stable security definer set search_path='' as $function$ select true; $function$",
-      [],
+      "select private.record_linkedin_delivery_capability_evidence($1::uuid,$2::text,$3::text,$4::text,array['rate_limits']::text[],now()+interval '1 day',$5::uuid,$6::uuid,$7::uuid)",
+      [
+        id(41),
+        workspace,
+        replyCredential,
+        "e".repeat(64),
+        id(11),
+        randomUUID(),
+        randomUUID(),
+      ],
     );
-    authorityReplaced = true;
+    await asOperator(
+      owner,
+      "select private.authorize_linkedin_delivery($1::text,$2::uuid,$3::uuid,null,array['manual_reply']::text[],array[$4::uuid],now()-interval '1 minute',now()+interval '12 hours',$5::text,$4::uuid,$6::uuid,$7::uuid)",
+      [
+        workspace,
+        id(51),
+        id(21),
+        id(11),
+        "c".repeat(64),
+        randomUUID(),
+        randomUUID(),
+      ],
+    );
 
     const state = () =>
       invoke(memberLeft, stateSql, [id(11), id(1), conversationId]);
@@ -402,7 +433,7 @@ async function execute(connectionString: string) {
       claimed.claimGeneration,
     ];
     const mark = (target: Client, claimed: Record<string, unknown>) =>
-      invoke(target, markSql, fence(claimed));
+      invoke(target, markSql, [...fence(claimed), replyCredential]);
     const result = (
       target: Client,
       claimed: Record<string, unknown>,
@@ -814,12 +845,6 @@ async function execute(connectionString: string) {
     );
   } finally {
     await owner.query("rollback").catch(() => undefined);
-    if (authorityReplaced)
-      await asOwner(
-        owner,
-        "create or replace function private.linkedin_manual_reply_authority_is_current(p_poll_id uuid,p_author_member_id uuid) returns boolean language sql stable security definer set search_path='' as $function$ select false; $function$",
-        [],
-      ).catch(() => undefined);
     await Promise.all(
       clients.map((target) => target.end().catch(() => undefined)),
     );

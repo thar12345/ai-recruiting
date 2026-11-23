@@ -7,6 +7,7 @@ import {
 const id = "00000000-0000-4000-8000-000000000001";
 const other = "00000000-0000-4000-8000-000000000002";
 const actor = { actorAuthUserId: id, actorMemberId: other };
+const credential = "a".repeat(64);
 const fence = { sendId: id, claimToken: other, claimGeneration: 2 };
 class SyntheticDatabaseError extends Error {}
 
@@ -292,15 +293,27 @@ describe("LinkedIn Triage reply worker repository", () => {
       code: "person_suppressed",
     });
     await expect(
-      repository.markLinkedInTriageReplyDispatching(fence),
+      repository.markLinkedInTriageReplyDispatching(fence, credential),
     ).resolves.toEqual({
       outcome: "refused",
       code: "person_suppressed",
     });
     expect(run.mock.calls[0]?.[0].join("?")).toBe(
-      "select private.mark_linkedin_triage_reply_dispatching(?::uuid,?::uuid,?::bigint) as result",
+      "select private.mark_linkedin_triage_reply_dispatching(?::uuid,?::uuid,?::bigint,?::text) as result",
     );
-    expect(run.mock.calls[0]?.slice(1)).toEqual([id, other, 2]);
+    expect(run.mock.calls[0]?.slice(1)).toEqual([id, other, 2, credential]);
+  });
+  it("parses a budget deferral from the dispatch mark", async () => {
+    const { repository } = store({
+      outcome: "deferred_budget",
+      retryAt: "2026-11-24T05:00:00+00:00",
+    });
+    await expect(
+      repository.markLinkedInTriageReplyDispatching(fence, credential),
+    ).resolves.toEqual({
+      outcome: "deferred_budget",
+      retryAt: "2026-11-24T05:00:00+00:00",
+    });
   });
   it("parses the fence-only thread_changed refusal", async () => {
     const { repository } = store({
@@ -308,13 +321,20 @@ describe("LinkedIn Triage reply worker repository", () => {
       code: "thread_changed",
     });
     await expect(
-      repository.markLinkedInTriageReplyDispatching(fence),
+      repository.markLinkedInTriageReplyDispatching(fence, credential),
     ).resolves.toEqual({ outcome: "refused", code: "thread_changed" });
+  });
+  it("refuses a malformed credential digest before any query", async () => {
+    const { run, repository } = store({ outcome: "dispatching" });
+    await expect(
+      repository.markLinkedInTriageReplyDispatching(fence, "sha256:abc"),
+    ).rejects.toBeInstanceOf(SyntheticDatabaseError);
+    expect(run).not.toHaveBeenCalled();
   });
   it("never accepts send_expired from the dispatch mark", async () => {
     const { repository } = store({ outcome: "refused", code: "send_expired" });
     await expect(
-      repository.markLinkedInTriageReplyDispatching(fence),
+      repository.markLinkedInTriageReplyDispatching(fence, credential),
     ).rejects.toBeInstanceOf(SyntheticDatabaseError);
   });
   it.each([

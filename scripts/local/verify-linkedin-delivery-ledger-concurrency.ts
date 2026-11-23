@@ -213,6 +213,23 @@ async function execute(connectionString: string): Promise<void> {
     console.log(
       "LinkedIn delivery ledger concurrency: check=duplicate-subject passed.",
     );
+    // Only an import that may have reached the provider is Start scope.
+    const dispatchRisk = async (target: Client, subjectId: string) =>
+      invoke(
+        target,
+        "select private.record_linkedin_delivery_effect_evidence($1::uuid,0,$2::jsonb) as value",
+        [
+          subjectId,
+          JSON.stringify({
+            kind: "dispatch_risk",
+            observedAt: await databaseNow(observer),
+          }),
+        ],
+      );
+    assert.equal((await dispatchRisk(left, subjectA)).outcome, "recorded");
+    const importB = await ensureSubject(left, "import", [participationB]);
+    assert.equal(importB.outcome, "created");
+    const subjectB = text(record(importB.subject).subjectId);
     currentCheck = "start-scope-growth";
     const growth = await race(
       owner,
@@ -221,26 +238,27 @@ async function execute(connectionString: string): Promise<void> {
       right,
       roleBarrier,
       () => ensureSubject(left, "start", [participationA]),
-      () => ensureSubject(right, "import", [participationB]),
+      () => dispatchRisk(right, subjectB),
     );
     assert.ok(
       growth[0]?.outcome === "created" || growth[0]?.outcome === "conflict",
     );
-    assert.equal(growth[1]?.outcome, "created");
-    const subjectB = text(record(growth[1]?.subject).subjectId);
+    assert.equal(growth[1]?.outcome, "recorded");
+    // A Start scope registered before B may have reached the provider was
+    // never dispatched, so the complete scope supersedes it.
     const complete = await ensureSubject(left, "start", [
       participationA,
       participationB,
     ]);
-    assert.equal(
-      complete.outcome,
-      growth[0]?.outcome === "created" ? "conflict" : "created",
-    );
-    const starts = await owner.query<{ count: number }>(
-      "select count(*)::integer as count from app.linkedin_delivery_effect_subjects where stage_id=$1 and operation='start'",
+    assert.equal(complete.outcome, "created");
+    const starts = await owner.query<{ count: number; dispatched: number }>(
+      "select count(*)::integer as count,count(*) filter (where possible_dispatch_at is not null)::integer as dispatched from app.linkedin_delivery_effect_subjects where stage_id=$1 and operation='start'",
       [stageId],
     );
-    assert.equal(starts.rows[0]?.count, 1);
+    assert.deepEqual(starts.rows[0], {
+      count: growth[0]?.outcome === "created" ? 2 : 1,
+      dispatched: 0,
+    });
     console.log(
       "LinkedIn delivery ledger concurrency: check=start-scope-growth passed.",
     );
@@ -264,16 +282,13 @@ async function execute(connectionString: string): Promise<void> {
       () =>
         invoke(
           left,
-          "select private.record_linkedin_delivery_effect_evidence($1::uuid,0,$2::jsonb) as value",
+          "select private.record_linkedin_delivery_effect_evidence($1::uuid,1,$2::jsonb) as value",
           [subjectA, JSON.stringify(evidence)],
         ),
       () => ensureSubject(right, "start", [participationA, participationB]),
     );
     assert.equal(memberRace[0]?.outcome, "recorded");
-    assert.equal(
-      memberRace[1]?.outcome,
-      growth[0]?.outcome === "created" ? "conflict" : "replayed",
-    );
+    assert.equal(memberRace[1]?.outcome, "replayed");
     const observed = await owner.query<{
       campaign_lead_id: string;
       member_id: string;
@@ -307,7 +322,7 @@ async function execute(connectionString: string): Promise<void> {
     const backend = await pid(right);
     const late = invoke(
       right,
-      "select private.record_linkedin_delivery_effect_evidence($1::uuid,0,$2::jsonb) as value",
+      "select private.record_linkedin_delivery_effect_evidence($1::uuid,1,$2::jsonb) as value",
       [
         subjectB,
         JSON.stringify({

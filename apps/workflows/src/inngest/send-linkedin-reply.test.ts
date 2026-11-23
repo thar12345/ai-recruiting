@@ -132,6 +132,7 @@ function runtime(enabled = true): LinkedInReplyRuntime {
     idempotency: idempotency(),
     provider: enabled ? provider : null,
     workspaceId: enabled ? "123" : null,
+    credentialSha256: enabled ? "c".repeat(64) : null,
   };
 }
 function event() {
@@ -212,7 +213,7 @@ describe("send-linkedin-reply-v1", () => {
     expect(provider.requests).toHaveLength(0);
   });
 
-  it("sends nothing with the gate on while the SQL authority stub refuses", async () => {
+  it("sends nothing with the gate on while the mark refuses missing authority", async () => {
     database = store({ outcome: "refused", code: "authority_unavailable" });
     const result = await new InngestTestEngine({
       function: createSendLinkedInReply(inngest(), runtime()),

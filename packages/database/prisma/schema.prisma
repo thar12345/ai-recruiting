@@ -1945,24 +1945,24 @@ model mailbox_send_ledger {
 }
 
 model members {
-  id                                                                                      String                                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  auth_user_id                                                                            String?                                     @unique @db.Uuid
-  email                                                                                   String                                      @unique @db.Citext
+  id                                                                                      String                                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auth_user_id                                                                            String?                                       @unique @db.Uuid
+  email                                                                                   String                                        @unique @db.Citext
   display_name                                                                            String?
   avatar_url                                                                              String?
-  status                                                                                  member_status                               @default(active)
-  added_by_member_id                                                                      String?                                     @db.Uuid
-  revoked_by_member_id                                                                    String?                                     @db.Uuid
-  added_at                                                                                DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  revoked_at                                                                              DateTime?                                   @db.Timestamptz(6)
-  last_authenticated_at                                                                   DateTime?                                   @db.Timestamptz(6)
-  lock_version                                                                            BigInt                                      @default(0)
-  created_at                                                                              DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                                                                              DateTime                                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  agent_conversations_agent_conversations_archived_by_member_idTomembers                  agent_conversations[]                       @relation("agent_conversations_archived_by_member_idTomembers")
-  agent_conversations_agent_conversations_owner_member_idTomembers                        agent_conversations[]                       @relation("agent_conversations_owner_member_idTomembers")
-  agent_proposed_actions_agent_proposed_actions_confirmed_by_member_idTomembers           agent_proposed_actions[]                    @relation("agent_proposed_actions_confirmed_by_member_idTomembers")
-  agent_proposed_actions_agent_proposed_actions_owner_member_idTomembers                  agent_proposed_actions[]                    @relation("agent_proposed_actions_owner_member_idTomembers")
+  status                                                                                  member_status                                 @default(active)
+  added_by_member_id                                                                      String?                                       @db.Uuid
+  revoked_by_member_id                                                                    String?                                       @db.Uuid
+  added_at                                                                                DateTime                                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  revoked_at                                                                              DateTime?                                     @db.Timestamptz(6)
+  last_authenticated_at                                                                   DateTime?                                     @db.Timestamptz(6)
+  lock_version                                                                            BigInt                                        @default(0)
+  created_at                                                                              DateTime                                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                              DateTime                                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  agent_conversations_agent_conversations_archived_by_member_idTomembers                  agent_conversations[]                         @relation("agent_conversations_archived_by_member_idTomembers")
+  agent_conversations_agent_conversations_owner_member_idTomembers                        agent_conversations[]                         @relation("agent_conversations_owner_member_idTomembers")
+  agent_proposed_actions_agent_proposed_actions_confirmed_by_member_idTomembers           agent_proposed_actions[]                      @relation("agent_proposed_actions_confirmed_by_member_idTomembers")
+  agent_proposed_actions_agent_proposed_actions_owner_member_idTomembers                  agent_proposed_actions[]                      @relation("agent_proposed_actions_owner_member_idTomembers")
   agent_sourcing_briefs                                                                   agent_sourcing_briefs[]
   agent_turns                                                                             agent_turns[]
   audit_events                                                                            audit_events[]
@@ -1971,7 +1971,7 @@ model members {
   campaign_copy_drafts                                                                    campaign_copy_drafts[]
   campaign_publication_batches                                                            campaign_publication_batches[]
   campaign_versions                                                                       campaign_versions[]
-  campaigns_campaigns_client_reviewed_by_member_idTomembers                               campaigns[]                                 @relation("campaigns_client_reviewed_by_member_idTomembers")
+  campaigns_campaigns_client_reviewed_by_member_idTomembers                               campaigns[]                                   @relation("campaigns_client_reviewed_by_member_idTomembers")
   campaigns                                                                               campaigns[]
   candidate_state_events                                                                  candidate_state_events[]
   chat_pilot_members                                                                      chat_pilot_members?
@@ -1985,51 +1985,54 @@ model members {
   company_data_use_policies                                                               company_data_use_policies[]
   company_logos                                                                           company_logos[]
   company_profile_facts                                                                   company_profile_facts[]
-  company_suppressions_company_suppressions_created_by_member_idTomembers                 company_suppressions[]                      @relation("company_suppressions_created_by_member_idTomembers")
-  company_suppressions_company_suppressions_revoked_by_member_idTomembers                 company_suppressions[]                      @relation("company_suppressions_revoked_by_member_idTomembers")
+  company_suppressions_company_suppressions_created_by_member_idTomembers                 company_suppressions[]                        @relation("company_suppressions_created_by_member_idTomembers")
+  company_suppressions_company_suppressions_revoked_by_member_idTomembers                 company_suppressions[]                        @relation("company_suppressions_revoked_by_member_idTomembers")
   contact_safety_checks                                                                   contact_safety_checks[]
-  conversations_conversations_first_opened_by_member_idTomembers                          conversations[]                             @relation("conversations_first_opened_by_member_idTomembers")
-  conversations_conversations_handled_by_member_idTomembers                               conversations[]                             @relation("conversations_handled_by_member_idTomembers")
-  conversations_conversations_triage_last_actor_member_idTomembers                        conversations[]                             @relation("conversations_triage_last_actor_member_idTomembers")
+  conversations_conversations_first_opened_by_member_idTomembers                          conversations[]                               @relation("conversations_first_opened_by_member_idTomembers")
+  conversations_conversations_handled_by_member_idTomembers                               conversations[]                               @relation("conversations_handled_by_member_idTomembers")
+  conversations_conversations_triage_last_actor_member_idTomembers                        conversations[]                               @relation("conversations_triage_last_actor_member_idTomembers")
   criterion_verdict_corrections                                                           criterion_verdict_corrections[]
   enrichment_policy                                                                       enrichment_policy[]
   enrollment_control_transitions                                                          enrollment_control_transitions[]
-  enrollment_holds_enrollment_holds_applied_by_member_idTomembers                         enrollment_holds[]                          @relation("enrollment_holds_applied_by_member_idTomembers")
-  enrollment_holds_enrollment_holds_cleared_by_member_idTomembers                         enrollment_holds[]                          @relation("enrollment_holds_cleared_by_member_idTomembers")
+  enrollment_holds_enrollment_holds_applied_by_member_idTomembers                         enrollment_holds[]                            @relation("enrollment_holds_applied_by_member_idTomembers")
+  enrollment_holds_enrollment_holds_cleared_by_member_idTomembers                         enrollment_holds[]                            @relation("enrollment_holds_cleared_by_member_idTomembers")
   exports                                                                                 exports[]
   feedback_events                                                                         feedback_events[]
   file_artifacts                                                                          file_artifacts[]
   imports                                                                                 imports[]
   intake_transcripts                                                                      intake_transcripts[]
   job_description_versions                                                                job_description_versions[]
+  linkedin_delivery_authorization_revocations                                             linkedin_delivery_authorization_revocations[]
+  linkedin_delivery_authorizations                                                        linkedin_delivery_authorizations[]
+  linkedin_delivery_capability_evidence                                                   linkedin_delivery_capability_evidence[]
   linkedin_reply_quarantine_resolutions                                                   linkedin_reply_quarantine_resolutions[]
   linkedin_role_activations                                                               linkedin_role_activations[]
   linkedin_role_resumes                                                                   linkedin_role_resumes[]
   linkedin_role_senders                                                                   linkedin_role_senders[]
   linkedin_sender_accounts                                                                linkedin_sender_accounts[]
-  linkedin_sender_incidents_linkedin_sender_incidents_owner_changed_by_member_idTomembers linkedin_sender_incidents[]                 @relation("linkedin_sender_incidents_owner_changed_by_member_idTomembers")
-  linkedin_sender_incidents_linkedin_sender_incidents_owner_member_idTomembers            linkedin_sender_incidents[]                 @relation("linkedin_sender_incidents_owner_member_idTomembers")
+  linkedin_sender_incidents_linkedin_sender_incidents_owner_changed_by_member_idTomembers linkedin_sender_incidents[]                   @relation("linkedin_sender_incidents_owner_changed_by_member_idTomembers")
+  linkedin_sender_incidents_linkedin_sender_incidents_owner_member_idTomembers            linkedin_sender_incidents[]                   @relation("linkedin_sender_incidents_owner_member_idTomembers")
   linkedin_sequence_reviews                                                               linkedin_sequence_reviews[]
   linkedin_sequence_versions                                                              linkedin_sequence_versions[]
   linkedin_triage_replies                                                                 linkedin_triage_replies[]
   local_outreach_acceptance_runs                                                          local_outreach_acceptance_runs[]
-  members_members_added_by_member_idTomembers                                             members?                                    @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_members_members_added_by_member_idTomembers                                       members[]                                   @relation("members_added_by_member_idTomembers")
-  members_members_revoked_by_member_idTomembers                                           members?                                    @relation("members_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
-  other_members_members_revoked_by_member_idTomembers                                     members[]                                   @relation("members_revoked_by_member_idTomembers")
+  members_members_added_by_member_idTomembers                                             members?                                      @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_members_members_added_by_member_idTomembers                                       members[]                                     @relation("members_added_by_member_idTomembers")
+  members_members_revoked_by_member_idTomembers                                           members?                                      @relation("members_revoked_by_member_idTomembers", fields: [revoked_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  other_members_members_revoked_by_member_idTomembers                                     members[]                                     @relation("members_revoked_by_member_idTomembers")
   message_draft_jobs                                                                      message_draft_jobs[]
-  message_drafts_message_drafts_created_by_member_idTomembers                             message_drafts[]                            @relation("message_drafts_created_by_member_idTomembers")
-  message_drafts_message_drafts_edited_by_member_idTomembers                              message_drafts[]                            @relation("message_drafts_edited_by_member_idTomembers")
+  message_drafts_message_drafts_created_by_member_idTomembers                             message_drafts[]                              @relation("message_drafts_created_by_member_idTomembers")
+  message_drafts_message_drafts_edited_by_member_idTomembers                              message_drafts[]                              @relation("message_drafts_edited_by_member_idTomembers")
   message_participants                                                                    message_participants[]
   messages                                                                                messages[]
   oauth_states                                                                            oauth_states[]
   operator_activity_intervals                                                             operator_activity_intervals[]
   operator_tasks                                                                          operator_tasks[]
-  operator_tasks_operator_tasks_dismissed_by_member_idTomembers                           operator_tasks[]                            @relation("operator_tasks_dismissed_by_member_idTomembers")
+  operator_tasks_operator_tasks_dismissed_by_member_idTomembers                           operator_tasks[]                              @relation("operator_tasks_dismissed_by_member_idTomembers")
   provider_campaign_transitions                                                           provider_campaign_transitions[]
   provider_connections                                                                    provider_connections[]
   replies                                                                                 replies[]
-  replies_replies_triage_accepted_by_member_idTomembers                                   replies[]                                   @relation("replies_triage_accepted_by_member_idTomembers")
+  replies_replies_triage_accepted_by_member_idTomembers                                   replies[]                                     @relation("replies_triage_accepted_by_member_idTomembers")
   reply_classification_jobs                                                               reply_classification_jobs[]
   reply_label_event_notes                                                                 reply_label_event_notes[]
   reply_label_events                                                                      reply_label_events[]
@@ -2043,8 +2046,8 @@ model members {
   role_brain_versions                                                                     role_brain_versions[]
   role_requests                                                                           role_requests[]
   role_target_events                                                                      role_target_events[]
-  roles_roles_assigned_member_idTomembers                                                 roles[]                                     @relation("roles_assigned_member_idTomembers")
-  roles_roles_created_by_member_idTomembers                                               roles[]                                     @relation("roles_created_by_member_idTomembers")
+  roles_roles_assigned_member_idTomembers                                                 roles[]                                       @relation("roles_assigned_member_idTomembers")
+  roles_roles_created_by_member_idTomembers                                               roles[]                                       @relation("roles_created_by_member_idTomembers")
   scoped_sending_adoption_checks                                                          scoped_sending_adoption_checks[]
   scoped_sending_calendar_checks                                                          scoped_sending_calendar_checks[]
   scoped_sending_daily_allowance_amendments                                               scoped_sending_daily_allowance_amendments[]
@@ -2065,16 +2068,16 @@ model members {
   sourcing_chat_turns                                                                     sourcing_chat_turns[]
   sourcing_runs                                                                           sourcing_runs[]
   sourcing_sample_labels                                                                  sourcing_sample_labels[]
-  strategies_strategies_archived_by_member_idTomembers                                    strategies[]                                @relation("strategies_archived_by_member_idTomembers")
-  strategies_strategies_created_by_member_idTomembers                                     strategies[]                                @relation("strategies_created_by_member_idTomembers")
+  strategies_strategies_archived_by_member_idTomembers                                    strategies[]                                  @relation("strategies_archived_by_member_idTomembers")
+  strategies_strategies_created_by_member_idTomembers                                     strategies[]                                  @relation("strategies_created_by_member_idTomembers")
   strategy_approvals                                                                      strategy_approvals[]
   strategy_expansion_proposals                                                            strategy_expansion_proposals[]
-  strategy_feedback_reviews                                                               strategy_feedback_reviews[]                 @relation("strategy_feedback_reviews_acted_by")
+  strategy_feedback_reviews                                                               strategy_feedback_reviews[]                   @relation("strategy_feedback_reviews_acted_by")
   strategy_versions                                                                       strategy_versions[]
   submission_decision_corrections                                                         submission_decision_corrections[]
   submission_decisions                                                                    submission_decisions[]
   submissions                                                                             submissions[]
-  submissions_submissions_withdrawn_by_member_idTomembers                                 submissions[]                               @relation("submissions_withdrawn_by_member_idTomembers")
+  submissions_submissions_withdrawn_by_member_idTomembers                                 submissions[]                                 @relation("submissions_withdrawn_by_member_idTomembers")
   suppression_events                                                                      suppression_events[]
   training_dataset_releases                                                               training_dataset_releases[]
   triage_edge_cases                                                                       triage_edge_cases[]
@@ -3028,7 +3031,9 @@ model roles {
   interested_reply_notifications                                                         interested_reply_notifications[]
   job_description_versions_job_description_versions_role_idToroles                       job_description_versions[]               @relation("job_description_versions_role_idToroles")
   linkedin_campaign_stages                                                               linkedin_campaign_stages[]
+  linkedin_delivery_dispatches                                                           linkedin_delivery_dispatches[]
   linkedin_inbox_polls                                                                   linkedin_inbox_polls[]
+  linkedin_role_delivery_cursors                                                         linkedin_role_delivery_cursors[]
   linkedin_role_resumes                                                                  linkedin_role_resumes[]
   linkedin_role_senders                                                                  linkedin_role_senders?
   linkedin_stage_participations                                                          linkedin_stage_participations[]
@@ -3209,6 +3214,7 @@ model sequence_enrollments {
   enrollment_holds                                                                                                                  enrollment_holds[]
   linkedin_admission_observations                                                                                                   linkedin_admission_observations[]
   linkedin_control_intents                                                                                                          linkedin_control_intents[]
+  linkedin_delivery_dispatches                                                                                                      linkedin_delivery_dispatches[]
   linkedin_enrollment_actions                                                                                                       linkedin_enrollment_actions[]
   linkedin_inbound_dispositions                                                                                                     linkedin_inbound_dispositions[]
   linkedin_inbox_polls                                                                                                              linkedin_inbox_polls?
@@ -5875,15 +5881,17 @@ model client_mailbox_oauth_sessions {
 }
 
 model linkedin_company_workspaces {
-  company_id               String                     @id @db.Uuid
-  provider_connection_id   String                     @db.Uuid
-  provider_workspace_id    String
-  status                   String                     @default("disabled")
-  created_at               DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  inbox_read_admissions_at DateTime[]                 @default([]) @db.Timestamptz
-  companies                companies                  @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "linkedin_company_workspaces_company_fkey")
-  provider_connections     provider_connections       @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_company_workspaces_connection_fkey")
-  linkedin_sender_accounts linkedin_sender_accounts[]
+  company_id                            String                                  @id @db.Uuid
+  provider_connection_id                String                                  @db.Uuid
+  provider_workspace_id                 String
+  status                                String                                  @default("disabled")
+  created_at                            DateTime                                @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  inbox_read_admissions_at              DateTime[]                              @default([]) @db.Timestamptz
+  companies                             companies                               @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "linkedin_company_workspaces_company_fkey")
+  provider_connections                  provider_connections                    @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_company_workspaces_connection_fkey")
+  linkedin_delivery_capability_evidence linkedin_delivery_capability_evidence[]
+  linkedin_provider_gates               linkedin_provider_gates?
+  linkedin_sender_accounts              linkedin_sender_accounts[]
 
   @@unique([company_id, provider_connection_id], map: "linkedin_company_workspaces_connection_company_key")
   @@unique([provider_connection_id, provider_workspace_id], map: "linkedin_company_workspaces_workspace_key")
@@ -5895,8 +5903,11 @@ model linkedin_physical_senders {
   normalized_profile_url         String                           @unique(map: "linkedin_physical_senders_profile_key")
   created_at                     DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   linkedin_campaign_stages       linkedin_campaign_stages[]
+  linkedin_delivery_dispatches   linkedin_delivery_dispatches[]
   linkedin_inbox_polls           linkedin_inbox_polls[]
+  linkedin_role_delivery_cursors linkedin_role_delivery_cursors[]
   linkedin_sender_accounts       linkedin_sender_accounts[]
+  linkedin_sender_action_budgets linkedin_sender_action_budgets[]
   linkedin_sender_profile_owners linkedin_sender_profile_owners[]
   linkedin_stage_participations  linkedin_stage_participations[]
   linkedin_triage_replies        linkedin_triage_replies[]
@@ -5905,33 +5916,35 @@ model linkedin_physical_senders {
 }
 
 model linkedin_sender_accounts {
-  id                            String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id                    String                          @db.Uuid
-  provider_connection_id        String                          @db.Uuid
-  physical_sender_id            String                          @db.Uuid
-  provider_account_id           String
-  full_name                     String
-  owner_member_id               String                          @db.Uuid
-  status                        String                          @default("connected")
-  verified_at                   DateTime                        @db.Timestamptz(6)
-  health_checked_at             DateTime                        @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  next_health_check_at          DateTime                        @default(dbgenerated("(transaction_timestamp() + '00:15:00'::interval)")) @db.Timestamptz(6)
-  health_generation             BigInt                          @default(0)
-  health_claim_token            String?                         @db.Uuid
-  health_workspace_id           String?
-  health_lease_expires_at       DateTime?                       @db.Timestamptz(6)
-  lock_version                  BigInt                          @default(0)
-  client_linkedin_invitations   client_linkedin_invitations[]
-  linkedin_campaign_stages      linkedin_campaign_stages[]
-  linkedin_inbox_polls          linkedin_inbox_polls[]
-  linkedin_role_senders         linkedin_role_senders[]
-  members                       members                         @relation(fields: [owner_member_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_accounts_owner_fkey")
-  linkedin_physical_senders     linkedin_physical_senders       @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_accounts_sender_fkey")
-  linkedin_company_workspaces   linkedin_company_workspaces     @relation(fields: [company_id, provider_connection_id], references: [company_id, provider_connection_id], onUpdate: NoAction, map: "linkedin_sender_accounts_workspace_fkey")
-  linkedin_sender_incidents     linkedin_sender_incidents?
-  linkedin_stage_participations linkedin_stage_participations[]
-  linkedin_triage_replies       linkedin_triage_replies[]
-  sequence_enrollments          sequence_enrollments[]
+  id                               String                             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                       String                             @db.Uuid
+  provider_connection_id           String                             @db.Uuid
+  physical_sender_id               String                             @db.Uuid
+  provider_account_id              String
+  full_name                        String
+  owner_member_id                  String                             @db.Uuid
+  status                           String                             @default("connected")
+  verified_at                      DateTime                           @db.Timestamptz(6)
+  health_checked_at                DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  next_health_check_at             DateTime                           @default(dbgenerated("(transaction_timestamp() + '00:15:00'::interval)")) @db.Timestamptz(6)
+  health_generation                BigInt                             @default(0)
+  health_claim_token               String?                            @db.Uuid
+  health_workspace_id              String?
+  health_lease_expires_at          DateTime?                          @db.Timestamptz(6)
+  lock_version                     BigInt                             @default(0)
+  client_linkedin_invitations      client_linkedin_invitations[]
+  linkedin_campaign_stages         linkedin_campaign_stages[]
+  linkedin_delivery_authorizations linkedin_delivery_authorizations[]
+  linkedin_delivery_dispatches     linkedin_delivery_dispatches[]
+  linkedin_inbox_polls             linkedin_inbox_polls[]
+  linkedin_role_senders            linkedin_role_senders[]
+  members                          members                            @relation(fields: [owner_member_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_accounts_owner_fkey")
+  linkedin_physical_senders        linkedin_physical_senders          @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_accounts_sender_fkey")
+  linkedin_company_workspaces      linkedin_company_workspaces        @relation(fields: [company_id, provider_connection_id], references: [company_id, provider_connection_id], onUpdate: NoAction, map: "linkedin_sender_accounts_workspace_fkey")
+  linkedin_sender_incidents        linkedin_sender_incidents?
+  linkedin_stage_participations    linkedin_stage_participations[]
+  linkedin_triage_replies          linkedin_triage_replies[]
+  sequence_enrollments             sequence_enrollments[]
 
   @@unique([id, company_id], map: "linkedin_sender_accounts_id_company_key")
   @@unique([provider_connection_id, provider_account_id], map: "linkedin_sender_accounts_provider_account_key")
@@ -6133,6 +6146,10 @@ model linkedin_campaign_stages {
   last_reason_code                  String?
   created_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   updated_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  delivery_start_blocked_reason     String?
+  delivery_start_blocked_at         DateTime?                           @db.Timestamptz(6)
+  delivery_start_held_code          String?
+  delivery_start_checked_at         DateTime?                           @db.Timestamptz(6)
   linkedin_campaign_stage_effects   linkedin_campaign_stage_effects[]
   linkedin_sender_accounts          linkedin_sender_accounts            @relation(fields: [sender_account_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_campaign_stages_account_fkey")
   campaigns                         campaigns                           @relation(fields: [campaign_id], references: [id], onUpdate: NoAction)
@@ -6144,7 +6161,9 @@ model linkedin_campaign_stages {
   roles                             roles                               @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "linkedin_campaign_stages_role_fkey")
   linkedin_sequence_versions        linkedin_sequence_versions          @relation(fields: [campaign_id, version_id], references: [campaign_id, id], onUpdate: NoAction, map: "linkedin_campaign_stages_version_fkey")
   linkedin_control_executions       linkedin_control_executions?
+  linkedin_delivery_dispatches      linkedin_delivery_dispatches[]
   linkedin_delivery_effect_subjects linkedin_delivery_effect_subjects[]
+  linkedin_delivery_observations    linkedin_delivery_observations[]
   linkedin_stage_participations     linkedin_stage_participations[]
 
   @@unique([company_id, role_id, version_id, sender_context_id, sender_account_id, rendering_fingerprint, stage], map: "linkedin_campaign_stages_cohort_key")
@@ -6153,16 +6172,20 @@ model linkedin_campaign_stages {
 }
 
 model linkedin_enrollment_actions {
-  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  sequence_enrollment_id String                 @db.Uuid
-  kind                   String
-  state                  String
-  eligible_at            DateTime?              @db.Timestamptz(6)
-  provider_attempted_at  DateTime?              @db.Timestamptz(6)
-  actual_sent_at         DateTime?              @db.Timestamptz(6)
-  observed_at            DateTime?              @db.Timestamptz(6)
-  sequence_enrollments   sequence_enrollments   @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "linkedin_enrollment_actions_enrollment_fkey")
-  linkedin_inbox_polls   linkedin_inbox_polls[]
+  id                           String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sequence_enrollment_id       String                         @db.Uuid
+  kind                         String
+  state                        String
+  eligible_at                  DateTime?                      @db.Timestamptz(6)
+  provider_attempted_at        DateTime?                      @db.Timestamptz(6)
+  actual_sent_at               DateTime?                      @db.Timestamptz(6)
+  observed_at                  DateTime?                      @db.Timestamptz(6)
+  sent_observed_at             DateTime?                      @db.Timestamptz(6)
+  delivery_skipped_until       DateTime?                      @db.Timestamptz(6)
+  delivery_skip_code           String?
+  linkedin_delivery_dispatches linkedin_delivery_dispatches[]
+  sequence_enrollments         sequence_enrollments           @relation(fields: [sequence_enrollment_id], references: [id], onUpdate: NoAction, map: "linkedin_enrollment_actions_enrollment_fkey")
+  linkedin_inbox_polls         linkedin_inbox_polls[]
 
   @@unique([sequence_enrollment_id, kind], map: "linkedin_enrollment_actions_kind_key")
   @@schema("app")
@@ -6409,7 +6432,9 @@ model linkedin_stage_participations {
   created_at                        DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   linkedin_control_executions       linkedin_control_executions?
   linkedin_control_intents          linkedin_control_intents[]
+  linkedin_delivery_dispatches      linkedin_delivery_dispatches[]
   linkedin_delivery_effect_members  linkedin_delivery_effect_members[]
+  linkedin_delivery_observations    linkedin_delivery_observations?
   linkedin_sender_accounts          linkedin_sender_accounts           @relation(fields: [sender_account_id], references: [id], onUpdate: NoAction, map: "linkedin_stage_participations_account_fkey")
   provider_connections              provider_connections               @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_stage_participations_connection_fkey")
   linkedin_sequence_sender_contexts linkedin_sequence_sender_contexts  @relation(fields: [sender_context_id], references: [id], onUpdate: NoAction, map: "linkedin_stage_participations_context_fkey")
@@ -6426,54 +6451,57 @@ model linkedin_stage_participations {
 }
 
 model linkedin_triage_replies {
-  id                            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  company_id                    String                         @db.Uuid
-  role_id                       String                         @db.Uuid
-  candidacy_id                  String                         @db.Uuid
-  person_id                     String                         @db.Uuid
-  conversation_id               String                         @db.Uuid
-  poll_id                       String                         @db.Uuid
-  sender_account_id             String                         @db.Uuid
-  physical_sender_id            String                         @db.Uuid
-  provider_connection_id        String                         @db.Uuid
-  provider_workspace_id         String
-  provider_account_id           String
-  provider_conversation_id      String
-  body_text                     String
-  expected_latest_message_id    String?                        @db.Uuid
-  author_member_id              String                         @db.Uuid
-  idempotency_key               String                         @db.Uuid
-  outbox_event_id               String                         @unique(map: "linkedin_triage_replies_outbox_event_key") @db.Uuid
-  correlation_id                String                         @db.Uuid
-  created_at                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  state                         String                         @default("queued")
-  refusal_code                  String?
-  failure_code                  String?
-  unknown_code                  String?
-  unknown_at                    DateTime?                      @db.Timestamptz(6)
-  claim_token                   String?                        @db.Uuid
-  claim_generation              BigInt                         @default(0)
-  lease_expires_at              DateTime?                      @db.Timestamptz(6)
-  possible_dispatch_at          DateTime?                      @db.Timestamptz(6)
-  accepted_at                   DateTime?                      @db.Timestamptz(6)
-  confirmed_at                  DateTime?                      @db.Timestamptz(6)
-  sent_message_id               String?                        @unique(map: "linkedin_triage_replies_sent_message_key") @db.Uuid
-  echo_observation_id           String?                        @unique(map: "linkedin_triage_replies_echo_observation_key") @db.Uuid
-  completed_at                  DateTime?                      @db.Timestamptz(6)
-  updated_at                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  active_conversation_id        String?                        @unique(map: "linkedin_triage_replies_one_live_key") @default(dbgenerated("\nCASE\n    WHEN (state = ANY (ARRAY['queued'::text, 'claimed'::text, 'dispatching'::text, 'unknown'::text])) THEN conversation_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
-  linkedin_sender_accounts      linkedin_sender_accounts       @relation(fields: [sender_account_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_triage_replies_account_fkey")
-  members                       members                        @relation(fields: [author_member_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_author_fkey")
-  candidacies                   candidacies                    @relation(fields: [candidacy_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "linkedin_triage_replies_candidacy_fkey")
-  companies                     companies                      @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_company_fkey")
-  provider_connections          provider_connections           @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_connection_fkey")
-  conversations                 conversations                  @relation(fields: [conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "linkedin_triage_replies_conversation_fkey")
-  linkedin_message_observations linkedin_message_observations? @relation(fields: [echo_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_triage_replies_echo_observation_fkey")
-  outbox_events                 outbox_events                  @relation(fields: [outbox_event_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_outbox_event_fkey")
-  linkedin_inbox_polls          linkedin_inbox_polls           @relation(fields: [poll_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_poll_fkey")
-  roles                         roles                          @relation(fields: [role_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_triage_replies_role_fkey")
-  linkedin_physical_senders     linkedin_physical_senders      @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_sender_fkey")
-  messages                      messages?                      @relation(fields: [sent_message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_triage_replies_sent_message_fkey")
+  id                                  String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                          String                                @db.Uuid
+  role_id                             String                                @db.Uuid
+  candidacy_id                        String                                @db.Uuid
+  person_id                           String                                @db.Uuid
+  conversation_id                     String                                @db.Uuid
+  poll_id                             String                                @db.Uuid
+  sender_account_id                   String                                @db.Uuid
+  physical_sender_id                  String                                @db.Uuid
+  provider_connection_id              String                                @db.Uuid
+  provider_workspace_id               String
+  provider_account_id                 String
+  provider_conversation_id            String
+  body_text                           String
+  expected_latest_message_id          String?                               @db.Uuid
+  author_member_id                    String                                @db.Uuid
+  idempotency_key                     String                                @db.Uuid
+  outbox_event_id                     String                                @unique(map: "linkedin_triage_replies_outbox_event_key") @db.Uuid
+  correlation_id                      String                                @db.Uuid
+  created_at                          DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  state                               String                                @default("queued")
+  refusal_code                        String?
+  failure_code                        String?
+  unknown_code                        String?
+  unknown_at                          DateTime?                             @db.Timestamptz(6)
+  claim_token                         String?                               @db.Uuid
+  claim_generation                    BigInt                                @default(0)
+  lease_expires_at                    DateTime?                             @db.Timestamptz(6)
+  possible_dispatch_at                DateTime?                             @db.Timestamptz(6)
+  accepted_at                         DateTime?                             @db.Timestamptz(6)
+  confirmed_at                        DateTime?                             @db.Timestamptz(6)
+  sent_message_id                     String?                               @unique(map: "linkedin_triage_replies_sent_message_key") @db.Uuid
+  echo_observation_id                 String?                               @unique(map: "linkedin_triage_replies_echo_observation_key") @db.Uuid
+  completed_at                        DateTime?                             @db.Timestamptz(6)
+  updated_at                          DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  active_conversation_id              String?                               @unique(map: "linkedin_triage_replies_one_live_key") @default(dbgenerated("\nCASE\n    WHEN (state = ANY (ARRAY['queued'::text, 'claimed'::text, 'dispatching'::text, 'unknown'::text])) THEN conversation_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  deferred_until                      DateTime?                             @db.Timestamptz(6)
+  linkedin_action_admissions          linkedin_action_admissions?
+  linkedin_delivery_effect_admissions linkedin_delivery_effect_admissions[]
+  linkedin_sender_accounts            linkedin_sender_accounts              @relation(fields: [sender_account_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_triage_replies_account_fkey")
+  members                             members                               @relation(fields: [author_member_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_author_fkey")
+  candidacies                         candidacies                           @relation(fields: [candidacy_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "linkedin_triage_replies_candidacy_fkey")
+  companies                           companies                             @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_company_fkey")
+  provider_connections                provider_connections                  @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_connection_fkey")
+  conversations                       conversations                         @relation(fields: [conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "linkedin_triage_replies_conversation_fkey")
+  linkedin_message_observations       linkedin_message_observations?        @relation(fields: [echo_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_triage_replies_echo_observation_fkey")
+  outbox_events                       outbox_events                         @relation(fields: [outbox_event_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_outbox_event_fkey")
+  linkedin_inbox_polls                linkedin_inbox_polls                  @relation(fields: [poll_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_poll_fkey")
+  roles                               roles                                 @relation(fields: [role_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_triage_replies_role_fkey")
+  linkedin_physical_senders           linkedin_physical_senders             @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_sender_fkey")
+  messages                            messages?                             @relation(fields: [sent_message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_triage_replies_sent_message_fkey")
 
   @@index([sender_account_id], map: "linkedin_triage_replies_account_idx")
   @@index([author_member_id], map: "linkedin_triage_replies_author_idx")
@@ -6498,11 +6526,12 @@ model linkedin_delivery_effect_subjects {
   unknown_reason                   String?
   created_at                       DateTime                           @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
   activation_generation            BigInt?
+  linkedin_delivery_dispatches     linkedin_delivery_dispatches[]
   linkedin_delivery_effect_members linkedin_delivery_effect_members[]
   linkedin_campaign_stages         linkedin_campaign_stages           @relation(fields: [stage_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_effect_subjects_stage_fkey")
 
   @@unique([stage_id, operation, scope_fingerprint], map: "linkedin_delivery_effect_subjects_scope_key")
-  @@unique([stage_id, operation], map: "linkedin_delivery_effect_subjects_start_key", where: raw("(operation = 'start'::text)"))
+  @@unique([stage_id, operation], map: "linkedin_delivery_effect_subjects_start_key", where: raw("((operation = 'start'::text) AND (possible_dispatch_at IS NOT NULL))"))
   @@schema("app")
 }
 
@@ -6648,5 +6677,267 @@ model linkedin_sender_incidents {
   @@unique([sender_account_id, episode], map: "linkedin_sender_incidents_episode_key")
   @@unique([sender_account_id, company_id], map: "linkedin_sender_incidents_unresolved_key", where: raw("(resolved_at IS NULL)"))
   @@index([company_id, opened_at], map: "linkedin_sender_incidents_company_unresolved_idx", where: raw("(resolved_at IS NULL)"))
+  @@schema("app")
+}
+
+model linkedin_delivery_capability_evidence {
+  id                                  String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id              String                                @db.Uuid
+  provider_workspace_id               String
+  credential_sha256                   String
+  capabilities                        String[]
+  evidence_sha256                     String
+  observed_at                         DateTime                              @db.Timestamptz(6)
+  valid_until                         DateTime                              @db.Timestamptz(6)
+  recorded_by_member_id               String                                @db.Uuid
+  idempotency_key                     String                                @db.Uuid
+  correlation_id                      String                                @db.Uuid
+  recorded_at                         DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_delivery_authorizations    linkedin_delivery_authorizations[]
+  members                             members                               @relation(fields: [recorded_by_member_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_capability_evidence_member_fkey")
+  linkedin_company_workspaces         linkedin_company_workspaces           @relation(fields: [provider_connection_id, provider_workspace_id], references: [provider_connection_id, provider_workspace_id], onUpdate: NoAction, map: "linkedin_delivery_capability_evidence_workspace_fkey")
+  linkedin_delivery_effect_admissions linkedin_delivery_effect_admissions[]
+
+  @@unique([id, provider_connection_id, provider_workspace_id], map: "linkedin_delivery_capability_evidence_scope_key")
+  @@unique([recorded_by_member_id, idempotency_key], map: "linkedin_delivery_capability_evidence_idempotency_key")
+  @@index([provider_connection_id, provider_workspace_id, recorded_at(sort: Desc), id], map: "linkedin_delivery_capability_evidence_current_idx")
+  @@schema("app")
+}
+
+model linkedin_delivery_authorizations {
+  id                                          String                                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_connection_id                      String                                       @db.Uuid
+  provider_workspace_id                       String
+  capability_evidence_id                      String                                       @db.Uuid
+  company_id                                  String                                       @db.Uuid
+  physical_sender_id                          String                                       @db.Uuid
+  generation                                  BigInt
+  role_ids                                    String[]                                     @db.Uuid
+  effect_kinds                                String[]
+  member_ids                                  String[]                                     @default([]) @db.Uuid
+  valid_from                                  DateTime                                     @db.Timestamptz(6)
+  valid_until                                 DateTime                                     @db.Timestamptz(6)
+  consent_sha256                              String
+  authorized_by_member_id                     String                                       @db.Uuid
+  idempotency_key                             String                                       @db.Uuid
+  correlation_id                              String                                       @db.Uuid
+  authorized_at                               DateTime                                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_delivery_authorization_revocations linkedin_delivery_authorization_revocations?
+  linkedin_delivery_capability_evidence       linkedin_delivery_capability_evidence        @relation(fields: [capability_evidence_id, provider_connection_id, provider_workspace_id], references: [id, provider_connection_id, provider_workspace_id], onUpdate: NoAction, map: "linkedin_delivery_authorizations_evidence_fkey")
+  members                                     members                                      @relation(fields: [authorized_by_member_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_authorizations_member_fkey")
+  linkedin_sender_accounts                    linkedin_sender_accounts                     @relation(fields: [company_id, physical_sender_id], references: [company_id, physical_sender_id], onUpdate: NoAction, map: "linkedin_delivery_authorizations_sender_fkey")
+  linkedin_delivery_effect_admissions         linkedin_delivery_effect_admissions[]
+
+  @@unique([provider_connection_id, provider_workspace_id, generation], map: "linkedin_delivery_authorizations_generation_key")
+  @@unique([authorized_by_member_id, idempotency_key], map: "linkedin_delivery_authorizations_idempotency_key")
+  @@index([company_id, physical_sender_id, generation(sort: Desc)], map: "linkedin_delivery_authorizations_scope_idx")
+  @@schema("app")
+}
+
+model linkedin_delivery_authorization_revocations {
+  id                               String                           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorization_id                 String                           @unique(map: "linkedin_delivery_authorization_revocations_authorization_key") @db.Uuid
+  reason_code                      String
+  revoked_by_member_id             String                           @db.Uuid
+  idempotency_key                  String                           @db.Uuid
+  correlation_id                   String                           @db.Uuid
+  revoked_at                       DateTime                         @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_delivery_authorizations linkedin_delivery_authorizations @relation(fields: [authorization_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_authorization_revocations_authorization_fkey")
+  members                          members                          @relation(fields: [revoked_by_member_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_authorization_revocations_member_fkey")
+
+  @@unique([revoked_by_member_id, idempotency_key], map: "linkedin_delivery_authorization_revocations_idempotency_key")
+  @@schema("app")
+}
+
+model linkedin_delivery_policy {
+  policy_key                String @id
+  time_zone                 String
+  window_start_minute       Int
+  window_end_minute         Int
+  invite_daily_cap          Int
+  invite_weekly_cap         Int
+  message_daily_cap         Int
+  manual_reply_reserve      Int
+  provider_spacing_seconds  Int
+  provider_cooldown_seconds Int
+
+  @@schema("app")
+}
+
+model linkedin_sender_action_budgets {
+  physical_sender_id         String                       @db.Uuid
+  budget_day                 DateTime                     @db.Date
+  action_kind                String
+  cap                        Int
+  manual_reserve             Int
+  consumed                   Int                          @default(0)
+  refunded                   Int                          @default(0)
+  updated_at                 DateTime                     @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_action_admissions linkedin_action_admissions[]
+  linkedin_physical_senders  linkedin_physical_senders    @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_sender_action_budgets_sender_fkey")
+
+  @@id([physical_sender_id, budget_day, action_kind])
+  @@schema("app")
+}
+
+model linkedin_action_admissions {
+  id                             String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  physical_sender_id             String                         @db.Uuid
+  budget_day                     DateTime                       @db.Date
+  action_kind                    String
+  source                         String
+  dispatch_id                    String?                        @db.Uuid
+  triage_reply_id                String?                        @unique(map: "linkedin_action_admissions_triage_reply_key") @db.Uuid
+  reservation_number             Int                            @default(1)
+  admitted_at                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_sender_action_budgets linkedin_sender_action_budgets @relation(fields: [physical_sender_id, budget_day, action_kind], references: [physical_sender_id, budget_day, action_kind], onUpdate: NoAction, map: "linkedin_action_admissions_budget_fkey")
+  linkedin_delivery_dispatches   linkedin_delivery_dispatches?  @relation(fields: [dispatch_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_action_admissions_dispatch_fkey")
+  linkedin_triage_replies        linkedin_triage_replies?       @relation(fields: [triage_reply_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_action_admissions_triage_reply_fkey")
+  linkedin_action_refunds        linkedin_action_refunds?
+
+  @@unique([dispatch_id, reservation_number], map: "linkedin_action_admissions_dispatch_key")
+  @@schema("app")
+}
+
+model linkedin_delivery_effect_admissions {
+  id                                    String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorization_id                      String                                @db.Uuid
+  authorization_generation              BigInt
+  capability_evidence_id                String                                @db.Uuid
+  company_id                            String                                @db.Uuid
+  physical_sender_id                    String                                @db.Uuid
+  role_id                               String                                @db.Uuid
+  effect_kind                           String
+  dispatch_id                           String?                               @db.Uuid
+  triage_reply_id                       String?                               @db.Uuid
+  claim_generation                      BigInt
+  correlation_id                        String?                               @db.Uuid
+  admitted_at                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_delivery_authorizations      linkedin_delivery_authorizations      @relation(fields: [authorization_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_effect_admissions_authorization_fkey")
+  linkedin_delivery_dispatches          linkedin_delivery_dispatches?         @relation(fields: [dispatch_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_delivery_effect_admissions_dispatch_fkey")
+  linkedin_delivery_capability_evidence linkedin_delivery_capability_evidence @relation(fields: [capability_evidence_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_effect_admissions_evidence_fkey")
+  linkedin_triage_replies               linkedin_triage_replies?              @relation(fields: [triage_reply_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_delivery_effect_admissions_triage_reply_fkey")
+
+  @@unique([dispatch_id, claim_generation], map: "linkedin_delivery_effect_admissions_dispatch_key")
+  @@unique([triage_reply_id, claim_generation], map: "linkedin_delivery_effect_admissions_triage_reply_key")
+  @@schema("app")
+}
+
+model linkedin_provider_gates {
+  provider_connection_id      String                      @db.Uuid
+  provider_workspace_id       String
+  next_allowed_at             DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  cooldown_until              DateTime?                   @db.Timestamptz(6)
+  updated_at                  DateTime                    @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_company_workspaces linkedin_company_workspaces @relation(fields: [provider_connection_id, provider_workspace_id], references: [provider_connection_id, provider_workspace_id], onUpdate: NoAction, map: "linkedin_provider_gates_workspace_fkey")
+
+  @@id([provider_connection_id, provider_workspace_id])
+  @@schema("app")
+}
+
+model linkedin_role_delivery_cursors {
+  physical_sender_id        String                    @db.Uuid
+  role_id                   String                    @db.Uuid
+  company_id                String                    @db.Uuid
+  last_served_at            DateTime                  @db.Timestamptz(6)
+  roles                     roles                     @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "linkedin_role_delivery_cursors_role_fkey")
+  linkedin_physical_senders linkedin_physical_senders @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_role_delivery_cursors_sender_fkey")
+
+  @@id([physical_sender_id, role_id])
+  @@schema("app")
+}
+
+model linkedin_delivery_dispatches {
+  id                                  String                                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  operation                           String
+  effect_kind                         String
+  stage_id                            String                                @db.Uuid
+  subject_id                          String                                @db.Uuid
+  company_id                          String                                @db.Uuid
+  role_id                             String                                @db.Uuid
+  physical_sender_id                  String                                @db.Uuid
+  sender_account_id                   String                                @db.Uuid
+  provider_connection_id              String                                @db.Uuid
+  provider_workspace_id               String
+  provider_campaign_id                String
+  participation_id                    String?                               @db.Uuid
+  enrollment_id                       String?                               @db.Uuid
+  action_id                           String?                               @db.Uuid
+  state                               String                                @default("claimed")
+  claim_token                         String?                               @db.Uuid
+  claim_generation                    BigInt                                @default(0)
+  lease_expires_at                    DateTime?                             @db.Timestamptz(6)
+  dispatch_generation                 BigInt?
+  queued_at                           DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  next_attempt_at                     DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  attempts                            Int                                   @default(0)
+  definite_rejections                 Int                                   @default(0)
+  last_result                         String?
+  last_error_code                     String?
+  refusal_code                        String?
+  unknown_reason                      String?
+  operator_reason                     String?
+  possible_dispatch_at                DateTime?                             @db.Timestamptz(6)
+  acknowledged_at                     DateTime?                             @db.Timestamptz(6)
+  observed_at                         DateTime?                             @db.Timestamptz(6)
+  campaign_status                     String?
+  created_at                          DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                          DateTime                              @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  active_subject_id                   String?                               @unique(map: "linkedin_delivery_dispatches_active_subject_key") @default(dbgenerated("\nCASE\n    WHEN ((state <> 'refused'::text) AND (NOT ((operation = 'start'::text) AND (state = 'operator_required'::text) AND (possible_dispatch_at IS NULL)))) THEN subject_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  linkedin_action_admissions          linkedin_action_admissions[]
+  linkedin_sender_accounts            linkedin_sender_accounts              @relation(fields: [sender_account_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_delivery_dispatches_account_fkey")
+  linkedin_enrollment_actions         linkedin_enrollment_actions?          @relation(fields: [action_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_delivery_dispatches_action_fkey")
+  sequence_enrollments                sequence_enrollments?                 @relation(fields: [enrollment_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_delivery_dispatches_enrollment_fkey")
+  linkedin_stage_participations       linkedin_stage_participations?        @relation(fields: [participation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_delivery_dispatches_participation_fkey")
+  roles                               roles                                 @relation(fields: [company_id, role_id], references: [company_id, id], onUpdate: NoAction, map: "linkedin_delivery_dispatches_role_fkey")
+  linkedin_physical_senders           linkedin_physical_senders             @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_dispatches_sender_fkey")
+  linkedin_campaign_stages            linkedin_campaign_stages              @relation(fields: [stage_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_dispatches_stage_fkey")
+  linkedin_delivery_effect_subjects   linkedin_delivery_effect_subjects     @relation(fields: [subject_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_dispatches_subject_fkey")
+  linkedin_delivery_effect_admissions linkedin_delivery_effect_admissions[]
+  linkedin_delivery_observations      linkedin_delivery_observations?
+
+  @@index([action_id], map: "linkedin_delivery_dispatches_action_idx")
+  @@index([sender_account_id], map: "linkedin_delivery_dispatches_account_idx")
+  @@index([enrollment_id], map: "linkedin_delivery_dispatches_enrollment_idx")
+  @@index([state, lease_expires_at], map: "linkedin_delivery_dispatches_lease_idx", where: raw("(claim_token IS NOT NULL)"))
+  @@index([participation_id, state], map: "linkedin_delivery_dispatches_participation_idx")
+  @@index([physical_sender_id, state, next_attempt_at, queued_at, id], map: "linkedin_delivery_dispatches_queue_idx")
+  @@index([company_id, role_id], map: "linkedin_delivery_dispatches_role_idx")
+  @@index([stage_id, operation, state], map: "linkedin_delivery_dispatches_stage_idx")
+  @@index([subject_id], map: "linkedin_delivery_dispatches_subject_idx")
+  @@schema("app")
+}
+
+model linkedin_delivery_observations {
+  id                            String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  participation_id              String                        @unique(map: "linkedin_delivery_observations_participation_key") @db.Uuid
+  stage_id                      String                        @db.Uuid
+  dispatch_id                   String                        @unique(map: "linkedin_delivery_observations_dispatch_key") @db.Uuid
+  claim_token                   String?                       @db.Uuid
+  claim_generation              BigInt                        @default(0)
+  lease_expires_at              DateTime?                     @db.Timestamptz(6)
+  next_observe_at               DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  attempts                      Int                           @default(0)
+  last_result                   String?
+  last_settled_at               DateTime?                     @db.Timestamptz(6)
+  completed_at                  DateTime?                     @db.Timestamptz(6)
+  completion_reason             String?
+  created_at                    DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                    DateTime                      @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_delivery_dispatches  linkedin_delivery_dispatches  @relation(fields: [dispatch_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_observations_dispatch_fkey")
+  linkedin_stage_participations linkedin_stage_participations @relation(fields: [participation_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_observations_participation_fkey")
+  linkedin_campaign_stages      linkedin_campaign_stages      @relation(fields: [stage_id], references: [id], onUpdate: NoAction, map: "linkedin_delivery_observations_stage_fkey")
+
+  @@index([next_observe_at, id], map: "linkedin_delivery_observations_due_idx", where: raw("(completed_at IS NULL)"))
+  @@index([stage_id], map: "linkedin_delivery_observations_stage_idx")
+  @@schema("app")
+}
+
+model linkedin_action_refunds {
+  admission_id               String                     @id @db.Uuid
+  reason                     String
+  refunded_at                DateTime                   @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  linkedin_action_admissions linkedin_action_admissions @relation(fields: [admission_id], references: [id], onUpdate: NoAction, map: "linkedin_action_refunds_admission_fkey")
+
   @@schema("app")
 }

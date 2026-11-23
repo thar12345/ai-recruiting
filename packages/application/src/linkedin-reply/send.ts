@@ -32,6 +32,8 @@ export type SendLinkedInTriageReplyPorts = Readonly<{
   /** The manual-reply gate with key and workspace, read per delivery. False
    * means nothing is claimed and the send stays queued. */
   canDispatch: () => boolean;
+  /** 64-char lowercase hex sha256 of the injected HeyReach key, no prefix. */
+  credentialSha256: string;
   idempotency: ProviderIdempotencyPort;
   now: () => Date;
   provider: HeyReachReplyPort;
@@ -57,6 +59,8 @@ export type SendLinkedInTriageReplyResult =
         | "invalid_request";
     }>
   | Readonly<{ outcome: "busy"; retryAt: string }>
+  /** Back in the queue until the next budget day; nothing was sent. */
+  | Readonly<{ outcome: "deferred_budget"; retryAt: string }>
   | Readonly<{
       outcome: "refused";
       code: LinkedInTriageReplyClaimRefusalCode;
@@ -119,7 +123,10 @@ export async function sendLinkedInTriageReply(
     claimGeneration: claim.claimGeneration,
   };
 
-  const marked = await ports.store.markLinkedInTriageReplyDispatching(fence);
+  const marked = await ports.store.markLinkedInTriageReplyDispatching(
+    fence,
+    ports.credentialSha256,
+  );
   switch (marked.outcome) {
     case "stale":
     case "not_found":
@@ -127,6 +134,11 @@ export async function sendLinkedInTriageReply(
       return Object.freeze({ outcome: marked.outcome });
     case "refused":
       return Object.freeze({ outcome: "refused", code: marked.code });
+    case "deferred_budget":
+      return Object.freeze({
+        outcome: "deferred_budget",
+        retryAt: marked.retryAt,
+      });
     case "dispatching":
       break;
   }

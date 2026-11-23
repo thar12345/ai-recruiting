@@ -103,6 +103,7 @@ test("installs pinned tooling beside the checkout, keeps provider credentials an
     "export TRIAGE_REPLY_SEND_ENABLED=",
     "export SLACK_CLIENT_APPROVAL_ENABLED=",
     "export HEYREACH_MANUAL_REPLY_ENABLED=",
+    "export HEYREACH_DELIVERY_ENABLED=",
     'export NO_PROXY="localhost,127.0.0.1,::1${NO_PROXY:+,$NO_PROXY}"',
   ])
     assert.ok(environment.split("\n").includes(line), line);

@@ -65,6 +65,7 @@ test("the fast Database workflow and local core script run the same stateful seq
       "test:linkedin-sender-incident-concurrency-foundation",
       "test:linkedin-reply-capture-concurrency-foundation",
       "test:linkedin-triage-reply-concurrency-foundation",
+      "test:linkedin-delivery-concurrency-foundation",
     ],
   );
   assert.equal(steps.at(-1), "test:slack-decision-concurrency");
@@ -107,6 +108,8 @@ test("the full regression retains recovery, integration and later concurrency in
     "test:linkedin-reply-capture-concurrency-foundation",
     "local:setup",
     "test:linkedin-triage-reply-concurrency-foundation",
+    "local:setup",
+    "test:linkedin-delivery-concurrency-foundation",
     "local:setup",
     "test:slack-decision-concurrency",
   ]);

@@ -25,6 +25,9 @@ export type LinkedInReplyRuntime = Readonly<{
   /** Null unless `HEYREACH_MANUAL_REPLY_ENABLED`, key and workspace are set. */
   provider: HeyReachReplyPort | null;
   workspaceId: string | null;
+  /** Sha256 of the composed key, checked by the dispatch mark against the
+   * credential the delivery authority is bound to. Null with the gate off. */
+  credentialSha256: string | null;
 }>;
 
 const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
@@ -41,13 +44,14 @@ export async function runSendLinkedInReply(
   sendId: string,
   now: () => Date = () => new Date(),
 ): Promise<SendLinkedInTriageReplyResult> {
-  const { provider, workspaceId } = runtime;
-  if (provider === null || workspaceId === null)
+  const { provider, workspaceId, credentialSha256 } = runtime;
+  if (provider === null || workspaceId === null || credentialSha256 === null)
     return Object.freeze({ outcome: "not_enabled" });
   try {
     return await sendLinkedInTriageReply(
       {
         canDispatch: () => true,
+        credentialSha256,
         idempotency: runtime.idempotency,
         now,
         provider,
@@ -73,7 +77,10 @@ export async function runSendLinkedInReply(
  * row makes a second call impossible. Three retries cover transient database
  * failures before the mark. Concurrency is one per send so a duplicated
  * delivery waits rather than racing the claim, and two overall because each
- * reply is an interactive single-message call.
+ * reply is an interactive single-message call. A reply refused for the
+ * sender's spent message budget (`deferred_budget`) returns without throwing:
+ * the database put it back to queued, no HeyReach call happened, and the
+ * five-minute sweep redelivers it once its budget day opens. No tight retry.
  */
 export function createSendLinkedInReply(
   inngest: Inngest,
@@ -95,6 +102,7 @@ export function createSendLinkedInReply(
             "linkedin_reply_claim_busy",
             afterLease(result.retryAt),
           );
+        // `deferred_budget` and every other terminal code return as-is.
         return result;
       }),
   );
@@ -134,7 +142,11 @@ export function createSweepLinkedInReplies(
           throw new Error("linkedin_reply_sweep_failed");
         }
       });
-      if (runtime.provider === null || runtime.workspaceId === null)
+      if (
+        runtime.provider === null ||
+        runtime.workspaceId === null ||
+        runtime.credentialSha256 === null
+      )
         return { swept, redelivered: null };
       const redelivered = await step.run(
         "redeliver-linkedin-replies",

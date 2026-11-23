@@ -104,6 +104,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "HEYREACH_PREPARATION_ENABLED",
   "HEYREACH_INBOX_ENABLED",
   "HEYREACH_CONTROLS_ENABLED",
+  "HEYREACH_DELIVERY_ENABLED",
   "HEYREACH_MANUAL_REPLY_ENABLED",
   "SLACK_BOT_TOKEN",
   "SLACK_CORE_MEMBER_USER_IDS",
@@ -196,6 +197,7 @@ const workflowsSchema = z.object({
   HEYREACH_PREPARATION_ENABLED: optionalEnabledSchema,
   HEYREACH_INBOX_ENABLED: optionalEnabledSchema,
   HEYREACH_CONTROLS_ENABLED: optionalEnabledSchema,
+  HEYREACH_DELIVERY_ENABLED: optionalEnabledSchema,
   HEYREACH_MANUAL_REPLY_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
@@ -341,6 +343,11 @@ export interface WorkflowsConfig
   /** Exact-`1` remote negative-control gate (stop, pause, readback). Requires the
    * key and workspace; independent of preparation and every sending gate. */
   readonly heyReachControlsEnabled: boolean;
+  /** Exact-`1` positive LinkedIn delivery gate (one-lead import, campaign Start,
+   * delivery readback). Requires the key and workspace; independent of every
+   * other HeyReach gate. Database authority, budgets and the calendar-proof
+   * fence still refuse every effect while it is on. */
+  readonly heyReachDeliveryEnabled: boolean;
   /** Exact-`1` gate for manual LinkedIn replies from Triage through the
    * original sender's account. Independent of every other HeyReach gate. */
   readonly heyReachManualReplyEnabled: boolean;
@@ -712,6 +719,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     HEYREACH_PREPARATION_ENABLED: environment.HEYREACH_PREPARATION_ENABLED,
     HEYREACH_INBOX_ENABLED: environment.HEYREACH_INBOX_ENABLED,
     HEYREACH_CONTROLS_ENABLED: environment.HEYREACH_CONTROLS_ENABLED,
+    HEYREACH_DELIVERY_ENABLED: environment.HEYREACH_DELIVERY_ENABLED,
     HEYREACH_MANUAL_REPLY_ENABLED: environment.HEYREACH_MANUAL_REPLY_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SLACK_CORE_MEMBER_USER_IDS: environment.SLACK_CORE_MEMBER_USER_IDS,
@@ -980,6 +988,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     heyReachPreparationEnabled: parsed.HEYREACH_PREPARATION_ENABLED === "1",
     heyReachInboxEnabled: parsed.HEYREACH_INBOX_ENABLED === "1",
     heyReachControlsEnabled: parsed.HEYREACH_CONTROLS_ENABLED === "1",
+    heyReachDeliveryEnabled: parsed.HEYREACH_DELIVERY_ENABLED === "1",
     heyReachManualReplyEnabled: parsed.HEYREACH_MANUAL_REPLY_ENABLED === "1",
     ...(parsed.HEYREACH_API_KEY === undefined
       ? {}
