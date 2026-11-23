@@ -415,7 +415,7 @@ export function isReviewedCandidateReviewContractBridge(
   );
 }
 
-const clientMailboxBridgeHead = "20261123043434";
+const clientMailboxBridgeHead = "20261123072852";
 const clientMailboxBridgeFloor = "20261117030958";
 const chatSourceFloor = "20261101021046";
 
@@ -495,6 +495,7 @@ export function isReviewedClientMailboxContractBridge(
     ["20261122154202", clientMailboxBridgeFloor],
     ["20261122204847", clientMailboxBridgeFloor],
     ["20261123020601", clientMailboxBridgeFloor],
+    ["20261123043434", clientMailboxBridgeFloor],
     [clientMailboxBridgeHead, clientMailboxBridgeFloor],
   ].some(
     ([revision, floor]) =>
