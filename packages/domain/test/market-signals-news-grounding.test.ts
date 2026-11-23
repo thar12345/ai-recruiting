@@ -5,16 +5,41 @@ import {
   defaultMarketSignalRules,
   emptyMarketNewsDropCounts,
   groundMarketNewsEvents,
+  marketNewsBeginOutcomes,
+  marketNewsCandidateStatuses,
+  marketNewsClaimOutcomes,
+  marketNewsCompleteOutcomes,
+  marketNewsDeadLetterOutcomes,
   marketNewsDedupeKey,
   marketNewsDetailStrengths,
+  marketNewsEnqueueOutcomes,
   marketNewsEventDropReasons,
+  marketNewsEvidenceKeys,
+  marketNewsFailOutcomes,
+  marketNewsFailResultCodes,
+  marketNewsLeaderRoleOf,
   marketNewsLeaderRoles,
   marketNewsListingDetail,
+  marketNewsLookupBeginOutcomes,
+  marketNewsLookupOutcomes,
+  marketNewsLookupSettleOutcomes,
   marketNewsNoDetail,
+  marketNewsRecordOutcomes,
+  marketNewsRecordResults,
+  marketNewsReleaseOutcomes,
   marketNewsResearchDetails,
+  marketNewsResearchFailureResultCodes,
   marketNewsResearchKinds,
+  marketNewsResearchStates,
+  marketNewsResultCodes,
+  marketNewsRunEnqueueOutcomes,
+  marketNewsSignalInsertOutcomes,
   marketNewsSignalKinds,
   marketNewsStrength,
+  marketNewsTaskDropReasons,
+  marketNewsTaskScopes,
+  marketNewsTaskStatuses,
+  marketNewsUnchargedFailureCodes,
   marketSignalDataRuleKinds,
   marketSignalKinds,
   type MarketNewsGroundingInput,
@@ -201,6 +226,176 @@ describe("market news vocabulary", () => {
     expect(marketNewsDedupeKey("layoffs", "2026-11-10")).toBe(
       "news:layoffs:2026-11-10",
     );
+  });
+});
+
+describe("market news task vocabulary", () => {
+  it("names the two scopes and the nine states of a task", () => {
+    expect([...marketNewsTaskScopes]).toEqual(["industry", "company"]);
+    expect([...marketNewsTaskStatuses]).toEqual([
+      "queued",
+      "researching",
+      "confirming",
+      "recorded",
+      "failed",
+      "cap_reached",
+      "expired",
+      "interrupted",
+      "dead_lettered",
+    ]);
+  });
+
+  it("names the nine states of a candidate and how a lookup maps onto them", () => {
+    expect([...marketNewsCandidateStatuses]).toEqual([
+      "pending",
+      "dispatching",
+      "confirmed",
+      "unconfirmed",
+      "uncertain",
+      "not_sent",
+      "refused",
+      "cap_reached",
+      "expired",
+    ]);
+    expect([...marketNewsLookupOutcomes]).toEqual([
+      "resolved",
+      "unresolved",
+      "failed",
+      "ambiguous",
+      "not_sent",
+    ]);
+  });
+
+  it("adds only the unconfirmed company to the grounding's drop reasons", () => {
+    expect([...marketNewsTaskDropReasons]).toEqual([
+      ...marketNewsEventDropReasons,
+      "company_unconfirmed",
+    ]);
+    expect(marketNewsTaskDropReasons.length).toBe(14);
+  });
+
+  it("ends a task with exactly one of nineteen codes and succeeds with one", () => {
+    expect(marketNewsResultCodes.length).toBe(19);
+    expect(new Set(marketNewsResultCodes).size).toBe(19);
+    expect(marketNewsResultCodes[0]).toBe("recorded");
+    for (const code of marketNewsResearchFailureResultCodes) {
+      expect(marketNewsResultCodes).toContain(code);
+    }
+    for (const code of marketNewsUnchargedFailureCodes) {
+      expect(marketNewsResearchFailureResultCodes).toContain(code);
+    }
+    expect([...marketNewsUnchargedFailureCodes]).toEqual([
+      "configuration_unavailable",
+      "provider_authentication_failed",
+      "provider_credits_exhausted",
+      "provider_permission_denied",
+    ]);
+    expect([...marketNewsFailResultCodes]).toEqual([
+      "configuration_unavailable",
+    ]);
+    expect(marketNewsResearchFailureResultCodes.length).toBe(13);
+  });
+
+  it("names what every door answers", () => {
+    expect([...marketNewsEnqueueOutcomes]).toEqual([
+      "queued",
+      "already_enqueued",
+      "prompt_unavailable",
+      "nothing_to_research",
+      "invalid_request",
+    ]);
+    expect([...marketNewsRunEnqueueOutcomes]).toEqual([
+      "queued",
+      "prompt_unavailable",
+      "nothing_to_research",
+    ]);
+    expect([...marketNewsClaimOutcomes]).toEqual([
+      "claimed",
+      "busy",
+      "stale",
+      "not_found",
+      "interrupted",
+    ]);
+    expect([...marketNewsResearchStates]).toEqual(["not_begun", "settled"]);
+    expect([...marketNewsBeginOutcomes]).toEqual([
+      "admitted",
+      "already_begun",
+      "expired",
+      "prompt_unavailable",
+      "cap_reached",
+      "stale",
+      "invalid_request",
+      "not_found",
+    ]);
+    expect([...marketNewsRecordOutcomes]).toEqual(["succeeded", "failed"]);
+    expect([...marketNewsRecordResults]).toEqual([
+      "recorded",
+      "replayed",
+      "stale",
+      "invalid_request",
+      "not_found",
+    ]);
+    expect([...marketNewsLookupBeginOutcomes]).toEqual([
+      "admitted",
+      "query_refused",
+      "cap_reached",
+      "expired",
+      "already_settled",
+      "stale",
+      "invalid_request",
+      "not_found",
+    ]);
+    expect([...marketNewsLookupSettleOutcomes]).toEqual([
+      "recorded",
+      "unchanged",
+      "invalid_request",
+      "not_found",
+    ]);
+    expect([...marketNewsSignalInsertOutcomes]).toEqual([
+      "inserted",
+      "duplicate",
+    ]);
+    expect([...marketNewsReleaseOutcomes]).toEqual(["released", "stale"]);
+    expect([...marketNewsCompleteOutcomes]).toEqual([
+      "completed",
+      "replayed",
+      "stale",
+      "invalid_state",
+      "invalid_request",
+      "not_found",
+    ]);
+    expect([...marketNewsFailOutcomes]).toEqual([
+      "ended",
+      "stale",
+      "invalid_request",
+      "not_found",
+    ]);
+    expect([...marketNewsDeadLetterOutcomes]).toEqual([
+      "dead_lettered",
+      "replayed",
+      "busy",
+      "not_found",
+    ]);
+  });
+
+  it("stores only these keys as a signal's evidence", () => {
+    expect([...marketNewsEvidenceKeys]).toEqual([
+      "schemaVersion",
+      "taskId",
+      "scope",
+      "detail",
+      "leaderRole",
+      "publisher",
+    ]);
+  });
+
+  it("reads a leader role from an exit detail alone", () => {
+    expect(marketNewsLeaderRoleOf("exit_ceo")).toBe("ceo");
+    expect(marketNewsLeaderRoleOf("exit_founder")).toBe("founder");
+    expect(marketNewsLeaderRoleOf("exit_function_head")).toBe("function_head");
+    expect(marketNewsLeaderRoleOf("scale_major")).toBeNull();
+    expect(marketNewsLeaderRoleOf("toString")).toBeNull();
+    expect(marketNewsLeaderRoleOf("__proto__")).toBeNull();
   });
 });
 

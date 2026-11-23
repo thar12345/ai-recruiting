@@ -675,3 +675,299 @@ export function marketNewsDedupeKey(
 ): string {
   return `news:${kind}:${occurredOn}`;
 }
+
+/**
+ * The role an exit detail names, or null for every other detail. A stored signal and a candidate
+ * carry the role the detail implies and never a person.
+ */
+export function marketNewsLeaderRoleOf(
+  detail: string,
+): MarketNewsLeaderRole | null {
+  return Object.hasOwn(leaderRoleByDetail, detail)
+    ? (leaderRoleByDetail[detail] ?? null)
+    : null;
+}
+
+/**
+ * The closed keys of a stored news signal's evidence. No name, title or free text has a key:
+ * the publisher is the hostname of the source link, derived by code.
+ */
+export const marketNewsEvidenceKeys = Object.freeze([
+  "schemaVersion",
+  "taskId",
+  "scope",
+  "detail",
+  "leaderRole",
+  "publisher",
+] as const);
+
+/** Whether a task researches an industry or one tracked company. */
+export const marketNewsTaskScopes = Object.freeze([
+  "industry",
+  "company",
+] as const);
+export type MarketNewsTaskScope = (typeof marketNewsTaskScopes)[number];
+
+/**
+ * Where one research task stands. `queued` until its begin reserves spend, `researching` while
+ * the paid call may be in flight, `confirming` once its answer is stored and candidates await an
+ * Exa lookup, `recorded` when the answer is stored and nothing awaits. The rest end it: `failed`
+ * (the call or its answer, with the code), `cap_reached` and `expired` (no call was made),
+ * `interrupted` (a crash left a call in flight, which is never sent again) and `dead_lettered`.
+ */
+export const marketNewsTaskStatuses = Object.freeze([
+  "queued",
+  "researching",
+  "confirming",
+  "recorded",
+  "failed",
+  "cap_reached",
+  "expired",
+  "interrupted",
+  "dead_lettered",
+] as const);
+export type MarketNewsTaskStatus = (typeof marketNewsTaskStatuses)[number];
+
+/**
+ * Where one candidate, a strong event for an untracked company, stands. The model's name and
+ * domain are held only while it is `pending` or `dispatching`.
+ *
+ * - `confirmed`: Exa returned the company; it is tracked and the event is a signal.
+ * - `unconfirmed`: Exa answered and no company matched, or the lookup failed after it was sent.
+ * - `uncertain`: the answer is unknown, or a crash left the lookup in flight.
+ * - `not_sent`: no lookup reached Exa, including a candidate the task ended without.
+ * - `refused`: the text mentions a protected attribute and was never sent.
+ * - `cap_reached`, `expired`: the begin refused it, so nothing was sent.
+ */
+export const marketNewsCandidateStatuses = Object.freeze([
+  "pending",
+  "dispatching",
+  "confirmed",
+  "unconfirmed",
+  "uncertain",
+  "not_sent",
+  "refused",
+  "cap_reached",
+  "expired",
+] as const);
+export type MarketNewsCandidateStatus =
+  (typeof marketNewsCandidateStatuses)[number];
+
+/**
+ * How one candidate's lookup ended, as the worker reports it. It is the vocabulary of the shared
+ * Exa confirmation step, and the status each maps to is `resolved` to `confirmed`, `unresolved`
+ * and `failed` to `unconfirmed`, `ambiguous` to `uncertain` and `not_sent` to `not_sent`.
+ */
+export const marketNewsLookupOutcomes = Object.freeze([
+  "resolved",
+  "unresolved",
+  "failed",
+  "ambiguous",
+  "not_sent",
+] as const);
+export type MarketNewsLookupOutcome = (typeof marketNewsLookupOutcomes)[number];
+
+/**
+ * The reasons an event is lost after grounding kept it: every grounding reason, and
+ * `company_unconfirmed` for a candidate whose company Exa did not confirm. A task counts each
+ * under exactly one.
+ */
+export const marketNewsTaskDropReasons = Object.freeze([
+  ...marketNewsEventDropReasons,
+  "company_unconfirmed",
+] as const);
+export type MarketNewsTaskDropReason =
+  (typeof marketNewsTaskDropReasons)[number];
+
+/** How one task ended. `recorded` is the only success. */
+export const marketNewsResultCodes = Object.freeze([
+  "recorded",
+  "cap_reached",
+  "expired",
+  "prompt_unavailable",
+  "configuration_unavailable",
+  "research_interrupted",
+  "retries_exhausted",
+  "market_news_output_invalid",
+  "market_news_search_missing",
+  "market_news_sources_invalid",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_incomplete",
+  "provider_permission_denied",
+  "provider_rate_limited",
+  "provider_refused",
+  "provider_timeout",
+  "provider_unavailable",
+  "provider_unknown_failure",
+] as const);
+export type MarketNewsResultCode = (typeof marketNewsResultCodes)[number];
+
+/**
+ * The codes a failed research call may carry: the adapter's failure codes. Each charges the
+ * call's priced usage when the provider reported any and the reserve when it did not, except the
+ * four that mean the call was never accepted, which charge nothing.
+ */
+export const marketNewsResearchFailureResultCodes = Object.freeze([
+  "configuration_unavailable",
+  "market_news_output_invalid",
+  "market_news_search_missing",
+  "market_news_sources_invalid",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_incomplete",
+  "provider_permission_denied",
+  "provider_rate_limited",
+  "provider_refused",
+  "provider_timeout",
+  "provider_unavailable",
+  "provider_unknown_failure",
+] as const);
+export type MarketNewsResearchFailureResultCode =
+  (typeof marketNewsResearchFailureResultCodes)[number];
+
+/** The failure codes that mean the provider never accepted the call, so none is charged. */
+export const marketNewsUnchargedFailureCodes = Object.freeze([
+  "configuration_unavailable",
+  "provider_authentication_failed",
+  "provider_credits_exhausted",
+  "provider_permission_denied",
+] as const);
+
+/** The one code a worker may end a task with when it sent no call. */
+export const marketNewsFailResultCodes = Object.freeze([
+  "configuration_unavailable",
+] as const);
+export type MarketNewsFailResultCode =
+  (typeof marketNewsFailResultCodes)[number];
+
+/** What the daily door answers, and what it stamps on the day's run row. */
+export const marketNewsEnqueueOutcomes = Object.freeze([
+  "queued",
+  "already_enqueued",
+  "prompt_unavailable",
+  "nothing_to_research",
+  "invalid_request",
+] as const);
+export type MarketNewsEnqueueOutcome =
+  (typeof marketNewsEnqueueOutcomes)[number];
+
+/** The outcomes the run row keeps: a day that was queued, or deliberately queued nothing. */
+export const marketNewsRunEnqueueOutcomes = Object.freeze([
+  "queued",
+  "prompt_unavailable",
+  "nothing_to_research",
+] as const);
+
+/**
+ * What claiming a task's job answers. `interrupted` ended a task whose lapsed claimant left the
+ * paid call in flight: it is never sent again.
+ */
+export const marketNewsClaimOutcomes = Object.freeze([
+  "claimed",
+  "busy",
+  "stale",
+  "not_found",
+  "interrupted",
+] as const);
+export type MarketNewsClaimOutcome = (typeof marketNewsClaimOutcomes)[number];
+
+/** Whether a claimed task's research call is still to be made, or is already stored. */
+export const marketNewsResearchStates = Object.freeze([
+  "not_begun",
+  "settled",
+] as const);
+export type MarketNewsResearchState = (typeof marketNewsResearchStates)[number];
+
+export const marketNewsBeginOutcomes = Object.freeze([
+  "admitted",
+  "already_begun",
+  "expired",
+  "prompt_unavailable",
+  "cap_reached",
+  "stale",
+  "invalid_request",
+  "not_found",
+] as const);
+export type MarketNewsBeginOutcome = (typeof marketNewsBeginOutcomes)[number];
+
+/** How the call that was made ended, as the worker reports it. */
+export const marketNewsRecordOutcomes = Object.freeze([
+  "succeeded",
+  "failed",
+] as const);
+export type MarketNewsRecordOutcome = (typeof marketNewsRecordOutcomes)[number];
+
+export const marketNewsRecordResults = Object.freeze([
+  "recorded",
+  "replayed",
+  "stale",
+  "invalid_request",
+  "not_found",
+] as const);
+export type MarketNewsRecordResult = (typeof marketNewsRecordResults)[number];
+
+export const marketNewsLookupBeginOutcomes = Object.freeze([
+  "admitted",
+  "query_refused",
+  "cap_reached",
+  "expired",
+  "already_settled",
+  "stale",
+  "invalid_request",
+  "not_found",
+] as const);
+export type MarketNewsLookupBeginOutcome =
+  (typeof marketNewsLookupBeginOutcomes)[number];
+
+export const marketNewsLookupSettleOutcomes = Object.freeze([
+  "recorded",
+  "unchanged",
+  "invalid_request",
+  "not_found",
+] as const);
+export type MarketNewsLookupSettleOutcome =
+  (typeof marketNewsLookupSettleOutcomes)[number];
+
+/** What storing one news signal answers: a same-kind event within the dedupe days is a repeat. */
+export const marketNewsSignalInsertOutcomes = Object.freeze([
+  "inserted",
+  "duplicate",
+] as const);
+export type MarketNewsSignalInsertOutcome =
+  (typeof marketNewsSignalInsertOutcomes)[number];
+
+export const marketNewsReleaseOutcomes = Object.freeze([
+  "released",
+  "stale",
+] as const);
+export type MarketNewsReleaseOutcome =
+  (typeof marketNewsReleaseOutcomes)[number];
+
+export const marketNewsCompleteOutcomes = Object.freeze([
+  "completed",
+  "replayed",
+  "stale",
+  "invalid_state",
+  "invalid_request",
+  "not_found",
+] as const);
+export type MarketNewsCompleteOutcome =
+  (typeof marketNewsCompleteOutcomes)[number];
+
+export const marketNewsFailOutcomes = Object.freeze([
+  "ended",
+  "stale",
+  "invalid_request",
+  "not_found",
+] as const);
+export type MarketNewsFailOutcome = (typeof marketNewsFailOutcomes)[number];
+
+export const marketNewsDeadLetterOutcomes = Object.freeze([
+  "dead_lettered",
+  "replayed",
+  "busy",
+  "not_found",
+] as const);
+export type MarketNewsDeadLetterOutcome =
+  (typeof marketNewsDeadLetterOutcomes)[number];
