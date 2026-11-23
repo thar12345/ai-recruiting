@@ -93,6 +93,7 @@ const moreItems = [
 ] as const;
 const betaItems = [
   { href: "/beta/autonomous-sourcing", labelKey: "autonomousSourcing" },
+  { href: "/beta/market-signals", labelKey: "marketSignals" },
 ] as const;
 const currentPageAriaValue = "page";
 const currentLocationAriaValue = "location";

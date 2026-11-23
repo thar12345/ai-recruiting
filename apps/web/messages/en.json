@@ -1193,6 +1193,7 @@
       "companies": "Companies",
       "settings": "Settings",
       "autonomousSourcing": "Autonomous sourcing",
+      "marketSignals": "Market signals",
       "memberFallback": "Member",
       "accountMenuLabel": "Account menu",
       "signOut": "Sign out",
@@ -6076,6 +6077,133 @@
             "notApplicable": "Not applicable"
           }
         }
+      }
+    },
+    "MarketSignals": {
+      "title": "Market signals",
+      "description": "Companies the engine tracks and the signs that their people may be open to a move. Signals come from company data and sourced news. The score only orders where to look; it never judges a person.",
+      "loading": "Loading market signals",
+      "tryAgain": "Try again",
+      "unavailable": {
+        "title": "Market signals couldn't be loaded",
+        "description": "Nothing is shown as zero or empty when the read fails. Try again in a moment."
+      },
+      "kinds": {
+        "layoffs": "Layoffs",
+        "stalled_funding": "Funding has stalled",
+        "headcount_shrinking": "Headcount is shrinking",
+        "hiring_freeze": "Hiring freeze",
+        "down_round": "Down round",
+        "leadership_exits": "Leadership exits",
+        "acquired": "Acquired",
+        "rto_mandate": "Return-to-office mandate",
+        "vesting_cohort": "Vesting cohort",
+        "strategy_change": "Strategy change"
+      },
+      "strengths": {
+        "high": "High strength",
+        "medium": "Medium strength",
+        "low": "Low strength"
+      },
+      "origins": {
+        "funding_history": "Worked out from the company's funding and headcount history",
+        "headcount_history": "Worked out from the company's headcount history"
+      },
+      "item": {
+        "happened": "Happened {date}",
+        "since": "True since {date}",
+        "source": "Source:"
+      },
+      "source": {
+        "linkLabel": "Read on {publisher} (opens in a new tab)"
+      },
+      "summary": {
+        "score": "Openness score {score, number}",
+        "scoredOn": "Worked out {date} (UTC)",
+        "stale": "Out of date: the score was last worked out {date} (UTC), so no number is shown. These are the last known signals.",
+        "unscored": "Not scored yet.",
+        "truncated": "{count, plural, one {# live signal} other {# live signals}}, showing {shown, number}. No score is shown while the list is cut short.",
+        "showAll": "Show all {count, number} signals",
+        "none": "No live market signals",
+        "lastKnown": "Last known signals, {date}",
+        "signalsLabel": "Live signals"
+      },
+      "changes": {
+        "gained": "Gained",
+        "lost": "Lost",
+        "signal": "{kind}, {strength}",
+        "why": "{reason}, {date}",
+        "reasons": {
+          "rule_true": "The company's data now shows it",
+          "fade_extended": "It counts again under a longer window",
+          "recorded": "News about it was recorded",
+          "no_longer_true": "The company's data no longer shows it",
+          "data_stale": "The data it rests on is too old to judge",
+          "faded": "It is old enough to stop counting",
+          "company_dormant": "The company is dormant"
+        }
+      },
+      "overview": {
+        "counts": "{tracked, plural, one {# company is} other {# companies are}} tracked and {dormant, plural, one {# is} other {# are}} dormant.",
+        "neverScored": "No company has a score yet.",
+        "latestScored": "Latest score worked out {date} (UTC).",
+        "changesTitle": "Changed today (UTC)",
+        "noChanges": "No signal changed today (UTC)",
+        "changesTruncated": "This list is cut short at {count, number} changes.",
+        "companiesTitle": "Tracked companies",
+        "noWebsite": "No website",
+        "empty": {
+          "title": "No company is tracked yet",
+          "description": "A company is tracked once Exa confirms it on the list of a Role the engine is switched on for."
+        },
+        "companiesTruncated": "This list is cut short: it shows {count, number} of {tracked, number} tracked companies."
+      },
+      "detail": {
+        "fallbackTitle": "Market company",
+        "status": {
+          "tracked": "Tracked",
+          "dormant": "Dormant"
+        },
+        "back": "Back to market signals",
+        "signalsTitle": "Live signals",
+        "changesTitle": "Changes in the last 90 days",
+        "noChanges": "No signal changed in the last 90 days.",
+        "changesTruncated": "This list is cut short at {count, number} changes."
+      },
+      "listing": {
+        "title": "Listing",
+        "newsSource": "Listed on {date}. Source:",
+        "memberSet": "Marked listed on {date} by {name}, {when} (UTC)",
+        "memberCleared": "Marked not listed by {name}, {when} (UTC)",
+        "none": "Not marked as listed",
+        "pendingRefresh": "Updates at the next daily refresh",
+        "markListed": "Mark as listed",
+        "changeDate": "Change listing date",
+        "dialogTitle": "Set the listing date",
+        "dialogDescription": "A listed company has no stalled funding. Signals and the score update at the next daily refresh.",
+        "dateLabel": "Listing date",
+        "dateHint": "The date its shares first traded publicly. Use UTC.",
+        "save": "Save date",
+        "markNotListed": "Mark as not listed",
+        "cancel": "Cancel",
+        "tryAgain": "Try again",
+        "saved": "Listing date saved. Signals and the score update at the next daily refresh.",
+        "errors": {
+          "invalid": "Enter a listing date.",
+          "date_out_of_range": "Enter a date from 1 January 1900 up to today (UTC).",
+          "conflict": "This company changed since you opened it. Its current listing date is shown. Save again to confirm.",
+          "not_found": "This company could not be found.",
+          "unavailable": "The listing date couldn't be saved. Try again in a moment."
+        }
+      },
+      "target": {
+        "untracked": "Not tracked in market signals",
+        "noLive": "No live market signals",
+        "trigger": "Market signals ({count, number})",
+        "sectionTitle": "Market signals for {company}",
+        "unavailableCard": "Market signals couldn't be loaded.",
+        "unavailableTitle": "Market signals couldn't be loaded",
+        "unavailableDescription": "The companies are listed in full. Try again in a moment to see the signals beside them."
       }
     },
     "MailboxConnection": {
