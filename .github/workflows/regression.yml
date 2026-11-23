@@ -180,6 +180,12 @@ jobs:
       - name: Reprovision after LinkedIn control concurrency
         run: pnpm local:setup
 
+      - name: Verify LinkedIn remote control concurrency
+        run: pnpm test:linkedin-remote-control-concurrency-foundation
+
+      - name: Reprovision after LinkedIn remote control concurrency
+        run: pnpm local:setup
+
       - name: Verify Slack decision concurrency
         run: pnpm test:slack-decision-concurrency
 

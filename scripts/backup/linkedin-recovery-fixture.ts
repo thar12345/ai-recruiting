@@ -32,12 +32,17 @@ export interface LinkedInRecoveryExpectation {
   readonly participationId: string;
   readonly importSubjectId: string;
   readonly startSubjectId: string;
+  readonly executionId: string;
 }
 export const linkedInRecoveryRowIncrements: Readonly<Record<string, bigint>> =
   Object.freeze({
-    "app.audit_events": 3n,
+    "app.audit_events": 4n,
     "app.outbox_events": 0n,
     "app.linkedin_control_intents": 1n,
+    "app.linkedin_control_executions": 1n,
+    "app.linkedin_control_execution_intents": 1n,
+    "app.linkedin_control_observations": 2n,
+    "app.linkedin_role_resumes": 1n,
     "app.linkedin_stage_participations": 1n,
     "app.linkedin_delivery_effect_subjects": 2n,
     "app.linkedin_delivery_effect_members": 2n,
@@ -73,7 +78,7 @@ export const linkedInRecoveryRowIncrements: Readonly<Record<string, bigint>> =
     "app.linkedin_admission_observations": 1n,
     "app.linkedin_campaign_stages": 1n,
     "app.linkedin_campaign_stage_effects": 5n,
-    "app.idempotency_records": 1n,
+    "app.idempotency_records": 2n,
     "app.linkedin_inbox_polls": 1n,
     "app.linkedin_message_observations": 2n,
     "app.conversations": 1n,
@@ -152,7 +157,7 @@ const scopes = (f: LinkedInRecoveryFixture) =>
     ["linkedin_campaign_stages", "id", f.stageId, 1],
     ["linkedin_campaign_stage_effects", "stage_id", f.stageId, 5],
     ["sequence_enrollments", "id", f.enrollmentId, 1],
-    ["idempotency_records", "resource_id", f.stageId, 1],
+    ["idempotency_records", "resource_id", f.stageId, 2],
     ["contact_safety_subjects", "company_id", f.companyId, 2],
     ["linkedin_inbox_polls", "enrollment_id", f.enrollmentId, 1],
     ["linkedin_message_observations", "poll_id", f.enrollmentId, 2],
@@ -161,10 +166,17 @@ const scopes = (f: LinkedInRecoveryFixture) =>
     ["linkedin_stage_participations", "stage_id", f.stageId, 1],
     ["linkedin_delivery_effect_subjects", "stage_id", f.stageId, 2],
     ["linkedin_delivery_effect_members", "subject_id", f.stageId, 2],
-    ["audit_events", "correlation_id", f.stageId, 3],
+    ["audit_events", "correlation_id", f.stageId, 4],
     ["outbox_events", "correlation_id", f.stageId, 0],
     ["linkedin_control_intents", "role_id", f.roleId, 1],
+    ["linkedin_role_resumes", "role_id", f.roleId, 1],
+    ["linkedin_control_executions", "role_id", f.roleId, 1],
+    ["linkedin_control_execution_intents", "execution_id", f.roleId, 1],
+    ["linkedin_control_observations", "execution_id", f.roleId, 2],
   ] as const;
+/** The Resume receipt is the only idempotency row not keyed by the stage. */
+const resumeScope = (f: LinkedInRecoveryFixture) =>
+  `linkedin.resume:${f.memberId}:${f.roleId}`;
 async function fingerprint(
   client: Client,
   f: LinkedInRecoveryFixture,
@@ -182,12 +194,19 @@ async function fingerprint(
             ? "poll_id in(select id from app.linkedin_inbox_polls where enrollment_id=$1::uuid)"
             : table === "contact_safety_subjects"
               ? "company_id=$1::uuid and ((subject_kind='person' and subject_key=$2) or (subject_kind='linkedin_url' and subject_key=$3))"
-              : `${column}=$1::uuid`;
+              : table === "linkedin_control_execution_intents" ||
+                  table === "linkedin_control_observations"
+                ? "execution_id in(select id from app.linkedin_control_executions where role_id=$1::uuid)"
+                : table === "idempotency_records"
+                  ? "(resource_id=$1::uuid or scope=$2)"
+                  : `${column}=$1::uuid`;
     const result = await client.query<{ count: string; fingerprint: string }>(
       `select count(*)::text as count,encode(extensions.digest(coalesce(jsonb_agg(to_jsonb(item) order by to_jsonb(item)::text),'[]'::jsonb)::text,'sha256'),'hex') as fingerprint from app.${table} item where ${predicate}`,
       table === "contact_safety_subjects"
         ? [f.companyId, f.personId, `linkedin.com/in/recovery-${f.personId}`]
-        : [table === "outreach_contact_identity_keys" ? f.roleId : id],
+        : table === "idempotency_records"
+          ? [id, resumeScope(f)]
+          : [table === "outreach_contact_identity_keys" ? f.roleId : id],
     );
     const row = result.rows[0];
     requireProof(
@@ -203,7 +222,13 @@ async function fingerprint(
       and stage.version_id=enrollment.linkedin_version_id and stage.sender_context_id=enrollment.linkedin_sender_context_id
       and stage.review_id=enrollment.linkedin_review_id and stage.sender_account_id=enrollment.linkedin_sender_account_id
       and stage.status='unknown' and message.state='unknown' and message.provider_attempted_at is not null
-      and not activation.enabled and activation.generation=2 and activation.pause_kind='manual_pause' and activation.paused_at is not null
+      and activation.enabled and activation.generation=3 and activation.pause_kind is null and activation.paused_at is null
+      and execution.operation='pause_campaign' and execution.stage_id=stage.id and execution.state='observed_paused' and execution.quiescence='unproven'
+      and execution.possible_dispatch_at is not null and execution.acknowledged_at is not null and execution.observed_campaign_status='PAUSED'
+      and execution.claim_token is null and execution.provider_campaign_id=stage.provider_campaign_id and execution.closed_by_resume_id=resume.id
+      and resume.company_id=enrollment.company_id and resume.from_generation=2 and resume.to_generation=3 and resume.actor_member_id=$9::uuid
+      and exists(select 1 from app.linkedin_control_execution_intents link where link.execution_id=execution.id and link.intent_id=control.id)
+      and (select count(*) from app.linkedin_control_observations observation where observation.execution_id=execution.id and observation.kind in ('acknowledged','readback'))=2
       and control.kind='pause' and control.cause='manual_pause' and control.company_id=enrollment.company_id
       and control.target_json->>'type'='stage' and control.target_json->>'stageId'=stage.id::text
       and control.target_json->>'providerCampaignId'=stage.provider_campaign_id
@@ -250,6 +275,8 @@ async function fingerprint(
      join app.linkedin_delivery_effect_subjects started on started.stage_id=stage.id and started.operation='start' 
      join app.linkedin_role_activations activation on activation.role_id=stage.role_id
      join app.linkedin_control_intents control on control.role_id=stage.role_id
+     join app.linkedin_control_executions execution on execution.role_id=stage.role_id
+     join app.linkedin_role_resumes resume on resume.role_id=stage.role_id
      where state.campaign_id=$1::uuid`,
     [
       f.campaignId,
@@ -260,6 +287,7 @@ async function fingerprint(
       f.enrollmentId,
       f.stageId,
       f.invitationId,
+      f.memberId,
     ],
   );
   requireProof(
@@ -547,12 +575,114 @@ export async function seedLinkedInRecoveryFixture(
     [f.roleId, `recovery:${f.roleId}`, f.stageId],
   );
   requireProof(controls.rows[0]?.created === 1);
+  const executionId = await seedRemoteControlRecoveryEvidence(client, f);
   return {
     fixture: f,
     fingerprint: await fingerprint(client, f),
     pollId,
     ...ledger,
+    executionId,
   };
+}
+/** Drives the Role pause through the fenced worker doors to an observed pause,
+ * then an explicit reviewed Resume. The lease is installed for this Role only,
+ * so the drill never runs the global claim door over unrelated work, and no
+ * provider is called. Caller already holds the Role advisory lock. */
+async function seedRemoteControlRecoveryEvidence(
+  client: Client,
+  f: LinkedInRecoveryFixture,
+): Promise<string> {
+  const materialized = await client.query<{ created: number }>(
+    "select private.materialize_linkedin_control_executions($1) as created",
+    [f.roleId],
+  );
+  requireProof(materialized.rows[0]?.created === 1);
+  const claimToken = randomUUID();
+  const claimed = await client.query<{ id: string }>(
+    "with leased as (update app.linkedin_control_executions set state='claimed',claim_token=$2,claim_generation=1,lease_expires_at=pg_catalog.transaction_timestamp()+interval '5 minutes',attempts=1,revision=revision+1 where role_id=$1 and operation='pause_campaign' and state='requested' returning id) select id::text as id from leased",
+    [f.roleId, claimToken],
+  );
+  const executionId = claimed.rows[0]?.id;
+  requireProof(claimed.rows.length === 1 && executionId !== undefined);
+  if (executionId === undefined)
+    throw new Error("Synthetic LinkedIn remote control recovery failed.");
+  await client.query("set local role provena_worker");
+  const fenced = async (
+    sql: string,
+    extra: readonly unknown[],
+    state: string,
+  ) => {
+    const result = await client.query<{
+      result: { outcome: string; state: string };
+    }>(sql, [executionId, claimToken, 1, ...extra]);
+    requireProof(
+      result.rows[0]?.result.outcome === "recorded" &&
+        result.rows[0].result.state === state,
+    );
+  };
+  await fenced(
+    "select private.mark_linkedin_control_dispatching($1,$2,$3) as result",
+    [],
+    "dispatching",
+  );
+  await fenced(
+    "select private.record_linkedin_control_result($1,$2,$3,$4::jsonb) as result",
+    [JSON.stringify({ kind: "acknowledged" })],
+    "acknowledged",
+  );
+  await fenced(
+    "select private.record_linkedin_control_result($1,$2,$3,$4::jsonb) as result",
+    [
+      JSON.stringify({
+        kind: "readback",
+        campaignStatus: "PAUSED",
+        leadStatus: null,
+        providerMemberId: null,
+      }),
+    ],
+    "observed_paused",
+  );
+  await client.query("reset role");
+  const member = await client.query<{ auth: string }>(
+    "select auth_user_id::text as auth from app.members where id=$1 and status='active'",
+    [f.memberId],
+  );
+  const auth = member.rows[0]?.auth;
+  requireProof(member.rows.length === 1 && auth !== undefined);
+  await client.query("set local role provena_web");
+  const view = await client.query<{
+    result: { outcome: string; reviewFingerprint: string };
+  }>("select private.load_linkedin_control_executions($1,$2,$3,$4) as result", [
+    f.memberId,
+    auth,
+    f.companyId,
+    f.roleId,
+  ]);
+  const reviewed = view.rows[0]?.result;
+  requireProof(
+    reviewed?.outcome === "loaded" &&
+      /^[0-9a-f]{64}$/u.test(reviewed.reviewFingerprint),
+  );
+  const resumed = await client.query<{
+    result: { outcome: string; generation: number };
+  }>("select private.resume_linkedin_role($1,$2,$3::jsonb) as result", [
+    f.memberId,
+    auth,
+    JSON.stringify({
+      companyId: f.companyId,
+      roleId: f.roleId,
+      expectedGeneration: 2,
+      reviewFingerprint: reviewed?.reviewFingerprint,
+      idempotencyKey: randomUUID(),
+      correlationId: f.stageId,
+    }),
+  ]);
+  await client.query("reset role");
+  requireProof(
+    resumed.rows[0]?.result.outcome === "resumed" &&
+      resumed.rows[0].result.generation === 3,
+  );
+  return executionId;
 }
 async function seedDeliveryRecoveryEvidence(
   client: Client,
@@ -901,6 +1031,30 @@ export async function verifyLinkedInRecoveryFixture(
       f.roleId,
       "55000",
     );
+    await requireImmutable(
+      client,
+      "update app.linkedin_control_executions set possible_dispatch_at=null,revision=revision+1 where id=$1",
+      expected.executionId,
+      "55000",
+    );
+    await requireImmutable(
+      client,
+      "update app.linkedin_control_observations set reason_code='replayed' where execution_id=$1",
+      expected.executionId,
+      "55000",
+    );
+    await requireImmutable(
+      client,
+      "delete from app.linkedin_control_execution_intents where execution_id=$1",
+      expected.executionId,
+      "55000",
+    );
+    await requireImmutable(
+      client,
+      "delete from app.linkedin_role_resumes where role_id=$1",
+      f.roleId,
+      "55000",
+    );
     await client.query("set local role provena_worker");
     const release = await client.query<{ result: { outcome: string } }>(
       "select private.release_linkedin_pre_contact_reservation($1) as result",
@@ -1017,12 +1171,25 @@ export async function cleanLinkedInRecoveryFixture(
     "delete from app.outreach_contact_identity_keys where contact_history_id in(select id from app.outreach_contact_history where role_id=$1)",
     [f.roleId],
   );
+  for (const table of [
+    "linkedin_control_observations",
+    "linkedin_control_execution_intents",
+  ])
+    await client.query(
+      `delete from app.${table} where execution_id in(select id from app.linkedin_control_executions where role_id=$1)`,
+      [f.roleId],
+    );
+  await client.query("delete from app.idempotency_records where scope=$1", [
+    resumeScope(f),
+  ]);
   for (const [table, column, id] of scopes(f).toReversed()) {
     if (
       table === "outreach_contact_identity_keys" ||
       table === "contact_safety_subjects" ||
       table === "linkedin_message_observations" ||
-      table === "linkedin_delivery_effect_members"
+      table === "linkedin_delivery_effect_members" ||
+      table === "linkedin_control_observations" ||
+      table === "linkedin_control_execution_intents"
     )
       continue;
     await client.query(`delete from app.${table} where ${column}=$1::uuid`, [

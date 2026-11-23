@@ -40,6 +40,7 @@ vi.mock("@/features/outreach/linkedin-control-data", () => ({
 }));
 vi.mock("@/features/outreach/components/linkedin-controls", () => ({
   LinkedInRoleControls: () => null,
+  LinkedInEnrollmentControlStates: () => null,
 }));
 
 vi.mock("@/features/outreach/client-linkedin-data", () => ({
@@ -156,7 +157,10 @@ describe("Role Outreach route", () => {
     });
     const section = result.props.members.props.children;
     expect(section.props.refreshSending).toBe(true);
-    const card = await section.type(section.props);
+    expect(section.props.linkedinControlItems).toEqual([]);
+    const states = await section.type(section.props);
+    expect(states.props.items).toEqual([]);
+    const card = states.props.children;
     expect(card.props).toMatchObject({
       data: { status: "unavailable" },
       refreshSending: true,

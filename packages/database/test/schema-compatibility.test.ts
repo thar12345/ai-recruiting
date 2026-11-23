@@ -742,10 +742,13 @@ describe("schema compatibility", () => {
     // its worker minimum moves while the web and ledger floor remain compatible.
     // Local control doors add web and worker contracts; existing parent
     // signatures and restrictive rollback retain the ledger runtime floor.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122202653");
+    // Remote control execution adds worker claim/record doors and web read and
+    // Resume doors; both runtimes call them, so both minimums move, while the
+    // additive tables and same-shape subject registration keep the ledger floor.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123005603");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122202653");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122202653");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123005603");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123005603");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

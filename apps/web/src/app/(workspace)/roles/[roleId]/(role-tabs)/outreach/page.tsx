@@ -3,8 +3,15 @@ import {
   clientLinkedInConnectionAvailable,
 } from "@/features/outreach/client-linkedin-data";
 import { ClientLinkedInSetupCard } from "@/features/outreach/components/client-linkedin-setup-card";
-import { LinkedInRoleControls } from "@/features/outreach/components/linkedin-controls";
+import {
+  LinkedInEnrollmentControlStates,
+  LinkedInRoleControls,
+} from "@/features/outreach/components/linkedin-controls";
 import { loadLinkedInControlData } from "@/features/outreach/linkedin-control-data";
+import {
+  linkedInEnrollmentControlItems,
+  type LinkedInControlExecutionItem,
+} from "@/features/outreach/linkedin-control-view";
 import { loadLinkedInSequenceData } from "@/features/outreach/linkedin-sequence-data";
 import { loadClientMailboxesData } from "@/features/outreach/client-mailbox-data";
 import { loadCampaignSequenceData } from "@/features/outreach/sequence-data";
@@ -25,20 +32,24 @@ async function MembersSection({
   gate,
   refreshSending,
   triageUnmatchedHref,
+  linkedinControlItems,
 }: {
   roleId: string;
   page: number;
   gate: MembersGate;
   refreshSending: boolean;
   triageUnmatchedHref: Route | null;
+  linkedinControlItems: readonly LinkedInControlExecutionItem[];
 }) {
   return (
-    <MembersCard
-      data={await loadMembersData(roleId, page)}
-      gate={gate}
-      refreshSending={refreshSending}
-      triageUnmatchedHref={triageUnmatchedHref}
-    />
+    <LinkedInEnrollmentControlStates items={linkedinControlItems}>
+      <MembersCard
+        data={await loadMembersData(roleId, page)}
+        gate={gate}
+        refreshSending={refreshSending}
+        triageUnmatchedHref={triageUnmatchedHref}
+      />
+    </LinkedInEnrollmentControlStates>
   );
 }
 
@@ -130,6 +141,9 @@ export default async function RoleOutreachPage(
             page={parseMembersPage(searchParams.membersPage)}
             gate={toMembersGate(sequence)}
             refreshSending={refreshSending}
+            linkedinControlItems={linkedInEnrollmentControlItems(
+              linkedinControls,
+            )}
             triageUnmatchedHref={
               triageInboxEnabled()
                 ? triageHref({

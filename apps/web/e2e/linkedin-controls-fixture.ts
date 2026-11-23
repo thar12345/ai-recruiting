@@ -173,3 +173,85 @@ export async function stopSyntheticLinkedInMember(
     z.object({ outcome: z.literal("stopped") }).parse(result.rows[0]?.result);
   });
 }
+
+const controlFence = z.object({
+  executionId: z.uuid(),
+  claimToken: z.string().min(1),
+  claimGeneration: z.number().int(),
+});
+export type LinkedInControlFence = z.infer<typeof controlFence>;
+const controlClaim = controlFence.extend({
+  operation: z.enum(["pause_campaign", "stop_lead"]),
+  roleId: z.uuid(),
+});
+
+/**
+ * Stands in for the dark HeyReach processor: it claims this role's remote
+ * control executions through the worker door, so the browser sees the states
+ * the processor would record without any provider call. Executions of other
+ * fixtures that the same claim returns are left to their lease.
+ */
+export async function claimLinkedInControlExecutions(roleId: string) {
+  const fences = new Map<
+    "pause_campaign" | "stop_lead",
+    LinkedInControlFence
+  >();
+  // The worker door claims at most 10 per call; other fixtures' due work may
+  // be claimed first and is left to its lease.
+  for (let attempt = 0; attempt < 10 && fences.size < 2; attempt += 1) {
+    const claims = await withClient(true, async (client) => {
+      const result = await client.query<{ result: unknown }>(
+        "select private.claim_linkedin_control_executions($1,$2,$3) as result",
+        [10, randomUUID(), 300],
+      );
+      return z
+        .object({
+          outcome: z.literal("claimed"),
+          claims: z.array(controlClaim),
+        })
+        .parse(result.rows[0]?.result).claims;
+    });
+    for (const claim of claims)
+      if (claim.roleId === roleId && !fences.has(claim.operation))
+        fences.set(claim.operation, controlFence.parse(claim));
+  }
+  const pause = fences.get("pause_campaign");
+  const stop = fences.get("stop_lead");
+  if (!pause || !stop)
+    throw new Error("The role's LinkedIn control executions were not claimed.");
+  return { pause, stop };
+}
+
+export async function recordLinkedInControlStep(
+  fence: LinkedInControlFence,
+  step: "dispatching" | Readonly<Record<string, unknown>>,
+) {
+  await withClient(true, async (client) => {
+    const result =
+      step === "dispatching"
+        ? await client.query<{ result: unknown }>(
+            "select private.mark_linkedin_control_dispatching($1,$2,$3) as result",
+            [fence.executionId, fence.claimToken, fence.claimGeneration],
+          )
+        : await client.query<{ result: unknown }>(
+            "select private.record_linkedin_control_result($1,$2,$3,$4::jsonb) as result",
+            [
+              fence.executionId,
+              fence.claimToken,
+              fence.claimGeneration,
+              JSON.stringify(step),
+            ],
+          );
+    z.object({ outcome: z.literal("recorded") }).parse(result.rows[0]?.result);
+  });
+}
+
+export async function readLinkedInResumeReceipts(roleId: string) {
+  return withClient(false, async (client) => {
+    const result = await client.query<{ count: string }>(
+      "select count(*)::text as count from app.linkedin_role_resumes where role_id=$1",
+      [roleId],
+    );
+    return Number(result.rows[0]?.count);
+  });
+}

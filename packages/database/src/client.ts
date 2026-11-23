@@ -1,9 +1,13 @@
 import { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
+import { createLinkedInRemoteControlsRepository } from "./linkedin-remote-controls-repository.ts";
 import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
 import { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
 import { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
 import type {
   LinkedInControlsPort,
+  LinkedInControlSpecificationPort,
+  LinkedInRemoteControlReadPort,
+  LinkedInRemoteControlStorePort,
   LinkedInDeliveryLedgerPort,
   LinkedInInboxStore,
   LinkedInMembersPort,
@@ -472,6 +476,9 @@ export interface Database
     LinkedInInboxStore,
     LinkedInDeliveryLedgerPort,
     LinkedInControlsPort,
+    LinkedInRemoteControlStorePort,
+    LinkedInControlSpecificationPort,
+    LinkedInRemoteControlReadPort,
     SourcingAnalysisPort,
     SourcingWorkspacePort,
     RoleActivationPort,
@@ -995,6 +1002,10 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const linkedInControls = createLinkedInControlsRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInRemoteControls = createLinkedInRemoteControlsRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4052,6 +4063,56 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return linkedInControls.loadLinkedInControlIntents(...args);
+    },
+    claimLinkedInControlExecutions: async (
+      ...args: Parameters<
+        LinkedInRemoteControlStorePort["claimLinkedInControlExecutions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.claimLinkedInControlExecutions(...args);
+    },
+    markLinkedInControlDispatching: async (
+      ...args: Parameters<
+        LinkedInRemoteControlStorePort["markLinkedInControlDispatching"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.markLinkedInControlDispatching(...args);
+    },
+    recordLinkedInControlResult: async (
+      ...args: Parameters<
+        LinkedInRemoteControlStorePort["recordLinkedInControlResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.recordLinkedInControlResult(...args);
+    },
+    loadLinkedInControlSpecification: async (
+      ...args: Parameters<
+        LinkedInControlSpecificationPort["loadLinkedInControlSpecification"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.loadLinkedInControlSpecification(...args);
+    },
+    loadLinkedInControlExecutions: async (
+      ...args: Parameters<
+        LinkedInRemoteControlReadPort["loadLinkedInControlExecutions"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.loadLinkedInControlExecutions(...args);
+    },
+    resumeLinkedInRole: async (
+      ...args: Parameters<LinkedInRemoteControlReadPort["resumeLinkedInRole"]>
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInRemoteControls.resumeLinkedInRole(...args);
     },
     ensureLinkedInStageParticipation: async (
       ...args: Parameters<

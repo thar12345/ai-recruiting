@@ -7,6 +7,8 @@ and inactive campaign resources through typed adapters. Scoped managed-thread
 capture is described in [linkedin-inbox.md](linkedin-inbox.md). Original stage participation and
 restrictive effect history are described in [linkedin-delivery-ledger.md](linkedin-delivery-ledger.md). Local cessation and requested
 negative targets are described in [linkedin-controls.md](linkedin-controls.md).
+HeyReach Pause and Stop execution and the reviewed Resume are described in
+[linkedin-remote-controls.md](linkedin-remote-controls.md).
 
 Publication and enrichment are described in
 [outreach-and-sending.md](outreach-and-sending.md). Provider-effect leases and
@@ -27,7 +29,7 @@ outbox delivery are described in [background-jobs.md](background-jobs.md).
 | Account adapter                     | `packages/integrations/src/heyreach/connection.ts`        |
 | Campaign adapter                    | `packages/integrations/src/heyreach/campaigns.ts`         |
 | Delivery contract                   | `packages/application/src/heyreach-delivery-port.ts`      |
-| Uncomposed delivery adapter         | `packages/integrations/src/heyreach/delivery.ts`          |
+| Delivery adapter                    | `packages/integrations/src/heyreach/delivery.ts`          |
 | Admission and stage-request workers | `apps/workflows/src/inngest/admit-linkedin-candidates.ts` |
 | Preparation worker                  | `apps/workflows/src/inngest/prepare-linkedin-stage.ts`    |
 
@@ -209,17 +211,19 @@ alive. No per-candidate request or second refresh timer is introduced.
 
 ## Gates and authority
 
-| Gate or rule                                | Scope                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------- |
-| `HEYREACH_API_KEY`, `HEYREACH_WORKSPACE_ID` | Server-only credential and trusted matching workspace.                          |
-| `HEYREACH_CONNECTION_ENABLED`               | Exact-`1` permission for login, PIN and reconnect mutations.                    |
-| `HEYREACH_PREPARATION_ENABLED`              | Separate workflows-only exact-`1` permission for inactive resource preparation. |
-| Member identity and Role scope              | Required for authoring, review, invitation management and activation.           |
-| SQL admission and effect fences             | Rechecked after every asynchronous boundary.                                    |
+| Gate or rule                                | Scope                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `HEYREACH_API_KEY`, `HEYREACH_WORKSPACE_ID` | Server-only credential and trusted matching workspace.                                  |
+| `HEYREACH_CONNECTION_ENABLED`               | Exact-`1` permission for login, PIN and reconnect mutations.                            |
+| `HEYREACH_PREPARATION_ENABLED`              | Separate workflows-only exact-`1` permission for inactive resource preparation.         |
+| `HEYREACH_CONTROLS_ENABLED`                 | Separate workflows-only exact-`1` permission for remote Pause, Stop and their readback. |
+| Member identity and Role scope              | Required for authoring, review, invitation management and activation.                   |
+| SQL admission and effect fences             | Rechecked after every asynchronous boundary.                                            |
 
 Provider-free environments blank credentials, workspace and gates. Disabling
 login mutations still permits scoped health readback. Disabling preparation
-leaves durable stage work queued. The configured key is resolved only for its
+leaves durable stage work queued. Disabling controls leaves retained pause and
+Stop intents unexecuted. The configured key is resolved only for its
 trusted workspace and never follows a browser-supplied workspace selection.
 
 ## Web surface

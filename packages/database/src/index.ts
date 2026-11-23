@@ -469,3 +469,7 @@ export { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
 export { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
 
 export { createLinkedInControlsRepository } from "./linkedin-controls-repository.ts";
+export {
+  createLinkedInRemoteControlsRepository,
+  type LinkedInRemoteControlsRepository,
+} from "./linkedin-remote-controls-repository.ts";

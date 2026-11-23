@@ -234,3 +234,4 @@ export { FakeMailboxOAuth } from "./mailbox-oauth-fake.ts";
 export { FakeHeyReachCampaigns } from "./heyreach-campaign-fake.ts";
 export { FakeHeyReachInbox } from "./heyreach-inbox-fake.ts";
 export { FakeHeyReachDelivery } from "./heyreach-delivery-fake.ts";
+export { FakeLinkedInRemoteControlStore } from "./linkedin-remote-control-store-fake.ts";
