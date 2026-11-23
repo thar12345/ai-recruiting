@@ -35,18 +35,6 @@ export function daysBetweenTexts(from: string, to: string): number | null {
   return calendarDayNumber(end) - calendarDayNumber(start);
 }
 
-/** The day `days` after `value` (before when negative), as `YYYY-MM-DD`. */
-export function addDaysToText(value: string, days: number): string | null {
-  const day = parseCalendarDay(value);
-  if (day === null) return null;
-  const moved = new Date((calendarDayNumber(day) + days) * millisecondsPerDay);
-  return formatCalendarDay({
-    day: moved.getUTCDate(),
-    month: moved.getUTCMonth() + 1,
-    year: moved.getUTCFullYear(),
-  });
-}
-
 /** Floor division of integers, exact within the safe integer range. */
 export function floorDivide(numerator: number, denominator: number): number {
   let quotient = Math.floor(numerator / denominator);

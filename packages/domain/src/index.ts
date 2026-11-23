@@ -1275,11 +1275,6 @@ export {
   type MarketSignalStrength,
 } from "./market-signals/signal-kinds.ts";
 export {
-  addDaysToText,
-  daysBetweenTexts,
-  parseCalendarDay,
-} from "./market-signals/signal-days.ts";
-export {
   candidacyOrigins,
   isCandidacyOrigin,
   type CandidacyOrigin,
