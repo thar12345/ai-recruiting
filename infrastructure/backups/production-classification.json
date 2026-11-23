@@ -442,6 +442,14 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_signal_changes",
+      "disposition": "exported"
+    },
+    {
+      "name": "app.market_signals",
+      "disposition": "exported"
+    },
+    {
       "name": "app.members",
       "disposition": "exported"
     },

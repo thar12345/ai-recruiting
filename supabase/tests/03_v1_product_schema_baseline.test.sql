@@ -119,6 +119,8 @@ values
   ('market_headcount_backfill_requests'),
   ('market_refresh_runs'),
   ('market_refresh_spend_reservations'),
+  ('market_signal_changes'),
+  ('market_signals'),
   ('members'),
   ('message_delivery_events'),
   ('message_draft_jobs'),

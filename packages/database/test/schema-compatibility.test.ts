@@ -933,9 +933,21 @@ describe("schema compatibility", () => {
     // the worker's readiness instead of the first company's claim. The web build calls
     // none of them, so its minimum stays, and so does the ledger floor: no door,
     // column or check a deployed build uses was dropped, re-signed or tightened.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123020601");
+    // The market signals add two tables, a policy column with a default and a shape
+    // check that no deployed reader selects by name, three nullable columns on the market
+    // companies, and seven functions nothing deployed calls. The openness check on the
+    // market companies widens from two columns null together to four, and no deployed
+    // build writes an openness column (the dormancy pass only reads the score), so no
+    // row a deployed writer can produce is refused. Nothing is dropped, renamed,
+    // re-signed or tightened for a deployed writer, so the ledger floor and the web
+    // minimum stay. The function that calls the two new doors ships now: a worker that
+    // runs the daily recompute or the recompute after a recorded snapshot calls them,
+    // and they exist from that migration on, so only the worker minimum moves to it. A
+    // database older than that head would fail the worker's readiness instead of the
+    // first company's recompute. The web build calls neither door, so its minimum stays.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123043434");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123020601");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123043434");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
