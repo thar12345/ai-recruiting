@@ -187,6 +187,7 @@ jobs:
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
@@ -1645,6 +1646,7 @@ jobs:
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
@@ -1699,6 +1701,7 @@ jobs:
             --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
             --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
             --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
+            --env="HEYREACH_MANUAL_REPLY_ENABLED=${HEYREACH_MANUAL_REPLY_ENABLED}" \
             --env="HEYREACH_PREPARATION_ENABLED=${HEYREACH_PREPARATION_ENABLED}" \
             --env="HEYREACH_INBOX_ENABLED=${HEYREACH_INBOX_ENABLED}" \
             --env="HEYREACH_CONTROLS_ENABLED=${HEYREACH_CONTROLS_ENABLED}" \
@@ -1838,7 +1841,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 71 and
+            .function_count == 73 and
             .has_event_key == true and
             .has_signing_key == true and
             .mode == "cloud"
@@ -2030,7 +2033,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 71 and
+              .function_count == 73 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -2169,7 +2172,7 @@ jobs:
                 --arg app_version "${APP_VERSION}" \
                 --arg url "${canonical_url}" '
                 .data.id == "provena-workflows" and
-                .data.functionCount == 71 and
+                .data.functionCount == 73 and
                 (.data.isArchived // false) == false and
                 .data.latestSync.appVersion == $app_version and
                 .data.latestSync.url == $url and
@@ -2195,9 +2198,9 @@ jobs:
               --max-time 30 \
               --header "Authorization: Bearer ${INNGEST_API_KEY}" \
               --output "${functions_file}" \
-              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=71" && \
+              "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=73" && \
               jq --exit-status '
-                (.data | length) == 71 and
+                (.data | length) == 73 and
                 all(.data[]; .app.id == "provena-workflows") and
                 all(.data[]; .slug == .id) and
                 all(.data[]; (.isArchived // false) == false) and
@@ -2269,9 +2272,11 @@ jobs:
               "rescore-sourcing-run-v1-failure",
               "respond-sourcing-chat-v1",
               "respond-sourcing-chat-v1-failure",
+              "send-linkedin-reply-v1",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
               "stop-enrollment-v1",
+              "sweep-linkedin-replies-v1",
               "sync-slack-threads-v1",
               "update-submission-card-v1"
                 ] and
@@ -2342,9 +2347,11 @@ jobs:
               ["rescore-sourcing-run-v1-failure", 1],
               ["respond-sourcing-chat-v1", 1],
               ["respond-sourcing-chat-v1-failure", 1],
+              ["send-linkedin-reply-v1", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
               ["stop-enrollment-v1", 2],
+              ["sweep-linkedin-replies-v1", 1],
               ["sync-slack-threads-v1", 1],
               ["update-submission-card-v1", 1]
                 ] and
@@ -2447,6 +2454,7 @@ jobs:
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.SENTRY_WEB_DSN }}
@@ -2491,6 +2499,7 @@ jobs:
             --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
             --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
             --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
+            --env="HEYREACH_MANUAL_REPLY_ENABLED=${HEYREACH_MANUAL_REPLY_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="NEXT_PUBLIC_APP_ENV=staging" \

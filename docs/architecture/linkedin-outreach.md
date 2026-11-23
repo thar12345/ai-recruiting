@@ -222,6 +222,7 @@ alive. No per-candidate request or second refresh timer is introduced.
 | `HEYREACH_CONNECTION_ENABLED`               | Exact-`1` permission for login, PIN and reconnect mutations.                            |
 | `HEYREACH_PREPARATION_ENABLED`              | Separate workflows-only exact-`1` permission for inactive resource preparation.         |
 | `HEYREACH_CONTROLS_ENABLED`                 | Separate workflows-only exact-`1` permission for remote Pause, Stop and their readback. |
+| `HEYREACH_MANUAL_REPLY_ENABLED`             | Web and workflows exact-`1` permission for manual LinkedIn replies from Triage.         |
 | Member identity and Role scope              | Required for authoring, review, invitation management and activation.                   |
 | SQL admission and effect fences             | Rechecked after every asynchronous boundary.                                            |
 
@@ -239,6 +240,24 @@ an exclusion reason or managed enrollment identity independently of enrichment.
 The public route under `apps/web/src/app/connect/linkedin/` requires its token
 capability and applies no-store, no-referrer and noindex protections. GET loads
 status. Server actions admit each synchronous provider operation.
+
+## Manual replies from Triage
+
+A CPL's LinkedIn reply is persisted in `app.linkedin_triage_replies` before any
+provider call and is sent by `send-linkedin-reply-v1` through
+`createHeyReachReplySender` (`packages/integrations/src/heyreach/inbox.ts`), the
+only HeyReach mutation the reply worker can reach. It posts
+`inbox/SendMessage` into the existing provider conversation from the original
+sender account frozen on the reply, never a replacement account. The worker
+claims the reply, reruns admission while durably marking possible dispatch,
+calls HeyReach once as the `heyreach_linkedin_reply` provider effect, then
+records the outcome and makes the inbox poll due. An empty 2xx is only
+`accepted`; the inbox echo confirms it. A definite 4xx settles `failed`, and a
+5xx, 408, 425, timeout, network failure or malformed 2xx settles `unknown`. No
+outcome is retried as a second send: a lapsed claim after the mark settles
+`unknown`. `sweep-linkedin-replies-v1` runs the provider-free settlement every
+five minutes and redelivers due queued replies only while the gate is on. The
+database authority stub refuses every dispatch until PRO-616 replaces it.
 
 ## Background functions
 

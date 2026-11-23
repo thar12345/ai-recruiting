@@ -626,6 +626,7 @@ model candidacies {
   feedback_events                                                                      feedback_events[]
   import_rows                                                                          import_rows[]
   linkedin_inbox_polls                                                                 linkedin_inbox_polls[]
+  linkedin_triage_replies                                                              linkedin_triage_replies[]
   local_outreach_acceptance_recipients                                                 local_outreach_acceptance_recipients[]
   message_draft_jobs                                                                   message_draft_jobs[]
   message_drafts                                                                       message_drafts[]
@@ -775,6 +776,7 @@ model companies {
   linkedin_campaign_stages                                                                  linkedin_campaign_stages[]
   linkedin_company_workspaces                                                               linkedin_company_workspaces?
   linkedin_inbox_polls                                                                      linkedin_inbox_polls[]
+  linkedin_triage_replies                                                                   linkedin_triage_replies[]
   local_outreach_acceptance_runs                                                            local_outreach_acceptance_runs[]
   message_drafts                                                                            message_drafts[]
   messages                                                                                  messages[]
@@ -1119,6 +1121,7 @@ model conversations {
   interested_reply_notifications                                                               interested_reply_notifications?
   linkedin_inbound_dispositions                                                                linkedin_inbound_dispositions[]
   linkedin_inbox_polls                                                                         linkedin_inbox_polls[]
+  linkedin_triage_replies                                                                      linkedin_triage_replies[]
   message_drafts                                                                               message_drafts[]
   messages_messages_conversation_id_channel_provider_connection_idToconversations              messages[]                      @relation("messages_conversation_id_channel_provider_connection_idToconversations")
   messages_messages_conversation_id_company_id_role_id_candidacy_idToconversations             messages[]                      @relation("messages_conversation_id_company_id_role_id_candidacy_idToconversations")
@@ -2008,6 +2011,7 @@ model members {
   linkedin_sender_incidents_linkedin_sender_incidents_owner_member_idTomembers            linkedin_sender_incidents[]                 @relation("linkedin_sender_incidents_owner_member_idTomembers")
   linkedin_sequence_reviews                                                               linkedin_sequence_reviews[]
   linkedin_sequence_versions                                                              linkedin_sequence_versions[]
+  linkedin_triage_replies                                                                 linkedin_triage_replies[]
   local_outreach_acceptance_runs                                                          local_outreach_acceptance_runs[]
   members_members_added_by_member_idTomembers                                             members?                                    @relation("members_added_by_member_idTomembers", fields: [added_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   other_members_members_added_by_member_idTomembers                                       members[]                                   @relation("members_added_by_member_idTomembers")
@@ -2227,6 +2231,7 @@ model messages {
   linkedin_inbound_dispositions                                                                              linkedin_inbound_dispositions?
   linkedin_message_observations                                                                              linkedin_message_observations[]
   linkedin_reply_quarantine_resolutions                                                                      linkedin_reply_quarantine_resolutions?
+  linkedin_triage_replies                                                                                    linkedin_triage_replies?
   message_delivery_events                                                                                    message_delivery_events[]
   message_drafts                                                                                             message_drafts[]
   message_participants                                                                                       message_participants[]
@@ -2363,6 +2368,7 @@ model outbox_events {
   enrichment_work_items          enrichment_work_items[]
   enrollment_control_transitions enrollment_control_transitions[]
   job_runs                       job_runs[]
+  linkedin_triage_replies        linkedin_triage_replies?
   provider_campaign_transitions  provider_campaign_transitions[]
   reply_classification_handoffs  reply_classification_handoffs[]  @relation("reply_handoff_current_outbox")
   reply_handoff_dispatches       reply_handoff_dispatches?        @relation("reply_handoff_dispatch_outbox")
@@ -2516,6 +2522,7 @@ model provider_connections {
   linkedin_inbox_polls                                                                      linkedin_inbox_polls[]
   linkedin_message_observations                                                             linkedin_message_observations[]
   linkedin_stage_participations                                                             linkedin_stage_participations[]
+  linkedin_triage_replies                                                                   linkedin_triage_replies[]
   message_delivery_events                                                                   message_delivery_events[]
   message_revisions                                                                         message_revisions[]
   messages_messages_provider_connection_idToprovider_connections                            messages[]                                   @relation("messages_provider_connection_idToprovider_connections")
@@ -3025,6 +3032,7 @@ model roles {
   linkedin_role_resumes                                                                  linkedin_role_resumes[]
   linkedin_role_senders                                                                  linkedin_role_senders?
   linkedin_stage_participations                                                          linkedin_stage_participations[]
+  linkedin_triage_replies                                                                linkedin_triage_replies[]
   local_outreach_acceptance_runs                                                         local_outreach_acceptance_runs[]
   message_draft_jobs                                                                     message_draft_jobs[]
   message_drafts                                                                         message_drafts[]
@@ -5891,6 +5899,7 @@ model linkedin_physical_senders {
   linkedin_sender_accounts       linkedin_sender_accounts[]
   linkedin_sender_profile_owners linkedin_sender_profile_owners[]
   linkedin_stage_participations  linkedin_stage_participations[]
+  linkedin_triage_replies        linkedin_triage_replies[]
 
   @@schema("app")
 }
@@ -5921,6 +5930,7 @@ model linkedin_sender_accounts {
   linkedin_company_workspaces   linkedin_company_workspaces     @relation(fields: [company_id, provider_connection_id], references: [company_id, provider_connection_id], onUpdate: NoAction, map: "linkedin_sender_accounts_workspace_fkey")
   linkedin_sender_incidents     linkedin_sender_incidents?
   linkedin_stage_participations linkedin_stage_participations[]
+  linkedin_triage_replies       linkedin_triage_replies[]
   sequence_enrollments          sequence_enrollments[]
 
   @@unique([id, company_id], map: "linkedin_sender_accounts_id_company_key")
@@ -6283,6 +6293,7 @@ model linkedin_inbox_polls {
   roles                         roles                           @relation(fields: [role_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_inbox_polls_role_fkey")
   linkedin_physical_senders     linkedin_physical_senders       @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_inbox_polls_sender_fkey")
   linkedin_message_observations linkedin_message_observations[]
+  linkedin_triage_replies       linkedin_triage_replies[]
 
   @@index([next_poll_at, last_started_at, id], map: "linkedin_inbox_polls_due_idx")
   @@index([provider_account_id, profile_url, history_start_at], map: "linkedin_inbox_polls_identity_idx")
@@ -6310,6 +6321,7 @@ model linkedin_message_observations {
   provider_connections          provider_connections           @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_message_observations_connection_fkey")
   messages                      messages?                      @relation(fields: [message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_message_observations_message_fkey")
   linkedin_inbox_polls          linkedin_inbox_polls           @relation(fields: [poll_id], references: [id], onUpdate: NoAction, map: "linkedin_message_observations_poll_fkey")
+  linkedin_triage_replies       linkedin_triage_replies?
 
   @@unique([provider_connection_id, identity_sha256], map: "linkedin_message_observations_identity_key")
   @@index([first_received_at, id], map: "linkedin_message_observations_received_idx")
@@ -6410,6 +6422,64 @@ model linkedin_stage_participations {
 
   @@unique([stage_id, enrollment_id], map: "linkedin_stage_participations_binding_key")
   @@index([role_id, enrollment_id, id], map: "linkedin_stage_participations_role_idx")
+  @@schema("app")
+}
+
+model linkedin_triage_replies {
+  id                            String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  company_id                    String                         @db.Uuid
+  role_id                       String                         @db.Uuid
+  candidacy_id                  String                         @db.Uuid
+  person_id                     String                         @db.Uuid
+  conversation_id               String                         @db.Uuid
+  poll_id                       String                         @db.Uuid
+  sender_account_id             String                         @db.Uuid
+  physical_sender_id            String                         @db.Uuid
+  provider_connection_id        String                         @db.Uuid
+  provider_workspace_id         String
+  provider_account_id           String
+  provider_conversation_id      String
+  body_text                     String
+  expected_latest_message_id    String?                        @db.Uuid
+  author_member_id              String                         @db.Uuid
+  idempotency_key               String                         @db.Uuid
+  outbox_event_id               String                         @unique(map: "linkedin_triage_replies_outbox_event_key") @db.Uuid
+  correlation_id                String                         @db.Uuid
+  created_at                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  state                         String                         @default("queued")
+  refusal_code                  String?
+  failure_code                  String?
+  unknown_code                  String?
+  unknown_at                    DateTime?                      @db.Timestamptz(6)
+  claim_token                   String?                        @db.Uuid
+  claim_generation              BigInt                         @default(0)
+  lease_expires_at              DateTime?                      @db.Timestamptz(6)
+  possible_dispatch_at          DateTime?                      @db.Timestamptz(6)
+  accepted_at                   DateTime?                      @db.Timestamptz(6)
+  confirmed_at                  DateTime?                      @db.Timestamptz(6)
+  sent_message_id               String?                        @unique(map: "linkedin_triage_replies_sent_message_key") @db.Uuid
+  echo_observation_id           String?                        @unique(map: "linkedin_triage_replies_echo_observation_key") @db.Uuid
+  completed_at                  DateTime?                      @db.Timestamptz(6)
+  updated_at                    DateTime                       @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  active_conversation_id        String?                        @unique(map: "linkedin_triage_replies_one_live_key") @default(dbgenerated("\nCASE\n    WHEN (state = ANY (ARRAY['queued'::text, 'claimed'::text, 'dispatching'::text, 'unknown'::text])) THEN conversation_id\n    ELSE NULL::uuid\nEND")) @db.Uuid
+  linkedin_sender_accounts      linkedin_sender_accounts       @relation(fields: [sender_account_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_triage_replies_account_fkey")
+  members                       members                        @relation(fields: [author_member_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_author_fkey")
+  candidacies                   candidacies                    @relation(fields: [candidacy_id, person_id], references: [id, person_id], onUpdate: NoAction, map: "linkedin_triage_replies_candidacy_fkey")
+  companies                     companies                      @relation(fields: [company_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_company_fkey")
+  provider_connections          provider_connections           @relation(fields: [provider_connection_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_connection_fkey")
+  conversations                 conversations                  @relation(fields: [conversation_id, company_id, role_id, candidacy_id], references: [id, company_id, role_id, candidacy_id], onUpdate: NoAction, map: "linkedin_triage_replies_conversation_fkey")
+  linkedin_message_observations linkedin_message_observations? @relation(fields: [echo_observation_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_triage_replies_echo_observation_fkey")
+  outbox_events                 outbox_events                  @relation(fields: [outbox_event_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_outbox_event_fkey")
+  linkedin_inbox_polls          linkedin_inbox_polls           @relation(fields: [poll_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_poll_fkey")
+  roles                         roles                          @relation(fields: [role_id, company_id], references: [id, company_id], onUpdate: NoAction, map: "linkedin_triage_replies_role_fkey")
+  linkedin_physical_senders     linkedin_physical_senders      @relation(fields: [physical_sender_id], references: [id], onUpdate: NoAction, map: "linkedin_triage_replies_sender_fkey")
+  messages                      messages?                      @relation(fields: [sent_message_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "linkedin_triage_replies_sent_message_fkey")
+
+  @@index([sender_account_id], map: "linkedin_triage_replies_account_idx")
+  @@index([author_member_id], map: "linkedin_triage_replies_author_idx")
+  @@index([conversation_id, created_at(sort: Desc), id(sort: Desc)], map: "linkedin_triage_replies_conversation_created_idx")
+  @@index([poll_id, possible_dispatch_at, id], map: "linkedin_triage_replies_echo_idx", where: raw("((echo_observation_id IS NULL) AND (state = ANY (ARRAY['dispatching'::text, 'accepted'::text, 'unknown'::text, 'unresolved'::text])))"))
+  @@index([state, created_at, id], map: "linkedin_triage_replies_unsettled_idx", where: raw("(state = ANY (ARRAY['queued'::text, 'claimed'::text, 'dispatching'::text, 'accepted'::text, 'unknown'::text]))"))
   @@schema("app")
 }
 

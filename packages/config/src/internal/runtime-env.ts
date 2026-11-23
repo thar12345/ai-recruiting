@@ -59,6 +59,7 @@ export const WEB_SERVER_RUNTIME_ENVIRONMENT_NAMES = [
   "HEYREACH_WORKSPACE_ID",
   "HEYREACH_API_KEY",
   "HEYREACH_CONNECTION_ENABLED",
+  "HEYREACH_MANUAL_REPLY_ENABLED",
   "SLACK_BOT_TOKEN",
   "OPENAI_API_KEY",
   "SENTRY_DSN",
@@ -103,6 +104,7 @@ export const WORKFLOWS_RUNTIME_ENVIRONMENT_NAMES = [
   "HEYREACH_PREPARATION_ENABLED",
   "HEYREACH_INBOX_ENABLED",
   "HEYREACH_CONTROLS_ENABLED",
+  "HEYREACH_MANUAL_REPLY_ENABLED",
   "SLACK_BOT_TOKEN",
   "SLACK_CORE_MEMBER_USER_IDS",
   "SLACK_INTERESTED_REPLY_CHANNEL_ID",
@@ -147,6 +149,7 @@ const webServerSchema = z.object({
   ),
   HEYREACH_API_KEY: optionalStringSchema,
   HEYREACH_CONNECTION_ENABLED: optionalEnabledSchema,
+  HEYREACH_MANUAL_REPLY_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   OPENAI_API_KEY: optionalStringSchema,
   SENTRY_DSN: optionalStringSchema,
@@ -193,6 +196,7 @@ const workflowsSchema = z.object({
   HEYREACH_PREPARATION_ENABLED: optionalEnabledSchema,
   HEYREACH_INBOX_ENABLED: optionalEnabledSchema,
   HEYREACH_CONTROLS_ENABLED: optionalEnabledSchema,
+  HEYREACH_MANUAL_REPLY_ENABLED: optionalEnabledSchema,
   SLACK_BOT_TOKEN: optionalStringSchema,
   SLACK_CORE_MEMBER_USER_IDS: optionalStringSchema,
   SLACK_INTERESTED_REPLY_CHANNEL_ID: optionalStringSchema,
@@ -259,6 +263,9 @@ export interface WebServerConfig {
   readonly heyReachWorkspaceId?: string;
   /** Exact-`1` gate for account login mutations. Requires the HeyReach key. */
   readonly heyReachConnectionEnabled: boolean;
+  /** Exact-`1` gate for manual LinkedIn replies from Triage through the
+   * original sender's account. Independent of every other HeyReach gate. */
+  readonly heyReachManualReplyEnabled: boolean;
   readonly slackBotToken?: string;
   /**
    * The key for the agent chat turn, the only model call web makes. Unset, the
@@ -334,6 +341,9 @@ export interface WorkflowsConfig
   /** Exact-`1` remote negative-control gate (stop, pause, readback). Requires the
    * key and workspace; independent of preparation and every sending gate. */
   readonly heyReachControlsEnabled: boolean;
+  /** Exact-`1` gate for manual LinkedIn replies from Triage through the
+   * original sender's account. Independent of every other HeyReach gate. */
+  readonly heyReachManualReplyEnabled: boolean;
   readonly slackBotToken?: string;
   /** Ordered Thar, Hayk, Shivam user IDs in the bot's own Slack workspace. */
   readonly slackCoreMemberUserIds?: readonly string[];
@@ -491,6 +501,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
     HEYREACH_WORKSPACE_ID: environment.HEYREACH_WORKSPACE_ID,
     HEYREACH_API_KEY: environment.HEYREACH_API_KEY,
     HEYREACH_CONNECTION_ENABLED: environment.HEYREACH_CONNECTION_ENABLED,
+    HEYREACH_MANUAL_REPLY_ENABLED: environment.HEYREACH_MANUAL_REPLY_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     OPENAI_API_KEY: environment.OPENAI_API_KEY,
     SENTRY_DSN: environment.SENTRY_DSN,
@@ -637,6 +648,7 @@ export function parseWebServerEnv(environment: Environment): WebServerConfig {
       ? {}
       : { heyReachWorkspaceId: parsed.HEYREACH_WORKSPACE_ID }),
     heyReachConnectionEnabled: parsed.HEYREACH_CONNECTION_ENABLED === "1",
+    heyReachManualReplyEnabled: parsed.HEYREACH_MANUAL_REPLY_ENABLED === "1",
     ...(parsed.HEYREACH_API_KEY === undefined
       ? {}
       : { heyReachApiKey: parsed.HEYREACH_API_KEY }),
@@ -700,6 +712,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     HEYREACH_PREPARATION_ENABLED: environment.HEYREACH_PREPARATION_ENABLED,
     HEYREACH_INBOX_ENABLED: environment.HEYREACH_INBOX_ENABLED,
     HEYREACH_CONTROLS_ENABLED: environment.HEYREACH_CONTROLS_ENABLED,
+    HEYREACH_MANUAL_REPLY_ENABLED: environment.HEYREACH_MANUAL_REPLY_ENABLED,
     SLACK_BOT_TOKEN: environment.SLACK_BOT_TOKEN,
     SLACK_CORE_MEMBER_USER_IDS: environment.SLACK_CORE_MEMBER_USER_IDS,
     SLACK_INTERESTED_REPLY_CHANNEL_ID:
@@ -967,6 +980,7 @@ export function parseWorkflowsEnv(environment: Environment): WorkflowsConfig {
     heyReachPreparationEnabled: parsed.HEYREACH_PREPARATION_ENABLED === "1",
     heyReachInboxEnabled: parsed.HEYREACH_INBOX_ENABLED === "1",
     heyReachControlsEnabled: parsed.HEYREACH_CONTROLS_ENABLED === "1",
+    heyReachManualReplyEnabled: parsed.HEYREACH_MANUAL_REPLY_ENABLED === "1",
     ...(parsed.HEYREACH_API_KEY === undefined
       ? {}
       : { heyReachApiKey: parsed.HEYREACH_API_KEY }),

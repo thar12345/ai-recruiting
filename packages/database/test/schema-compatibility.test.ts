@@ -753,10 +753,14 @@ describe("schema compatibility", () => {
     // thread document, a review count to counts and badge, and reply facts to
     // Members; strict older web readers would refuse them, and the worker now
     // calls the reducer door, so the ledger floor and both minimums move.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123050942");
+    // LinkedIn Triage replies add web request/read doors and worker claim,
+    // dispatch, record, sweep and poll doors; both runtimes call them, so both
+    // minimums move, while the additive table and the same-signature inbox
+    // settlement keep the ledger floor.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123055810");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123050942");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123050942");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123055810");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123055810");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261123050942");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

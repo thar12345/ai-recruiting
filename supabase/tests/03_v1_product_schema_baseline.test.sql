@@ -107,6 +107,7 @@ values
   ('linkedin_sequence_states'),
   ('linkedin_sequence_versions'),
   ('linkedin_stage_participations'),
+  ('linkedin_triage_replies'),
   ('local_outreach_acceptance_database_identity'),
   ('local_outreach_acceptance_effects'),
   ('local_outreach_acceptance_recipients'),

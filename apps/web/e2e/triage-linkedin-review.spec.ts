@@ -194,7 +194,7 @@ test.describe("Triage LinkedIn review", () => {
     });
   }
 
-  test("links a held message to its candidate's Role conversation, which offers no LinkedIn composer", async ({
+  test("links a held message to its candidate's Role conversation, whose Reply says LinkedIn replies are not available yet", async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -260,8 +260,9 @@ test.describe("Triage LinkedIn review", () => {
     });
     const reply = decisions.getByRole("button", { name: triage.actions.reply });
     await expect(reply).toHaveAttribute("aria-disabled", "true");
+    // The suite's server leaves HEYREACH_MANUAL_REPLY_ENABLED blank.
     await expect(reply).toHaveAccessibleDescription(
-      triage.actions.reason.channel_unsupported,
+      triage.linkedinReply.blocked.reply_disabled,
     );
     // aria-disabled keeps Reply focusable; a keyboard activation must still
     // open no composer.
@@ -269,6 +270,9 @@ test.describe("Triage LinkedIn review", () => {
     await page.keyboard.press("Enter");
     await expect(
       thread.getByRole("textbox", { name: triage.reply.bodyLabel }),
+    ).toHaveCount(0);
+    await expect(
+      thread.getByRole("textbox", { name: triage.linkedinReply.bodyLabel }),
     ).toHaveCount(0);
     await audit(page, testInfo, "linkedin-thread-1440");
   });

@@ -278,6 +278,7 @@ jobs:
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
@@ -386,7 +387,7 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --output "${functions_file}" \
             --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=71")"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=73")"
           if [[ "${functions_status}" != "200" ]]; then
             echo "Production Inngest functions preflight returned HTTP ${functions_status}." >&2
             jq --raw-output '
@@ -1298,6 +1299,7 @@ jobs:
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           HEYREACH_PREPARATION_ENABLED: ${{ vars.HEYREACH_PREPARATION_ENABLED }}
           HEYREACH_INBOX_ENABLED: ${{ vars.HEYREACH_INBOX_ENABLED }}
           HEYREACH_CONTROLS_ENABLED: ${{ vars.HEYREACH_CONTROLS_ENABLED }}
@@ -1350,6 +1352,7 @@ jobs:
             --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
             --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
             --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
+            --env="HEYREACH_MANUAL_REPLY_ENABLED=${HEYREACH_MANUAL_REPLY_ENABLED}" \
             --env="HEYREACH_PREPARATION_ENABLED=${HEYREACH_PREPARATION_ENABLED}" \
             --env="HEYREACH_INBOX_ENABLED=${HEYREACH_INBOX_ENABLED}" \
             --env="HEYREACH_CONTROLS_ENABLED=${HEYREACH_CONTROLS_ENABLED}" \
@@ -1484,7 +1487,7 @@ jobs:
           test "${registry_status}" = "200"
           jq --exit-status '
             .authentication_succeeded == true and
-            .function_count == 71 and
+            .function_count == 73 and
             .has_event_key == true and
             .has_signing_key == true and
             .env == null and
@@ -1672,7 +1675,7 @@ jobs:
             test "${registry_status}" = "200" || return 1
             jq --exit-status '
               .authentication_succeeded == true and
-              .function_count == 71 and
+              .function_count == 73 and
               .has_event_key == true and
               .has_signing_key == true and
               .mode == "cloud"
@@ -1820,7 +1823,7 @@ jobs:
             --arg app_version "${APP_VERSION}" \
             --arg url "${canonical_url}" '
             .data.id == "provena-workflows" and
-            .data.functionCount == 71 and
+            .data.functionCount == 73 and
             (.data.isArchived // false) == false and
             .data.latestSync.appVersion == $app_version and
             .data.latestSync.url == $url and
@@ -1838,7 +1841,7 @@ jobs:
             --header "Authorization: Bearer ${INNGEST_API_KEY}" \
             --output "${functions_file}" \
             --write-out "%{http_code}" \
-            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=71")"
+            "https://api.inngest.com/v2/apps/provena-workflows/functions?limit=73")"
           if [[ "${functions_status}" != "200" ]]; then
             echo "Production Inngest functions verification returned HTTP ${functions_status}." >&2
             jq --raw-output '
@@ -1848,7 +1851,7 @@ jobs:
             exit 1
           fi
           jq --exit-status '
-            (.data | length) == 71 and
+            (.data | length) == 73 and
             all(.data[]; .app.id == "provena-workflows") and
             all(.data[]; .slug == .id) and
             all(.data[]; (.isArchived // false) == false) and
@@ -1920,9 +1923,11 @@ jobs:
               "rescore-sourcing-run-v1-failure",
               "respond-sourcing-chat-v1",
               "respond-sourcing-chat-v1-failure",
+              "send-linkedin-reply-v1",
               "send-triage-reply-v1",
               "send-triage-reply-v1-failure",
               "stop-enrollment-v1",
+              "sweep-linkedin-replies-v1",
               "sync-slack-threads-v1",
               "update-submission-card-v1"
             ] and
@@ -1993,9 +1998,11 @@ jobs:
               ["rescore-sourcing-run-v1-failure", 1],
               ["respond-sourcing-chat-v1", 1],
               ["respond-sourcing-chat-v1-failure", 1],
+              ["send-linkedin-reply-v1", 1],
               ["send-triage-reply-v1", 1],
               ["send-triage-reply-v1-failure", 1],
               ["stop-enrollment-v1", 2],
+              ["sweep-linkedin-replies-v1", 1],
               ["sync-slack-threads-v1", 1],
               ["update-submission-card-v1", 1]
             ] and
@@ -2087,6 +2094,7 @@ jobs:
           HEYREACH_WORKSPACE_ID: ${{ vars.HEYREACH_WORKSPACE_ID }}
           HEYREACH_API_KEY: ${{ secrets.HEYREACH_API_KEY }}
           HEYREACH_CONNECTION_ENABLED: ${{ vars.HEYREACH_CONNECTION_ENABLED }}
+          HEYREACH_MANUAL_REPLY_ENABLED: ${{ vars.HEYREACH_MANUAL_REPLY_ENABLED }}
           SLACK_BOT_TOKEN: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_BOT_TOKEN || '' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SLACK_SIGNING_SECRET: ${{ vars.SLACK_CLIENT_APPROVAL_ENABLED == '1' && secrets.SLACK_SIGNING_SECRET || '' }}
@@ -2131,6 +2139,7 @@ jobs:
             --env="HEYREACH_WORKSPACE_ID=${HEYREACH_WORKSPACE_ID}" \
             --env="HEYREACH_API_KEY=${HEYREACH_API_KEY}" \
             --env="HEYREACH_CONNECTION_ENABLED=${HEYREACH_CONNECTION_ENABLED}" \
+            --env="HEYREACH_MANUAL_REPLY_ENABLED=${HEYREACH_MANUAL_REPLY_ENABLED}" \
             --env="SLACK_BOT_TOKEN=${SLACK_BOT_TOKEN}" \
             --env="OPENAI_API_KEY=${OPENAI_API_KEY}" \
             --env="SLACK_SIGNING_SECRET=${SLACK_SIGNING_SECRET}" \
@@ -2783,8 +2792,8 @@ jobs:
           recovered_workflow_runtime_minimum="${PREVIOUS_WORKFLOW_RUNTIME_MINIMUM}"
           if [[ "${RETAINED_WORKFLOW_CANDIDATE}" == "true" ]]; then
             recovered_workflow_format=window
-            recovered_workflow_function_count=71
-            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["admit-linkedin-candidates-v1",2],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["connect-client-mailboxes-v1",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["notify-interested-reply-v1",2],["notify-interested-reply-v1-failure",1],["poll-linkedin-inbox-v1",1],["post-submission-card-v1",2],["prepare-linkedin-stage-v1",2],["process-linkedin-controls-v1",1],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["request-linkedin-enrollment-stage-v1",2],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["stop-enrollment-v1",2],["sync-slack-threads-v1",1],["update-submission-card-v1",1]]'
+            recovered_workflow_function_count=73
+            recovered_workflow_registry_manifest='[["accept-reply-v1",1],["accept-reply-v1-failure",1],["admit-linkedin-candidates-v1",2],["check-slack-channels-v1",2],["classify-reply-v1",1],["classify-reply-v1-failure",1],["connect-client-mailboxes-v1",1],["dispatch-a2-outbox-v1",2],["dispatch-a3-company-brain-outbox-v1",2],["dispatch-outbox-v1",2],["draft-campaign-copy-v1",1],["draft-campaign-copy-v1-failure",1],["draw-sourcing-label-samples-v1",1],["enqueue-due-company-brain-refreshes-v1",1],["enrich-campaign-member-v1",1],["enrich-campaign-member-v1-failure",1],["enrich-publication-v1",1],["evaluate-sourcing-run-v1",1],["evaluate-sourcing-run-v1-failure",1],["execute-provider-command-v1",1],["execute-provider-command-v1-failure",1],["execute-sourcing-run-v1",1],["execute-sourcing-run-v1-failure",1],["execute-sourcing-scan-v1",1],["execute-sourcing-scan-v1-failure",1],["generate-company-brain-v1",1],["generate-company-brain-v1-failure",1],["generate-message-draft-v1",1],["generate-message-draft-v1-failure",1],["generate-role-brain-diff-v1",1],["generate-role-brain-diff-v1-failure",1],["generate-role-brain-v1",1],["generate-role-brain-v1-failure",1],["import-linkedin-profiles-v1",1],["import-linkedin-profiles-v1-failure",1],["infrastructure-canary",0],["invite-slack-channel-member-v1",1],["invite-slack-channel-member-v1-failure",1],["join-ready-sending-mailboxes-v1",1],["launch-campaign-v1",1],["launch-campaign-v1-failure",1],["notify-interested-reply-v1",2],["notify-interested-reply-v1-failure",1],["poll-linkedin-inbox-v1",1],["post-submission-card-v1",2],["prepare-linkedin-stage-v1",2],["process-linkedin-controls-v1",1],["process-slack-inbox-v1",2],["process-webhook-inbox-v1",2],["provision-role-sending-v1",2],["provision-slack-channel-v1",1],["provision-slack-channel-v1-failure",1],["raise-pending-client-chases-v1",1],["reconcile-provider-v1",2],["reconcile-sending-v1",2],["recover-scoped-sending-stops-v1",1],["redact-agent-transcripts-v1",1],["redact-filtered-profile-snapshots-v1",1],["redact-webhook-payloads-v1",1],["release-sends-v1",1],["renew-sending-days-v1",1],["request-linkedin-enrollment-stage-v1",2],["rescore-sourcing-run-v1",1],["rescore-sourcing-run-v1-failure",1],["respond-sourcing-chat-v1",1],["respond-sourcing-chat-v1-failure",1],["send-linkedin-reply-v1",1],["send-triage-reply-v1",1],["send-triage-reply-v1-failure",1],["stop-enrollment-v1",2],["sweep-linkedin-replies-v1",1],["sync-slack-threads-v1",1],["update-submission-card-v1",1]]'
             recovered_workflow_runtime_maximum="${TARGET_RUNTIME_MAXIMUM}"
             recovered_workflow_runtime_minimum="${TARGET_WORKER_RUNTIME_MINIMUM}"
           fi

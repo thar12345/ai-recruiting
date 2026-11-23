@@ -3,6 +3,10 @@ import { createLinkedInRemoteControlsRepository } from "./linkedin-remote-contro
 import { createLinkedInDeliveryLedgerRepository } from "./linkedin-delivery-ledger-repository.ts";
 import { createLinkedInInboxRepository } from "./linkedin-inbox-repository.ts";
 import { createLinkedInInboundRepository } from "./linkedin-inbound-repository.ts";
+import {
+  createLinkedInTriageReplyStoreRepository,
+  createLinkedInTriageReplyWebRepository,
+} from "./linkedin-triage-reply-repository.ts";
 import { createLinkedInMembersRepository } from "./linkedin-members-repository.ts";
 import type {
   LinkedInControlsPort,
@@ -14,6 +18,8 @@ import type {
   LinkedInInboundReducerStore,
   LinkedInReplyQuarantineReadPort,
   LinkedInReplyQuarantineStorePort,
+  LinkedInTriageReplyStorePort,
+  LinkedInTriageReplyWebPort,
   LinkedInMembersPort,
   LinkedInAdmissionPort,
   LinkedInStagePreparationPort,
@@ -483,6 +489,8 @@ export interface Database
     LinkedInInboundReducerStore,
     LinkedInReplyQuarantineReadPort,
     LinkedInReplyQuarantineStorePort,
+    LinkedInTriageReplyWebPort,
+    LinkedInTriageReplyStorePort,
     LinkedInDeliveryLedgerPort,
     LinkedInControlsPort,
     LinkedInRemoteControlStorePort,
@@ -1028,6 +1036,14 @@ export function createDatabase(
     () => new RuntimeDatabaseError(),
   );
   const linkedInInbound = createLinkedInInboundRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInTriageReplyWeb = createLinkedInTriageReplyWebRepository(
+    executeMemberAccessQuery,
+    () => new RuntimeDatabaseError(),
+  );
+  const linkedInTriageReplyStore = createLinkedInTriageReplyStoreRepository(
     executeMemberAccessQuery,
     () => new RuntimeDatabaseError(),
   );
@@ -4290,6 +4306,78 @@ export function createDatabase(
       if (closed || options.runtime !== "worker")
         throw new RuntimeDatabaseError();
       return linkedInInbox.redactLinkedInInboxObservations(...args);
+    },
+    loadLinkedInTriageReplyState: async (
+      ...args: Parameters<
+        LinkedInTriageReplyWebPort["loadLinkedInTriageReplyState"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInTriageReplyWeb.loadLinkedInTriageReplyState(...args);
+    },
+    requestLinkedInTriageReply: async (
+      ...args: Parameters<
+        LinkedInTriageReplyWebPort["requestLinkedInTriageReply"]
+      >
+    ) => {
+      if (closed || options.runtime !== "web") throw new RuntimeDatabaseError();
+      return linkedInTriageReplyWeb.requestLinkedInTriageReply(...args);
+    },
+    claimLinkedInTriageReply: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["claimLinkedInTriageReply"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.claimLinkedInTriageReply(...args);
+    },
+    markLinkedInTriageReplyDispatching: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["markLinkedInTriageReplyDispatching"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.markLinkedInTriageReplyDispatching(
+        ...args,
+      );
+    },
+    recordLinkedInTriageReplyResult: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["recordLinkedInTriageReplyResult"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.recordLinkedInTriageReplyResult(...args);
+    },
+    expediteLinkedInReplyPoll: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["expediteLinkedInReplyPoll"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.expediteLinkedInReplyPoll(...args);
+    },
+    sweepLinkedInTriageReplies: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["sweepLinkedInTriageReplies"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.sweepLinkedInTriageReplies(...args);
+    },
+    listLinkedInTriageRepliesDue: async (
+      ...args: Parameters<
+        LinkedInTriageReplyStorePort["listLinkedInTriageRepliesDue"]
+      >
+    ) => {
+      if (closed || options.runtime !== "worker")
+        throw new RuntimeDatabaseError();
+      return linkedInTriageReplyStore.listLinkedInTriageRepliesDue(...args);
     },
     reduceLinkedInInboundObservation: async (
       ...args: Parameters<

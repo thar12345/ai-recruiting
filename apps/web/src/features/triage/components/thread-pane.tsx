@@ -40,6 +40,10 @@ import {
 } from "./client-decision-panel";
 import { DeclineDialog } from "./decline-dialog";
 import { LabelControl, type TriageRelabelConfirmation } from "./label-control";
+import {
+  LinkedInReplyComposer,
+  type LinkedInReplyComposerClose,
+} from "./linkedin-reply-composer";
 import { HistoricalReplyReviewControls } from "./historical-reply-review";
 import { MessageHistory, ThreadScrollBody } from "./message-history";
 import { NotInterestedDialog } from "./not-interested-dialog";
@@ -208,6 +212,7 @@ function ReadyThread({
           ...(latest.clientState === undefined
             ? {}
             : { clientState: latest.clientState }),
+          linkedInReply: latest.linkedInReply,
         });
   const { thread } = model;
   const ownerInactive = isTriageOwnerInactive(thread);
@@ -479,6 +484,11 @@ function ReadyThread({
     <>
       <MessageHistory
         thread={thread}
+        linkedInSends={
+          model.linkedInReply?.status === "ready"
+            ? model.linkedInReply.sends
+            : []
+        }
         messageBodies={latest.messageBodies ?? {}}
         afterMessage={(messageId) => {
           const reviews = latest.historicalReviews;
@@ -623,10 +633,21 @@ function ReadyThread({
   // the refused text. Once the thread closes, the composer goes with the row.
   const composerOpen =
     introOpen || (footer.kind === "action_row" && replyOpen !== null);
+  // PRO-619: a LinkedIn thread's composer is its own, fed by its own read.
+  const linkedInPanel =
+    thread.channel === "linkedin" && model.linkedInReply?.status === "ready"
+      ? model.linkedInReply
+      : null;
 
   function openReply(trigger: HTMLElement) {
     replyTrigger.current = trigger;
     setReplyOpen({ kept: null });
+  }
+
+  function closeLinkedInReply(result: LinkedInReplyComposerClose) {
+    setReplyOpen(null);
+    replyFocusPending.current = true;
+    if (result !== "cancelled") refreshNow();
   }
 
   function closeReply(result: ReplyComposerClose) {
@@ -704,7 +725,22 @@ function ReadyThread({
         {history}
         {banners}
         {threadErrorLine}
-        {composerOpen ? (
+        {composerOpen && thread.channel === "linkedin" ? (
+          linkedInPanel === null ? null : (
+            <LinkedInReplyComposer
+              key={conversationId}
+              model={model}
+              onClose={closeLinkedInReply}
+              onRefresh={reload}
+              panel={linkedInPanel}
+              sendOff={
+                replyButton === null || replyButton.enabled
+                  ? null
+                  : replyButton.reason
+              }
+            />
+          )
+        ) : composerOpen ? (
           <ReplyComposer
             key={
               introOpen

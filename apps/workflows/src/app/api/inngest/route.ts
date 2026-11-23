@@ -9,6 +9,11 @@ import { createHeyReachStagePreparation } from "../../../lib/heyreach-stage-prep
 import { createProcessLinkedInControls } from "../../../inngest/process-linkedin-controls";
 import { createHeyReachControls } from "../../../lib/heyreach-controls";
 import {
+  createSendLinkedInReply,
+  createSweepLinkedInReplies,
+} from "../../../inngest/send-linkedin-reply";
+import { createHeyReachManualReply } from "../../../lib/heyreach-manual-reply";
+import {
   loadWorkflowsConfig,
   type WorkflowsConfig,
 } from "@provena/config/workflows";
@@ -246,6 +251,11 @@ function createHandlers(config: WorkflowsConfig) {
   const messageDrafter = createTriageMessageDrafterAiPort(config);
   const triageReplySendAvailable = isTriageReplySendAvailable(config);
   const triageReply = createTriageReplySendPort(config, { fetchApi: fetch });
+  const linkedInReply = {
+    store: database,
+    idempotency: providerIdempotencyFor(database),
+    ...createHeyReachManualReply(config, fetch),
+  };
   const clientMailboxProviders = createClientMailboxProviders(config);
   const sendingInfrastructure = createSendingInfrastructure(config, {
     fetchApi: fetch,
@@ -382,6 +392,8 @@ function createHandlers(config: WorkflowsConfig) {
           store: database,
           ...createHeyReachInboxPolling(config, fetch),
         }),
+        createSendLinkedInReply(client, linkedInReply),
+        createSweepLinkedInReplies(client, linkedInReply),
         createReconcileProvider(
           client,
           database,

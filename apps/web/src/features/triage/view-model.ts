@@ -1,4 +1,8 @@
 import type { HistoricalReplyReviewsState } from "./triage-action-state";
+import type {
+  LinkedInReplyBlockReason,
+  LinkedInReplyPanel,
+} from "./linkedin-reply-view-model";
 import type { TriageMessageBodies } from "./message-body-view";
 
 import { triageReplySendUnknownOutcomeCode } from "@provena/application";
@@ -926,6 +930,17 @@ export type TriageActionDisabledReason =
   | Readonly<{ kind: "no_inbound_to_answer" }>
   /** Reply: a LinkedIn thread is answered in LinkedIn, not from Provena. */
   | Readonly<{ kind: "channel_unsupported" }>
+  /**
+   * Reply on a LinkedIn thread (PRO-619): the gate, this conversation's own
+   * sends, or the database's admission refusal, each with its own line.
+   */
+  | Readonly<{
+      candidateName: string | null;
+      companyName: string | null;
+      kind: "linkedin_reply_blocked";
+      reason: LinkedInReplyBlockReason;
+      senderName: string | null;
+    }>
   /** Submit: not offered from a LinkedIn conversation yet. */
   | Readonly<{ kind: "submit_channel_unsupported" }>;
 
@@ -1039,6 +1054,8 @@ export type TriageThreadViewModel = Readonly<{
   recognition: TriageStateRecognition;
   /** The web runtime's reply-send gate, carried so a re-derivation keeps it. */
   replySendEnabled: boolean;
+  /** A LinkedIn thread's reply state (PRO-619); null on an email thread. */
+  linkedInReply: LinkedInReplyPanel | null;
   /** Header pill; TS56 draws Status unavailable with its raw code. */
   statePill: TriageStatePill | null;
   /** Null for an unrecognised state: the screen does not guess a tab. */
@@ -1118,13 +1135,39 @@ function toRecordedReasons(
  * confirmed, then what would refuse a new one. A health halt or a paused
  * campaign blocks nothing (T24): the read's `mailboxUsable` already allows both.
  */
+function linkedInReplyButton(
+  thread: TriageThreadView,
+  panel: LinkedInReplyPanel | null,
+): TriageActionButton {
+  if (isTriageOwnerInactive(thread)) {
+    return disabled({ kind: "owner_inactive" });
+  }
+  const reason: LinkedInReplyBlockReason | null =
+    panel === null || panel.status === "unavailable"
+      ? "state_unavailable"
+      : panel.block;
+  if (reason === null) return enabled;
+  return disabled({
+    candidateName: thread.candidate?.name ?? null,
+    companyName: thread.companyName,
+    kind: "linkedin_reply_blocked",
+    reason,
+    senderName:
+      panel?.status === "ready" ? panel.originalSenderDisplayName : null,
+  });
+}
+
 function sendButton(
   thread: TriageThreadView,
   replySendEnabled: boolean,
   kind: "reply" | "intro",
+  linkedInReply: LinkedInReplyPanel | null = null,
 ): TriageActionButton {
   if (thread.channel === "linkedin") {
-    return disabled({ kind: "channel_unsupported" });
+    // The approved intro is an email send; nothing LinkedIn offers it.
+    return kind === "intro"
+      ? disabled({ kind: "channel_unsupported" })
+      : linkedInReplyButton(thread, linkedInReply);
   }
   const { actionRow } = thread;
   if (isTriageOwnerInactive(thread)) {
@@ -1184,8 +1227,9 @@ function sendButton(
 export function replyButton(
   thread: TriageThreadView,
   replySendEnabled: boolean,
+  linkedInReply: LinkedInReplyPanel | null = null,
 ): TriageActionButton {
-  return sendButton(thread, replySendEnabled, "reply");
+  return sendButton(thread, replySendEnabled, "reply", linkedInReply);
 }
 
 /** The approved intro has its own server-side eligibility on a handled thread. */
@@ -1201,6 +1245,7 @@ function toFooter(
   recognition: TriageStateRecognition,
   conflict: TriageThreadConflict | null,
   replySendEnabled: boolean,
+  linkedInReply: LinkedInReplyPanel | null,
 ): TriageThreadFooter {
   if (recognition.kind === "unrecognised") {
     return allDisabled({ kind: "unknown_state" });
@@ -1250,7 +1295,7 @@ function toFooter(
             kind: "already_suppressed",
           })
         : enabled,
-    reply: replyButton(thread, replySendEnabled),
+    reply: replyButton(thread, replySendEnabled, linkedInReply),
     // A LinkedIn thread carries no submission facts, so nothing is inferred.
     submit:
       thread.channel === "linkedin"
@@ -1328,9 +1373,12 @@ export function toTriageThreadView(
     replySendEnabled?: boolean;
     clientDelivery?: SubmissionDeliveryState;
     clientState?: SubmissionClientState | null;
+    linkedInReply?: LinkedInReplyPanel | null;
   }> = {},
 ): TriageThreadViewModel {
   const conflict = options.conflict ?? null;
+  const linkedInReply =
+    thread.channel === "linkedin" ? (options.linkedInReply ?? null) : null;
   const replySendEnabled = options.replySendEnabled ?? false;
   const recognition = recogniseTriageThreadFacts(thread.facts);
   const recognised = recognition.kind === "recognised";
@@ -1340,10 +1388,17 @@ export function toTriageThreadView(
     banners: recognised ? toTriageBanners(thread, conflict) : Object.freeze([]),
     classifyAgainOffered:
       recognised && isClassifyAgainOffered(thread, conflict),
-    footer: toFooter(thread, recognition, conflict, replySendEnabled),
+    footer: toFooter(
+      thread,
+      recognition,
+      conflict,
+      replySendEnabled,
+      linkedInReply,
+    ),
     generatedAt,
     keptReply: recognised ? toKeptReply(thread) : null,
     labelControl: toLabelControl(thread, recognition, conflict),
+    linkedInReply,
     recognition,
     replySendEnabled,
     statePill: toTriageStatePill(thread.facts, { showClosed: true }),

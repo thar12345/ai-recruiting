@@ -1796,6 +1796,16 @@ export {
   type TriageReplySendStorePort,
 } from "./triage/reply-send.ts";
 export {
+  linkedInTriageReplyComposerRefusalCodes,
+  type LinkedInTriageReplyComposerRefusalCode,
+  type LinkedInTriageReplySend,
+  type LinkedInTriageReplyWebPort,
+  type LoadLinkedInTriageReplyStateQuery,
+  type LoadLinkedInTriageReplyStateResult,
+  type RequestLinkedInTriageReplyCommand,
+  type RequestLinkedInTriageReplyResult,
+} from "./triage/linkedin-reply.ts";
+export {
   composeTriageReplyDeliveredText,
   sendTriageReply,
   triageReplyEffectLeaseSeconds,
@@ -3310,3 +3320,42 @@ export {
   linkedInControlLeadScanPages,
   linkedInControlLeadScanPageSize,
 } from "./linkedin-remote-controls.ts";
+
+export {
+  heyReachReplyRejectionCodes,
+  heyReachReplyAmbiguousCodes,
+  type HeyReachReplyRequest,
+  type HeyReachReplyRejectionCode,
+  type HeyReachReplyAmbiguousCode,
+  type HeyReachReplyResult,
+  type HeyReachReplyPort,
+} from "./heyreach-reply-port.ts";
+export {
+  linkedInTriageReplyProviderEffectName,
+  linkedInTriageReplyBodyMaximumLength,
+  linkedInTriageReplyStates,
+  linkedInTriageReplyRefusalCodes,
+  linkedInTriageReplyClaimRefusalCodes,
+  type LinkedInTriageReplyState,
+  type LinkedInTriageReplyRefusalCode,
+  type LinkedInTriageReplyClaimRefusalCode,
+  type LinkedInTriageReplyUnknownCode,
+  type LinkedInTriageReplyFailureCode,
+  type LinkedInTriageReplyClaim,
+  type LinkedInTriageReplyFence,
+  type LinkedInTriageReplyClaimResult,
+  type LinkedInTriageReplyDispatchMark,
+  type LinkedInTriageReplyResult,
+  type LinkedInTriageReplyRecordOutcome,
+  type LinkedInTriageReplyDue,
+  type LinkedInTriageReplySweepCounts,
+  type LinkedInTriageReplyStorePort,
+} from "./linkedin-reply/ports.ts";
+export {
+  sendLinkedInTriageReply,
+  linkedInTriageReplyLeaseSeconds,
+  linkedInTriageReplyEffectLeaseSeconds,
+  LinkedInTriageReplyRetryableError,
+  type SendLinkedInTriageReplyPorts,
+  type SendLinkedInTriageReplyResult,
+} from "./linkedin-reply/send.ts";

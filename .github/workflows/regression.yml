@@ -198,6 +198,12 @@ jobs:
       - name: Reprovision after LinkedIn reply capture concurrency
         run: pnpm local:setup
 
+      - name: Verify LinkedIn Triage reply concurrency
+        run: pnpm test:linkedin-triage-reply-concurrency-foundation
+
+      - name: Reprovision after LinkedIn Triage reply concurrency
+        run: pnpm local:setup
+
       - name: Verify Slack decision concurrency
         run: pnpm test:slack-decision-concurrency
 

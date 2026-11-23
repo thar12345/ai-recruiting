@@ -31,9 +31,11 @@ are in [slack-client-approval.md](slack-client-approval.md).
    LinkedIn replies arrive through the inbox reducer or a Member link of a
    quarantined observation. See [linkedin-inbox.md](linkedin-inbox.md). Inbox
    rows and threads carry `channel`. A LinkedIn thread has no Email addresses,
-   subject, reply composer, Submit or unmatched linking. Reply send and Submit
-   refuse it as `channel_unsupported`. Counts and the badge add `linkedinReviewCount` for
-   pending LinkedIn quarantines, which the Unmatched tab lists.
+   subject, Email reply composer, Submit or unmatched linking. The Email reply
+   send and Submit refuse it as `channel_unsupported`. It has its own LinkedIn
+   composer instead; see [triage-replies.md](triage-replies.md#linkedin-reply).
+   Counts and the badge add `linkedinReviewCount` for pending LinkedIn
+   quarantines, which the Unmatched tab lists.
 4. **Accept.** `accept-reply-v1` (`apps/workflows/src/inngest/accept-reply.ts`)
    runs `private.accept_reply_handoff` in one step. It marks the reply accepted,
    transitions a matched Candidacy to `replied`, requests classification,
@@ -229,11 +231,12 @@ and corrections are in [slack-client-approval.md](slack-client-approval.md).
 
 ## Gates and phases
 
-| Gate (exact `1`)            | Read by           | When off                                                                                                                                                 |
-| --------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TRIAGE_INBOX_ENABLED`      | web only          | `/triage` renders the unavailable screen and reads nothing. Every action returns `not_enabled`. Intake still runs in workflows.                          |
-| `TRIAGE_CLASSIFIER_ENABLED` | web and workflows | Workflows accept every reply as `not_enabled` and request no job. Adapters fail closed. Web refuses Classify again.                                      |
-| `TRIAGE_REPLY_SEND_ENABLED` | web and workflows | Web disables Reply and the reply-draft actions. Workflows need the gate, the provider execution gate and key, otherwise deliveries finish `not_enabled`. |
+| Gate (exact `1`)                | Read by           | When off                                                                                                                                                 |
+| ------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TRIAGE_INBOX_ENABLED`          | web only          | `/triage` renders the unavailable screen and reads nothing. Every action returns `not_enabled`. Intake still runs in workflows.                          |
+| `TRIAGE_CLASSIFIER_ENABLED`     | web and workflows | Workflows accept every reply as `not_enabled` and request no job. Adapters fail closed. Web refuses Classify again.                                      |
+| `TRIAGE_REPLY_SEND_ENABLED`     | web and workflows | Web disables Reply and the reply-draft actions. Workflows need the gate, the provider execution gate and key, otherwise deliveries finish `not_enabled`. |
+| `HEYREACH_MANUAL_REPLY_ENABLED` | web and workflows | Web turns Reply off on LinkedIn threads with "not available yet" and refuses the LinkedIn reply action before the database. Email Reply is unaffected.   |
 
 The thread read returns an `availability` object (`closingDetails`, `submission`,
 `unmatchedLinking`, `replySend`) that says which groups the database revision
@@ -270,7 +273,8 @@ and `verify-triage-phase2-acceptance.ts`, run by `pnpm test:triage-acceptance`.
   authorization (`packages/application/src/triage/inbox.ts`).
 - Actions are `"use server"` modules gated on the inbox: `triage-actions.ts`,
   `triage-decision-actions.ts`, `triage-submit-actions.ts`,
-  `triage-reply-actions.ts`, `triage-unmatched-actions.ts`,
+  `triage-reply-actions.ts`, `triage-linkedin-reply-actions.ts`,
+  `triage-unmatched-actions.ts`,
   `submission-delivery-actions.ts`, `submission-correction-actions.ts`.
 - `apps/web/src/features/triage/components/historical-reply-review.tsx` attaches
   review controls to each pending message, with Role and enrollment choices.

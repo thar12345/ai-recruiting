@@ -358,6 +358,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
     new Set(["argv", "exitCode"]),
   ],
   [
+    "scripts/local/verify-linkedin-triage-reply-concurrency.ts",
+    new Set(["argv", "exitCode"]),
+  ],
+  [
     "scripts/local/verify-linkedin-delivery-ledger-concurrency.ts",
     new Set(["argv", "exitCode"]),
   ],

@@ -15,6 +15,7 @@ import {
   submissionDeliveryRequestedEventName,
   triageClassificationRunRequestedEventName,
   triageReplySendRequestedEventName,
+  linkedInReplySendRequestedEventName,
   validateOutboxEvent,
   type OutboxEventEnvelope,
   type OutboxEventName,
@@ -45,6 +46,7 @@ describe("outbox event registry", () => {
       "provena/enrollment.stop.requested.v1",
       "provena/interested-reply.notify.requested.v1",
       "provena/linkedin-import.requested.v1",
+      "provena/linkedin-reply.send.requested.v1",
       "provena/linkedin.admission.requested.v1",
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
@@ -417,6 +419,7 @@ describe("outbox event registry", () => {
       "provena/enrollment.stop.requested.v1",
       "provena/interested-reply.notify.requested.v1",
       "provena/linkedin-import.requested.v1",
+      "provena/linkedin-reply.send.requested.v1",
       "provena/linkedin.admission.requested.v1",
       "provena/linkedin.enrollment.admitted.v1",
       "provena/linkedin.stage.prepare.requested.v1",
@@ -471,6 +474,7 @@ describe("outbox event registry", () => {
       "provena/enrollment.stop.requested.v1": true,
       "provena/interested-reply.notify.requested.v1": true,
       "provena/linkedin-import.requested.v1": true,
+      "provena/linkedin-reply.send.requested.v1": true,
       "provena/linkedin.admission.requested.v1": true,
       "provena/linkedin.enrollment.admitted.v1": true,
       "provena/linkedin.stage.prepare.requested.v1": true,
@@ -676,6 +680,10 @@ describe("outbox event registry", () => {
     [
       "provena/triage-reply.send.requested.v1",
       triageReplySendRequestedEventName,
+    ],
+    [
+      "provena/linkedin-reply.send.requested.v1",
+      linkedInReplySendRequestedEventName,
     ],
   ] as const)("%s", (name, exported) => {
     const payload = envelope({

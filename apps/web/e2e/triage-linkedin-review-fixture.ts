@@ -420,3 +420,23 @@ export async function readLinkedInReviewOutcome(observationId: string) {
 export async function acceptLinkedInReply(messageId: string): Promise<void> {
   await acceptReplies([messageId]);
 }
+
+/**
+ * PRO-619: how many LinkedIn replies were requested in the conversation a
+ * linked message belongs to, read as the migrator. The browser proves the
+ * composer refused; this proves nothing was queued behind it.
+ */
+export async function readLinkedInTriageReplyCount(
+  messageId: string,
+): Promise<number> {
+  return withClient("owner", async (owner) => {
+    const result = await owner.query<{ count: number }>(
+      `select count(*)::integer as count
+         from app.linkedin_triage_replies reply
+         join app.messages message on message.conversation_id=reply.conversation_id
+        where message.id=$1`,
+      [messageId],
+    );
+    return z.number().int().parse(result.rows[0]?.count);
+  });
+}

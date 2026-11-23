@@ -59,6 +59,7 @@ export function createLocalEnvironmentBundle(
     HEYREACH_WORKSPACE_ID: "",
     HEYREACH_API_KEY: "",
     HEYREACH_CONNECTION_ENABLED: "",
+    HEYREACH_MANUAL_REPLY_ENABLED: "",
     SLACK_BOT_TOKEN: "",
     OPENAI_API_KEY: "",
   } as const;
@@ -83,6 +84,7 @@ export function createLocalEnvironmentBundle(
     HEYREACH_PREPARATION_ENABLED: "",
     HEYREACH_INBOX_ENABLED: "",
     HEYREACH_CONTROLS_ENABLED: "",
+    HEYREACH_MANUAL_REPLY_ENABLED: "",
     SLACK_BOT_TOKEN: "",
     SLACK_SIGNING_SECRET: "",
     SLACK_INTERESTED_REPLY_CHANNEL_ID: "",

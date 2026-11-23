@@ -150,6 +150,8 @@ set local role provena_migrator;
 select is((select count(*)::integer from app.linkedin_message_observations),1,'only strictly post-boundary observation persisted');
 select is((select count(*)::integer from app.messages where channel='linkedin'),1,'ME ordinary text canonicalizes exactly one outbound message');
 select is((select count(*)::integer from app.messages where channel='linkedin' and direction='inbound'),0,'polling does not fabricate incoming semantic proof');
+select ok((select sender_actor_kind='provider' and sender_member_id is null from app.messages where channel='linkedin'),'ME text without a matching Triage reply stays a provider message');
+select is((select count(*)::integer from app.linkedin_triage_replies),0,'no Triage reply exists for unmatched ME text to settle into');
 select ok((select boundary_ambiguous from app.linkedin_inbox_polls),'boundary uncertainty never silently clears');
 select is((select count(*)::integer from app.replies),0,'polling-only slice does not bypass canonical reply/Triage flow');
 select is((select count(*)::integer from app.messages where channel='linkedin' and external_message_id is not null),0,'raw provider message identity is not misrepresented as globally unique');

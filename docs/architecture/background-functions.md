@@ -70,6 +70,8 @@ Schedules are in each function definition.
 | `classify-reply-v1` F              | `triage-classification.run.requested.v1`     | AI reply classification.                                  |
 | `generate-message-draft-v1` F      | `message-draft.generate.requested.v1`        | AI reply draft or submission note.                        |
 | `send-triage-reply-v1` F           | `triage-reply.send.requested.v1`             | Send a reply at most once as a provider effect.           |
+| `send-linkedin-reply-v1`           | `linkedin-reply.send.requested.v1`           | Send a manual LinkedIn reply at most once.                |
+| `sweep-linkedin-replies-v1`        | cron                                         | Settle stuck LinkedIn replies; redeliver when gated on.   |
 | `process-slack-inbox-v1`           | `webhook.process.requested.v1`, cron         | Process Slack events from the inbox.                      |
 | `provision-slack-channel-v1` F     | `slack-channel.provision.requested.v1`       | Create the Company channel.                               |
 | `invite-slack-channel-member-v1` F | `slack-channel.invite.requested.v1`          | Invite by email or user id.                               |

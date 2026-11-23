@@ -31,7 +31,8 @@ mkdir -p "$tools/bin" "$tools/corepack"
     PLAYWRIGHT_BROWSERS_PATH "$tools/playwright"
   printf 'export %s\n' COREPACK_ENABLE_DOWNLOAD_PROMPT=0 NEXT_TELEMETRY_DISABLED=1 \
     NODE_USE_ENV_PROXY=1 INSTANTLY_PROVIDER_EXECUTION_ENABLED= \
-    TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED=
+    TRIAGE_REPLY_SEND_ENABLED= SLACK_CLIENT_APPROVAL_ENABLED= \
+    HEYREACH_MANUAL_REPLY_ENABLED=
   # shellcheck disable=SC2016 # Expanded when env.sh is sourced.
   printf '%s\n' 'export NO_PROXY="localhost,127.0.0.1,::1${NO_PROXY:+,$NO_PROXY}"' \
     'export no_proxy="$NO_PROXY"'
