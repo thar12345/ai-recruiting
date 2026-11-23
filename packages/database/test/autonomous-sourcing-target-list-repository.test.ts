@@ -352,6 +352,27 @@ describe("autonomous sourcing target list read", () => {
     }
   });
 
+  it("counts a source reason in code points, as the database does", async () => {
+    const reasonOf = (count: number) => "\u{1F600}".repeat(count);
+    const withReason = (reason: string) =>
+      repository([
+        {
+          ...loaded,
+          companiesJson: [
+            { ...first, sources: [{ ...first.sources[0], reason }] },
+          ],
+        },
+      ]).port;
+    const result = await read(withReason(reasonOf(1_000)));
+    expect(
+      result.outcome === "loaded" &&
+        [...(result.view.companies[0]?.sources[0]?.reason ?? "")].length,
+    ).toBe(1_000);
+    await expect(read(withReason(reasonOf(1_001)))).rejects.toThrow(
+      "database unavailable",
+    );
+  });
+
   it.each([["actor_forbidden" as const], ["role_not_found" as const]])(
     "returns the refusal %s when nothing else is carried",
     async (outcome) => {
@@ -1194,6 +1215,27 @@ describe("autonomous sourcing add company", () => {
       port.addAutonomousSourcingTargetCompany({ ...addCommand, ...change }),
     ).rejects.toThrow("database unavailable");
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("counts a company name and a website in code points, as the database does", async () => {
+    const astral = (count: number) => "\u{1F600}".repeat(count);
+    const accepted = repository([addRow({})]);
+    await accepted.port.addAutonomousSourcingTargetCompany({
+      ...addCommand,
+      domain: astral(253),
+      name: astral(1_000),
+    });
+    expect(accepted.execute).toHaveBeenCalledTimes(1);
+    for (const change of [{ name: astral(1_001) }, { domain: astral(254) }]) {
+      const refused = repository([addRow({})]);
+      await expect(
+        refused.port.addAutonomousSourcingTargetCompany({
+          ...addCommand,
+          ...change,
+        }),
+      ).rejects.toThrow("database unavailable");
+      expect(refused.execute).not.toHaveBeenCalled();
+    }
   });
 
   it("answers an unavailable database with the caller's error, whatever it said", async () => {

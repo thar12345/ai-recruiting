@@ -112,6 +112,11 @@ const identifiedStatuses: readonly AutonomousSourcingTargetStatus[] = [
 /** The read lists at most this many companies; the door sets `truncated` beyond it. */
 const maximumCompanies = 200;
 const maximumReasonLength = 1_000;
+
+/** A length as the database counts it, in code points and not in UTF-16 units. */
+function codePointCount(value: string): number {
+  return [...value].length;
+}
 const maximumProfilesFound = 1_000_000;
 
 const rowKeys = ["outcome", "listJson", "companiesJson", "truncated"] as const;
@@ -151,7 +156,9 @@ const lastSearchKeys = [
 function readSource(value: unknown): AutonomousSourcingTargetListSource {
   const record = readRecord(value, sourceKeys);
   const reason = readNonEmptyString(record.reason);
-  if (reason.trim() === "" || reason.length > maximumReasonLength) fail();
+  if (reason.trim() === "" || codePointCount(reason) > maximumReasonLength) {
+    fail();
+  }
   return Object.freeze({
     group: readMember(record.group, autonomousSourcingTargetSourceGroups),
     lastSeenAt: new Date(readTimestampText(record.lastSeenAt)),
@@ -881,11 +888,11 @@ export function createAutonomousSourcingTargetListRepository(
           correlationId === null ||
           typeof command.name !== "string" ||
           command.name.trim() === "" ||
-          command.name.length > maximumCompanyNameLength ||
+          codePointCount(command.name) > maximumCompanyNameLength ||
           (command.domain !== null &&
             (typeof command.domain !== "string" ||
               command.domain === "" ||
-              command.domain.length > maximumDomainLength))
+              codePointCount(command.domain) > maximumDomainLength))
         ) {
           throw new Error();
         }
