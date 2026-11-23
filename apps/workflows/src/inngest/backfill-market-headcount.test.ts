@@ -231,9 +231,9 @@ describe("backfill market headcount workflow", () => {
       options.triggers.map((trigger) => trigger.event ?? trigger.cron),
     ).toEqual([
       "provena/market-headcount.backfill.requested.v1",
-      "CRON_TZ=UTC 7 0 * * *",
+      "CRON_TZ=UTC 7 4 * * *",
     ]);
-    expect(marketHeadcountBackfillSchedule).toBe("CRON_TZ=UTC 7 0 * * *");
+    expect(marketHeadcountBackfillSchedule).toBe("CRON_TZ=UTC 7 4 * * *");
   });
 
   it("identifies, pays for and settles one company, skips the other, and completes", async () => {

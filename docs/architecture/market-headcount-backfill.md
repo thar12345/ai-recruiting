@@ -28,7 +28,8 @@ a request, the daily door queues nothing and no company is identified or paid fo
 7. The function hands the job back with `private.release_market_headcount_backfill` between steps and ends
    it with `private.complete_market_headcount_backfill`. The daily door, `private.queue_market_headcount_backfill_runs`,
    continues a request that waited for the cap and queues the automatic request. The function runs it
-   from a cron step.
+   from a cron step at 04:07 UTC, after the daily Exa snapshot queue (03:37 UTC), so the snapshots the day
+   needs hold their share of the cap first.
 
 ## Components
 

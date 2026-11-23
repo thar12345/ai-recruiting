@@ -24,11 +24,12 @@ export const marketHeadcountBackfillRequestedEvent = eventType(
 );
 
 /**
- * Daily, after the UTC day turns over, so a request that waited for the cap is
- * continued as soon as the new day's cap exists. The market Exa snapshot cron that a
- * later ticket adds runs before it, and moves this one when it does.
+ * Daily at 04:07 UTC, after the market Exa snapshot cron (03:37) has queued the day's
+ * lookups. Both spend from the day's one cap, and the backfill's own daily limit
+ * leaves the snapshots room under it, but a request that waited for the cap is
+ * continued only once the snapshots the day needs hold their share of it.
  */
-export const marketHeadcountBackfillSchedule = "CRON_TZ=UTC 7 0 * * *";
+export const marketHeadcountBackfillSchedule = "CRON_TZ=UTC 7 4 * * *";
 
 /**
  * Each round is one step of at most ten companies and about 200 seconds. Three
