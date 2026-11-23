@@ -29,3 +29,13 @@ ef28877368d64f5c6d99adf2e1360a32f1877aee:packages/database/src/linkedin-import-r
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:117
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:177
 faac404b88eb29ca440096d3ff44ea3c79fb6319:apps/web/src/features/chat/tool-result-view-model.ts:generic-api-key:195
+# Reviewed LinkedIn Members identifiers and JSON keys (linkedInMember, linkedInExpectation,
+# linkedinFirstEligibleAt, linkedinSenderAccountId) and synthetic pgTAP idempotency keys; not credentials.
+3ea33aefa182dfc4db62333f24875c91e04a125a:apps/web/src/features/outreach/linkedin-member-view.ts:linkedin-client-id:17
+3ea33aefa182dfc4db62333f24875c91e04a125a:apps/web/src/features/outreach/members-view-model.ts:linkedin-client-id:225
+3ea33aefa182dfc4db62333f24875c91e04a125a:scripts/backup/verify-production-backup-recovery.smoke.ts:linkedin-client-secret:254
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/migrations/20261122180000_linkedin_members_facts.sql:linkedin-client-id:62
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/migrations/20261122165739_linkedin_candidate_admission.sql:linkedin-client-id:569
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/tests/314_client_linkedin_connection.test.sql:generic-api-key:41
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/tests/314_client_linkedin_connection.test.sql:generic-api-key:47
+3ea33aefa182dfc4db62333f24875c91e04a125a:supabase/tests/314_client_linkedin_connection.test.sql:generic-api-key:56
