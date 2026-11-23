@@ -500,14 +500,27 @@ async function ensureCompanyBrain(owner: Client, world: World) {
   );
 }
 
-/** Switches the learning prompt on or off, with the immutability trigger lifted for one statement. */
-async function setLearningPrompt(owner: Client, active: boolean) {
+/**
+ * Sets the learning prompt's lifecycle, with the immutability trigger lifted for one statement.
+ * `migrated` is the stamp the activation migration gave the row, so the pgTAP suites that run
+ * after this lane still find the database as migrated.
+ */
+async function setLearningPrompt(
+  owner: Client,
+  state: "active" | "inactive" | "migrated",
+) {
+  const stamp = {
+    active: "pg_catalog.now()",
+    inactive: "null",
+    migrated:
+      "(select applied_at from app.schema_revisions where revision='20261123161238')",
+  }[state];
   await script(
     owner,
     "provena_migrator",
     `alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
      update app.ai_prompt_versions
-       set activated_at = ${active ? "pg_catalog.now()" : "null"}
+       set activated_at = ${stamp}
        where capability = 'autonomous_sourcing_learning';
      alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;`,
   );
@@ -1741,6 +1754,9 @@ async function main() {
   const second = client("second");
   try {
     await Promise.all([owner.connect(), first.connect(), second.connect()]);
+    // The activation migration left the learning prompt active. The scenarios below start from
+    // the lifecycle their story proves, and the row goes back as migrated in the cleanup.
+    await setLearningPrompt(owner, "inactive");
     await owner.query(
       "grant provena_web to postgres with inherit false, set true",
     );
@@ -1752,23 +1768,24 @@ async function main() {
     await firstSaves(owner, first, second, world);
     await sameSaveTwice(owner, first, second, world);
     await ensureCompanyBrain(owner, world);
-    await setLearningPrompt(owner, true);
+    await setLearningPrompt(owner, "active");
     try {
       await completionThenEdit(owner, first, second, world);
       await editThenCompletion(owner, first, second, world);
       await twoTicks(owner, first, second, world);
       await completionAgainstDeadLetter(owner, first, second, world);
     } finally {
-      await setLearningPrompt(owner, false);
+      await setLearningPrompt(owner, "inactive");
     }
     // The Role Brain suggestions read decisions and judgements and no prompt, so
-    // they are proven with the learning prompt off, as it ships.
+    // they are proven with the learning prompt off.
     await resolveAgainstSweep(owner, first, second, world);
     await twoResolves(owner, first, second, world);
     await twoSweeps(owner, first, second, world);
     await sweepAgainstVisit(owner, first, second, world);
     console.log("Autonomous sourcing learnings concurrency passed.");
   } finally {
+    await setLearningPrompt(owner, "migrated").catch(() => undefined);
     for (const connection of [first, second, owner]) {
       await connection.query("rollback").catch(() => undefined);
       await connection.end().catch(() => undefined);

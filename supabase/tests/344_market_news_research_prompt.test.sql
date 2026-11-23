@@ -1,6 +1,16 @@
 begin;
 select plan(25);
 
+-- Migration 20261123161238 activates the learning prompt (suite 348). The story below starts
+-- from the lifecycle before it, so the prompt goes back to its seeded, inactive lifecycle
+-- inside this suite's own rolled-back transaction, as the earlier rewinds of this suite do.
+set local role provena_migrator;
+alter table app.ai_prompt_versions disable trigger ai_prompt_versions_immutable;
+update app.ai_prompt_versions set activated_at = null
+where id = 'a9000000-0000-4000-8000-000000000001';
+alter table app.ai_prompt_versions enable trigger ai_prompt_versions_immutable;
+reset role;
+
 -- The migration's seed block, byte for byte (scripts/local/ai-prompts.test.ts
 -- compares it with the migration), so its refusals run against this database.
 create temporary table seed_block (sql text) on commit drop;
