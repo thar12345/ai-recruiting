@@ -941,3 +941,108 @@ describe("runtime guards", () => {
     expect(prisma.query).not.toHaveBeenCalled();
   });
 });
+
+describe("text lengths are counted in code points, as the database counts them", () => {
+  // One code point that takes two UTF-16 units, so a value at its limit is twice as long as
+  // `.length` says.
+  const astral = (count: number) => "😀".repeat(count);
+  const begin = (mutate: (row: ReturnType<typeof beginRow>) => void) => {
+    const row = beginRow();
+    mutate(row);
+    return repository([row]).port.beginAutonomousSourcingTargetListResearch({
+      buildId: ids.build,
+      claimToken: ids.claimToken,
+    });
+  };
+  const approved = (name: string, domain: string | null = null) =>
+    [{ approvedCount: 2, domain, name }] as never;
+
+  it("reads an approved company whose name and domain are astral text at their limits", async () => {
+    // A stored name may be 300 code points, and the request builder cuts it afterwards.
+    const begun = await begin((row) => {
+      row.contextJson.approvedCompanies = approved(astral(300), astral(253));
+    });
+    expect(begun).toMatchObject({
+      context: {
+        approvedCompanies: [
+          { approvedCount: 2, domain: astral(253), name: astral(300) },
+        ],
+      },
+      outcome: "admitted",
+    });
+  });
+
+  it("refuses an approved company one code point past its limits", async () => {
+    await expect(
+      begin((row) => {
+        row.contextJson.approvedCompanies = approved(astral(301));
+      }),
+    ).rejects.toThrow("database unavailable");
+    await expect(
+      begin((row) => {
+        row.contextJson.approvedCompanies = approved("Liked Pay", astral(254));
+      }),
+    ).rejects.toThrow("database unavailable");
+  });
+
+  it("reads astral learnings, Role Brain items, anti-pattern text and keys, and a job description at their limits", async () => {
+    const begun = await begin((row) => {
+      row.contextJson.learnings = [astral(300)] as never;
+      row.contextJson.roleBrain.mustHaves = [text(astral(1_256))];
+      row.contextJson.roleBrain.antiPatterns = [
+        { stableKey: astral(128), text: astral(1_256) },
+      ];
+      row.contextJson.companyBrain = [
+        { section: "what_they_do", text: astral(1_256) },
+      ];
+      row.contextJson.jobDescription = astral(12_256);
+    });
+    expect(begun).toMatchObject({ outcome: "admitted" });
+  });
+
+  it("refuses each of them one code point past its limit", async () => {
+    for (const mutate of [
+      (row: ReturnType<typeof beginRow>) => {
+        row.contextJson.learnings = [astral(301)] as never;
+      },
+      (row: ReturnType<typeof beginRow>) => {
+        row.contextJson.roleBrain.mustHaves = [text(astral(1_257))];
+      },
+      (row: ReturnType<typeof beginRow>) => {
+        row.contextJson.roleBrain.antiPatterns = [
+          { stableKey: astral(129), text: "x" },
+        ];
+      },
+      (row: ReturnType<typeof beginRow>) => {
+        row.contextJson.companyBrain = [
+          { section: "what_they_do", text: astral(1_257) },
+        ];
+      },
+      (row: ReturnType<typeof beginRow>) => {
+        row.contextJson.jobDescription = astral(12_257);
+      },
+    ])
+      await expect(begin(mutate)).rejects.toThrow("database unavailable");
+  });
+
+  it("reads a pending proposal whose name and query are astral text at their limits, and refuses one past them", async () => {
+    const pending = (name: string, queryText: string) =>
+      repository([
+        claimRow({
+          pendingProposalsJson: [
+            { domain: astral(253), name, proposalId: ids.proposal, queryText },
+          ],
+        }),
+      ]).port.claimAutonomousSourcingTargetListBuild(ids.build);
+    expect(await pending(astral(200), astral(200))).toMatchObject({
+      outcome: "claimed",
+      pendingProposals: [{ name: astral(200), queryText: astral(200) }],
+    });
+    await expect(pending(astral(201), "q")).rejects.toThrow(
+      "database unavailable",
+    );
+    await expect(pending("n", astral(201))).rejects.toThrow(
+      "database unavailable",
+    );
+  });
+});

@@ -163,9 +163,18 @@ const personaKeys = [
   "rationale",
 ] as const;
 
+/** A length as the database counts it, in code points and not in UTF-16 units. */
+function codePointCount(value: string): number {
+  return [...value].length;
+}
+
 function readLine(value: unknown, maximum: number): string {
   const text = readNonEmptyString(value);
-  if (text.length > maximum || text !== text.trim() || /[\r\n]/u.test(text)) {
+  if (
+    codePointCount(text) > maximum ||
+    text !== text.trim() ||
+    /[\r\n]/u.test(text)
+  ) {
     fail();
   }
   return text;
@@ -206,11 +215,14 @@ export function readStoredPersona(
   const education = readNullableString(record.education);
   if (education !== null) readLine(education, limits.educationLength);
   const rationale = readNonEmptyString(record.rationale);
-  if (rationale.length > limits.rationaleLength || /[\r\n]/u.test(rationale)) {
+  if (
+    codePointCount(rationale) > limits.rationaleLength ||
+    /[\r\n]/u.test(rationale)
+  ) {
     fail();
   }
   const providerCompanyId = readNonEmptyString(company.providerCompanyId);
-  if (providerCompanyId.length > 64) fail();
+  if (codePointCount(providerCompanyId) > 64) fail();
   return Object.freeze({
     company: Object.freeze({
       providerCompanyId,
@@ -623,7 +635,7 @@ function readItems(
     value.map((entry) => {
       const record = readRecord(entry, itemKeys);
       const text = readNonEmptyString(record.text);
-      if (text.length > maximumItemTextLength) fail();
+      if (codePointCount(text) > maximumItemTextLength) fail();
       return Object.freeze({ itemId: readUuid(record.itemId), text });
     }),
   );
@@ -701,7 +713,8 @@ function readLearnings(value: unknown): readonly string[] {
   return Object.freeze(
     value.map((entry) => {
       const line = readNonEmptyString(entry);
-      if (line.length > autonomousSourcingLearningLineMaxLength) fail();
+      if (codePointCount(line) > autonomousSourcingLearningLineMaxLength)
+        fail();
       return line;
     }),
   );
@@ -756,7 +769,7 @@ function readBegin(
   }
   const target = readRecord(row.targetJson, targetKeys);
   const providerCompanyId = readNonEmptyString(target.providerCompanyId);
-  if (providerCompanyId.length > 64) fail();
+  if (codePointCount(providerCompanyId) > 64) fail();
   return Object.freeze({
     aiRunId: readUuid(row.aiRunId),
     attemptNumber: readInteger(row.attemptNumber, 1, 2),

@@ -144,6 +144,8 @@ const failureCodes = autonomousSourcingTargetListBuildErrorCodes.filter(
 
 const maximumQueryLength = 200;
 const maximumNameLength = 200;
+// A target company's stored name may be up to 300 code points, which an approved company sends as it is.
+const maximumApprovedNameLength = 300;
 const maximumDomainLength = 253;
 const maximumItemLength = 1_256;
 const maximumJobDescriptionLength = 12_256;
@@ -217,13 +219,18 @@ const completeKeys = [
 const failKeys = ["outcome", "cycleStartOutcome"] as const;
 const deadLetterKeys = ["outcome", "retryAt"] as const;
 
+/** A length as the database counts it, in code points and not in UTF-16 units. */
+function codePointCount(value: string): number {
+  return [...value].length;
+}
+
 function readTexts(value: unknown): readonly Readonly<{ text: string }>[] {
   if (!Array.isArray(value) || value.length > maximumItemsPerSection) fail();
   return Object.freeze(
     value.map((item) => {
       const record = readRecord(item, textItemKeys);
       const text = readNonEmptyString(record.text);
-      if (text.length > maximumItemLength) fail();
+      if (codePointCount(text) > maximumItemLength) fail();
       return Object.freeze({ text });
     }),
   );
@@ -239,9 +246,9 @@ function readApprovedCompanies(
       const name = readNonEmptyString(entry.name);
       const domain = readNullableString(entry.domain);
       if (
-        name.length > maximumNameLength ||
+        codePointCount(name) > maximumApprovedNameLength ||
         (domain !== null &&
-          (domain === "" || domain.length > maximumDomainLength))
+          (domain === "" || codePointCount(domain) > maximumDomainLength))
       ) {
         fail();
       }
@@ -264,7 +271,8 @@ function readLearnings(value: unknown): readonly string[] {
   return Object.freeze(
     value.map((line: unknown) => {
       const text = readNonEmptyString(line);
-      if (text.length > autonomousSourcingLearningLineMaxLength) fail();
+      if (codePointCount(text) > autonomousSourcingLearningLineMaxLength)
+        fail();
       return text;
     }),
   );
@@ -288,7 +296,7 @@ function readContext(value: unknown): AutonomousTargetCompanyContext {
   if (
     jobDescription !== null &&
     (jobDescription.trim() === "" ||
-      jobDescription.length > maximumJobDescriptionLength)
+      codePointCount(jobDescription) > maximumJobDescriptionLength)
   ) {
     fail();
   }
@@ -302,7 +310,7 @@ function readContext(value: unknown): AutonomousTargetCompanyContext {
       record.companyBrain.map((item: unknown) => {
         const entry = readRecord(item, companyBrainKeys);
         const text = readNonEmptyString(entry.text);
-        if (text.length > maximumItemLength) fail();
+        if (codePointCount(text) > maximumItemLength) fail();
         return Object.freeze({
           section: readMember(
             entry.section,
@@ -320,7 +328,11 @@ function readContext(value: unknown): AutonomousTargetCompanyContext {
           const entry = readRecord(item, antiPatternKeys);
           const text = readNonEmptyString(entry.text);
           const stableKey = readNonEmptyString(entry.stableKey);
-          if (text.length > maximumItemLength || stableKey.length > 128) fail();
+          if (
+            codePointCount(text) > maximumItemLength ||
+            codePointCount(stableKey) > 128
+          )
+            fail();
           return Object.freeze({ stableKey, text });
         }),
       ),
@@ -346,10 +358,10 @@ function readPending(
       const domain = readNullableString(record.domain);
       const queryText = readNonEmptyString(record.queryText);
       if (
-        name.length > maximumNameLength ||
+        codePointCount(name) > maximumNameLength ||
         (domain !== null &&
-          (domain === "" || domain.length > maximumDomainLength)) ||
-        queryText.length > maximumQueryLength
+          (domain === "" || codePointCount(domain) > maximumDomainLength)) ||
+        codePointCount(queryText) > maximumQueryLength
       ) {
         fail();
       }

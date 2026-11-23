@@ -1241,3 +1241,51 @@ describe("autonomous sourcing persona runtime guards", () => {
     expect(prisma.query).not.toHaveBeenCalled();
   });
 });
+
+describe("autonomous sourcing persona begin counts text in code points", () => {
+  const command = {
+    claimToken: ids.claimToken,
+    cycleId: ids.cycle,
+    cyclePersonaId: ids.row,
+  };
+  // One code point that takes two UTF-16 units.
+  const astral = (count: number) => "😀".repeat(count);
+  const begin = (inputJson: Record<string, unknown>) =>
+    workerRepository([
+      { ...beginRow, inputJson: { ...beginRow.inputJson, ...inputJson } },
+    ]).port.beginAutonomousSourcingPersona(command);
+
+  it("reads a learnings line and a Role Brain item of astral text at their limits", async () => {
+    const roleBrain = {
+      ...beginRow.inputJson.roleBrain,
+      locationRule: [{ itemId: ids.item, text: astral(1_000) }],
+    };
+    const feedback = {
+      ...beginRow.inputJson.feedback,
+      learnings: [astral(300)],
+    };
+    expect(await begin({ feedback, roleBrain })).toMatchObject({
+      input: { feedback, roleBrain },
+      outcome: "admitted",
+    });
+  });
+
+  it("refuses each one code point past its limit", async () => {
+    await expect(
+      begin({
+        feedback: {
+          ...beginRow.inputJson.feedback,
+          learnings: [astral(301)],
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      begin({
+        roleBrain: {
+          ...beginRow.inputJson.roleBrain,
+          locationRule: [{ itemId: ids.item, text: astral(1_001) }],
+        },
+      }),
+    ).rejects.toThrow();
+  });
+});
