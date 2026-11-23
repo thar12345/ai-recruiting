@@ -35,6 +35,7 @@ describe("web authorization inventory", () => {
       "(auth)/not-authorized/page.tsx",
       "connect/email/[token]/page.tsx",
       "connect/email/admin/[token]/page.tsx",
+      "connect/linkedin/[token]/page.tsx",
     ]);
     const pages = relativeFiles(appDirectory, (name) => name === "page.tsx");
 
@@ -66,7 +67,6 @@ describe("web authorization inventory", () => {
 
   it("requires every Route Handler to enter the reviewed route matrix", () => {
     expect(relativeFiles(appDirectory, (name) => name === "route.ts")).toEqual([
-      "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
       "api/chat/conversations/[conversationId]/jobs/route.ts",
       "api/chat/conversations/[conversationId]/packs/[packId]/route.ts",
       "api/chat/conversations/route.ts",
@@ -114,25 +114,6 @@ describe("web authorization inventory", () => {
     expect(guard).toBeLessThan(source.indexOf("await request.json()"));
     expect(guard).toBeLessThan(
       source.indexOf("await requestSendingOrderCheck("),
-    );
-  });
-
-  it("guards the private export attachment before resolving params or opening resources", () => {
-    const source = readFileSync(
-      path.join(
-        appDirectory,
-        "(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts",
-      ),
-      "utf8",
-    );
-    expect(source).toContain(
-      'import { requireActiveMember } from "@/lib/auth/require-member";',
-    );
-    expect(source.indexOf("await requireActiveMember()")).toBeLessThan(
-      source.indexOf("await context.params"),
-    );
-    expect(source.indexOf("await requireActiveMember()")).toBeLessThan(
-      source.indexOf("database = createDatabase("),
     );
   });
 
@@ -442,13 +423,14 @@ describe("web authorization inventory", () => {
       "features/companies/suppression-actions.ts",
       "features/company-brain/company-brain-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-linkedin-actions.ts",
       "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
-      "features/outreach/heyreach-export-actions.ts",
-      "features/outreach/heyreach-export-preview-actions.ts",
+      "features/outreach/linkedin-sequence-actions.ts",
       "features/outreach/member-sending-control-actions.ts",
       "features/outreach/members-actions.ts",
+      "features/outreach/public-linkedin-actions.ts",
       "features/outreach/public-mailbox-actions.ts",
       "features/outreach/publish-selection-actions.ts",
       "features/outreach/resume-mailbox-sends-actions.ts",
@@ -494,11 +476,11 @@ describe("web authorization inventory", () => {
       "features/companies/slack-channel-actions.ts",
       "features/companies/suppression-actions.ts",
       "features/outreach/campaign-review-actions.ts",
+      "features/outreach/client-linkedin-actions.ts",
       "features/outreach/client-mailbox-actions.ts",
       "features/outreach/company-sending-actions.ts",
       "features/outreach/enrichment-actions.ts",
-      "features/outreach/heyreach-export-actions.ts",
-      "features/outreach/heyreach-export-preview-actions.ts",
+      "features/outreach/linkedin-sequence-actions.ts",
       "features/outreach/member-sending-control-actions.ts",
       "features/outreach/members-actions.ts",
       "features/outreach/publish-selection-actions.ts",

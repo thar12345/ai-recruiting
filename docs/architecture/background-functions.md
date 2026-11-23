@@ -38,24 +38,28 @@ Schedules are in each function definition.
 
 ## Enrichment and sending
 
-| Id                                | Trigger                                    | Purpose                                                                                                              |
-| --------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `enrich-publication-v1`           | `publication.enrich.requested.v1`          | Fan out per-member enrichment work.                                                                                  |
-| `enrich-campaign-member-v1` F     | `campaign-member.enrich.requested.v1`      | Enrich one member under SQL admission. Not an outbox event; schema in `packages/contracts/src/enrichment-events.ts`. |
-| `draft-campaign-copy-v1` F        | `campaign-copy.draft.requested.v1`         | AI sequence draft.                                                                                                   |
-| `provision-role-sending-v1`       | `role-sending.setup` and `.mailbox` events | Order a done-for-you domain or mailbox.                                                                              |
-| `connect-client-mailboxes-v1`     | cron                                       | Advance durable Google connection or disconnect intent, then observe newly connected accounts.                       |
-| `launch-campaign-v1` F            | `provider-campaign.launch.requested.v1`    | Create inactive provider campaigns.                                                                                  |
-| `join-ready-sending-mailboxes-v1` | cron                                       | Join ready mailboxes to campaigns.                                                                                   |
-| `execute-provider-command-v1` F   | `provider-command.execute.requested.v1`    | Ordered campaign controls and day authorization.                                                                     |
-| `renew-sending-days-v1`           | cron                                       | Renew current sending-day authorizations.                                                                            |
-| `release-sends-v1`                | cron                                       | Recover open batches, then release new leads.                                                                        |
-| `stop-enrollment-v1`              | `enrollment.stop` and `.resume` events     | Lead-level stop or resume at the provider.                                                                           |
-| `recover-scoped-sending-stops-v1` | cron                                       | Recover scoped-sending stop obligations.                                                                             |
-| `reconcile-provider-v1`           | `provider.reconcile.requested.v1`, cron    | Provider probes, mailbox observation and configuration alignment, enrichment recovery.                               |
-| `reconcile-sending-v1`            | `sending.reconcile.requested.v1`, cron     | Full sending recovery owner, including triage sweeps.                                                                |
-| `process-webhook-inbox-v1`        | `webhook.process.requested.v1`, cron       | Reduce Instantly deliveries from `app.webhook_inbox`.                                                                |
-| `redact-webhook-payloads-v1`      | cron                                       | Redact expired webhook payloads and outbound evidence.                                                               |
+| Id                                     | Trigger                                     | Purpose                                                                                                              |
+| -------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `enrich-publication-v1`                | `publication.enrich.requested.v1`           | Fan out per-member enrichment work.                                                                                  |
+| `enrich-campaign-member-v1` F          | `campaign-member.enrich.requested.v1`       | Enrich one member under SQL admission. Not an outbox event; schema in `packages/contracts/src/enrichment-events.ts`. |
+| `draft-campaign-copy-v1` F             | `campaign-copy.draft.requested.v1`          | AI sequence draft.                                                                                                   |
+| `provision-role-sending-v1`            | `role-sending.setup` and `.mailbox` events  | Order a done-for-you domain or mailbox.                                                                              |
+| `connect-client-mailboxes-v1`          | cron                                        | Advance durable Google connection or disconnect intent, then observe newly connected accounts.                       |
+| `admit-linkedin-candidates-v1`         | `linkedin.admission.requested.v1`, cron     | Admit eligible no-email memberships under current SQL authority.                                                     |
+| `request-linkedin-enrollment-stage-v1` | `linkedin.enrollment.admitted.v1`, cron     | Request inactive stage intent and recover admitted enrollments missing it.                                           |
+| `prepare-linkedin-stage-v1`            | `linkedin.stage.prepare.requested.v1`, cron | Prepare and verify empty, fixed-sender provider drafts with durable effects.                                         |
+| `poll-linkedin-inbox-v1`               | cron                                        | Discover managed threads, retain attributable observations and redact expired raw content.                           |
+| `launch-campaign-v1` F                 | `provider-campaign.launch.requested.v1`     | Create inactive provider campaigns.                                                                                  |
+| `join-ready-sending-mailboxes-v1`      | cron                                        | Join ready mailboxes to campaigns.                                                                                   |
+| `execute-provider-command-v1` F        | `provider-command.execute.requested.v1`     | Ordered campaign controls and day authorization.                                                                     |
+| `renew-sending-days-v1`                | cron                                        | Renew current sending-day authorizations.                                                                            |
+| `release-sends-v1`                     | cron                                        | Recover open batches, then release new leads.                                                                        |
+| `stop-enrollment-v1`                   | `enrollment.stop` and `.resume` events      | Lead-level stop or resume at the provider.                                                                           |
+| `recover-scoped-sending-stops-v1`      | cron                                        | Recover scoped-sending stop obligations.                                                                             |
+| `reconcile-provider-v1`                | `provider.reconcile.requested.v1`, cron     | Provider probes, mailbox configuration, enrichment recovery and scoped LinkedIn account health.                      |
+| `reconcile-sending-v1`                 | `sending.reconcile.requested.v1`, cron      | Full sending recovery owner, including triage sweeps.                                                                |
+| `process-webhook-inbox-v1`             | `webhook.process.requested.v1`, cron        | Reduce Instantly deliveries from `app.webhook_inbox`.                                                                |
+| `redact-webhook-payloads-v1`           | cron                                        | Redact expired webhook payloads and outbound evidence.                                                               |
 
 ## Triage and Slack
 
@@ -94,4 +98,5 @@ The files `enrichment-connection-probe.ts`, `enrichment-delivery.ts`,
 `scoped-sending-stop.ts` define no function. Their callers are the functions
 above. Subsystem docs give concurrency and retry detail:
 [sourcing.md](sourcing.md), [outreach-and-sending.md](outreach-and-sending.md),
-[triage.md](triage.md) and [slack-client-approval.md](slack-client-approval.md).
+[linkedin-outreach.md](linkedin-outreach.md), [triage.md](triage.md) and
+[slack-client-approval.md](slack-client-approval.md).

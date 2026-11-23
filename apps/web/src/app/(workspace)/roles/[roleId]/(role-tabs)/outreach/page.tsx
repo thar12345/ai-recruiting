@@ -1,3 +1,9 @@
+import {
+  loadClientLinkedInSetupData,
+  clientLinkedInConnectionAvailable,
+} from "@/features/outreach/client-linkedin-data";
+import { ClientLinkedInSetupCard } from "@/features/outreach/components/client-linkedin-setup-card";
+import { loadLinkedInSequenceData } from "@/features/outreach/linkedin-sequence-data";
 import { loadClientMailboxesData } from "@/features/outreach/client-mailbox-data";
 import { loadCampaignSequenceData } from "@/features/outreach/sequence-data";
 import { loadCampaignSendingStateData } from "@/features/outreach/campaign-sending-state-data";
@@ -85,6 +91,19 @@ export default async function RoleOutreachPage(
   return (
     <OutreachScreen
       campaignControlsRuntimeAvailable={campaignReleaseRuntimeAvailable()}
+      roleId={roleId}
+      linkedin={await loadLinkedInSequenceData(roleId)}
+      linkedinSetup={
+        <ClientLinkedInSetupCard
+          companyId={workspace.view.companyId}
+          roleId={roleId}
+          data={await loadClientLinkedInSetupData(
+            workspace.view.companyId,
+            roleId,
+          )}
+          available={clientLinkedInConnectionAvailable()}
+        />
+      }
       companyName={workspace.view.companyName}
       companySlug={workspace.view.companySlug}
       roleStatus={workspace.view.status}

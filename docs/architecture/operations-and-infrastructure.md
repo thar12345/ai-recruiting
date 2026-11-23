@@ -232,7 +232,10 @@ every release.
   photos load from other origins. The URL templating in
   `packages/observability/src/url-scrub.ts` replaces UUID, numeric, long opaque
   and `%`, `@` or `=` containing path segments, such as an Instantly account
-  addressed by its encoded email, with `[id]`. The trace processor shares it.
+  addressed by its encoded email, with `[id]`. Email connection, email admin,
+  LinkedIn connection and mailbox OAuth status capability segments are also
+  explicitly templated, regardless of token length or character pattern. These
+  route rules apply before the shape heuristics. The trace processor shares them.
 - Release: `withSentryConfig` in both `next.config.ts` files sets
   `release.name` to `APP_VERSION`, which the deploy workflows set to the release
   commit SHA at build time. The browser bundle and the server SDK report that

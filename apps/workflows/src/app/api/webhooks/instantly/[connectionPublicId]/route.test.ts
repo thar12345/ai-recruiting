@@ -35,6 +35,9 @@ const config = Object.freeze({
   triageClassifierEnabled: false,
   triageReplySendEnabled: false,
   slackClientApprovalEnabled: false,
+  heyReachConnectionEnabled: false,
+  heyReachPreparationEnabled: false,
+  heyReachInboxEnabled: false,
   workerDatabaseUrl:
     "postgresql://provena_worker_login:fake-local-only@localhost:54322/postgres?sslmode=disable",
 }) satisfies WorkflowsConfig;

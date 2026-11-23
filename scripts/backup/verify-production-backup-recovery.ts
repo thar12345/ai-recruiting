@@ -54,6 +54,10 @@ import {
   type EnrichmentRecoveryExpectation,
 } from "./enrichment-recovery-fixture.js";
 import { withRecoverySnapshotData } from "./recovery-snapshot-triggers.js";
+import {
+  verifyLinkedInRecoveryFixture,
+  type LinkedInRecoveryExpectation,
+} from "./linkedin-recovery-fixture.js";
 
 const failureMessage = "Production backup recovery verification failed.";
 const databaseNamePattern = /^provena_recovery_[0-9a-f]{32}$/u;
@@ -65,6 +69,7 @@ export interface ProductionBackupRecoverySummary {
 
 export interface ProductionBackupRecoveryFixtureExpectation {
   readonly enrichment?: EnrichmentRecoveryExpectation;
+  readonly linkedin?: LinkedInRecoveryExpectation;
 }
 
 interface CompletionVersion {
@@ -741,6 +746,11 @@ export async function restoreProductionBackupLocally(
         await verifyEnrichmentRecoveryFixture(
           verification,
           fixtureExpectation.enrichment,
+        );
+      if (fixtureExpectation?.linkedin !== undefined)
+        await verifyLinkedInRecoveryFixture(
+          verification,
+          fixtureExpectation.linkedin,
         );
       await clearRecoveryAuthUserPlaceholders(verification, boundAuthUserIds);
       await verifyProductionBackupSchema(verification, manifest);

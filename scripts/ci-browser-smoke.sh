@@ -29,7 +29,7 @@ case "${1:-}" in
     run_selected playwright.config.ts e2e/chat-sourcing-journey.spec.ts 'takes a Member from home to a confirmed search with a live status card' 'Chat sourcing journey'
     run_selected playwright.config.ts e2e/chat-sourcing-rollout.spec.ts 'is a landing with no composer, and keeps Calibration' 'Sourcing landing'
     run_selected playwright.config.ts e2e/sourcing-calibration.spec.ts 'labels a sampled profile from the Calibration card and stores independent labels' 'Calibration labels'
-    run_selected playwright.config.ts e2e/heyreach-export.spec.ts 'recovers a committed export whose response was lost without changing its bytes or history' 'Regenerate candidate CSV'
+    run_selected playwright.config.ts e2e/outreach-members.spec.ts 'pages 101 members in protected batch/severity/name order and retains saved exclusions after dismissal' 'Members and retired CSV routes'
     run_selected playwright.config.ts e2e/outreach-publish.spec.ts 'publishes the chosen candidate, shows the stored batch and survives a reload' 'Publish eligibility'
     run_selected playwright.config.ts e2e/outreach-sending.spec.ts 'records a domain order without contacting a provider|renders the warmed state and still blocks on the other gates|reports Provena.s cap without offering a control' 'Sending capacity'
     run_selected playwright.config.ts e2e/candidate-stages.spec.ts 'records the stages and a final outcome from the Candidates tab and survives a reload' 'Candidate stages'

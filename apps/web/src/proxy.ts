@@ -63,7 +63,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   // These exact leaves use distinct, expiring database capabilities rather
   // than a Provena Member session. Neither prefix opens other product routes.
-  if (/^\/connect\/email\/(?:admin\/)?[A-Za-z0-9_-]{43}$/u.test(pathname)) {
+  if (
+    /^\/connect\/(?:email\/(?:admin\/)?|linkedin\/)[A-Za-z0-9_-]{43}$/u.test(
+      pathname,
+    )
+  ) {
     const response = NextResponse.next();
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("Referrer-Policy", "no-referrer");

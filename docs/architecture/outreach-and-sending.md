@@ -3,7 +3,9 @@
 Outreach carries an approved candidate from the Ready pool to a delivered
 provider sequence. The authority layers, provider execution, webhooks and
 observation are in [sending-authority.md](sending-authority.md). Reply handling
-after capture is in [triage.md](triage.md).
+after capture is in [triage.md](triage.md). LinkedIn account setup, copy,
+admission and inactive provider preparation are in
+[linkedin-outreach.md](linkedin-outreach.md).
 
 ## Flow
 
@@ -112,6 +114,8 @@ after capture is in [triage.md](triage.md).
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mailboxes and domains | `company_sending_domains`, `sending_domains`, `sending_inboxes`, `client_mailbox_assignments`, `client_mailbox_invitations`, `client_mailbox_oauth_sessions`, `sending_warmup_policy`, `sending_policy`                                      |
 | Campaign and copy     | `campaigns`, `campaign_versions`, `campaign_steps`, `campaign_copy_drafts`, `campaign_publication_batches`, `campaign_memberships`, `campaign_batch_dismissals`, `campaign_bounce_acknowledgements`                                          |
+| LinkedIn connection   | `linkedin_company_workspaces`, `linkedin_physical_senders`, `linkedin_sender_accounts`, `linkedin_role_senders`, `client_linkedin_invitations`, `client_linkedin_attempts`                                                                   |
+| LinkedIn copy         | `linkedin_sequence_versions`, `linkedin_sequence_states`, `linkedin_sequence_sender_contexts`, `linkedin_sequence_reviews`                                                                                                                   |
 | Contacts              | `contact_methods`, `contact_bounce_applications`, `contact_safety_subjects`, `contact_safety_checks`                                                                                                                                         |
 | Enrichment            | `enrichment_policy`, `enrichment_work_items`, `enrichment_attempts`, `enrichment_call_gate`                                                                                                                                                  |
 | Provider campaigns    | `provider_campaigns`, `provider_campaign_transitions`, `provider_campaign_serializations`, `provider_campaign_control_requests`, `provider_campaign_control_settlement_receipts`                                                             |
@@ -243,17 +247,19 @@ not the patch response. Observe-only sync performs no configuration.
 
 ## Runtime gates
 
-All parse as the exact string `1`. The workflows readiness route reports them.
+Enablement switches accept the exact string `1`. Readiness routes report the
+sending execution gates they enforce.
 
-| Gate                                                            | Where             | Effect when blank                                                                                                                                                                           |
-| --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `INSTANTLY_PROVIDER_EXECUTION_ENABLED` with `INSTANTLY_API_KEY` | workflows         | No provider adapter is composed in `apps/workflows/src/lib/sending-infrastructure.ts`. Every outbound provider path is closed.                                                              |
-| `SENDING_RELEASE_ENABLED`                                       | web and workflows | Web refuses Launch, Resume and mailbox resume. Pause stays available. Workflows compose no release campaign and no effect admission.                                                        |
-| `SND06_INACTIVE_CAMPAIGN_ENABLED`                               | workflows         | `createSendingCampaign` returns null, so no inactive campaign is created.                                                                                                                   |
-| `SENDING_AUTHORITY_POLICY`, `SENDING_SCOPED_GRANT_ID`           | workflows         | Blank or `general_v1` with no grant selects the general policy. `scoped_acceptance_v1` needs one UUID. Other mixes throw at config load (`packages/config/src/internal/scoped-sending.ts`). |
-| `CONTACT_ENRICHMENT_ENABLED` with `CRUSTDATA_API_KEY`           | workflows         | The key alone permits account discovery only.                                                                                                                                               |
-| `INSTANTLY_WEBHOOK_SECRET`                                      | workflows         | The webhook route returns 503.                                                                                                                                                              |
-| `TRIAGE_REPLY_SEND_ENABLED`                                     | web and workflows | Triage reply send also needs the provider gate.                                                                                                                                             |
+| Gate                                                                              | Where             | Effect when blank                                                                                                                                                                           |
+| --------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HEYREACH_CONNECTION_ENABLED` with `HEYREACH_API_KEY` and `HEYREACH_WORKSPACE_ID` | web and workflows | Account login mutations are unavailable. Scoped status readback can continue with the key and matching workspace.                                                                           |
+| `INSTANTLY_PROVIDER_EXECUTION_ENABLED` with `INSTANTLY_API_KEY`                   | workflows         | No provider adapter is composed in `apps/workflows/src/lib/sending-infrastructure.ts`. Every outbound provider path is closed.                                                              |
+| `SENDING_RELEASE_ENABLED`                                                         | web and workflows | Web refuses Launch, Resume and mailbox resume. Pause stays available. Workflows compose no release campaign and no effect admission.                                                        |
+| `SND06_INACTIVE_CAMPAIGN_ENABLED`                                                 | workflows         | `createSendingCampaign` returns null, so no inactive campaign is created.                                                                                                                   |
+| `SENDING_AUTHORITY_POLICY`, `SENDING_SCOPED_GRANT_ID`                             | workflows         | Blank or `general_v1` with no grant selects the general policy. `scoped_acceptance_v1` needs one UUID. Other mixes throw at config load (`packages/config/src/internal/scoped-sending.ts`). |
+| `CONTACT_ENRICHMENT_ENABLED` with `CRUSTDATA_API_KEY`                             | workflows         | The key alone permits account discovery only.                                                                                                                                               |
+| `INSTANTLY_WEBHOOK_SECRET`                                                        | workflows         | The webhook route returns 503.                                                                                                                                                              |
+| `TRIAGE_REPLY_SEND_ENABLED`                                                       | web and workflows | Triage reply send also needs the provider gate.                                                                                                                                             |
 
 Browser suites blank every provider credential and gate
 (`apps/web/playwright.shared.ts`). Only `apps/web/playwright.sending-release.config.ts`
@@ -327,6 +333,8 @@ and is unavailable under scoped acceptance configuration.
 - The page `apps/web/src/app/(workspace)/roles/[roleId]/(role-tabs)/outreach/page.tsx`
   loads sending, sequence, campaign state, mailbox health and members data and
   renders `apps/web/src/features/roles/components/outreach-screen.tsx`.
+- LinkedIn Outreach has its own account, authoring and admission read models.
+  See [linkedin-outreach.md](linkedin-outreach.md).
 - Role Outreach uses one Add mailbox dialog for a new Google connection, an
   already connected unassigned Company inbox, or an additional provisioned inbox.
   The available picker excludes inboxes with an active Role assignment; SQL
@@ -342,12 +350,17 @@ and is unavailable under scoped acceptance configuration.
   `apps/web/src/app/connect/email/` require their respective token capabilities,
   not a Provena login. GET is read-only; the connect POST writes durable intent.
   They use no-store, no-referrer and noindex protections.
-- The export download route is
-  `apps/web/src/app/(workspace)/roles/[roleId]/outreach/exports/[exportId]/route.ts`.
-  It serves immutable HeyReach CSV bytes from Storage. Regenerating a prior
-  export writes a new artifact from its same-campaign members who remain
-  unsuppressed and `linkedin_only`, using current canonical names. Original
-  downloads remain unchanged. No HeyReach adapter exists.
+- HeyReach CSV creation, regeneration and download entrypoints are removed.
+  Protected export functions have no runtime grants, and the export Storage
+  policies are removed. Historical export rows, file artifacts and the private
+  bucket remain retained.
+- `private.load_campaign_members` retains its publication and enrichment wire
+  contract without consulting export artifacts. Its legacy export fields remain
+  empty. The current base reader adds canonical managed LinkedIn identity through
+  `private.load_campaign_members_with_linkedin`.
+- LinkedIn facts join the same repeatable-read Members snapshot through an
+  isolated optional read. Page details, independent holds and full-role refresh
+  counts are described in [linkedin-outreach.md](linkedin-outreach.md).
 - Components are in `apps/web/src/features/outreach/components/`. Settings sending
   health and enrichment are in `apps/web/src/features/settings/`.
 - `private.load_member_sending_facets_with_summary` returns campaign-wide
@@ -420,4 +433,5 @@ and is unavailable under scoped acceptance configuration.
 
 ## Known gaps
 
-- No HeyReach API adapter exists. HeyReach is a CSV export only.
+- Managed LinkedIn provider work ends at inactive preparation. See
+  [linkedin-outreach.md](linkedin-outreach.md).

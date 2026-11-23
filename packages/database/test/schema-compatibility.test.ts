@@ -734,10 +734,16 @@ describe("schema compatibility", () => {
     // rejecting through the wrappers it leaves.
     // Attributing late send callbacks by email id keeps every existing door's
     // shape, so the floor stays put; the worker reads the new lookup.
-    expect(MAX_SCHEMA_REVISION).toBe("20261118221512");
+    // LinkedIn Members adds versioned web read doors; legacy readers and the
+    // worker contract remain compatible, so only the web minimum and maximum move.
+    // Polling transport adds worker-only fenced doors; the web minimum and
+    // ledger floor remain compatible while the worker requires those doors.
+    // The delivery ledger adds worker-only bookkeeping doors with no send permit;
+    // its worker minimum moves while the web and ledger floor remain compatible.
+    expect(MAX_SCHEMA_REVISION).toBe("20261122200259");
     // The web build calls the new reject and switch doors, so its minimum moves.
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261118161124");
-    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261118221512");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122180000");
+    expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122200259");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {

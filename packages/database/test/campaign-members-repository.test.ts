@@ -1,4 +1,7 @@
-import { createHeyReachExportRepository } from "../src/heyreach-export-repository.ts";
+import {
+  summarizeLinkedInMemberFacts,
+  type LinkedInMemberFacts,
+} from "@provena/domain";
 import { describe, expect, it, vi } from "vitest";
 import type {
   CampaignMemberEnrichmentFacetRead,
@@ -57,6 +60,7 @@ const summary = {
 };
 const row = {
   ...members[0],
+  managedLinkedIn: false,
   candidacyId: id(20),
   personId: id(30),
   fullName: "Synthetic Person",
@@ -101,10 +105,9 @@ function setup(
     if (poisoned) throw new Error("aborted transaction");
     if (statement.startsWith("savepoint") || statement.startsWith("release"))
       return [];
-    if (statement.includes("load_campaign_members(")) return baseValue;
+    if (statement.includes("load_campaign_members_with_linkedin("))
+      return baseValue;
     if (statement.includes("load_campaign_publication_batches("))
-      return [{ outcome: "loaded", row: null }];
-    if (statement.includes("load_heyreach_exports("))
       return [{ outcome: "loaded", row: null }];
     if (
       bounceValue !== undefined &&
@@ -173,10 +176,14 @@ describe("one-handle publication snapshot", () => {
       expect(handles).toEqual([first.execute, second.execute]);
       expect(first.calls).toContain("rollback to savepoint publication_read");
       expect(
-        first.calls.some((sql) => sql.includes("load_campaign_members(")),
+        first.calls.some((sql) =>
+          sql.includes("load_campaign_members_with_linkedin("),
+        ),
       ).toBe(true);
       expect(
-        second.calls.some((sql) => sql.includes("load_campaign_members(")),
+        second.calls.some((sql) =>
+          sql.includes("load_campaign_members_with_linkedin("),
+        ),
       ).toBe(true);
     },
   );
@@ -333,39 +340,6 @@ describe("one-handle publication snapshot", () => {
       },
     });
   });
-  it.each([undefined, null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, 1])(
-    "fails closed for an invalid exact export count: %j",
-    async (value) => {
-      const { port } = setup([
-        {
-          outcome: "loaded",
-          row: null,
-          summary: { ...summary, unexportedLinkedinOnlyCount: value },
-        },
-        base[1],
-      ]);
-
-      await expect(port.loadCampaignMembersSnapshot(query)).resolves.toEqual({
-        outcome: "unavailable",
-      });
-    },
-  );
-  it.each([
-    { exportId: id(50), exportedAt: null },
-    { exportId: null, exportedAt: "2026-09-07T12:00:00Z" },
-  ])(
-    "fails closed for incoherent exact export lineage: %j",
-    async (lineage) => {
-      const { port } = setup([
-        base[0],
-        { outcome: "loaded", row: { ...row, ...lineage }, summary: null },
-      ]);
-
-      await expect(port.loadCampaignMembersSnapshot(query)).resolves.toEqual({
-        outcome: "unavailable",
-      });
-    },
-  );
   it("keeps full summary at an empty out-of-range archived page", async () => {
     const { port } = setup([
       {
@@ -435,10 +409,6 @@ describe("one-handle publication snapshot", () => {
   it("runs optional readers sequentially and preserves successful later facets", async () => {
     const order: string[] = [];
     const { port } = setup(base, {
-      exports: () => async () => {
-        order.push("exports");
-        return { kind: "unavailable" };
-      },
       enrichment: () => ({
         loadEnrichmentMemberFacets: async () => {
           order.push("enrichment");
@@ -471,7 +441,7 @@ describe("one-handle publication snapshot", () => {
       outcome: "loaded",
       snapshot: { buckets: { failed: 1, still_finding: 0 } },
     });
-    expect(order).toEqual(["exports", "enrichment", "sending"]);
+    expect(order).toEqual(["enrichment", "sending"]);
   });
   it.each([
     { members: [members[0], members[0], members[2]] },
@@ -548,97 +518,18 @@ describe("one-handle publication snapshot", () => {
   );
 });
 
-describe("M6 Role-scoped export history seam", () => {
-  it("passes the actual protected Role on the exact same transaction handle with no facet/pagination fields", async () => {
-    const handles: CampaignPublicationQueryExecutor[] = [];
-    const queries: unknown[] = [];
-    const h = setup(base, {
-      exports: (execute) => {
-        handles.push(execute);
-        const reader = createHeyReachExportRepository(
-          execute,
-          () => new Error("safe export failure"),
-        );
-        return async (received) => {
-          queries.push(received);
-          return reader.loadExportHistory(received);
-        };
-      },
-    });
-    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
-      outcome: "loaded",
-      snapshot: { exports: { kind: "available", value: [] } },
-    });
-    expect(handles).toEqual([h.execute]);
-    expect(queries).toEqual([
-      {
-        actorMemberId: query.actorMemberId,
-        actorAuthUserId: query.actorAuthUserId,
-        roleId: summary.roleId,
-      },
-    ]);
-    expect(h.transaction).toHaveBeenCalledTimes(1);
-  });
-  it("isolates a failed export read before the later facets on the same handle", async () => {
-    const handles: CampaignPublicationQueryExecutor[] = [];
-    const h = setup(base, {
-      exports: (execute) => async () => {
-        handles.push(execute);
-        await execute`fail facet`;
-        return { kind: "available", value: [] };
-      },
-      enrichment: (execute) => ({
-        loadEnrichmentMemberFacets: async () => {
-          handles.push(execute);
-          await execute`later facet`;
-          return { kind: "unavailable" };
-        },
-      }),
-    });
-    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
-      outcome: "loaded",
-      snapshot: {
-        exports: { kind: "unavailable" },
-        enrichment: { kind: "unavailable" },
-      },
-    });
-    expect(handles).toEqual([h.execute, h.execute]);
-    expect(
-      h.calls.findIndex((sql) => sql.startsWith("rollback to")),
-    ).toBeLessThan(h.calls.indexOf("later facet"));
-    expect(h.transaction).toHaveBeenCalledTimes(1);
-  });
-});
-
-it("retries the whole Members transaction when its actual export repository preserves an explicit abort", async () => {
+it("does not call retired export readers while loading shared Members", async () => {
   const h = setup();
-  let attempts = 0;
-  const passedRoles: unknown[] = [];
-  const transaction: CampaignMembersReadTransaction = async (read) => {
-    attempts += 1;
-    return h.transaction((execute) =>
-      read(async (sql, ...values) => {
-        if (sql.join("?").includes("load_heyreach_exports(")) {
-          passedRoles.push(values[2]);
-          if (attempts === 1) throw { code: "40001" };
-        }
-        return execute(sql, ...values);
-      }),
+  const result = await h.port.loadCampaignMembersSnapshot(query);
+  expect(result).toMatchObject({ outcome: "loaded" });
+  expect(h.calls.some((sql) => sql.includes("heyreach_export"))).toBe(false);
+  if (result.outcome === "loaded") {
+    expect(result.snapshot).not.toHaveProperty("exports");
+    expect(result.snapshot.base.rows[0]).not.toHaveProperty("exportId");
+    expect(result.snapshot.base.summary).not.toHaveProperty(
+      "unexportedLinkedinOnlyCount",
     );
-  };
-  const port = createCampaignMembersRepository(transaction, {
-    exports: (execute) =>
-      createHeyReachExportRepository(
-        execute,
-        () => new Error("safe export failure"),
-      ).loadExportHistory,
-  });
-  expect(await port.loadCampaignMembersSnapshot(query)).toMatchObject({
-    outcome: "loaded",
-    snapshot: { exports: { kind: "available", value: [] } },
-  });
-  expect(attempts).toBe(2);
-  expect(passedRoles).toEqual([summary.roleId, summary.roleId]);
+  }
 });
 
 describe("M7 bounded detail and declared scope seam", () => {
@@ -899,10 +790,6 @@ describe("mock-only cross-project member projection seam", () => {
     const sendingStatus =
       expectedStatus === "pending_enrichment" ? null : expectedStatus;
     return {
-      exports: () => async () => {
-        order.push("publish");
-        return { kind: "available", value: [] };
-      },
       enrichment: () => ({
         loadEnrichmentMemberFacets: async () => {
           order.push("enrichment");
@@ -994,7 +881,7 @@ describe("mock-only cross-project member projection seam", () => {
           sending: { kind: "available" },
         },
       });
-      expect(order).toEqual(["publish", "enrichment", "sending"]);
+      expect(order).toEqual(["enrichment", "sending"]);
       expect(fixture.transaction).toHaveBeenCalledOnce();
 
       if (status === "enrolled") {
@@ -1055,7 +942,7 @@ describe("mock-only cross-project member projection seam", () => {
         sending: { kind: "unavailable" },
       },
     });
-    expect(order).toEqual(["publish", "enrichment", "sending"]);
+    expect(order).toEqual(["enrichment", "sending"]);
   });
 });
 
@@ -1298,4 +1185,131 @@ describe("bounce acknowledgement in the snapshot", () => {
       expect(calls).toContain("rollback to savepoint publication_read");
     },
   );
+});
+
+describe("LinkedIn sibling snapshot", () => {
+  const fact: LinkedInMemberFacts = {
+    membershipId: id(10),
+    baseStatus: "pending_enrichment",
+    admission: null,
+    suppressed: false,
+    replyDetected: false,
+    roleActive: true,
+    roleActivated: true,
+    campaignPaused: false,
+    enrollment: null,
+  };
+  const value = {
+    companyId: id(4),
+    roleId: id(3),
+    observedAt: new Date("2026-01-01T12:00:00Z"),
+    members: [fact],
+    summary: summarizeLinkedInMemberFacts([fact]),
+  };
+  it("binds role and page facts to the same snapshot executor", async () => {
+    const load = vi.fn(async () => ({ outcome: "loaded" as const, value }));
+    const factory = vi.fn(() => ({ loadLinkedInMemberFacts: load }));
+    const h = setup(base, { linkedin: factory });
+    expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+      outcome: "loaded",
+      snapshot: { linkedin: { kind: "available", value } },
+    });
+    expect(factory).toHaveBeenCalledExactlyOnceWith(h.execute);
+    expect(load).toHaveBeenCalledExactlyOnceWith(
+      { actorMemberId: id(1), actorAuthUserId: id(2) },
+      { roleId: id(3), membershipIds: [id(10)] },
+    );
+  });
+  it.each(["reader_failure", "scope_race", "membership_race"])(
+    "isolates %s without discarding canonical publication",
+    async (reason) => {
+      const h = setup(base, {
+        linkedin: () => ({
+          loadLinkedInMemberFacts: async () => {
+            if (reason === "reader_failure")
+              throw new Error("private read failed");
+            return {
+              outcome: "loaded",
+              value:
+                reason === "scope_race"
+                  ? { ...value, companyId: id(99) }
+                  : {
+                      ...value,
+                      members: [{ ...fact, baseStatus: "linkedin_only" }],
+                    },
+            };
+          },
+        }),
+      });
+      expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          base: { companyId: id(4), rows: [{ membershipId: id(10) }] },
+          linkedin: { kind: "unavailable" },
+        },
+      });
+      expect(h.calls).toContain("rollback to savepoint publication_read");
+    },
+  );
+});
+
+describe("durable base LinkedIn identity during optional outage", () => {
+  it.each(["completed", "blocked"] as const)(
+    "retains managed identity for %s after the facts read fails",
+    async (status) => {
+      const blockedReason = status === "blocked" ? "email_bounced" : null;
+      const fixture = [
+        {
+          outcome: "loaded",
+          row: null,
+          summary: {
+            ...summary,
+            statusCounts: {
+              ...counts,
+              pending_enrichment: 0,
+              blocked: status === "blocked" ? 2 : 1,
+              completed: status === "completed" ? 2 : 1,
+            },
+            members: members.map((member) =>
+              member.membershipId === id(10)
+                ? { ...member, status, blockedReason }
+                : member,
+            ),
+          },
+        },
+        {
+          outcome: "loaded",
+          summary: null,
+          row: { ...row, status, blockedReason, managedLinkedIn: true },
+        },
+      ];
+      const h = setup(fixture, {
+        linkedin: () => ({
+          loadLinkedInMemberFacts: async () => {
+            throw new Error("unavailable optional function");
+          },
+        }),
+      });
+      expect(await h.port.loadCampaignMembersSnapshot(query)).toMatchObject({
+        outcome: "loaded",
+        snapshot: {
+          base: {
+            rows: [{ membershipId: id(10), status, managedLinkedIn: true }],
+          },
+          linkedin: { kind: "unavailable" },
+        },
+      });
+      expect(h.calls).toContain("rollback to savepoint publication_read");
+    },
+  );
+  it("refuses a legacy-shaped row without the required new channel flag", async () => {
+    const { managedLinkedIn: removed, ...oldRow } = row;
+    expect(removed).toBe(false);
+    expect(
+      await setup([
+        base[0],
+        { outcome: "loaded", summary: null, row: oldRow },
+      ]).port.loadCampaignMembersSnapshot(query),
+    ).toEqual({ outcome: "unavailable" });
+  });
 });

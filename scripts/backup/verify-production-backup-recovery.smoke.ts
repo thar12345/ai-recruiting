@@ -35,6 +35,13 @@ import {
 } from "./manifest.js";
 import { provisionBackupDatabaseLogin } from "./provision-database-login.js";
 import {
+  linkedInRecoveryFixture,
+  linkedInRecoveryRowIncrements,
+  seedLinkedInRecoveryFixture,
+  cleanLinkedInRecoveryFixture,
+  type LinkedInRecoveryExpectation,
+} from "./linkedin-recovery-fixture.js";
+import {
   enrichmentRecoveryFixture,
   seedEnrichmentRecoveryFixture,
   cleanEnrichmentRecoveryFixture,
@@ -49,10 +56,7 @@ import { verifyRecoverySnapshotTriggers } from "./recovery-snapshot-triggers.smo
 
 const smokeFailure = "Local production backup recovery smoke test failed.";
 
-// This fixture now only exercises the Contact Enrichment recovery path: one
-// synthetic Company, Role and Member carrying its enriched Person, Candidacy,
-// campaign membership and provider connection.
-const fixtureRowIncrements = Object.freeze({
+const enrichmentRowIncrements = Object.freeze({
   "app.audit_events": 1n,
   "app.campaigns": 1n,
   "app.campaign_versions": 1n,
@@ -74,6 +78,21 @@ const fixtureRowIncrements = Object.freeze({
   "app.outbox_events": 1n,
   "app.roles": 1n,
 });
+const fixtureRowIncrements = Object.freeze(
+  Object.fromEntries(
+    [
+      ...new Set([
+        ...Object.keys(enrichmentRowIncrements),
+        ...Object.keys(linkedInRecoveryRowIncrements),
+      ]),
+    ].map((table) => [
+      table,
+      (Object.entries(enrichmentRowIncrements).find(
+        ([key]) => key === table,
+      )?.[1] ?? 0n) + (linkedInRecoveryRowIncrements[table] ?? 0n),
+    ]),
+  ),
+);
 
 function fail(): never {
   throw new Error(smokeFailure);
@@ -139,6 +158,11 @@ async function runSmoke(): Promise<void> {
   const syntheticRoleId = randomUUID();
   let initialRows: Readonly<Record<string, string>> = Object.freeze({});
   let enrichmentExpectation: EnrichmentRecoveryExpectation | undefined;
+  let linkedInExpectation: LinkedInRecoveryExpectation | undefined;
+  const linkedInFixture = linkedInRecoveryFixture(
+    syntheticCompanyId,
+    syntheticMemberId,
+  );
   const enrichmentFixture = enrichmentRecoveryFixture(
     syntheticCompanyId,
     syntheticRoleId,
@@ -220,9 +244,14 @@ async function runSmoke(): Promise<void> {
         source,
         enrichmentFixture,
       );
+      const linkedInExpected = await seedLinkedInRecoveryFixture(
+        source,
+        linkedInFixture,
+      );
       await source.query("set constraints all immediate");
       await source.query("commit");
       enrichmentExpectation = expected;
+      linkedInExpectation = linkedInExpected;
     } catch (error) {
       await source.query("rollback");
       throw error;
@@ -331,6 +360,7 @@ async function runSmoke(): Promise<void> {
       runner,
       {
         enrichment: enrichmentExpectation,
+        linkedin: linkedInExpectation,
       },
     );
     const restoredFixtureCountsAreExact = Object.entries(
@@ -374,6 +404,8 @@ async function runSmoke(): Promise<void> {
             );
             if (enrichmentExpectation !== undefined)
               await cleanEnrichmentRecoveryFixture(source, enrichmentFixture);
+            if (linkedInExpectation !== undefined)
+              await cleanLinkedInRecoveryFixture(source, linkedInFixture);
             await source.query(
               "delete from app.crust_token_rate_gate where singleton",
             );

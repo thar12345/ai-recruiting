@@ -157,6 +157,9 @@ describe("reconcile provider", () => {
     target: ReconcileProviderDatabase = database,
     discovery?: CrustCapabilityDiscoveryPort,
     observeSendingOnly = false,
+    linkedInHealth?: NonNullable<
+      Parameters<typeof createReconcileProvider>[5]
+    >["linkedInHealth"],
   ) {
     return createReconcileProvider(
       new Inngest({ id: "reconcile-provider-test", isDev: true }),
@@ -170,7 +173,10 @@ describe("reconcile provider", () => {
         },
       },
       discovery,
-      { observeSendingOnly },
+      {
+        observeSendingOnly,
+        ...(linkedInHealth === undefined ? {} : { linkedInHealth }),
+      },
     );
   }
 
@@ -182,6 +188,33 @@ describe("reconcile provider", () => {
       ],
     }).run();
   }
+
+  it("observes LinkedIn independently when email execution is unavailable", async () => {
+    const repository = {
+      claimLinkedInAccountHealth: vi.fn(async () => []),
+      settleLinkedInAccountHealth: vi.fn(async () => "settled" as const),
+    };
+    const provider = {
+      observe: vi.fn(async () => ({
+        outcome: "unavailable" as const,
+        errorCode: "provider_unavailable" as const,
+      })),
+    };
+    const result = await run(
+      reconciler(null, database, undefined, false, {
+        repository,
+        provider,
+        workspaceId: "12",
+      }),
+    );
+    expect(result.error).toBeUndefined();
+    expect(repository.claimLinkedInAccountHealth).toHaveBeenCalledWith({
+      providerWorkspaceId: "12",
+      limit: 10,
+    });
+    expect(provider.observe).not.toHaveBeenCalled();
+    assertNoPersonalData("LinkedIn health logs", logged);
+  });
 
   it("scoped composition refreshes health while bypassing global mailbox selection and all configuration effects", async () => {
     const selected = await database.store.listMailboxesForSync({ limit: 1 });

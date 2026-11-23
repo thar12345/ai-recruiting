@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./heyreach/connection": "./src/heyreach/connection.ts",
     "./agent-chat/ai-sdk": "./src/agent-chat/ai-sdk-agent-model.ts",
     "./campaign-copy/ingress": "./src/campaign-copy/ingress.ts",
     "./campaign-copy/openai": "./src/campaign-copy/openai-campaign-copy.ts",
@@ -56,7 +57,11 @@
     "./outreach/crust/account-contract": {
       "types": "./src/outreach/crust/account-contract.ts",
       "default": "./src/outreach/crust/account-contract.ts"
-    }
+    },
+    "./heyreach/campaigns": "./src/heyreach/campaigns.ts",
+    "./heyreach/campaign-contract": "./src/heyreach/campaign-contract.ts",
+    "./heyreach/inbox": "./src/heyreach/inbox.ts",
+    "./heyreach/delivery": "./src/heyreach/delivery.ts"
   },
   "scripts": {
     "test": "vitest run",

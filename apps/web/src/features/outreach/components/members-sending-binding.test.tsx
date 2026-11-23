@@ -9,7 +9,6 @@ vi.mock("@/features/outreach/member-sending-control-actions", () => ({
   stopEnrollmentAction: vi.fn(),
   resumeEnrollmentAction: vi.fn(),
 }));
-vi.mock("./heyreach-export-sheet", () => ({ HeyReachExportSheet: () => null }));
 
 import {
   memberFixture,
@@ -22,6 +21,7 @@ import {
 import { renderWithIntl } from "@/test/render-with-intl";
 import { toMembersView } from "../members-view-model";
 import { MembersTable } from "./members-table";
+import englishMessages from "../../../../messages/en.json";
 
 const unavailablePool = { outcome: "unavailable" } as const;
 const membership = memberFixture(1, { status: "enrolled" });
@@ -320,4 +320,32 @@ describe("PUB-11 Sending row binding", () => {
     expect(row).not.toHaveTextContent("halt");
     expect(within(row).queryByRole("button")).toBeNull();
   });
+});
+
+it("keeps Email actions unavailable when mixed-channel history is read-only", () => {
+  renderWithIntl(<MembersTable view={view()} emailActionsAvailable={false} />);
+  expect(screen.getByText("Synthetic candidate 1")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Stop" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /resume/iu }),
+  ).not.toBeInTheDocument();
+});
+it("never borrows Email status or actions for a proven managed LinkedIn row without its facts", () => {
+  const original = view();
+  const rows = original.rows.map((member) => ({
+    ...member,
+    managedLinkedIn: true,
+  }));
+  renderWithIntl(<MembersTable view={{ ...original, rows }} />);
+  expect(
+    screen.getByText(
+      englishMessages.Product.Outreach.members.linkedin.stages.unavailable,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Stop" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("In sequence")).not.toBeInTheDocument();
 });

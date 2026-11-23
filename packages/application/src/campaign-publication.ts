@@ -1,11 +1,8 @@
 import {
   checksumCampaignPublicationSelection,
-  checksumHeyReachExportRequestV1,
   parseCampaignPublicationRequest,
-  parseHeyReachExportRequest,
   type CampaignPublicationExclusionsV1,
   type CampaignPublicationRequest,
-  type HeyReachExportRequest,
 } from "@provena/domain";
 
 import type { CampaignSequenceActor } from "./campaign-sequence.ts";
@@ -80,10 +77,6 @@ export type PreparedCampaignPublicationRequest = Readonly<{
   request: CampaignPublicationRequest;
   selectionHash: string;
 }>;
-export type PreparedHeyReachExportRequest = Readonly<{
-  request: HeyReachExportRequest;
-  requestHash: string;
-}>;
 export type PublicationPreparation<T> =
   | Readonly<{ ok: true; value: T }>
   | Readonly<{ ok: false; reason: "invalid_request" }>;
@@ -100,21 +93,6 @@ export async function prepareCampaignPublicationRequest(
         value: Object.freeze({
           request,
           selectionHash: await checksumCampaignPublicationSelection(request),
-        }),
-      });
-}
-
-export async function prepareHeyReachExportRequest(
-  input: unknown,
-): Promise<PublicationPreparation<PreparedHeyReachExportRequest>> {
-  const request = parseHeyReachExportRequest(input);
-  return request === null
-    ? Object.freeze({ ok: false, reason: "invalid_request" })
-    : Object.freeze({
-        ok: true,
-        value: Object.freeze({
-          request,
-          requestHash: await checksumHeyReachExportRequestV1(request),
         }),
       });
 }

@@ -620,18 +620,6 @@ export {
   type CampaignMembersAttention,
 } from "./campaign-bounce-attention.ts";
 export {
-  canonicalHeyReachExportRequestV1,
-  checksumHeyReachExportRequestV1,
-  heyReachCsvV1Columns,
-  heyReachExportFileNameV1,
-  parseHeyReachExportRequest,
-  parseHeyReachExportScope,
-  renderHeyReachCsvV1,
-  type HeyReachCsvV1Row,
-  type HeyReachExportRequest,
-  type HeyReachExportScope,
-} from "./heyreach-export.ts";
-export {
   addSendingCalendarDays,
   deriveSendingDayAllowance,
   deriveSendingRampCeiling,
@@ -953,3 +941,35 @@ export {
   resolveSendingInboxDailyCap,
   type SendingInboxOrigin,
 } from "./sending-inbox-origin.ts";
+
+export {
+  linkedInConnectionNoteMaximumCharacters,
+  linkedInRecruitingMessageMaximumCharacters,
+  renderLinkedInSequenceCopy,
+  validateLinkedInSequenceCopy,
+  type LinkedInSequenceCopy,
+  type LinkedInSequenceField,
+  type LinkedInSequenceRefusal,
+  type LinkedInSequenceRenderResult,
+  type LinkedInSequenceValues,
+} from "./linkedin-sequence.ts";
+
+export {
+  evaluateLinkedInAdmission,
+  type LinkedInAdmissionInputs,
+} from "./linkedin-admission.ts";
+
+export {
+  projectLinkedInMemberFacts,
+  isLinkedInMemberRelevant,
+  isLinkedInMemberPending,
+  summarizeLinkedInMemberFacts,
+  linkedInMemberStages,
+  linkedInMemberHolds,
+  type LinkedInMemberStage,
+  type LinkedInMemberHold,
+  type LinkedInMemberAction,
+  type LinkedInMemberActionState,
+  type LinkedInMemberFacts,
+  type LinkedInMemberProjection,
+} from "./linkedin-members.ts";
