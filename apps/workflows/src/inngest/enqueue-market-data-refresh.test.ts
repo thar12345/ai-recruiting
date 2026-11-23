@@ -23,8 +23,10 @@ vi.mock("../observability", () => ({
 import type {
   EnqueueMarketDataRefreshPortResult,
   MarketDataRefreshPort,
+  MarketSignalPort,
 } from "@provena/application";
-import { assertNoPersonalData } from "@provena/testkit";
+import { defaultMarketSignalRules } from "@provena/domain";
+import { assertNoPersonalData, FakeMarketSignalStore } from "@provena/testkit";
 
 import {
   createEnqueueMarketDataRefresh,
@@ -49,16 +51,41 @@ const queued = (
   ...change,
 });
 
+type Store = MarketDataRefreshPort &
+  MarketSignalPort & { signals: FakeMarketSignalStore };
+
+const day = "2026-11-23";
+const companyId = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 function database(
   ...answers: readonly EnqueueMarketDataRefreshPortResult[]
-): MarketDataRefreshPort {
+): Store {
   const enqueue = vi.fn<MarketDataRefreshPort["enqueueMarketDataRefresh"]>();
   for (const answer of answers) enqueue.mockResolvedValueOnce(answer);
   enqueue.mockResolvedValue(queued());
-  return { enqueueMarketDataRefresh: enqueue };
+  const signals = new FakeMarketSignalStore(day, defaultMarketSignalRules);
+  return {
+    applyMarketCompanySignals: signals.applyMarketCompanySignals,
+    enqueueMarketDataRefresh: enqueue,
+    readMarketSignalInputs: signals.readMarketSignalInputs,
+    signals,
+  };
 }
 
-function workflow(store: MarketDataRefreshPort, available = true) {
+/** What a run that evaluated nothing adds to the queue's counts. */
+const noSignals = {
+  expired: 0,
+  gained: 0,
+  lost: 0,
+  refused: 0,
+  scored: 0,
+  stale: 0,
+  unscoredRemaining: 0,
+  vestingNoDepth: 0,
+};
+
+function workflow(store: Store, available = true) {
   const fn = createEnqueueMarketDataRefresh(
     new Inngest({ id: "enqueue-market-data-refresh-test", isDev: true }),
     store,
@@ -113,6 +140,7 @@ describe("enqueue the daily market company lookups", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
+      ...noSignals,
       capDeferredCount: 2,
       dormantedCount: 1,
       hasMore: false,
@@ -126,7 +154,7 @@ describe("enqueue the daily market company lookups", () => {
       batchSize: 250,
       correlationId: correlation,
     });
-    expect(Object.keys(result.state)).toHaveLength(2);
+    expect(Object.keys(result.state)).toHaveLength(4);
     assertNoPersonalData("market data refresh result", result.result);
     assertNoPersonalData("market data refresh logs", logged);
     expect(logged).toEqual([
@@ -142,6 +170,21 @@ describe("enqueue the daily market company lookups", () => {
           tracking_outcome: "settled",
         },
         message: "market_data_refresh_queued",
+      },
+      {
+        fields: {
+          expired: 0,
+          gained: 0,
+          has_more: false,
+          lost: 0,
+          page: 0,
+          refused: 0,
+          remaining_count: 0,
+          scored: 0,
+          stale: 0,
+          vesting_no_depth: 0,
+        },
+        message: "market_signals_recomputed",
       },
     ]);
   });
@@ -171,6 +214,7 @@ describe("enqueue the daily market company lookups", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({
+      ...noSignals,
       capDeferredCount: 4,
       dormantedCount: 2,
       hasMore: false,
@@ -188,7 +232,7 @@ describe("enqueue the daily market company lookups", () => {
       { batchSize: 250, correlationId: correlation },
       { batchSize: 250, correlationId: correlation },
     ]);
-    expect(Object.keys(result.state)).toHaveLength(4);
+    expect(Object.keys(result.state)).toHaveLength(6);
   });
 
   it("answers already enqueued without queueing anything again", async () => {
@@ -199,6 +243,7 @@ describe("enqueue the daily market company lookups", () => {
     const result = await workflow(store).execute({ events: [cronEvent] });
 
     expect(result.result).toEqual({
+      ...noSignals,
       capDeferredCount: 0,
       dormantedCount: 0,
       hasMore: false,
@@ -234,21 +279,166 @@ describe("enqueue the daily market company lookups", () => {
     });
   });
 
-  it("returns configuration unavailable, and calls no door, without the gate and the key", async () => {
+  it("answers configuration unavailable for the queue, calls no queue door, and still evaluates the signals", async () => {
     const store = database();
+    store.signals.addCompany({ id: companyId(1) });
+    store.signals.addCompany({ id: companyId(2) });
+    store.signals.addCompany({
+      id: companyId(3),
+      score: 30,
+      scoredOn: "2026-11-22",
+      trackingStatus: "dormant",
+    });
     const result = await workflow(store, false).execute({
       events: [cronEvent],
     });
 
     expect(result.error).toBeUndefined();
-    expect(result.result).toEqual({ outcome: "configuration_unavailable" });
+    expect(result.result).toEqual({
+      capDeferredCount: 0,
+      dormantedCount: 0,
+      expired: 0,
+      gained: 0,
+      hasMore: false,
+      lost: 0,
+      outcome: "configuration_unavailable",
+      queuedCount: 0,
+      refused: 0,
+      revivedCount: 0,
+      scored: 3,
+      stale: 0,
+      trackingOutcome: null,
+      unscoredRemaining: 0,
+      vestingNoDepth: 2,
+    });
     expect(store.enqueueMarketDataRefresh).not.toHaveBeenCalled();
-    expect(Object.keys(result.state)).toHaveLength(0);
-    expect(logged).toEqual([
-      {
-        fields: { outcome: "configuration_unavailable" },
-        message: "market_data_refresh_unavailable",
-      },
+    expect(Object.keys(result.state)).toHaveLength(3);
+    expect(store.signals.scoreOf(companyId(1))).toEqual({
+      score: 0,
+      scoredOn: day,
+    });
+    expect(store.signals.scoreOf(companyId(3))).toEqual({
+      score: 0,
+      scoredOn: day,
+    });
+    expect(logged.map((entry) => entry.message)).toEqual([
+      "market_data_refresh_unavailable",
+      "market_signals_recomputed",
     ]);
+    expect(logged[0]!.fields).toEqual({ outcome: "configuration_unavailable" });
+  });
+
+  it("evaluates the companies in pages of 25 after the queue, with a market company id as the cursor", async () => {
+    const store = database();
+    for (let n = 1; n <= 60; n += 1)
+      store.signals.addCompany({ id: companyId(n) });
+    const result = await workflow(store).execute({ events: [cronEvent] });
+
+    expect(result.error).toBeUndefined();
+    expect(Object.keys(result.state)).toHaveLength(6);
+    expect(result.result).toMatchObject({
+      outcome: "queued",
+      scored: 60,
+      unscoredRemaining: 0,
+    });
+    expect(
+      store.signals.reads.map((read) => [read.afterId, read.limit]),
+    ).toEqual([
+      [null, 25],
+      [companyId(25), 25],
+      [companyId(50), 25],
+      [null, 1],
+    ]);
+    expect(store.signals.applies).toHaveLength(60);
+  });
+
+  it("stops after 200 pages and reports how many companies are left", async () => {
+    const store = database();
+    const read = vi.fn<MarketSignalPort["readMarketSignalInputs"]>(
+      async (query) => ({
+        asOf: day,
+        companies: [],
+        hasMore: query.limit === 25,
+        outcome: "read",
+        policyVersionId: "a5000000-0000-4000-8000-000000000001",
+        remainingCount: 6_000,
+        rules: defaultMarketSignalRules,
+      }),
+    );
+    const result = await workflow(
+      { ...store, readMarketSignalInputs: read },
+      false,
+    ).execute({ events: [cronEvent] });
+
+    expect(read).toHaveBeenCalledTimes(201);
+    expect(result.result).toMatchObject({
+      outcome: "configuration_unavailable",
+      scored: 0,
+      unscoredRemaining: 6_000,
+    });
+  });
+
+  it("counts a company refused twice as stale and leaves it for the next pass", async () => {
+    const store = database();
+    store.signals.addCompany({ id: companyId(1) });
+    store.signals.addCompany({ id: companyId(2) });
+    store.signals.beforeApply = (id) => {
+      if (id === companyId(1)) store.signals.touch(id);
+    };
+    const result = await workflow(store, false).execute({
+      events: [cronEvent],
+    });
+
+    expect(result.result).toMatchObject({
+      scored: 1,
+      stale: 1,
+      unscoredRemaining: 1,
+    });
+    expect(store.signals.scoreOf(companyId(1))).toEqual({
+      score: null,
+      scoredOn: null,
+    });
+    expect(store.signals.scoreOf(companyId(2))).toEqual({
+      score: 0,
+      scoredOn: day,
+    });
+  });
+
+  it("carries no company figure, name or domain in an output, a log or a step", async () => {
+    const store = database();
+    store.signals.addCompany({
+      id: companyId(1),
+      points: [
+        { headcount: 4_321, observedOn: "2026-05-20", provider: "crust" },
+        { headcount: 3_210, observedOn: "2026-11-22", provider: "crust" },
+      ],
+    });
+    const result = await workflow(store, false).execute({
+      events: [cronEvent],
+    });
+
+    expect(result.result).toMatchObject({ gained: 1, scored: 1 });
+    assertNoPersonalData("market signals result", result.result);
+    assertNoPersonalData("market signals logs", logged);
+    assertNoPersonalData("market signals steps", Object.values(result.state));
+    const text = JSON.stringify([result.result, logged, result.state]);
+    expect(text).not.toContain("4321");
+    expect(text).not.toContain("3210");
+  });
+
+  it("throws, so the run is retried, when the page cannot be read", async () => {
+    const store = database();
+    const result = await workflow(
+      {
+        ...store,
+        readMarketSignalInputs: vi
+          .fn<MarketSignalPort["readMarketSignalInputs"]>()
+          .mockResolvedValue({ outcome: "invalid_request" }),
+      },
+      false,
+    ).execute({ events: [cronEvent] });
+    expect(
+      (result.error as { message?: string } | undefined)?.message,
+    ).toContain("market_signal_recompute_read_refused");
   });
 });

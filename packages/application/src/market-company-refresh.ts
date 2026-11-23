@@ -217,6 +217,8 @@ export type MarketCompanyRefreshStepResult = Readonly<{
   retryAfterMs: number | null;
   /** When a busy lease ends. */
   retryAt: string | null;
+  /** The market company the claimed job is for, an identifier, null before a claim. */
+  marketCompanyId: string | null;
 }>;
 
 /** The most numResults Exa charges the same for: 7,000 micro-dollars for up to ten. */
@@ -236,6 +238,7 @@ function step(
 ): MarketCompanyRefreshStepResult {
   return Object.freeze({
     lookupSent: false,
+    marketCompanyId: null,
     resultCode: null,
     retryAfterMs: null,
     retryAt: null,
@@ -454,6 +457,10 @@ export async function runMarketCompanyRefreshStep(
     return step("interrupted", { resultCode: "lookup_interrupted" });
   }
   if (claim.outcome !== "claimed") return step(claim.outcome);
+  const done = (
+    outcome: MarketCompanyRefreshStepResult["outcome"],
+    fields: Partial<Omit<MarketCompanyRefreshStepResult, "outcome">> = {},
+  ) => step(outcome, { marketCompanyId: claim.marketCompanyId, ...fields });
 
   const fail = async (
     failing: Readonly<{
@@ -473,8 +480,8 @@ export async function runMarketCompanyRefreshStep(
     ) {
       throw new Error("market_company_refresh_fail_refused");
     }
-    if (failed.outcome === "stale") return step("stale");
-    return step(failed.outcome === "released" ? "released" : "settled", {
+    if (failed.outcome === "stale") return done("stale");
+    return done(failed.outcome === "released" ? "released" : "settled", {
       ...fields,
       resultCode: failing.resultCode,
     });
@@ -521,12 +528,12 @@ export async function runMarketCompanyRefreshStep(
       case "cap_reached":
       case "expired":
       case "provider_refused_today":
-        return step("settled", { resultCode: begun.outcome });
+        return done("settled", { resultCode: begun.outcome });
       case "already_dispatched":
-        return step("settled");
+        return done("settled");
       case "stale":
       case "invalid_request":
-        return step("stale");
+        return done("stale");
     }
   }
 
@@ -555,17 +562,17 @@ export async function runMarketCompanyRefreshStep(
     // not look the company up again: the snapshot stays dispatching.
     throw new Error("market_company_refresh_complete_refused");
   }
-  if (completed.outcome === "stale") return step("stale", { lookupSent: true });
+  if (completed.outcome === "stale") return done("stale", { lookupSent: true });
   if (completed.outcome === "unchanged") {
-    return step("settled", { lookupSent: true });
+    return done("settled", { lookupSent: true });
   }
   if (completed.outcome === "released") {
-    return step("released", {
+    return done("released", {
       lookupSent: true,
       retryAfterMs: boundedRetry(looked.retryAfterMs),
     });
   }
-  return step("settled", {
+  return done("settled", {
     lookupSent: true,
     resultCode: marketCompanyRefreshResultCodeOf(looked.record),
   });

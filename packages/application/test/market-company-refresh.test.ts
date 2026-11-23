@@ -288,6 +288,7 @@ describe("runMarketCompanyRefreshStep", () => {
     });
     expect(result).toEqual({
       lookupSent: true,
+      marketCompanyId: companyId,
       outcome: "settled",
       resultCode: "observed",
       retryAfterMs: null,
@@ -420,6 +421,7 @@ describe("runMarketCompanyRefreshStep", () => {
     });
     expect(result).toEqual({
       lookupSent: true,
+      marketCompanyId: companyId,
       outcome: "released",
       resultCode: null,
       retryAfterMs: 20_000,
@@ -580,6 +582,7 @@ describe("runMarketCompanyRefreshStep", () => {
     expect(lookup).not.toHaveBeenCalled();
     expect(result).toEqual({
       lookupSent: false,
+      marketCompanyId: companyId,
       outcome: "settled",
       resultCode: "configuration_unavailable",
       retryAfterMs: null,
@@ -610,6 +613,7 @@ describe("runMarketCompanyRefreshStep", () => {
     });
     expect(await runStep(waiting.dependencies)).toEqual({
       lookupSent: false,
+      marketCompanyId: companyId,
       outcome: "released",
       resultCode: null,
       retryAfterMs: 30_000,
@@ -680,6 +684,7 @@ describe("runMarketCompanyRefreshStep", () => {
       const { dependencies, doors, lookup } = setup({ begin: { outcome } });
       expect(await runStep(dependencies)).toEqual({
         lookupSent: false,
+        marketCompanyId: companyId,
         outcome: "settled",
         resultCode: outcome,
         retryAfterMs: null,
@@ -710,6 +715,7 @@ describe("runMarketCompanyRefreshStep", () => {
     });
     expect(await runStep(dependencies)).toEqual({
       lookupSent: false,
+      marketCompanyId: null,
       outcome: "busy",
       resultCode: null,
       retryAfterMs: null,
@@ -723,6 +729,7 @@ describe("runMarketCompanyRefreshStep", () => {
     const interrupted = setup({ claim: { outcome: "interrupted" } });
     expect(await runStep(interrupted.dependencies)).toEqual({
       lookupSent: false,
+      marketCompanyId: null,
       outcome: "interrupted",
       resultCode: "lookup_interrupted",
       retryAfterMs: null,

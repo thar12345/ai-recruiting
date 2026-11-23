@@ -2,8 +2,10 @@ import { eventType, RetryAfterError, type Inngest } from "inngest";
 
 import {
   deadLetterMarketCompanyRefresh,
+  recomputeMarketCompanySignals,
   runMarketCompanyRefreshStep,
   type MarketCompanyRefreshWorkerPort,
+  type MarketSignalPort,
   type SourcingChatExaAdmission,
   type SourcingCompanyLookupPort,
 } from "@provena/application";
@@ -24,7 +26,8 @@ export const marketCompanyRefreshRequestedEvent = eventType(
 );
 
 type MarketCompanyRefreshStore = MarketCompanyRefreshWorkerPort &
-  SourcingChatExaAdmission;
+  SourcingChatExaAdmission &
+  MarketSignalPort;
 
 /**
  * A company the provider rate-limits, or the shared gate keeps busy, is looked up
@@ -49,6 +52,12 @@ const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
  * go at once, because the shared Exa gate spaces the calls whatever the concurrency.
  * Without `MARKET_REFRESH_ENABLED` and the Exa key a job ends
  * `configuration_unavailable` and sends nothing.
+ *
+ * PRO-655. After the job recorded an answer for the company, matched or a miss, one more step
+ * evaluates the company's signals and openness score from what is now stored. It is a step of
+ * its own, after the paid call's, so a retry of it never repeats the call, and it calls no
+ * provider. An evaluation the database refuses as stale is left to the daily pass, which
+ * picks the company up again until it is scored for the day.
  *
  * The claim token never leaves a step. Step outputs carry identifiers, codes and
  * counts: the company's name, website, Exa id and figures are read from PostgreSQL
@@ -134,10 +143,33 @@ export function createRefreshMarketCompany(
         );
 
         if (attempt.outcome !== "released" || finalRound) {
+          const answered =
+            attempt.outcome === "settled" &&
+            (attempt.resultCode === "observed" ||
+              attempt.resultCode === "not_matched");
+          const marketCompanyId = attempt.marketCompanyId;
+          const signals =
+            answered && marketCompanyId !== null
+              ? await step.run("recompute-market-company-signals", async () => {
+                  const recomputed = await recomputeMarketCompanySignals(
+                    database,
+                    { marketCompanyId },
+                  );
+                  workflowsLogger.info(
+                    {
+                      job_run_id: jobRunId,
+                      outcome: recomputed.outcome,
+                    },
+                    "market_company_signals_recomputed",
+                  );
+                  return recomputed;
+                })
+              : null;
           return {
             jobRunId,
             outcome: attempt.outcome,
             resultCode: attempt.resultCode,
+            signals,
           };
         }
         await step.sleep(

@@ -23,11 +23,17 @@ vi.mock("../observability", () => ({
 import type {
   ClaimMarketCompanyRefreshPortResult,
   MarketCompanyRefreshWorkerPort,
+  MarketSignalPort,
   SourcingChatExaAdmission,
   SourcingCompanyLookupCompany,
   SourcingCompanyLookupPort,
 } from "@provena/application";
-import { assertNoPersonalData, FakeExaCompanySearch } from "@provena/testkit";
+import { defaultMarketSignalRules } from "@provena/domain";
+import {
+  assertNoPersonalData,
+  FakeExaCompanySearch,
+  FakeMarketSignalStore,
+} from "@provena/testkit";
 
 import { createRefreshMarketCompany } from "./refresh-market-company";
 
@@ -45,7 +51,9 @@ const secretName = "Quillfeather Analytics";
 const secretDomain = "quillfeather.example";
 const secretExaId = "exa-quillfeather-77";
 
-type Store = MarketCompanyRefreshWorkerPort & SourcingChatExaAdmission;
+type Store = MarketCompanyRefreshWorkerPort &
+  SourcingChatExaAdmission &
+  MarketSignalPort & { signals: FakeMarketSignalStore };
 
 const claimed = (
   overrides: Partial<
@@ -63,7 +71,15 @@ const claimed = (
 });
 
 function database(overrides: Partial<Store> = {}): Store {
+  const signals = new FakeMarketSignalStore(
+    "2026-11-23",
+    defaultMarketSignalRules,
+  );
+  signals.addCompany({ id: ids.company });
   return {
+    applyMarketCompanySignals: signals.applyMarketCompanySignals,
+    readMarketSignalInputs: signals.readMarketSignalInputs,
+    signals,
     admitExaCompanyLookup: vi
       .fn<Store["admitExaCompanyLookup"]>()
       .mockResolvedValue({ admissionId: ids.outbox, outcome: "admitted" }),
@@ -206,6 +222,7 @@ describe("refresh market company workflow", () => {
       jobRunId: ids.job,
       outcome: "settled",
       resultCode: "observed",
+      signals: { gainedCount: 0, lostCount: 0, outcome: "applied" },
     });
     expect(lookup.calls()).toBe(1);
     expect(db.admitExaCompanyLookup).toHaveBeenCalledTimes(1);
@@ -246,6 +263,7 @@ describe("refresh market company workflow", () => {
       jobRunId: ids.job,
       outcome: "settled",
       resultCode: "not_matched",
+      signals: { gainedCount: 0, lostCount: 0, outcome: "applied" },
     });
     expect(
       vi.mocked(db.completeMarketCompanyRefresh).mock.calls[0]![0].record,
@@ -291,6 +309,10 @@ describe("refresh market company workflow", () => {
         },
         message: "market_company_refresh_step",
       },
+      {
+        fields: { job_run_id: ids.job, outcome: "applied" },
+        message: "market_company_signals_recomputed",
+      },
     ]);
   });
 
@@ -306,8 +328,10 @@ describe("refresh market company workflow", () => {
       jobRunId: ids.job,
       outcome: "settled",
       resultCode: "observed",
+      signals: { gainedCount: 0, lostCount: 0, outcome: "applied" },
     });
     expect(lookup.calls()).toBe(2);
+    expect(db.signals.reads).toHaveLength(1);
     expect(db.recordExaCompanyLookupCooldown).toHaveBeenCalledTimes(1);
     expect(db.recordExaCompanyLookupCooldown).toHaveBeenCalledWith({
       admissionId: ids.outbox,
@@ -338,6 +362,7 @@ describe("refresh market company workflow", () => {
       jobRunId: ids.job,
       outcome: "settled",
       resultCode: "provider_rate_limited",
+      signals: null,
     });
     expect(lookup.calls()).toBe(3);
     expect(
@@ -357,7 +382,9 @@ describe("refresh market company workflow", () => {
       jobRunId: ids.job,
       outcome: "settled",
       resultCode: "configuration_unavailable",
+      signals: null,
     });
+    expect(db.signals.reads).toEqual([]);
     expect(db.failMarketCompanyRefresh).toHaveBeenCalledWith({
       claimToken: ids.claim,
       jobRunId: ids.job,
@@ -407,7 +434,9 @@ describe("refresh market company workflow", () => {
         jobRunId: ids.job,
         outcome,
         resultCode: null,
+        signals: null,
       });
+      expect(db.signals.reads).toEqual([]);
     },
   );
 
@@ -425,6 +454,7 @@ describe("refresh market company workflow", () => {
       jobRunId: ids.job,
       outcome: "interrupted",
       resultCode: "lookup_interrupted",
+      signals: null,
     });
     expect(lookup.calls()).toBe(0);
   });
@@ -443,6 +473,7 @@ describe("refresh market company workflow", () => {
       jobRunId: ids.job,
       outcome: "settled",
       resultCode: "cap_reached",
+      signals: null,
     });
     expect(lookup.calls()).toBe(0);
     expect(db.completeMarketCompanyRefresh).not.toHaveBeenCalled();
@@ -534,5 +565,89 @@ describe("refresh market company workflow", () => {
       ]);
       expect(handler.wakeTimes).toEqual([new Date("2026-11-23T12:11:01.000Z")]);
     });
+  });
+  it("evaluates the company's signals from the headcount now stored, after a matched answer", async () => {
+    db = database({
+      claimMarketCompanyRefresh: vi
+        .fn<Store["claimMarketCompanyRefresh"]>()
+        .mockResolvedValue(
+          claimed({ marketCompanyId: "00000000-0000-4000-8000-000000000d09" }),
+        ),
+    });
+    db.signals.addCompany({
+      id: "00000000-0000-4000-8000-000000000d09",
+      points: [
+        { headcount: 100, observedOn: "2026-05-20", provider: "crust" },
+        { headcount: 80, observedOn: "2026-11-22", provider: "crust" },
+      ],
+    });
+    const lookup = exa({ kind: "ok", rows: [company()] });
+    const result = await workflow(db, lookup).execute({
+      events: [requestedEvent()],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.result).toEqual({
+      jobRunId: ids.job,
+      outcome: "settled",
+      resultCode: "observed",
+      signals: { gainedCount: 1, lostCount: 0, outcome: "applied" },
+    });
+    expect(lookup.calls()).toBe(1);
+    expect(db.signals.reads).toEqual([
+      {
+        afterId: null,
+        limit: null,
+        marketCompanyId: "00000000-0000-4000-8000-000000000d09",
+      },
+    ]);
+    expect(db.signals.scoreOf("00000000-0000-4000-8000-000000000d09")).toEqual({
+      score: 30,
+      scoredOn: "2026-11-23",
+    });
+    assertNoPersonalData("market company refresh result", result.result);
+    assertNoPersonalData("market company refresh log records", logged);
+  });
+
+  it("evaluates after a miss as well, and not after an answer that is unknown", async () => {
+    const miss = await workflow(
+      db,
+      exa({
+        kind: "ok",
+        rows: [company({ providerCompanyId: "exa-other-quillfeather" })],
+      }),
+    ).execute({ events: [requestedEvent()] });
+    expect(miss.result).toMatchObject({
+      resultCode: "not_matched",
+      signals: { outcome: "applied" },
+    });
+    expect(db.signals.reads).toHaveLength(1);
+
+    db = database();
+    const unknown = await workflow(db, exa("ambiguous")).execute({
+      events: [requestedEvent()],
+    });
+    expect(unknown.result).toMatchObject({
+      resultCode: "uncertain",
+      signals: null,
+    });
+    expect(db.signals.reads).toEqual([]);
+  });
+
+  it("does not look the company up again when the evaluation fails: it is a step of its own", async () => {
+    db = database({
+      readMarketSignalInputs: vi
+        .fn<Store["readMarketSignalInputs"]>()
+        .mockRejectedValue(new Error("database unavailable")),
+    });
+    const lookup = exa({ kind: "ok", rows: [company()] });
+    const result = await workflow(db, lookup).execute({
+      events: [requestedEvent()],
+    });
+
+    expect(result.error).toBeDefined();
+    expect(lookup.calls()).toBe(1);
+    expect(db.completeMarketCompanyRefresh).toHaveBeenCalledTimes(1);
+    expect(db.claimMarketCompanyRefresh).toHaveBeenCalledTimes(1);
   });
 });
