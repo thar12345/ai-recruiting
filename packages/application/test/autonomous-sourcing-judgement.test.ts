@@ -544,6 +544,54 @@ describe("runAutonomousSourcingJudgementStep", () => {
     expect(mapping.learningsDropped).toBe(6);
   });
 
+  it("gives the judge the Role Brain, the learnings, the examples and the profiles, and nothing a market company or its signals could add", () => {
+    const begun = {
+      aiRunId: id(7001),
+      attemptNumber: 1,
+      batchClaimToken: id(6000),
+      examples: [
+        {
+          judgeVerdict: "no" as const,
+          kind: "overrule" as const,
+          outcome: "approved" as const,
+          quickPicks: ["great_fit" as const],
+        },
+      ],
+      jsonSchema: {},
+      learnings: ["Founders from seed-stage payments companies are approved."],
+      learningsVersionId: id(8500),
+      model: "gpt-6-sol",
+      outcome: "admitted" as const,
+      projectionVersion: 1,
+      promptTemplate: "template",
+      promptVersionId: id(8000),
+      reasoningEffort: "medium",
+      roleBrain: brain,
+      rows: [row(1), row(2)],
+    };
+    const { request } = buildAutonomousJudgeRequest(begun);
+    expect(Object.keys(request.input).sort()).toEqual([
+      "examples",
+      "learnings",
+      "profiles",
+      "roleBrain",
+    ]);
+    expect(Object.keys(request.input.roleBrain).sort()).toEqual([
+      "antiPatterns",
+      "locationRule",
+      "mustHaves",
+      "niceToHaves",
+      "seniority",
+      "targetBackgrounds",
+    ]);
+    for (const profile of request.input.profiles) {
+      expect(Object.keys(profile).sort()).toEqual(["profile", "ref"]);
+    }
+    expect(JSON.stringify(request.input)).not.toMatch(
+      /signal|openness|market|queue.first|score|layoffs|headcount/iu,
+    );
+  });
+
   it("drops a Role Brain item that mentions age or gender and reads its must-have as cant_tell", async () => {
     const { commands, dependencies, requests } = setup({
       brain: {

@@ -421,6 +421,16 @@ describe("autonomous sourcing judgement begin", () => {
       bad({ rowsJson: Array.from({ length: 9 }, () => admitted.rowsJson[0]) }),
       bad({ rowsJson: [admitted.rowsJson[0], admitted.rowsJson[0]] }),
       bad({ rowsJson: [{ ...admitted.rowsJson[0], fullName: "Synthetic" }] }),
+      // A market company's signals and score reach no judge input: a key beyond the three of a
+      // row, the six sections of the Role Brain and the four of an example fails the attempt.
+      bad({
+        rowsJson: [{ ...admitted.rowsJson[0], marketSignalKinds: ["layoffs"] }],
+      }),
+      bad({ rowsJson: [{ ...admitted.rowsJson[0], opennessScore: 40 }] }),
+      bad({ roleBrainJson: { ...brainJson, marketSignals: [] } }),
+      bad({
+        examplesJson: [{ ...admitted.examplesJson[1], opennessScore: 40 }],
+      }),
       bad({ rowsJson: [{ ...admitted.rowsJson[0], profileJson: [] }] }),
       bad({ roleBrainJson: { ...brainJson, salary: [] } }),
       bad({ roleBrainJson: { ...brainJson, mustHaveKeys: ["must_have:2"] } }),
