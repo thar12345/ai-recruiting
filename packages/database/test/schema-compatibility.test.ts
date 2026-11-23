@@ -918,7 +918,17 @@ describe("schema compatibility", () => {
     // or check a deployed build uses was dropped, re-signed or tightened, so a build
     // older than this one is still served by the newer database, and raising the floor
     // would have refused it for nothing. No migration is added, so the head stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261122204847");
+    // The market company snapshots add one table, four nullable or defaulted columns on
+    // the run row that every deployed door that inserts a run row leaves out of its
+    // column list, a nullable column and a widened provider check on the headcount
+    // points that the Crustdata doors still satisfy, a job shape check and a unique
+    // index that bind only a job type no deployed build creates, and nine functions
+    // nothing deployed calls. Nothing is dropped, renamed, re-signed or tightened for a
+    // deployed writer, and a deployed worker never claims the new event because its own
+    // registry lacks it, so the ledger floor and the web minimum stay and only the head
+    // moves. The worker minimum moves with the function that calls the doors, when it
+    // ships.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123020601");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261122204847");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

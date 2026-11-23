@@ -422,6 +422,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.market_company_snapshots",
+      "disposition": "exported"
+    },
+    {
       "name": "app.market_headcount_backfill_fetches",
       "disposition": "exported"
     },

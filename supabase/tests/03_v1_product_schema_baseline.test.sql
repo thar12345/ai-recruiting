@@ -114,6 +114,7 @@ values
   ('mailbox_send_ledger'),
   ('market_companies'),
   ('market_company_headcount_points'),
+  ('market_company_snapshots'),
   ('market_headcount_backfill_fetches'),
   ('market_headcount_backfill_requests'),
   ('market_refresh_runs'),
