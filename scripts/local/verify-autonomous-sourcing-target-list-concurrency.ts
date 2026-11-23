@@ -28,7 +28,10 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * the day's cap together, a late answer against the claim that interrupts its lookup, the
  * daily door against an answer for a swept company, a lookup's begin against the dormancy
  * pass, and a lookup's begin against a backfill admission at the edge of the cap, each in both
- * orders where order matters. Every block is proven with pg_blocking_pids, never with a sleep.
+ * orders where order matters. It proves the races of the market signals: two applies of one
+ * evaluation read at once, an apply against the dormancy pass, and an apply against the record
+ * of an Exa answer for the same company, each in both orders and each without a deadlock.
+ * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -2950,6 +2953,9 @@ async function main() {
       second,
       world,
     );
+    await twoAppliesFromOneRead(owner, first, second);
+    await applyAgainstTheDormancyPass(owner, first, second);
+    await applyAgainstARecordedAnswer(owner, first, second);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -2976,8 +2982,8 @@ const completeMissSql =
 
 /**
  * Every snapshot row of an earlier scenario or run, the backfill fetches that share today's
- * reservations, the reservations, the jobs and events the daily door queued, today's run row
- * and the companies a scenario wrote, gone. The scenarios never write a headcount point, which
+ * reservations, the reservations, the jobs and events the daily door queued, today's run row,
+ * the signals and change rows of the companies a scenario wrote, and those companies, gone. The scenarios never write a headcount point, which
  * is immutable, so nothing refuses this.
  */
 async function snapshotCleanup(owner: Client) {
@@ -2997,6 +3003,22 @@ async function snapshotCleanup(owner: Client) {
   );
   await owner.query(
     "delete from app.outbox_events where event_type='provena/market-company.refresh.requested.v1'",
+  );
+  // The change log is append-only, so its guard is lifted for this one transaction, as the
+  // owner may: a company cannot be deleted while a signal or a change row names it.
+  await owner.query(
+    "alter table app.market_signal_changes disable trigger market_signal_changes_immutable",
+  );
+  await owner.query(
+    `delete from app.market_signal_changes where market_company_id in
+       (select id from app.market_companies where exa_company_id like 'exa-lane-sn-%')`,
+  );
+  await owner.query(
+    "alter table app.market_signal_changes enable trigger market_signal_changes_immutable",
+  );
+  await owner.query(
+    `delete from app.market_signals where market_company_id in
+       (select id from app.market_companies where exa_company_id like 'exa-lane-sn-%')`,
   );
   await owner.query(
     "delete from app.market_companies where exa_company_id like 'exa-lane-sn-%'",
@@ -3578,6 +3600,363 @@ async function beginAgainstABackfillAdmissionAtTheCapEdge(
   }
   await snapshotCleanup(owner);
   await backfillReset(owner);
+}
+
+// ---------------------------------------------------------------------------
+// The market signals: the apply door locks one company's market row and then its signals, so it
+// races the doors that take that row last (the dormancy pass, the record of an answer) and
+// itself, and fences each of them on the fingerprint it was derived from.
+// ---------------------------------------------------------------------------
+
+const readSignalInputsSql =
+  "select as_of::text as as_of, policy_version_id, rules_json, input_fingerprint from private.read_market_signal_inputs($1::uuid, null, null)";
+const applySignalsSql =
+  "select outcome, gained_count, lost_count, openness_score from private.apply_market_company_signals($1::uuid,$2::text,$3::date,$4::uuid,$5::jsonb,$6::text,$7::jsonb)";
+
+type SignalInputs = Readonly<{
+  asOf: string;
+  fingerprint: string;
+  policy: string;
+  rules: unknown;
+}>;
+
+async function signalInputs(
+  owner: Client,
+  companyId: string,
+): Promise<SignalInputs> {
+  const read = await as<{
+    as_of: string;
+    input_fingerprint: string;
+    policy_version_id: string;
+    rules_json: unknown;
+  }>(owner, "provena_worker", readSignalInputsSql, [companyId]);
+  assert.equal(read.rows.length, 1);
+  const row = read.rows[0]!;
+  return {
+    asOf: row.as_of,
+    fingerprint: row.input_fingerprint,
+    policy: row.policy_version_id,
+    rules: row.rules_json,
+  };
+}
+
+/** A derivation that finds headcount shrinking true, high, and nothing else. */
+function shrinkingDerivation(asOf: string) {
+  const unknown = (kind: string) => ({
+    dedupeKey: null,
+    evidence: null,
+    kind,
+    live: false,
+    occurredOn: null,
+    state: "unknown",
+    strength: null,
+  });
+  return {
+    liveSignalIds: [],
+    rules: [
+      unknown("stalled_funding"),
+      {
+        dedupeKey: `headcount_shrinking:${asOf}`,
+        evidence: { declineBp: 2000 },
+        kind: "headcount_shrinking",
+        live: true,
+        occurredOn: asOf,
+        state: "true",
+        strength: "high",
+      },
+      unknown("vesting_cohort"),
+    ],
+    schemaVersion: 1,
+    score: 30,
+  };
+}
+
+function applyArguments(
+  companyId: string,
+  inputs: SignalInputs,
+  derivation: object = shrinkingDerivation(inputs.asOf),
+) {
+  return [
+    companyId,
+    inputs.fingerprint,
+    inputs.asOf,
+    inputs.policy,
+    JSON.stringify(inputs.rules),
+    "market-signal-rules-v1",
+    JSON.stringify(derivation),
+  ];
+}
+
+/** What a company's signals hold, as exact values. */
+async function signalState(owner: Client, companyId: string) {
+  const state = await as<{
+    changes: string;
+    live: number;
+    lock: number;
+    misses: number;
+    quiet: boolean;
+    score: number | null;
+    scored: string | null;
+    signals: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select company_row.openness_score as score, company_row.openness_scored_on::text as scored,
+            company_row.lock_version::integer as lock, company_row.consecutive_misses as misses,
+            company_row.quiet_since is not null as quiet,
+            (select pg_catalog.count(*) from app.market_signals
+              where market_company_id=company_row.id)::integer as signals,
+            (select pg_catalog.count(*) from app.market_signals
+              where market_company_id=company_row.id and is_live)::integer as live,
+            coalesce((select pg_catalog.string_agg(change_row.change || '/' || change_row.reason,
+                ',' order by change_row.ctid)
+              from app.market_signal_changes as change_row
+              where change_row.market_company_id=company_row.id), 'none') as changes
+       from app.market_companies as company_row where company_row.id=$1::uuid`,
+    [companyId],
+  );
+  return state.rows[0];
+}
+
+/**
+ * Two applies of one evaluation, both derived from one read. The first writes the signal and
+ * holds the company's market row; the second waits for that row, finds the company changed
+ * since its read and answers stale, writing nothing. One signal, one gain, one score.
+ */
+async function twoAppliesFromOneRead(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  await snapshotCleanup(owner);
+  const companyId = await snapshotCompany(owner, "sig-two");
+  const inputs = await signalInputs(owner, companyId);
+  const holderPid = await backendPid(first);
+  const waiterPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const holding = await first.query(
+    applySignalsSql,
+    applyArguments(companyId, inputs),
+  );
+  assert.deepEqual(holding.rows[0], {
+    gained_count: 1,
+    lost_count: 0,
+    openness_score: 30,
+    outcome: "applied",
+  });
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(
+    applySignalsSql,
+    applyArguments(companyId, inputs),
+  );
+  try {
+    await blockedBy(owner, waiterPid, holderPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const answered = await waiting;
+  await second.query("commit");
+  assert.deepEqual(answered.rows[0], {
+    gained_count: 0,
+    lost_count: 0,
+    openness_score: null,
+    outcome: "stale",
+  });
+  assert.deepEqual(await signalState(owner, companyId), {
+    changes: "gained/rule_true",
+    live: 1,
+    lock: 1,
+    misses: 0,
+    quiet: false,
+    score: 30,
+    scored: inputs.asOf,
+    signals: 1,
+  });
+  await snapshotCleanup(owner);
+}
+
+/**
+ * An apply and the dormancy pass over the same company, in both orders, with no deadlock: the
+ * pass takes the run row and then every market row in ascending order, the apply takes one
+ * market row and no run row. Pass first, the apply waits for the company's row and answers stale
+ * because the pass moved the company's quiet day, and the apply read again lands. Apply first,
+ * the pass waits for the row at its place in the sweep and then sees the score, so a live signal
+ * keeps the company from being quieted.
+ */
+async function applyAgainstTheDormancyPass(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const passFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const companyId = await snapshotCompany(
+      owner,
+      `sig-pass-${String(passFirst)}`,
+    );
+    const inputs = await signalInputs(owner, companyId);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${passFirst ? "provena_migrator" : "provena_worker"}`,
+    );
+    const holding = passFirst
+      ? await first.query(settleTodaySql)
+      : await first.query(applySignalsSql, applyArguments(companyId, inputs));
+    assert.equal(holding.rows[0]?.outcome, passFirst ? "settled" : "applied");
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${passFirst ? "provena_worker" : "provena_migrator"}`,
+    );
+    const waiting = passFirst
+      ? second.query(applySignalsSql, applyArguments(companyId, inputs))
+      : second.query(settleTodaySql);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, passFirst ? "stale" : "settled");
+
+    if (passFirst) {
+      assert.deepEqual(await signalState(owner, companyId), {
+        changes: "none",
+        live: 0,
+        lock: 1,
+        misses: 0,
+        quiet: true,
+        score: null,
+        scored: null,
+        signals: 0,
+      });
+      const fresh = await signalInputs(owner, companyId);
+      const landed = await as(
+        owner,
+        "provena_worker",
+        applySignalsSql,
+        applyArguments(companyId, fresh),
+      );
+      assert.equal(landed.rows[0]?.outcome, "applied");
+    }
+    assert.deepEqual(await signalState(owner, companyId), {
+      changes: "gained/rule_true",
+      live: 1,
+      lock: passFirst ? 2 : 1,
+      misses: 0,
+      quiet: passFirst,
+      score: 30,
+      scored: inputs.asOf,
+      signals: 1,
+    });
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * An apply and the record of an Exa answer for the same company, in both orders, with no
+ * deadlock: the record takes the job run, the snapshot and the run row and then the company's
+ * market row, the apply takes that row and nothing before it. Record first, the apply waits for
+ * the company and answers stale, because the answer moved the company since its read, and the
+ * apply read again lands. Apply first, the record waits for the company and then goes on.
+ */
+async function applyAgainstARecordedAnswer(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const recordFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const held = await snapshotDispatching(
+      owner,
+      `sig-rec-${String(recordFirst)}`,
+    );
+    const inputs = await signalInputs(owner, held.companyId);
+    const complete = [held.jobId, held.token, held.snapshotId, 7000];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = recordFirst
+      ? await first.query(completeMissSql, complete)
+      : await first.query(
+          applySignalsSql,
+          applyArguments(held.companyId, inputs),
+        );
+    assert.equal(
+      holding.rows[0]?.outcome,
+      recordFirst ? "recorded" : "applied",
+    );
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = recordFirst
+      ? second.query(applySignalsSql, applyArguments(held.companyId, inputs))
+      : second.query(completeMissSql, complete);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, recordFirst ? "stale" : "recorded");
+
+    if (recordFirst) {
+      assert.deepEqual(await signalState(owner, held.companyId), {
+        changes: "none",
+        live: 0,
+        lock: 1,
+        misses: 1,
+        quiet: false,
+        score: null,
+        scored: null,
+        signals: 0,
+      });
+      const fresh = await signalInputs(owner, held.companyId);
+      const landed = await as(
+        owner,
+        "provena_worker",
+        applySignalsSql,
+        applyArguments(held.companyId, fresh),
+      );
+      assert.equal(landed.rows[0]?.outcome, "applied");
+    }
+    assert.deepEqual(await signalState(owner, held.companyId), {
+      changes: "gained/rule_true",
+      live: 1,
+      lock: 2,
+      misses: 1,
+      quiet: false,
+      score: 30,
+      scored: inputs.asOf,
+      signals: 1,
+    });
+    assert.deepEqual(await jobState(owner, held.jobId), {
+      claimed: false,
+      error: null,
+      status: "succeeded",
+    });
+  }
+  await snapshotCleanup(owner);
 }
 
 if (

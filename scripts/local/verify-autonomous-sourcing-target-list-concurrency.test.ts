@@ -219,7 +219,7 @@ test("the lane races the daily Exa snapshots after the backfill, each proven by 
       source.indexOf(`async function ${name}(`),
       source.indexOf(
         scenarios[index + 1] === undefined
-          ? "\nif (\n  process.argv[1]"
+          ? "// The market signals: the apply door"
           : `async function ${scenarios[index + 1]}(`,
       ),
     );
@@ -253,4 +253,90 @@ test("the lane races the daily Exa snapshots after the backfill, each proven by 
   assert.match(source, /completeFirst \? "claimed" : "unchanged"/u);
   assert.match(source, /snapshots: "uncertain"/u);
   assert.match(source, /snapshots: "observed"/u);
+});
+
+test("the lane races the market signals after the daily snapshots, each proven by who it waits for", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(
+    source.indexOf("async function main()"),
+    source.indexOf("// The daily Exa snapshots"),
+  );
+  const scenarios = [
+    "twoAppliesFromOneRead",
+    "applyAgainstTheDormancyPass",
+    "applyAgainstARecordedAnswer",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the three signal scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await beginAgainstABackfillAdmissionAtTheCapEdge(") <
+      positions[0]!,
+    "after the last snapshot scenario, whose company and run row they share",
+  );
+  for (const [index, name] of scenarios.entries()) {
+    const body = source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf(
+        scenarios[index + 1] === undefined
+          ? "\nif (\n  process.argv[1]"
+          : `async function ${scenarios[index + 1]}(`,
+      ),
+    );
+    assert.equal(
+      body.match(/await blockedBy\(owner,/gu)?.length,
+      1,
+      `${name} proves its one wait with pg_blocking_pids`,
+    );
+    assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
+  }
+  // Each scenario that races another door runs both orders, and the waiting door's answer is
+  // awaited, so a deadlock (40P01) rejects it and fails the lane.
+  for (const [name, variable] of [
+    ["applyAgainstTheDormancyPass", "passFirst"],
+    ["applyAgainstARecordedAnswer", "recordFirst"],
+  ] as const) {
+    const body = source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf("\n}\n", source.indexOf(`async function ${name}(`)),
+    );
+    assert.match(
+      body,
+      new RegExp(`for \\(const ${variable} of \\[true, false\\]\\)`, "u"),
+    );
+    assert.match(body, /const answered = await waiting;/u);
+  }
+  // The answers and the final rows are exact.
+  assert.match(source, /outcome: "stale"/u);
+  assert.match(source, /changes: "gained\/rule_true"/u);
+  assert.match(source, /passFirst \? "stale" : "settled"/u);
+  assert.match(source, /recordFirst \? "stale" : "recorded"/u);
+  // The cleanup lifts the change log's guard for its own transaction and deletes the child
+  // rows before the companies.
+  const cleanup = source.slice(
+    source.indexOf("async function snapshotCleanup("),
+    source.indexOf("async function snapshotCompany("),
+  );
+  assert.ok(
+    cleanup.indexOf("delete from app.market_signal_changes") <
+      cleanup.indexOf("delete from app.market_signals ") &&
+      cleanup.indexOf("delete from app.market_signals ") <
+        cleanup.indexOf("delete from app.market_companies"),
+  );
+  assert.ok(
+    cleanup.indexOf("disable trigger market_signal_changes_immutable") <
+      cleanup.indexOf("delete from app.market_signal_changes") &&
+      cleanup.indexOf("delete from app.market_signal_changes") <
+        cleanup.indexOf("enable trigger market_signal_changes_immutable"),
+  );
 });
