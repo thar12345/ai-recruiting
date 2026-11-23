@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { Client } from "pg";
+import { revokeLinkedInLaneMembers } from "./linkedin-lane-members.js";
 import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-connection.js";
 import { prepareLocalSupabaseSession } from "../database/local-supabase-session.js";
 import { verifyLocalSupabaseTopology } from "../database/local-supabase-topology.js";
@@ -618,6 +619,10 @@ async function execute(connectionString: string): Promise<void> {
       1,
     );
     console.log(`LinkedIn delivery: check=${currentCheck} passed.`);
+    await revokeLinkedInLaneMembers(
+      connectionString,
+      `-${prefix}@example.test`,
+    );
   } finally {
     await owner.query("rollback").catch(() => undefined);
     if (policyChanged)
@@ -1014,6 +1019,10 @@ async function executeStartAndSkip(connectionString: string): Promise<void> {
       0,
     );
     console.log(`LinkedIn delivery: check=${currentCheck} passed.`);
+    await revokeLinkedInLaneMembers(
+      connectionString,
+      `-${prefix}@example.test`,
+    );
   } finally {
     await owner.query("rollback").catch(() => undefined);
     if (policyChanged)
