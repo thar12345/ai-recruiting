@@ -133,8 +133,9 @@ enrollment in the current scope, in id order, before deciding.
 `private.linkedin_delivery_scope_holds` runs that fence over a whole scope in
 one pass per check: Stop, held action and closed enrollment first, then
 inbound and replies, then suppressions, then contact policy through
-`private.outreach_conflict_reasons` (the set form of
-`private.outreach_conflict_reason`, which itself is unchanged), then possible
+`private.outreach_conflict_reasons` (the set form; the per-person
+`private.outreach_conflict_reason` used by email and LinkedIn admission now
+reads it for one person), then possible
 dispatch on another Role. When the costlier checks (suppression, contact
 policy, possible dispatch elsewhere) held a Start, the claim records that code
 in `delivery_start_held_code` and trusts it for fifteen minutes instead of

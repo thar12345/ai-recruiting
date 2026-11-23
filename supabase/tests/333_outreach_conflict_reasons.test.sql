@@ -172,12 +172,58 @@ values(pg_temp.lid(3001),pg_temp.lid(21),pg_temp.lid(1013),pg_temp.lid(31),'link
 insert into app.outreach_contact_identity_keys(contact_history_id,kind,normalized_value) values(pg_temp.lid(3001),'linkedin_url',private.normalize_linkedin_url('https://www.linkedin.com/in/extra-333-15/'));
 reset role;
 
+-- The per-person body before it delegated to the set form, kept here so the
+-- set form is still compared with an independent implementation.
+create function pg_temp.legacy_conflict_reason(p_company_id uuid,p_person_id uuid,p_role_id uuid)
+returns text language plpgsql stable set search_path = '' as $function$
+declare reservation_status app.sequence_status;
+begin
+  if exists(select 1 from app.outreach_contact_history history where history.company_id=p_company_id and history.role_id<>p_role_id
+    and (private.outreach_people_share_identity(history.person_id,p_person_id) or exists(
+      select 1 from app.outreach_contact_identity_keys frozen join private.person_contact_identifiers(p_person_id) requested
+        on requested.kind=frozen.kind and requested.normalized_value=frozen.normalized_value
+      where frozen.contact_history_id=history.id))) then
+    return 'prior_role_contact';
+  end if;
+  select enrollment.status into reservation_status
+  from app.outreach_person_reservations reservation join app.sequence_enrollments enrollment on enrollment.id=reservation.enrollment_id
+  where reservation.company_id=p_company_id and reservation.role_id<>p_role_id
+    and (private.outreach_people_share_identity(reservation.person_id,p_person_id) or exists(
+      select 1 from private.person_contact_identifiers(p_person_id) requested where requested.kind=reservation.subject_kind and requested.normalized_value=reservation.subject_key))
+    and reservation.released_at is null and not private.enrollment_has_no_dispatch_proof(enrollment.id)
+  order by (enrollment.status in ('pending','active','stopping','paused')) desc,reservation.reserved_at,reservation.enrollment_id limit 1;
+  if found then
+    return case when reservation_status in ('pending','active','stopping','paused') then 'concurrent_outreach' else 'outcome_uncertain' end;
+  end if;
+  if exists(select 1 from app.sequence_enrollments enrollment
+    join app.campaign_memberships membership on membership.id=enrollment.campaign_membership_id
+    join app.campaigns campaign on campaign.id=membership.campaign_id
+    where campaign.company_id=p_company_id and (private.outreach_people_share_identity(enrollment.person_id,p_person_id)
+      or exists(select 1 from private.person_contact_identifiers(p_person_id) requested where requested.kind='linkedin_url' and requested.normalized_value=private.normalize_linkedin_url(enrollment.linkedin_profile_url))) and campaign.role_id<>p_role_id
+      and enrollment.status in ('pending','active','stopping','paused')) then
+    return 'concurrent_outreach';
+  end if;
+  if exists(select 1 from app.sequence_enrollments enrollment
+    join app.campaign_memberships membership on membership.id=enrollment.campaign_membership_id
+    join app.campaigns campaign on campaign.id=membership.campaign_id
+    where campaign.company_id=p_company_id and (private.outreach_people_share_identity(enrollment.person_id,p_person_id)
+      or exists(select 1 from private.person_contact_identifiers(p_person_id) requested where requested.kind='linkedin_url' and requested.normalized_value=private.normalize_linkedin_url(enrollment.linkedin_profile_url))) and campaign.role_id<>p_role_id
+      and not private.enrollment_has_no_dispatch_proof(enrollment.id)) then
+    return 'outcome_uncertain';
+  end if;
+  if exists(select 1 from app.messages where company_id=p_company_id and private.outreach_people_share_identity(person_id,p_person_id) and role_id is null
+    and direction='outbound' and channel in ('email','linkedin') and sent_at is not null) then return 'outcome_uncertain'; end if;
+  return null;
+end
+$function$;
+grant execute on function pg_temp.legacy_conflict_reason(uuid,uuid,uuid) to provena_migrator;
 create temporary table conflict_people(person_id uuid primary key);
 insert into conflict_people select pg_temp.lid(1000+slot) from pg_catalog.generate_series(1,20) slot;
 grant select on conflict_people to provena_migrator;
 set local role provena_migrator;
 create temporary table conflict_compare as
 select role.id as role_id,people.person_id,private.outreach_conflict_reason(pg_temp.lid(21),people.person_id,role.id) as single,
+  pg_temp.legacy_conflict_reason(pg_temp.lid(21),people.person_id,role.id) as legacy,
   (select set_form.reason from private.outreach_conflict_reasons(pg_temp.lid(21),role.id,(select pg_catalog.array_agg(person_id) from conflict_people)) set_form
     where set_form.person_id=people.person_id) as set_form
 from (values(pg_temp.lid(31)),(pg_temp.lid(32)),(pg_temp.lid(33))) role(id) cross join conflict_people people;
@@ -185,6 +231,8 @@ reset role;
 select is((select pg_catalog.count(*)::integer from conflict_compare),60,'every person is compared for three Roles');
 select is((select pg_catalog.count(*)::integer from conflict_compare where single is distinct from set_form),0,
   'the set form returns exactly what outreach_conflict_reason returns, person by person');
+select is((select pg_catalog.count(*)::integer from conflict_compare where legacy is distinct from set_form),0,
+  'the set form returns exactly what the original per-person body returned, person by person');
 select is((select pg_catalog.array_agg(distinct coalesce(single,'none') order by coalesce(single,'none')) from conflict_compare where role_id=pg_temp.lid(33)),
   array['concurrent_outreach','none','outcome_uncertain','prior_role_contact'],'the fixture covers every code and no conflict');
 select is((select pg_catalog.jsonb_object_agg(pg_catalog.right(person_id::text,4),coalesce(single,'none')) from conflict_compare

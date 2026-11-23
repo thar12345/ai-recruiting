@@ -235,7 +235,17 @@ language sql stable security definer set search_path='' as $function$
   end
   from scope;
 $function$;
-comment on function private.outreach_conflict_reasons(uuid,uuid,uuid[]) is 'Set form of outreach_conflict_reason for many people of one Company and Role: the same codes in the same branch order, computed in one pass over the Company''s history, reservations, enrollments and messages instead of one pass per person. outreach_conflict_reason itself and its email callers are unchanged.';
+comment on function private.outreach_conflict_reasons(uuid,uuid,uuid[]) is 'Set form of outreach_conflict_reason for many people of one Company and Role: the same codes in the same branch order, computed in one pass over the Company''s history, reservations, enrollments and messages instead of one pass per person.';
+
+-- The per-person form re-tested identity against every row of the Company,
+-- so admitting a Role's candidates one by one was quadratic in its
+-- enrollments. It now reads the set form for one person, keeping its
+-- signature, grants and codes for email and LinkedIn admission alike.
+create or replace function private.outreach_conflict_reason(p_company_id uuid,p_person_id uuid,p_role_id uuid)
+returns text language sql stable security definer set search_path='' as $function$
+  select conflict.reason from private.outreach_conflict_reasons(p_company_id,p_role_id,array[p_person_id]) conflict;
+$function$;
+comment on function private.outreach_conflict_reason(uuid,uuid,uuid) is 'Shared email and LinkedIn admission policy for one person, read from outreach_conflict_reasons. Confirmed prior-role contact persists forever in V1; ambiguous historical provider effects remain held.';
 
 create function private.linkedin_delivery_scope_holds(p_participation_ids uuid[],p_cheap_only boolean) returns text
 language plpgsql stable security definer set search_path='' as $function$
