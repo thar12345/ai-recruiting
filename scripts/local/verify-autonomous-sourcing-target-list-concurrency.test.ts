@@ -176,3 +176,81 @@ test("the lane races the headcount backfill after the market tables, each proven
     /assert\.equal\(answered\.rows\[0\]\?\.outcome, "cap_reached"\)/u,
   );
 });
+
+test("the lane races the daily Exa snapshots after the backfill, each proven by who it waits for", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(
+    source.indexOf("async function main()"),
+    source.indexOf("// The daily Exa snapshots"),
+  );
+  const scenarios = [
+    "twoDailyDoorsAtOnce",
+    "twoBeginsAtTheCap",
+    "lateCompleteAgainstTheInterruptingClaim",
+    "dailyDoorAgainstARecord",
+    "beginAgainstTheDormancyPass",
+    "beginAgainstABackfillAdmissionAtTheCapEdge",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the six snapshot scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await admissionAgainstAnotherPurposeAtTheCap(") <
+      positions[0]!,
+    "after the last backfill scenario, whose run row they share",
+  );
+  assert.ok(
+    lane.indexOf("await snapshotCleanup(owner)") <
+      lane.indexOf("await twoMembers("),
+    "and a run that failed in one of them is cleared before the lane starts",
+  );
+  for (const [index, name] of scenarios.entries()) {
+    const body = source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf(
+        scenarios[index + 1] === undefined
+          ? "\nif (\n  process.argv[1]"
+          : `async function ${scenarios[index + 1]}(`,
+      ),
+    );
+    assert.equal(
+      body.match(/await blockedBy\(owner,/gu)?.length,
+      1,
+      `${name} proves its one wait with pg_blocking_pids`,
+    );
+    assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
+  }
+  // The doors that race a row of the day are proven in both orders.
+  for (const [name, variable] of [
+    ["lateCompleteAgainstTheInterruptingClaim", "completeFirst"],
+    ["dailyDoorAgainstARecord", "doorFirst"],
+    ["beginAgainstTheDormancyPass", "passFirst"],
+    ["beginAgainstABackfillAdmissionAtTheCapEdge", "beginFirst"],
+  ] as const) {
+    const body = source.slice(
+      source.indexOf(`async function ${name}(`),
+      source.indexOf("\n}\n", source.indexOf(`async function ${name}(`)),
+    );
+    assert.match(
+      body,
+      new RegExp(`for \\(const ${variable} of \\[true, false\\]\\)`, "u"),
+    );
+  }
+  // The answers are exact: the refusals and the single settle that end the races.
+  assert.match(source, /outcome: "already_enqueued"/u);
+  assert.match(source, /outcome: "cap_reached",\s+snapshot_id: null/u);
+  assert.match(source, /completeFirst \? "stale" : "interrupted"/u);
+  assert.match(source, /completeFirst \? "claimed" : "unchanged"/u);
+  assert.match(source, /snapshots: "uncertain"/u);
+  assert.match(source, /snapshots: "observed"/u);
+});

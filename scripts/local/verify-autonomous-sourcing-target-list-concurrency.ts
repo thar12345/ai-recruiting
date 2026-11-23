@@ -23,8 +23,12 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * the headcount backfill: two confirmations with one key, two keys while one request is
  * active, two admissions of one company from the same claim and from a stale and a fresh
  * claim, an admission against the dormancy pass in both orders, and an admission against
- * a reservation of another purpose at the edge of the day's cap, in both orders. Every
- * block is proven with pg_blocking_pids, never with a sleep.
+ * a reservation of another purpose at the edge of the day's cap, in both orders. It proves
+ * the races of the daily Exa snapshots: two daily doors at once, two lookups whose prices pass
+ * the day's cap together, a late answer against the claim that interrupts its lookup, the
+ * daily door against an answer for a swept company, a lookup's begin against the dormancy
+ * pass, and a lookup's begin against a backfill admission at the edge of the cap, each in both
+ * orders where order matters. Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
 export function parseAutonomousSourcingTargetListConcurrencyArguments(
@@ -2901,7 +2905,9 @@ async function main() {
   const second = client("second");
   try {
     await Promise.all([owner.connect(), first.connect(), second.connect()]);
-    // A run that failed in a backfill scenario leaves fetches that hold today's reservations.
+    // A run that failed in a snapshot scenario leaves snapshots that hold today's
+    // reservations, and one that failed in a backfill scenario leaves fetches that do.
+    await snapshotCleanup(owner);
     await backfillReset(owner);
     const world = await createWorld(owner);
     await twoMembers(owner, first, second, world);
@@ -2933,6 +2939,17 @@ async function main() {
     await staleClaimAgainstFreshClaim(owner, first, second, world);
     await admissionAgainstTheDormancyPass(owner, first, second, world);
     await admissionAgainstAnotherPurposeAtTheCap(owner, first, second, world);
+    await twoDailyDoorsAtOnce(owner, first, second);
+    await twoBeginsAtTheCap(owner, first, second);
+    await lateCompleteAgainstTheInterruptingClaim(owner, first, second);
+    await dailyDoorAgainstARecord(owner, first, second);
+    await beginAgainstTheDormancyPass(owner, first, second);
+    await beginAgainstABackfillAdmissionAtTheCapEdge(
+      owner,
+      first,
+      second,
+      world,
+    );
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -2940,6 +2957,627 @@ async function main() {
       await connection.end().catch(() => undefined);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// The daily Exa snapshots: the daily door and the doors of one company's lookup, which
+// share the run row, the market rows and the job run with the doors above. They follow
+// main() because they are the newest scenarios and nothing above names them.
+// ---------------------------------------------------------------------------
+
+const enqueueSnapshotsSql =
+  "select outcome, queued_count, cap_deferred_count, has_more from private.enqueue_market_data_refresh(250, $1::uuid)";
+const claimSnapshotSql =
+  "select outcome, claim_token from private.claim_market_company_refresh($1::uuid)";
+const beginSnapshotSql =
+  "select outcome, snapshot_id from private.begin_market_company_refresh($1::uuid,$2::uuid)";
+const completeMissSql =
+  "select outcome from private.complete_market_company_refresh($1::uuid,$2::uuid,$3::uuid,'observed',false,null,null,null,null,$4::bigint,true,null,false)";
+
+/**
+ * Every snapshot row of an earlier scenario or run, the backfill fetches that share today's
+ * reservations, the reservations, the jobs and events the daily door queued, today's run row
+ * and the companies a scenario wrote, gone. The scenarios never write a headcount point, which
+ * is immutable, so nothing refuses this.
+ */
+async function snapshotCleanup(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query("delete from app.market_company_snapshots");
+  await owner.query("delete from app.market_headcount_backfill_fetches");
+  await owner.query(
+    `delete from app.market_refresh_spend_reservations
+      where run_id in (select id from app.market_refresh_runs where run_date=${marketToday})`,
+  );
+  await owner.query(
+    `delete from app.market_refresh_runs where run_date=${marketToday}`,
+  );
+  await owner.query(
+    "delete from app.job_runs where job_type='refresh-market-company-v1'",
+  );
+  await owner.query(
+    "delete from app.outbox_events where event_type='provena/market-company.refresh.requested.v1'",
+  );
+  await owner.query(
+    "delete from app.market_companies where exa_company_id like 'exa-lane-sn-%'",
+  );
+  await owner.query("commit");
+}
+
+async function snapshotCompany(owner: Client, label: string) {
+  const id = randomUUID();
+  await as(
+    owner,
+    "provena_migrator",
+    `insert into app.market_companies(id,exa_company_id,name,entry_reason)
+     values($1::uuid,$2,$3,'role_target')`,
+    [
+      id,
+      `exa-lane-sn-${label}-${randomUUID().slice(0, 8)}`,
+      `Lane Snapshot ${label}`,
+    ],
+  );
+  return id;
+}
+
+/** A pending job for a company and today, written directly with its event. */
+async function snapshotJob(owner: Client, companyId: string) {
+  const jobId = randomUUID();
+  const outboxId = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.outbox_events(id,aggregate_type,aggregate_id,event_type,payload_json,payload_schema_version,idempotency_key,correlation_id)
+     values($1::uuid,'market_company',$2::uuid,'provena/market-company.refresh.requested.v1','{}'::jsonb,1,$3,$4::uuid)`,
+    [outboxId, companyId, `lane-sn:${outboxId}`, randomUUID()],
+  );
+  await owner.query(
+    `insert into app.job_runs(id,job_type,workload_lane,subject_type,subject_id,status,attempt_number,idempotency_key,input_json,correlation_id,workflow_outbox_event_id,refresh_bucket)
+     values($1::uuid,'refresh-market-company-v1','bulk','market_company',$2::uuid,'pending',1,$3,'{}'::jsonb,$4::uuid,$5::uuid,${marketToday})`,
+    [jobId, companyId, `lane-sn:${jobId}`, randomUUID(), outboxId],
+  );
+  await owner.query("commit");
+  return jobId;
+}
+
+async function snapshotClaim(owner: Client, jobId: string) {
+  const claimed = await as<{ claim_token: string; outcome: string }>(
+    owner,
+    "provena_worker",
+    claimSnapshotSql,
+    [jobId],
+  );
+  assert.equal(claimed.rows[0]?.outcome, "claimed");
+  return claimed.rows[0]!.claim_token;
+}
+
+/** A tracked company, a job for it and a live claim, ready for begin. */
+async function snapshotReady(owner: Client, label: string) {
+  const companyId = await snapshotCompany(owner, label);
+  const jobId = await snapshotJob(owner, companyId);
+  const token = await snapshotClaim(owner, jobId);
+  return { companyId, jobId, token };
+}
+
+/** A begun lookup: the snapshot is dispatching and its 7,000 is held. */
+async function snapshotDispatching(owner: Client, label: string) {
+  const ready = await snapshotReady(owner, label);
+  const begun = await as<{ outcome: string; snapshot_id: string }>(
+    owner,
+    "provena_worker",
+    beginSnapshotSql,
+    [ready.jobId, ready.token],
+  );
+  assert.equal(begun.rows[0]?.outcome, "admitted");
+  return { ...ready, snapshotId: begun.rows[0]!.snapshot_id };
+}
+
+/** Today's run row with the given cap and cost, written before the lookups under test. */
+async function seedSnapshotDay(owner: Client, cap: number, cost = 0) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.market_refresh_runs(run_date,policy_version_id,daily_cap_micro_usd,cost_micro_usd)
+     values(${marketToday},'a5000000-0000-4000-8000-000000000001',$1::bigint,$2::bigint)`,
+    [cap, cost],
+  );
+  await owner.query("commit");
+}
+
+/** What the day and the snapshots hold, as exact numbers. */
+async function snapshotLedger(owner: Client) {
+  const state = await as<{
+    admitted: number;
+    cost: number;
+    deferred: number;
+    reservations: number;
+    reserved: number;
+    settled: number;
+    snapshots: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select run_row.admitted_count as admitted, run_row.cost_micro_usd::integer as cost,
+            run_row.snapshots_cap_deferred as deferred,
+            (select pg_catalog.count(*) from app.market_refresh_spend_reservations
+              where run_id=run_row.id)::integer as reservations,
+            run_row.reserved_micro_usd::integer as reserved, run_row.settled_count as settled,
+            coalesce((select pg_catalog.string_agg(snapshot_row.status, ',' order by snapshot_row.status)
+              from app.market_company_snapshots as snapshot_row), 'none') as snapshots
+       from app.market_refresh_runs as run_row where run_row.run_date=${marketToday}`,
+  );
+  return state.rows[0];
+}
+
+async function jobState(owner: Client, jobId: string) {
+  const state = await as<{
+    claimed: boolean;
+    error: string | null;
+    status: string;
+  }>(
+    owner,
+    "provena_migrator",
+    `select status::text as status, error_code as error, claim_token is not null as claimed
+       from app.job_runs where id=$1::uuid`,
+    [jobId],
+  );
+  return state.rows[0];
+}
+
+async function lapseLease(owner: Client, jobId: string) {
+  await as(
+    owner,
+    "provena_migrator",
+    `update app.job_runs set lease_expires_at=pg_catalog.transaction_timestamp() - interval '1 second'
+      where id=$1::uuid`,
+    [jobId],
+  );
+}
+
+/**
+ * Two daily doors at once. The first queues the whole day and holds the run row; the second
+ * waits for it, finds the day stamped and answers already_enqueued, queuing nothing. One job
+ * and one event for every company the first queued, and the run row counts them once.
+ */
+async function twoDailyDoorsAtOnce(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  await snapshotCleanup(owner);
+  const mine = [
+    await snapshotCompany(owner, "daily-one"),
+    await snapshotCompany(owner, "daily-two"),
+    await snapshotCompany(owner, "daily-three"),
+  ];
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const queued = await first.query<{
+    has_more: boolean;
+    outcome: string;
+    queued_count: number;
+  }>(enqueueSnapshotsSql, [randomUUID()]);
+  assert.equal(queued.rows[0]?.outcome, "queued");
+  assert.equal(queued.rows[0]?.has_more, false);
+  const queuedCount = queued.rows[0]!.queued_count;
+  assert.ok(queuedCount >= 3);
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query(enqueueSnapshotsSql, [randomUUID()]);
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const answered = await waiting;
+  await second.query("commit");
+  assert.deepEqual(answered.rows[0], {
+    cap_deferred_count: 0,
+    has_more: false,
+    outcome: "already_enqueued",
+    queued_count: 0,
+  });
+
+  const day = await as<{
+    events: number;
+    jobs: number;
+    mine: number;
+    queued: number;
+    stamped: boolean;
+  }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.count(*) from app.job_runs
+              where job_type='refresh-market-company-v1' and refresh_bucket=${marketToday})::integer as jobs,
+            (select pg_catalog.count(*) from app.outbox_events
+              where event_type='provena/market-company.refresh.requested.v1')::integer as events,
+            (select pg_catalog.count(*) from app.job_runs
+              where job_type='refresh-market-company-v1' and subject_id = any($1::uuid[]))::integer as mine,
+            run_row.snapshots_queued as queued,
+            run_row.snapshot_enqueued_at is not null as stamped
+       from app.market_refresh_runs as run_row where run_row.run_date=${marketToday}`,
+    [mine],
+  );
+  assert.deepEqual(day.rows[0], {
+    events: queuedCount,
+    jobs: queuedCount,
+    mine: 3,
+    queued: queuedCount,
+    stamped: true,
+  });
+  await snapshotCleanup(owner);
+}
+
+/**
+ * Two lookups whose prices pass the day's cap together. The first is admitted and holds the
+ * run row; the second waits for it, sees the first's reservation and answers cap_reached with
+ * nothing written but its own job's end and one deferred company: one reservation, one
+ * dispatching snapshot.
+ */
+async function twoBeginsAtTheCap(owner: Client, first: Client, second: Client) {
+  await snapshotCleanup(owner);
+  await seedSnapshotDay(owner, 13_999);
+  const one = await snapshotReady(owner, "cap-one");
+  const two = await snapshotReady(owner, "cap-two");
+  const firstPid = await backendPid(first);
+  const secondPid = await backendPid(second);
+
+  await first.query("begin");
+  await first.query("set local role provena_worker");
+  const admitted = await first.query<{ outcome: string }>(beginSnapshotSql, [
+    one.jobId,
+    one.token,
+  ]);
+  assert.equal(admitted.rows[0]?.outcome, "admitted");
+
+  await second.query("begin");
+  await second.query("set local role provena_worker");
+  const waiting = second.query<{ outcome: string; snapshot_id: string | null }>(
+    beginSnapshotSql,
+    [two.jobId, two.token],
+  );
+  try {
+    await blockedBy(owner, secondPid, firstPid);
+    await first.query("commit");
+  } catch (error) {
+    await first.query("rollback");
+    await waiting.catch(() => undefined);
+    throw error;
+  }
+  const refused = await waiting;
+  await second.query("commit");
+  assert.deepEqual(refused.rows[0], {
+    outcome: "cap_reached",
+    snapshot_id: null,
+  });
+  assert.deepEqual(await snapshotLedger(owner), {
+    admitted: 1,
+    cost: 0,
+    deferred: 1,
+    reservations: 1,
+    reserved: 7000,
+    settled: 0,
+    snapshots: "dispatching",
+  });
+  assert.deepEqual(await jobState(owner, one.jobId), {
+    claimed: true,
+    error: null,
+    status: "processing",
+  });
+  assert.deepEqual(await jobState(owner, two.jobId), {
+    claimed: false,
+    error: "cap_reached",
+    status: "failed",
+  });
+  await snapshotCleanup(owner);
+}
+
+/**
+ * An answer that arrives after its lease lapsed, and the claim that follows the lapse, in
+ * both orders. Whoever takes the job row first wins and the other sees what it left: a late
+ * answer first is recorded and the claim then finds nothing in flight and claims the job, and
+ * an interrupting claim first settles the lookup at the reserve and the late answer is
+ * unchanged. Either way the reservation is settled exactly once.
+ */
+async function lateCompleteAgainstTheInterruptingClaim(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const completeFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const held = await snapshotDispatching(
+      owner,
+      `late-${String(completeFirst)}`,
+    );
+    await lapseLease(owner, held.jobId);
+    const complete = [held.jobId, held.token, held.snapshotId, 6500];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = completeFirst
+      ? await first.query(completeMissSql, complete)
+      : await first.query(claimSnapshotSql, [held.jobId]);
+    assert.equal(
+      holding.rows[0]?.outcome,
+      completeFirst ? "stale" : "interrupted",
+    );
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = completeFirst
+      ? second.query(claimSnapshotSql, [held.jobId])
+      : second.query(completeMissSql, complete);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(
+      answered.rows[0]?.outcome,
+      completeFirst ? "claimed" : "unchanged",
+    );
+    assert.deepEqual(
+      await snapshotLedger(owner),
+      completeFirst
+        ? {
+            admitted: 1,
+            cost: 6500,
+            deferred: 0,
+            reservations: 1,
+            reserved: 0,
+            settled: 1,
+            snapshots: "observed",
+          }
+        : {
+            admitted: 1,
+            cost: 7000,
+            deferred: 0,
+            reservations: 1,
+            reserved: 0,
+            settled: 1,
+            snapshots: "uncertain",
+          },
+    );
+    assert.deepEqual(
+      await jobState(owner, held.jobId),
+      completeFirst
+        ? { claimed: true, error: null, status: "processing" }
+        : { claimed: false, error: "lookup_interrupted", status: "failed" },
+    );
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * The daily door's dormancy pass and the answer of a lookup for a company the pass sweeps,
+ * in both orders. Both take the run row first and the market row last, so whoever holds the
+ * run row finishes and the other follows: no deadlock, the company's misses counted once, and
+ * the day settled once.
+ */
+async function dailyDoorAgainstARecord(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const doorFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const held = await snapshotDispatching(owner, `door-${String(doorFirst)}`);
+    const complete = [held.jobId, held.token, held.snapshotId, 7000];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = doorFirst
+      ? await first.query(enqueueSnapshotsSql, [randomUUID()])
+      : await first.query(completeMissSql, complete);
+    assert.equal(holding.rows[0]?.outcome, doorFirst ? "queued" : "recorded");
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = doorFirst
+      ? second.query(completeMissSql, complete)
+      : second.query(enqueueSnapshotsSql, [randomUUID()]);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, doorFirst ? "recorded" : "queued");
+    const company = await as<{
+      misses: number;
+      settled: boolean;
+      status: string;
+    }>(
+      owner,
+      "provena_migrator",
+      `select consecutive_misses as misses, tracking_status as status,
+              (select tracking_settled_at is not null from app.market_refresh_runs
+                where run_date=${marketToday}) as settled
+         from app.market_companies where id=$1::uuid`,
+      [held.companyId],
+    );
+    assert.deepEqual(company.rows[0], {
+      misses: 1,
+      settled: true,
+      status: "tracked",
+    });
+    assert.deepEqual(await jobState(owner, held.jobId), {
+      claimed: false,
+      error: null,
+      status: "succeeded",
+    });
+    const ledger = await snapshotLedger(owner);
+    assert.equal(ledger?.settled, 1);
+    assert.equal(ledger?.reserved, 0);
+    assert.equal(ledger?.snapshots, "observed");
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * A lookup's begin and the dormancy pass, in both orders. Whoever reaches the run row first
+ * holds it, the other waits for it and then goes on: the lookup is admitted once, holding its
+ * 7,000, and the company ends tracked with the day swept once.
+ */
+async function beginAgainstTheDormancyPass(
+  owner: Client,
+  first: Client,
+  second: Client,
+) {
+  for (const passFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const ready = await snapshotReady(owner, `pass-${String(passFirst)}`);
+    const begin = [ready.jobId, ready.token];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query(
+      `set local role ${passFirst ? "provena_migrator" : "provena_worker"}`,
+    );
+    const holding = passFirst
+      ? await first.query(settleTodaySql)
+      : await first.query(beginSnapshotSql, begin);
+    assert.equal(holding.rows[0]?.outcome, passFirst ? "settled" : "admitted");
+
+    await second.query("begin");
+    await second.query(
+      `set local role ${passFirst ? "provena_worker" : "provena_migrator"}`,
+    );
+    const waiting = passFirst
+      ? second.query(beginSnapshotSql, begin)
+      : second.query(settleTodaySql);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, passFirst ? "admitted" : "settled");
+    assert.deepEqual(await snapshotLedger(owner), {
+      admitted: 1,
+      cost: 0,
+      deferred: 0,
+      reservations: 1,
+      reserved: 7000,
+      settled: 0,
+      snapshots: "dispatching",
+    });
+    const company = await as<{
+      quiet: boolean;
+      status: string;
+      swept: boolean;
+    }>(
+      owner,
+      "provena_migrator",
+      `select tracking_status as status, quiet_since=${marketToday} as quiet,
+              (select tracking_settled_at is not null from app.market_refresh_runs
+                where run_date=${marketToday}) as swept
+         from app.market_companies where id=$1::uuid`,
+      [ready.companyId],
+    );
+    assert.deepEqual(company.rows[0], {
+      quiet: true,
+      status: "tracked",
+      swept: true,
+    });
+  }
+  await snapshotCleanup(owner);
+}
+
+/**
+ * A lookup's begin and a backfill admission at the edge of the day's cap, in both orders. The
+ * edge leaves exactly the backfill's $0.60, so whoever reaches the run row first is admitted
+ * and holds it, and the other waits, sees its reservation and answers cap_reached with
+ * nothing written. The backfill takes the Crustdata gate before the run row and the lookup
+ * takes no gate, so neither order can deadlock.
+ */
+async function beginAgainstABackfillAdmissionAtTheCapEdge(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const beginFirst of [true, false]) {
+    await snapshotCleanup(owner);
+    const run = await backfillRunning(
+      owner,
+      world,
+      `snap-edge-${String(beginFirst)}`,
+    );
+    const ready = await snapshotReady(owner, `edge-${String(beginFirst)}`);
+    await seedSnapshotDay(owner, 50_000_000, 49_400_000);
+    const begin = [ready.jobId, ready.token];
+    const admit = [run.jobId, run.token, run.companyId];
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_worker");
+    const holding = beginFirst
+      ? await first.query(beginSnapshotSql, begin)
+      : await first.query(admitBackfillSql, admit);
+    assert.equal(holding.rows[0]?.outcome, "admitted");
+
+    await second.query("begin");
+    await second.query("set local role provena_worker");
+    const waiting = beginFirst
+      ? second.query(admitBackfillSql, admit)
+      : second.query(beginSnapshotSql, begin);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+    assert.equal(answered.rows[0]?.outcome, "cap_reached");
+    assert.deepEqual(await snapshotLedger(owner), {
+      admitted: 1,
+      cost: 49_400_000,
+      deferred: beginFirst ? 0 : 1,
+      reservations: 1,
+      reserved: beginFirst ? 7000 : 600_000,
+      settled: 0,
+      snapshots: beginFirst ? "dispatching" : "none",
+    });
+    assert.deepEqual(await jobState(owner, ready.jobId), {
+      claimed: beginFirst,
+      error: beginFirst ? null : "cap_reached",
+      status: beginFirst ? "processing" : "failed",
+    });
+    assert.equal((await backfillCounts(owner))?.fetches, beginFirst ? 0 : 1);
+  }
+  await snapshotCleanup(owner);
+  await backfillReset(owner);
 }
 
 if (
