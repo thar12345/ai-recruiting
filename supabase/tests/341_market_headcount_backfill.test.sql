@@ -828,7 +828,7 @@ select is((select pg_catalog.string_agg(cases.label || '=' || pg_temp.pti(cases.
     ('b_ok_zero', $v$(fetch_id, company_id, 'crust', date '1990-01-01', 0)$v$),
     ('c_ok_tomorrow', $v$(fetch_id, company_id, 'crust',
       pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp())) + 1, 10000000)$v$),
-    ('d_provider', $v$(fetch_id, company_id, 'exa', current_date, 120)$v$),
+    ('d_provider', $v$(fetch_id, company_id, 'other', current_date, 120)$v$),
     ('e_before_1990', $v$(fetch_id, company_id, 'crust', date '1989-12-31', 120)$v$),
     ('f_after_tomorrow', $v$(fetch_id, company_id, 'crust',
       pg_catalog.date(pg_catalog.timezone('UTC', pg_catalog.transaction_timestamp())) + 2, 120)$v$),
