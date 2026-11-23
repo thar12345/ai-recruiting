@@ -1294,6 +1294,21 @@ export {
   type MarketScoredSignal,
 } from "./market-signals/openness-score.ts";
 export {
+  isMarketCompanyFit,
+  isMarketOpennessFresh,
+  marketFitDefaults,
+  marketFitFailureReasons,
+  marketFitRanges,
+  marketIndustryKey,
+  marketIndustryKeys,
+  marketOpennessFreshDays,
+  marketOpennessFreshScore,
+  type MarketFitCompany,
+  type MarketFitFailureReason,
+  type MarketFitResult,
+  type MarketFitRule,
+} from "./market-signals/fit.ts";
+export {
   crossProviderScale,
   currentHeadcountPoint,
   deriveMarketCompanySignals,
