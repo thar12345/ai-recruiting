@@ -7,6 +7,7 @@ import { autonomousSourcingJudgeJsonSchema } from "../../packages/contracts/src/
 import { autonomousSourcingLearningAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-learning-agent.js";
 import { autonomousSourcingPersonaAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-persona.js";
 import { autonomousSourcingTargetCompanyAgentJsonSchema } from "../../packages/contracts/src/autonomous-sourcing-target-companies.js";
+import { marketNewsResearchJsonSchema } from "../../packages/contracts/src/market-news-research.js";
 import {
   companyBrainResearchJsonSchema,
   companyBrainResearchSectionNames,
@@ -64,7 +65,7 @@ test("every reviewed pin runs on a model the shared price table prices", () => {
 });
 
 test("local reply-draft inventory pins the checked TRI-14 template and schema", () => {
-  assert.equal(reviewedLocalPrompts.length, 8);
+  assert.equal(reviewedLocalPrompts.length, 9);
   assert.equal(expected.capability, "triage_reply_draft");
   assert.equal(expected.version, 1);
   assert.equal(expected.provider, "openai");
@@ -437,6 +438,138 @@ test("the learning pgTAP suite runs the migration's seed block unchanged", () =>
 test("the learning pin plans as an inactive row to activate and touches no other capability", () => {
   const reviewed = reviewedLocalPrompts.find(
     (item) => item.capability === "autonomous_sourcing_learning",
+  )!;
+  const stored = {
+    ...reviewed,
+    lifecycle: "inactive" as const,
+    schemaJsonHash: reviewed.schemaHash,
+    template: "Reviewed template stays inside the repository boundary",
+  };
+  assert.deepEqual(planReviewedPromptLifecycle([stored], [reviewed]), [
+    {
+      action: "activate",
+      capability: reviewed.capability,
+      promptId: reviewed.id,
+      retirePromptIds: [],
+    },
+  ]);
+});
+
+const marketNewsSeedFile = "20261123072852_market_news_research_prompt.sql";
+const marketNewsSeedTag = "$market_news_research_prompt_v1$";
+
+test("the market news research prompt is pinned to the reviewed inactive seed", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "market_news_research",
+  )!;
+  assert.equal(reviewed.id, "aa000000-0000-4000-8000-000000000001");
+  assert.equal(reviewed.version, 1);
+  assert.equal(reviewed.provider, "openai");
+  assert.equal(reviewed.model, "gpt-6-sol");
+  const migration = readFileSync(
+    new URL(`../../supabase/migrations/${marketNewsSeedFile}`, import.meta.url),
+    "utf8",
+  );
+  const block = migration
+    .split(`do ${marketNewsSeedTag}`)[1]
+    ?.split(`${marketNewsSeedTag};`)[0];
+  assert.ok(block);
+  const template = block.match(/\$prompt\$([\s\S]*?)\$prompt\$/)?.[1];
+  const schema = block.match(/\$schema\$([\s\S]*?)\$schema\$/)?.[1];
+  assert.ok(template && schema);
+  assert.equal(hash(template), reviewed.templateHash);
+  // The stored schema is the contracts schema the adapter sends and the code
+  // reads against, and the lifecycle command compares its jsonb text hash.
+  assert.deepEqual(
+    JSON.parse(schema),
+    JSON.parse(JSON.stringify(marketNewsResearchJsonSchema)),
+  );
+  assert.equal(hash(postgresJsonText(JSON.parse(schema))), reviewed.schemaHash);
+  assert.match(block, /model_default is distinct from 'gpt-6-sol'/u);
+  assert.match(block, /reasoning_effort is distinct from 'medium'/u);
+  // Seeded inactive: the insert names no activation column, and nothing in the
+  // migration activates or retires the row.
+  assert.doesNotMatch(migration, /update app\.ai_prompt_versions/iu);
+  assert.match(block, /existing\.activated_at is not null/u);
+  assert.doesNotMatch(
+    block.slice(block.indexOf("insert into app.ai_prompt_versions")),
+    /activated_at\s*\)/u,
+  );
+  // The template says what the code enforces, and bars names and protected attributes.
+  assert.match(template, /untrusted quoted data/u);
+  assert.match(template, /at most four searches/u);
+  assert.match(template, /at most 20 events/u);
+  assert.match(
+    template,
+    /Never write a person's name, an article title, a quote or a summary\./u,
+  );
+  assert.match(
+    template,
+    /Never mention age, generation, gender, ethnicity, religion, disability, sexual orientation, pregnancy or family status/u,
+  );
+  assert.match(template, /Return only the JSON object the schema describes\./u);
+  // The template names every kind and detail the schema allows, and no other.
+  const eventProperties =
+    marketNewsResearchJsonSchema.properties.events.items.properties;
+  const detailsInTemplate = [
+    ...template.matchAll(
+      /\b(?:scale|freeze|exit|deal|mandate|strategy)_[a-z_]+\b|\b(?:valuation_cut|share_price_fall)\b/gu,
+    ),
+  ]
+    .map((match) => match[0])
+    .filter(
+      (name) =>
+        !(eventProperties.kind.enum as readonly string[]).includes(name),
+    );
+  assert.deepEqual(
+    [...new Set(detailsInTemplate)].sort(),
+    eventProperties.detail.enum
+      .filter((detail) => detail !== "listing" && detail !== "none")
+      .sort(),
+  );
+  for (const kind of eventProperties.kind.enum) {
+    assert.ok(template.includes(kind), `the template names the kind ${kind}`);
+  }
+  // The ledger floor stays: the change is data only and the seed is inactive.
+  assert.match(
+    migration,
+    new RegExp(
+      `values \\('20261123072852', '${MINIMUM_RUNTIME_SCHEMA_REVISION}', null\\);`,
+      "u",
+    ),
+  );
+  assert.ok(marketNewsSeedFile.slice(0, 14) <= MAX_SCHEMA_REVISION);
+  assert.doesNotMatch(
+    migration.replace(/^--.*$/gmu, ""),
+    /create (?:or replace )?function|grant |alter table|create table/iu,
+  );
+});
+
+test("the market news pgTAP suite runs the migration's seed block unchanged", () => {
+  const read = (directory: string, file: string) =>
+    readFileSync(
+      new URL(`../../supabase/${directory}/${file}`, import.meta.url),
+      "utf8",
+    );
+  const migration = read("migrations", marketNewsSeedFile);
+  const start = migration.indexOf(`do ${marketNewsSeedTag}`);
+  const end =
+    migration.indexOf(`${marketNewsSeedTag};`, start) +
+    marketNewsSeedTag.length +
+    1;
+  assert.ok(start > 0 && end > start);
+  // The suite's refusal cases run this exact text, so a changed migration
+  // cannot leave them proving an older block.
+  assert.ok(
+    read("tests", "344_market_news_research_prompt.test.sql").includes(
+      `insert into seed_block values ($block$${migration.slice(start, end)}$block$);`,
+    ),
+  );
+});
+
+test("the market news pin plans as an inactive row to activate and touches no other capability", () => {
+  const reviewed = reviewedLocalPrompts.find(
+    (item) => item.capability === "market_news_research",
   )!;
   const stored = {
     ...reviewed,

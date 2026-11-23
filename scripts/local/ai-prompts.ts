@@ -127,6 +127,17 @@ export const reviewedLocalPrompts: readonly ReviewedPromptExpectation[] =
         "234f9e8e68390e6fc11015a6f4b6c63af11b731e31bcac13539817f9f82fd786",
       version: 1,
     }),
+    Object.freeze({
+      capability: "market_news_research",
+      id: "aa000000-0000-4000-8000-000000000001",
+      model: "gpt-6-sol",
+      provider: "openai" as const,
+      schemaHash:
+        "cec88f2a8c00de9e75e8bc7725192d3f6c256fc657f9547d95242f02beba7775",
+      templateHash:
+        "0f775ea3a8fbece55fb1c3642f0312c3d9b909ed179971dbfe159a6d34fdeb37",
+      version: 1,
+    }),
   ]);
 
 interface PromptDatabaseRow extends QueryResultRow {

@@ -945,7 +945,12 @@ describe("schema compatibility", () => {
     // and they exist from that migration on, so only the worker minimum moves to it. A
     // database older than that head would fail the worker's readiness instead of the
     // first company's recompute. The web build calls neither door, so its minimum stays.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123043434");
+    // The market news research prompt migration changes data only: one prompt row seeded
+    // inactive that no build reads, because every reader takes only an active row and no
+    // door, table, column, check or grant changes. No build reads anything new, so the
+    // ledger floor and both runtime minimums stay, the worker minimum on the market
+    // signals head, and only the head moves.
+    expect(MAX_SCHEMA_REVISION).toBe("20261123072852");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261122125555");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123043434");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
