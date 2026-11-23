@@ -3582,3 +3582,12 @@ export {
   type RejectAutonomousSourcingResultOutcome,
   type RejectAutonomousSourcingResultResult,
 } from "./autonomous-sourcing-review.ts";
+export {
+  marketNewsResearchFailureCodes,
+  type MarketNewsResearchFailureCode,
+  type MarketNewsResearchMeasured,
+  type MarketNewsResearchOutcome,
+  type MarketNewsResearchPort,
+  type MarketNewsResearchPrompt,
+  type MarketNewsResearchRequest,
+} from "./market-news-research-port.ts";

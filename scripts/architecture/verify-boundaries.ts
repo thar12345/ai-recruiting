@@ -123,6 +123,7 @@ async function main() {
       integrationsManifest.exports,
     true,
   );
+  assert.equal("./market-news/openai" in integrationsManifest.exports, true);
   assert.equal("." in integrationsManifest.exports, false);
 
   const packageEslint = new ESLint({
@@ -533,6 +534,17 @@ async function main() {
         ruleId: "no-restricted-syntax",
         source:
           'void import("@provena/integrations/autonomous-sourcing/openai-learning-agent");',
+      },
+      {
+        allowed: false,
+        name: "market news research outside the worker",
+        source: 'import "@provena/integrations/market-news/openai";',
+      },
+      {
+        allowed: false,
+        name: "dynamic market news research outside the worker",
+        ruleId: "no-restricted-syntax",
+        source: 'void import("@provena/integrations/market-news/openai");',
       },
       {
         allowed: false,

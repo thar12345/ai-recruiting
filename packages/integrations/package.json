@@ -16,6 +16,7 @@
       "types": "./src/jd-extraction/index.ts",
       "default": "./src/jd-extraction/index.ts"
     },
+    "./market-news/openai": "./src/market-news/openai-market-news.ts",
     "./outreach/execution": "./src/outreach/execution.ts",
     "./outreach/reply-content": "./src/outreach/reply-content.ts",
     "./outreach/instantly": {
