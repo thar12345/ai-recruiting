@@ -320,6 +320,7 @@ model ai_runs {
   candidate_evaluations                      candidate_evaluations[]
   company_brain_versions                     company_brain_versions?
   interested_reply_notifications             interested_reply_notifications[]
+  market_signals                             market_signals[]
   message_draft_jobs                         message_draft_jobs?
   message_drafts                             message_drafts[]
   person_highlights                          person_highlights[]
@@ -829,12 +830,16 @@ model autonomous_sourcing_policy_versions {
   market_top_companies                       Int                                          @default(50) @db.SmallInt
   market_dormant_after_days                  Int                                          @default(90) @db.SmallInt
   market_backfill_daily_limit_micro_usd      BigInt                                       @default(40000000)
+  market_signal_rules_json                   Json                                         @default("{\"weights\": {\"low\": 10, \"high\": 30, \"medium\": 20}, \"acquired\": {\"floorBp\": 5000, \"peakMonth\": 12}, \"headcount\": {\"freshDays\": 7, \"maximumPairs\": 4, \"maximumScaleBp\": 13333, \"minimumScaleBp\": 7500, \"exaToleranceDays\": 3, \"pairToleranceDays\": 7, \"crustToleranceDays\": 10, \"minimumBaseHeadcount\": 20}, \"fadeMonths\": {\"layoffs\": 9, \"acquired\": 24, \"down_round\": 12, \"rto_mandate\": 9, \"hiring_freeze\": 6, \"vesting_cohort\": null, \"stalled_funding\": null, \"strategy_change\": 6, \"leadership_exits\": 6, \"headcount_shrinking\": null}, \"schemaVersion\": 1, \"vestingCohort\": {\"mediumGrowthBp\": 6000, \"minimumGrowthBp\": 3000, \"surgeEndMonthsAgo\": 42, \"surgeStartMonthsAgo\": 54}, \"stalledFunding\": {\"roundTokens\": [\"pre_seed\", \"seed\", \"angel\", \"series_a\", \"series_b\", \"series_c\", \"series_d\", \"series_e\", \"series_f\", \"series_g\", \"series_h\", \"series_unknown\", \"venture_round\"], \"maximumMonths\": 60, \"minimumMonths\": 24, \"minimumGrowthBp\": 2000, \"snapshotFreshDays\": 30, \"roundAnchorToleranceDays\": 10}, \"unknownGraceDays\": 14, \"headcountShrinking\": {\"longMonths\": 12, \"shortMonths\": 6, \"highDeclineBp\": 2000, \"minimumDeclineBp\": 1000}}")
   autonomous_sourcing_cycles                 autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions      autonomous_sourcing_learning_versions[]
   members                                    members?                                     @relation(fields: [created_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "autonomous_sourcing_policy_versions_creator_fkey")
   autonomous_sourcing_role_brain_suggestions autonomous_sourcing_role_brain_suggestions[]
+  market_companies                           market_companies[]
   market_refresh_runs                        market_refresh_runs[]
+  market_signal_changes                      market_signal_changes[]
+  market_signals                             market_signals[]
 
   @@schema("app")
 }
@@ -2727,32 +2732,38 @@ model mailbox_send_ledger {
 }
 
 model market_companies {
-  id                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  exa_company_id                    String                              @unique(map: "market_companies_exa_company_key")
-  name                              String
-  domain                            String?
-  crust_company_id                  String?                             @unique(map: "market_companies_crust_company_key", where: raw("(crust_company_id IS NOT NULL)"))
-  industries                        String[]                            @default([])
-  latest_headcount                  Int?
-  latest_stage                      String?
-  latest_snapshot_on                DateTime?                           @db.Date
-  entry_reason                      String
-  tracking_status                   String                              @default("tracked")
-  tracking_changed_at               DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  quiet_since                       DateTime?                           @db.Date
-  backfill_status                   String                              @default("pending")
-  openness_score                    Int?
-  openness_scored_on                DateTime?                           @db.Date
-  consecutive_misses                Int                                 @default(0) @db.SmallInt
-  created_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  updated_at                        DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
-  lock_version                      BigInt                              @default(0)
-  backfill_reason_code              String?
-  crust_match_confidence            Decimal?                            @db.Decimal(4, 3)
-  backfill_settled_at               DateTime?                           @db.Timestamptz(6)
-  market_company_snapshots          market_company_snapshots[]
-  market_headcount_backfill_fetches market_headcount_backfill_fetches?
-  market_refresh_spend_reservations market_refresh_spend_reservations[]
+  id                                  String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  exa_company_id                      String                               @unique(map: "market_companies_exa_company_key")
+  name                                String
+  domain                              String?
+  crust_company_id                    String?                              @unique(map: "market_companies_crust_company_key", where: raw("(crust_company_id IS NOT NULL)"))
+  industries                          String[]                             @default([])
+  latest_headcount                    Int?
+  latest_stage                        String?
+  latest_snapshot_on                  DateTime?                            @db.Date
+  entry_reason                        String
+  tracking_status                     String                               @default("tracked")
+  tracking_changed_at                 DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  quiet_since                         DateTime?                            @db.Date
+  backfill_status                     String                               @default("pending")
+  openness_score                      Int?
+  openness_scored_on                  DateTime?                            @db.Date
+  consecutive_misses                  Int                                  @default(0) @db.SmallInt
+  created_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                        BigInt                               @default(0)
+  backfill_reason_code                String?
+  crust_match_confidence              Decimal?                             @db.Decimal(4, 3)
+  backfill_settled_at                 DateTime?                            @db.Timestamptz(6)
+  openness_policy_version_id          String?                              @db.Uuid
+  openness_rule_version               String?
+  listed_on                           DateTime?                            @db.Date
+  autonomous_sourcing_policy_versions autonomous_sourcing_policy_versions? @relation(fields: [openness_policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_openness_policy_fkey")
+  market_company_snapshots            market_company_snapshots[]
+  market_headcount_backfill_fetches   market_headcount_backfill_fetches?
+  market_refresh_spend_reservations   market_refresh_spend_reservations[]
+  market_signal_changes               market_signal_changes[]
+  market_signals                      market_signals[]
 
   @@index([tracking_status, exa_company_id], map: "market_companies_status_idx")
   @@schema("app")
@@ -2901,6 +2912,56 @@ model market_refresh_spend_reservations {
   market_refresh_runs               market_refresh_runs                @relation(fields: [run_id], references: [id], onUpdate: NoAction, map: "market_refresh_spend_reservations_run_fkey")
 
   @@index([run_id, status], map: "market_refresh_spend_reservations_run_idx")
+  @@schema("app")
+}
+
+model market_signal_changes {
+  id                                  String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_signal_id                    String                              @db.Uuid
+  market_company_id                   String                              @db.Uuid
+  change                              String
+  reason                              String
+  changed_on                          DateTime                            @db.Date
+  policy_version_id                   String                              @db.Uuid
+  rule_version                        String
+  created_at                          DateTime                            @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  market_companies                    market_companies                    @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "market_signal_changes_company_fkey")
+  autonomous_sourcing_policy_versions autonomous_sourcing_policy_versions @relation(fields: [policy_version_id], references: [id], onUpdate: NoAction, map: "market_signal_changes_policy_fkey")
+  market_signals                      market_signals                      @relation(fields: [market_signal_id, market_company_id], references: [id, market_company_id], onUpdate: NoAction, map: "market_signal_changes_signal_fkey")
+
+  @@index([changed_on, market_company_id], map: "market_signal_changes_day_idx")
+  @@index([market_signal_id, created_at], map: "market_signal_changes_signal_idx")
+  @@schema("app")
+}
+
+model market_signals {
+  id                                  String                               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  market_company_id                   String                               @db.Uuid
+  kind                                String
+  origin                              String
+  strength                            String
+  occurred_on                         DateTime                             @db.Date
+  ended_on                            DateTime?                            @db.Date
+  last_confirmed_on                   DateTime?                            @db.Date
+  is_live                             Boolean                              @default(false)
+  source_url                          String?
+  evidence_json                       Json                                 @default("{}")
+  rule_version                        String?
+  policy_version_id                   String?                              @db.Uuid
+  ai_run_id                           String?                              @db.Uuid
+  dedupe_key                          String
+  created_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  updated_at                          DateTime                             @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  lock_version                        BigInt                               @default(0)
+  market_signal_changes               market_signal_changes[]
+  ai_runs                             ai_runs?                             @relation(fields: [ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_signals_ai_run_fkey")
+  market_companies                    market_companies                     @relation(fields: [market_company_id], references: [id], onUpdate: NoAction, map: "market_signals_company_fkey")
+  autonomous_sourcing_policy_versions autonomous_sourcing_policy_versions? @relation(fields: [policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_signals_policy_fkey")
+
+  @@unique([id, market_company_id], map: "market_signals_company_key")
+  @@unique([market_company_id, dedupe_key], map: "market_signals_dedupe_key")
+  @@unique([market_company_id, kind], map: "market_signals_one_open_rule_key", where: raw("((origin = 'data_rule'::text) AND (ended_on IS NULL))"))
+  @@index([market_company_id], map: "market_signals_live_idx", where: raw("is_live"))
   @@schema("app")
 }
 
