@@ -10,8 +10,11 @@ sourced, dated signal. The market companies, the spend ledger and the dormancy p
 The research is off unless `MARKET_REFRESH_ENABLED` is exactly `1` and `OPENAI_API_KEY` is set.
 `apps/workflows/src/lib/market-refresh.ts` decides. Without both, the daily function answers
 `configuration_unavailable` without calling its door, so no subject is chosen and the day is not stamped. A task
-already queued ends `configuration_unavailable` through `private.fail_market_news_research` without a call. A task already past research begins no Exa lookup either: the route hands the function an unavailable lookup, the confirmation step stops as `configuration_unavailable` before it begins or reserves anything, and the task completes with its candidates unsent. The
-prompt row is seeded inactive, so the daily door queues nothing until an activation migration exists.
+already queued ends `configuration_unavailable` through `private.fail_market_news_research` without a call.
+A task already past research begins no Exa lookup either: the route hands the function an unavailable lookup, the
+confirmation step stops as `configuration_unavailable` before it begins or reserves anything, and the task
+completes with its candidates unsent. The prompt row is seeded inactive, so the daily door queues nothing until an
+activation migration exists.
 `EXA_API_KEY` is not part of the gate: without it a strong event for an untracked company ends unconfirmed.
 
 ## Flow
@@ -184,5 +187,8 @@ the dormancy pass, and a confirmation against a Role's confirmation of the same 
 ## Known gaps
 
 - The prompt is seeded inactive, so nothing queues until an activation migration exists.
+- A company whose evaluation the task skips, because its inputs or the rules moved on, keeps its earlier score
+  until the next day. The daily evaluation runs at 03:37 UTC, before the news research, so it does not run again
+  the same day, and nothing retries the skipped company.
 - No screen shows a task, a candidate or a news signal.
 - Tasks and candidates are kept forever. No job prunes them.

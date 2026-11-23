@@ -942,7 +942,10 @@ export type MarketNewsRecomputeStepResult = Readonly<{
   companies: number;
   /** Companies whose evaluation was applied. */
   applied: number;
-  /** Companies whose evaluation was refused because their inputs kept moving, or the day ended. */
+  /**
+   * Companies whose evaluation was refused because their inputs or the rules moved on, or the day
+   * ended. They are rescored by the next day's daily evaluation, not the same day's.
+   */
   skipped: number;
   /** Companies the database did not find or refused: a defect, never expected. */
   refused: number;
@@ -968,8 +971,10 @@ function recomputeResult(
 /**
  * Evaluates the signals and openness score of each company the task changed, from what is now
  * stored, so a new signal scores the same day and not the next. The companies are read from
- * PostgreSQL by the claim. A refusal because the inputs or the rules moved on is left to the daily
- * pass, which picks the company up again until it is scored for the day. No provider is called.
+ * PostgreSQL by the claim. The daily evaluation of every company runs at 03:37 UTC, before the news
+ * research at 05:13 UTC, so it does not run again the same day: a company this step skips because
+ * its inputs or the rules moved on keeps its earlier score until that evaluation rescores it the
+ * next day. No retry follows. No provider is called.
  */
 export async function recomputeMarketNewsCompanies(
   dependencies: MarketNewsRecomputeStepDependencies,

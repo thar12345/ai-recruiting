@@ -50,7 +50,9 @@ const afterLease = (retryAt: string) => new Date(Date.parse(retryAt) + 1_000);
  * web, each event it names is grounded on its own and the ones a tracked company can keep become
  * sourced, dated signals; a strong event about an untracked company is confirmed with one Exa
  * lookup, paid from the market's daily cap, and tracks the company only when Exa returns it. The
- * companies the task changed are then evaluated, so a new signal scores the same day.
+ * companies the task changed are then evaluated, so a new signal scores the same day. A company
+ * whose evaluation is skipped keeps its earlier score until the next day's daily evaluation, because
+ * that evaluation runs at 03:37 UTC, before this function's 05:13 UTC run.
  *
  * Retries are 3 and cover crashes only. Both paid calls are fenced in PostgreSQL: the begin door
  * holds the research call's price under the day's cap and writes its AI run before the call, so
