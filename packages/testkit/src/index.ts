@@ -122,6 +122,11 @@ export {
   type MarketHeadcountHistoryFakeScenario,
 } from "./market-headcount-history-fake.ts";
 export {
+  FakeMarketSignalStore,
+  type FakeMarketSignalChange,
+  type FakeMarketSignalCompanySeed,
+} from "./market-signal-fake.ts";
+export {
   FakeSourcingPeoplePreview,
   sourcingPeoplePreviewFakeRow,
   type SourcingPeoplePreviewFakeScenario,

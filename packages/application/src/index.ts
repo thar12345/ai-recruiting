@@ -3391,6 +3391,20 @@ export {
   type MarketDataRefreshPort,
 } from "./market-company-refresh.ts";
 export {
+  marketSignalRecomputeMaximumPageSize,
+  recomputeMarketCompanySignals,
+  recomputeMarketSignalBatch,
+  type ApplyMarketCompanySignalsCommand,
+  type ApplyMarketCompanySignalsResult,
+  type MarketCompanySignalRecomputeResult,
+  type MarketSignalBatchCommand,
+  type MarketSignalBatchResult,
+  type MarketSignalCompanyInputs,
+  type MarketSignalPort,
+  type MarketSignalReadQuery,
+  type MarketSignalReadResult,
+} from "./market-signal-recompute.ts";
+export {
   addAutonomousSourcingExclusion,
   liftAutonomousSourcingExclusion,
   loadAutonomousSourcingExclusions,
