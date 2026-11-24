@@ -263,9 +263,6 @@ backfill doors take the Crustdata pacing gate before the run row, so a market ro
   company is judged quiet.
 - The pass reads the score the previous day's evaluation wrote, so a signal that went live today keeps a company
   from going dormant only from the next pass.
-- A run row that names a policy version added after the seed cannot be restored, because
-  `app.autonomous_sourcing_policy_versions` is migration-recreated and a restore replays migrations
-  only. See [autonomous-sourcing.md](autonomous-sourcing.md).
 - Fit is checked when a company is added, never again. A market target that stops fitting stays queued until a
   Member removes it or the approval drop does.
 - A cycle never rotates a market target out. A target never searched keeps its place, and the maximum is the only

@@ -58,6 +58,7 @@ stay inside one Role.
 
 | Table                                                    | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                             | Status                                                                                     |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `app.autonomous_sourcing_policy_changes`                 | One row per operator change, exported. A trigger writes the matching version row. See [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).                                                                                                                                                                                                                                                                                               |
 | `app.autonomous_sourcing_policy_versions`                | Tuning numbers, one immutable row per version. The current policy is the highest `version_number`.                                                                                                                                                                                                                                                                                                                                                  | none                                                                                       |
 | `app.autonomous_sourcing_settings`                       | The switch of one Role, created by its first switch. `lock_version`, optional `monthly_cap_micro_usd`, which `private.set_autonomous_sourcing_monthly_cap` writes, the `pause_reason` with when it began, and the Resume mark `pause_override_reason` and `pause_override_cycle_number`. The cron's visit writes a pause, Resume lifts two of them, and a switch clears both. See [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md). | `enabled`, plus a `pause_reason` that needs `enabled`                                      |
 | `app.autonomous_sourcing_target_companies`               | Companies to search for a Role, by `source_group` mentioned, member, recommended or market. `rank` orders the lookup queue only, and a company the planner dropped for low approval has `status_reason` `low_approval`. A Member adds a company (`added_by_member_id`, group `member`), and pins (`pinned`, `pinned_at`, `pinned_by_member_id`) or removes (`excluded`, `removed_at`, `removed_by_member_id`) one.                                  | `pending_lookup`, `not_found`, `queued`, `searching`, `exhausted`, `dropped`               |
@@ -192,8 +193,11 @@ companies a list holds (0 to 500, and 0 leaves no room), the fewest people a com
 snapshot its headcount may come from, in days (1 to 365). A cycle reads them from the policy version it pinned.
 See [market-signals.md](market-signals.md).
 
-Code reads these numbers and never holds them. `private.current_autonomous_sourcing_policy`
-returns the highest version and raises `55000` when none exists. It is a helper
+Code reads these numbers and never holds them. An operator changes them through
+`private.set_autonomous_sourcing_policy`, which adds a version without a release;
+see [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
+`private.current_autonomous_sourcing_policy` returns the highest version and raises
+`55000` when none exists, and when a change row has no version row. It is a helper
 with no runtime grant. `private.load_autonomous_sourcing_home` returns the same
 numbers to the page, which shows them in the limits line.
 
@@ -201,7 +205,10 @@ The table is `migration-recreated` in
 `infrastructure/backups/production-classification.json`. The recovery drill
 replays migrations and then restores data, so a seeded table cannot also be
 exported. The other tables are `exported`. A cycle's `policy_version_id`
-points at the fixed seed id, so a restore still finds it.
+points at a version id. Version 1 has the fixed seed id, which the migrations recreate. An operator
+version is written by a trigger from its row in the exported table
+`app.autonomous_sourcing_policy_changes`, with the same id, so a restore finds it too.
+See [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
 
 ## Doors and authority
 
@@ -210,6 +217,9 @@ points at the fixed seed id, so a restore still finds it.
 | `private.load_autonomous_sourcing_home`                     | `provena_web`    | The policy and up to 500 active Roles with switch and readiness.              |
 | `private.set_autonomous_sourcing`                           | `provena_web`    | Switch a Role on or off, audited and idempotent.                              |
 | `private.current_autonomous_sourcing_policy`                | none             | Current policy row for doors that open a cycle.                               |
+| `private.set_autonomous_sourcing_policy`                    | none             | An operator changes some settings, audited, with the version as a compare.    |
+| `private.describe_autonomous_sourcing_policy`               | none             | An operator reads the current settings and the changes.                       |
+| `private.load_autonomous_sourcing_policy`                   | `provena_web`    | The current version, its reason and its settings.                             |
 | `private.load_autonomous_sourcing_target_list`              | `provena_web`    | A Role's target companies in the planner's order, with sources.               |
 | `private.autonomous_sourcing_target_order`                  | none             | The one order of a Role's companies: pins, group, then approval.              |
 | `private.record_autonomous_sourcing_mentioned_sources`      | none             | Writes the mentioned source rows of one Role Brain version.                   |
@@ -384,9 +394,10 @@ described in [autonomous-sourcing-target-list-build.md](autonomous-sourcing-targ
 ## Known gaps
 
 - The cycle worker, the target list build worker, the learning run doors and the cron's visit read the switch, and nothing else does.
-- No door adds a policy version. A version added after the seed would not be
-  restored from a backup, because the table is `migration-recreated` and the
-  restore replays migrations only.
+- Only a cycle pins a policy version. Target list builds, Member company checks and the cycle
+  blocker read the current one. A change to the market numbers waits for the next UTC day's
+  run row and a change to the market signal rules for the next daily evaluation. See
+  [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
 - The page lists active Roles only. A Role that is switched on and later stops
   being active drops off the page and cannot be switched off from it.
 - The claim of a cycle adds market companies to the list, and the list can hold market-only companies that no
