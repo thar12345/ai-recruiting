@@ -502,10 +502,13 @@ export async function prepareLinkedInStage(
   );
   if (verification.outcome !== "matched")
     return finish("unknown", "draft_configuration_unverified");
-  if (verification.scheduleVerification !== "verified")
-    return finish(
-      "blocked_schedule_verification",
-      "provider_schedule_unobservable",
-    );
-  return finish("prepared", "configuration_verified");
+  // HeyReach's campaign read omits the schedule. The owner accepted the
+  // acknowledged Toronto schedule write plus Provena's own send window in place
+  // of readback (PRO-609 T6); a schedule that is read back must still match.
+  return finish(
+    "prepared",
+    verification.scheduleVerification === "verified"
+      ? "configuration_verified"
+      : "configuration_verified_schedule_unread",
+  );
 }
