@@ -16,6 +16,7 @@
     "members:chat-rollout": "tsx scripts/members/chat-rollout.ts",
     "outreach:admit-staging-ready-pool": "tsx scripts/outreach/admit-staging-ready-pool.ts",
     "ai:spend": "tsx scripts/operators/ai-spend.ts",
+    "autonomous-sourcing:policy": "tsx scripts/operators/autonomous-sourcing-policy.ts",
     "sending-release:authority": "tsx scripts/operators/sending-release-authority.ts",
     "local:members:configure": "tsx scripts/members/local-members.ts configure",
     "local:members:require-empty": "tsx scripts/members/local-members.ts require-empty",
