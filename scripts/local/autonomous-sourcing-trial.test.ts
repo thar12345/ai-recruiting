@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
+
+import {
+  autonomousSourcingPolicyDefaults,
+  checkAutonomousSourcingPolicySettings,
+} from "@provena/domain";
 
 import { textMentionsProtectedAttribute } from "../../packages/contracts/src/sourcing-checklist.js";
 import { MAX_SCHEMA_REVISION } from "../../packages/database/src/schema-compatibility.js";
@@ -20,6 +26,7 @@ import {
   seedTrial,
   trialCaps,
   trialCapsAreOrdered,
+  trialPolicyChanges,
   buildEventPayloadKeys,
   buildJobInputKeys,
   maximumBuildLookups,
@@ -1442,4 +1449,35 @@ test("the command line prints JSON on success and a fixed cause on failure", asy
     errors.at(-1),
     "The autonomous sourcing trial did not complete. Cause: cycle_not_found.",
   );
+});
+
+test("the trial caps are written through the settings door and sit inside its limits", async () => {
+  assert.deepEqual(trialPolicyChanges(trialCaps), {
+    companies_per_cycle: 2,
+    cycle_cap_micro_usd: 3_000_000,
+    monthly_role_cap_micro_usd: 5_000_000,
+    profiles_per_company: 5,
+  });
+  assert.deepEqual(
+    checkAutonomousSourcingPolicySettings({
+      ...autonomousSourcingPolicyDefaults,
+      ...trialPolicyChanges(trialCaps),
+    }),
+    [],
+  );
+  const source = await readFile(
+    new URL("./autonomous-sourcing-trial.ts", import.meta.url),
+    "utf8",
+  );
+  assert.equal(
+    source.includes("private.set_autonomous_sourcing_policy("),
+    true,
+    "the seed calls the operator door",
+  );
+  assert.equal(
+    source.includes("insert into app.autonomous_sourcing_policy_versions"),
+    false,
+    "and writes no version row of its own",
+  );
+  assert.match(source, /if \(text\(policy\?\.outcome\) !== "changed"\)/u);
 });

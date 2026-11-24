@@ -68,6 +68,18 @@ export const trialCaps: TrialCaps = Object.freeze({
   profilesPerCompany: 5,
 });
 
+/** The caps as the settings door names them: by policy column, money in millionths of a dollar. */
+export function trialPolicyChanges(
+  caps: TrialCaps,
+): Readonly<Record<string, number>> {
+  return Object.freeze({
+    companies_per_cycle: caps.companiesPerCycle,
+    cycle_cap_micro_usd: caps.cycleCapMicroUsd,
+    monthly_role_cap_micro_usd: caps.monthlyRoleCapMicroUsd,
+    profiles_per_company: caps.profilesPerCompany,
+  });
+}
+
 /** The most attempts the persona and judge doors allow one company or batch. */
 export const maximumAttemptsPerCall = 2;
 /** The row cap the judge stage plans its batches with. */
@@ -1332,24 +1344,27 @@ export class PgTrialDatabase implements TrialDatabase {
           where id = $2::uuid`,
         [text(roleVersion?.id), text(roleBrain?.id)],
       );
+      // The caps are a settings change like an operator's, so the version is exported with a backup.
+      // Caps the policy already holds change nothing, and a trial that runs under no version of its
+      // own is refused rather than reported as one.
+      const [current] = await readRows(
+        this.#client,
+        "select version_number from private.current_autonomous_sourcing_policy()",
+      );
       const [policy] = await readRows(
         this.#client,
-        `insert into app.autonomous_sourcing_policy_versions (
-           version_number, origin, cycle_cap_micro_usd, monthly_role_cap_micro_usd,
-           profiles_per_company, companies_per_cycle, created_by_member_id, change_reason
-         ) select pg_catalog.max(version_number) + 1, 'operator', $1::bigint, $2::bigint,
-             $3::smallint, $4::smallint, $5::uuid, $6::text
-           from app.autonomous_sourcing_policy_versions
-         returning id::text`,
+        `select door.outcome, door.policy_version_id::text as id
+         from private.set_autonomous_sourcing_policy(
+           $1::uuid, $2::integer, $3::jsonb, $4::text) as door`,
         [
-          trialCaps.cycleCapMicroUsd,
-          trialCaps.monthlyRoleCapMicroUsd,
-          trialCaps.profilesPerCompany,
-          trialCaps.companiesPerCycle,
           memberId,
+          integer(current?.version_number),
+          JSON.stringify(trialPolicyChanges(trialCaps)),
           trialPolicyReason,
         ],
       );
+      if (text(policy?.outcome) !== "changed")
+        throw new Error("trial_policy_not_changed");
       // Switched off: the Member switches it on from the web app, which asks for
       // the build and, when the build ends, opens the first cycle.
       await this.#client.query(
