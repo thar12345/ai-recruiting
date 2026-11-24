@@ -6,7 +6,7 @@ Contents: trigger, commands, what a change does, local steps, hosted steps, veri
 
 ## Trigger
 
-An owner asks to change a tuning number of the autonomous sourcing engine without a release: a cap, a batch size, a threshold, a market limit or the market signal rules. Every one of the 36 numbers is a column of `app.autonomous_sourcing_policy_versions`. The defaults, the limits and when each change starts to count are the settings catalogue in `packages/domain/src/autonomous-sourcing/policy.ts`; `show` prints the current values with when each one applies.
+An owner asks to change a tuning number of the autonomous sourcing engine without a release: a cap, a batch size, a threshold, a market limit or the market signal rules. Every one of the numbers is a column of `app.autonomous_sourcing_policy_versions`. The defaults, the limits and when each change starts to count are the settings catalogue in `packages/domain/src/autonomous-sourcing/policy.ts`; `show` prints the current values with when each one applies.
 
 A Member never changes these. A Member sets a Role's own monthly cap in the web app, and that is a different door.
 
@@ -110,6 +110,6 @@ Environment, the command or workflow run id, the outcome line, the version befor
 
 - unverified: no hosted environment has run these commands or the workflow. Check the hosted schema head and the `production` environment before the first dispatch.
 - The Beta home page does not show the settings yet. Until it does, `show` is the only read.
-- Two numbers the engine still holds as constants are not settings: the minimum citations of a learning line and how many low-approval cycles in a row pause a Role.
+- One number the engine still holds as a constant is not a setting: the minimum citations of a learning line (3), because the active learning prompt states it in words. `low_approval_cycle_count` (1 to 10, default 2) is how many low-approval cycles in a row pause a Role, and the sweep reads it from the next visit. `learning_lines_max` and `learning_examples_max` stop at 15 and 10, the number the active learning prompt's output schema accepts, and a larger number is refused with `above_maximum`.
 - Narrowing a limit (a higher minimum or a lower maximum) is not a settings change. The change table's check reads the limits and a restore checks every stored row again, so a limit may only be narrowed by a reviewed migration that first deals with the rows already written.
 - A policy column added by a later ticket makes every `set` refuse with `unknown_setting` or `missing_setting` until its limits are added to `packages/domain/src/autonomous-sourcing/policy.ts` and to `private.autonomous_sourcing_policy_limits`; `scripts/database/autonomous-sourcing-policy-catalogue.test.ts` fails first.
