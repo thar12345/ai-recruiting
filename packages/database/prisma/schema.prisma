@@ -799,6 +799,20 @@ model autonomous_sourcing_persona_versions {
   @@schema("app")
 }
 
+model autonomous_sourcing_policy_changes {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version_number      Int      @unique(map: "autonomous_sourcing_policy_changes_version_key")
+  base_version_number Int
+  settings_json       Json
+  changed_keys        String[]
+  change_reason       String
+  actor_member_id     String   @db.Uuid
+  created_at          DateTime @default(dbgenerated("transaction_timestamp()")) @db.Timestamptz(6)
+  members             members  @relation(fields: [actor_member_id], references: [id], onUpdate: NoAction, map: "autonomous_sourcing_policy_changes_actor_fkey")
+
+  @@schema("app")
+}
+
 model autonomous_sourcing_policy_versions {
   id                                         String                                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   version_number                             Int                                          @unique(map: "autonomous_sourcing_policy_versions_version_key")
@@ -3100,6 +3114,7 @@ model members {
   autonomous_sourcing_learning_lines                                                                      autonomous_sourcing_learning_lines[]
   autonomous_sourcing_learning_versions                                                                   autonomous_sourcing_learning_versions[]
   autonomous_sourcing_persona_versions                                                                    autonomous_sourcing_persona_versions[]
+  autonomous_sourcing_policy_changes                                                                      autonomous_sourcing_policy_changes[]
   autonomous_sourcing_policy_versions                                                                     autonomous_sourcing_policy_versions[]
   autonomous_sourcing_review_decisions                                                                    autonomous_sourcing_review_decisions[]
   autonomous_sourcing_role_brain_suggestions                                                              autonomous_sourcing_role_brain_suggestions[]
