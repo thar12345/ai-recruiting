@@ -1033,10 +1033,36 @@ describe("schema compatibility", () => {
     // stored version reads 2, the number the sweep always used, so the ledger floor and both
     // runtime minimums stay and only the head moves. The web banner copy no longer states a
     // number, so no read door gains a key.
+    // The Beta home's current settings panel is the first caller of the web read of the policy,
+    // and it reads the settings document by exact keys, so it needs the revision whose document
+    // holds all 37: the read exists from the policy changes (20261124031110), and the remaining
+    // limits added the setting low_approval_cycle_count to the document, so a build that decodes
+    // 37 keys fails closed against a database one revision behind. The web minimum moves to that
+    // revision, which is also the head, so an older database fails the web build's readiness and
+    // not a Member's page. There is no new migration: the head, the worker minimum (no worker
+    // calls the read) and the ledger floor (no object an older build uses changes) stay.
     expect(MAX_SCHEMA_REVISION).toBe("20261124072003");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123224907");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261124072003");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
+  });
+  it("refuses a web build against a database that lacks the settings read's last key", () => {
+    // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
+    // revision added to the settings document the web read returns.
+    for (const [currentRevision, status] of [
+      ["20261124031110", "incompatible"],
+      ["20261124072003", "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          WEB_MIN_SCHEMA_REVISION,
+        ).status,
+      ).toBe(status);
+    }
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
