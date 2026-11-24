@@ -77,7 +77,7 @@ describe("LinkedIn local negative controls", () => {
     submit(copy.stopConfirm);
     await waitFor(() => expect(screen.getByText(copy.stopped)).toBeVisible());
     expect(screen.queryByText(copy.stopRequested)).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveFocus());
   });
   it("shows conflicts inside confirmation and preserves the same retry pins/key", async () => {
     mocks.stop.mockResolvedValue({ status: "error", code: "conflict" });
