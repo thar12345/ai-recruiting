@@ -204,6 +204,44 @@ describe("autonomous sourcing policy", () => {
     }
   });
 
+  it.each([
+    ["above its maximum", "reject_sample_percent", 250],
+    ["above its maximum", "learning_examples_max", 40],
+    ["below its minimum", "low_approval_cycle_count", 0],
+    ["below its minimum", "cycle_cap_micro_usd", 0],
+    ["above its maximum", "cycle_cap_micro_usd", 1_000_000_001],
+    ["above the monthly cap", "cycle_cap_micro_usd", 500_000_001],
+  ] as const)("refuses a setting %s: %s = %s", async (_case, key, stored) => {
+    await refused([
+      loaded({
+        ...operatorJson,
+        settings: { ...operatorJson.settings, [key]: stored },
+      }),
+    ]);
+  });
+
+  it("accepts the limits themselves and a cycle cap equal to the monthly cap", async () => {
+    const settings = {
+      ...operatorJson.settings,
+      cycle_cap_micro_usd: operatorJson.settings.monthly_role_cap_micro_usd,
+      low_approval_cycle_count: 1,
+      reject_sample_percent: 100,
+    };
+    const result = await repository([
+      loaded({ ...operatorJson, settings }),
+    ]).port.loadAutonomousSourcingPolicy(actor);
+
+    expect(result).toMatchObject({
+      policy: {
+        settings: {
+          cycle_cap_micro_usd: operatorJson.settings.monthly_role_cap_micro_usd,
+          low_approval_cycle_count: 1,
+          reject_sample_percent: 100,
+        },
+      },
+    });
+  });
+
   it("refuses a rules document the engine's own reader refuses", async () => {
     const withoutWeights = { ...defaultMarketSignalRules } as Record<
       string,
@@ -246,10 +284,26 @@ describe("autonomous sourcing policy", () => {
       "",
       " padded",
       "padded ",
+      "padded\n ",
       42,
       "x".repeat(1001),
     ]) {
       await refused([loaded({ ...operatorJson, reason })]);
+    }
+  });
+
+  it("strips only spaces, as the table does: a newline, tab or no-break space at either end is valid", async () => {
+    for (const reason of [
+      "Raise the cap\n",
+      "\tRaise the cap",
+      "Raise the cap\u00a0",
+      "\nRaise the cap\r\n",
+    ]) {
+      const result = await repository([
+        loaded({ ...operatorJson, reason }),
+      ]).port.loadAutonomousSourcingPolicy(actor);
+
+      expect(result).toMatchObject({ policy: { reason } });
     }
   });
 

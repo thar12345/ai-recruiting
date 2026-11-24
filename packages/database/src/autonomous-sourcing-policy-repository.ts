@@ -6,6 +6,7 @@ import type {
 } from "@provena/application";
 import {
   autonomousSourcingPolicySettingKeys,
+  checkAutonomousSourcingPolicySettings,
   parseMarketSignalRules,
 } from "@provena/domain";
 
@@ -64,10 +65,12 @@ function readReason(
     if (value !== null) fail();
     return null;
   }
+  // The table's check strips spaces only (btrim), so a newline, tab or no-break space at either end is valid.
   if (
     typeof value !== "string" ||
     value === "" ||
-    value.trim() !== value ||
+    value.startsWith(" ") ||
+    value.endsWith(" ") ||
     codePointCount(value) > maximumReasonCharacters
   ) {
     fail();
@@ -76,14 +79,20 @@ function readReason(
 }
 
 /**
- * The settings document's keys are exactly the catalogue's: a setting the catalogue does not know,
- * or one it lacks, is a database this build was not written for.
+ * The settings document's keys are exactly the catalogue's, and the document holds every limit and
+ * rule between settings the database's validator holds: a document outside them is not a version the
+ * operator doors could have written, so it is refused rather than shown as the settings in force.
  */
 function readSettings(value: unknown): {
   settings: Readonly<Record<string, number>>;
   rules: AutonomousSourcingCurrentPolicy["marketSignalRules"];
 } {
   const record = readRecord(value, autonomousSourcingPolicySettingKeys);
+  if (
+    checkAutonomousSourcingPolicySettings(record, { complete: true }).length > 0
+  ) {
+    fail();
+  }
   const rules = parseMarketSignalRules(record[rulesKey]);
   if (rules === null) fail();
   const settings: Record<string, number> = {};
