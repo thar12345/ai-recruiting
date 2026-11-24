@@ -179,6 +179,26 @@ function resetAssistantRotation() {
 reducedMotion.addEventListener("change", resetAssistantRotation);
 resetAssistantRotation();
 
+const logoBanner = document.querySelector(".logo-banner");
+const logoMarqueeToggle = logoBanner.querySelector(".logo-marquee-toggle");
+
+function syncLogoMarqueeToggle() {
+  logoMarqueeToggle.hidden = reducedMotion.matches;
+  logoMarqueeToggle.setAttribute(
+    "aria-label",
+    logoBanner.classList.contains("is-paused")
+      ? "Play logo animation"
+      : "Pause logo animation",
+  );
+}
+
+logoMarqueeToggle.addEventListener("click", () => {
+  logoBanner.classList.toggle("is-paused");
+  syncLogoMarqueeToggle();
+});
+reducedMotion.addEventListener("change", syncLogoMarqueeToggle);
+syncLogoMarqueeToggle();
+
 function mountLaunchFilm() {
   const film = document.querySelector("#candidate-evaluation-demo");
   const video = film.querySelector("video");
