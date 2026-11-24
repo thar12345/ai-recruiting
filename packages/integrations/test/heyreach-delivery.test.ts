@@ -188,6 +188,27 @@ describe("HeyReach delivery mutations", () => {
       leadUrl: profileUrl,
     });
   });
+  it("accepts the documented null stop body as a receipt", async () => {
+    const { port } = setup([Response.json(null)]);
+    expect(
+      await port.stopLead(
+        { ...target, profileUrl, memberId: "synthetic_member" },
+        context(),
+      ),
+    ).toEqual(receipt);
+  });
+  it("holds a stop answered with an unexpected body", async () => {
+    const { port } = setup([Response.json({ ok: true })]);
+    expect(
+      await port.stopLead(
+        { ...target, profileUrl, memberId: "synthetic_member" },
+        context(),
+      ),
+    ).toMatchObject({
+      outcome: "ambiguous",
+      reasonCode: "heyreach_control_response_invalid",
+    });
+  });
   it("accepts the documented pause envelope only as a receipt", async () => {
     const { port } = setup([
       Response.json({ totalCount: "1", items: [{ id: 999 }] }),
