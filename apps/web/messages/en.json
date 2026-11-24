@@ -4628,6 +4628,7 @@
         "reviewRecorded": "Client review recorded.",
         "fieldEmpty": "{field} cannot be empty.",
         "fieldLength": "{field} has {count} characters after substitution. Maximum {maximum}.",
+        "noteCount": "About {count} of {maximum} characters with sample values. LinkedIn may cut notes from free accounts at 200.",
         "fieldToken": "{field} has an unsupported, unavailable or invalid variable: {token}.",
         "fieldPlainText": "{field} must be plain text with valid variable syntax."
       },
@@ -4936,7 +4937,7 @@
           },
           "unmatched": {
             "title": "Nothing to match.",
-            "description": "Email replies Instantly could not tie to a candidate land here."
+            "description": "Email and LinkedIn replies Provena could not tie to a candidate land here."
           },
           "inbox": {
             "title": "No replies yet.",

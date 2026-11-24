@@ -90,6 +90,10 @@ export function TriagePage({
                 inbox={inbox}
                 query={query}
                 tab={tab}
+                hideEmptyState={
+                  linkedInReviews?.status === "ready" &&
+                  linkedInReviews.view.rows.length > 0
+                }
               />
             </InboxListSection>
             <div
