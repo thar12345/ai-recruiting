@@ -154,8 +154,9 @@ function toGroupView(
 
 /**
  * The figures as the page draws them. `roleTitles` names the active Roles that the cross-Role
- * table can link; a Role it does not name is an inactive Role. Pass null when the titles could
- * not be read, and the table says so instead of calling every Role inactive.
+ * table can link; a Role it does not name is a Role not listed (inactive, or past the cut of
+ * the home list). Pass null when the titles could not be read, and the table says so instead of
+ * calling every Role not listed.
  */
 export function toAutonomousSourcingMetricsView(
   window: AutonomousSourcingReviewMetricsWindow,

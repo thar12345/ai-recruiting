@@ -93,7 +93,7 @@ export type AutonomousSourcingMetricsGroupView = Readonly<{
 
 export type AutonomousSourcingMetricsRoleRowView = Readonly<{
   roleId: string;
-  /** The Role's title, or null for a Role that is not active, which the page calls an inactive Role. */
+  /** The Role's title, or null for a Role the home read does not list, which the page calls a Role not listed. */
   roleTitle: string | null;
   queue: AutonomousSourcingRateView;
   rejectSample: AutonomousSourcingRateView;

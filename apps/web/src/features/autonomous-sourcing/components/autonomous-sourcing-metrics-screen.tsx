@@ -397,7 +397,7 @@ function RolesSection({
                 <TableRow key={row.roleId}>
                   <TableCell className="align-top font-medium whitespace-normal">
                     {row.roleTitle === null ? (
-                      t("inactive")
+                      t("notListed")
                     ) : (
                       <Link
                         className="underline-offset-4 hover:underline"
@@ -431,7 +431,10 @@ function RolesSection({
 }
 
 /** What the reader needs to know before trusting a figure. */
-function Cautions({ view }: Readonly<{ view: AutonomousSourcingMetricsView }>) {
+function Cautions({
+  level,
+  view,
+}: Readonly<{ level: Level; view: AutonomousSourcingMetricsView }>) {
   const t = useTranslations("Product.AutonomousSourcing.metrics.cautions");
 
   return (
@@ -439,12 +442,9 @@ function Cautions({ view }: Readonly<{ view: AutonomousSourcingMetricsView }>) {
       aria-labelledby="metrics-cautions-heading"
       className="flex flex-col gap-1"
     >
-      <h3
-        className="type-label text-muted-foreground"
-        id="metrics-cautions-heading"
-      >
+      <Heading id="metrics-cautions-heading" level={level}>
         {t("heading")}
-      </h3>
+      </Heading>
       <ul className="flex list-disc flex-col gap-1 pl-5 type-body text-muted-foreground">
         <li>
           {t("smallSample", {
@@ -512,16 +512,32 @@ function MetricsBody({
         </Empty>
       ) : (
         <>
-          {view.groups.map((group, index) => (
-            <GroupSection
-              group={group}
-              index={index}
-              key={group.key}
-              level={level}
-            />
-          ))}
+          {view.groups.length === 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <GaugeIcon aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>{t("noGroups.title")}</EmptyTitle>
+                <EmptyDescription>
+                  {view.split === "policy"
+                    ? t("noGroups.descriptionPolicy")
+                    : t("noGroups.descriptionJudgePrompt")}
+                </EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : (
+            view.groups.map((group, index) => (
+              <GroupSection
+                group={group}
+                index={index}
+                key={group.key}
+                level={level}
+              />
+            ))
+          )}
           <RolesSection level={level} state={state} />
-          <Cautions view={view} />
+          <Cautions level={level} view={view} />
         </>
       )}
     </>

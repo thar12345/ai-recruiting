@@ -162,6 +162,28 @@ describe("loadAutonomousSourcingMetricsData", () => {
     ]);
   });
 
+  it("names the Roles a cut-short home list holds and leaves the others without a title", async () => {
+    mocks.loadAutonomousSourcingReviewMetrics.mockResolvedValue({
+      outcome: "loaded",
+      view: applicationAcrossMetricsView,
+    });
+    mocks.loadAutonomousSourcingHomeData.mockResolvedValue({
+      status: "ready",
+      view: { rows: homeRows.slice(0, 1), truncated: true },
+    });
+
+    const state = await loadAutonomousSourcingMetricsData(null, 90, "none");
+
+    expect(state.status).toBe("ready");
+    if (state.status !== "ready") return;
+    expect(state.roleTitles).toBe("ready");
+    expect(state.view.perRole?.map((row) => row.roleTitle)).toEqual([
+      "Staff Engineer",
+      null,
+      null,
+    ]);
+  });
+
   it("reads a home with no active Role as titles that are ready and name no one", async () => {
     mocks.loadAutonomousSourcingReviewMetrics.mockResolvedValue({
       outcome: "loaded",

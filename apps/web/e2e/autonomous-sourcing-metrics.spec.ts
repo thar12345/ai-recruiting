@@ -93,7 +93,7 @@ const firstGroup = (scope: Locator): Locator =>
 
 const allCycles = metrics.groups.all;
 const tooFew = (decided: number) =>
-  `Too few decisions to show a rate: ${decided} of 10.`;
+  `Too few decisions to show a rate: ${decided} decided, 10 needed.`;
 
 test.describe("a Role's review metrics", () => {
   test("shows each rate with the two numbers behind it", async ({
@@ -196,7 +196,9 @@ test.describe("a Role's review metrics", () => {
     await expect(
       sample.getByText(metrics.rate.tooFewHeadline, { exact: true }),
     ).toBeVisible();
-    await expect(sample.getByText(tooFew(2), { exact: true })).toBeVisible();
+    await expect(
+      sample.getByText("2 decided, 10 needed.", { exact: true }),
+    ).toBeVisible();
     await expect(
       sample.getByText("2 of 3 decided", { exact: true }),
     ).toBeVisible();
@@ -234,7 +236,9 @@ test.describe("a Role's review metrics", () => {
     await expect(
       queue.getByText(metrics.rate.tooFewHeadline, { exact: true }),
     ).toBeVisible();
-    await expect(queue.getByText(tooFew(3), { exact: true })).toBeVisible();
+    await expect(
+      queue.getByText("3 decided, 10 needed.", { exact: true }),
+    ).toBeVisible();
     await expect(
       queue.getByText("3 of 4 decided", { exact: true }),
     ).toBeVisible();

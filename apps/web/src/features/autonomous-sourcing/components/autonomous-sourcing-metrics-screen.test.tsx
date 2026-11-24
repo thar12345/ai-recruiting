@@ -110,9 +110,8 @@ describe("AutonomousSourcingMetricsScreen", () => {
 
     const sample = tile(metrics.stats.sample);
     expect(within(sample).getByText(metrics.rate.tooFewHeadline)).toBeVisible();
-    expect(
-      within(sample).getByText("Too few decisions to show a rate: 3 of 10."),
-    ).toBeVisible();
+    expect(within(sample).getByText("3 decided, 10 needed.")).toBeVisible();
+    expect(within(sample).queryByText(/to show a rate/u)).toBeNull();
     expect(within(sample).getByText("3 of 5 decided")).toBeVisible();
     expect(within(sample).queryByText(/%/u)).toBeNull();
   });
@@ -177,7 +176,9 @@ describe("AutonomousSourcingMetricsScreen", () => {
       within(rows[0]!).getByText(copy.role.activity.cycles.statuses.completed),
     ).toBeVisible();
     expect(
-      within(rows[0]!).getByText("Too few decisions to show a rate: 8 of 10."),
+      within(rows[0]!).getByText(
+        "Too few decisions to show a rate: 8 decided, 10 needed.",
+      ),
     ).toBeVisible();
     expect(within(rows[0]!).getByText("8 of 9 decided")).toBeVisible();
     expect(within(rows[1]!).getByText("Cycle 2")).toBeVisible();
@@ -202,7 +203,9 @@ describe("AutonomousSourcingMetricsScreen", () => {
       within(maybe!).getByText(copy.role.review.verdict.maybe),
     ).toBeVisible();
     expect(
-      within(maybe!).getByText("Too few decisions to show a rate: 8 of 10."),
+      within(maybe!).getByText(
+        "Too few decisions to show a rate: 8 decided, 10 needed.",
+      ),
     ).toBeVisible();
   });
 
@@ -235,7 +238,9 @@ describe("AutonomousSourcingMetricsScreen", () => {
     ]);
     expect(within(rows[0]!).getByText("6 of 10 approved (60%)")).toBeVisible();
     expect(
-      within(rows[11]!).getByText("Too few decisions to show a rate: 6 of 10."),
+      within(rows[11]!).getByText(
+        "Too few decisions to show a rate: 6 decided, 10 needed.",
+      ),
     ).toBeVisible();
     expect(within(rows[11]!).getByText("6 of 10 decided")).toBeVisible();
     expect(screen.getByText(metrics.tables.signal.note)).toBeVisible();
@@ -256,6 +261,30 @@ describe("AutonomousSourcingMetricsScreen", () => {
     expect(screen.getByText(metrics.cautions.sample)).toBeVisible();
     expect(screen.queryByText(metrics.cautions.crossRole)).toBeNull();
     expect(screen.queryByText(metrics.cautions.policy)).toBeNull();
+  });
+
+  it("draws a split that yields no group as empty, naming the split and keeping the cautions", () => {
+    showRole(ready({ ...roleView, groups: [], split: "judge_prompt" }));
+
+    expect(screen.getByText(metrics.noGroups.title)).toBeVisible();
+    expect(
+      screen.getByText(metrics.noGroups.descriptionJudgePrompt),
+    ).toBeVisible();
+    expect(screen.queryByText(metrics.empty.title)).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByRole("term")).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 3, name: metrics.cautions.heading }),
+    ).toBeVisible();
+  });
+
+  it("says a settings split with no group has no settings version to group by", () => {
+    showRole(ready({ ...roleView, groups: [], split: "policy" }));
+
+    expect(screen.getByText(metrics.noGroups.descriptionPolicy)).toBeVisible();
+    expect(
+      screen.queryByText(metrics.noGroups.descriptionJudgePrompt),
+    ).toBeNull();
   });
 
   it("links the windows and splits with the current ones marked, and says when the figures are as of", () => {
@@ -415,7 +444,7 @@ describe("AutonomousSourcingMetricsAcrossScreen", () => {
     ).toBeVisible();
   });
 
-  it("lists each Role with a link to its own metrics, and an inactive Role without one", () => {
+  it("lists each Role with a link to its own metrics, and a Role that is not listed without one", () => {
     showAcross();
 
     const rows = bodyRows(metrics.roles.label);
@@ -433,11 +462,29 @@ describe("AutonomousSourcingMetricsAcrossScreen", () => {
       "href",
       `/beta/autonomous-sourcing/${metricsRoleTwoId}/metrics`,
     );
-    expect(within(rows[2]!).getByText(metrics.roles.inactive)).toBeVisible();
+    expect(within(rows[2]!).getByText(metrics.roles.notListed)).toBeVisible();
     expect(within(rows[2]!).queryByRole("link")).toBeNull();
     expect(metricsRoleThreeId).toBe("00000000-0000-4000-8000-000000000203");
     expect(within(rows[0]!).getByText("7 of 11 approved (64%)")).toBeVisible();
     expect(screen.getByText(metrics.roles.note)).toBeVisible();
+  });
+
+  it("draws a split that yields no group as empty across Roles, with the cautions at the page's level", () => {
+    showAcross(
+      ready({ ...acrossView, groups: [], split: "judge_prompt" }, "ready"),
+    );
+
+    expect(screen.getByText(metrics.noGroups.title)).toBeVisible();
+    expect(
+      screen.getByText(metrics.noGroups.descriptionJudgePrompt),
+    ).toBeVisible();
+    expect(screen.queryByText(metrics.empty.title)).toBeNull();
+    expect(
+      screen.getByRole("heading", { level: 2, name: metrics.cautions.heading }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { level: 2, name: metrics.roles.heading }),
+    ).toBeVisible();
   });
 
   it("says Roles are mixed, and says nothing about settings unless they are the split", () => {
@@ -457,7 +504,7 @@ describe("AutonomousSourcingMetricsAcrossScreen", () => {
       screen.queryByRole("region", { name: metrics.roles.label }),
     ).toBeNull();
     expect(within(tile(metrics.stats.queue)).getByText("60%")).toBeVisible();
-    expect(screen.queryByText(metrics.roles.inactive)).toBeNull();
+    expect(screen.queryByText(metrics.roles.notListed)).toBeNull();
   });
 
   it("says the Role list is cut when there are more Roles than it lists", () => {

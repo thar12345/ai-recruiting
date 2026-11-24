@@ -32,7 +32,9 @@ describe("AutonomousSourcingApprovalRate", () => {
     renderWithIntl(<AutonomousSourcingApprovalRate rate={tooFew} />);
 
     expect(
-      screen.getByText("Too few decisions to show a rate: 9 of 10."),
+      screen.getByText(
+        "Too few decisions to show a rate: 9 decided, 10 needed.",
+      ),
     ).toBeVisible();
     expect(screen.getByText("9 of 14 decided")).toBeVisible();
     expect(screen.queryByText(/%/u)).toBeNull();
@@ -55,9 +57,8 @@ describe("AutonomousSourcingApprovalRate", () => {
     );
 
     expect(screen.getByText("Too few decisions")).toBeVisible();
-    expect(
-      screen.getByText("Too few decisions to show a rate: 9 of 10."),
-    ).toBeVisible();
+    expect(screen.getByText("9 decided, 10 needed.")).toBeVisible();
+    expect(screen.queryByText(/to show a rate/u)).toBeNull();
     expect(screen.getByText("9 of 14 decided")).toBeVisible();
     expect(screen.queryByText(/%/u)).toBeNull();
   });
@@ -88,7 +89,9 @@ describe("AutonomousSourcingApprovalRate", () => {
 
     expect(screen.getByText("0 of 0 decided")).toBeVisible();
     expect(
-      screen.getByText("Too few decisions to show a rate: 0 of 10."),
+      screen.getByText(
+        "Too few decisions to show a rate: 0 decided, 10 needed.",
+      ),
     ).toBeVisible();
   });
 });

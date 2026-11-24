@@ -6205,6 +6205,11 @@
           "descriptionRole": "This Role has no cycle in this window ({window}). Choose a longer window to see earlier cycles.",
           "descriptionAcross": "No Role has a cycle in this window ({window}). Choose a longer window to see earlier cycles."
         },
+        "noGroups": {
+          "title": "Nothing to split",
+          "descriptionJudgePrompt": "No cycle in this window pinned a judge prompt version, so there is nothing to group by. Choose No split or another window.",
+          "descriptionPolicy": "No cycle in this window has a settings version to group by. Choose No split or another window."
+        },
         "controls": {
           "windowLabel": "Window",
           "splitLabel": "Split by",
@@ -6230,7 +6235,8 @@
           "approved": "{approved, number} of {decided, number} approved ({percent, number, wholePercent})",
           "counts": "{approved, number} of {decided, number} approved",
           "tooFewHeadline": "Too few decisions",
-          "tooFew": "Too few decisions to show a rate: {decided, number} of {needed, number}.",
+          "tooFew": "Too few decisions to show a rate: {decided, number} decided, {needed, number} needed.",
+          "tooFewDetail": "{decided, number} decided, {needed, number} needed.",
           "coverage": "{decided, number} of {shown, number} decided"
         },
         "time": {
@@ -6290,7 +6296,7 @@
           "role": "Role",
           "queue": "Queue approval",
           "sample": "AI-rejected checks",
-          "inactive": "Inactive Role",
+          "notListed": "Role not listed",
           "truncated": "Showing {count, number} Roles. Choose a shorter window to see the rest.",
           "titlesUnavailable": {
             "title": "Role names are unavailable",

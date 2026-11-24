@@ -23,7 +23,12 @@ import { toAutonomousSourcingMetricsView } from "./autonomous-sourcing-metrics-v
 
 const roleIdSchema = z.uuid();
 
-/** The titles of the active Roles, read apart from the figures so a failure of one leaves the other. */
+/**
+ * The titles of the Roles the home read lists, read apart from the figures so a failure of one
+ * leaves the other. The home read lists active Roles only and cuts its list short, so a Role
+ * without a title here is inactive or beyond the cut, and the page cannot tell which: it calls
+ * both "Role not listed".
+ */
 async function readRoleTitles(): Promise<
   Readonly<{
     status: AutonomousSourcingMetricsRoleTitlesStatus;
