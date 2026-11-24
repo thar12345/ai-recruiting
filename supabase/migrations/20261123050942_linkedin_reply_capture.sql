@@ -115,9 +115,9 @@ create trigger linkedin_reply_quarantine_resolutions_immutable before update or 
 
 create function private.linkedin_inbound_marker_is_proven(p_marker text) returns boolean
 language sql immutable security definer set search_path='' as $function$
-  select coalesce(p_marker=any('{}'::text[]),false);
+  select coalesce(p_marker=any('{CORRESPONDENT}'::text[]),false);
 $function$;
-comment on function private.linkedin_inbound_marker_is_proven(text) is 'Closed allowlist of provider sender markers proven to mean the managed recipient wrote the message. Deliberately empty: no incoming marker is established, so every non-ME observation quarantines as direction_unproven. ME is outbound and never inbound.';
+comment on function private.linkedin_inbound_marker_is_proven(text) is 'Closed allowlist of provider sender markers proven to mean the managed recipient wrote the message. CORRESPONDENT is the public GetChatroom marker observed on November 23, 2026 for every message the recipient wrote in a managed thread, matching the dashboard sender enum. Any other non-ME marker quarantines as direction_unproven. ME is outbound and never inbound.';
 
 create function private.linkedin_enrollment_contact_start(p_enrollment_id uuid) returns timestamptz
 language sql stable security definer set search_path='' as $function$

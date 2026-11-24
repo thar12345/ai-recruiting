@@ -157,7 +157,8 @@ select ok(not pg_catalog.has_function_privilege('provena_web','private.capture_l
 -- Managed thread with one outbound echo, one text and one voice observation.
 -- Ungranted helpers run as their owner, as in 323; the session login holds no EXECUTE.
 set local role provena_migrator;
-select ok(not private.linkedin_inbound_marker_is_proven('ME') and not private.linkedin_inbound_marker_is_proven('CANDIDATE') and not private.linkedin_inbound_marker_is_proven(null),'the incoming marker allowlist is empty and ME is never inbound');
+select ok(private.linkedin_inbound_marker_is_proven('CORRESPONDENT') and not private.linkedin_inbound_marker_is_proven('ME') and not private.linkedin_inbound_marker_is_proven('CANDIDATE')
+  and not private.linkedin_inbound_marker_is_proven('correspondent') and not private.linkedin_inbound_marker_is_proven(null),'only the exact CORRESPONDENT marker is proven inbound and ME never is');
 update app.linkedin_enrollment_actions set state='confirmed',provider_attempted_at=pg_catalog.transaction_timestamp()-interval '10 minutes',actual_sent_at=pg_catalog.transaction_timestamp()-interval '10 minutes'
 where sequence_enrollment_id=(select(result->>'enrollmentId')::uuid from results where name='admit-a') and kind='request';
 insert into results values('company-b-before',(select pg_catalog.jsonb_build_object('status',enrollment.status) from app.sequence_enrollments enrollment
@@ -168,6 +169,38 @@ select is(private.reduce_linkedin_inbound_observation(pg_temp.lid(950))->>'outco
 select is(pg_temp.claim_named('discovery-1')->>'outcome','claimed','confirmed request opens discovery');
 select is(private.settle_linkedin_inbox_discovery((pg_temp.r('discovery-1')->>'pollId')::uuid,(pg_temp.r('discovery-1')->>'claimToken')::uuid,1,
  pg_catalog.jsonb_build_object('outcome','observed','conversations',pg_catalog.jsonb_build_array(pg_temp.conversation_fact()),'nextCursor',null,'reportedTotalCount',1,'timeBounds','advisory','absenceProof',false))->>'outcome','persisted','discovery binds the original thread');
+-- The proven CORRESPONDENT marker attributes the recipient's text and voice
+-- replies through the reducer without Member review.
+savepoint proven_marker;
+select is(pg_temp.claim_named('thread-1')->>'mode','thread','thread read is claimed for the proven marker');
+select is(pg_temp.settle_thread('thread-1',pg_temp.thread_payload(pg_catalog.jsonb_build_array(
+  pg_temp.message_fact('managed-1',pg_catalog.transaction_timestamp()-interval '9 minutes'),
+  pg_temp.message_fact('reply-1',pg_catalog.transaction_timestamp()-interval '8 minutes','CORRESPONDENT','I am interested REPLY-BODY-MARKER'),
+  pg_temp.message_fact('voice-1',pg_catalog.transaction_timestamp()-interval '7 minutes','CORRESPONDENT',null)||'{"kind":"voice","providerType":"voice_note"}'::jsonb)))->>'outcome','held','a proven incoming marker still holds the poll until it is reduced');
+set local role provena_migrator;
+insert into results values('observations',(select pg_catalog.jsonb_object_agg(observation.provider_message_id,observation.id) from app.linkedin_message_observations observation
+  join app.linkedin_inbox_polls poll on poll.id=observation.poll_id where poll.company_id=pg_temp.lid(21)));
+insert into results values('poll',(select pg_catalog.jsonb_build_object('id',poll.id,'enrollmentId',poll.enrollment_id,'conversationId',poll.conversation_id,'historyStartAt',poll.history_start_at)
+  from app.linkedin_inbox_polls poll where poll.company_id=pg_temp.lid(21)));
+set local role provena_worker;
+select pg_temp.reduce_named('proven-1')->>'outcome';
+select pg_temp.reduce_named('proven-2')->>'outcome';
+select pg_temp.reduce_named('proven-3')->>'outcome';
+select is(pg_temp.reduce_named('proven-4')->>'outcome','idle','every proven-marker observation is reduced exactly once');
+set local role provena_migrator;
+select is((select pg_catalog.jsonb_object_agg(observation.provider_message_id,disposition.disposition||':'||coalesce(disposition.reason_code,'-'))
+  from app.linkedin_inbound_dispositions disposition join app.linkedin_message_observations observation on observation.id=disposition.observation_id where disposition.company_id=pg_temp.lid(21)),
+  '{"managed-1":"outbound_echo:-","reply-1":"attributed:-","voice-1":"attributed:-"}'::jsonb,
+  'CORRESPONDENT text and voice reduce to attributed replies');
+select ok((select body_text like 'I am interested%' and sender_actor_kind='person' and conversation_id=(pg_temp.r('poll')->>'conversationId')::uuid
+  from app.messages where id=(select message_id from app.linkedin_message_observations where id=pg_temp.obs('reply-1'))),'the attributed text reply is a Person message on the original conversation');
+select is((select pg_catalog.count(*)::integer from app.replies reply join app.messages message on message.id=reply.message_id where message.company_id=pg_temp.lid(21) and reply.match_status='matched'),2,'each attributed observation is one matched reply');
+select is((select pg_catalog.count(*)::integer from app.reply_classification_handoffs handoff join app.messages message on message.id=handoff.message_id where message.company_id=pg_temp.lid(21) and handoff.state='pending'),2,'each attributed reply has a pending Triage handoff');
+select is((select status::text from app.sequence_enrollments where id=(pg_temp.r('poll')->>'enrollmentId')::uuid),'replied','an attributed reply ends the enrollment as replied');
+select ok(exists(select 1 from app.linkedin_control_intents where cause='reply' and source_key='reply:'||(pg_temp.r('poll')->>'enrollmentId'))
+  and not exists(select 1 from app.linkedin_control_intents where company_id=pg_temp.lid(21) and source_key like 'quarantine:%'),'attribution appends the reply Stop and no quarantine hold');
+select ok(not private.linkedin_inbound_is_unsettled((pg_temp.r('poll')->>'enrollmentId')::uuid),'attributed observations no longer hold positive effects');
+rollback to savepoint proven_marker;
 select is(pg_temp.claim_named('thread-1')->>'mode','thread','thread read is claimed');
 select is(pg_temp.settle_thread('thread-1',pg_temp.thread_payload(pg_catalog.jsonb_build_array(
   pg_temp.message_fact('managed-1',pg_catalog.transaction_timestamp()-interval '9 minutes'),
