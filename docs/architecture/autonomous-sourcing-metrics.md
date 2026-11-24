@@ -23,7 +23,8 @@ with in [autonomous-sourcing-activity.md](autonomous-sourcing-activity.md).
    draws no table, never a smaller number or a zero.
 4. Across Roles the loader also reads the Role titles from the Beta home read. That read fails
    on its own: the figures stay and the table by Role says its names are unavailable. A Role the
-   home does not list is shown as an inactive Role and has no link.
+   home does not list, because it is inactive or past the cut of that list, is shown as a Role not
+   listed and has no link.
 
 ## Definitions
 
@@ -63,10 +64,11 @@ fall. A decided result is never released.
 
 ## Splits
 
-One dimension at a time, chosen with `split`. Each group holds the figures above for its own cycles.
-Across Roles the repository checks that the groups' queues and samples add up to the Roles' totals. A
-cycle that pinned no judge prompt belongs to no judge prompt group, so for that split the groups may
-hold less than the Roles do and never more.
+One dimension at a time, chosen with `split`. Each group holds the figures above for its own cycles,
+and the groups' queues and samples add up to the totals, which the repository checks across Roles.
+A cycle judges only after it pins its judge prompt, so every shown result is in a judge prompt group.
+When a split has no group, because no cycle in scope pinned a prompt, the page says there is
+nothing to split instead of drawing a table of zeros.
 
 | Split          | Group key                                                                                                 |
 | -------------- | --------------------------------------------------------------------------------------------------------- |
@@ -129,5 +131,7 @@ suite proves each equality per cycle.
   open raises it. A decision changed from the decided list sends no dwell time.
 - A cycle's status is its current status, not its status at T.
 - Cross-Role figures mix Roles with different briefs.
-- The read scans the shown results of the scope on every request and adds no index.
+- The helper reads every result of the Role, or of every Role, whatever the window, and filters by
+  the cycle of each result's latest judged judgement afterwards, so a short window does not narrow
+  the scan. The read adds no index for it.
 - The table by Role is not split.
