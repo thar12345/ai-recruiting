@@ -203,7 +203,18 @@ export async function createAutonomousSourcingMetricsFixture(
   memberId: string,
 ): Promise<AutonomousSourcingMetricsFixture> {
   return withMigrator(async (owner) => {
-    sharedCompany ??= insertCompany(owner, memberId, true);
+    sharedCompany ??= insertCompany(owner, memberId, true).then(
+      async (created) => {
+        // The Companies register lists the first 50 Companies by name, and other stories look for
+        // theirs on it, so this one sorts after them rather than among the "Aaa" ones.
+        const companyName = `Zzz Metrics ${randomUUID().slice(0, 8)}`;
+        await owner.query(
+          `update app.companies set name = $2::text where id = $1::uuid`,
+          [created.companyId, companyName],
+        );
+        return Object.freeze({ companyId: created.companyId, companyName });
+      },
+    );
     const company = await sharedCompany.catch((error: unknown) => {
       sharedCompany = undefined;
       throw error;
