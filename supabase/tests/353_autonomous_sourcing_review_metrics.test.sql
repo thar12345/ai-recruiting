@@ -10,7 +10,7 @@
 -- undone with it. The suite is the pgTAP session's non-superuser role, which switches to the table owner for
 -- each fixture statement.
 begin;
-select plan(120);
+select plan(126);
 
 grant provena_web to postgres with inherit false, set true;
 insert into auth.users (id) values
@@ -232,12 +232,51 @@ begin
   update app.autonomous_sourcing_results set status = p_decision where id = result_row.id;
 end
 $function$;
+
+-- A later judgement of a result in the same cycle: another attempt of the judge, at p_judged hours
+-- before the as-of time. It carries the cycle's own judge prompt, as the engine writes it.
+create function pg_temp.mk_attempt(p_n integer, p_role integer, p_version integer, p_cycle integer,
+  p_attempt integer, p_verdict text, p_judged integer, p_prompt uuid) returns void language plpgsql
+as $function$
+begin
+  insert into app.autonomous_sourcing_judgement_batches (id, role_id, cycle_id, batch_index, status,
+    result_ids, attempt_count, settled_at)
+  values (pg_temp.tid(3200 + p_n * 10 + p_attempt), pg_temp.tid(p_role), pg_temp.tid(p_cycle),
+    200 + p_n * 10 + p_attempt, 'persisted', array[pg_temp.tid(2000 + p_n)], p_attempt,
+    pg_temp.t(p_judged));
+  insert into app.autonomous_sourcing_judgements (id, role_id, result_id, cycle_id, batch_id, attempt,
+    status, verdict, model_verdict, must_have_readings_json, anti_patterns_json, reason,
+    prompt_version_id, role_brain_version_id, profile_snapshot_id, projection_version, created_at)
+  values (pg_temp.tid(4200 + p_n * 10 + p_attempt), pg_temp.tid(p_role), pg_temp.tid(2000 + p_n),
+    pg_temp.tid(p_cycle), pg_temp.tid(3200 + p_n * 10 + p_attempt), p_attempt, 'judged', p_verdict,
+    p_verdict,
+    case p_verdict when 'strong' then pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('stableKey', 'must_have:1', 'modelReading', 'met',
+        'reading', 'met', 'evidence', 'Led card payment systems.'),
+      pg_catalog.jsonb_build_object('stableKey', 'must_have:2', 'modelReading', 'met',
+        'reading', 'met', 'evidence', 'Led card payment systems.'))
+    when 'maybe' then pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('stableKey', 'must_have:1', 'modelReading', 'met',
+        'reading', 'met', 'evidence', 'Led card payment systems.'),
+      pg_catalog.jsonb_build_object('stableKey', 'must_have:2', 'modelReading', 'cant_tell',
+        'reading', 'cant_tell', 'evidence', null))
+    else pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('stableKey', 'must_have:1', 'modelReading', 'not_met',
+        'reading', 'not_met', 'evidence', 'Led card payment systems.'),
+      pg_catalog.jsonb_build_object('stableKey', 'must_have:2', 'modelReading', 'cant_tell',
+        'reading', 'cant_tell', 'evidence', null)) end,
+    '[]'::jsonb, 'REASONMARKER the profile fits the role.', p_prompt, pg_temp.tid(p_version),
+    pg_temp.tid(1500 + p_n), 1, pg_temp.t(p_judged));
+end
+$function$;
 grant execute on function pg_temp.mk_role(integer, integer, integer, text),
   pg_temp.mk_target(integer, integer, integer, text, text),
   pg_temp.mk_cycle(integer, integer, integer, integer, integer, uuid, uuid, integer, integer),
   pg_temp.mk_search(integer, integer, integer, integer, text[]),
   pg_temp.mk_result(integer, integer, integer, integer, integer, integer, text, boolean, integer, uuid),
   pg_temp.decide(integer, integer, text, integer, integer, integer) to public;
+grant execute on function pg_temp.mk_attempt(integer, integer, integer, integer, integer, text,
+  integer, uuid) to public;
 
 -- ---------------------------------------------------------------------------
 -- Fixture: three Roles, seven cycles under two judge prompts and two settings versions
@@ -959,6 +998,51 @@ select is(pg_temp.m(pg_temp.tid(34), pg_temp.t(0), 90, 'none') #> '{metrics,scop
   'a cycle made exactly at the window start is outside the window, and one made an hour later is inside');
 select is(pg_temp.m(pg_temp.tid(34), pg_temp.t(0), 365, 'none') #> '{metrics,scope,cyclesIncluded}', '103'::jsonb,
   'and a longer window holds both');
+
+-- ---------------------------------------------------------------------------
+-- A result judged more than once: the latest judged judgement is the one that counts
+-- ---------------------------------------------------------------------------
+
+-- Role Five has one cycle. Result 71: an invalid judgement and then a judged maybe. Result 72: judged no
+-- on attempt 1 and strong on attempt 2. Result 73: judged strong on attempt 1 and no on attempt 2, and
+-- drawn into the sample. Result 74: judged maybe on attempt 1 and no on attempt 2, not drawn.
+select pg_temp.x($q$
+  select pg_temp.mk_role(35, 45, 55, 'Metrics Role Five');
+  select pg_temp.mk_target(131, 35, 55, 'mentioned', 'Metrics Delta One');
+  select pg_temp.mk_cycle(331, 35, 55, 1, 100, 'a7000000-0000-4000-8000-000000000001',
+    'a5000000-0000-4000-8000-000000000001', 55, 2);
+  select pg_temp.mk_search(531, 35, 331, 131, null);
+  select pg_temp.mk_result(71, 35, 55, 331, 531, 131, 'invalid', false, 60, 'a7000000-0000-4000-8000-000000000001');
+  select pg_temp.mk_attempt(71, 35, 55, 331, 2, 'maybe', 40, 'a7000000-0000-4000-8000-000000000001');
+  update app.autonomous_sourcing_results set status = 'queued' where id = pg_temp.tid(2071);
+  select pg_temp.mk_result(72, 35, 55, 331, 531, 131, 'no', false, 60, 'a7000000-0000-4000-8000-000000000001');
+  select pg_temp.mk_attempt(72, 35, 55, 331, 2, 'strong', 40, 'a7000000-0000-4000-8000-000000000001');
+  update app.autonomous_sourcing_results set status = 'queued' where id = pg_temp.tid(2072);
+  select pg_temp.mk_result(73, 35, 55, 331, 531, 131, 'strong', false, 60, 'a7000000-0000-4000-8000-000000000001');
+  select pg_temp.mk_attempt(73, 35, 55, 331, 2, 'no', 40, 'a7000000-0000-4000-8000-000000000001');
+  update app.autonomous_sourcing_results set status = 'hidden', reject_sample = true
+    where id = pg_temp.tid(2073);
+  select pg_temp.mk_result(74, 35, 55, 331, 531, 131, 'maybe', false, 60, 'a7000000-0000-4000-8000-000000000001');
+  select pg_temp.mk_attempt(74, 35, 55, 331, 2, 'no', 40, 'a7000000-0000-4000-8000-000000000001');
+  update app.autonomous_sourcing_results set status = 'hidden' where id = pg_temp.tid(2074)$q$);
+select is(pg_temp.g(pg_temp.m(pg_temp.tid(35), pg_temp.t(0), 90, 'none'), '{queue}'), pg_temp.c(2, 0, 0),
+  'a result counts by its latest judged judgement: an invalid one before a judged maybe, and a judged no before a strong, are shown, and a strong and a maybe before a no are not');
+select is(pg_temp.g(pg_temp.m(pg_temp.tid(35), pg_temp.t(0), 90, 'none'), '{byVerdict}'),
+  pg_catalog.jsonb_build_object('strong', pg_temp.c(1, 0, 0), 'maybe', pg_temp.c(1, 0, 0)),
+  'one is a strong and one is a maybe');
+select is(pg_temp.g(pg_temp.m(pg_temp.tid(35), pg_temp.t(0), 90, 'none'), '{rejectSample}'), pg_temp.c(1, 0, 0),
+  'the drawn result whose latest judgement is no is the one sample result, and the undrawn no is not shown');
+select is(pg_temp.g(pg_temp.m(pg_temp.tid(35), pg_temp.t(50), 90, 'none'), '{byVerdict}'),
+  pg_catalog.jsonb_build_object('strong', pg_temp.c(1, 0, 0), 'maybe', pg_temp.c(1, 0, 0)),
+  'before the second attempts the first judgements count: the strong of result 73 and the maybe of 74, and the invalid and the no are not shown');
+select is(pg_temp.g(pg_temp.m(pg_temp.tid(35), pg_temp.t(50), 90, 'none'), '{rejectSample}'), pg_temp.c(0, 0, 0),
+  'and the sample is empty, because the sample was drawn but the latest judgement of its result was a strong then');
+select is(pg_temp.q($q$select pg_catalog.count(*)::text
+  from app.autonomous_sourcing_judgements as judgement_row
+  join app.autonomous_sourcing_cycles as cycle_row on cycle_row.id = judgement_row.cycle_id
+  where judgement_row.status = 'judged'
+    and judgement_row.prompt_version_id is distinct from cycle_row.judgement_prompt_version_id$q$),
+  '0', 'every judged judgement carries the judge prompt its cycle pinned, so a split by the cycle''s prompt holds every shown result');
 
 select * from finish();
 rollback;
