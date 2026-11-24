@@ -299,6 +299,13 @@ Publish dialog. A candidacy of the default origin shows no tag. The origin wins 
 a search: the Found by cell of an autonomous candidacy never reads "Not from a
 search". The tag is words in an outline badge, so colour never carries it.
 
+## Review metrics
+
+`shown_at`, `dwell_ms` and `reject_sample` have a reader. The Metrics pages count what a Member was shown
+and decided, the reject sample on its own and the time Members take, from the decisions that have no
+superseding decision as of a time. `dwell_ms` of an original decision is the decision time. See
+[autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md).
+
 ## Approval stats
 
 A company's approval is read from its current decisions and is never stored.

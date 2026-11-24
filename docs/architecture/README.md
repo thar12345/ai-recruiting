@@ -24,6 +24,7 @@ pages are maintained with the `maintaining-architecture-docs` skill.
 | [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md)                                   | Manual cycle, start blockers, target build, lookup fence, cost and caps.                    |
 | [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md)                               | Cron visit per Role, pauses and how they clear, 80 percent start rule, Resume.              |
 | [autonomous-sourcing-activity.md](autonomous-sourcing-activity.md)                             | Cycle activity and spend, charged and unknown costs, month by source, cap door.             |
+| [autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md)                               | Review quality metrics: shown and decided, rates, sample, splits, decision time, privacy.   |
 | [autonomous-sourcing-target-list-build.md](autonomous-sourcing-target-list-build.md)           | Target list build, agent proposals, Exa confirmation, merge, first cycle, spend.            |
 | [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md)                             | Persona agent, shape, age and gender screen, attempt fence, reuse, Searches page.           |
 | [autonomous-sourcing-searches.md](autonomous-sourcing-searches.md)                             | Exa search per persona, persona check, search fence, persist, caps and wait rule.           |

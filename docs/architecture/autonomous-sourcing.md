@@ -252,6 +252,7 @@ See [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
 | `private.resolve_autonomous_sourcing_role_brain_suggestion` | `provena_web`    | Dismiss a suggestion or mark it done.                                         |
 | `private.load_autonomous_sourcing_activity`                 | `provena_web`    | A Role's cycles with their cost, and the month's spend by source.             |
 | `private.set_autonomous_sourcing_monthly_cap`               | `provena_web`    | Set a Role's monthly cap, pausing or resuming it through the engine's rule.   |
+| `private.load_autonomous_sourcing_review_metrics`           | `provena_web`    | The review quality figures of a Role or of every Role, split by version.      |
 
 The Role page and cycle doors are in
 [autonomous-sourcing-cycle.md](autonomous-sourcing-cycle.md), and the review doors in
@@ -263,8 +264,10 @@ the learnings doors in [autonomous-sourcing-learnings.md](autonomous-sourcing-le
 the learning run doors in [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md)
 the Role Brain suggestion doors in
 [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md)
-and the activity and cap doors in
-[autonomous-sourcing-activity.md](autonomous-sourcing-activity.md).
+the activity and cap doors in
+[autonomous-sourcing-activity.md](autonomous-sourcing-activity.md)
+and the review metrics door in
+[autonomous-sourcing-metrics.md](autonomous-sourcing-metrics.md).
 
 No application login holds a privilege on any of these tables. Row-level
 security is on, and the only policy is `backup_select` for `provena_backup`.
