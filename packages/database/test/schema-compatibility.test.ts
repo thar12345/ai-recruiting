@@ -1018,7 +1018,15 @@ describe("schema compatibility", () => {
     // without an origin is now refused, but every row that exists satisfies it (every day was a
     // news day and is backfilled) and no deployed writer can store a day without one, so the
     // ledger floor stays. The evaluation stamp is a nullable column no deployed door lists.
-    expect(MAX_SCHEMA_REVISION).toBe("20261123224907");
+    // The policy changes add a table, two triggers on it and the function of one, four helpers, an
+    // operator door and an operator read that no runtime role can run, and one web read that no deployed build calls,
+    // so neither runtime depends on the revision yet and the ledger floor and both runtime
+    // minimums stay and only the head moves. The web minimum moves with the build that calls the
+    // read. The current policy function keeps its signature and its row, and only raises when a
+    // change row has no version row, a state no deployed build can reach because nothing but the
+    // operator door and a restore writes a change row. Nothing is dropped, renamed, re-signed or
+    // tightened for a deployed writer.
+    expect(MAX_SCHEMA_REVISION).toBe("20261124031110");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123224907");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");

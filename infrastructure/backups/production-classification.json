@@ -106,6 +106,10 @@
       "disposition": "exported"
     },
     {
+      "name": "app.autonomous_sourcing_policy_changes",
+      "disposition": "exported"
+    },
+    {
       "name": "app.autonomous_sourcing_policy_versions",
       "disposition": "migration-recreated"
     },
