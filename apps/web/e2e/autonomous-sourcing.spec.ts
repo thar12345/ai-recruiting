@@ -75,6 +75,13 @@ async function toggle(page: Page, control: Locator): Promise<void> {
   expect((await response).ok()).toBe(true);
 }
 
+/**
+ * The panel is the page's only card. Its axe scan is scoped to it: the story has opened every group
+ * by then, and a scan of the 500 Role rows above it, which the specs before this one leave behind and
+ * which the page's own accessibility stories already scan, outlasts the story's time limit at 1280 px.
+ */
+const panelSelector = '[data-slot="card"]';
+
 function panelOf(page: Page): Locator {
   return page.getByRole("region", { name: settings.title });
 }
@@ -454,6 +461,7 @@ test.describe("the Current settings panel on the Beta home", () => {
       );
       await expectNoAccessibilityViolations({
         attachmentName: `autonomous-sourcing-settings-light-${width}`,
+        include: panelSelector,
         page,
         testInfo,
       });
@@ -537,6 +545,7 @@ test.describe("the Current settings panel on the Beta home", () => {
         );
         await expectNoAccessibilityViolations({
           attachmentName: `autonomous-sourcing-settings-dark-${width}`,
+          include: panelSelector,
           page,
           testInfo,
         });
