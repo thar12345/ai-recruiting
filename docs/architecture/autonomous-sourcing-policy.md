@@ -5,7 +5,7 @@ An operator changes the autonomous sourcing engine's tuning numbers without a re
 ## Flow
 
 1. An operator runs `pnpm autonomous-sourcing:policy show` to read the current version, its settings and its history. The command is `scripts/operators/autonomous-sourcing-policy.ts`.
-2. The operator runs the same command with `set`, the version they read, an active Member who answers for the change, a reason and the settings to change. Production runs it only through `.github/workflows/autonomous-sourcing-policy-production.yml`.
+2. The operator runs the same command with `set`, the version they read, an active Member who answers for the change, a file that holds the reason and the settings to change. Production runs it only through `.github/workflows/autonomous-sourcing-policy-production.yml`.
 3. The command checks the request shape with `packages/contracts/src/autonomous-sourcing-policy.ts`, then calls `private.set_autonomous_sourcing_policy` as `provena_migrator` in one transaction with a lock timeout of 2 seconds and a statement timeout of 10 seconds.
 4. The door takes the lock order below, compares the version, checks every setting and its limits, and inserts one row of `app.autonomous_sourcing_policy_changes` and one audit row.
 5. An after-insert trigger on the change table writes the matching row of `app.autonomous_sourcing_policy_versions` with the same id, version number and settings. `private.current_autonomous_sourcing_policy` now returns it.
@@ -32,7 +32,7 @@ An operator changes the autonomous sourcing engine's tuning numbers without a re
 
 The change table is append-only, and a trigger refuses an update or a delete. Its checks hold the version above 1, the base version one below it, the keys to be in the snapshot, and every setting the snapshot names to be known and inside its limits. A snapshot may lack a setting that a later migration added, so an older change stays valid, and the version row takes the seeded default for the missing one.
 
-The reason is free text an operator typed. The runbook forbids personal data in it. It is in the change row and in the audit row, and no command output prints it.
+The reason is free text an operator typed. The runbook forbids personal data in it. The command reads it from a file, so it is never in a command line that pnpm would print, and no command output prints it. It is in the change row and in the audit row.
 
 ## Doors and authority
 

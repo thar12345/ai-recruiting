@@ -24,8 +24,9 @@ import {
 const failureMessage = "Autonomous sourcing policy command failed.";
 export const autonomousSourcingPolicyUsageMessage = [
   "Usage:",
-  "  pnpm autonomous-sourcing:policy show --environment <local|staging|production> [--history <1-200>] [--json]",
-  "  pnpm autonomous-sourcing:policy set --environment <local|staging|production> --expected-version <n> --actor-member-id <uuid> --reason <text> (--changes '<json object>' | --changes-file <path>)",
+  "  pnpm --silent autonomous-sourcing:policy show --environment <local|staging|production> [--history <1-200>] [--json]",
+  "  pnpm --silent autonomous-sourcing:policy set --environment <local|staging|production> --expected-version <n> --actor-member-id <uuid> --reason-file <path> (--changes '<json object>' | --changes-file <path>)",
+  "The reason is read from a file so that it never travels in a command line, which pnpm prints unless it is run with --silent.",
 ].join("\n");
 const changesFileBytes = 65_536;
 const defaultHistory = 20;
@@ -48,7 +49,7 @@ export type AutonomousSourcingPolicyArguments =
       changes: Readonly<{ file: string } | { inline: string }>;
       environment: AutonomousSourcingPolicyEnvironment;
       expectedVersion: number;
-      reason: string;
+      reasonFile: string;
     }>;
 
 const outcomes = [
@@ -109,7 +110,7 @@ interface PolicyDependencies {
   readonly loadConfig: (
     environment: AutonomousSourcingPolicyEnvironment,
   ) => MemberBootstrapConfig;
-  readonly readChangesFile: (path: string) => Promise<string>;
+  readonly readTextFile: (path: string) => Promise<string>;
   readonly set: (
     config: MemberBootstrapConfig,
     request: {
@@ -199,13 +200,13 @@ export function parseAutonomousSourcingPolicyArguments(
         "--changes-file",
         "--environment",
         "--expected-version",
-        "--reason",
+        "--reason-file",
       ]),
       new Set(),
     );
     const environment = environmentOf(flags?.get("--environment"));
     const actorMemberId = flags?.get("--actor-member-id");
-    const reason = flags?.get("--reason");
+    const reasonFile = flags?.get("--reason-file");
     const inline = flags?.get("--changes");
     const file = flags?.get("--changes-file");
     const expectedVersion = integerText(
@@ -218,7 +219,7 @@ export function parseAutonomousSourcingPolicyArguments(
       environment === undefined ||
       typeof actorMemberId !== "string" ||
       !uuidPattern.test(actorMemberId) ||
-      typeof reason !== "string" ||
+      typeof reasonFile !== "string" ||
       expectedVersion === undefined ||
       flags.size !== 5 ||
       (typeof inline === "string") === (typeof file === "string")
@@ -232,7 +233,7 @@ export function parseAutonomousSourcingPolicyArguments(
         typeof inline === "string" ? { inline } : { file: file as string },
       environment,
       expectedVersion,
-      reason,
+      reasonFile,
     };
   }
   return undefined;
@@ -655,7 +656,7 @@ async function readChanges(
   const text =
     "inline" in source
       ? source.inline
-      : await dependencies.readChangesFile(source.file);
+      : await dependencies.readTextFile(source.file);
   return JSON.parse(text);
 }
 
@@ -682,11 +683,18 @@ export async function runAutonomousSourcingPolicyCli(
       dependencies.stderr(autonomousSourcingPolicyUsageMessage);
       return 2;
     }
+    let reason: string;
+    try {
+      reason = await dependencies.readTextFile(parsed.reasonFile);
+    } catch {
+      dependencies.stderr(autonomousSourcingPolicyUsageMessage);
+      return 2;
+    }
     const request = parseAutonomousSourcingPolicyChangeRequest({
       actorMemberId: parsed.actorMemberId,
       changes,
       expectedVersion: parsed.expectedVersion,
-      reason: parsed.reason,
+      reason,
     });
     if (!request.ok) {
       return printSet(
@@ -736,7 +744,7 @@ if (
     describe: describeAutonomousSourcingPolicy,
     loadConfig: (environment) =>
       loadMemberBootstrapConfig(environment, readEnvironment()),
-    readChangesFile: readBoundedFile,
+    readTextFile: readBoundedFile,
     set: setAutonomousSourcingPolicy,
     stderr: (message) => console.error(message),
     stdout: (message) => console.log(message),

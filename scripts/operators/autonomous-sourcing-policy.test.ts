@@ -38,8 +38,8 @@ const setArguments = [
   "1",
   "--actor-member-id",
   actor,
-  "--reason",
-  reasonSentinel,
+  "--reason-file",
+  "reason.txt",
   "--changes",
   '{"profiles_per_company": 20}',
 ];
@@ -58,13 +58,20 @@ function capture() {
   };
 }
 
+/** A file reader that serves the named files and fails like a missing file for any other. */
+function reading(files: Readonly<Record<string, string>>) {
+  return async (path: string): Promise<string> => {
+    const text = files[path];
+    if (text === undefined) throw new Error(`ENOENT: ${path}`);
+    return text;
+  };
+}
+
 const unusedDatabase = {
   describe: async (): Promise<AutonomousSourcingPolicyDescription> => {
     throw new Error("unexpected describe");
   },
-  readChangesFile: async (): Promise<string> => {
-    throw new Error("unexpected read");
-  },
+  readTextFile: reading({ "reason.txt": reasonSentinel }),
   set: async (): Promise<AutonomousSourcingPolicySetResult> => {
     throw new Error("unexpected set");
   },
@@ -113,7 +120,7 @@ test("accepts set with every flag once and one source of changes", () => {
     changes: { inline: '{"profiles_per_company": 20}' },
     environment: "local",
     expectedVersion: 1,
-    reason: reasonSentinel,
+    reasonFile: "reason.txt",
   });
   const withFile = [...setArguments.slice(0, -2), "--changes-file", "c.json"];
   assert.deepEqual(parseAutonomousSourcingPolicyArguments(withFile), {
@@ -122,7 +129,7 @@ test("accepts set with every flag once and one source of changes", () => {
     changes: { file: "c.json" },
     environment: "local",
     expectedVersion: 1,
-    reason: reasonSentinel,
+    reasonFile: "reason.txt",
   });
   const without = (flag: string) => {
     const index = setArguments.indexOf(flag);
@@ -133,10 +140,16 @@ test("accepts set with every flag once and one source of changes", () => {
     without("--environment"),
     without("--expected-version"),
     without("--actor-member-id"),
-    without("--reason"),
+    without("--reason-file"),
     without("--changes"),
     [...setArguments, "--changes-file", "c.json"],
-    [...setArguments, "--reason", "again"],
+    [...setArguments, "--reason-file", "again.txt"],
+    [
+      ...setArguments.slice(0, 7),
+      "--reason",
+      reasonSentinel,
+      ...setArguments.slice(9),
+    ],
     [...setArguments, "--force"],
     setArguments.map((word) => (word === "1" ? "0" : word)),
     setArguments.map((word) => (word === "1" ? "2147483648" : word)),
@@ -676,10 +689,10 @@ test("reads the changes from a file, and a file that is not JSON is a usage erro
         ...unusedDatabase,
         ...output.dependencies,
         loadConfig: () => config,
-        readChangesFile: async (path) => {
-          assert.equal(path, "changes.json");
-          return '{"reject_sample_max": 5}';
-        },
+        readTextFile: reading({
+          "changes.json": '{"reject_sample_max": 5}',
+          "reason.txt": reasonSentinel,
+        }),
         set: async (_config, request) => {
           received = request;
           return {
@@ -706,7 +719,10 @@ test("reads the changes from a file, and a file that is not JSON is a usage erro
           ...unusedDatabase,
           ...bad.dependencies,
           loadConfig: () => config,
-          readChangesFile: async () => content,
+          readTextFile: reading({
+            "changes.json": content,
+            "reason.txt": reasonSentinel,
+          }),
         },
       ),
       2,
@@ -721,7 +737,8 @@ test("reads the changes from a file, and a file that is not JSON is a usage erro
         ...unusedDatabase,
         ...unreadable.dependencies,
         loadConfig: () => config,
-        readChangesFile: async () => {
+        readTextFile: async (path) => {
+          if (path === "reason.txt") return reasonSentinel;
           throw new Error("ENOENT: /secret/path/missing.json");
         },
       },
@@ -917,4 +934,78 @@ test("no web or workflow source names the operator door or the describe door", a
       file.pathname,
     );
   }
+});
+
+test("the reason is read from a file and never appears in a command line or in any output", async () => {
+  assert.equal(setArguments.join(" ").includes("REASON-SENTINEL"), false);
+  assert.equal(
+    autonomousSourcingPolicyUsageMessage.includes("--reason "),
+    false,
+    "the usage offers no flag that puts a reason in a command line",
+  );
+  assert.equal(
+    parseAutonomousSourcingPolicyArguments(
+      setArguments.map((word) =>
+        word === "--reason-file" ? "--reason" : word,
+      ),
+    ),
+    undefined,
+  );
+  for (const [reasonText, outcome] of [
+    [reasonSentinel, "changed"],
+    [reasonSentinel, "unchanged"],
+    [reasonSentinel, "version_conflict"],
+    [reasonSentinel, "invalid_request"],
+    [` ${reasonSentinel}`, "request refused before the database"],
+    ["", "request refused before the database"],
+  ] as const) {
+    const output = capture();
+    let called = 0;
+    const code = await runAutonomousSourcingPolicyCli(setArguments, {
+      ...unusedDatabase,
+      ...output.dependencies,
+      loadConfig: () => config,
+      readTextFile: reading({ "reason.txt": reasonText }),
+      set: async () => {
+        called += 1;
+        return {
+          changedKeys: outcome === "changed" ? ["profiles_per_company"] : [],
+          outcome: outcome as AutonomousSourcingPolicySetResult["outcome"],
+          problems:
+            outcome === "invalid_request"
+              ? [
+                  {
+                    code: "reason_invalid",
+                    maximum: null,
+                    minimum: null,
+                    setting: "reason",
+                  },
+                ]
+              : [],
+          rolesOverMonthlyCap:
+            outcome === "changed" || outcome === "unchanged" ? 0 : null,
+          version: 2,
+        };
+      },
+    });
+    const expectedCode =
+      outcome === "changed" || outcome === "unchanged" ? 0 : 1;
+    assert.equal(code, expectedCode, outcome);
+    assert.equal(called, outcome.startsWith("request refused") ? 0 : 1);
+    assert.equal(output.all().includes("REASON-SENTINEL"), false, outcome);
+  }
+  const unreadable = capture();
+  assert.equal(
+    await runAutonomousSourcingPolicyCli(setArguments, {
+      ...unusedDatabase,
+      ...unreadable.dependencies,
+      loadConfig: () => config,
+      readTextFile: async () => {
+        throw new Error(`ENOENT: ${reasonSentinel}`);
+      },
+    }),
+    2,
+  );
+  assert.deepEqual(unreadable.stderr, [autonomousSourcingPolicyUsageMessage]);
+  assert.equal(unreadable.all().includes("REASON-SENTINEL"), false);
 });

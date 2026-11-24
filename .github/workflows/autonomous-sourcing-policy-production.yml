@@ -115,14 +115,18 @@ jobs:
           set -euo pipefail
           case "${POLICY_ACTION}" in
             show)
-              pnpm autonomous-sourcing:policy show --environment production
+              pnpm --silent autonomous-sourcing:policy show --environment production
               ;;
             set)
-              pnpm autonomous-sourcing:policy set \
+              # pnpm prints a script's command line, so the reason travels in a file, never in argv.
+              reason_file="$(mktemp)"
+              trap 'rm -f "${reason_file}"' EXIT
+              printf '%s' "${POLICY_REASON}" > "${reason_file}"
+              pnpm --silent autonomous-sourcing:policy set \
                 --environment production \
                 --expected-version "${POLICY_EXPECTED_VERSION}" \
                 --actor-member-id "${POLICY_ACTOR_MEMBER_ID}" \
-                --reason "${POLICY_REASON}" \
+                --reason-file "${reason_file}" \
                 --changes "${POLICY_CHANGES_JSON}"
               ;;
             *)

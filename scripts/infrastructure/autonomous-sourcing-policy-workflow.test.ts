@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -148,16 +150,42 @@ test("the chosen action runs the operator command with each input as one argumen
     .slice(policyWorkflow.indexOf(marker, start) + marker.length)
     .replace(/^ {10}/gmu, "");
   const root = mkdtempSync(path.join(tmpdir(), "provena-policy-workflow-"));
+  const temporary = path.join(root, "tmp");
+  mkdirSync(temporary);
   const callsFile = path.join(root, "calls.bin");
+  const reasonCopy = path.join(root, "reason-copy.txt");
+  const reasonPathFile = path.join(root, "reason-path.txt");
+  // The stub records each word of its command line and, for the word after --reason-file, copies
+  // the file's content and remembers its path, because the workflow removes the file afterwards.
   writeFileSync(
     path.join(root, "pnpm"),
-    '#!/bin/sh\nfor word in "$@"; do printf "%s\\0" "$word" >> "$CALLS_FILE"; done\nprintf "\\n" >> "$CALLS_FILE"\n',
+    [
+      "#!/bin/sh",
+      'previous=""',
+      'for word in "$@"; do',
+      '  printf "%s\\0" "$word" >> "$CALLS_FILE"',
+      '  if [ "$previous" = "--reason-file" ]; then',
+      '    cat "$word" > "$REASON_COPY"',
+      '    printf "%s" "$word" > "$REASON_PATH"',
+      "  fi",
+      '  previous="$word"',
+      "done",
+      'printf "\\n" >> "$CALLS_FILE"',
+      "",
+    ].join("\n"),
     { mode: 0o755 },
   );
   function run(
     action: string,
     inputs: Readonly<Record<string, string>> = {},
-  ): { calls: string[][]; status: number | null } {
+  ): {
+    calls: string[][];
+    reasonFile: string | null;
+    reasonText: string | null;
+    status: number | null;
+  } {
+    for (const file of [callsFile, reasonCopy, reasonPathFile])
+      rmSync(file, { force: true });
     writeFileSync(callsFile, "");
     const result = spawnSync("bash", ["-eu", "-c", script], {
       cwd: root,
@@ -170,6 +198,9 @@ test("the chosen action runs the operator command with each input as one argumen
         POLICY_CHANGES_JSON: inputs.changes ?? "",
         POLICY_EXPECTED_VERSION: inputs.version ?? "",
         POLICY_REASON: inputs.reason ?? "",
+        REASON_COPY: reasonCopy,
+        REASON_PATH: reasonPathFile,
+        TMPDIR: temporary,
       },
     });
     return {
@@ -177,64 +208,97 @@ test("the chosen action runs the operator command with each input as one argumen
         .split("\n")
         .filter(Boolean)
         .map((line) => line.split("\0").filter((word) => word !== "")),
+      reasonFile: existsSync(reasonPathFile)
+        ? readFileSync(reasonPathFile, "utf8")
+        : null,
+      reasonText: existsSync(reasonCopy)
+        ? readFileSync(reasonCopy, "utf8")
+        : null,
       status: result.status,
     };
   }
   try {
     assert.deepEqual(run("show"), {
       calls: [
-        ["autonomous-sourcing:policy", "show", "--environment", "production"],
+        [
+          "--silent",
+          "autonomous-sourcing:policy",
+          "show",
+          "--environment",
+          "production",
+        ],
       ],
+      reasonFile: null,
+      reasonText: null,
       status: 0,
     });
     const actor = "00000000-0000-4000-8000-000000659002";
-    assert.deepEqual(
-      run("set", {
+    const reason = "Lower the profiles kept per company.";
+    const normal = run("set", {
+      actor,
+      changes: '{"profiles_per_company":20}',
+      reason,
+      version: "3",
+    });
+    assert.equal(normal.status, 0);
+    assert.ok(normal.reasonFile);
+    assert.deepEqual(normal.calls, [
+      [
+        "--silent",
+        "autonomous-sourcing:policy",
+        "set",
+        "--environment",
+        "production",
+        "--expected-version",
+        "3",
+        "--actor-member-id",
         actor,
-        changes: '{"profiles_per_company":20}',
-        reason: "Lower the profiles kept per company.",
-        version: "3",
-      }),
-      {
-        calls: [
-          [
-            "autonomous-sourcing:policy",
-            "set",
-            "--environment",
-            "production",
-            "--expected-version",
-            "3",
-            "--actor-member-id",
-            actor,
-            "--reason",
-            "Lower the profiles kept per company.",
-            "--changes",
-            '{"profiles_per_company":20}',
-          ],
-        ],
-        status: 0,
-      },
+        "--reason-file",
+        normal.reasonFile,
+        "--changes",
+        '{"profiles_per_company":20}',
+      ],
+    ]);
+    assert.equal(
+      normal.reasonText,
+      reason,
+      "the file holds the reason exactly",
     );
+    assert.equal(
+      normal.calls.flat().some((word) => word.includes(reason)),
+      false,
+      "no word of the command line holds the reason",
+    );
+    assert.deepEqual(readdirSync(temporary), [], "the reason file is removed");
     const hostile = [
       "$(touch pwned-reason) `touch pwned-tick` ; touch pwned-semicolon",
       '"; touch pwned-quote; "',
       "--changes {} --environment staging",
+      "two\nlines and a trailing space ",
+      "-n",
+      "%s %d\\n",
     ];
-    for (const reason of hostile) {
+    for (const hostileReason of hostile) {
       const hostileRun = run("set", {
         actor,
         changes: '{"a":"$(touch pwned-changes)"}',
-        reason,
+        reason: hostileReason,
         version: "3",
       });
       assert.equal(hostileRun.status, 0);
-      assert.deepEqual(hostileRun.calls[0]?.slice(-4), [
-        "--reason",
-        reason,
+      assert.equal(hostileRun.reasonText, hostileReason);
+      assert.deepEqual(hostileRun.calls[0]?.slice(-3), [
+        hostileRun.reasonFile,
         "--changes",
         '{"a":"$(touch pwned-changes)"}',
       ]);
-      assert.equal(hostileRun.calls[0]?.length, 12);
+      assert.equal(hostileRun.calls[0]?.length, 13);
+      assert.equal(
+        hostileRun.calls.flat().includes(hostileReason),
+        false,
+        "the reason is never a word of the command line",
+      );
+      assert.deepEqual(readdirSync(temporary), []);
     }
     for (const name of [
       "pwned-reason",
@@ -246,7 +310,11 @@ test("the chosen action runs the operator command with each input as one argumen
       assert.equal(existsSync(path.join(root, name)), false, name);
     }
     for (const action of ["", "rollback", "SHOW", "show set", "set;show"]) {
-      assert.deepEqual(run(action), { calls: [], status: 1 }, action);
+      assert.deepEqual(
+        run(action),
+        { calls: [], reasonFile: null, reasonText: null, status: 1 },
+        action,
+      );
     }
     assert.equal(
       spawnSync("bash", ["-eu", "-c", script], {
@@ -260,4 +328,24 @@ test("the chosen action runs the operator command with each input as one argumen
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+test("no line of the workflow puts the reason in a command line, and pnpm is silent", () => {
+  assert.doesNotMatch(policyWorkflow, /--reason(?!-file)/u);
+  const reasonUses = policyWorkflow
+    .split("\n")
+    .filter((line) => line.includes("POLICY_REASON"));
+  assert.deepEqual(
+    reasonUses.map((line) => line.trim()),
+    [
+      "POLICY_REASON: ${{ inputs.reason }}",
+      'printf \'%s\' "${POLICY_REASON}" > "${reason_file}"',
+    ],
+  );
+  const pnpmLines = policyWorkflow
+    .split("\n")
+    .filter((line) => /\bpnpm\b.*autonomous-sourcing:policy/u.test(line));
+  assert.equal(pnpmLines.length, 2);
+  for (const line of pnpmLines) assert.match(line, /pnpm --silent /u);
+  assert.match(policyWorkflow, /trap 'rm -f "\$\{reason_file\}"' EXIT/u);
 });
