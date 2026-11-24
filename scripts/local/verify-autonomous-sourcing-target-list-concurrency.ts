@@ -46,7 +46,11 @@ import { resolveLocalDatabaseConnectionUrl } from "../database/local-database-co
  * and against another Role's claim of the same company. It proves the races of a Member's listing day:
  * the Member door against the signals apply, the tracking pass, the record of an Exa answer and the
  * record of a news answer that lists the same company, each in both orders and each without a deadlock,
- * and two Members who read the same lock version.
+ * and two Members who read the same lock version. It proves the races of an operator's change to the
+ * autonomous sourcing settings: two sets with the same expected version, in both orders and with the
+ * same values (the second waits on the policy's advisory lock and answers a version conflict or
+ * unchanged), a set against an update of the actor's Member row in both orders, and a cycle that
+ * opens against a set (nobody waits, and the cycle pins exactly the version it read).
  * Every block is proven with pg_blocking_pids, never with a sleep.
  */
 
@@ -2988,6 +2992,9 @@ async function main() {
     await memberSetAgainstARecordedAnswer(owner, first, second, world);
     await memberSetAgainstANewsListing(owner, first, second, world);
     await twoMemberSetsWithOneLockVersion(owner, first, second, world);
+    await twoPolicySets(owner, first, second, world);
+    await policySetAgainstTheActorRow(owner, first, second, world);
+    await cycleOpenAgainstAPolicySet(owner, first, second, world);
     console.log("Autonomous sourcing target list concurrency passed.");
   } finally {
     for (const connection of [first, second, owner]) {
@@ -5570,6 +5577,411 @@ if (
   void main().catch(() => {
     console.error("Autonomous sourcing target list concurrency failed.");
     process.exitCode = 1;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// An operator's change to the autonomous sourcing settings. The set door takes the actor's Member row
+// for share, then the policy's advisory lock (which no other door takes), then the unique keys of the
+// change row and its version row. Against another set the second waits on the advisory lock and then
+// compares the version it sees. Against a Member row update the pair waits on that one row in either
+// order. Against a cycle that opens it waits for nobody and nobody for it, because the opener only
+// reads the current version and a version is immutable, so the cycle pins exactly the version it read.
+// They follow the invocation of main() because they are the newest scenarios and nothing above names
+// them, and they precede the listing day scenarios, whose body ends at the end of the file.
+// ---------------------------------------------------------------------------
+
+const setPolicySql =
+  "select outcome, version_number, policy_version_id::text as policy_version_id, changed_keys::text as changed_keys, problems, roles_over_monthly_cap from private.set_autonomous_sourcing_policy($1::uuid,$2::integer,$3::jsonb,$4::text)";
+
+/**
+ * Every change and operator version gone, leaving the one seeded version. The audit rows are
+ * append-only and stay, and no row counts them without naming a change. The lane runs only on the
+ * disposable local database, as the cleanups above it delete every snapshot there.
+ */
+async function policyCleanup(owner: Client) {
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  for (const trigger of [
+    "autonomous_sourcing_policy_changes_immutable",
+    "autonomous_sourcing_policy_changes_materialize",
+  ]) {
+    await owner.query(
+      `alter table app.autonomous_sourcing_policy_changes disable trigger ${trigger}`,
+    );
+  }
+  await owner.query(
+    "alter table app.autonomous_sourcing_policy_versions disable trigger autonomous_sourcing_policy_versions_immutable",
+  );
+  await owner.query(
+    "delete from app.autonomous_sourcing_policy_versions where origin='operator'",
+  );
+  await owner.query("delete from app.autonomous_sourcing_policy_changes");
+  await owner.query(
+    "alter table app.autonomous_sourcing_policy_versions enable trigger autonomous_sourcing_policy_versions_immutable",
+  );
+  for (const trigger of [
+    "autonomous_sourcing_policy_changes_immutable",
+    "autonomous_sourcing_policy_changes_materialize",
+  ]) {
+    await owner.query(
+      `alter table app.autonomous_sourcing_policy_changes enable trigger ${trigger}`,
+    );
+  }
+  await owner.query("commit");
+}
+
+async function policyState(owner: Client) {
+  const state = await as<{
+    audits: number;
+    changes: number;
+    current: string;
+    reasons: string;
+    versions: number;
+  }>(
+    owner,
+    "provena_migrator",
+    `select (select pg_catalog.count(*) from app.autonomous_sourcing_policy_changes)::integer as changes,
+            (select pg_catalog.count(*) from app.autonomous_sourcing_policy_versions)::integer as versions,
+            (select pg_catalog.count(*) from app.audit_events as audit_row
+              join app.autonomous_sourcing_policy_changes as change_row on change_row.id = audit_row.resource_id
+              where audit_row.action='autonomous_sourcing.policy_changed')::integer as audits,
+            (select current_policy.version_number || ':' || current_policy.profiles_per_company
+               from private.current_autonomous_sourcing_policy() as current_policy) as current,
+            coalesce((select pg_catalog.string_agg(change_row.version_number || '=' || change_row.change_reason, ',' order by change_row.version_number)
+               from app.autonomous_sourcing_policy_changes as change_row), '') as reasons`,
+  );
+  return state.rows[0];
+}
+
+async function waitsOnTheAdvisoryLock(owner: Client, pid: number) {
+  const state = await owner.query<{
+    wait_event: string | null;
+    wait_event_type: string | null;
+  }>(
+    "select wait_event_type, wait_event from pg_stat_activity where pid = $1::integer",
+    [pid],
+  );
+  assert.deepEqual(state.rows[0], {
+    wait_event: "advisory",
+    wait_event_type: "Lock",
+  });
+}
+
+/**
+ * Two sets with the same expected version, each in one transaction. The first holds the advisory lock
+ * and its new rows; the second waits on that lock, proven by pg_blocking_pids and the lock's wait event,
+ * and after the commit reads the version the first made: a set with other values is a version conflict
+ * that writes nothing, a set with the same values is unchanged. The loser's values appear nowhere, and
+ * the winner's version, audit row and reason are exact. The race is proven with the sessions in both
+ * orders.
+ */
+async function twoPolicySets(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const [firstValue, secondValue, outcome] of [
+    [20, 30, "version_conflict"],
+    [30, 20, "version_conflict"],
+    [20, 20, "unchanged"],
+  ] as const) {
+    await policyCleanup(owner);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+
+    await first.query("begin");
+    await first.query("set local role provena_migrator");
+    const held = await first.query(setPolicySql, [
+      world.first.member,
+      1,
+      JSON.stringify({ profiles_per_company: firstValue }),
+      "Lane first change.",
+    ]);
+    assert.equal(held.rows[0]?.outcome, "changed");
+    assert.equal(held.rows[0]?.version_number, 2);
+
+    await second.query("begin");
+    await second.query("set local role provena_migrator");
+    const waiting = second.query(setPolicySql, [
+      world.second.member,
+      1,
+      JSON.stringify({ profiles_per_company: secondValue }),
+      "Lane second change.",
+    ]);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await waitsOnTheAdvisoryLock(owner, waiterPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+
+    assert.deepEqual(answered.rows[0], {
+      changed_keys: outcome === "unchanged" ? "{}" : null,
+      outcome,
+      policy_version_id: held.rows[0]?.policy_version_id,
+      problems: null,
+      roles_over_monthly_cap: outcome === "unchanged" ? 0 : null,
+      version_number: 2,
+    });
+    assert.deepEqual(await policyState(owner), {
+      audits: 1,
+      changes: 1,
+      current: `2:${firstValue}`,
+      reasons: "2=Lane first change.",
+      versions: 2,
+    });
+  }
+  await policyCleanup(owner);
+  assert.deepEqual(await policyState(owner), {
+    audits: 0,
+    changes: 0,
+    current: "1:50",
+    reasons: "",
+    versions: 1,
+  });
+}
+
+/**
+ * A set against an update of the actor's Member row, in both orders. The set holds the row for share
+ * and the update waits for it; or the update holds the row and the set waits at its first lock, before
+ * it takes the advisory lock. Each wait is on that one row, the other session never waits for the
+ * advisory lock the first takes after it, and the pair ends with the change made and the update applied.
+ */
+async function policySetAgainstTheActorRow(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const setFirst of [true, false]) {
+    await policyCleanup(owner);
+    const holderPid = await backendPid(first);
+    const waiterPid = await backendPid(second);
+    const update = `update app.members set display_name='Lane operator' where id=$1::uuid`;
+    const set = [
+      world.first.member,
+      1,
+      JSON.stringify({ profiles_per_company: 20 }),
+      "Lane actor row change.",
+    ];
+
+    await first.query("begin");
+    await first.query("set local role provena_migrator");
+    const holding = setFirst
+      ? await first.query(setPolicySql, set)
+      : await first.query(update, [world.first.member]);
+    if (setFirst) assert.equal(holding.rows[0]?.outcome, "changed");
+
+    await second.query("begin");
+    await second.query("set local role provena_migrator");
+    const waiting = setFirst
+      ? second.query(update, [world.first.member])
+      : second.query(setPolicySql, set);
+    try {
+      await blockedBy(owner, waiterPid, holderPid);
+      await first.query("commit");
+    } catch (error) {
+      await first.query("rollback");
+      await waiting.catch(() => undefined);
+      throw error;
+    }
+    const answered = await waiting;
+    await second.query("commit");
+
+    if (!setFirst) assert.equal(answered.rows[0]?.outcome, "changed");
+    assert.deepEqual(await policyState(owner), {
+      audits: 1,
+      changes: 1,
+      current: "2:20",
+      reasons: "2=Lane actor row change.",
+      versions: 2,
+    });
+    const named = await as<{ display_name: string | null }>(
+      owner,
+      "provena_migrator",
+      "select display_name from app.members where id=$1::uuid",
+      [world.first.member],
+    );
+    assert.equal(named.rows[0]?.display_name, "Lane operator");
+    await as(
+      owner,
+      "provena_migrator",
+      "update app.members set display_name=null where id=$1::uuid",
+      [world.first.member],
+    );
+  }
+  await policyCleanup(owner);
+}
+
+/** A Role whose switch is on and whose approved Role Brain holds two target companies, with no cycle. */
+async function policyRole(owner: Client, world: World, label: string) {
+  const roleId = randomUUID();
+  const brain = randomUUID();
+  const version = randomUUID();
+  await owner.query("begin");
+  await owner.query("set local role provena_migrator");
+  await owner.query(
+    `insert into app.roles(id,company_id,title,status,time_zone,activated_at,created_by_member_id)
+     values($1::uuid,$2::uuid,$3,'active','UTC',pg_catalog.now(),$4::uuid)`,
+    [roleId, world.company, `Policy race ${label}`, world.first.member],
+  );
+  await owner.query(
+    "insert into app.role_brains(id,role_id) values($1::uuid,$2::uuid)",
+    [brain, roleId],
+  );
+  await owner.query(
+    `insert into app.role_brain_versions(id,role_brain_id,version_number,source,schema_version,content_checksum,section_coverage_json,created_by_member_id)
+     values($1::uuid,$2::uuid,1,'human_edit',1,$3,'{}'::jsonb,$4::uuid)`,
+    [version, brain, `policy-${label}`, world.first.member],
+  );
+  await owner.query(
+    `insert into app.role_brain_items(role_brain_version_id,stable_key,section,display_text,ordinal,origin_kind,created_by_member_id)
+     values($1::uuid,'target-1','target_company','Synthetic One',0,'human_authored',$2::uuid)`,
+    [version, world.first.member],
+  );
+  await owner.query(
+    "update app.role_brains set current_version_id=$1::uuid,latest_approved_version_id=$1::uuid where id=$2::uuid",
+    [version, brain],
+  );
+  await owner.query(
+    `insert into app.autonomous_sourcing_settings(role_id,enabled,enabled_changed_by_member_id,enabled_changed_at)
+     values($1::uuid,true,$2::uuid,pg_catalog.now())`,
+    [roleId, world.first.member],
+  );
+  await owner.query("commit");
+  return roleId;
+}
+
+const pinnedVersionSql =
+  "select policy_version_id::text as policy_version_id from app.autonomous_sourcing_cycles where id=$1::uuid";
+
+/** A cycle opened by the Member's door, as the opener's transaction sees it before it ends. */
+async function openCycle(
+  connection: Client,
+  world: World,
+  roleId: string,
+): Promise<string> {
+  await connection.query("set local role provena_web");
+  const requested = await connection.query<{
+    cycle_id: string;
+    outcome: string;
+  }>(requestCycleSql, [
+    world.first.member,
+    world.first.auth,
+    roleId,
+    randomUUID(),
+    randomUUID(),
+  ]);
+  assert.equal(requested.rows[0]?.outcome, "requested");
+  const cycleId = requested.rows[0]?.cycle_id;
+  assert.ok(cycleId);
+  return cycleId;
+}
+
+async function pinnedBy(connection: Client, cycleId: string): Promise<string> {
+  await connection.query("set local role provena_migrator");
+  const pinned = await connection.query<{ policy_version_id: string }>(
+    pinnedVersionSql,
+    [cycleId],
+  );
+  assert.ok(pinned.rows[0]);
+  return pinned.rows[0].policy_version_id;
+}
+
+const seededPolicyVersion = "a5000000-0000-4000-8000-000000000001";
+
+/**
+ * A cycle that opens against a set, with nobody waiting for anybody: the opener only reads the current
+ * version, which an uncommitted set does not show, and a version is immutable, so the set never waits
+ * for the opener either. With the set uncommitted the cycle pins the version before it; with the
+ * opener open, a set that commits meanwhile does not change the version the opener already read; and
+ * a cycle opened after the set pins the new one. The last is rolled back, because a cycle that pins a
+ * change cannot be cleaned away with the change, and the first two pin the seeded version.
+ */
+async function cycleOpenAgainstAPolicySet(
+  owner: Client,
+  first: Client,
+  second: Client,
+  world: World,
+) {
+  for (const setFirst of [true, false]) {
+    await policyCleanup(owner);
+    const roleId = await policyRole(owner, world, `open-${String(setFirst)}`);
+    const firstPid = await backendPid(first);
+    const secondPid = await backendPid(second);
+    const set = [
+      world.second.member,
+      1,
+      JSON.stringify({ profiles_per_company: 20 }),
+      "Lane cycle race change.",
+    ];
+
+    await first.query("begin");
+    await first.query("set local role provena_migrator");
+    await second.query("begin");
+    let cycleId: string;
+    let changeId: string;
+    if (setFirst) {
+      const held = await first.query(setPolicySql, set);
+      assert.equal(held.rows[0]?.outcome, "changed");
+      changeId = held.rows[0]?.policy_version_id;
+      cycleId = await openCycle(second, world, roleId);
+    } else {
+      cycleId = await openCycle(second, world, roleId);
+      const held = await first.query(setPolicySql, set);
+      assert.equal(held.rows[0]?.outcome, "changed");
+      changeId = held.rows[0]?.policy_version_id;
+    }
+    const waits = await owner.query<{ blockers: number }>(
+      "select cardinality(pg_blocking_pids(pid))::integer as blockers from pg_stat_activity where pid = any($1::integer[]) order by pid",
+      [[firstPid, secondPid]],
+    );
+    assert.deepEqual(
+      waits.rows.map((row) => row.blockers),
+      [0, 0],
+    );
+    assert.equal(await pinnedBy(second, cycleId), seededPolicyVersion);
+    await first.query("commit");
+    await second.query("commit");
+
+    assert.deepEqual(await policyState(owner), {
+      audits: 1,
+      changes: 1,
+      current: "2:20",
+      reasons: "2=Lane cycle race change.",
+      versions: 2,
+    });
+    const after = await as<{ policy_version_id: string }>(
+      owner,
+      "provena_migrator",
+      pinnedVersionSql,
+      [cycleId],
+    );
+    assert.equal(after.rows[0]?.policy_version_id, seededPolicyVersion);
+
+    const later = await policyRole(owner, world, `after-${String(setFirst)}`);
+    await second.query("begin");
+    try {
+      const laterCycle = await openCycle(second, world, later);
+      assert.equal(await pinnedBy(second, laterCycle), changeId);
+    } finally {
+      await second.query("rollback");
+    }
+  }
+  await policyCleanup(owner);
+  assert.deepEqual(await policyState(owner), {
+    audits: 0,
+    changes: 0,
+    current: "1:50",
+    reasons: "",
+    versions: 1,
   });
 }
 

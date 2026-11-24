@@ -730,3 +730,112 @@ test("the lane races a Member's listing day after the market group, each wait pr
     /delete from app\.idempotency_records where scope like 'market_company\.listed_on:%'/u,
   );
 });
+
+test("the lane races an operator's settings change last, each wait proven by who holds the lock", async () => {
+  const source = await readFile(
+    new URL(
+      "./verify-autonomous-sourcing-target-list-concurrency.ts",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const lane = source.slice(
+    source.indexOf("async function main()"),
+    source.indexOf("// The daily Exa snapshots"),
+  );
+  const scenarios = [
+    "twoPolicySets",
+    "policySetAgainstTheActorRow",
+    "cycleOpenAgainstAPolicySet",
+  ];
+  const positions = scenarios.map((name) => lane.indexOf(`await ${name}(`));
+  assert.ok(positions.every((position) => position > -1));
+  assert.deepEqual(
+    positions,
+    [...positions].sort((left, right) => left - right),
+    "the three settings scenarios run in the order the lane names them",
+  );
+  assert.ok(
+    lane.indexOf("await twoMemberSetsWithOneLockVersion(") < positions[0]!,
+    "after the last listing scenario",
+  );
+  // They follow the invocation of main() and precede the listing scenarios, whose last body ends
+  // the file, so no earlier test's slice takes them in.
+  const start = source.indexOf(
+    "// An operator's change to the autonomous sourcing settings.",
+  );
+  const end = source.indexOf("// A Member's listing day of a market company.");
+  assert.ok(source.indexOf("process.argv[1]") < start);
+  assert.ok(start < end);
+  const section = source.slice(start, end);
+  const bodyOf = (name: string, index: number) =>
+    section.slice(
+      section.indexOf(`async function ${name}(`),
+      scenarios[index + 1] === undefined
+        ? undefined
+        : section.indexOf(`async function ${scenarios[index + 1]}(`),
+    );
+  const two = bodyOf("twoPolicySets", 0);
+  assert.equal(two.match(/await blockedBy\(owner,/gu)?.length, 1);
+  assert.match(two, /await waitsOnTheAdvisoryLock\(owner, waiterPid\);/u);
+  assert.match(
+    two,
+    /\[20, 30, "version_conflict"\],\n\s+\[30, 20, "version_conflict"\],\n\s+\[20, 20, "unchanged"\],/u,
+    "both orders conflict and identical values are unchanged",
+  );
+  assert.match(
+    two,
+    /audits: 1,\n\s+changes: 1,\n\s+current: `2:\$\{firstValue\}`/u,
+  );
+  const actor = bodyOf("policySetAgainstTheActorRow", 1);
+  assert.equal(actor.match(/await blockedBy\(owner,/gu)?.length, 1);
+  assert.match(actor, /for \(const setFirst of \[true, false\]\)/u);
+  const opener = bodyOf("cycleOpenAgainstAPolicySet", 2);
+  assert.doesNotMatch(opener, /await blockedBy\(owner,/u, "nobody waits");
+  assert.match(opener, /for \(const setFirst of \[true, false\]\)/u);
+  assert.match(
+    opener,
+    /waits\.rows\.map\(\(row\) => row\.blockers\),\n\s+\[0, 0\],/u,
+    "neither the opener nor the set waits for the other",
+  );
+  assert.match(
+    opener,
+    /assert\.equal\(await pinnedBy\(second, cycleId\), seededPolicyVersion\);/u,
+  );
+  assert.match(
+    opener,
+    /assert\.equal\(await pinnedBy\(second, laterCycle\), changeId\);/u,
+  );
+  assert.match(
+    opener,
+    /await second\.query\("rollback"\);/u,
+    "the cycle that pins a change is rolled back",
+  );
+  for (const [index, name] of scenarios.entries()) {
+    const body = bodyOf(name, index);
+    assert.doesNotMatch(body, /setTimeout/u, `${name} never sleeps`);
+    assert.match(body, /await policyCleanup\(owner\);/u);
+  }
+  // The lane leaves the one seeded version, and the immutability and mirror triggers come back.
+  const cleanup = source.slice(
+    source.indexOf("async function policyCleanup("),
+    source.indexOf("async function policyState("),
+  );
+  assert.equal(cleanup.match(/ disable trigger /gu)?.length, 2);
+  assert.equal(cleanup.match(/ enable trigger /gu)?.length, 2);
+  for (const trigger of [
+    "autonomous_sourcing_policy_changes_immutable",
+    "autonomous_sourcing_policy_changes_materialize",
+    "autonomous_sourcing_policy_versions_immutable",
+  ]) {
+    assert.equal(
+      cleanup.split(trigger).length - 1,
+      2,
+      `${trigger} is disabled and enabled again`,
+    );
+  }
+  assert.ok(
+    cleanup.indexOf("delete from app.autonomous_sourcing_policy_versions") <
+      cleanup.indexOf("delete from app.autonomous_sourcing_policy_changes"),
+  );
+});
