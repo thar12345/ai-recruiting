@@ -1041,17 +1041,44 @@ describe("schema compatibility", () => {
     // revision, which is also the head, so an older database fails the web build's readiness and
     // not a Member's page. There is no new migration: the head, the worker minimum (no worker
     // calls the read) and the ledger floor (no object an older build uses changes) stay.
-    expect(MAX_SCHEMA_REVISION).toBe("20261124072003");
-    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261124072003");
+    // The review metrics add one web read and one helper that no runtime role can run, and no
+    // table, column, constraint or existing function is touched, so nothing is dropped, renamed,
+    // re-signed or tightened for a deployed writer and no existing read gains a key: the ledger
+    // floor stays. No worker calls the read, so the worker minimum stays. The Role Metrics tab
+    // and the cross-Role page call the read and decode it by exact keys, so the web minimum
+    // moves to the revision that adds it, which is also the head: an older database fails the
+    // web build's readiness and not a Member's page.
+    expect(MAX_SCHEMA_REVISION).toBe("20261124163534");
+    expect(WEB_MIN_SCHEMA_REVISION).toBe("20261124163534");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");
     expect(MINIMUM_RUNTIME_SCHEMA_REVISION).toBe("20261117030958");
   });
   it("refuses a web build against a database that lacks the settings read's last key", () => {
     // The panel's exact-key decoder needs low_approval_cycle_count, which the remaining limits
-    // revision added to the settings document the web read returns.
+    // revision added to the settings document the web read returns. The web minimum has moved
+    // on since, so the revision this decoder needs is named here.
+    const settingsReadRevision = "20261124072003";
     for (const [currentRevision, status] of [
       ["20261124031110", "incompatible"],
       ["20261124072003", "compatible"],
+    ] as const) {
+      expect(
+        evaluateSchemaCompatibility(
+          {
+            currentRevision,
+            minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+          },
+          settingsReadRevision,
+        ).status,
+      ).toBe(status);
+    }
+  });
+  it("refuses a web build against a database that lacks the review metrics door", () => {
+    // The Metrics pages call the door the review metrics revision added and decode its document
+    // by exact keys.
+    for (const [currentRevision, status] of [
+      ["20261124072003", "incompatible"],
+      ["20261124163534", "compatible"],
     ] as const) {
       expect(
         evaluateSchemaCompatibility(
@@ -1063,6 +1090,17 @@ describe("schema compatibility", () => {
         ).status,
       ).toBe(status);
     }
+  });
+  it("keeps a worker at the market news minimum compatible with the review metrics head", () => {
+    expect(
+      evaluateSchemaCompatibility(
+        {
+          currentRevision: MAX_SCHEMA_REVISION,
+          minimumRuntimeRevision: MINIMUM_RUNTIME_SCHEMA_REVISION,
+        },
+        WORKER_MIN_SCHEMA_REVISION,
+      ).status,
+    ).toBe("compatible");
   });
   it("rejects pre-native workers and accepts unchanged web storage reads", () => {
     expect(MAX_SCHEMA_REVISION > "20261018075038").toBe(true);
