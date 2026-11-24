@@ -5350,7 +5350,7 @@
           "title": "Autonomous sourcing paused itself",
           "reasons": {
             "queue_full": "{count, number} results are waiting for a decision, more than the limit of {limit, number}. Decide some to bring the queue back under it, or resume to let one more cycle run first.",
-            "low_approval": "The last two cycles had almost no approvals, so the engine stopped searching. Resume to try two more cycles, or improve the Role Brain and the company list first.",
+            "low_approval": "The latest cycles had almost no approvals, so the engine stopped searching. Resume to try more cycles, or improve the Role Brain and the company list first.",
             "targets_exhausted": "Every company on the list has been searched, dropped or removed. Add or pin a company on the Companies page, or approve a Role Brain that names new ones. It resumes by itself.",
             "monthly_cap_reached": "This Role reached its monthly spending limit. It resumes by itself on {date} (UTC), when the new month starts.",
             "role_inactive": "This Role isn't active, so nothing runs. It resumes by itself when the Role is active again.",

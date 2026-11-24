@@ -32,6 +32,8 @@ export type AutonomousSourcingAdvanceKind =
   | "queueFull"
   /** Paused because its Role Brain is not approved, which only an approval clears. */
   | "brain"
+  /** Paused as low_approval, which a Member can resume, over a cycle that is fully decided. */
+  | "lowApproval"
   /** An ended cycle and nine decisions since: one short of a batch. */
   | "runNow"
   /** An ended cycle of 100 results with 79 decided. */
@@ -182,6 +184,7 @@ export async function createAutonomousSourcingAdvanceRole(
       return brainRole;
     }
     const shapes = {
+      lowApproval: ["Advance Low Approval Role", 20, 20],
       queueFull: ["Advance Queue Full Role", 151, 0],
       runNow: ["Advance Run Now Role", 12, 9],
       waiting: ["Advance Waiting Role", 100, 79],
@@ -192,6 +195,9 @@ export async function createAutonomousSourcingAdvanceRole(
     await insertPeople(owner, memberId, created.roleId, label, total, decided);
     if (kind === "queueFull") {
       await storePause(owner, created.roleId, "queue_full");
+    }
+    if (kind === "lowApproval") {
+      await storePause(owner, created.roleId, "low_approval");
     }
     return created;
   });

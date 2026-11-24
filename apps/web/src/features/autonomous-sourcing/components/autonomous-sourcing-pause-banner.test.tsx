@@ -76,7 +76,7 @@ describe("AutonomousSourcingPauseBanner", () => {
 
   it.each([
     ["queue_full", true, "151 results are waiting"],
-    ["low_approval", true, "The last two cycles had almost no approvals"],
+    ["low_approval", true, "The latest cycles had almost no approvals"],
     ["targets_exhausted", false, "Every company on the list has been searched"],
     [
       "monthly_cap_reached",
@@ -117,6 +117,24 @@ describe("AutonomousSourcingPauseBanner", () => {
         "This Role reached its monthly spending limit. It resumes by itself on February 1, 2026 (UTC), when the new month starts.",
       ),
     ).toBeVisible();
+  });
+
+  it("names no number of cycles for the approval pause, because an operator sets how many it takes", () => {
+    renderWithIntl(
+      <AutonomousSourcingPauseBanner
+        advance={paused("low_approval", true)}
+        roleId={roleId}
+      />,
+    );
+
+    expect(
+      screen.getByRole("region", { name: copy.title }).textContent,
+    ).not.toMatch(
+      /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+(?:more\s+)?cycles?\b/iu,
+    );
+    expect(copy.reasons.low_approval).toBe(
+      "The latest cycles had almost no approvals, so the engine stopped searching. Resume to try more cycles, or improve the Role Brain and the company list first.",
+    );
   });
 
   it("links the Resume button to the reason it lifts", () => {

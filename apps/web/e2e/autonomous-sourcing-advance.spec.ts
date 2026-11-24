@@ -152,6 +152,39 @@ test.describe("the pause notice and the next cycle", () => {
     expect(evidence.auditActions).toEqual([]);
   });
 
+  for (const width of [320, 390, 1280]) {
+    test(`says the approval pause without a number of cycles at ${width}px with no accessibility violations`, async ({
+      advanceRole,
+      page,
+    }, testInfo) => {
+      const target = await advanceRole("lowApproval");
+      await page.setViewportSize({ width, height: 800 });
+      await openRole(page, target);
+
+      const notice = banner(page);
+      await expect(notice).toBeVisible();
+      await expect(
+        notice.getByText(role.pause.reasons.low_approval),
+      ).toBeVisible();
+      await expect(resumeButton(page)).toHaveAccessibleDescription(
+        role.pause.reasons.low_approval,
+      );
+      await expectFitsViewport(page);
+      await testInfo.attach(
+        `autonomous-sourcing-low-approval-notice-${width}`,
+        {
+          body: await page.screenshot(),
+          contentType: "image/png",
+        },
+      );
+      await expectNoAccessibilityViolations({
+        attachmentName: `autonomous-sourcing-low-approval-notice-${width}-accessibility`,
+        page,
+        testInfo,
+      });
+    });
+  }
+
   test("Run next cycle now is refused before ten decisions and starts at ten", async ({
     advanceRole,
     page,
