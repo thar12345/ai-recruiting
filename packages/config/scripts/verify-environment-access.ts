@@ -458,6 +458,10 @@ const ALLOWED_PROCESS_MEMBERS = new Map<string, ReadonlySet<string>>([
   ["scripts/members/bootstrap.ts", new Set(["argv", "exitCode"])],
   ["scripts/members/chat-pilot.ts", new Set(["argv", "exitCode"])],
   ["scripts/members/chat-rollout.ts", new Set(["argv", "exitCode"])],
+  [
+    "scripts/operators/autonomous-sourcing-policy.ts",
+    new Set(["argv", "exitCode"]),
+  ],
   ["scripts/database/sourcing-row-counts.ts", new Set(["argv", "exitCode"])],
   [
     "scripts/outreach/admit-staging-ready-pool.ts",
