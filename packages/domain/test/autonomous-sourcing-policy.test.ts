@@ -135,29 +135,35 @@ describe("autonomous sourcing policy catalogue", () => {
     ).toMatchObject({ minimum: 1, maximum: 1000 });
   });
 
-  it("limits the learning lines and examples to what the active learning prompt's schema accepts, and keeps their defaults", () => {
+  it("limits the learning examples to what the active learning prompt's schema accepts, and lets the whole list of lines reach 50", () => {
     expect(
       findAutonomousSourcingPolicySetting("learning_lines_max"),
-    ).toMatchObject({ default: 15, minimum: 1, maximum: 15 });
+    ).toMatchObject({ default: 15, minimum: 1, maximum: 50 });
     expect(
       findAutonomousSourcingPolicySetting("learning_examples_max"),
     ).toMatchObject({ default: 10, minimum: 0, maximum: 10 });
     expect(
       checkAutonomousSourcingPolicySettings(
-        withChanges({ learning_lines_max: 16, learning_examples_max: 11 }),
+        withChanges({ learning_lines_max: 50, learning_examples_max: 11 }),
+      ),
+    ).toEqual([
+      {
+        setting: "learning_examples_max",
+        code: "above_maximum",
+        minimum: 0,
+        maximum: 10,
+      },
+    ]);
+    expect(
+      checkAutonomousSourcingPolicySettings(
+        withChanges({ learning_lines_max: 51 }),
       ),
     ).toEqual([
       {
         setting: "learning_lines_max",
         code: "above_maximum",
         minimum: 1,
-        maximum: 15,
-      },
-      {
-        setting: "learning_examples_max",
-        code: "above_maximum",
-        minimum: 0,
-        maximum: 10,
+        maximum: 50,
       },
     ]);
   });

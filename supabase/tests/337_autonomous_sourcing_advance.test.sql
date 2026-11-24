@@ -6,7 +6,7 @@
 -- start one sooner after a batch of decisions. A full queue and low approval can be lifted
 -- with Resume, which covers the cycles already seen and never the next ones.
 begin;
-select plan(260);
+select plan(263);
 
 create temporary table advance_doors (signature text primary key, runtime_role text) on commit drop;
 insert into advance_doors (signature, runtime_role) values
@@ -2282,6 +2282,33 @@ select is(pg_temp.pause_of(91), 'low_approval:1', 'and stores the reason');
 select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.autonomous_sourcing_policy_versions
     where low_approval_cycle_count not between 1 and 10$q$), '0',
   'every version holds a count the column''s check allows');
+
+-- The largest count, through the real advance state: a fifth version counts ten, and a Role that has ended
+-- nine low cycles in a row is not paused, and one that has ended ten is.
+select pg_temp.x(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (id, version_number,
+    base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
+  select %L, 5, 4, private.autonomous_sourcing_policy_settings(base_row) || '{"low_approval_cycle_count": 10}'::jsonb,
+    array['low_approval_cycle_count'], 'PRO-659 synthetic', %L
+  from app.autonomous_sourcing_policy_versions as base_row where base_row.version_number = 4$q$,
+  pg_temp.tid(9004), pg_temp.tid(11)));
+create function pg_temp.low_cycle(p_role integer, p_label text) returns void language plpgsql as $function$
+begin
+  perform pg_temp.sw(p_role);
+  perform pg_temp.prep_cycle(p_role, pg_temp.cyc(p_role));
+  perform pg_temp.end_builds(p_role);
+  perform pg_temp.bulk(p_role, p_label, 10, 10);
+  perform pg_temp.end_cycle(p_role, 10);
+end
+$function$;
+grant execute on function pg_temp.low_cycle(integer, text) to public;
+select pg_temp.new_role(92);
+select pg_temp.low_cycle(92, 'c' || n::text) from pg_catalog.generate_series(1, 9) as series(n);
+select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.autonomous_sourcing_cycles
+    where role_id = '00000000-0000-4000-8000-000003379200' and status = 'completed'$q$), '9',
+  'the Role has ended nine low cycles');
+select is(pg_temp.adv(92), 'starting:-:-:threshold', 'nine low cycles do not pause a Role while the policy counts ten');
+select pg_temp.low_cycle(92, 'c10');
+select is(pg_temp.adv(92), 'paused:low_approval:-:-', 'the tenth does');
 
 select * from finish();
 rollback;

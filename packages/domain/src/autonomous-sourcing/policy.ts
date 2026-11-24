@@ -17,8 +17,8 @@ import {
  *
  * Money is in millionths of a US dollar. A limit is narrower than the column's check only where the
  * engine cannot use more: a search keeps at most 100 profiles, the active learning prompt's output
- * schema accepts at most 15 lines and 10 examples, and the money ceilings bound what one mistyped number
- * can authorise.
+ * schema accepts at most 10 examples (the lines setting caps a Role's whole list, so it keeps 50), and
+ * the money ceilings bound what one mistyped number can authorise.
  */
 
 export const autonomousSourcingPolicyGroups = [
@@ -170,7 +170,7 @@ export const autonomousSourcingPolicySettings: readonly AutonomousSourcingPolicy
       "count",
       15,
       1,
-      15,
+      50,
       "learning",
       "at_once",
       "PRO-646",

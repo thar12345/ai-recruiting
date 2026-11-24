@@ -16,18 +16,25 @@ set search_path = '';
 --    mirror trigger fills a key the snapshot lacks from the seeded version, and the change table's
 --    check accepts a snapshot that lacks a setting.
 --
--- 2. The operator limits of learning_lines_max and learning_examples_max are lowered to 15 and 10, the
---    number of lines and examples the active learning prompt's output schema accepts
---    (autonomous_sourcing_learning v1, maxItems 15 and 10). A larger setting could never take effect,
---    so the door now refuses it with its limit. The columns' own checks stay at 1-50 and 0-50, and the
---    defaults stay at 15 and 10. This narrows a limit, so the reliance check below refuses the
---    migration when any stored version or change row holds a larger value, and nothing is rewritten.
+-- 2. The operator limit of learning_examples_max is lowered to 10, the number of examples the active
+--    learning prompt's output schema accepts (autonomous_sourcing_learning v1, maxItems 10). Examples
+--    come only from the agent, so a larger setting could never take effect, and the door now refuses it
+--    with its limit. The column's own check stays at 0-50 and the default stays at 10. This narrows a
+--    limit, so the reliance check below refuses the migration when any stored version or change row
+--    holds a larger value, and nothing is rewritten.
+--    learning_lines_max keeps its limit of 50: it caps a Role's whole list, the Members' lines and the
+--    agent's together (the edit door and the completion door both compare the list with it). Only the
+--    agent's share of one run is held to 15 by the schema, as min(setting - Members' lines, 15).
 --
 -- The 3-citation minimum of a learning line stays a constant (the same prompt tells the agent "at least
 -- three decisions"), so it is not a setting here.
 --
 -- Locks: no door is added and none takes a new lock. advance_state is a stable read that already reads
--- the current policy row; it reads one more column of it. The limits function is immutable.
+-- the current policy row; it reads one more column of it. The limits function is immutable. This
+-- migration takes the set door's advisory lock before it checks the stored values, so a set cannot
+-- commit a value between the check and the limits being replaced. The set door takes the Member row for
+-- share and then that lock and reads no policy table before it; the migration takes only that lock and
+-- then the table lock of its own alter, so the two cannot wait on each other in a circle.
 
 -- ---------------------------------------------------------------------------
 -- 0. Reliance check
@@ -37,6 +44,9 @@ do $check$
 declare
   column_total integer;
 begin
+  -- The set door's own key (private.set_autonomous_sourcing_policy), held to the end of this migration.
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('autonomous-sourcing-policy', 0));
   if pg_catalog.to_regclass('app.autonomous_sourcing_policy_versions') is null
     or pg_catalog.to_regclass('app.autonomous_sourcing_policy_changes') is null
     or pg_catalog.to_regclass('app.schema_revisions') is null
@@ -74,13 +84,12 @@ begin
   -- version above the new maximum would be one no door could write.
   if exists (
       select 1 from app.autonomous_sourcing_policy_versions as policy_row
-      where policy_row.learning_lines_max > 15 or policy_row.learning_examples_max > 10)
+      where policy_row.learning_examples_max > 10)
     or exists (
       select 1 from app.autonomous_sourcing_policy_changes as change_row
-      where (change_row.settings_json ->> 'learning_lines_max')::numeric > 15
-        or (change_row.settings_json ->> 'learning_examples_max')::numeric > 10)
+      where (change_row.settings_json ->> 'learning_examples_max')::numeric > 10)
   then
-    raise exception 'A stored policy version or change holds more learning lines or examples than the new limits allow.';
+    raise exception 'A stored policy version or change holds more learning examples than the new limit allows.';
   end if;
 end
 $check$;
@@ -118,7 +127,7 @@ as $function$
     (4, 'companies_per_cycle', 'integer', 1, 50),
     (5, 'reject_sample_percent', 'integer', 0, 100),
     (6, 'reject_sample_max', 'integer', 0, 50),
-    (7, 'learning_lines_max', 'integer', 1, 15),
+    (7, 'learning_lines_max', 'integer', 1, 50),
     (8, 'learning_examples_max', 'integer', 0, 10),
     (9, 'decision_batch_min', 'integer', 1, 100),
     (10, 'cycle_decided_percent', 'integer', 1, 100),
@@ -216,7 +225,7 @@ $patch$;
 -- ---------------------------------------------------------------------------
 
 comment on function private.autonomous_sourcing_policy_limits() is
-  'PRO-659. The inclusive limits of every setting an operator may change, in the column order of app.autonomous_sourcing_policy_versions: the setting, its kind (integer or rules) and its minimum and maximum, null for the rules document. The domain''s autonomousSourcingPolicySettings holds the same table. The table check of app.autonomous_sourcing_policy_changes reads it, and a restore checks every row again, so raising a minimum or lowering a maximum needs a migration that first deals with the change rows already written (and the version rows they mirror), or an older backup would no longer restore; the one that lowered the learning lines and examples refuses to run when a stored value is above the new maximum. Widening a limit is safe. learning_lines_max and learning_examples_max stop at 15 and 10 because the active learning prompt''s output schema accepts no more. Helper, granted to no runtime.';
+  'PRO-659. The inclusive limits of every setting an operator may change, in the column order of app.autonomous_sourcing_policy_versions: the setting, its kind (integer or rules) and its minimum and maximum, null for the rules document. The domain''s autonomousSourcingPolicySettings holds the same table. The table check of app.autonomous_sourcing_policy_changes reads it, and a restore checks every row again, so raising a minimum or lowering a maximum needs a migration that first deals with the change rows already written (and the version rows they mirror), or an older backup would no longer restore; the one that lowered the learning examples refuses to run when a stored value is above the new maximum. Widening a limit is safe. learning_examples_max stops at 10 because the active learning prompt''s output schema accepts no more examples. learning_lines_max keeps 50: it caps a Role''s whole list, Members'' lines and the agent''s, and only the agent''s share of a run is held to 15 by the schema. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_advance_state(uuid) is
   'PRO-649, PRO-659. What the engine would do for a Role now: not_enabled, paused with the first pause condition that holds, one of six waits, or starting with the trigger a cycle would carry; the stored pause whose cause has gone; the newest ended cycle since the switch with its waiting and decided counts; the results waiting for a decision over all cycles; the decisions since the last cycle; and why Run next cycle now would be refused. A cycle or target list build in flight is waited for before any pause is read. The low approval pause counts the newest ended cycles, as many as low_approval_cycle_count of the current policy version says (two by default). The cron reads it under the Role''s locks and the Role page without them. Helper, granted to no runtime.';
 
@@ -240,7 +249,7 @@ begin
     or not exists (
       select 1 from private.autonomous_sourcing_policy_limits() as limits
       where limits.setting_key = 'learning_lines_max'
-        and limits.minimum = 1 and limits.maximum = 15)
+        and limits.minimum = 1 and limits.maximum = 50)
     or not exists (
       select 1 from private.autonomous_sourcing_policy_limits() as limits
       where limits.setting_key = 'learning_examples_max'

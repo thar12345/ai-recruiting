@@ -1,7 +1,7 @@
 -- PRO-659. The remaining limits of the autonomous sourcing settings: low_approval_cycle_count, the number of
 -- newest ended cycles that must all be low approval before the sweep pauses a Role, and the lower operator
--- limits of the learning lines and examples, which the active learning prompt's output schema holds to 15 and
--- 10. The sweep's own scenarios (a policy that counts one cycle and one that counts three) are in suite 337,
+-- limit of the learning examples, which the active learning prompt's output schema holds to 10 (the lines
+-- setting caps a Role's whole list and keeps 50). The sweep's own scenarios (a policy that counts one cycle and one that counts three) are in suite 337,
 -- beside the helpers that build a Role's cycles. This suite proves the column, the limits and their refusal
 -- codes, the door, and that a change row written before the column existed still restores.
 --
@@ -170,7 +170,7 @@ select is(pg_temp.q($q$select pg_catalog.string_agg(limits.setting_key || ':' ||
   from private.autonomous_sourcing_policy_limits() as limits$q$),
   'cycle_cap_micro_usd:1000000:1000000000,monthly_role_cap_micro_usd:1000000:10000000000,'
   || 'profiles_per_company:1:100,companies_per_cycle:1:50,reject_sample_percent:0:100,'
-  || 'reject_sample_max:0:50,learning_lines_max:1:15,learning_examples_max:0:10,'
+  || 'reject_sample_max:0:50,learning_lines_max:1:50,learning_examples_max:0:10,'
   || 'decision_batch_min:1:100,cycle_decided_percent:1:100,learning_decisions_max:10:500,'
   || 'company_drop_min_decisions:1:1000,company_drop_max_approval_percent:0:100,'
   || 'persona_rewrite_min_rejects:1:1000,persona_rewrite_share_percent:1:100,'
@@ -185,7 +185,7 @@ select is(pg_temp.q($q$select pg_catalog.string_agg(limits.setting_key || ':' ||
   || 'market_news_confirmations_per_task:0:20,market_targets_per_cycle:0:50,market_targets_max:0:500,'
   || 'market_fit_min_headcount:1:10000000,market_fit_headcount_max_age_days:1:365,'
   || 'low_approval_cycle_count:1:10',
-  'the 37 limits are the 36 there were, with the learning lines and examples lowered to 15 and 10, and the cycle count from 1 to 10');
+  'the 37 limits are the 36 there were, with the learning examples lowered to 10, the learning lines left at 50, and the cycle count from 1 to 10');
 select is(pg_temp.q($q$select pg_catalog.string_agg(limits.ordinal::text, ',' order by limits.ordinal)
   from private.autonomous_sourcing_policy_limits() as limits where limits.setting_key = 'low_approval_cycle_count'$q$),
   '37', 'the new setting is the last, in the table''s column order');
@@ -231,14 +231,15 @@ select is((select pg_catalog.obj_description(
 -- ---------------------------------------------------------------------------
 
 select is(pg_temp.problems(pg_temp.over('{}')), 'none', 'the seeded settings have no problem');
-select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 16}')),
-  'learning_lines_max:above_maximum:1:15', 'sixteen learning lines are above the 15 the prompt''s schema accepts');
-select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 15}')), 'none', 'fifteen are accepted');
+select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 51}')),
+  'learning_lines_max:above_maximum:1:50', 'fifty-one learning lines are above the 50 a Role''s whole list may hold');
+select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 50}')), 'none',
+  'fifty are accepted, the Members'' lines and the agent''s together');
+select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 30}')), 'none',
+  'so is 30, above the 15 lines the schema accepts from the agent in one run');
 select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 1}')), 'none', 'and so is one');
 select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 0}')),
-  'learning_lines_max:below_minimum:1:15', 'none is below the minimum');
-select is(pg_temp.problems(pg_temp.over('{"learning_lines_max": 50}')),
-  'learning_lines_max:above_maximum:1:15', 'and 50, which the column''s own check still allows, is refused too');
+  'learning_lines_max:below_minimum:1:50', 'none is below the minimum');
 select is(pg_temp.problems(pg_temp.over('{"learning_examples_max": 11}')),
   'learning_examples_max:above_maximum:0:10', 'eleven examples are above the 10 the schema accepts');
 select is(pg_temp.problems(pg_temp.over('{"learning_examples_max": 10}')), 'none', 'ten are accepted');
@@ -271,9 +272,9 @@ select is(pg_temp.problems(pg_temp.q($q$select (private.autonomous_sourcing_poli
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_versions
     select version_row.* from app.autonomous_sourcing_policy_versions as base_row
     cross join lateral pg_catalog.jsonb_populate_record(base_row, pg_catalog.to_jsonb(base_row)
-      || pg_catalog.jsonb_build_object('learning_lines_max', 50, 'id', %L::uuid, 'version_number', 99))
+      || pg_catalog.jsonb_build_object('learning_examples_max', 50, 'id', %L::uuid, 'version_number', 99))
       as version_row where base_row.version_number = 1$q$, pg_temp.tid(801))), 'ok',
-  'the column''s own check still allows 50 learning lines, so no stored row is narrowed');
+  'the column''s own check still allows 50 learning examples, so no stored row is narrowed');
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_versions
     select version_row.* from app.autonomous_sourcing_policy_versions as base_row
     cross join lateral pg_catalog.jsonb_populate_record(base_row, pg_catalog.to_jsonb(base_row)
@@ -289,10 +290,10 @@ select is(pg_temp.trap(pg_catalog.format($q$insert into app.autonomous_sourcing_
   'autonomous_sourcing_policy_versions_low_approval_count_check', 'and 0');
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (
       id, version_number, base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
-    values (%L, 2, 1, %L::jsonb, '{learning_lines_max}', 'Too many lines.', %L)$q$,
-    pg_temp.tid(804), pg_temp.over('{"learning_lines_max": 16}'), pg_temp.tid(11))),
+    values (%L, 2, 1, %L::jsonb, '{learning_examples_max}', 'Too many examples.', %L)$q$,
+    pg_temp.tid(804), pg_temp.over('{"learning_examples_max": 11}'), pg_temp.tid(11))),
   'autonomous_sourcing_policy_changes_settings_check',
-  'a change row with 16 learning lines is refused by the change table, which a restore checks again');
+  'a change row with 11 learning examples is refused by the change table, which a restore checks again');
 select is(pg_temp.trap(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (
       id, version_number, base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
     values (%L, 2, 1, %L::jsonb, '{low_approval_cycle_count}', 'Too many cycles.', %L)$q$,
@@ -418,9 +419,9 @@ select is(pg_temp.q($q$select (audit_row.before_json #>> '{settings,low_approval
   'the audit row holds the count before and after, and no other setting');
 select is(pg_temp.door(1, '{"low_approval_cycle_count": 3}', 'Again.'), 'unchanged|2|{}|0|-',
   'the same count again is unchanged');
-select is(pg_temp.door(2, '{"learning_lines_max": 16}', 'Too many lines.'),
-  'invalid_request|-|-|-|[{"code": "above_maximum", "maximum": 15, "minimum": 1, "setting": "learning_lines_max"}]',
-  'the door refuses 16 learning lines and names the limit');
+select is(pg_temp.door(2, '{"learning_lines_max": 51}', 'Too many lines.'),
+  'invalid_request|-|-|-|[{"code": "above_maximum", "maximum": 50, "minimum": 1, "setting": "learning_lines_max"}]',
+  'the door refuses 51 learning lines and names the limit of 50');
 select is(pg_temp.door(2, '{"learning_examples_max": 11}', 'Too many examples.'),
   'invalid_request|-|-|-|[{"code": "above_maximum", "maximum": 10, "minimum": 0, "setting": "learning_examples_max"}]',
   'and 11 examples');
