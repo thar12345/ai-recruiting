@@ -72,7 +72,7 @@ is gone is cleared with one `autonomous_sourcing.unpaused` row.
 | 3          | `monthly_cap_reached`     | UTC month spend, what is in flight and one lookup price are over the Role's cap. A cap below the spend reads as reached.            | The month turns, or the cap is raised.       | No     |
 | 4          | `targets_exhausted`       | No queued company, none still to look up, no market company a cycle could add and no approved Role Brain company no cycle has read. | A company is queued, pinned, or approved in. | No     |
 | 5          | `queue_full`              | More results wait for a decision than `pause_queue_undecided_max`, over every cycle of the Role.                                    | The queue is back at the limit.              | Yes    |
-| 6          | `low_approval`            | The two newest counted ended cycles are both low approval.                                                                          | One of them stops being low approval.        | Yes    |
+| 6          | `low_approval`            | The `low_approval_cycle_count` newest counted ended cycles, two by default, are all low approval.                                   | One of them stops being low approval.        | Yes    |
 
 The cap door `private.set_autonomous_sourcing_monthly_cap` applies this same decision after it
 writes a Member's cap, under the switch's locks: a cap below the month's spend writes
@@ -83,7 +83,10 @@ of the audit row. It opens no cycle and leaves the Resume mark alone. See
 A cycle is low approval when it queued nobody, or it has at least
 `pause_low_approval_min_decisions` current non-sample decisions and fewer than
 `pause_low_approval_max_percent` percent are approvals. The sample is left out because it
-measures the judge. Only cycles created since the switch was last turned on count.
+measures the judge. Only cycles created since the switch was last turned on count, and a
+Role with fewer counted cycles than `low_approval_cycle_count` is never paused for approval. The
+sweep reads the count from the policy version in force, as it reads the other thresholds, so a
+change counts from the next visit.
 
 This rule is not the per-company drop. `company_drop_min_decisions` and
 `company_drop_max_approval_percent` take one company off the list in the persona plan, see
@@ -180,6 +183,7 @@ is unavailable, never an empty page.
 | `pause_queue_undecided_max`        | 150     | Waiting results above which the Role pauses.                      |
 | `pause_low_approval_max_percent`   | 5       | A cycle is low approval under this share of approvals.            |
 | `pause_low_approval_min_decisions` | 10      | Non-sample decisions a cycle needs before it can be low approval. |
+| `low_approval_cycle_count`         | 2       | Newest counted cycles, in a row, that must all be low approval.   |
 
 The first two belong to the learning trigger and are read by the sweep too.
 
@@ -190,7 +194,8 @@ The first two belong to the learning trigger and are read by the sweep too.
 - A pause is written only when the reason changes, and every change moves `lock_version`,
   so a Resume that read the page before it is refused as `state_conflict`.
 - A Role is never paused while a cycle or a build is in flight.
-- A Member's Resume covers the cycles already ended and never the next ones.
+- A Member's Resume covers the cycles already ended and never the next ones, so a Role needs
+  `low_approval_cycle_count` new low cycles to pause for approval again.
 
 ## Known gaps
 

@@ -21,6 +21,7 @@ An operator changes the autonomous sourcing engine's tuning numbers without a re
 | Workflow     | `.github/workflows/autonomous-sourcing-policy-production.yml`                      |
 | Local trial  | `scripts/local/autonomous-sourcing-trial.ts` writes its caps through the same door |
 | Catalogue    | `scripts/database/autonomous-sourcing-policy-catalogue.test.ts`                    |
+| Literal test | `scripts/architecture/autonomous-sourcing-policy-literals.test.ts`                 |
 | Restore test | `scripts/backup/autonomous-sourcing-policy-recovery-fixture.ts`                    |
 
 ## Data
@@ -65,7 +66,7 @@ Lock order: the actor's Member row for share, the advisory lock, then the unique
 
 Each setting has an inclusive minimum and maximum. `private.autonomous_sourcing_policy_limits` and `autonomousSourcingPolicySettings` in the domain file hold the same table, and the catalogue test fails when a limit differs or lies outside the column's own check. A number is a whole number written without a fraction or exponent. Money is in millionths of a US dollar.
 
-The change table's check reads the same limits, and a restore checks every stored row again. Widening a limit is safe. Narrowing one needs a migration that first handles the change rows already written and the version rows they mirror, or an older backup no longer restores.
+The change table's check reads the same limits, and a restore checks every stored row again. Widening a limit is safe. Narrowing one needs a migration that first handles the change rows already written and the version rows they mirror, or an older backup no longer restores. The migration that limited `learning_lines_max` to 15 and `learning_examples_max` to 10, the numbers the active learning prompt's output schema accepts, refuses to run when a stored version or change holds more, and rewrites nothing. The column checks still allow 50.
 
 Rules between two settings are checked when both are valid. Each names the lower setting and gives the other's value as its maximum.
 
@@ -116,4 +117,6 @@ The recovery smoke (`scripts/backup/verify-production-backup-recovery.smoke.ts`)
 - No web code calls `private.load_autonomous_sourcing_policy`, so no screen shows the settings.
 - A change to the market signal rules waits for the next daily evaluation of each company, and the market numbers wait for the next UTC day's run row. Nothing recomputes sooner.
 - A running cycle can spend up to the caps it opened with after a cap is lowered.
-- The minimum citations of a learning line and the number of low-approval cycles that pause a Role are constants in code, not settings.
+- The minimum citations of a learning line is a constant in code and a literal in the completion door, not a setting, because the active learning prompt states it in words. A setting needs a new prompt version.
+- These constants in the domain package still write a default that the catalogue also holds: `autonomousSourcingAdvanceDefaults`, `autonomousSourcingLearningTriggerDefaults`, `autonomousSourcingLearningLinesDefault`, `autonomousSourcingLearningExamplesDefault`, `autonomousSourcingRoleBrainSuggestionDefaults`, `autonomousSourcingCompanyApprovalDefaults`, `autonomousSourcingRejectClusterDefaults` and `marketFitDefaults`. No door reads them. `scripts/architecture/autonomous-sourcing-policy-literals.test.ts` lists each and fails on any other engine literal of a policy default.
+- `defaultMarketSignalRules` in `packages/domain/src/market-signals/signal-kinds.ts` is the default of the market signal rules, and the catalogue imports it instead of writing it.

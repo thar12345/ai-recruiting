@@ -108,7 +108,8 @@ Constraints that carry the design:
 `app.autonomous_sourcing_policy_versions` holds `learning_lines_max` and
 `learning_examples_max`. They were added with defaults, which leaves the immutable
 row unchanged, so version 1 holds 15 and 10. A check keeps lines between 1 and 50
-and examples between 0 and 50. The edit door reads the current policy and refuses a
+and examples between 0 and 50, and an operator may set at most 15 and 10 because the
+active learning prompt's output schema accepts no more lines or examples. The edit door reads the current policy and refuses a
 longer list as `too_many_lines`. The read door returns the same limits and the
 screen disables Add at the limit. A version written under an earlier limit is read
 whole.
@@ -238,3 +239,7 @@ build does not pin a version, and it does not write one. See
 - A deleted agent line is recorded as a dismissal. Only the learning agent reads
   them, the newest 30, and the screen does not show them.
 - The screen shows only the current version. No page lists earlier versions.
+- The fewest decisions an agent line must cite, 3, is a constant in
+  `packages/domain/src/autonomous-sourcing/learning-runs.ts` and a literal in the completion
+  door, not a policy setting, because the active learning prompt states it in words. A setting
+  needs a new prompt version that carries the number.

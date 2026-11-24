@@ -149,6 +149,7 @@ Version 1 is seeded by the migration with a fixed id and the origin `migration`.
 | `market_targets_max`                      | `30`                     |
 | `market_fit_min_headcount`                | `200`                    |
 | `market_fit_headcount_max_age_days`       | `30`                     |
+| `low_approval_cycle_count`                | `2`                      |
 
 The last two columns say how many of a cycle's judge rejections are drawn into the
 review queue. They were added with a default, which leaves the row immutable, so
@@ -156,7 +157,8 @@ version 1 holds 10 and 10. A check keeps the share between 0 and 100 and the cap
 between 0 and 50. See [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 `learning_lines_max` and `learning_examples_max` were added the same way and size a
 Role's learnings list and its examples. A check keeps lines between 1 and 50 and
-examples between 0 and 50. See [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
+examples between 0 and 50; an operator may set at most 15 and 10, the number the
+active learning prompt's output schema accepts. See [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
 `decision_batch_min`, `cycle_decided_percent` and `learning_decisions_max` were added the
 same way. They set when a learning run is due and how many decisions it reads. See
 [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).
@@ -167,9 +169,10 @@ say when one quick pick among a persona's rejects is a cluster worth a rewrite: 
 that many rejects, with the pick on at least that percent of them. A check keeps each
 column inside its range. See [autonomous-sourcing-personas.md](autonomous-sourcing-personas.md).
 `pause_queue_undecided_max`, `pause_low_approval_max_percent` and `pause_low_approval_min_decisions`
-say when a whole Role pauses: more waiting results than the first, or two cycles in a row
-with fewer approvals than the second after at least the third in decisions. They are not the
-per-company drop above. See [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md).
+say when a whole Role pauses: more waiting results than the first, or `low_approval_cycle_count`
+cycles in a row (1 to 10, added with a default of 2, so version 1 reads 2) with fewer approvals
+than the second after at least the third in decisions. The sweep reads the count from the policy
+version in force, like the other three. They are not the per-company drop above. See [autonomous-sourcing-advance.md](autonomous-sourcing-advance.md).
 `role_brain_suggestion_min_disagreements` is how many current decisions must disagree with the
 judge in one way before a Role Brain suggestion is raised, between 2 and 100. See
 [autonomous-sourcing-role-brain-suggestions.md](autonomous-sourcing-role-brain-suggestions.md).
