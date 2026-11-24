@@ -134,6 +134,7 @@ export default async function RoleOutreachPage(
       campaignControlsRuntimeAvailable={campaignReleaseRuntimeAvailable()}
       roleId={roleId}
       linkedin={linkedin}
+      initialChannel={reconnect.success ? "linkedin" : "email"}
       linkedinControls={
         <LinkedInRoleControls
           roleId={roleId}

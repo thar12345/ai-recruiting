@@ -130,7 +130,9 @@ function AttachSender({
       )}
       {state.status === "error" && (
         <p role="alert" className="text-sm text-destructive">
-          {t(`errors.${state.code}`)}
+          {state.code === "conflict"
+            ? t("senderConflict")
+            : t(`errors.${state.code}`)}
         </p>
       )}
     </form>

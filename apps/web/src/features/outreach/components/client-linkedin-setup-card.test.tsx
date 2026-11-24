@@ -385,3 +385,28 @@ it("does not claim a binding when the role already has a sender", () => {
     document.querySelector("[data-linkedin-reconnect-binds-role]"),
   ).toBeNull();
 });
+
+it("explains that a contacted role keeps its sender when a change is refused", async () => {
+  const props = {
+    companyId: "synthetic-company",
+    roleId: "synthetic-role",
+    available: true,
+  };
+  vi.mocked(attachClientLinkedInSenderAction).mockResolvedValueOnce({
+    status: "error",
+    code: "conflict",
+  });
+  renderWithIntl(
+    <ClientLinkedInSetupCard {...props} data={data("Hiring manager", 0)} />,
+  );
+  const update = screen.getByRole("button", { name: copy.updateTitle });
+  const form = update.closest("form");
+  if (!form) throw new Error("Missing title form");
+  fireEvent.change(within(form).getByLabelText(copy.senderTitle), {
+    target: { value: "Engineering lead" },
+  });
+  fireEvent.submit(form);
+  expect(await within(form).findByRole("alert")).toHaveTextContent(
+    copy.senderConflict,
+  );
+});

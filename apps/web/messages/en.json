@@ -4662,6 +4662,7 @@
           "disconnected": "Disconnected",
           "restricted": "Restricted"
         },
+        "senderConflict": "This change could not be saved. Once LinkedIn outreach has contacted candidates, the role's sender and title stay fixed; reconnect the same account if it disconnected. Otherwise, refresh to load the latest state.",
         "senderStatus": {
           "connected": "Connected",
           "disconnected": "Disconnected. The hiring manager needs to reconnect this account.",
