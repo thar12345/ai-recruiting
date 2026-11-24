@@ -57,9 +57,9 @@ The set and describe doors run only as the table owner over the direct connectio
 
 ## The settings panel
 
-The Beta home reads the settings in force on its own, apart from the Roles, so a failure of one never blanks the other. `loadAutonomousSourcingPolicyData` calls `private.load_autonomous_sourcing_policy` through the port as the active Member. A refused actor, a thrown read or a document the page cannot show is `unavailable` and draws an alert. The panel never shows default or empty values for a read that failed.
+The Beta home reads the settings in force on its own, apart from the Roles, so a failure to read, decode or show either one leaves the other. Both reads rely on the current policy row, so a database that has none fails both. `loadAutonomousSourcingPolicyData` calls `private.load_autonomous_sourcing_policy` through the port as the active Member. A refused actor, a thrown read or a document the page cannot show is `unavailable` and draws an alert. The panel never shows default or empty values for a read that failed.
 
-The adapter reads the settings document by exact keys: the catalogue's keys and no others, whole numbers for every setting, and the market signal rules through `parseMarketSignalRules`, the reader the engine uses. The seeded version has no reason, and an operator's version has one of 1 to 1000 characters with no leading or trailing space, counted in code points. Any other shape throws the adapter's error.
+The adapter reads the settings document by exact keys: the catalogue's keys and no others, whole numbers for every setting, and the market signal rules through `parseMarketSignalRules`, the reader the engine uses. The seeded version has no reason, and an operator's version has one of 1 to 1000 characters with no space (U+0020) at either end, counted in code points, the same checks as the table's. Any other whitespace at an end is valid. The document must also pass `checkAutonomousSourcingPolicySettings`, so every value lies inside its limits and the rules between settings hold, as the database's validator holds them. Any other shape throws the adapter's error.
 
 The view model groups the settings by the group the catalogue gives each, in the catalogue's order, with the catalogue's takes-effect label. Money is shown in dollars. The seeded version shows as "Default settings", and any other version shows its number, the day it was written in UTC and the reason as plain text. The rules appear as the fade of each signal kind and the weight of each strength. The thresholds of the three data rules are not listed.
 
@@ -130,6 +130,7 @@ The recovery smoke (`scripts/backup/verify-production-backup-recovery.smoke.ts`)
 ## Known gaps
 
 - The panel does not list the thresholds of the three data rules, only the fades and weights of the rules document.
+- `private.load_autonomous_sourcing_home` still returns the policy numbers, and the home decoder still requires them, but no web code reads them now. Removing them needs a migration.
 - A change to the market signal rules waits for the next daily evaluation of each company, and the market numbers wait for the next UTC day's run row. Nothing recomputes sooner.
 - A running cycle can spend up to the caps it opened with after a cap is lowered.
 - The minimum citations of a learning line is a constant in code and a literal in the completion door, not a setting, because the active learning prompt states it in words. A setting needs a new prompt version.

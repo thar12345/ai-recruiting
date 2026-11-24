@@ -77,7 +77,10 @@ export function AutonomousSourcingScreen({
   policy,
   state,
 }: Readonly<{
-  /** The settings in force, read apart from the Roles: either can fail without the other. */
+  /**
+   * The settings in force, read apart from the Roles: a failure to read, decode or show either leaves
+   * the other. Both reads still rely on the current policy row, so a database that has none fails both.
+   */
   policy: AutonomousSourcingPolicyState;
   state: AutonomousSourcingHomeState;
 }>) {
