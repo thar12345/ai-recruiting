@@ -497,7 +497,9 @@ describe("Reviewed Resume", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(screen.getByText(copy.resume.resumed)).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByText(copy.resume.resumed)).toHaveFocus(),
+    );
     expect(
       screen.queryByRole("button", { name: copy.resume.trigger }),
     ).not.toBeInTheDocument();
