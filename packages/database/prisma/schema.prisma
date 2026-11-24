@@ -856,6 +856,7 @@ model autonomous_sourcing_policy_versions {
   market_targets_max                         Int                                          @default(30) @db.SmallInt
   market_fit_min_headcount                   Int                                          @default(200)
   market_fit_headcount_max_age_days          Int                                          @default(30) @db.SmallInt
+  low_approval_cycle_count                   Int                                          @default(2) @db.SmallInt
   autonomous_sourcing_cycles                 autonomous_sourcing_cycles[]
   autonomous_sourcing_learning_runs          autonomous_sourcing_learning_runs[]
   autonomous_sourcing_learning_versions      autonomous_sourcing_learning_versions[]
