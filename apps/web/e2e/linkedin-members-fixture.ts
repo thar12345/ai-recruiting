@@ -59,7 +59,10 @@ const stateSchema = z.object({
   }),
 });
 
-export async function createLinkedInMembersFixture(memberId: string) {
+export async function createLinkedInMembersFixture(
+  memberId: string,
+  options: Readonly<{ activate: boolean }> = { activate: true },
+) {
   const names = [
     "Synthetic queued candidate",
     "Synthetic acceptance candidate",
@@ -164,6 +167,7 @@ export async function createLinkedInMembersFixture(memberId: string) {
       ],
       "reviewed",
     );
+    if (!options.activate) return;
     const reviewed = await read();
     await expectOutcome(
       web,
@@ -181,6 +185,7 @@ export async function createLinkedInMembersFixture(memberId: string) {
       "activated",
     );
   });
+  if (!options.activate) return { ...fixture, names };
   await withClient("worker", async (worker) => {
     for (const membershipId of fixture.membershipIds)
       await expectOutcome(

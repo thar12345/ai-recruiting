@@ -5,6 +5,7 @@ import type {
   LinkedInControlOperatorReason,
   LinkedInControlUnknownReason,
 } from "@provena/application";
+import type { LinkedInSequenceData } from "./linkedin-sequence-view";
 
 /**
  * What the screen may claim about one HeyReach control. None of these states
@@ -51,6 +52,34 @@ export type LinkedInControlExecutionsView =
       reviewFingerprint: string;
     }>
   | Readonly<{ status: "unavailable" }>;
+
+/** What activation must echo: the reviewed sequence version and sender the
+ * page showed. Null while the sequence has no current client review. */
+export type LinkedInActivationContext = Readonly<{
+  versionId: string;
+  senderContextId: string;
+  lockVersion: string;
+}>;
+
+export function linkedInActivationContext(
+  sequence: LinkedInSequenceData,
+): LinkedInActivationContext | null {
+  if (sequence.status !== "ready") return null;
+  const { currentVersionId, reviewedVersionId, lockVersion, sender } =
+    sequence.view;
+  if (
+    currentVersionId === null ||
+    currentVersionId !== reviewedVersionId ||
+    lockVersion === null ||
+    sender === null
+  )
+    return null;
+  return {
+    versionId: currentVersionId,
+    senderContextId: sender.id,
+    lockVersion,
+  };
+}
 
 export type LinkedInControlData =
   | Readonly<{

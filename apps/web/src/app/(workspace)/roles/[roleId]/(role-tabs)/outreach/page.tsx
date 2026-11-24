@@ -9,6 +9,7 @@ import {
 } from "@/features/outreach/components/linkedin-controls";
 import { loadLinkedInControlData } from "@/features/outreach/linkedin-control-data";
 import {
+  linkedInActivationContext,
   linkedInEnrollmentControlItems,
   type LinkedInControlExecutionItem,
 } from "@/features/outreach/linkedin-control-view";
@@ -134,7 +135,11 @@ export default async function RoleOutreachPage(
       roleId={roleId}
       linkedin={linkedin}
       linkedinControls={
-        <LinkedInRoleControls roleId={roleId} data={linkedinControls} />
+        <LinkedInRoleControls
+          roleId={roleId}
+          data={linkedinControls}
+          activation={linkedInActivationContext(linkedin)}
+        />
       }
       linkedinSetup={
         <ClientLinkedInSetupCard

@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { requireActiveMember } from "@/lib/auth/require-member";
 import { loadRoleWorkspaceData } from "@/features/roles/role-workspace-data";
 import type {
+  LinkedInActivateActionState,
   LinkedInControlActionState,
   LinkedInResumeActionState,
 } from "./linkedin-control-action-state";
@@ -44,6 +45,18 @@ const resumeSchema = z
       .regex(/^[A-Za-z0-9:_+/=-]+$/u),
     idempotencyKey: z.uuid(),
     reviewed: z.literal("true"),
+  })
+  .strict();
+const activateSchema = z
+  .object({
+    roleId: z.uuid(),
+    versionId: z.uuid(),
+    senderContextId: z.uuid(),
+    lockVersion: z
+      .string()
+      .regex(/^(?:0|[1-9][0-9]{0,18})$/u)
+      .refine((value) => BigInt(value) <= BigInt("9223372036854775807")),
+    idempotencyKey: z.uuid(),
   })
   .strict();
 function input(form: FormData) {
@@ -228,6 +241,67 @@ export async function resumeLinkedInRoleAction(
       revalidatePath(`/roles/${parsed.data.roleId}/outreach`);
     } catch {
       /* The committed Resume stands even when refresh fails. */
+    }
+  }
+  return result;
+}
+function activateOutcome(value: string): LinkedInActivateActionState {
+  if (value === "activated" || value === "replayed")
+    return { status: "success" };
+  if (value === "actor_forbidden")
+    return { status: "error", code: "forbidden" };
+  if (value === "invalid_request") return { status: "error", code: "invalid" };
+  if (
+    value === "not_found" ||
+    value === "conflict" ||
+    value === "review_required" ||
+    value === "sender_unavailable" ||
+    value === "role_unavailable"
+  )
+    return { status: "error", code: value };
+  return { status: "error", code: "unavailable" };
+}
+/**
+ * The CPL's deliberate start of LinkedIn outreach for a Role. It binds the
+ * exact reviewed sequence version and sender the page showed and only queues
+ * candidates for admission; every HeyReach effect stays behind delivery
+ * authority.
+ */
+export async function activateLinkedInRoleAction(
+  _previous: LinkedInActivateActionState,
+  form: FormData,
+): Promise<LinkedInActivateActionState> {
+  const actor = await requireActiveMember();
+  const parsed = activateSchema.safeParse(input(form));
+  if (!parsed.success) return { status: "error", code: "invalid" };
+  let database: Database | undefined;
+  let result: LinkedInActivateActionState;
+  try {
+    database = createDatabase(loadWebServerConfig().databaseUrl, {
+      runtime: "web",
+    });
+    const command = await database.activateLinkedInRole(
+      { actorMemberId: actor.id, actorAuthUserId: actor.authUserId },
+      {
+        roleId: parsed.data.roleId,
+        expectedVersionId: parsed.data.versionId,
+        expectedSenderContextId: parsed.data.senderContextId,
+        expectedLockVersion: BigInt(parsed.data.lockVersion),
+        idempotencyKey: parsed.data.idempotencyKey,
+        correlationId: randomUUID(),
+      },
+    );
+    result = activateOutcome(command.outcome);
+  } catch {
+    return { status: "error", code: "unavailable" };
+  } finally {
+    await database?.close().catch(() => undefined);
+  }
+  if (result.status === "success") {
+    try {
+      revalidatePath(`/roles/${parsed.data.roleId}/outreach`);
+    } catch {
+      /* The committed activation stands even when refresh fails. */
     }
   }
   return result;

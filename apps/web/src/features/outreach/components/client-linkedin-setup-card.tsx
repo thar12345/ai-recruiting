@@ -455,7 +455,7 @@ function SetupCardBody({
                 </p>
               )}
               <p className="text-sm break-all">{sender.profileUrl}</p>
-              <p className="text-sm">{t(`status.${sender.status}`)}</p>
+              <p className="text-sm">{t(`senderStatus.${sender.status}`)}</p>
               <p className="text-xs text-muted-foreground">
                 {t("owner", { name: sender.ownerName ?? t("unknownOwner") })}
               </p>

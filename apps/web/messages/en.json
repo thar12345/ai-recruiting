@@ -4662,6 +4662,12 @@
           "disconnected": "Disconnected",
           "restricted": "Restricted"
         },
+        "senderStatus": {
+          "connected": "Connected",
+          "disconnected": "Disconnected. The hiring manager needs to reconnect this account.",
+          "restricted": "Restricted by LinkedIn",
+          "unknown": "Connection not confirmed yet"
+        },
         "setupTitle": "LinkedIn account",
         "setupDescription": "Share a private link with the hiring manager to connect their account.",
         "expectedProfile": "Hiring manager’s LinkedIn profile URL",
@@ -4716,6 +4722,19 @@
         "description": "Pause LinkedIn outreach for this role, or stop individual candidates in Members.",
         "unavailable": "LinkedIn controls could not be loaded. Refresh the page to try again.",
         "notActivated": "This role has not been activated for LinkedIn outreach.",
+        "activate": {
+          "trigger": "Start LinkedIn outreach",
+          "title": "Start LinkedIn outreach for this role?",
+          "description": "Qualifying LinkedIn-only candidates are queued with the client-reviewed sequence and sender. Invitations go out only after Provena's delivery checks pass, within the sender's daily limits. You can pause LinkedIn outreach at any time.",
+          "confirm": "Start outreach",
+          "activated": "LinkedIn outreach started. Qualifying candidates are being queued.",
+          "needsReview": "Record the client's review of the LinkedIn sequence and sender to start outreach.",
+          "errors": {
+            "reviewRequired": "The sequence or sender changed since the client reviewed it. Record a new review, then try again.",
+            "senderUnavailable": "The LinkedIn sender is not connected or has not been checked recently. Check the LinkedIn account, then try again.",
+            "roleUnavailable": "This role cannot start LinkedIn outreach. It may be inactive or paused."
+          }
+        },
         "roleInactive": "This role is inactive for LinkedIn outreach.",
         "pauseTrigger": "Pause LinkedIn",
         "stopTrigger": "Stop LinkedIn",

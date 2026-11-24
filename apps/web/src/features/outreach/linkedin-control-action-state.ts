@@ -36,3 +36,23 @@ export type LinkedInResumeActionState =
 export const idleLinkedInResumeState: LinkedInResumeActionState = Object.freeze(
   { status: "idle" },
 );
+
+/** Activation never starts outreach on its own: success means the reviewed
+ * sequence and sender were accepted and candidates are queued for admission. */
+export type LinkedInActivateActionState =
+  | Readonly<{ status: "idle" }>
+  | Readonly<{ status: "success" }>
+  | Readonly<{
+      status: "error";
+      code:
+        | "invalid"
+        | "forbidden"
+        | "not_found"
+        | "conflict"
+        | "review_required"
+        | "sender_unavailable"
+        | "role_unavailable"
+        | "unavailable";
+    }>;
+export const idleLinkedInActivateState: LinkedInActivateActionState =
+  Object.freeze({ status: "idle" });

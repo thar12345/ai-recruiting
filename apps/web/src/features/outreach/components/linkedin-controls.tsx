@@ -39,18 +39,22 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 import {
+  activateLinkedInRoleAction,
   pauseLinkedInRoleAction,
   resumeLinkedInRoleAction,
   stopLinkedInEnrollmentAction,
 } from "../linkedin-control-actions";
 import {
+  idleLinkedInActivateState,
   idleLinkedInControlState,
   idleLinkedInResumeState,
+  type LinkedInActivateActionState,
   type LinkedInControlActionState,
   type LinkedInResumeActionState,
 } from "../linkedin-control-action-state";
 import {
   linkedInResumeAvailability,
+  type LinkedInActivationContext,
   type LinkedInControlData,
   type LinkedInControlExecutionItem,
   type LinkedInControlProgress,
@@ -77,6 +81,16 @@ const errorKeys = {
   not_activated: "errors.notActivated",
   conflict: "errors.conflict",
   incomplete: "errors.incomplete",
+  unavailable: "errors.unavailable",
+} as const;
+const activateErrorKeys = {
+  invalid: "errors.invalid",
+  forbidden: "errors.forbidden",
+  not_found: "errors.notFound",
+  conflict: "errors.conflict",
+  review_required: "activate.errors.reviewRequired",
+  sender_unavailable: "activate.errors.senderUnavailable",
+  role_unavailable: "activate.errors.roleUnavailable",
   unavailable: "errors.unavailable",
 } as const;
 const progressKeys = {
@@ -725,12 +739,125 @@ function ControlDialog({ target }: { target: Target }) {
     </Dialog>
   );
 }
+function ActivateControl({
+  roleId,
+  context,
+}: {
+  roleId: string;
+  context: LinkedInActivationContext | null;
+}) {
+  const t = useTranslations("Product.Outreach.linkedinControls");
+  const [open, setOpen] = useState(false);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const [state, action, pending] = useActionState(
+    async (previous: LinkedInActivateActionState, form: FormData) => {
+      const result = await activateLinkedInRoleAction(previous, form);
+      if (result.status === "success") setOpen(false);
+      return result;
+    },
+    idleLinkedInActivateState,
+  );
+  useEffect(() => {
+    if (state.status === "success") statusRef.current?.focus();
+  }, [state]);
+  const confirmText = pending ? t("pending") : t("activate.confirm");
+  if (state.status === "success")
+    return (
+      <p
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className="text-sm text-muted-foreground focus-visible:outline focus-visible:outline-offset-2"
+      >
+        {t("activate.activated")}
+      </p>
+    );
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">{t("notActivated")}</p>
+      {context === null ? (
+        <p className="text-sm text-muted-foreground">
+          {t("activate.needsReview")}
+        </p>
+      ) : (
+        <Dialog
+          open={open}
+          onOpenChange={(next) => {
+            if (!pending) setOpen(next);
+          }}
+        >
+          <DialogTrigger render={<Button type="button" size="sm" />}>
+            {t("activate.trigger")}
+          </DialogTrigger>
+          <DialogContent
+            closeDisabled={pending}
+            closeLabel={t("close")}
+            aria-busy={pending}
+            className="sm:max-w-md"
+          >
+            <DialogHeader>
+              <DialogTitle>{t("activate.title")}</DialogTitle>
+              <DialogDescription>{t("activate.description")}</DialogDescription>
+            </DialogHeader>
+            {state.status === "error" ? (
+              <Alert variant="destructive" role="alert">
+                <AlertDescription>
+                  {t(activateErrorKeys[state.code])}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            <form action={action} aria-busy={pending} data-outreach-mutation>
+              <input type="hidden" name="roleId" value={roleId} />
+              <input type="hidden" name="versionId" value={context.versionId} />
+              <input
+                type="hidden"
+                name="senderContextId"
+                value={context.senderContextId}
+              />
+              <input
+                type="hidden"
+                name="lockVersion"
+                value={context.lockVersion}
+              />
+              <input
+                type="hidden"
+                name="idempotencyKey"
+                value={idempotencyKey}
+              />
+              <DialogFooter>
+                <DialogClose
+                  render={<Button type="button" variant="outline" />}
+                  disabled={pending}
+                >
+                  {t("cancel")}
+                </DialogClose>
+                <Button type="submit" disabled={pending}>
+                  {pending ? (
+                    <LoaderCircleIcon
+                      aria-hidden="true"
+                      className="animate-spin motion-reduce:animate-none"
+                      data-icon="inline-start"
+                    />
+                  ) : null}
+                  {confirmText}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}
 export function LinkedInRoleControls({
   roleId,
   data,
+  activation,
 }: {
   roleId: string;
   data: LinkedInControlData;
+  activation: LinkedInActivationContext | null;
 }) {
   const t = useTranslations("Product.Outreach.linkedinControls");
   const [resumedGeneration, setResumedGeneration] = useState<number | null>(
@@ -752,8 +879,9 @@ export function LinkedInRoleControls({
       <Alert role="status">
         <AlertDescription>{t("unavailable")}</AlertDescription>
       </Alert>
-    ) : data.view.generation === null ||
-      (!data.view.enabled && data.view.pauseKind === null) ? (
+    ) : data.view.generation === null ? (
+      <ActivateControl roleId={roleId} context={activation} />
+    ) : !data.view.enabled && data.view.pauseKind === null ? (
       <p className="text-sm text-muted-foreground">{t("notActivated")}</p>
     ) : data.view.pauseKind === "role_archived" ? (
       <>
@@ -766,7 +894,7 @@ export function LinkedInRoleControls({
       <>
         <div className="flex min-w-0 flex-wrap items-start gap-2">
           <ControlDialog
-            key={`${roleId}:${resumedGeneration ?? "loaded"}`}
+            key={`${roleId}:${data.view.generation}:${data.view.pauseKind ?? "running"}:${resumedGeneration ?? "loaded"}`}
             target={{
               kind: "pause",
               roleId,
