@@ -905,3 +905,14 @@ export {
   type MarketNewsResearchInput,
   type MarketNewsResearchOutput,
 } from "./market-news-research.ts";
+export {
+  autonomousSourcingPolicyChangeRequestSchema,
+  autonomousSourcingPolicyChangesSchema,
+  autonomousSourcingPolicyReasonMaximum,
+  autonomousSourcingPolicyRequestProblemCodes,
+  parseAutonomousSourcingPolicyChangeRequest,
+  type AutonomousSourcingPolicyChangeRequest,
+  type AutonomousSourcingPolicyRequestProblem,
+  type AutonomousSourcingPolicyRequestProblemCode,
+  type AutonomousSourcingPolicyRequestResult,
+} from "./autonomous-sourcing-policy.ts";
