@@ -8,7 +8,7 @@
 -- A statement of this suite is one transaction, so every row it writes has one creation time, and
 -- every policy version and change it writes is undone with it.
 begin;
-select plan(202);
+select plan(209);
 
 create temporary table pc_objects (signature text primary key, runtime_role text, volatility text)
   on commit drop;
@@ -18,6 +18,7 @@ insert into pc_objects (signature, runtime_role, volatility) values
   ('private.autonomous_sourcing_policy_setting_problems(jsonb, boolean)', null, 'i'),
   ('private.autonomous_sourcing_policy_settings_are_valid(jsonb)', null, 'i'),
   ('private.materialize_autonomous_sourcing_policy_change()', null, 'v'),
+  ('private.guard_autonomous_sourcing_policy_version_origin()', null, 'v'),
   ('private.current_autonomous_sourcing_policy()', null, 's'),
   ('private.set_autonomous_sourcing_policy(uuid, integer, jsonb, text)', null, 'v'),
   ('private.describe_autonomous_sourcing_policy(integer)', null, 's'),
@@ -30,7 +31,7 @@ grant select on pc_objects to public;
 
 select is((select pg_catalog.count(*)::integer from pc_objects as object_row
   where pg_catalog.to_regprocedure(object_row.signature) is not null),
-  9, 'the helpers, the trigger function and the three doors exist');
+  10, 'the helpers, the two trigger functions and the three doors exist');
 select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.provolatile::text
     || ':' || proc_row.prosecdef::text || ':' || (proc_row.proconfig = array['search_path=""'])::text,
     ',' order by proc_row.proname)
@@ -39,9 +40,10 @@ select is((select pg_catalog.string_agg(proc_row.proname || ':' || proc_row.prov
   'autonomous_sourcing_policy_limits:i:true:true,autonomous_sourcing_policy_setting_problems:i:true:true,'
   || 'autonomous_sourcing_policy_settings:i:true:true,autonomous_sourcing_policy_settings_are_valid:i:true:true,'
   || 'current_autonomous_sourcing_policy:s:true:true,describe_autonomous_sourcing_policy:s:true:true,'
+  || 'guard_autonomous_sourcing_policy_version_origin:v:true:true,'
   || 'load_autonomous_sourcing_policy:s:true:true,materialize_autonomous_sourcing_policy_change:v:true:true,'
   || 'set_autonomous_sourcing_policy:v:true:true',
-  'the helpers are immutable, the reads stable and the set door and the trigger function volatile, each security definer with an empty search path');
+  'the helpers are immutable, the reads stable and the set door and the two trigger functions volatile, each security definer with an empty search path');
 select is((select pg_catalog.count(*)::integer
   from pc_objects as object_row
   cross join (values ('provena_web'), ('provena_worker'), ('provena_backup'),
@@ -60,7 +62,7 @@ select is((select pg_catalog.count(*)::integer
 select is((select pg_catalog.count(*)::integer from pg_catalog.pg_proc as proc_row
   where proc_row.pronamespace = 'private'::pg_catalog.regnamespace
     and pg_catalog.obj_description(proc_row.oid, 'pg_proc') like 'PRO-659.%'),
-  8, 'eight functions carry a comment of this ticket and the replaced one names it beside its own');
+  9, 'nine functions carry a comment of this ticket and the replaced one names it beside its own');
 select is((select pg_catalog.obj_description(
     'private.current_autonomous_sourcing_policy()'::pg_catalog.regprocedure, 'pg_proc')
     like 'PRO-631, PRO-659.%'), true,
@@ -125,6 +127,13 @@ select is((select pg_catalog.string_agg(trigger_row.tgname || ':' || trigger_row
     and not trigger_row.tgisinternal),
   'autonomous_sourcing_policy_changes_immutable:27:O,autonomous_sourcing_policy_changes_materialize:5:O',
   'a row trigger before an update or delete and one after an insert, both enabled');
+select is((select pg_catalog.string_agg(trigger_row.tgname || ':' || trigger_row.tgtype::text
+    || ':' || trigger_row.tgenabled::text, ',' order by trigger_row.tgname)
+  from pg_catalog.pg_trigger as trigger_row
+  where trigger_row.tgrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
+    and not trigger_row.tgisinternal),
+  'autonomous_sourcing_policy_versions_immutable:27:O,autonomous_sourcing_policy_versions_operator_guard:7:O',
+  'the version table has its immutability trigger and a row trigger before an insert, both enabled');
 select is((select pg_catalog.count(*)::integer from app.schema_revisions as revision
   where revision.revision = '20261124031110'
     and revision.minimum_runtime_revision = '20261117030958'
@@ -941,6 +950,57 @@ select is(pg_temp.peek(pg_catalog.format($q$insert into app.autonomous_sourcing_
     from app.autonomous_sourcing_policy_versions as version_row where version_row.id = %L$q$, pg_temp.tid(902))),
   '9:operator:00000000-0000-4000-8000-000003510011:Written directly.:33',
   'a change written directly is mirrored as an operator version');
+
+-- A version that says an operator made it exists only with its change row, because only the change table is
+-- exported: a version written any other way would be lost by a restore.
+create function pg_temp.refusal(p_sql text) returns text language plpgsql as $function$
+declare caller text := current_user; outcome text;
+begin
+  set local role provena_migrator;
+  begin
+    execute p_sql;
+    raise exception using errcode = 'PT999', message = 'undo';
+  exception
+    when sqlstate 'PT999' then
+      outcome := 'ok';
+    when others then
+      outcome := sqlstate || ':' || sqlerrm;
+  end;
+  execute pg_catalog.format('set local role %I', caller);
+  return outcome;
+end
+$function$;
+grant execute on function pg_temp.refusal(text) to public;
+
+create function pg_temp.version_insert(p_id uuid, p_version integer, p_origin text, p_creator uuid)
+returns text language sql as $function$
+  select pg_catalog.format($q$insert into app.autonomous_sourcing_policy_versions (id, version_number, origin,
+      cycle_cap_micro_usd, monthly_role_cap_micro_usd, profiles_per_company, companies_per_cycle,
+      created_by_member_id, change_reason) values (%L, %s, %L, 75000000, 500000000, 50, 15, %L, 'Written directly.')$q$,
+    p_id, p_version, p_origin, p_creator)
+$function$;
+grant execute on function pg_temp.version_insert(uuid, integer, text, uuid) to public;
+
+select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.tid(910), 9, 'operator', pg_temp.tid(11))),
+  '55000:An operator policy version needs its change row.',
+  'an operator version with no change row is refused with 55000');
+select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.q($q$select id::text from app.autonomous_sourcing_policy_changes
+    where version_number = 2$q$)::uuid, 9, 'operator', pg_temp.tid(11))),
+  '55000:An operator policy version needs its change row.',
+  'so is one that has the id of a change row but not its version number');
+select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.tid(911), 2, 'operator', pg_temp.tid(11))),
+  '55000:An operator policy version needs its change row.',
+  'and one that has the version number of a change row but not its id, before the unique key is read');
+select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.tid(912), 9, 'operator', null)),
+  '23514:new row for relation "autonomous_sourcing_policy_versions" violates check constraint "autonomous_sourcing_policy_versions_operator_check"',
+  'an operator version with no creator is still refused by the table check, which names the missing operator');
+select is(pg_temp.refusal(pg_temp.version_insert(pg_temp.tid(913), 99, 'migration', null)), 'ok',
+  'a version of another origin is not held to a change row');
+select is(pg_temp.refusal(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (
+      id, version_number, base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
+    values (%L, 9, 8, %L::jsonb, '{profiles_per_company}', 'Through the change row.', %L)$q$,
+    pg_temp.tid(914), pg_temp.over('{}'), pg_temp.tid(11))), 'ok',
+  'while a change row writes its operator version through the trigger, which the guard lets pass');
 
 -- ---------------------------------------------------------------------------
 -- The current policy refuses to answer when a change has no version row

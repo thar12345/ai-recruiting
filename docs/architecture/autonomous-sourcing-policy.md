@@ -65,6 +65,8 @@ Lock order: the actor's Member row for share, the advisory lock, then the unique
 
 Each setting has an inclusive minimum and maximum. `private.autonomous_sourcing_policy_limits` and `autonomousSourcingPolicySettings` in the domain file hold the same table, and the catalogue test fails when a limit differs or lies outside the column's own check. A number is a whole number written without a fraction or exponent. Money is in millionths of a US dollar.
 
+The change table's check reads the same limits, and a restore checks every stored row again. Widening a limit is safe. Narrowing one needs a migration that first handles the change rows already written and the version rows they mirror, or an older backup no longer restores.
+
 Rules between two settings are checked when both are valid. Each names the lower setting and gives the other's value as its maximum.
 
 | Code                                 | Rule                                                                                                        |
@@ -104,6 +106,7 @@ The recovery smoke (`scripts/backup/verify-production-backup-recovery.smoke.ts`)
 ## Invariants
 
 - Each change row has exactly one version row with the same id, version number and settings, and every operator version row has a change row.
+- A version row with origin `operator` is accepted only when a change row with the same id and version number exists. A before-insert trigger on `app.autonomous_sourcing_policy_versions` refuses any other writer with `55000`, because only the change table is exported.
 - Version 1 is never written again.
 - A policy column without a limit makes every change refuse with `unknown_setting` or `missing_setting`, and the catalogue test fails first.
 - A running cycle reads the version it pinned. Target list builds, Member company checks and the cycle blocker read the current one.

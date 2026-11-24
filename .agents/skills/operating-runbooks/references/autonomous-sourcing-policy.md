@@ -111,4 +111,5 @@ Environment, the command or workflow run id, the outcome line, the version befor
 - unverified: no hosted environment has run these commands or the workflow. Check the hosted schema head and the `production` environment before the first dispatch.
 - The Beta home page does not show the settings yet. Until it does, `show` is the only read.
 - Two numbers the engine still holds as constants are not settings: the minimum citations of a learning line and how many low-approval cycles in a row pause a Role.
+- Narrowing a limit (a higher minimum or a lower maximum) is not a settings change. The change table's check reads the limits and a restore checks every stored row again, so a limit may only be narrowed by a reviewed migration that first deals with the rows already written.
 - A policy column added by a later ticket makes every `set` refuse with `unknown_setting` or `missing_setting` until its limits are added to `packages/domain/src/autonomous-sourcing/policy.ts` and to `private.autonomous_sourcing_policy_limits`; `scripts/database/autonomous-sourcing-policy-catalogue.test.ts` fails first.

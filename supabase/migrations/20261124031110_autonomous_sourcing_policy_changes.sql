@@ -19,6 +19,7 @@ set search_path = '';
 --     Member actor row for share, then the advisory lock below, then the change row and its version row
 --     (one unique key each) and one audit row. Nothing else is locked: the readers of a version are
 --     never blocked, because a version is immutable and the new one is visible only at commit.
+--     A before-insert guard on the version table refuses an operator version without its change row.
 --   private.describe_autonomous_sourcing_policy(limit)  reads, locks nothing
 --   private.load_autonomous_sourcing_policy(actor, auth user)  web, reads, locks nothing
 -- Nothing takes the advisory lock but the set door, and the set door takes no lock another door holds
@@ -101,7 +102,9 @@ $check$;
 -- The inclusive limits of every setting an operator may change, in the table's column order. The
 -- domain's autonomousSourcingPolicySettings holds the same table, and
 -- scripts/database/autonomous-sourcing-policy-catalogue.test.ts fails when they differ or a limit lies
--- outside the column's own check. A policy column that has no row here makes every change refuse.
+-- outside the column's own check. A policy column that has no row here makes every change refuse. The
+-- change table's check reads these limits and a restore checks every stored row again, so narrowing a
+-- limit needs a migration that first handles the rows already written. Widening one is safe.
 create function private.autonomous_sourcing_policy_limits()
 returns table (ordinal integer, setting_key text, kind text, minimum numeric, maximum numeric)
 language sql
@@ -462,6 +465,34 @@ create trigger autonomous_sourcing_policy_changes_materialize
   after insert on app.autonomous_sourcing_policy_changes
   for each row execute function private.materialize_autonomous_sourcing_policy_change();
 
+-- A version that says an operator made it must come from a change row, because only the change table is
+-- exported: a version written any other way would be lost by a restore and the current policy would
+-- quietly fall back. The mirror trigger above is the one writer, and it runs after the change row is
+-- inserted, so the row is visible to this guard, also while a restore loads change rows. A row with no
+-- creator is left to the table's own check, which names the missing operator. Other origins pass.
+create function private.guard_autonomous_sourcing_policy_version_origin()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  if new.origin = 'operator' and new.created_by_member_id is not null
+    and not exists (
+      select 1 from app.autonomous_sourcing_policy_changes as change_row
+      where change_row.id = new.id and change_row.version_number = new.version_number)
+  then
+    raise exception using errcode = '55000',
+      message = 'An operator policy version needs its change row.';
+  end if;
+  return new;
+end
+$function$;
+
+create trigger autonomous_sourcing_policy_versions_operator_guard
+  before insert on app.autonomous_sourcing_policy_versions
+  for each row execute function private.guard_autonomous_sourcing_policy_version_origin();
+
 -- ---------------------------------------------------------------------------
 -- 5. The current policy, which fails closed when a change has no version
 -- ---------------------------------------------------------------------------
@@ -780,7 +811,7 @@ $function$;
 -- ---------------------------------------------------------------------------
 
 comment on function private.autonomous_sourcing_policy_limits() is
-  'PRO-659. The inclusive limits of every setting an operator may change, in the column order of app.autonomous_sourcing_policy_versions: the setting, its kind (integer or rules) and its minimum and maximum, null for the rules document. The domain''s autonomousSourcingPolicySettings holds the same table. Helper, granted to no runtime.';
+  'PRO-659. The inclusive limits of every setting an operator may change, in the column order of app.autonomous_sourcing_policy_versions: the setting, its kind (integer or rules) and its minimum and maximum, null for the rules document. The domain''s autonomousSourcingPolicySettings holds the same table. The table check of app.autonomous_sourcing_policy_changes reads it, and a restore checks every row again, so raising a minimum or lowering a maximum needs a migration that first deals with the change rows already written (and the version rows they mirror), or an older backup would no longer restore. Widening a limit is safe. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_policy_settings(app.autonomous_sourcing_policy_versions) is
   'PRO-659. A policy version''s settings keyed by column name: every column but the id, the number, the origin, the creator, the reason and the time. Helper, granted to no runtime.';
 comment on function private.autonomous_sourcing_policy_setting_problems(jsonb, boolean) is
@@ -789,6 +820,8 @@ comment on function private.autonomous_sourcing_policy_settings_are_valid(jsonb)
   'PRO-659. Whether every setting a document names is known and inside its limits; a setting it lacks is not a problem, so a change written before a column was added stays valid. The check of app.autonomous_sourcing_policy_changes.settings_json. Helper, granted to no runtime.';
 comment on function private.materialize_autonomous_sourcing_policy_change() is
   'PRO-659. After-insert trigger of app.autonomous_sourcing_policy_changes: writes the policy version row with the change''s id, number and settings, origin operator, over the seeded version so a setting the snapshot lacks takes its default. Has no on conflict, so a taken version number or id fails the insert, and a restore, rather than a second history. Trigger function, granted to no runtime.';
+comment on function private.guard_autonomous_sourcing_policy_version_origin() is
+  'PRO-659. Before-insert trigger of app.autonomous_sourcing_policy_versions: refuses, with 55000, a version whose origin is operator and that has a creator unless a change row with the same id and version number exists. Only the change table is exported, so any other writer of an operator version would lose it in a restore. A row with no creator is left to the table''s operator check, and other origins pass. Trigger function, granted to no runtime.';
 comment on function private.current_autonomous_sourcing_policy() is
   'PRO-631, PRO-659. The policy version in force: the row with the highest version_number. Raises 55000 when there is none and when a change row of app.autonomous_sourcing_policy_changes has a higher version than that row, because its version row was not written. Helper, granted to no runtime.';
 comment on function private.set_autonomous_sourcing_policy(uuid, integer, jsonb, text) is
@@ -804,6 +837,7 @@ revoke all privileges on function
   private.autonomous_sourcing_policy_setting_problems(jsonb, boolean),
   private.autonomous_sourcing_policy_settings_are_valid(jsonb),
   private.materialize_autonomous_sourcing_policy_change(),
+  private.guard_autonomous_sourcing_policy_version_origin(),
   private.current_autonomous_sourcing_policy(),
   private.set_autonomous_sourcing_policy(uuid, integer, jsonb, text),
   private.describe_autonomous_sourcing_policy(integer),
@@ -823,6 +857,10 @@ begin
           and trigger_row.tgname in ('autonomous_sourcing_policy_changes_immutable',
             'autonomous_sourcing_policy_changes_materialize')
           and not trigger_row.tgisinternal) <> 2
+    or not exists (select 1 from pg_catalog.pg_trigger as trigger_row
+        where trigger_row.tgrelid = 'app.autonomous_sourcing_policy_versions'::pg_catalog.regclass
+          and trigger_row.tgname = 'autonomous_sourcing_policy_versions_operator_guard'
+          and not trigger_row.tgisinternal)
     or not (select class_row.relrowsecurity from pg_catalog.pg_class as class_row
         where class_row.oid = 'app.autonomous_sourcing_policy_changes'::pg_catalog.regclass)
     or (select pg_catalog.count(*) from pg_catalog.pg_policy as policy_row
@@ -838,6 +876,7 @@ begin
     'private.autonomous_sourcing_policy_setting_problems(jsonb,boolean)',
     'private.autonomous_sourcing_policy_settings_are_valid(jsonb)',
     'private.materialize_autonomous_sourcing_policy_change()',
+    'private.guard_autonomous_sourcing_policy_version_origin()',
     'private.current_autonomous_sourcing_policy()',
     'private.set_autonomous_sourcing_policy(uuid,integer,jsonb,text)',
     'private.describe_autonomous_sourcing_policy(integer)',

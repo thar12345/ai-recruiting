@@ -1935,15 +1935,16 @@ select pg_temp.end_builds(16);
 select pg_temp.bulk(16, 'p', 100, 60);
 select pg_temp.end_cycle(16, 100);
 select is(pg_temp.adv(16), 'waiting_for_decisions:-:-:-', 'at 60 percent decided the first policy version waits');
-select pg_temp.x(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_versions (id, version_number, origin,
-    cycle_cap_micro_usd, monthly_role_cap_micro_usd, profiles_per_company, companies_per_cycle,
-    created_by_member_id, change_reason, cycle_decided_percent)
-  values (%L, 2, 'operator', 75000000, 500000000, 50, 15, %L, 'PRO-649 synthetic', 50)$q$,
+select pg_temp.x(pg_catalog.format($q$insert into app.autonomous_sourcing_policy_changes (id, version_number,
+    base_version_number, settings_json, changed_keys, change_reason, actor_member_id)
+  select %L, 2, 1, private.autonomous_sourcing_policy_settings(seed_row) || '{"cycle_decided_percent": 50}'::jsonb,
+    array['cycle_decided_percent'], 'PRO-649 synthetic', %L
+  from app.autonomous_sourcing_policy_versions as seed_row where seed_row.version_number = 1$q$,
   pg_temp.tid(9001), pg_temp.tid(11)));
-select is(pg_temp.adv(16), 'starting:-:-:threshold', 'a second version that asks for 50 percent starts it');
+select is(pg_temp.adv(16), 'starting:-:-:threshold', 'a second version, written as an operator change, that asks for 50 percent starts it');
 select is(pg_temp.q(pg_catalog.format($q$select pause_queue_undecided_max::text || ':' || pause_low_approval_max_percent::text || ':'
   || pause_low_approval_min_decisions::text from app.autonomous_sourcing_policy_versions where id = %L$q$, pg_temp.tid(9001))),
-  '150:5:10', 'which carries the defaults of the columns it does not list');
+  '150:5:10', 'which carries the seeded value of every column the change did not name');
 
 select * from finish();
 rollback;
