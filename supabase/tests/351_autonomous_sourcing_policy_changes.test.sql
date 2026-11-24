@@ -250,9 +250,11 @@ $function$;
 create function pg_temp.versions_now() returns integer language sql as $function$
   select pg_temp.q('select count(*)::text from app.autonomous_sourcing_policy_versions')::integer
 $function$;
+-- The audit rows of this suite: the table is append-only, so rows a lane left before it are not counted.
 create function pg_temp.audits_now() returns integer language sql as $function$
   select pg_temp.q($q$select count(*)::text from app.audit_events
-    where action = 'autonomous_sourcing.policy_changed'$q$)::integer
+    where action = 'autonomous_sourcing.policy_changed'
+      and recorded_at = pg_catalog.transaction_timestamp()$q$)::integer
 $function$;
 create function pg_temp.current_text() returns text language sql as $function$
   select pg_temp.q($q$select current_policy.version_number || ':' || current_policy.origin
@@ -662,7 +664,8 @@ select is(pg_temp.q($q$select version_row.profiles_per_company || ':' || version
 select is(pg_temp.q($q$select audit_row.actor_kind || '|' || audit_row.member_id || '|' || audit_row.resource_type
     || '|' || (audit_row.resource_id = change_row.id)::text || '|' || audit_row.before_json::text
     || '|' || audit_row.after_json::text
-  from app.audit_events as audit_row, app.autonomous_sourcing_policy_changes as change_row
+  from app.audit_events as audit_row
+  join app.autonomous_sourcing_policy_changes as change_row on change_row.id = audit_row.resource_id
   where audit_row.action = 'autonomous_sourcing.policy_changed'$q$),
   'member|00000000-0000-4000-8000-000003510011|autonomous_sourcing_policy|true|'
   || '{"settings": {"profiles_per_company": 50}, "versionNumber": 1, "policyVersionId": "a5000000-0000-4000-8000-000000000001"}|'
@@ -670,8 +673,8 @@ select is(pg_temp.q($q$select audit_row.actor_kind || '|' || audit_row.member_id
     || change_row.id || '"}' from (select pg_temp.q('select id::text from app.autonomous_sourcing_policy_changes') as id) as change_row),
   'the audit row names the Member, the change, the setting before and after, both version numbers and the reason');
 select is(pg_temp.q($q$select pg_catalog.count(*)::text from app.audit_events
-  where action = 'autonomous_sourcing.policy_changed' and after_json::text like '%Lower the profiles%'
-    and before_json::text not like '%Lower the profiles%'$q$), '1', 'the reason is in the after side only');
+  where action = 'autonomous_sourcing.policy_changed' and after_json::text like '%Lower the profiles kept%'
+    and before_json::text not like '%Lower the profiles kept%'$q$), '1', 'the reason is in the after side only');
 
 -- ---------------------------------------------------------------------------
 -- Criterion 2: the same values again change nothing, whatever the expected version
@@ -803,7 +806,8 @@ select is(pg_temp.q($q$select cycle_cap_micro_usd || ':' || reject_sample_max ||
   from private.current_autonomous_sourcing_policy()$q$), '50000000:5:20', 'the current policy has all three');
 select is(pg_temp.q($q$select audit_row.before_json::text || '|' || (audit_row.after_json - 'policyVersionId')::text
   from app.audit_events as audit_row
-  where audit_row.action = 'autonomous_sourcing.policy_changed' and audit_row.after_json ->> 'versionNumber' = '3'$q$),
+  where audit_row.action = 'autonomous_sourcing.policy_changed' and audit_row.after_json ->> 'versionNumber' = '3'
+    and audit_row.recorded_at = pg_catalog.transaction_timestamp()$q$),
   '{"settings": {"reject_sample_max": 10, "cycle_cap_micro_usd": 75000000}, "versionNumber": 2, "policyVersionId": "'
   || pg_temp.q($q$select id::text from app.autonomous_sourcing_policy_changes where version_number = 2$q$)
   || '"}|{"reason": "Smaller cycles and sample.", "settings": {"reject_sample_max": 5, "cycle_cap_micro_usd": 50000000}, "versionNumber": 3}',
