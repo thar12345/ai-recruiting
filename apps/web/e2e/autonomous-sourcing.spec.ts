@@ -13,10 +13,15 @@ import {
   type AutonomousSourcingFixture,
   type AutonomousSourcingRole,
 } from "./autonomous-sourcing-fixture";
+import {
+  expectedSeedRows,
+  policyGroups,
+} from "./autonomous-sourcing-policy-expectations";
 import { expectHydrated } from "./hydration";
 import { waitForLandmark } from "./landmarks";
 
 const copy = englishMessages.Product.AutonomousSourcing;
+const settings = copy.settings;
 const sidebar = englishMessages.Product.Chat.shell.sidebar;
 const shell = englishMessages.Product.Shell;
 const route = "/beta/autonomous-sourcing";
@@ -68,6 +73,62 @@ async function toggle(page: Page, control: Locator): Promise<void> {
   );
   await control.click();
   expect((await response).ok()).toBe(true);
+}
+
+function panelOf(page: Page): Locator {
+  return page.getByRole("region", { name: settings.title });
+}
+
+/** A group of the panel: its heading, the button inside it, and the container that holds its rows. */
+function groupOf(panel: Locator, title: string) {
+  const heading = panel.getByRole("heading", {
+    level: 3,
+    name: new RegExp(`^${title}`, "u"),
+  });
+  return {
+    content: heading.locator("xpath=.."),
+    heading,
+    trigger: heading.getByRole("button"),
+  };
+}
+
+async function expectNoOverflow(page: Page): Promise<void> {
+  const overflow = await page
+    .locator('[data-slot="sidebar-inset"]')
+    .evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
+async function attachScreenshot(
+  page: Page,
+  testInfo: Parameters<typeof expectNoAccessibilityViolations>[0]["testInfo"],
+  name: string,
+): Promise<void> {
+  const path = testInfo.outputPath(`${name}.png`);
+  await page.screenshot({ fullPage: true, path });
+  await testInfo.attach(name, { contentType: "image/png", path });
+}
+
+/** Opens one group and proves each of its rows: label, value and when a change takes effect. */
+async function openGroupAndExpectRows(
+  panel: Locator,
+  group: (typeof policyGroups)[number],
+): Promise<void> {
+  const { content, trigger } = groupOf(panel, group.title);
+  await expectHydrated(trigger);
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  const rows = expectedSeedRows(group.group);
+  await expect(content.getByRole("term")).toHaveText(
+    rows.map((row) => row.label),
+  );
+  await expect(content.locator("dd > span:nth-child(1)")).toHaveText(
+    rows.map((row) => row.value),
+  );
+  await expect(content.locator("dd > span:nth-child(2)")).toHaveText(
+    rows.map((row) => row.appliesAt),
+  );
 }
 
 test.describe("autonomous sourcing under Beta", () => {
@@ -309,5 +370,165 @@ test.describe("autonomous sourcing under Beta", () => {
         testInfo,
       });
     });
+  });
+});
+
+const settingsWidths = [320, 390, 1280] as const;
+
+test.describe("the Current settings panel on the Beta home", () => {
+  for (const width of settingsWidths) {
+    test(`shows the seeded settings read-only at ${width} px`, async ({
+      fixture,
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ height: width === 1280 ? 900 : 844, width });
+      await openPage(page, fixture.readyRole);
+      const panel = panelOf(page);
+
+      await expect(
+        panel.getByRole("heading", { level: 2, name: settings.title }),
+      ).toBeVisible();
+      await expect(panel.getByText(settings.description)).toBeVisible();
+      await expect(
+        panel.getByText(settings.defaultVersion, { exact: true }),
+      ).toBeVisible();
+      await expect(panel.getByText(/^Version /u)).toHaveCount(0);
+      await expect(panel.getByText(/^Reason: /u)).toHaveCount(0);
+      await expect(page.getByText(/^Starting limits/u)).toHaveCount(0);
+      // The panel sits below the Roles it replaced the limits line above.
+      const table = await page.getByRole("table").boundingBox();
+      const panelBox = await panel.boundingBox();
+      expect(panelBox!.y).toBeGreaterThan(table!.y + table!.height);
+
+      await expect(panel.getByRole("button")).toHaveCount(policyGroups.length);
+      for (const group of policyGroups) {
+        await expect(groupOf(panel, group.title).trigger).toHaveAttribute(
+          "aria-expanded",
+          "false",
+        );
+      }
+      await expect(panel.getByRole("term")).toHaveCount(0);
+      await attachScreenshot(
+        page,
+        testInfo,
+        `autonomous-sourcing-settings-light-${width}-collapsed`,
+      );
+
+      const [first, ...rest] = policyGroups;
+      await openGroupAndExpectRows(panel, first!);
+      await expectNoOverflow(page);
+      await attachScreenshot(
+        page,
+        testInfo,
+        `autonomous-sourcing-settings-light-${width}-group`,
+      );
+
+      for (const group of rest) await openGroupAndExpectRows(panel, group);
+      await expect(panel.getByRole("term")).toHaveCount(49);
+      await expect(panel.getByRole("definition")).toHaveCount(49);
+      await expect(panel.locator("input, select, textarea, form")).toHaveCount(
+        0,
+      );
+      await expect(panel.getByRole("link")).toHaveCount(0);
+      await expect(panel.getByRole("switch")).toHaveCount(0);
+      await expectNoOverflow(page);
+      await attachScreenshot(
+        page,
+        testInfo,
+        `autonomous-sourcing-settings-light-${width}-expanded`,
+      );
+      await expectNoAccessibilityViolations({
+        attachmentName: `autonomous-sourcing-settings-light-${width}`,
+        page,
+        testInfo,
+      });
+    });
+  }
+
+  test("opens and closes a group from the keyboard and keeps focus on its button", async ({
+    fixture,
+    page,
+  }) => {
+    await openPage(page, fixture.readyRole);
+    const { content, trigger } = groupOf(panelOf(page), policyGroups[0]!.title);
+    await expectHydrated(trigger);
+
+    await trigger.focus();
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(content.getByRole("term")).toHaveCount(2);
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(content.getByRole("term")).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(
+      groupOf(panelOf(page), policyGroups[1]!.title).trigger,
+    ).toBeFocused();
+  });
+
+  test("sends no write request when every group is opened", async ({
+    fixture,
+    page,
+  }) => {
+    await openPage(page, fixture.readyRole);
+    const posts: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET") posts.push(request.url());
+    });
+    const panel = panelOf(page);
+    for (const group of policyGroups) {
+      await openGroupAndExpectRows(panel, group);
+    }
+
+    expect(posts).toEqual([]);
+  });
+
+  test.describe("in dark mode", () => {
+    test.use({ colorScheme: "dark" });
+
+    for (const width of settingsWidths) {
+      test(`has the same rows and no accessibility violations at ${width} px`, async ({
+        fixture,
+        page,
+      }, testInfo) => {
+        await page.setViewportSize({
+          height: width === 1280 ? 900 : 844,
+          width,
+        });
+        await openPage(page, fixture.readyRole);
+        const panel = panelOf(page);
+        await expect(
+          panel.getByText(settings.defaultVersion, { exact: true }),
+        ).toBeVisible();
+        await attachScreenshot(
+          page,
+          testInfo,
+          `autonomous-sourcing-settings-dark-${width}-collapsed`,
+        );
+
+        const [first, ...rest] = policyGroups;
+        await openGroupAndExpectRows(panel, first!);
+        await attachScreenshot(
+          page,
+          testInfo,
+          `autonomous-sourcing-settings-dark-${width}-group`,
+        );
+        for (const group of rest) await openGroupAndExpectRows(panel, group);
+        await expectNoOverflow(page);
+        await attachScreenshot(
+          page,
+          testInfo,
+          `autonomous-sourcing-settings-dark-${width}-expanded`,
+        );
+        await expectNoAccessibilityViolations({
+          attachmentName: `autonomous-sourcing-settings-dark-${width}`,
+          page,
+          testInfo,
+        });
+      });
+    }
   });
 });
