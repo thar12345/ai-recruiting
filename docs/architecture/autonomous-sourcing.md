@@ -157,8 +157,10 @@ version 1 holds 10 and 10. A check keeps the share between 0 and 100 and the cap
 between 0 and 50. See [autonomous-sourcing-review.md](autonomous-sourcing-review.md).
 `learning_lines_max` and `learning_examples_max` were added the same way and size a
 Role's learnings list and its examples. A check keeps lines between 1 and 50 and
-examples between 0 and 50; an operator may set at most 15 and 10, the number the
-active learning prompt's output schema accepts. See [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
+examples between 0 and 50. The lines setting caps the whole list, Members' lines and the
+agent's, so an operator may set it up to 50; the agent adds at most the smaller of the
+setting less the Members' lines and 15 in one run. An operator may set examples at most 10,
+the number the active learning prompt's output schema accepts. See [autonomous-sourcing-learnings.md](autonomous-sourcing-learnings.md).
 `decision_batch_min`, `cycle_decided_percent` and `learning_decisions_max` were added the
 same way. They set when a learning run is due and how many decisions it reads. See
 [autonomous-sourcing-learning-agent.md](autonomous-sourcing-learning-agent.md).

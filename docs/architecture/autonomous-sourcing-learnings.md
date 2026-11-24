@@ -108,9 +108,12 @@ Constraints that carry the design:
 `app.autonomous_sourcing_policy_versions` holds `learning_lines_max` and
 `learning_examples_max`. They were added with defaults, which leaves the immutable
 row unchanged, so version 1 holds 15 and 10. A check keeps lines between 1 and 50
-and examples between 0 and 50, and an operator may set at most 15 and 10 because the
-active learning prompt's output schema accepts no more lines or examples. The edit door reads the current policy and refuses a
-longer list as `too_many_lines`. The read door returns the same limits and the
+and examples between 0 and 50. An operator may set lines up to 50 but examples only up to
+10, because examples come only from the agent and the active learning prompt's output schema
+accepts at most 10. `learning_lines_max` caps the whole list, a Member's lines and the
+agent's together, and the agent adds at most the smaller of the setting less the Member's
+lines and 15, the most lines its output schema accepts in one run. The edit door reads the
+current policy and refuses a longer list as `too_many_lines`. The read door returns the same limits and the
 screen disables Add at the limit. A version written under an earlier limit is read
 whole.
 
