@@ -381,9 +381,9 @@ test.describe("autonomous sourcing under Beta", () => {
 });
 
 /**
- * The panel does not depend on any Role, and every spec before this one leaves active Roles behind
- * (the home lists at most 500), so these stories wait for the page and the panel instead of a
- * fixture's switch and create no rows of their own.
+ * The panel does not depend on any Role: the home may list none, or at most 500 left behind by other
+ * specs. These stories wait for the page and the panel, assert nothing about the Roles and create no
+ * rows of their own.
  */
 async function openSettings(page: Page): Promise<void> {
   await page.goto(route);
@@ -417,10 +417,12 @@ test.describe("the Current settings panel on the Beta home", () => {
       await expect(panel.getByText(/^Version /u)).toHaveCount(0);
       await expect(panel.getByText(/^Reason: /u)).toHaveCount(0);
       await expect(page.getByText(/^Starting limits/u)).toHaveCount(0);
-      // The panel sits below the Roles it replaced the limits line above.
-      const table = await page.getByRole("table").boundingBox();
+      // The panel sits below the page heading, which every state of the home has.
+      const headingBox = await page
+        .getByRole("heading", { level: 1, name: copy.title })
+        .boundingBox();
       const panelBox = await panel.boundingBox();
-      expect(panelBox!.y).toBeGreaterThan(table!.y + table!.height);
+      expect(panelBox!.y).toBeGreaterThan(headingBox!.y + headingBox!.height);
 
       await expect(panel.getByRole("button")).toHaveCount(policyGroups.length);
       for (const group of policyGroups) {
