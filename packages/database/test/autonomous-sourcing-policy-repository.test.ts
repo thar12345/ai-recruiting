@@ -205,41 +205,42 @@ describe("autonomous sourcing policy", () => {
   });
 
   it.each([
-    ["above its maximum", "reject_sample_percent", 250],
-    ["above its maximum", "learning_examples_max", 40],
-    ["below its minimum", "low_approval_cycle_count", 0],
-    ["below its minimum", "cycle_cap_micro_usd", 0],
-    ["above its maximum", "cycle_cap_micro_usd", 1_000_000_001],
-    ["above the monthly cap", "cycle_cap_micro_usd", 500_000_001],
-  ] as const)("refuses a setting %s: %s = %s", async (_case, key, stored) => {
+    ["above its maximum", { reject_sample_percent: 250 }],
+    ["above its maximum", { learning_examples_max: 40 }],
+    ["above its maximum", { cycle_cap_micro_usd: 1_000_000_001 }],
+    ["below its minimum", { low_approval_cycle_count: 0 }],
+    ["below its minimum", { cycle_cap_micro_usd: 0 }],
+    [
+      "above the monthly cap",
+      {
+        cycle_cap_micro_usd: 400_000_001,
+        monthly_role_cap_micro_usd: 400_000_000,
+      },
+    ],
+  ] as const)("refuses a setting %s: %j", async (_case, overrides) => {
     await refused([
       loaded({
         ...operatorJson,
-        settings: { ...operatorJson.settings, [key]: stored },
+        settings: { ...operatorJson.settings, ...overrides },
       }),
     ]);
   });
 
   it("accepts the limits themselves and a cycle cap equal to the monthly cap", async () => {
-    const settings = {
-      ...operatorJson.settings,
-      cycle_cap_micro_usd: operatorJson.settings.monthly_role_cap_micro_usd,
+    const overrides = {
+      cycle_cap_micro_usd: 400_000_000,
       low_approval_cycle_count: 1,
+      monthly_role_cap_micro_usd: 400_000_000,
       reject_sample_percent: 100,
     };
     const result = await repository([
-      loaded({ ...operatorJson, settings }),
+      loaded({
+        ...operatorJson,
+        settings: { ...operatorJson.settings, ...overrides },
+      }),
     ]).port.loadAutonomousSourcingPolicy(actor);
 
-    expect(result).toMatchObject({
-      policy: {
-        settings: {
-          cycle_cap_micro_usd: operatorJson.settings.monthly_role_cap_micro_usd,
-          low_approval_cycle_count: 1,
-          reject_sample_percent: 100,
-        },
-      },
-    });
+    expect(result).toMatchObject({ policy: { settings: overrides } });
   });
 
   it("refuses a rules document the engine's own reader refuses", async () => {
