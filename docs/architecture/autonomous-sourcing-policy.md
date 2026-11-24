@@ -10,19 +10,24 @@ An operator changes the autonomous sourcing engine's tuning numbers without a re
 4. The door takes the lock order below, compares the version, checks every setting and its limits, and inserts one row of `app.autonomous_sourcing_policy_changes` and one audit row.
 5. An after-insert constraint trigger on the change table writes the matching row of `app.autonomous_sourcing_policy_versions` with the same id, version number and settings. `private.current_autonomous_sourcing_policy` now returns it.
 6. A cycle that opens after the change pins the new version. A cycle already running keeps the version it pinned.
+7. A Member who opens `/beta/autonomous-sourcing` sees the version in force in the Current settings panel. The panel is read-only, and no web path changes a setting.
 
 ## Components
 
-| Layer        | File                                                                               |
-| ------------ | ---------------------------------------------------------------------------------- |
-| Domain       | `packages/domain/src/autonomous-sourcing/policy.ts`                                |
-| Contract     | `packages/contracts/src/autonomous-sourcing-policy.ts`                             |
-| Command      | `scripts/operators/autonomous-sourcing-policy.ts`                                  |
-| Workflow     | `.github/workflows/autonomous-sourcing-policy-production.yml`                      |
-| Local trial  | `scripts/local/autonomous-sourcing-trial.ts` writes its caps through the same door |
-| Catalogue    | `scripts/database/autonomous-sourcing-policy-catalogue.test.ts`                    |
-| Literal test | `scripts/architecture/autonomous-sourcing-policy-literals.test.ts`                 |
-| Restore test | `scripts/backup/autonomous-sourcing-policy-recovery-fixture.ts`                    |
+| Layer        | File                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------- |
+| Domain       | `packages/domain/src/autonomous-sourcing/policy.ts`                                         |
+| Contract     | `packages/contracts/src/autonomous-sourcing-policy.ts`                                      |
+| Command      | `scripts/operators/autonomous-sourcing-policy.ts`                                           |
+| Port         | `packages/application/src/autonomous-sourcing-policy.ts`                                    |
+| Adapter      | `packages/database/src/autonomous-sourcing-policy-repository.ts`                            |
+| Web loader   | `apps/web/src/features/autonomous-sourcing/autonomous-sourcing-policy-data.ts`              |
+| Panel        | `apps/web/src/features/autonomous-sourcing/components/autonomous-sourcing-policy-panel.tsx` |
+| Workflow     | `.github/workflows/autonomous-sourcing-policy-production.yml`                               |
+| Local trial  | `scripts/local/autonomous-sourcing-trial.ts` writes its caps through the same door          |
+| Catalogue    | `scripts/database/autonomous-sourcing-policy-catalogue.test.ts`                             |
+| Literal test | `scripts/architecture/autonomous-sourcing-policy-literals.test.ts`                          |
+| Restore test | `scripts/backup/autonomous-sourcing-policy-recovery-fixture.ts`                             |
 
 ## Data
 
@@ -49,6 +54,16 @@ The reason is free text an operator typed. The runbook forbids personal data in 
 | `private.materialize_autonomous_sourcing_policy_change` | none          | The trigger function that writes the version row.                                                   |
 
 The set and describe doors run only as the table owner over the direct connection. No web or workflow code names them, and `scripts/operators/autonomous-sourcing-policy.test.ts` fails if any does. No login holds a privilege on the change table. Row-level security is on and the only policy is `backup_select` for `provena_backup`.
+
+## The settings panel
+
+The Beta home reads the settings in force on its own, apart from the Roles, so a failure of one never blanks the other. `loadAutonomousSourcingPolicyData` calls `private.load_autonomous_sourcing_policy` through the port as the active Member. A refused actor, a thrown read or a document the page cannot show is `unavailable` and draws an alert. The panel never shows default or empty values for a read that failed.
+
+The adapter reads the settings document by exact keys: the catalogue's keys and no others, whole numbers for every setting, and the market signal rules through `parseMarketSignalRules`, the reader the engine uses. The seeded version has no reason, and an operator's version has one of 1 to 1000 characters with no leading or trailing space, counted in code points. Any other shape throws the adapter's error.
+
+The view model groups the settings by the group the catalogue gives each, in the catalogue's order, with the catalogue's takes-effect label. Money is shown in dollars. The seeded version shows as "Default settings", and any other version shows its number, the day it was written in UTC and the reason as plain text. The rules appear as the fade of each signal kind and the weight of each strength. The thresholds of the three data rules are not listed.
+
+The panel adds no route and no action. Its only controls are the disclosure buttons of the groups. The web build that reads the document needs the revision that gave it its last key, so `WEB_MIN_SCHEMA_REVISION` is that revision and an older database fails the web readiness probe.
 
 ## The set door
 
@@ -114,7 +129,7 @@ The recovery smoke (`scripts/backup/verify-production-backup-recovery.smoke.ts`)
 
 ## Known gaps
 
-- No web code calls `private.load_autonomous_sourcing_policy`, so no screen shows the settings.
+- The panel does not list the thresholds of the three data rules, only the fades and weights of the rules document.
 - A change to the market signal rules waits for the next daily evaluation of each company, and the market numbers wait for the next UTC day's run row. Nothing recomputes sooner.
 - A running cycle can spend up to the caps it opened with after a cap is lowered.
 - The minimum citations of a learning line is a constant in code and a literal in the completion door, not a setting, because the active learning prompt states it in words. A setting needs a new prompt version.

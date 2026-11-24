@@ -18,7 +18,9 @@ judged results and approves them into the Ready pool; that is in
    `apps/web/src/features/chat/components/chat-shell.tsx`.
 2. `/beta/autonomous-sourcing` lists every active Role with its switch. The page
    is `apps/web/src/app/(workspace)/beta/autonomous-sourcing/page.tsx`. It calls
-   `requireMember()` and renders the screen from `loadAutonomousSourcingHomeData`.
+   `requireMember()` and renders the screen from `loadAutonomousSourcingHomeData`
+   and, below the Roles in every state, the Current settings panel from
+   `loadAutonomousSourcingPolicyData`. See [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
 3. The loader calls `private.load_autonomous_sourcing_home` through the
    application port. A failed read, or an actor the door refuses, is
    `unavailable` and never draws as an empty list. No active Role is `empty`.
@@ -203,8 +205,10 @@ Code reads these numbers and never holds them. An operator changes them through
 see [autonomous-sourcing-policy.md](autonomous-sourcing-policy.md).
 `private.current_autonomous_sourcing_policy` returns the highest version and raises
 `55000` when none exists, and when a change row has no version row. It is a helper
-with no runtime grant. `private.load_autonomous_sourcing_home` returns the same
-numbers to the page, which shows them in the limits line.
+with no runtime grant. `private.load_autonomous_sourcing_policy` returns every
+setting to the Current settings panel on the Beta home, read-only.
+`private.load_autonomous_sourcing_home` still returns the first four numbers, and
+the page does not show them.
 
 The table is `migration-recreated` in
 `infrastructure/backups/production-classification.json`. The recovery drill
