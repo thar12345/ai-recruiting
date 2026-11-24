@@ -1008,13 +1008,16 @@ describe("schema compatibility", () => {
     // click. No existing read door changes a key. The worker keeps its minimum because every
     // object it calls keeps its signature, result shape and outcomes: the news record door is
     // replaced in the same migration by a body that writes the new listing origin with the day,
+    // the signals apply door is replaced by a body that also stamps when it evaluated a company,
     // and no worker or other runtime writes a listing day any other way (no runtime holds a table
     // privilege, and the record door is the only door that ever wrote one), so the origin check
     // that pairs the day with its source is satisfied by every write a worker at its minimum can
     // make. The input fingerprint keeps its text shape and now covers the origin, so an apply
     // that a worker read before the migration is answered stale once, and the worker reads again
-    // as it does for any input that moved. The check it replaces is loosened for the rows that
-    // exist (every day was a news day and is backfilled), so the ledger floor stays.
+    // as it does for any input that moved. The check it replaces is tightened, because a day
+    // without an origin is now refused, but every row that exists satisfies it (every day was a
+    // news day and is backfilled) and no deployed writer can store a day without one, so the
+    // ledger floor stays. The evaluation stamp is a nullable column no deployed door lists.
     expect(MAX_SCHEMA_REVISION).toBe("20261123224907");
     expect(WEB_MIN_SCHEMA_REVISION).toBe("20261123224907");
     expect(WORKER_MIN_SCHEMA_REVISION).toBe("20261123082723");

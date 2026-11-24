@@ -2778,6 +2778,7 @@ model market_companies {
   listed_on_origin                                                      String?
   listed_on_set_by_member_id                                            String?                              @db.Uuid
   listed_on_set_at                                                      DateTime?                            @db.Timestamptz(6)
+  openness_evaluated_at                                                 DateTime?                            @db.Timestamptz(6)
   ai_runs                                                               ai_runs?                             @relation(fields: [listed_on_ai_run_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_ai_run_fkey")
   members                                                               members?                             @relation(fields: [listed_on_set_by_member_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_listed_on_set_by_fkey")
   autonomous_sourcing_policy_versions                                   autonomous_sourcing_policy_versions? @relation(fields: [openness_policy_version_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "market_companies_openness_policy_fkey")

@@ -10,7 +10,7 @@
 -- the stories need older than that are written with an explicit time, and the stories that need hundreds
 -- of rows run in a function that undoes them.
 begin;
-select plan(143);
+select plan(166);
 
 create temporary table sr_objects (signature text primary key, kind text, volatility text)
   on commit drop;
@@ -571,17 +571,18 @@ select is((select pg_catalog.count(*)::integer from app.market_companies
 select is(pg_temp.det(1) ->> 'outcome', 'loaded', 'an active Member reads one company');
 select is((select pg_catalog.string_agg(key_row.key, ',' order by key_row.key collate "C")
   from pg_catalog.jsonb_object_keys(pg_temp.det(1) -> 'company_json') as key_row(key)),
-  'changesTruncated,domain,listedOn,listedOnOrigin,listedOnSetAt,listedOnSetByName,listedOnSourceUrl,'
-  || 'liveSignalCount,lockVersion,marketCompanyId,name,score,signalsTruncated,trackingStatus',
-  'the company has exactly fourteen keys');
+  'changesTruncated,domain,listedOn,listedOnOrigin,listedOnRefreshPending,listedOnSetAt,'
+  || 'listedOnSetByName,listedOnSourceUrl,liveSignalCount,lockVersion,marketCompanyId,name,score,'
+  || 'signalsTruncated,trackingStatus',
+  'the company has exactly fifteen keys');
 select is(pg_temp.det(1) -> 'company_json',
   pg_catalog.jsonb_build_object('marketCompanyId', pg_temp.tid(1), 'name', 'Sr Alpha Co',
     'domain', 'co1.example.test', 'trackingStatus', 'tracked',
     'score', pg_catalog.jsonb_build_object('state', 'current', 'opennessScore', 30,
       'scoredOn', pg_temp.today()),
     'liveSignalCount', 1, 'signalsTruncated', false, 'listedOn', null, 'listedOnSourceUrl', null,
-    'listedOnOrigin', null, 'listedOnSetByName', null, 'listedOnSetAt', null, 'lockVersion', 0,
-    'changesTruncated', false),
+    'listedOnOrigin', null, 'listedOnSetByName', null, 'listedOnSetAt', null,
+    'listedOnRefreshPending', false, 'lockVersion', 0, 'changesTruncated', false),
   'a company nobody decided a listing for has no day, no origin and no Member, and its lock version');
 select is(pg_temp.det(1) -> 'signals_json' -> 0 ->> 'signalId', pg_temp.tid(101)::text,
   'its live signals are listed');
@@ -748,7 +749,18 @@ create function pg_temp.records(p_company integer) returns integer language sql 
   select pg_temp.q(pg_catalog.format($q$select pg_catalog.count(*)::text from app.idempotency_records
     where scope = %L$q$, 'market_company.listed_on:' || pg_temp.tid(p_company)::text))::integer
 $function$;
-grant execute on function pg_temp.snap(integer), pg_temp.audits(), pg_temp.records(integer) to public;
+-- When a Member's decision was stamped, read back from the row.
+create function pg_temp.set_at(p_company integer) returns timestamptz language sql as $function$
+  select pg_temp.q(pg_catalog.format($q$select company_row.listed_on_set_at::text
+    from app.market_companies as company_row where company_row.id = %L$q$,
+    pg_temp.tid(p_company)))::timestamptz
+$function$;
+-- Whether the detail says a company's listing day still waits for an evaluation.
+create function pg_temp.pending(p_company integer) returns jsonb language sql as $function$
+  select pg_temp.det(p_company) -> 'company_json' -> 'listedOnRefreshPending'
+$function$;
+grant execute on function pg_temp.snap(integer), pg_temp.audits(), pg_temp.records(integer),
+  pg_temp.set_at(integer), pg_temp.pending(integer) to public;
 
 select is(pg_temp.snap(1) || '/' || pg_temp.audits()::text || '/' || pg_temp.records(1)::text,
   '0|-|-|-|false|false|false/0/0', 'before any decision the company has no origin, no audit row and no record');
@@ -811,9 +823,10 @@ select is(pg_temp.setl(1, pg_temp.today_text(100), 0, 11),
 select is(pg_temp.snap(1), '1|' || pg_temp.today_text(100) || '|member|-|false|true|true',
   'the row holds the day, the Member origin, the Member and the time, and the lock version rose by one');
 select is(pg_temp.q(pg_catalog.format($q$select (company_row.listed_on_set_by_member_id = %L
-    and company_row.listed_on_set_at = pg_catalog.transaction_timestamp())::text
+    and company_row.listed_on_set_at >= pg_catalog.transaction_timestamp()
+    and company_row.listed_on_set_at <= pg_catalog.clock_timestamp())::text
   from app.market_companies as company_row where company_row.id = %L$q$,
-  pg_temp.tid(11), pg_temp.tid(1))), 'true', 'the Member is the actor and the time is the call''s');
+  pg_temp.tid(11), pg_temp.tid(1))), 'true', 'the Member is the actor and the time is taken from the clock during the call');
 select is(pg_temp.audits(), 1, 'one audit row was written');
 select is((select pg_catalog.jsonb_build_object('action', audit_row.action,
       'resourceType', audit_row.resource_type, 'resourceId', audit_row.resource_id,
@@ -933,16 +946,66 @@ select is((pg_temp.det(9) -> 'company_json') - 'marketCompanyId'::text - 'score'
     'trackingStatus', 'tracked', 'liveSignalCount', 0, 'signalsTruncated', false,
     'listedOn', '2025-04-01', 'listedOnSourceUrl', null, 'listedOnOrigin', 'member',
     'listedOnSetByName', 'Active Member',
-    'listedOnSetAt', pg_catalog.transaction_timestamp(), 'lockVersion', 1,
-    'changesTruncated', false),
-  'the detail names the Member, when and the lock version a change must name');
+    'listedOnSetAt', pg_catalog.to_jsonb(pg_temp.set_at(9)), 'listedOnRefreshPending', true,
+    'lockVersion', 1, 'changesTruncated', false),
+  'the detail names the Member by display name, when, whether the edit waits for an evaluation, and the lock version a change must name');
+select is(pg_temp.set_at(9) >= pg_catalog.transaction_timestamp()
+    and pg_temp.set_at(9) <= pg_catalog.clock_timestamp(), true,
+  'the decision is stamped from the clock, not before the transaction began');
 select pg_temp.mk(10, 'Sr Juliet Co', 'tracked', null, 0, 5);
 select is(pg_temp.setl(10, '2025-04-01', 0, 20, 13, 3) ->> 'outcome', 'set',
   'a Member with no display name sets a day');
-select is(pg_temp.det(10) -> 'company_json' ->> 'listedOnSetByName', 'sr-plain@example.test',
-  'and is named by email');
+select is(pg_temp.det(10) -> 'company_json' -> 'listedOnSetByName', 'null'::jsonb,
+  'and the detail gives no name at all, never the email');
+select pg_temp.x(pg_catalog.format($q$update app.members set display_name = '   ' where id = %L$q$,
+  pg_temp.tid(13)));
+select is(pg_temp.det(10) -> 'company_json' -> 'listedOnSetByName', 'null'::jsonb,
+  'a display name of only spaces gives none either');
+select pg_temp.x(pg_catalog.format($q$update app.members set display_name = '  Padded Name ' where id = %L$q$,
+  pg_temp.tid(13)));
+select is(pg_temp.det(10) -> 'company_json' -> 'listedOnSetByName', '"Padded Name"'::jsonb,
+  'a display name is given without its padding');
 select is(pg_temp.setl(9, null, 1, 21) ->> 'outcome', 'cleared',
   'a Member clears a day a Member set');
+
+-- Whether an edit still waits for an evaluation. The apply door stamps openness_evaluated_at from the clock
+-- under the row lock and the Member door stamps listed_on_set_at the same way, so the later stamp is the
+-- later write. Each story edits through the door and writes the evaluation stamp directly.
+select pg_temp.mk(12, 'Sr Lima Co', 'tracked', 10, 0, 5);
+select is(pg_temp.pending(12), 'false'::jsonb, 'a company nobody edited has nothing waiting');
+select pg_temp.x(pg_catalog.format($q$update app.market_companies
+  set openness_evaluated_at = pg_catalog.clock_timestamp() - interval '1 hour' where id = %L$q$,
+  pg_temp.tid(12)));
+select is(pg_temp.setl(12, '2025-04-01', 0, 30) ->> 'outcome', 'set', 'a Member edits a tracked company');
+select is(pg_temp.pending(12), 'true'::jsonb,
+  'an edit after the last evaluation waits, however fresh the score');
+select pg_temp.x(pg_catalog.format($q$update app.market_companies
+  set openness_evaluated_at = listed_on_set_at where id = %L$q$, pg_temp.tid(12)));
+select is(pg_temp.pending(12), 'true'::jsonb, 'an evaluation stamped at the very instant does not count');
+select pg_temp.x(pg_catalog.format($q$update app.market_companies
+  set openness_evaluated_at = listed_on_set_at + interval '1 microsecond' where id = %L$q$,
+  pg_temp.tid(12)));
+select is(pg_temp.pending(12), 'false'::jsonb, 'an evaluation after the edit has taken it in');
+select is(pg_temp.setl(12, '2025-05-01', 1, 31) ->> 'outcome', 'set', 'a second edit');
+select is(pg_temp.pending(12), 'true'::jsonb, 'waits again, though the score was evaluated today');
+select pg_temp.mk(13, 'Sr Mike Co', 'tracked', null, 0, 5);
+select is(pg_temp.setl(13, '2025-04-01', 0, 32) ->> 'outcome', 'set', 'an edit to a company never scored');
+select is(pg_temp.pending(13), 'true'::jsonb, 'waits for its first evaluation');
+select pg_temp.mk(14, 'Sr November Co', 'dormant', 0, 3, 5);
+select is(pg_temp.setl(14, '2025-04-01', 0, 33) ->> 'outcome', 'set',
+  'an edit to a dormant company scored zero');
+select is(pg_temp.pending(14), 'false'::jsonb,
+  'waits for nothing, because the daily evaluation never picks that company up');
+select pg_temp.mk(15, 'Sr Oscar Co', 'dormant', 5, 3, 5);
+select is(pg_temp.setl(15, '2025-04-01', 0, 34) ->> 'outcome', 'set',
+  'an edit to a dormant company whose score is not yet zero');
+select is(pg_temp.pending(15), 'true'::jsonb, 'waits, because that company is evaluated until its score is zero');
+select pg_temp.mk(16, 'Sr Papa Co', 'dormant', null, 0, 5);
+select is(pg_temp.setl(16, null, 0, 35) ->> 'outcome', 'cleared', 'a clear on a dormant company never scored');
+select is(pg_temp.pending(16), 'true'::jsonb, 'waits for its first evaluation, as a day does');
+select is(pg_temp.trap(pg_catalog.format($q$update app.market_companies
+  set openness_evaluated_at = now() where id = %L$q$, pg_temp.tid(13))),
+  'market_companies_openness_evaluated_check', 'an evaluation stamp needs a score');
 
 -- The checks that hold the pairing.
 select is((select pg_catalog.string_agg(case_row.label || '=' || pg_temp.trap(case_row.statement),
@@ -1041,10 +1104,18 @@ language sql as $function$
   select pg_temp.callj('provena_worker', pg_catalog.format($q$select * from private.apply_market_company_signals(
       %L, %L, %L, 'a5000000-0000-4000-8000-000000000001', %L::jsonb,
       'market-signal-rules-v1',
-      '{"schemaVersion": 1, "score": 0, "liveSignalIds": [], "rules": []}'::jsonb)$q$,
+      %L::jsonb)$q$,
     pg_temp.tid(p_company), p_fingerprint, pg_temp.today(),
     pg_temp.q($q$select market_signal_rules_json::text
-      from private.current_autonomous_sourcing_policy()$q$)))
+      from private.current_autonomous_sourcing_policy()$q$),
+    pg_catalog.jsonb_build_object('schemaVersion', 1, 'score', 0, 'liveSignalIds', '[]'::jsonb,
+      'rules', pg_catalog.jsonb_build_array(
+        pg_catalog.jsonb_build_object('kind', 'stalled_funding', 'state', 'unknown', 'strength', null,
+          'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false),
+        pg_catalog.jsonb_build_object('kind', 'headcount_shrinking', 'state', 'unknown', 'strength', null,
+          'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false),
+        pg_catalog.jsonb_build_object('kind', 'vesting_cohort', 'state', 'unknown', 'strength', null,
+          'occurredOn', null, 'dedupeKey', null, 'evidence', null, 'live', false)))::text))
 $function$;
 grant execute on function pg_temp.apply_with(integer, text) to public;
 select is(pg_temp.apply_with(11, (select print from sr_prints where label = 'before')) ->> 'outcome',
@@ -1058,6 +1129,13 @@ select is(pg_temp.fp(11), pg_catalog.md5('1|tracked|' || pg_temp.today_text(3) |
 select is(pg_temp.setl(11, null, 1, 24) ->> 'outcome', 'cleared', 'a clear');
 select is(pg_temp.fp(11), pg_catalog.md5('2|tracked||member|0||||0|'),
   'changes it again, with the origin and no day');
+select is(pg_temp.pending(11), 'true'::jsonb, 'the clear waits for an evaluation');
+select is(pg_temp.apply_with(11, pg_temp.fp(11)) ->> 'outcome', 'applied',
+  'an apply that read the inputs after the decision stores its score');
+select is(pg_temp.q(pg_catalog.format($q$select (company_row.openness_evaluated_at > company_row.listed_on_set_at)::text
+  from app.market_companies as company_row where company_row.id = %L$q$, pg_temp.tid(11))), 'true',
+  'and stamps the evaluation after the decision');
+select is(pg_temp.pending(11), 'false'::jsonb, 'so the clear no longer waits');
 
 -- ---------------------------------------------------------------------------
 -- The news record door's guard follows the origin

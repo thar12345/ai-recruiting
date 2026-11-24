@@ -17,15 +17,18 @@ set search_path = '';
 -- the day, so the news record door never writes again. The news door's guard moves from "no listing day" to
 -- "no origin", and the signal input fingerprint covers the origin and the day, so an apply whose inputs were
 -- read before a Member edit answers stale and re-reads instead of storing a score from the old listing state.
--- The score itself follows at the next daily evaluation: nothing here asks for an earlier one.
+-- The score itself follows at the next daily evaluation: nothing here asks for an earlier one. The screen
+-- says so only while it is true: the apply door now stamps when it evaluated a company, and the detail door
+-- reports an edit as waiting for the evaluation only when that stamp does not yet follow it and the daily
+-- evaluation would pick the company up.
 --
 -- Lock order. The Member door locks one market_companies row (for update) and then its own idempotency row,
 -- and no run, job, reservation, signal or other market row. The signals apply door locks the same company
 -- row and then that company's signals; the tracking pass locks the run row and then every market row in
--- ascending order; the news record door locks the run, the reservation and the market rows in ascending
--- order. Each of them takes the company row before anything the Member door could wait for, and the Member
--- door holds nothing but that row while it waits for the idempotency row, so no pair can form a cycle. The
--- read doors take no lock at all.
+-- ascending order of the Exa company id; the news record door locks the run, the reservation and then
+-- the market rows in the same order. Each of them takes the company row before anything the Member door
+-- could wait for, and the Member door holds nothing but that row while it waits for the idempotency row,
+-- so no pair can form a cycle. The read doors take no lock at all.
 
 do $check$
 declare
@@ -84,7 +87,8 @@ begin
       select 1 from pg_catalog.pg_attribute as attribute_row
       where attribute_row.attrelid = 'app.market_companies'::pg_catalog.regclass
         and attribute_row.attname in (
-          'listed_on_origin', 'listed_on_set_by_member_id', 'listed_on_set_at')
+          'listed_on_origin', 'listed_on_set_by_member_id', 'listed_on_set_at',
+          'openness_evaluated_at')
         and not attribute_row.attisdropped)
     or exists (
       select 1 from pg_catalog.pg_proc as proc_row
@@ -112,6 +116,7 @@ alter table app.market_companies
   add column listed_on_origin text,
   add column listed_on_set_by_member_id uuid,
   add column listed_on_set_at timestamptz,
+  add column openness_evaluated_at timestamptz,
   add constraint market_companies_listed_on_set_by_fkey
     foreign key (listed_on_set_by_member_id)
     references app.members (id) on delete restrict;
@@ -153,13 +158,24 @@ comment on column app.market_companies.listed_on_origin is
 comment on column app.market_companies.listed_on_set_by_member_id is
   'PRO-658. The Member who set, changed or cleared the listing day. Null unless the origin is member.';
 comment on column app.market_companies.listed_on_set_at is
-  'PRO-658. When that Member did it. Null unless the origin is member.';
+  'PRO-658. When that Member did it, from the clock while the company row was held, so that it orders against openness_evaluated_at. Null unless the origin is member.';
 comment on column app.market_companies.listed_on is
   'PRO-655, PRO-658. The day the company was listed on an exchange, when a Member or a news source said so. A listed company has no stalled funding. Null when unknown, or when a Member said it is not listed (the origin is then member). Written only by the news record door and by private.set_market_company_listed_on, which both refuse a future day.';
 comment on column app.market_companies.listed_on_source_url is
   'PRO-656, PRO-658. The https page a news source reported the listing at. Null with listed_on_ai_run_id, and set only when the origin is news. A Member''s decision clears it, because it no longer describes the stored day.';
 comment on column app.market_companies.listed_on_ai_run_id is
   'PRO-656, PRO-658. The AI run that read the news that gave listed_on. Null with listed_on_source_url, and set only when the origin is news.';
+
+-- When the signals apply door last evaluated the company, stamped from the clock under the company row's
+-- lock, as the Member door stamps listed_on_set_at. The two stamps are therefore ordered by the lock, and a
+-- later evaluation read the Member's edit: the apply door answers stale to inputs read before it. No row
+-- is backfilled: no Member has set a day yet, and the next evaluation of a scored company stamps it.
+alter table app.market_companies
+  add constraint market_companies_openness_evaluated_check check (
+    openness_evaluated_at is null or openness_score is not null);
+
+comment on column app.market_companies.openness_evaluated_at is
+  'PRO-658. The clock time at which private.apply_market_company_signals last stored this company''s score, taken while it held the company row. Null until the first evaluation after this column exists. The company page compares it with listed_on_set_at to say whether a Member''s listing day is already in the score. Never an input to a rule.';
 
 -- ---------------------------------------------------------------------------
 -- 2. The fingerprint covers the origin
@@ -242,6 +258,14 @@ $new$
       'private.record_market_news_research(uuid,uuid,text,jsonb,jsonb,jsonb,jsonb,integer,text,integer,integer,text,integer,text,bigint,text)',
       $old$      and company_row.listed_on is null;$old$,
       $new$      and company_row.listed_on_origin is null;$new$
+    ],
+    array[
+      'private.apply_market_company_signals(uuid,text,date,uuid,jsonb,text,jsonb)',
+      $old$    openness_rule_version = p_rule_version,
+$old$,
+      $new$    openness_rule_version = p_rule_version,
+    openness_evaluated_at = pg_catalog.clock_timestamp(),
+$new$
     ]
   ];
   patch_index integer;
@@ -535,7 +559,7 @@ begin
 
   live_signals := private.market_company_live_signals_json(company_record.id, 100);
 
-  select coalesce(nullif(pg_catalog.btrim(member_row.display_name), ''), member_row.email::text)
+  select nullif(pg_catalog.btrim(member_row.display_name), '')
   into setter_name
   from app.members as member_row
   where member_row.id = company_record.listed_on_set_by_member_id;
@@ -583,6 +607,11 @@ begin
       'listedOnOrigin', company_record.listed_on_origin,
       'listedOnSetByName', setter_name,
       'listedOnSetAt', company_record.listed_on_set_at,
+      'listedOnRefreshPending', company_record.listed_on_set_at is not null
+        and not (company_record.tracking_status = 'dormant'
+          and company_record.openness_score is not distinct from 0)
+        and (company_record.openness_evaluated_at is null
+          or company_record.openness_evaluated_at <= company_record.listed_on_set_at),
       'lockVersion', company_record.lock_version,
       'changesTruncated', change_total > 100),
     live_signals -> 'signals',
@@ -676,7 +705,9 @@ $function$;
 -- may be any day from 1900 up to the UTC day of the transaction; the future is refused here, as the check
 -- on the column holds only the lower bound. The origin becomes member whatever it was, and the news page
 -- and run, which no longer describe the day, are cleared. Nothing recomputes the score: the next daily
--- evaluation does, and the apply door answers stale to one that read the inputs before this write.
+-- evaluation does, and the apply door answers stale to one that read the inputs before this write. The
+-- time of the write is the clock while the row is held, not the transaction's start, so it orders against
+-- the apply door's evaluation stamp by the row lock.
 -- A Member who already left the day and the origin as asked gets unchanged: nothing is written and no
 -- audit row is added, and the idempotency record is stored. The audit row holds ids, the day and the actor.
 -- Closed outcomes: set, cleared, unchanged, conflict, idempotency_conflict, not_found, invalid_request,
@@ -790,7 +821,7 @@ begin
       listed_on_source_url = null,
       listed_on_ai_run_id = null,
       listed_on_set_by_member_id = p_actor_member_id,
-      listed_on_set_at = decided_time,
+      listed_on_set_at = pg_catalog.clock_timestamp(),
       lock_version = company_row.lock_version + 1,
       updated_at = decided_time
     where company_row.id = company_record.id
@@ -846,12 +877,12 @@ comment on function private.market_company_live_signals_json(uuid, integer) is
 comment on function private.load_market_signals_overview(uuid, uuid) is
   'PRO-658. Web only. The tracked market companies, at most 200, current scores first and best first, then the rest by name, each with its score state and at most 50 live signals, a summary with the counts, the UTC day and whether a list was cut, and the signal changes of the UTC day, at most 100, newest first. Reads the projection and the change log; never derives liveness. Closed outcomes: loaded, actor_forbidden. Writes nothing.';
 comment on function private.load_market_company_signals(uuid, uuid, uuid) is
-  'PRO-658. Web only. One market company, tracked or dormant: its score state, at most 100 live signals, its signal changes of the last 90 days (at most 100, newest first), and its listing day with its origin, source page, who set it and when, and the lock version a change must name. Reads the projection and the change log; never derives liveness. Closed outcomes: loaded, actor_forbidden, not_found. Writes nothing.';
+  'PRO-658. Web only. One market company, tracked or dormant: its score state, at most 100 live signals, its signal changes of the last 90 days (at most 100, newest first), and its listing day with its origin, source page, the display name of the Member who set it (null when that Member has none, never the email) and when, whether that edit still waits for an evaluation (listedOnRefreshPending: false for a company the daily evaluation would not pick up, a dormant one scored zero, and for one evaluated after the edit), and the lock version a change must name. Reads the projection and the change log; never derives liveness. Closed outcomes: loaded, actor_forbidden, not_found. Writes nothing.';
 comment on function private.load_autonomous_sourcing_target_market_signals(uuid, uuid, uuid, uuid[]) is
   'PRO-658. Web only. The market signals of up to 200 distinct target companies of one Role, in the order asked: the ids of another Role are dropped, and market is null for a target that is not an Exa company or that no market company matches. Reads the projection; never derives liveness. Closed outcomes: loaded, actor_forbidden, role_not_found, invalid_request. Writes nothing.';
 comment on function private.set_market_company_listed_on(
   uuid, uuid, uuid, date, bigint, uuid, uuid) is
-  'PRO-658. Web only. A Member sets, changes or clears the day a market company was listed (a null day clears it), from the day 1900-01-01 to the UTC day of the call. The company row is locked first and its lock version compared; the origin becomes member, the news page and run are cleared, one audit row holds ids, the day and the actor, and an idempotency record is kept for 24 hours. The score follows at the next daily evaluation. Closed outcomes: set, cleared, unchanged, conflict, idempotency_conflict, not_found, invalid_request, actor_forbidden.';
+  'PRO-658. Web only. A Member sets, changes or clears the day a market company was listed (a null day clears it), from the day 1900-01-01 to the UTC day of the call. The company row is locked first and its lock version compared; the origin becomes member, the news page and run are cleared, one audit row holds ids, the day and the actor, and an idempotency record is kept for 24 hours. The score follows at the next daily evaluation. Stamps listed_on_set_at from the clock while it holds the row. Closed outcomes: set, cleared, unchanged, conflict, idempotency_conflict, not_found, invalid_request, actor_forbidden.';
 
 revoke all privileges on function
   private.market_signal_score_state(date, date),
@@ -940,7 +971,8 @@ begin
   foreach function_signature in array array[
     'private.record_market_news_research(uuid,uuid,text,jsonb,jsonb,jsonb,jsonb,integer,text,integer,integer,text,integer,text,bigint,text)|listed_on_origin = ''news''',
     'private.record_market_news_research(uuid,uuid,text,jsonb,jsonb,jsonb,jsonb,integer,text,integer,integer,text,integer,text,bigint,text)|and company_row.listed_on_origin is null',
-    'private.market_signal_input_fingerprint(uuid)|company_row.listed_on_origin'
+    'private.market_signal_input_fingerprint(uuid)|company_row.listed_on_origin',
+    'private.apply_market_company_signals(uuid,text,date,uuid,jsonb,text,jsonb)|openness_evaluated_at = pg_catalog.clock_timestamp()'
   ] loop
     if pg_catalog.strpos(
       pg_catalog.pg_get_functiondef(
@@ -968,11 +1000,13 @@ begin
 end
 $check$;
 
--- Purely additive for a deployed build. The three columns are nullable, and the origin check is
+-- Purely additive for a deployed build. The four columns are nullable, and the origin check is
 -- satisfied by every row that exists and by every write a deployed runtime can make: no runtime holds a
 -- table privilege, the only door that has ever written a listing day is the news record door, and this
 -- migration replaces that door in the same transaction with a body that writes the origin. Its signature,
 -- result shape and outcomes are unchanged, so a worker built for the earlier head calls it as before. The
+-- signals apply door is replaced the same way with one more column in its update, so a deployed worker
+-- stamps the evaluation without knowing the column exists. The
 -- fingerprint keeps its signature and shape and now covers the origin, so an apply that a deployed worker
 -- read before this migration is answered stale once, which that worker handles by reading again. No
 -- existing read door changes a key. Only the web build calls the four doors that exist only here, so the
