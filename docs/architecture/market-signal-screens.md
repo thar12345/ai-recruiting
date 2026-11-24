@@ -15,8 +15,8 @@ tracked companies in [market-signals.md](market-signals.md).
 3. The two screens, the Companies list and the review cards draw the view. A score is drawn in one component,
    `apps/web/src/features/market-signals/components/market-signal-summary.tsx`, and only beside its signals.
 4. On a company's page a Member opens a dialog and saves a day. The action
-   `apps/web/src/features/market-signals/market-signals-actions.ts` calls the listing door. The page says the
-   signals and the score follow at the next daily refresh.
+   `apps/web/src/features/market-signals/market-signals-actions.ts` calls the listing door. While the edit is not yet
+   in the score, the page says it updates at the next daily refresh.
 
 ## Screens
 
@@ -26,8 +26,8 @@ tracked companies in [market-signals.md](market-signals.md).
 | `/beta/market-signals/[id]`         | `private.load_market_company_signals`                    | One company: live signals, 90 days of changes, the listing day and its form.  |
 | Companies list and each review card | `private.load_autonomous_sourcing_target_market_signals` | The market side of the Role's target companies, by target id.                 |
 
-The Beta sidebar links the first route. The overview and the company page are read only: no form, and no button
-but Try again and the listing dialog's trigger.
+The Beta sidebar links the first route. The overview is read only. The company page has one form, the listing
+dialog behind its trigger, and no other button than Try again.
 
 ## Doors and authority
 
@@ -89,11 +89,21 @@ write and no fade; a catalogue check in the migration refuses a body that does.
 - The listing door writes no outbox event and starts no recompute. The fingerprint of
   `private.market_signal_input_fingerprint` covers the day and its origin, so an apply that read its inputs before
   a decision answers `stale` and reads again. The score follows at the next daily evaluation.
+- The door names the Member by display name only (`listedOnSetByName`). A Member without one is null and the page
+  says the generic Member label from `Product.Shell.memberFallback`; the email never leaves the database.
+- Whether the edit is in the score is the door's `listedOnRefreshPending`, not a comparison in the browser. It is true
+  when the edit exists, the company would be picked up by the daily evaluation, and `openness_evaluated_at` is null or
+  not after `listed_on_set_at`. A dormant company scored zero is never picked up, so it never waits. Both stamps come
+  from `clock_timestamp()` while the company row is held, so the lock orders them: an apply after the edit read it,
+  because its fingerprint covers the lock version and answers `stale` otherwise. An equal stamp counts as waiting.
+- After a save the dialog keeps the lock version the door answered with, until the page refreshes with a newer one, so
+  a second save before the refresh is not a conflict. A clear is announced as marked not listed.
 
 ## Locks
 
 The listing door locks one market row and then its own idempotency row. The signals apply door, the tracking pass,
-the snapshot completion and the news record all lock that row before anything the listing door could wait for, so no
+the snapshot completion and the news record all lock that row before anything the listing door could wait for. The
+tracking pass and the news record take the market rows in ascending Exa company id order, after the run row, so no
 pair can wait on each other in a cycle. The read doors take no lock. `scripts/local/verify-autonomous-sourcing-target-list-concurrency.ts`
 races the listing door against each of the four doors, in both orders, and against a second Member, each wait proven
 with `pg_blocking_pids`.
@@ -106,7 +116,8 @@ with `pg_blocking_pids`.
 
 ## Known gaps
 
-- A Member's decision reaches the signals and the score at the next daily evaluation, up to a day later.
+- A Member's decision reaches the signals and the score at the next daily evaluation, up to a day later. A dormant
+  company scored zero is not evaluated again, so the decision changes nothing for it until it is tracked.
 - A Member's day has no source; the audit row names who and when.
 - A company a public listing news never named, and no Member marked, can still read as stalled.
 - The overview lists the best 200 tracked companies; the rest are reachable by a change row or a direct link.

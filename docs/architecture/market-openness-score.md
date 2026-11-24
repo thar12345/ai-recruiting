@@ -77,6 +77,8 @@ scores 0 and holds no live signal.
 
 - `market_signals.is_live` and `market_companies.openness_score` are a projection, as of
   `openness_scored_on`. Every evaluation rewrites both, so the signals shown always add up to the score shown.
+  It also stamps `openness_evaluated_at` from the clock while it holds the company row, which the company page
+  compares with `listed_on_set_at` to say whether a Member's listing day is already in the score.
 - Nothing reads `is_live` or the score as an input to a rule. The dormancy pass reads `openness_score > 0` as
   "has a live signal".
 - A longer fade takes effect at the next evaluation: the signal returns as `fade_extended` with its event day

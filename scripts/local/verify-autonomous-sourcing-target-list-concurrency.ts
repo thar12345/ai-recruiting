@@ -5781,7 +5781,7 @@ async function memberSetAgainstAnApply(
 
 /**
  * The listing door and the tracking pass over the same company, in both orders, with no deadlock:
- * the pass takes the run row and then every market row in ascending order, the door takes one
+ * the pass takes the run row and then every market row in ascending Exa company id order, the door takes one
  * market row and no run row. The door first, the pass waits for the row at its place in the sweep
  * and then quiets the company, so the day and the quiet day are both stored; the pass first, the
  * door waits for the row and answers conflict, because the pass moved the company's lock version,
